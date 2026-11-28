@@ -28,7 +28,12 @@ import {
     step,
 } from '../../../components/organisms/Studio/canvas/rows.ts';
 
-import { RECORDED_CARDS, RECORDED_LAYOUT } from './fixtures/rows-recorded-board.ts';
+import {
+    RECORDED_CARDS,
+    RECORDED_LAYOUT,
+    STAGGERED_CARDS,
+    STAGGERED_LAYOUT,
+} from './fixtures/rows-recorded-board.ts';
 
 const TURNS: Record<string, number> = {
     chart: 1,
@@ -168,6 +173,16 @@ describe('rowsFromRects', () => {
             rows: [
                 [['a'], ['b']],
                 [['c', 'e', 'f'], ['d']],
+            ],
+        },
+        {
+            name: 'a recorded ranking set lower than the first key number sits beside the stack',
+            cards: STAGGERED_CARDS,
+            rects: STAGGERED_LAYOUT,
+            rows: [
+                [['a'], ['b']],
+                [['c', 'e'], ['d']],
+                [['g'], ['h']],
             ],
         },
         {

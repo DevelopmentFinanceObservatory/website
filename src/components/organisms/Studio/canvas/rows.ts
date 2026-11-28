@@ -217,9 +217,35 @@ export const rowsFromRects = (
         .map((card) => ({ ...rects[card.id], id: card.id, small: card.small }))
         .toSorted((p, q) => p.row - q.row || p.col - q.col);
 
+    // Small cards one under the other count as one stack when a card beside
+    // them runs alongside both. Each card of the stack then carries the
+    // stack's rows as its span, so a card placed beside the stack and lower
+    // than its first card joins the stack's row.
+    const spans = new Map<string, { row: number; h: number }>();
+    for (const item of items) {
+        const above = items.find((o) => {
+            const below = item.row - (o.row + o.h);
+            const under = overlapCols(o, item) && below >= 0 && below <= GAP + 1;
+            return (
+                item.small &&
+                o.small &&
+                under &&
+                items.some(
+                    (t) =>
+                        !overlapCols(t, item) && overlapRows(t, o) > 0 && overlapRows(t, item) > 0,
+                )
+            );
+        });
+        const span = (above && spans.get(above.id)) ?? { row: item.row, h: item.h };
+        span.h = Math.max(span.row + span.h, item.row + item.h) - span.row;
+        spans.set(item.id, span);
+    }
+    const spanOf = (item: Placed): Rect => ({ ...item, ...spans.get(item.id) });
+
     // A card joins the current row when it stacks under a small card of it or
-    // overlaps any of its cards by half the shorter. Testing stacked cards too
-    // keeps a card beside a stacked key number in that key number's row.
+    // overlaps any of its cards by half the shorter, measured on the cards or
+    // on their spans. Testing stacked cards too keeps a card beside a stacked
+    // key number in that key number's row.
     const groups: { members: Placed[]; bottom: number }[] = [];
     for (const item of items) {
         const current = groups.at(-1);
@@ -227,6 +253,8 @@ export const rowsFromRects = (
             current !== undefined &&
             current.members.some((o) => {
                 if (overlapRows(o, item) >= Math.min(o.h, item.h) / 2) return true;
+                const [so, si] = [spanOf(o), spanOf(item)];
+                if (overlapRows(so, si) >= Math.min(so.h, si.h) / 2) return true;
                 const below = item.row - (o.row + o.h);
                 const under = overlapCols(o, item) && below >= 0 && below <= GAP + 1;
                 return item.small && o.small && under && item.row < current.bottom;
