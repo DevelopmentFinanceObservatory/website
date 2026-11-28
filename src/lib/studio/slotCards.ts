@@ -67,7 +67,7 @@ const REFRESH_DEADLINE_MS = 75_000;
 // A share page's whole budget for drawing a snapshot's cards on the server.
 // A card not read by then is left for the browser to fill, so a slow slot
 // holds the page back by this much at most.
-const PAGE_DEADLINE_MS = 4_000;
+export const SHARE_PAGE_DEADLINE_MS = 4_000;
 
 // One export call: dfo-apis stops a component route at 30 seconds.
 const EXPORT_DEADLINE_MS = 35_000;
@@ -319,7 +319,7 @@ const servedSince = async (
 export const sharedViewOfRecord = async (
     deps: SlotDeps,
     record: ShareRecord,
-    { deadlineMs = PAGE_DEADLINE_MS }: { deadlineMs?: number } = {},
+    { deadlineMs = SHARE_PAGE_DEADLINE_MS }: { deadlineMs?: number } = {},
 ): Promise<SharedView> => {
     const live = record.mode === 'live';
     const shares = { ...deps.shares, signal: AbortSignal.timeout(deadlineMs) };

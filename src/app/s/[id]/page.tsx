@@ -3,12 +3,14 @@ import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { after } from 'next/server';
 
+import { ShareData } from '@/components/organisms/ShareData/ShareData';
 import Studio from '@/components/organisms/Studio/Studio';
 import { auth } from '@/lib/auth/auth';
 import { getShare, slotDepsFor, viewerOwnsShare } from '@/lib/chat/shareStore';
 import { refererHost } from '@/lib/events/referer';
 import { shareViewEvent } from '@/lib/events/shareView';
 import { track } from '@/lib/events/track';
+import { shareChartData } from '@/lib/studio/shareData';
 import { sharedViewOfRecord } from '@/lib/studio/slotCards';
 
 type SharePageProps = { params: Promise<{ id: string }> };
@@ -28,7 +30,11 @@ export const generateMetadata = async ({ params }: SharePageProps): Promise<Meta
 // A public share: the Studio, read-only, on the share dfo-apis holds. No
 // account needed to look. A snapshot's data cards are drawn here from their
 // component revisions; a live share's leave the server held and are filled
-// in the browser on current data (src/lib/studio/slotCards).
+// in the browser on current data (src/lib/studio/slotCards). Below the
+// Studio, the data section shows each data card's current values as server
+// HTML (src/lib/studio/shareData). It is awaited with the Studio, outside
+// any Suspense boundary, so its HTML arrives in place in the document
+// instead of streamed into a hidden element.
 const SharePage = async ({ params }: SharePageProps) => {
     const { id } = await params;
     const row = await getShare(id);
@@ -64,7 +70,18 @@ const SharePage = async ({ params }: SharePageProps) => {
         redirect(`/data?share=${row.id}`);
     }
 
-    return <Studio shared={await sharedViewOfRecord(slotDepsFor(incoming), row)} />;
+    const deps = slotDepsFor(incoming);
+    const [shared, cards] = await Promise.all([
+        sharedViewOfRecord(deps, row),
+        shareChartData(deps.shares, row, { waitUntil: after }),
+    ]);
+
+    return (
+        <>
+            <Studio shared={shared} />
+            <ShareData cards={cards} />
+        </>
+    );
 };
 
 export default SharePage;

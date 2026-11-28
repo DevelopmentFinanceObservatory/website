@@ -24,6 +24,9 @@
  * and renders without the tables still missing, while those reads run on for
  * up to `FILL_DEADLINE_MS` to fill the cache for the next request.
  *
+ * A share's own page reads its cards' slots through the same entries and
+ * deadline (`shareSlotCharts`, src/lib/studio/shareData.ts).
+ *
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
 
@@ -100,7 +103,7 @@ type ChartArtifact = Pick<
     'slug' | 'shareId' | 'title' | 'description' | 'sources'
 >;
 
-type Row = { series: string; period: string; value: number; unit: string | null };
+export type Row = { series: string; period: string; value: number; unit: string | null };
 
 type Source = { '@type': 'Dataset'; name: string; url?: string; license?: Licence };
 
@@ -193,21 +196,14 @@ export type SlotRead = { chart: SlotChart | null; refusal: SlotRefusal | null };
  *  making when the card names no date. */
 export type ShownChart = SlotChart & { dateModified: string | null };
 
-export type LibraryChartData = {
+// The rows the page's table shows are within `ROWS_PER_CARD` and the page's
+// `ROWS_PER_PAGE` (`withRowBudget`); the CSV and the Dataset block cover all
+// `totalRows`.
+export type LibraryChartData = ChartTable & {
     id: string;
     // The chart's name, which the page shows beside its table when it shows
     // more than one; null otherwise.
     label: string | null;
-    // The rows the page's table shows, within `ROWS_PER_CARD` and the
-    // page's `ROWS_PER_PAGE` (`withRowBudget`), and how many rows the frame
-    // holds, all of which the CSV and the Dataset block cover.
-    rows: Row[];
-    totalRows: number;
-    // The periods `rows` span, null when the table shows none.
-    shownWindow: { start: string; end: string } | null;
-    seriesHeading: SlotChart['seriesHeading'];
-    periodHeading: 'Year' | 'Period';
-    window: { start: string; end: string };
     // The download link of the page and of the Dataset block, pinned to the
     // frame the rows are drawn on.
     csvHref: string;
@@ -220,8 +216,23 @@ export type LibraryChartData = {
     sourceLine: string | null;
 };
 
+/**
+ * The table a chart's rows make: the rows it shows (all of them until
+ * `withRowBudget` cuts them) and how many the frame holds, the periods the
+ * shown rows span (null when it shows none) and all rows span, and its
+ * headings.
+ */
+export type ChartTable = {
+    rows: Row[];
+    totalRows: number;
+    shownWindow: { start: string; end: string } | null;
+    window: { start: string; end: string };
+    seriesHeading: SlotChart['seriesHeading'];
+    periodHeading: 'Year' | 'Period';
+};
+
 // Compare the ends independently so an interval can overlap shorter periods.
-const windowOf = (first: Row, rest: readonly Row[]): LibraryChartData['window'] => {
+const windowOf = (first: Row, rest: readonly Row[]): ChartTable['window'] => {
     let [start, end = start] = first.period.split('/');
 
     for (const { period } of rest) {
@@ -234,7 +245,7 @@ const windowOf = (first: Row, rest: readonly Row[]): LibraryChartData['window'] 
     return { start, end };
 };
 
-const periodHeadingOf = (rows: readonly Row[]): LibraryChartData['periodHeading'] =>
+const periodHeadingOf = (rows: readonly Row[]): ChartTable['periodHeading'] =>
     rows.every(({ period }) => /^\d{4}$/.test(period)) ? 'Year' : 'Period';
 
 // The rows one card's table shows, and the rows the page's tables show in
@@ -297,13 +308,13 @@ export const recentRows = (rows: readonly Row[], limit: number): Row[] => {
  * `perCard` rows and what is left of `perPage`, which the cards spend in page
  * order. A card the page has no rows left for shows none.
  */
-export const withRowBudget = (
-    charts: readonly LibraryChartData[],
+export const withRowBudget = <Chart extends ChartTable>(
+    charts: readonly Chart[],
     {
         perCard = ROWS_PER_CARD,
         perPage = ROWS_PER_PAGE,
     }: { perCard?: number; perPage?: number } = {},
-): LibraryChartData[] => {
+): Chart[] => {
     let left = perPage;
 
     return charts.map((chart) => {
@@ -539,6 +550,19 @@ export const readShareCards = async (
         return { cards: [], refused: null, single: true, snapshotAt: null };
     }
 
+    return shareCardsOf(share);
+};
+
+/**
+ * The cards `share`'s page shows that draw from a slot (`shownPageCards`):
+ * a card share's one card, and every card the canvas of a canvas or
+ * conversation share shows. A search share shows none.
+ */
+export const shareCardsOf = (share: ShareRecord): ShareCards => {
+    if (share.kind === 'search') {
+        return { cards: [], refused: null, single: true, snapshotAt: null };
+    }
+
     const { payload } = share;
 
     return {
@@ -683,6 +707,55 @@ const listOf = (names: readonly string[]): string => {
         : `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
 };
 
+/**
+ * "Source: <name> (<licence>)." for one source, "Sources: <a> (<licence>),
+ * <b>, and <c>." for several, naming a licence only where it is a named
+ * work. With no sources, "Source: DFO calculation." for a card DFO computed
+ * and null otherwise.
+ */
+export const sourceLineOf = (
+    sources: readonly { name: string; license?: Licence }[],
+    { computed = false }: { computed?: boolean } = {},
+): string | null => {
+    const named = [
+        ...new Set(
+            sources.map(({ name, license }) =>
+                typeof license === 'object' ? `${name} (${license.name})` : name,
+            ),
+        ),
+    ];
+
+    if (named.length) {
+        return `${named.length === 1 ? 'Source' : 'Sources'}: ${listOf(named).replace(/\.$/, '')}.`;
+    }
+
+    return computed ? 'Source: DFO calculation.' : null;
+};
+
+/** The table `chart`'s rows make, showing all of them, or null when it has
+ *  none. */
+export const chartTableOf = ({
+    rows,
+    seriesHeading,
+}: Pick<SlotChart, 'rows' | 'seriesHeading'>): ChartTable | null => {
+    const [first, ...rest] = rows;
+
+    if (!first) {
+        return null;
+    }
+
+    const window = windowOf(first, rest);
+
+    return {
+        rows,
+        totalRows: rows.length,
+        shownWindow: window,
+        window,
+        seriesHeading,
+        periodHeading: periodHeadingOf(rows),
+    };
+};
+
 type DescriptionParts = {
     measure: string;
     window: LibraryChartData['window'];
@@ -755,15 +828,13 @@ export const chartDataOf = (
     origin: string,
     { single = true, labelled = false }: { single?: boolean; labelled?: boolean } = {},
 ): LibraryChartData | null => {
-    const [first, ...rest] = chart.rows;
+    const table = chartTableOf(chart);
 
-    if (!first) {
+    if (!table) {
         return null;
     }
 
-    const { rows } = chart;
-    const periodHeading = periodHeadingOf(rows);
-    const window = windowOf(first, rest);
+    const { window } = table;
     const start = monthBound(window.start, false);
     const end = monthBound(window.end, true);
     const csvHref = csvHrefOf(artifact.slug, chart, { single });
@@ -790,13 +861,6 @@ export const chartDataOf = (
         };
     });
     const [source] = sources;
-    const named = [
-        ...new Set(
-            sources.map(({ name, license }) =>
-                typeof license === 'object' ? `${name} (${license.name})` : name,
-            ),
-        ),
-    ];
     const title =
         chart.title.trim() ||
         (single ? artifact.title : `${artifact.title}, chart ${chart.position}`);
@@ -804,21 +868,12 @@ export const chartDataOf = (
     const measure = chart.measure?.trim() || title;
 
     return {
+        ...table,
         id: chart.id,
         label: labelled ? name : null,
-        rows,
-        totalRows: rows.length,
-        shownWindow: window,
-        seriesHeading: chart.seriesHeading,
-        periodHeading,
-        window,
         csvHref,
         lead: chart.lead,
-        sourceLine: named.length
-            ? `${named.length === 1 ? 'Source' : 'Sources'}: ${listOf(named).replace(/\.$/, '')}.`
-            : chart.computed
-              ? 'Source: DFO calculation.'
-              : null,
+        sourceLine: sourceLineOf(sources, { computed: chart.computed }),
         dataset: {
             '@context': 'https://schema.org',
             '@type': 'Dataset',
@@ -847,33 +902,36 @@ export const chartDataOf = (
     };
 };
 
+/** How long a page waits for its slot reads, and what keeps a read that
+ *  missed the wait running after the response. */
+export type ReadTiming = {
+    deadlineMs?: number;
+    waitUntil?: (pending: Promise<unknown>) => void;
+};
+
 /**
- * The table and Dataset block of each chart a Library artifact shows, on the
- * frames its public slots serve, in page order. Each table is cut to the
- * rows `withRowBudget` keeps. The result is empty when no card draws rows,
- * the share's read fails, or it is not done in `deadlineMs`, and leaves out
- * a card whose own read fails or is not done by then. A read that misses the
+ * The charts the cards of share `shareId` (`cards`, a read of
+ * `shareCards`) draw on the frames their slots serve, in page order, with
+ * those cards. Null when `cards` fails or is not done in `deadlineMs`. A
+ * card whose own read fails, is not done by then, or draws no rows is left
+ * out, and each one missing is logged under `event`. A read that misses the
  * deadline goes on to fill the cache, and `waitUntil` receives it so the
  * server keeps running it after the response.
  */
-export const libraryChartData = async (
+export const shareSlotCharts = async (
     backend: SharesBackend,
-    artifact: ChartArtifact,
-    origin: string,
-    {
-        deadlineMs = PAGE_DEADLINE_MS,
-        waitUntil,
-    }: { deadlineMs?: number; waitUntil?: (pending: Promise<unknown>) => void } = {},
-): Promise<LibraryChartData[]> => {
-    const { shareId } = artifact;
+    shareId: string,
+    cards: Promise<ShareCards>,
+    { deadlineMs = PAGE_DEADLINE_MS, waitUntil, event }: ReadTiming & { event: string },
+): Promise<{ share: ShareCards; charts: SlotChart[] } | null> => {
     const unavailable = (code: string, card?: string) => {
-        console.warn('library_chart_data_unavailable', { share: shareId, card, code });
+        console.warn(event, { share: shareId, card, code });
 
         return null;
     };
     const gate = gateOf(READ_CONCURRENCY);
-    const chartsOf = ({ cards }: ShareCards) =>
-        cards.map((card) => ({ card, read: gate(() => pageChart(backend, shareId, card)) }));
+    const chartsOf = ({ cards: shown }: ShareCards) =>
+        shown.map((card) => ({ card, read: gate(() => pageChart(backend, shareId, card)) }));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<'late'>((resolve) => {
         timer = setTimeout(resolve, deadlineMs, 'late');
@@ -898,7 +956,7 @@ export const libraryChartData = async (
     };
 
     try {
-        const share = await inTime(cachedShareCards(backend, shareId), {
+        const share = await inTime(cards, {
             settle: (filled) =>
                 Promise.all(chartsOf(filled).map(({ card, read }) => logged(read, card.id))),
         });
@@ -906,7 +964,7 @@ export const libraryChartData = async (
         if (share === 'late') {
             unavailable('page_deadline');
 
-            return [];
+            return null;
         }
 
         const charts = await Promise.all(
@@ -924,19 +982,8 @@ export const libraryChartData = async (
                 }
             }),
         );
-        const shown = charts.filter((chart) => chart !== null);
-        const { single } = share;
-        // From the cards the share shows, so a card that failed or was late
-        // leaves the others' names in place.
-        const labelled = share.cards.length > 1;
 
-        return withRowBudget(
-            shown.flatMap(
-                (chart) =>
-                    chartDataOf(shownChart(chart, share), artifact, origin, { single, labelled }) ??
-                    [],
-            ),
-        );
+        return { share, charts: charts.filter((chart) => chart !== null) };
     } catch (error) {
         if (!isReadFailure(error)) {
             throw error;
@@ -944,10 +991,47 @@ export const libraryChartData = async (
 
         unavailable(error.code);
 
-        return [];
+        return null;
     } finally {
         clearTimeout(timer);
     }
+};
+
+/**
+ * The table and Dataset block of each chart a Library artifact shows, on the
+ * frames its public slots serve, in page order (`shareSlotCharts`). Each
+ * table is cut to the rows `withRowBudget` keeps. The result is empty when
+ * no card draws rows, the share's read fails, or it is not done in
+ * `deadlineMs`.
+ */
+export const libraryChartData = async (
+    backend: SharesBackend,
+    artifact: ChartArtifact,
+    origin: string,
+    timing: ReadTiming = {},
+): Promise<LibraryChartData[]> => {
+    const { shareId } = artifact;
+    const read = await shareSlotCharts(backend, shareId, cachedShareCards(backend, shareId), {
+        ...timing,
+        event: 'library_chart_data_unavailable',
+    });
+
+    if (!read) {
+        return [];
+    }
+
+    const { share, charts } = read;
+    const { single } = share;
+    // From the cards the share shows, so a card that failed or was late
+    // leaves the others' names in place.
+    const labelled = share.cards.length > 1;
+
+    return withRowBudget(
+        charts.flatMap(
+            (chart) =>
+                chartDataOf(shownChart(chart, share), artifact, origin, { single, labelled }) ?? [],
+        ),
+    );
 };
 
 type Failure = Pick<SharesError, 'code' | 'retryable'> & {
