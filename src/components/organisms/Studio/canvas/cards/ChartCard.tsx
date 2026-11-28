@@ -99,6 +99,29 @@ const FORM_FADE: KeyframeAnimationOptions = {
     easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
 };
 
+// A sparkline's head, which is CardHead's row with the foot's More Info mark
+// after the title, since a sparkline has no foot. Like the foot, it shows
+// the mark only for a card that has info to open.
+const SparkHead = ({ hasInfo, ...extras }: CardExtras & { hasInfo: boolean }) => (
+    <header className={cardStyles.cardHead} data-drag-handle="">
+        <div className={styles.sparkTitle}>
+            <p className={cardStyles.cardTitle}>{extras.title}</p>
+            {hasInfo && extras.onInfo && (
+                <button
+                    type="button"
+                    className={styles.sparkInfo}
+                    aria-label="More Info about this card"
+                    title="More Info"
+                    onClick={extras.onInfo}
+                >
+                    <Icon name="info" className={styles.sparkInfoIcon} />
+                </button>
+            )}
+        </div>
+        <CardActions {...extras} />
+    </header>
+);
+
 // A bar or line chart (Chart.js) with a clickable legend; `scale` is the
 // fluid grid factor — Chart.js px must ride it like everything else.
 //
@@ -119,28 +142,6 @@ const FORM_FADE: KeyframeAnimationOptions = {
 // `spark` draws the card as a sparkline, a one-line title over the bare line
 // with the hover dot and tooltip. The legend, axes and source foot are left
 // out, and the card's menu stays in its head.
-// A sparkline's head: CardHead's row with the foot's More Info mark after
-// the title, since a sparkline has no foot.
-const SparkHead = (extras: CardExtras) => (
-    <header className={cardStyles.cardHead} data-drag-handle="">
-        <div className={styles.sparkTitle}>
-            <p className={cardStyles.cardTitle}>{extras.title}</p>
-            {extras.onInfo && (
-                <button
-                    type="button"
-                    className={styles.sparkInfo}
-                    aria-label="More Info about this card"
-                    title="More Info"
-                    onClick={extras.onInfo}
-                >
-                    <Icon name="info" className={styles.sparkInfoIcon} />
-                </button>
-            )}
-        </div>
-        <CardActions {...extras} />
-    </header>
-);
-
 const ChartCard = ({
     widget,
     line,
@@ -444,7 +445,7 @@ const ChartCard = ({
 
     return (
         <article ref={cardRef} className={classNames(cardStyles.card, spark && styles.spark)}>
-            {spark ? <SparkHead {...extras} /> : <CardHead {...extras} />}
+            {spark ? <SparkHead {...extras} hasInfo={!!widget.info} /> : <CardHead {...extras} />}
 
             {showLegend && (
                 <ul className={styles.legend}>
@@ -501,8 +502,8 @@ const ChartCard = ({
                         ref={chartRef}
                         data={lineData}
                         options={options}
-                        role="img"
-                        aria-label={alt}
+                        // A sparkline's plot group carries the description.
+                        {...(spark ? { 'aria-hidden': true } : { role: 'img', 'aria-label': alt })}
                     />
                 ) : (
                     <Bar data={barData} options={options} role="img" aria-label={alt} />

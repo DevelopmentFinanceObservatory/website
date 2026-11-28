@@ -204,7 +204,7 @@ type WorkspaceToolbarProps = {
     note?: React.ReactNode;
     // Tidy canvas, absent on a read-only page and with fewer than two cards.
     // A phone shows no Tidy, since every row wraps to one card per line there
-    // and a tidy would split each side-by-side pair of the saved board.
+    // and a tidy would size each card for a line of its own.
     tidy?: TidyButton;
     // True while the board holds the snapshot the button's Undo restores. The
     // reader moving a card, or a card arriving, drops it.

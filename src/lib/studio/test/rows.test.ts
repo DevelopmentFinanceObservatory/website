@@ -700,8 +700,15 @@ describe('restoreChoices', () => {
         assert.deepEqual(restored.size.note.flex, now.size.note.flex);
     });
 
-    test('a shape card keeps its fit and loses the ask the press set', () => {
-        assert.deepEqual([restored.size.chart.h, restored.size.chart.ask], [18, undefined]);
+    test('a shape card takes back its height and loses the ask the press set', () => {
+        assert.deepEqual([restored.size.chart.h, restored.size.chart.ask], [15, undefined]);
+        assert.deepEqual(restored.size.chart.flex, now.size.chart.flex);
+    });
+
+    test('a shape card whose band no longer reaches its earlier height keeps its fit', () => {
+        const chart = { ...now.size.chart, flex: { min: 16, max: 22, ideal: 18 } };
+        const narrow = { ...now, size: { ...now.size, chart } };
+        assert.equal(restoreChoices(narrow, before).size.chart.h, 18);
     });
 
     test('the rows come back, a removed card stays removed and an added one keeps its place', () => {

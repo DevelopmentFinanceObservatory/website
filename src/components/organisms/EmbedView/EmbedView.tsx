@@ -32,8 +32,9 @@ import { deriveTheme, DEFAULT_THEME, type ThemeDerived, themeVars } from '@/lib/
 const noop = () => undefined;
 
 // One object for every render, since the board lays out again when its notes
-// prop changes identity.
+// or views prop changes identity.
 const NO_NOTES: Record<string, string> = {};
+const NO_VIEWS: NonNullable<SavedConversation['views']> = {};
 
 // The bottom edge of the root's content, read with nothing stretching it to
 // the frame. Each child's min-height is lifted (the whiteboard and a text
@@ -312,7 +313,7 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
                     turns={turns}
                     flyToCardRef={flyToCardRef}
                     theme={theme}
-                    views={saved.views ?? {}}
+                    views={saved.views ?? NO_VIEWS}
                     onViewChange={noop}
                     ratios={saved.ratios ?? {}}
                     onRatioChange={noop}

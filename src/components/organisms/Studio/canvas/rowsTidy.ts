@@ -13,7 +13,7 @@ import {
 
 /**
  * Tidy neatens the arrangement the reader has. It keeps reading order and
- * the cards of each row together, whatever the view width: a row that wraps
+ * the cards of each row together, whatever the view width. A row that wraps
  * at the view width stays one row, and its lines are sized and levelled one
  * by one. The only change of membership is a whole row joining the row
  * above. It runs in two steps, because a new width changes the height a
@@ -340,8 +340,8 @@ const rowTargets = (state: RowsState, row: string[][]): Map<string, number> => {
 /**
  * The second step of Tidy. It evens heights inside each row, or only the
  * rows at the indexes given, from each card's `flex` alone. A row that wraps
- * at `cols` is levelled line by line, since each line has its own bottom;
- * without `cols` a row is one line. A line takes the
+ * at `cols` is levelled line by line, since each line has its own bottom.
+ * Without `cols` a row is one line. A line takes the
  * lower median of its cells' ideal heights within the band every cell can
  * reach, or with no shared band the tallest minimum, which each cell meets
  * as far as its maximum allows. A shape card

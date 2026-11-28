@@ -248,7 +248,7 @@ export const rowsFromRects = (
     // any of its cards by half the shorter, measured on the cards or on their
     // spans. Testing stacked cards too keeps a card beside a stacked key
     // number in that key number's row. Every row so far is tested, so the
-    // sort order of two side-by-side cards does not split them: a card that
+    // sort order of two side-by-side cards does not split them. A card that
     // qualifies for several rows merges them into the earliest.
     type Group = { members: Placed[]; bottom: number };
     const joins = (group: Group, item: Placed) =>
@@ -428,8 +428,9 @@ const withoutDrawn = (state: RowsState, id: string): RowsState => {
 
 /**
  * Takes a card's measurement. A report at a width other than the card's own
- * is display only, kept whole in `drawn`; a report at the card's own width
- * means it is drawn at that width, and drops the `drawn` one. A shape card takes the reported height, and its open ask
+ * is display only, kept whole in `drawn`. A report at the card's own width
+ * means it is drawn at that width, and drops the `drawn` one. A shape card
+ * takes the reported height, and its open ask
  * closes on the first settled report that echoes it. A content card takes
  * the reported height plus its pad, within `flex.max`. A loaded pad, or for
  * a key number from a save without pads its loaded height, sets the pad at
@@ -510,9 +511,12 @@ export const setWidth = (state: RowsState, id: string, w: number): RowsState => 
 };
 
 // A card's choices from `before` over its measurement in `now`. At the same
-// width the card keeps its present fit, since it does not report again; a
-// content card takes the earlier pad within its present band. At another
-// width it takes its earlier size whole, and reports again at that width.
+// width a content card keeps its present fit, since it does not report
+// again, and takes the earlier pad within its present band. A shape card
+// takes its earlier height within its present band. Its shape comes back
+// with the undo, and a card measuring again keeps a height near its need, so
+// the present height would hold where it is within that distance. At another
+// width a card takes its earlier size whole and reports again at that width.
 const restoredSize = (now: CardSize, before: CardSize): CardSize => {
     if (now.w !== before.w) return before;
     const next: CardSize = { ...now };
@@ -521,6 +525,10 @@ const restoredSize = (now: CardSize, before: CardSize): CardSize => {
     if (before.ask !== undefined) next.ask = before.ask;
     if (now.shaped !== false) {
         if (before.pad) next.pad = before.pad;
+        const band = now.flex;
+        if (now.shaped && (!band || (before.h >= band.min && before.h <= band.max))) {
+            next.h = before.h;
+        }
         return next;
     }
     const need = now.h - (now.pad ?? 0);
@@ -534,7 +542,8 @@ const restoredSize = (now: CardSize, before: CardSize): CardSize => {
 /**
  * Puts back the reader's choices from `before` (the rows, each card's width,
  * pad and ask) and keeps each card's present measurement, so a card whose
- * content changed since keeps the height it needs now. A card removed since
+ * content changed since keeps the height it needs now. A shape card takes
+ * back the height its earlier shape gave. A card removed since
  * stays removed. A card added since keeps its place after the card before it
  * in reading order: in that card's stack, beside its cell, or in a new row
  * after its row, as it sits in `now`.

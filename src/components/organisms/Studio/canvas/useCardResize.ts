@@ -40,7 +40,8 @@ type UseCardResizeArgs = {
     height: number;
 };
 
-// `noted`: the card holds a saved note, so its grip stops at the readable width.
+// `noted` marks a card that holds a saved note, whose grip stops at the
+// readable width.
 export type ResizeCard = {
     widget: Widget;
     view: CardView | null;
