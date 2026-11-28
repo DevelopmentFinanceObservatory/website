@@ -1,7 +1,8 @@
 /**
- * The values each chart or table card of a Library artifact draws, for the
- * artifact page's own HTML (a table and a schema.org `Dataset` block per
- * card) and its CSV route (`/library/<slug>/data.csv`).
+ * The values each data card (a chart, table or key number) of a Library
+ * artifact draws, for the artifact page's own HTML (a lead, source line,
+ * table and schema.org `Dataset` block per card, each where the card has
+ * one) and its CSV route (`/library/<slug>/data.csv`).
  *
  * Three cache entries hold what dfo-apis serves, all under the share's tag
  * (`libraryShareTag`), which a take-down revalidates:
@@ -29,11 +30,6 @@
 
 import { unstable_cache } from 'next/cache.js';
 
-import {
-    type CardView,
-    resolveCardView,
-    widgetTitle,
-} from '../../components/organisms/Studio/canvas/layout.ts';
 import { asRecord } from '../asRecord.ts';
 import {
     bodyBytes,
@@ -44,10 +40,18 @@ import {
     type ShareRecord,
     type SharesBackend,
 } from '../chat/apisShares.ts';
-import { type CardData, describedCredit, type FrameRef, type Widget } from '../chat/widgets.ts';
-import { cardDataDates } from '../studio/dataThrough.ts';
+import { type FrameRef, type Widget } from '../chat/widgets.ts';
+import {
+    type CardFacts,
+    cardFactsOf,
+    type ChartTable,
+    chartTableOf,
+    isoDate,
+    listOf,
+    sourceLineOf,
+    withRowBudget,
+} from '../share/cardFacts.ts';
 import { gateOf } from '../studio/gate.ts';
-import { cardDescription } from '../studio/infoPanel.ts';
 import { BackendError } from '../studio/liveBackend.ts';
 import { formatPeriod } from '../studio/period.ts';
 import { problem, type ProblemStatus } from '../proxy/problem.ts';
@@ -87,20 +91,10 @@ const READ_CONCURRENCY = 4;
 // Five minutes, as the page's link-preview image and its rows.
 const OPEN_CACHE = 'public, max-age=300, must-revalidate';
 
-// Names a built description lists before it counts the rest.
-const NAMES_LISTED = 8;
-
-// The schema's cap on a description's lead.
-const LEAD_MAX = 300;
-
-const CARD_VIEWS: readonly CardView[] = ['chart-bar', 'chart-line', 'chart-table'];
-
 type ChartArtifact = Pick<
     LibraryArtifact,
     'slug' | 'shareId' | 'title' | 'description' | 'sources'
 >;
-
-type Row = { series: string; period: string; value: number; unit: string | null };
 
 type Source = { '@type': 'Dataset'; name: string; url?: string; license?: Licence };
 
@@ -126,15 +120,13 @@ type Dataset = {
  * A card of a share's page that draws from a slot, as the share's entry
  * keeps it: its payload id, its place among the cards the page shows (from
  * 1), its slot, the card the page holds until the slot fills it, and the
- * view and title the share saved for it. Plain JSON, so the cache can hold
- * it.
+ * title the share saved for it. Plain JSON, so the cache can hold it.
  */
 export type ShareCard = {
     id: string;
     position: number;
     slot: number;
     held: Widget;
-    view: CardView | null;
     title: string | null;
 };
 
@@ -158,162 +150,48 @@ export type ShareCards = {
 
 /**
  * What one card of a share draws on one frame, as dfo-apis serves its slot:
- * the card's payload id, its place on the page, the slot, the frame, the
- * plotted rows and what the card says about them. Plain JSON, so the cache
- * can hold it.
+ * the card's payload id, its place on the page, the slot, the frame, and
+ * the card's facts (`cardFactsOf`) under the title the share saved for it.
+ * Plain JSON, so the cache can hold it.
  */
-export type SlotChart = {
-    id: string;
-    position: number;
-    slot: number;
-    frame: FrameRef;
-    title: string;
-    measure: string | null;
-    // The sentence the card's description opens with, trimmed; null when it
-    // has none.
-    lead: string | null;
-    // When the card's data last changed by the card's own account, as an ISO
-    // 8601 date or time, or null when it says nothing.
-    dataDate: string | null;
-    rows: Row[];
-    seriesHeading: 'Country' | 'Series';
-    // The sources the card credits, a computed card's inputs left out
-    // (`describedCredit`, as the Studio card face reads them).
-    sources: { name: string; url: string | null; licence: string | null }[];
-    // Whether DFO computed the card, whose line credits DFO's calculation
-    // when it credits no source.
-    computed: boolean;
-};
+export type SlotChart = CardFacts & { id: string; position: number; slot: number; frame: FrameRef };
 
 /** A card's current read: the chart it draws on the frame its slot serves,
- *  null when it draws none, or the refusal a later read will not change. */
+ *  null for a note or a card that holds no data, or the refusal a later read
+ *  will not change. */
 export type SlotRead = { chart: SlotChart | null; refusal: SlotRefusal | null };
 
 /** A chart as the page shows it: `dateModified` falls back to a snapshot's
  *  making when the card names no date. */
 export type ShownChart = SlotChart & { dateModified: string | null };
 
-export type LibraryChartData = {
+/**
+ * What the page shows of one data card. A card whose values make rows shows
+ * their table (`ChartTable`), cut to `withRowBudget`'s budget, and its
+ * pinned CSV link; a card with no rows shows neither, `window` null. The
+ * Dataset block describes the CSV, so it stands only where the CSV holds
+ * the table's periods and no others.
+ */
+export type LibraryChartData = Omit<ChartTable, 'window'> & {
     id: string;
     // The chart's name, which the page shows beside its table when it shows
     // more than one; null otherwise.
     label: string | null;
-    // The rows the page's table shows, within `ROWS_PER_CARD` and the
-    // page's `ROWS_PER_PAGE` (`withRowBudget`), and how many rows the frame
-    // holds, all of which the CSV and the Dataset block cover.
-    rows: Row[];
-    totalRows: number;
-    // The periods `rows` span, null when the table shows none.
-    shownWindow: { start: string; end: string } | null;
-    seriesHeading: SlotChart['seriesHeading'];
-    periodHeading: 'Year' | 'Period';
-    window: { start: string; end: string };
+    // What the values measure, else the chart's name: the table's caption
+    // and the Dataset's `variableMeasured`.
+    measure: string;
+    // The periods all rows span; null when the card has none.
+    window: ChartTable['window'] | null;
     // The download link of the page and of the Dataset block, pinned to the
-    // frame the rows are drawn on.
-    csvHref: string;
-    dataset: Dataset;
+    // frame the rows are drawn on; null when the card has no rows.
+    csvHref: string | null;
+    dataset: Dataset | null;
     // The card's lead sentence, null when it has none.
     lead: string | null;
     // "Source: <name> (<licence>)." or "Sources: <a> (<licence>), <b>.", with
     // a licence only where one is stated; "Source: DFO calculation." for a
-    // computed card that credits none; null otherwise.
+    // computed card that credits none; null otherwise (`sourceLineOf`).
     sourceLine: string | null;
-};
-
-// Compare the ends independently so an interval can overlap shorter periods.
-const windowOf = (first: Row, rest: readonly Row[]): LibraryChartData['window'] => {
-    let [start, end = start] = first.period.split('/');
-
-    for (const { period } of rest) {
-        const [from, to = from] = period.split('/');
-
-        start = from < start ? from : start;
-        end = to > end ? to : end;
-    }
-
-    return { start, end };
-};
-
-const periodHeadingOf = (rows: readonly Row[]): LibraryChartData['periodHeading'] =>
-    rows.every(({ period }) => /^\d{4}$/.test(period)) ? 'Year' : 'Period';
-
-// The rows one card's table shows, and the rows the page's tables show in
-// all, so a canvas of many large cards renders at most 1,500 rows of HTML.
-const ROWS_PER_CARD = 250;
-const ROWS_PER_PAGE = 1_500;
-
-/**
- * The rows of `rows` a table of at most `limit` rows shows: the most recent
- * periods that fit whole, newest first by their end and then their start, in
- * `rows`' own order. When the newest period alone holds more than `limit`,
- * its first `limit` rows.
- */
-export const recentRows = (rows: readonly Row[], limit: number): Row[] => {
-    if (rows.length <= limit) {
-        return [...rows];
-    }
-
-    const counts = new Map<string, number>();
-
-    for (const { period } of rows) {
-        counts.set(period, (counts.get(period) ?? 0) + 1);
-    }
-
-    const bounds = (period: string) => {
-        const [from, to = from] = period.split('/');
-
-        return { from, to };
-    };
-    const newestFirst = [...counts.keys()].toSorted((a, b) => {
-        const [x, y] = [bounds(a), bounds(b)];
-
-        return x.to === y.to ? y.from.localeCompare(x.from) : y.to.localeCompare(x.to);
-    });
-    const kept = new Set<string>();
-    let taken = 0;
-
-    for (const period of newestFirst) {
-        const count = counts.get(period) ?? 0;
-
-        if (taken + count > limit) {
-            break;
-        }
-
-        kept.add(period);
-        taken += count;
-    }
-
-    if (kept.size === 0) {
-        const [newest] = newestFirst;
-
-        return rows.filter(({ period }) => period === newest).slice(0, limit);
-    }
-
-    return rows.filter(({ period }) => kept.has(period));
-};
-
-/**
- * `charts` with each table cut to the rows `recentRows` keeps within
- * `perCard` rows and what is left of `perPage`, which the cards spend in page
- * order. A card the page has no rows left for shows none.
- */
-export const withRowBudget = (
-    charts: readonly LibraryChartData[],
-    {
-        perCard = ROWS_PER_CARD,
-        perPage = ROWS_PER_PAGE,
-    }: { perCard?: number; perPage?: number } = {},
-): LibraryChartData[] => {
-    let left = perPage;
-
-    return charts.map((chart) => {
-        const rows = recentRows(chart.rows, Math.min(perCard, left));
-        const [first, ...rest] = rows;
-
-        left -= rows.length;
-
-        return { ...chart, rows, shownWindow: first ? windowOf(first, rest) : null };
-    });
 };
 
 // Quarter and half-year labels become ISO 8601 month bounds in the metadata.
@@ -331,58 +209,11 @@ const monthBound = (period: string, end: boolean): string => {
     return `${year}-${String(month).padStart(2, '0')}`;
 };
 
-// The view the share's payload saved for card `id`, which the embed draws.
-const savedView = (payload: unknown, id: string): CardView | undefined => {
-    const view = asRecord(asRecord(payload)?.['views'])?.[id];
-
-    return CARD_VIEWS.find((known) => known === view);
-};
-
 // The title the card was renamed to in the share, which the embed shows.
 const savedTitle = (payload: unknown, id: string): string | undefined => {
     const title = asRecord(asRecord(payload)?.['titles'])?.[id];
 
     return typeof title === 'string' && title.trim() ? title : undefined;
-};
-
-const VALUE_KEYS = new Set(['value', 'unit', 'period']);
-
-/**
- * One row per valued cell, read by column key, so a chart's columns (series,
- * period, value, unit) and a table's (its dimensions, then those) read alike.
- * A row's series joins the label columns that vary across the rows, as a
- * table drawn as a chart names its bars (`chartFromTable`), or every label
- * column when none varies.
- */
-const rowsOf = ({ columns, rows }: CardData): Row[] => {
-    const keys = columns.map(({ key }) => key);
-    const valueAt = keys.indexOf('value');
-    const periodAt = keys.indexOf('period');
-    const unitAt = keys.indexOf('unit');
-
-    if (valueAt < 0 || periodAt < 0) {
-        return [];
-    }
-
-    const labels = keys.flatMap((key, index) => (VALUE_KEYS.has(key) ? [] : [index]));
-    const varying = labels.filter((index) => new Set(rows.map((row) => row[index])).size > 1);
-    const named = varying.length ? varying : labels;
-
-    return rows.flatMap((row) => {
-        const series = named
-            .flatMap((index) => (row[index] == null ? [] : [String(row[index])]))
-            .join(' · ');
-        const period = row[periodAt];
-        const value = row[valueAt];
-        const unit = unitAt < 0 ? null : row[unitAt];
-
-        return series &&
-            typeof period === 'string' &&
-            typeof value === 'number' &&
-            Number.isFinite(value)
-            ? [{ series, period, value, unit: typeof unit === 'string' ? unit : null }]
-            : [];
-    });
 };
 
 /** Whether `error` is a failed dfo-apis read, which `code` names. */
@@ -398,22 +229,6 @@ const permanentRefusal = (error: unknown, card: string | null): SlotRefusal | nu
         ? { card, status: error.status, code: error.code }
         : null;
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?)?$/;
-
-const isoDate = (date: unknown): date is string => typeof date === 'string' && ISO_DATE.test(date);
-
-// When a card's data last changed: a legacy card's `last_refreshed`, else
-// the date its description says its version was prepared or computed.
-const dataDateOf = (
-    info: Parameters<typeof cardDataDates>[0],
-    description: ReturnType<typeof cardDescription> | undefined,
-): string | null =>
-    [
-        cardDataDates(info).lastRefreshed,
-        description?.freshness.prepared,
-        description?.freshness.computed,
-    ].find(isoDate) ?? null;
-
 // A card's date, else, for a snapshot, whose slots keep their frames, the
 // day the share was made. A live slot's own date would take a read of the
 // share's history, which the page does not make.
@@ -422,59 +237,24 @@ const shownChart = (chart: SlotChart, share: ShareCards): ShownChart => ({
     dateModified: chart.dataDate ?? (isoDate(share.snapshotAt) ? share.snapshotAt : null),
 });
 
-// The rows `card` draws from `body`, a slot card read, or null when the view
-// the embed shows (`resolveCardView` with the view the share saved) draws
-// none, as a key number's does not, or the card holds no value.
+// What `card` draws from `body`, a slot card read, under the title the
+// share saved for it, or null for a note or a card that holds no data.
 const chartOf = (
     card: ShareCard,
     body: Record<string, unknown>,
 ): Omit<SlotChart, 'frame'> | null => {
     const widget = drawSlotCard(card.held, body);
+    const facts = widget && cardFactsOf(widget);
 
-    if (!widget || widget.kind === 'text' || !widget.data) {
-        return null;
-    }
-
-    const { view } = resolveCardView(widget, card.view ?? undefined);
-
-    // A key number has no view and draws no rows. A table whose values
-    // cannot chart has none either, and draws itself.
-    if (view === null && widget.kind !== 'table') {
-        return null;
-    }
-
-    const rows = rowsOf(widget.data);
-
-    if (!rows.length) {
-        return null;
-    }
-
-    const description = widget.info && cardDescription(widget.info);
-    const credit = describedCredit(widget.info?.description);
-    const countries = new Set(
-        (description?.about.drawn?.dimensions ?? [])
-            .flatMap(({ values }) => values ?? [])
-            .filter(({ ref }) => /^(?:dcid:)?country\//.test(ref))
-            .map(({ label }) => label.toLowerCase()),
+    return (
+        facts && {
+            ...facts,
+            id: card.id,
+            position: card.position,
+            slot: card.slot,
+            title: card.title ?? facts.title,
+        }
     );
-
-    return {
-        id: card.id,
-        position: card.position,
-        slot: card.slot,
-        title: card.title ?? widgetTitle(widget),
-        measure: description?.about.measure?.label ?? null,
-        lead: clip(description?.lead?.trim() ?? '', LEAD_MAX) || null,
-        dataDate: dataDateOf(widget.info, description),
-        rows,
-        seriesHeading: rows.every(({ series }) => countries.has(series.toLowerCase()))
-            ? 'Country'
-            : 'Series',
-        sources: (widget.info?.sources ?? [])
-            .filter(({ name }) => !credit || credit.names.includes(name))
-            .map(({ name, url, licence }) => ({ name, url, licence })),
-        computed: credit?.computed ?? false,
-    };
 };
 
 const sameFrame = (a: FrameRef, b: FrameRef): boolean => frameKey(a) === frameKey(b);
@@ -550,7 +330,6 @@ export const readShareCards = async (
                           position: index + 1,
                           slot: page.slot,
                           held: page.held,
-                          view: savedView(payload, page.id) ?? null,
                           title: savedTitle(payload, page.id) ?? null,
                       },
                   ]
@@ -564,8 +343,8 @@ export const readShareCards = async (
 
 /**
  * Card `card`'s current read: the chart it draws on the frame its slot
- * serves. A chart, a table, and either one saved in the other's view draw
- * rows; a key number draws none. A refusal a later read will not change
+ * serves. Every data card draws one, in whatever view the share saved, and
+ * a note draws none. A refusal a later read will not change
  * (the slot gone, a card dfo-apis cannot draw, an answer outside its shape)
  * is kept in `refusal`, so the cache keeps it. Any other failed read, a
  * refusal dfo-apis marks `retryable` included, throws its `SharesError` or
@@ -618,7 +397,7 @@ export const cachedShareCards = (backend: SharesBackend, shareId: string): Promi
 /**
  * `readCurrentSlot`, cached per share and card under `libraryShareTag` for
  * `REVALIDATE_SECONDS`, as `cachedShareCards` is. The key holds the whole
- * card, so a card the share saves another view or title for is read afresh.
+ * card, so a card the share saves another title for is read afresh.
  * A failed read keeps this card's last good entry and no other's.
  */
 export const cachedCurrentSlot = (
@@ -671,21 +450,9 @@ const pageChart = async (
     return chart;
 };
 
-// "a", "a and b", "a, b, and c", or the first NAMES_LISTED and a count.
-const listOf = (names: readonly string[]): string => {
-    const items =
-        names.length > NAMES_LISTED
-            ? [...names.slice(0, NAMES_LISTED), `${names.length - NAMES_LISTED} more`]
-            : names;
-
-    return items.length < 3
-        ? items.join(' and ')
-        : `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
-};
-
 type DescriptionParts = {
     measure: string;
-    window: LibraryChartData['window'];
+    window: ChartTable['window'];
     sources: readonly Source[];
     single: boolean;
 };
@@ -743,30 +510,20 @@ const csvHrefOf = (slug: string, chart: SlotChart, { single }: { single: boolean
 };
 
 /**
- * The table and Dataset block of a Library chart drawn from `chart`. The
- * chart of a card share (`single`) names its Dataset by the artifact's
- * title. Each chart of a canvas is named by its own title, or by the
- * artifact's title and its place on the page when it has none. With
- * `labelled`, the table carries that name too.
+ * What the page shows of a Library chart drawn from `chart`: its lead and
+ * source line, and, where its values make rows, their table, CSV link and
+ * Dataset block (`LibraryChartData`). The chart of a card share (`single`)
+ * names its Dataset by the artifact's title. Each chart of a canvas is named
+ * by its own title, or by the artifact's title and its place on the page
+ * when it has none. With `labelled`, the table carries that name too.
  */
 export const chartDataOf = (
     chart: ShownChart,
     artifact: ChartArtifact,
     origin: string,
     { single = true, labelled = false }: { single?: boolean; labelled?: boolean } = {},
-): LibraryChartData | null => {
-    const [first, ...rest] = chart.rows;
-
-    if (!first) {
-        return null;
-    }
-
-    const { rows } = chart;
-    const periodHeading = periodHeadingOf(rows);
-    const window = windowOf(first, rest);
-    const start = monthBound(window.start, false);
-    const end = monthBound(window.end, true);
-    const csvHref = csvHrefOf(artifact.slug, chart, { single });
+): LibraryChartData => {
+    const table = chartTableOf(chart);
     const storedSources = new Map(artifact.sources.map(({ name, url }) => [name, url]));
     // The chart's own sources; else the artifact's, when the artifact is that
     // one chart and DFO did not compute it, since a computed artifact's
@@ -789,69 +546,83 @@ export const chartDataOf = (
             license: licenceOf(licence),
         };
     });
-    const [source] = sources;
-    const named = [
-        ...new Set(
-            sources.map(({ name, license }) =>
-                typeof license === 'object' ? `${name} (${license.name})` : name,
-            ),
-        ),
-    ];
     const title =
         chart.title.trim() ||
         (single ? artifact.title : `${artifact.title}, chart ${chart.position}`);
     const name = single ? artifact.title : title;
     const measure = chart.measure?.trim() || title;
-
-    return {
+    const shown = {
         id: chart.id,
         label: labelled ? name : null,
-        rows,
-        totalRows: rows.length,
-        shownWindow: window,
-        seriesHeading: chart.seriesHeading,
-        periodHeading,
-        window,
-        csvHref,
+        measure,
         lead: chart.lead,
-        sourceLine: named.length
-            ? `${named.length === 1 ? 'Source' : 'Sources'}: ${listOf(named).replace(/\.$/, '')}.`
-            : chart.computed
-              ? 'Source: DFO calculation.'
-              : null,
-        dataset: {
-            '@context': 'https://schema.org',
-            '@type': 'Dataset',
-            name,
-            description: datasetDescription(artifact, chart, { measure, window, sources, single }),
-            url: new URL(artifactPath(artifact.slug), origin).href,
-            temporalCoverage: start === end ? start : `${start}/${end}`,
-            variableMeasured: measure,
-            creator: DFO_ORGANIZATION,
-            publisher: DFO_ORGANIZATION,
-            isAccessibleForFree: true,
-            dateModified: chart.dateModified ?? undefined,
-            includedInDataCatalog: {
-                '@type': 'DataCatalog',
-                name: `${SITE_NAME} Library`,
-                url: new URL('/library', origin).href,
-            },
-            isBasedOn: sources.length ? sources : undefined,
-            license: sources.length === 1 ? source.license : undefined,
-            distribution: {
-                '@type': 'DataDownload',
-                encodingFormat: 'text/csv',
-                contentUrl: new URL(csvHref, origin).href,
-            },
-        },
+        sourceLine: sourceLineOf(sources, { computed: chart.computed }),
+    };
+
+    if (!table) {
+        return {
+            ...shown,
+            rows: [],
+            totalRows: 0,
+            shownWindow: null,
+            window: null,
+            seriesHeading: chart.seriesHeading,
+            periodHeading: 'Year',
+            csvHref: null,
+            dataset: null,
+        };
+    }
+
+    const { window } = table;
+    const start = monthBound(window.start, false);
+    const end = monthBound(window.end, true);
+    const csvHref = csvHrefOf(artifact.slug, chart, { single });
+    const [source] = sources;
+
+    return {
+        ...shown,
+        ...table,
+        csvHref,
+        dataset: chart.rowsCoverFile
+            ? {
+                  '@context': 'https://schema.org',
+                  '@type': 'Dataset',
+                  name,
+                  description: datasetDescription(artifact, chart, {
+                      measure,
+                      window,
+                      sources,
+                      single,
+                  }),
+                  url: new URL(artifactPath(artifact.slug), origin).href,
+                  temporalCoverage: start === end ? start : `${start}/${end}`,
+                  variableMeasured: measure,
+                  creator: DFO_ORGANIZATION,
+                  publisher: DFO_ORGANIZATION,
+                  isAccessibleForFree: true,
+                  dateModified: chart.dateModified ?? undefined,
+                  includedInDataCatalog: {
+                      '@type': 'DataCatalog',
+                      name: `${SITE_NAME} Library`,
+                      url: new URL('/library', origin).href,
+                  },
+                  isBasedOn: sources.length ? sources : undefined,
+                  license: sources.length === 1 ? source.license : undefined,
+                  distribution: {
+                      '@type': 'DataDownload',
+                      encodingFormat: 'text/csv',
+                      contentUrl: new URL(csvHref, origin).href,
+                  },
+              }
+            : null,
     };
 };
 
 /**
- * The table and Dataset block of each chart a Library artifact shows, on the
- * frames its public slots serve, in page order. Each table is cut to the
- * rows `withRowBudget` keeps. The result is empty when no card draws rows,
- * the share's read fails, or it is not done in `deadlineMs`, and leaves out
+ * What the page shows of each data card a Library artifact shows
+ * (`chartDataOf`), on the frames its public slots serve, in page order. Each
+ * table is cut to the rows `withRowBudget` keeps. The result is empty when
+ * the share shows no data card, the share's read fails, or it is not done in `deadlineMs`, and leaves out
  * a card whose own read fails or is not done by then. A read that misses the
  * deadline goes on to fill the cache, and `waitUntil` receives it so the
  * server keeps running it after the response.
@@ -931,10 +702,8 @@ export const libraryChartData = async (
         const labelled = share.cards.length > 1;
 
         return withRowBudget(
-            shown.flatMap(
-                (chart) =>
-                    chartDataOf(shownChart(chart, share), artifact, origin, { single, labelled }) ??
-                    [],
+            shown.map((chart) =>
+                chartDataOf(shownChart(chart, share), artifact, origin, { single, labelled }),
             ),
         );
     } catch (error) {
@@ -1056,7 +825,7 @@ const requestedCard = async (
             continue;
         }
 
-        if (current.chart) {
+        if (current.chart?.rows.length) {
             return { shown, current };
         }
 
@@ -1128,7 +897,7 @@ export const libraryCsvResponse = async (
             chart = current.chart;
         }
 
-        if (!chart) {
+        if (!chart?.rows.length) {
             return noData();
         }
 

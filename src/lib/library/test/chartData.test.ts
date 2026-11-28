@@ -8,13 +8,12 @@ import { DATASET_FRAME, MOVED_FRAME, slotRead } from '../../studio/test/fixtures
 import describedChart from '../../studio/test/fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 import computedCredited from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
 import computedOlder from '../../studio/test/fixtures/descriptions/description-computed-quotient.json' with { type: 'json' };
+import { recentRows, withRowBudget } from '../../share/cardFacts.ts';
 import {
     chartDataOf,
     libraryChartData,
     libraryCsvResponse,
     readFailureResponse,
-    recentRows,
-    withRowBudget,
 } from '../chartData.ts';
 
 const artifact = {
@@ -122,7 +121,7 @@ const slotBody = (
     };
 };
 
-type Card = { kind: 'chart' | 'table'; view?: string };
+type Card = { kind: 'chart' | 'table' | 'key_number'; view?: string };
 
 type Shape = {
     kind: 'card' | 'canvas';
@@ -231,7 +230,7 @@ test('a pinned country chart publishes only its plotted year, exact values and i
         ORIGIN,
     );
 
-    assert.ok(data);
+    assert.ok(data?.dataset);
     assert.deepEqual(
         data.rows,
         countries.map(({ label, value }) => ({
@@ -295,7 +294,7 @@ test('a live chart reports the served period and leaves an unknown licence out',
         ORIGIN,
     );
 
-    assert.ok(data);
+    assert.ok(data?.dataset);
     assert.deepEqual(data.window, { start: '2025-Q2', end: '2025-Q2' });
     assert.deepEqual(
         [data.periodHeading, data.dataset.temporalCoverage],
@@ -398,6 +397,7 @@ const shownChart = (sources: { name: string; url: string | null; licence: string
     seriesHeading: 'Country' as const,
     sources,
     computed: false,
+    rowsCoverFile: true,
 });
 
 test("the artifact's sources stand in for a single chart, and for no chart of a canvas", () => {
@@ -408,9 +408,10 @@ test("the artifact's sources stand in for a single chart, and for no chart of a 
 
     assert.equal(line(true), 'Source: World Development Indicators.');
     assert.equal(line(false), null);
-    assert.equal(second?.dataset.isBasedOn, undefined);
-    assert.equal(second?.dataset.license, undefined);
-    assert.doesNotMatch(second?.dataset.description ?? '', /Source:|World Development Indicators/);
+    assert.ok(second.dataset);
+    assert.equal(second.dataset.isBasedOn, undefined);
+    assert.equal(second.dataset.license, undefined);
+    assert.doesNotMatch(second.dataset.description, /Source:|World Development Indicators/);
     assert.equal(
         chartDataOf(shownChart([{ name: 'OECD', url: null, licence: null }]), artifact, ORIGIN, {
             single: false,
@@ -433,9 +434,9 @@ test("a computed card credits its inputs' sources, else DFO, and never its input
             ORIGIN,
         );
 
-        assert.ok(data);
+        assert.ok(data?.dataset);
 
-        return data;
+        return { ...data, dataset: data.dataset };
     };
     const [current, older] = [await read(computedCredited.input), await read(computedOlder.input)];
 
@@ -549,7 +550,7 @@ test('the pinned CSV serves the frame the page showed from any server after the 
     const csv = (href: string) =>
         libraryCsvResponse(shares, artifact, { ...csvQuery(href), open: true });
 
-    assert.ok(page);
+    assert.ok(page?.csvHref && page.dataset);
     assert.equal(page.csvHref, pinned(DATASET_FRAME));
     assert.equal(page.dataset.distribution.contentUrl, `${ORIGIN}${page.csvHref}`);
     assert.equal(page.dataset.dateModified, undefined);
@@ -619,6 +620,19 @@ for (const [label, refusal, expected] of [
 
 const csvFile = () => Response.json(slotBody('2023', 'unknown'));
 
+// The bar chart with every value missing: a card that draws no rows.
+const valueless = (period: string) => {
+    const chart = barChart(period);
+
+    return {
+        ...chart,
+        series: chart.series.map((series) => ({
+            ...series,
+            points: series.points.map((point) => ({ ...point, value: null })),
+        })),
+    };
+};
+
 for (const [label, slot, file, expected] of [
     [
         'a rate-limited card read answers 429 with its wait, and is read again',
@@ -649,8 +663,8 @@ for (const [label, slot, file, expected] of [
         { status: 404, code: 'not_found', retryAfter: null, reads: 1 },
     ],
     [
-        'a card whose view draws no rows answers 404',
-        () => Response.json(slotBody('2023', 'unknown', keyNumber('2023'))),
+        'a card that holds no value answers 404',
+        () => Response.json(slotBody('2023', 'unknown', valueless('2023'))),
         exported,
         { status: 404, code: 'not_found', retryAfter: null, reads: 1 },
     ],
@@ -750,10 +764,10 @@ test('a canvas serves each card it shows, under its own name and CSV address', a
         data.map(({ id, label, dataset, csvHref }) => [
             id,
             label,
-            dataset.name,
+            dataset?.name,
             csvHref,
-            dataset.temporalCoverage,
-            dataset.dateModified,
+            dataset?.temporalCoverage,
+            dataset?.dateModified,
         ]),
         [
             [
@@ -774,7 +788,7 @@ test('a canvas serves each card it shows, under its own name and CSV address', a
             ],
         ],
     );
-    assert.ok(data.every(({ dataset }) => dataset.description !== artifact.description));
+    assert.ok(data.every(({ dataset }) => dataset && dataset.description !== artifact.description));
     assert.deepEqual(reads.toSorted(), [1, 2]);
 
     const csv = async (card: string | null) => {
@@ -858,7 +872,7 @@ test("a canvas of one chart keeps the chart's own name and card address", async 
 
     assert.deepEqual(rest, []);
     assert.deepEqual(
-        [data?.label, data?.dataset.name, data?.dataset.distribution.contentUrl],
+        [data?.label, data?.dataset?.name, data?.dataset?.distribution.contentUrl],
         [null, 'Spending as a chart', `${ORIGIN}${pinned(DATASET_FRAME, { card: 'spend' })}`],
     );
 });
@@ -896,7 +910,8 @@ const plotted = countries.map(({ label, value }) => ({
     unit: 'USD',
 }));
 
-// A key number of the same measure: a card that draws no rows.
+// A key number of the same measure, as dfo-apis serves a stat card: its one
+// headline value.
 const keyNumber = (period: string) => ({
     type: 'stat_card',
     title: describedChart.component.title,
@@ -910,9 +925,14 @@ for (const [label, component, card, rows] of [
     ['a table saved as a bar chart', countryTable, { kind: 'table', view: 'chart-bar' }, plotted],
     ['a table in its own view', countryTable, { kind: 'table' }, plotted],
     ['a chart saved as a table', barChart, { kind: 'chart', view: 'chart-table' }, plotted],
-    ['a key number', keyNumber, { kind: 'chart' }, null],
+    [
+        'a key number',
+        keyNumber,
+        { kind: 'key_number' },
+        [{ series: 'Kenya', period: '2023', value: 91.127, unit: 'USD' }],
+    ],
 ] as const) {
-    test(`${label} serves the rows its saved view draws`, async () => {
+    test(`${label} serves the rows its values make, whatever view the share saved`, async () => {
         const [data] = await libraryChartData(
             backend(
                 'snapshot',
@@ -926,6 +946,89 @@ for (const [label, component, card, rows] of [
         assert.deepEqual(data?.rows ?? null, rows);
     });
 }
+
+test("a key number's card shows its lead, source line, CSV link, headings and Dataset", async () => {
+    const body = slotBody('2023', 'CC BY 4.0', keyNumber('2023'));
+
+    const description: Record<string, unknown> = body.resolved_payload.description;
+
+    description['lead'] = 'Kenya spent US$91 per person on health in 2023.';
+
+    const shares = backend('snapshot', () => Response.json(body), { kind: 'key_number' });
+    const [data] = await libraryChartData(shares, artifact, ORIGIN);
+    const csv = await libraryCsvResponse(shares, artifact, {
+        card: null,
+        frame: DATASET_FRAME,
+        open: true,
+    });
+
+    assert.ok(data);
+    assert.deepEqual(
+        [data.lead, data.sourceLine, data.csvHref, data.dataset?.distribution.contentUrl],
+        [
+            'Kenya spent US$91 per person on health in 2023.',
+            'Source: World Development Indicators (CC BY 4.0).',
+            pinned(DATASET_FRAME),
+            `${ORIGIN}${pinned(DATASET_FRAME)}`,
+        ],
+    );
+    assert.deepEqual(
+        [data.seriesHeading, data.periodHeading, data.window, data.totalRows],
+        ['Country', 'Year', { start: '2023', end: '2023' }, 1],
+    );
+    assert.deepEqual(
+        [csv.status, await csv.text()],
+        [200, `slot 2 on ${DATASET_FRAME.spec_id}@${DATASET_FRAME.content_version}\r\n`],
+    );
+});
+
+test('a key number with a change keeps its row and CSV link, and no Dataset claims its file', async () => {
+    const shares = backend(
+        'snapshot',
+        () =>
+            Response.json(
+                slotBody('2023', 'CC BY 4.0', {
+                    ...keyNumber('2023'),
+                    change: { derivation: 'difference', basis: ['2019', '2023'], value: 12.5 },
+                }),
+            ),
+        { kind: 'key_number' },
+    );
+    const [data] = await libraryChartData(shares, artifact, ORIGIN);
+
+    assert.ok(data);
+    assert.deepEqual(
+        [data.rows.map(({ period }) => period), data.csvHref, data.dataset],
+        [['2023'], pinned(DATASET_FRAME), null],
+    );
+});
+
+test('a card whose values make no rows shows its lead and source line, with no table, CSV or Dataset', async () => {
+    const body = slotBody('2023', 'CC BY 4.0', valueless('2023'));
+    const description: Record<string, unknown> = body.resolved_payload.description;
+
+    description['lead'] = 'Health spending per person, by country.';
+
+    const [data, ...rest] = await libraryChartData(
+        backend('snapshot', () => Response.json(body)),
+        artifact,
+        ORIGIN,
+    );
+
+    assert.deepEqual(rest, []);
+    assert.ok(data);
+    assert.deepEqual(
+        [data.lead, data.sourceLine, data.rows, data.window, data.csvHref, data.dataset],
+        [
+            'Health spending per person, by country.',
+            'Source: World Development Indicators (CC BY 4.0).',
+            [],
+            null,
+            null,
+            null,
+        ],
+    );
+});
 
 test('the page shows the wording of its current read on an unmoved frame', async () => {
     let measure = 'current health expenditure per capita';
@@ -950,7 +1053,7 @@ test('the page shows the wording of its current read on an unmoved frame', async
 
     const [data] = await libraryChartData(shares, artifact, ORIGIN);
 
-    assert.equal(data?.dataset.variableMeasured, 'health expenditure per person');
+    assert.equal(data?.dataset?.variableMeasured, 'health expenditure per person');
 });
 
 test('a pinned read dfo-apis answers on another frame is refused and not kept', async () => {
@@ -1074,7 +1177,7 @@ for (const [label, description, check] of [
             ORIGIN,
         );
 
-        assert.ok(data);
+        assert.ok(data?.dataset);
         check(data.dataset.description);
     });
 }
@@ -1193,7 +1296,7 @@ test('a page cuts a large table to its newest periods and links the whole frame'
         ORIGIN,
     );
 
-    assert.ok(data);
+    assert.ok(data?.dataset);
     assert.deepEqual(
         [data.rows.length, data.totalRows, data.shownWindow, data.window],
         [240, 300, { start: '2016', end: '2023' }, { start: '2014', end: '2023' }],
