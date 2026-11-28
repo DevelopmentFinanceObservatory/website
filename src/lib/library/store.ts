@@ -557,15 +557,13 @@ export const updateArtifact = (
         }),
     );
 
-/** The text fields, revision, mode and share of artifact `id` while it is
+/** The text, topics, revision, mode and share of artifact `id` while it is
  *  on show, else null. The edit route checks the fields an edit changes
- *  against them, and a live artifact's cards through its share. */
+ *  against them, answers a stale edit with them, and checks a live
+ *  artifact's cards through its share. */
 export const artifactText = async (
     id: string,
-): Promise<
-    | (Omit<ArtifactText, 'topics'> & { revision: number; mode: ArtifactMode; shareId: string })
-    | null
-> => {
+): Promise<(ArtifactText & { revision: number; mode: ArtifactMode; shareId: string }) | null> => {
     const [row] = await db
         .select({
             title: libraryArtifact.title,
@@ -580,7 +578,9 @@ export const artifactText = async (
         .where(and(eq(libraryArtifact.id, id), live));
 
     // The check constraint on `mode` holds it to ArtifactMode.
-    return row ? { ...row, mode: row.mode as ArtifactMode } : null;
+    return row
+        ? { ...row, mode: row.mode as ArtifactMode, topics: (await topicsOf([id])).get(id) ?? [] }
+        : null;
 };
 
 /** An artifact's slug and the share the Library made for it, with that
