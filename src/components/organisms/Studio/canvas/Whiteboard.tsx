@@ -1,7 +1,7 @@
 'use client';
 
 import classNames from 'classnames';
-import { type MutableRefObject, useEffect, useMemo, useRef } from 'react';
+import { type MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import BeaconLayer from './BeaconLayer';
@@ -14,9 +14,11 @@ import {
     effectiveKind,
     FILTER_KIND,
     GAP,
+    isSparkline,
     resolveCardView,
     widgetTitle,
 } from './layout';
+import ReadableImage, { type ReadableImageRequest } from './ReadableImage';
 import { moveTo, rectsOf, step } from './rows';
 import { useArrivals } from './useArrivals';
 import { useBoardView } from './useBoardView';
@@ -207,7 +209,18 @@ const Whiteboard = ({
     // a ref: the button that asks for it is rendered inside the very card
     // being photographed, and the sheet already labels each slot with its
     // widget id.
-    const saveCardImage = (id: string, title: string) => {
+    //
+    // A sparkline leaves out the source line, so its image is the readable
+    // card instead, drawn out of sight by ReadableImage. One is drawn at a
+    // time.
+    const [readableImage, setReadableImage] = useState<ReadableImageRequest | null>(null);
+    const saveCardImage = (id: string, title: string, readable: ReadableImageRequest | null) => {
+        if (readable) {
+            setReadableImage((pending) => pending ?? readable);
+
+            return;
+        }
+
         const node = cardNode(id);
 
         if (!node) {
@@ -487,6 +500,11 @@ const Whiteboard = ({
                     isText || effectiveKind(widget, cardView ?? undefined) === 'table';
                 const size = rows.size[widget.id];
                 const dimmed = !!dimKind && effectiveKind(widget, views[widget.id]) !== dimKind;
+                // The chart a sparkline card draws, for its image (ReadableImage).
+                const sparkSource =
+                    cardView && isSparkline(widget, cardView, size?.w ?? slot.w)
+                        ? chartSource
+                        : null;
                 const unitOffer =
                     onChangeUnit && !readOnly && !isLeaving ? cardUnitOffer(widget) : null;
                 const extras: CardExtras = {
@@ -507,7 +525,23 @@ const Whiteboard = ({
                     // card included — it is the card's own face, not its
                     // data, so there is nothing to have or lack.
                     onDownloadImage:
-                        isLeaving || readOnly ? null : () => saveCardImage(widget.id, title),
+                        isLeaving || readOnly
+                            ? null
+                            : () =>
+                                  saveCardImage(
+                                      widget.id,
+                                      title,
+                                      sparkSource && cardView
+                                          ? {
+                                                widget,
+                                                view: cardView,
+                                                chartSource: sparkSource,
+                                                ratio: ratios[widget.id],
+                                                extras,
+                                                name: cardImageName(title),
+                                            }
+                                          : null,
+                                  ),
                     onEdit: isText ? () => onEditText(widget.id) : () => onEditTitle(widget.id),
                     editLabel: isText ? 'Edit Card' : 'Edit Title',
                     note: isText ? undefined : notes[widget.id],
@@ -647,6 +681,16 @@ const Whiteboard = ({
                 // portal, and centres on the window like the dim does.
                 return focused ? createPortal(slotNode, document.body, widget.id) : slotNode;
             })}
+
+            {readableImage && (
+                <ReadableImage
+                    request={readableImage}
+                    scale={f}
+                    theme={theme}
+                    cell={CELL}
+                    onDone={() => setReadableImage(null)}
+                />
+            )}
         </div>
     );
 };
