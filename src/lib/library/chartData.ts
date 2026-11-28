@@ -35,11 +35,7 @@
 
 import { unstable_cache } from 'next/cache.js';
 
-import {
-    type CardView,
-    resolveCardView,
-    widgetTitle,
-} from '../../components/organisms/Studio/canvas/layout.ts';
+import { widgetTitle } from '../../components/organisms/Studio/canvas/layout.ts';
 import { asRecord } from '../asRecord.ts';
 import {
     bodyBytes,
@@ -109,8 +105,6 @@ const LIBRARY_EVENTS: ReadEvents = {
     unframed: 'library_slot_unframed',
 };
 
-const CARD_VIEWS: readonly CardView[] = ['chart-bar', 'chart-line', 'chart-table'];
-
 type ChartArtifact = Pick<
     LibraryArtifact,
     'slug' | 'shareId' | 'title' | 'description' | 'sources'
@@ -142,15 +136,13 @@ type Dataset = {
  * A card of a share's page that draws from a slot, as the share's entry
  * keeps it: its payload id, its place among the cards the page shows (from
  * 1), its slot, the card the page holds until the slot fills it, and the
- * view and title the share saved for it. Plain JSON, so the cache can hold
- * it.
+ * title the share saved for it. Plain JSON, so the cache can hold it.
  */
 export type ShareCard = {
     id: string;
     position: number;
     slot: number;
     held: Widget;
-    view: CardView | null;
     title: string | null;
 };
 
@@ -355,13 +347,6 @@ const monthBound = (period: string, end: boolean): string => {
     return `${year}-${String(month).padStart(2, '0')}`;
 };
 
-// The view the share's payload saved for card `id`, which the embed draws.
-const savedView = (payload: unknown, id: string): CardView | undefined => {
-    const view = asRecord(asRecord(payload)?.['views'])?.[id];
-
-    return CARD_VIEWS.find((known) => known === view);
-};
-
 // The title the card was renamed to in the share, which the embed shows.
 const savedTitle = (payload: unknown, id: string): string | undefined => {
     const title = asRecord(asRecord(payload)?.['titles'])?.[id];
@@ -446,9 +431,10 @@ const shownChart = (chart: SlotChart, share: ShareCards): ShownChart => ({
     dateModified: chart.dataDate ?? (isoDate(share.snapshotAt) ? share.snapshotAt : null),
 });
 
-// The rows `card` draws from `body`, a slot card read, or null when the view
-// the embed shows (`resolveCardView` with the view the share saved) draws
-// none, as a key number's does not, or the card holds no value.
+// The rows `card` draws from `body`, a slot card read, or null when it is a
+// note or holds no value. A chart, a table in any view and a key number
+// carry their values in `data`, whatever view the share saved; a key
+// number's is its one headline value.
 const chartOf = (
     card: ShareCard,
     body: Record<string, unknown>,
@@ -456,14 +442,6 @@ const chartOf = (
     const widget = drawSlotCard(card.held, body);
 
     if (!widget || widget.kind === 'text' || !widget.data) {
-        return null;
-    }
-
-    const { view } = resolveCardView(widget, card.view ?? undefined);
-
-    // A key number has no view and draws no rows. A table whose values
-    // cannot chart has none either, and draws itself.
-    if (view === null && widget.kind !== 'table') {
         return null;
     }
 
@@ -589,7 +567,6 @@ export const shareCardsOf = (share: ShareRecord): ShareCards => {
                           position: index + 1,
                           slot: page.slot,
                           held: page.held,
-                          view: savedView(payload, page.id) ?? null,
                           title: savedTitle(payload, page.id) ?? null,
                       },
                   ]

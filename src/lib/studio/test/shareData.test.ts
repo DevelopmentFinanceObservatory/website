@@ -20,24 +20,39 @@ const countries = [
     { ref: 'country/NER', label: 'Niger', value: 649.3679 },
 ];
 
-// dfo-apis' read of a slot whose bar chart plots `countries` in `period`.
-const slotBody = (period: string) => {
+// A bar chart plotting `countries` in `period`.
+const barChart = (period: string) => ({
+    ...describedChart.component,
+    type: 'bar_chart',
+    category_axis: { mode: 'entity', category_dimension: 'country', period },
+    series: countries.map(({ label, value }) => ({
+        label,
+        unit: 'USD',
+        points: [{ period, value }],
+    })),
+});
+
+// A key number of the same measure, as dfo-apis serves a stat card: its one
+// headline value, Kenya's in `period`.
+const keyNumber = (period: string) => ({
+    type: 'stat_card',
+    title: describedChart.component.title,
+    value: countries[0].value,
+    label: countries[0].label,
+    period,
+    unit: 'USD',
+});
+
+// dfo-apis' read of a slot whose card is `component`, by default a bar chart
+// of `countries` in `period`.
+const slotBody = (period: string, component: Record<string, unknown> = barChart(period)) => {
     const body = slotRead('cmp_test', 2, DATASET_FRAME);
 
     return {
         ...body,
         resolved_payload: {
             ...body.resolved_payload,
-            component: {
-                ...describedChart.component,
-                type: 'bar_chart',
-                category_axis: { mode: 'entity', category_dimension: 'country', period },
-                series: countries.map(({ label, value }) => ({
-                    label,
-                    unit: 'USD',
-                    points: [{ period, value }],
-                })),
-            },
+            component,
             description: {
                 ...describedChart.description,
                 lead: LEAD,
@@ -115,9 +130,10 @@ const backend = (
     },
 });
 
-// A card share whose one card, `health`, reads slot 2.
-const cardShare = (mode: ShareRecord['mode']) =>
-    record('card', mode, [{ id: 'health', kind: 'chart', turn: 1, slot: 1 }], [2]);
+// A card share whose one card, `health`, a chart unless `kind` says
+// otherwise, reads slot 2.
+const cardShare = (mode: ShareRecord['mode'], kind = 'chart') =>
+    record('card', mode, [{ id: 'health', kind, turn: 1, slot: 1 }], [2]);
 
 // The page's CSV link for slot `slot`, pinned to the fixture's frame.
 const pinnedCsv = (slot: number) =>
@@ -125,37 +141,42 @@ const pinnedCsv = (slot: number) =>
 
 beforeEach(nextCache.clear);
 
-test("a card share's section shows its card's table, lead, sources and pinned CSV link", async () => {
-    const cards = await shareChartData(
-        backend(() => Response.json(slotBody('2023'))),
-        cardShare('live'),
-    );
+for (const [kind, component, rows] of [
+    ['chart', barChart('2023'), rowsIn('2023')],
+    ['key_number', keyNumber('2023'), rowsIn('2023').slice(0, 1)],
+] as const) {
+    test(`a card share's ${kind} section shows its table, lead, sources and pinned CSV link`, async () => {
+        const cards = await shareChartData(
+            backend(() => Response.json(slotBody('2023', component))),
+            cardShare('live', kind),
+        );
 
-    assert.deepEqual(
-        cards.map(({ id, title, caption, lead, sourceLine, csvHref, rows, window }) => ({
-            id,
-            title,
-            caption,
-            lead,
-            sourceLine,
-            csvHref,
-            rows,
-            window,
-        })),
-        [
-            {
-                id: 'health',
-                title: 'Health spending per person',
-                caption: 'current health expenditure per capita',
-                lead: LEAD,
-                sourceLine: 'Source: World Development Indicators (CC BY 4.0).',
-                csvHref: pinnedCsv(2),
-                rows: rowsIn('2023'),
-                window: { start: '2023', end: '2023' },
-            },
-        ],
-    );
-});
+        assert.deepEqual(
+            cards.map(({ id, title, caption, lead, sourceLine, csvHref, rows, window }) => ({
+                id,
+                title,
+                caption,
+                lead,
+                sourceLine,
+                csvHref,
+                rows,
+                window,
+            })),
+            [
+                {
+                    id: 'health',
+                    title: 'Health spending per person',
+                    caption: 'current health expenditure per capita',
+                    lead: LEAD,
+                    sourceLine: 'Source: World Development Indicators (CC BY 4.0).',
+                    csvHref: pinnedCsv(2),
+                    rows,
+                    window: { start: '2023', end: '2023' },
+                },
+            ],
+        );
+    });
+}
 
 test("a conversation share's section lists its data cards in canvas order and skips notes", async () => {
     const share = record(
@@ -454,14 +475,22 @@ const DATA_LINK = { label: 'Data and sources', href: `/s/${SHARE}` };
 const CSV_LINK = { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=2` };
 const SOURCE_LINE = 'Source: World Development Indicators (CC BY 4.0).';
 
-for (const [label, slot, body] of [
+for (const [label, kind, slot, body] of [
     [
         "a card share's fallback carries its lead, its source and links to its page and CSV",
+        'chart',
         () => Response.json(slotBody('2023')),
         { lines: [LEAD, SOURCE_LINE], links: [DATA_LINK, CSV_LINK] },
     ],
     [
+        "a key number's fallback carries its lead, its source and links to its page and CSV",
+        'key_number',
+        () => Response.json(slotBody('2023', keyNumber('2023'))),
+        { lines: [LEAD, SOURCE_LINE], links: [DATA_LINK, CSV_LINK] },
+    ],
+    [
         'a card whose read fails gives the links alone',
+        'chart',
         () => Response.json({ code: 'service_unavailable' }, { status: 503 }),
         { lines: [], links: [DATA_LINK, CSV_LINK] },
     ],
@@ -470,7 +499,7 @@ for (const [label, slot, body] of [
         t.mock.method(console, 'warn', () => {});
         t.mock.method(console, 'error', () => {});
 
-        assert.deepEqual(await fallbackOf(cardShare('live'), slot), {
+        assert.deepEqual(await fallbackOf(cardShare('live', kind), slot), {
             status: 200,
             body,
         });

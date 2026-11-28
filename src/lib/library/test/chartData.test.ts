@@ -122,7 +122,7 @@ const slotBody = (
     };
 };
 
-type Card = { kind: 'chart' | 'table'; view?: string };
+type Card = { kind: 'chart' | 'table' | 'key_number'; view?: string };
 
 type Shape = {
     kind: 'card' | 'canvas';
@@ -619,6 +619,19 @@ for (const [label, refusal, expected] of [
 
 const csvFile = () => Response.json(slotBody('2023', 'unknown'));
 
+// The bar chart with every value missing: a card that draws no rows.
+const valueless = (period: string) => {
+    const chart = barChart(period);
+
+    return {
+        ...chart,
+        series: chart.series.map((series) => ({
+            ...series,
+            points: series.points.map((point) => ({ ...point, value: null })),
+        })),
+    };
+};
+
 for (const [label, slot, file, expected] of [
     [
         'a rate-limited card read answers 429 with its wait, and is read again',
@@ -649,8 +662,8 @@ for (const [label, slot, file, expected] of [
         { status: 404, code: 'not_found', retryAfter: null, reads: 1 },
     ],
     [
-        'a card whose view draws no rows answers 404',
-        () => Response.json(slotBody('2023', 'unknown', keyNumber('2023'))),
+        'a card that holds no value answers 404',
+        () => Response.json(slotBody('2023', 'unknown', valueless('2023'))),
         exported,
         { status: 404, code: 'not_found', retryAfter: null, reads: 1 },
     ],
@@ -896,7 +909,8 @@ const plotted = countries.map(({ label, value }) => ({
     unit: 'USD',
 }));
 
-// A key number of the same measure: a card that draws no rows.
+// A key number of the same measure, as dfo-apis serves a stat card: its one
+// headline value.
 const keyNumber = (period: string) => ({
     type: 'stat_card',
     title: describedChart.component.title,
@@ -910,7 +924,12 @@ for (const [label, component, card, rows] of [
     ['a table saved as a bar chart', countryTable, { kind: 'table', view: 'chart-bar' }, plotted],
     ['a table in its own view', countryTable, { kind: 'table' }, plotted],
     ['a chart saved as a table', barChart, { kind: 'chart', view: 'chart-table' }, plotted],
-    ['a key number', keyNumber, { kind: 'chart' }, null],
+    [
+        'a key number',
+        keyNumber,
+        { kind: 'key_number' },
+        [{ series: 'Kenya', period: '2023', value: 91.127, unit: 'USD' }],
+    ],
 ] as const) {
     test(`${label} serves the rows its saved view draws`, async () => {
         const [data] = await libraryChartData(
@@ -926,6 +945,41 @@ for (const [label, component, card, rows] of [
         assert.deepEqual(data?.rows ?? null, rows);
     });
 }
+
+test("a key number's card shows its lead, source line, CSV link, headings and Dataset", async () => {
+    const body = slotBody('2023', 'CC BY 4.0', keyNumber('2023'));
+
+    const description: Record<string, unknown> = body.resolved_payload.description;
+
+    description['lead'] = 'Kenya spent US$91 per person on health in 2023.';
+
+    const shares = backend('snapshot', () => Response.json(body), { kind: 'key_number' });
+    const [data] = await libraryChartData(shares, artifact, ORIGIN);
+    const csv = await libraryCsvResponse(shares, artifact, {
+        card: null,
+        frame: DATASET_FRAME,
+        open: true,
+    });
+
+    assert.ok(data);
+    assert.deepEqual(
+        [data.lead, data.sourceLine, data.csvHref, data.dataset.distribution.contentUrl],
+        [
+            'Kenya spent US$91 per person on health in 2023.',
+            'Source: World Development Indicators (CC BY 4.0).',
+            pinned(DATASET_FRAME),
+            `${ORIGIN}${pinned(DATASET_FRAME)}`,
+        ],
+    );
+    assert.deepEqual(
+        [data.seriesHeading, data.periodHeading, data.window, data.totalRows],
+        ['Country', 'Year', { start: '2023', end: '2023' }, 1],
+    );
+    assert.deepEqual(
+        [csv.status, await csv.text()],
+        [200, `slot 2 on ${DATASET_FRAME.spec_id}@${DATASET_FRAME.content_version}\r\n`],
+    );
+});
 
 test('the page shows the wording of its current read on an unmoved frame', async () => {
     let measure = 'current health expenditure per capita';
