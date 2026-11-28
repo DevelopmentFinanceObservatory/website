@@ -393,6 +393,7 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
         doc,
         readOnly: !account,
         initialLayout: sharedSaved?.layout,
+        initialOrder: sharedSaved?.order,
     });
     const { buildSnapshot } = save;
 
@@ -502,7 +503,7 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
         window.history.replaceState(null, '', `/studio/${saved.id}`);
         saved.widgets.forEach((widget) => trackedCards.current.add(widget.id));
         logRefusedDescriptions(saved.widgets);
-        save.track(saved.id, saved.layout);
+        save.track(saved.id, saved.layout, saved.order);
         doc.load(saved);
         setQuery(saved.title);
         chat.hydrate(saved);
@@ -615,6 +616,13 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
         editedCanvasCards(chat.canvas, chat.pendingCards, (canvas) =>
             doc.visibleWidgets(chat.widgets, canvas, chat.owedRemovals),
         ),
+    );
+
+    // The turn each chat card came in, so the canvas lands a turn's cards
+    // together.
+    const cardTurns = useMemo(
+        () => Object.fromEntries(chat.widgets.map((widget) => [widget.id, widget.turn])),
+        [chat.widgets],
     );
 
     useLayoutEffect(() => {
@@ -889,7 +897,9 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
                         onEditNote={modals.note.show}
                         onRemoveNote={doc.removeNote}
                         initialLayout={save.openedLayout}
+                        initialOrder={save.openedOrder}
                         onLayoutChange={save.handleLayoutChange}
+                        turns={cardTurns}
                         replacedIds={doc.replacedIds}
                         flyToCardRef={flyToCardRef}
                         theme={derivedTheme}
@@ -912,7 +922,7 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
                         onDownload={setDownloadCardId}
                         readOnly={readOnly}
                         // A viewer may resize a share's cards for
-                        // themselves: the layout and ratios stay in this
+                        // themselves: the sizes and shapes stay in this
                         // page (a share has no conversation id, so
                         // useConversationSave saves nothing).
                         resizable={readOnly}

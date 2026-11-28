@@ -1,4 +1,5 @@
 // Relative .ts imports, so the node test runner loads this module as it is.
+import type { FitReport } from './cards/types.ts';
 import { clamp, GAP, type Rect } from './layout.ts';
 
 /**
@@ -8,16 +9,6 @@ import { clamp, GAP, type Rect } from './layout.ts';
  * state: a row wider than the view wraps onto further lines and keeps its
  * cards. Pure functions over `RowsState`, with no React and no DOM.
  */
-
-// Mirrors `FitReport` in `cards/types.ts`.
-export type FitReport = {
-    rows: number;
-    width: number;
-    settled: boolean;
-    shaped: boolean;
-    flex: { min: number; max: number; ideal: number };
-    asked?: number;
-};
 
 export type CardSize = {
     w: number; // the card's own width
@@ -56,6 +47,8 @@ export type ArriveContext = {
 };
 
 export type LoadingCard = { id: string; small: boolean };
+
+export type { FitReport };
 
 const BAND = 1; // how far the new-row zone at a row boundary reaches into each row
 const DEEP = 0.75; // how far inside another zone the pointer goes before the target changes

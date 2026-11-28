@@ -17,10 +17,12 @@ type CardBodyProps = {
     scale: number;
     theme: ThemeDerived;
     // Every card reports the rows its content needs, with the heights it can
-    // take (FitReport). A stat card's slot only grows to them (useSlots'
-    // fitRows). A one-series line view narrower than its readable width
+    // take (FitReport). A one-series line view narrower than its readable width
     // draws as a sparkline (layout's isSparkline).
     widthCells: number;
+    // The card's own width when it is drawn narrower (a view narrower than
+    // the card); its form follows this width.
+    ownWidth?: number;
     // The card's current height in cells. A chart keeps it while it fits.
     heightCells?: number;
     onFit: (report: FitReport) => void;
@@ -48,6 +50,7 @@ const CardBody = ({
     scale,
     theme,
     widthCells,
+    ownWidth,
     heightCells,
     onFit,
     ratio,
@@ -99,7 +102,7 @@ const CardBody = ({
                 pitch={pitch}
                 onPitch={onPitch}
                 ask={ask}
-                spark={isSparkline(widget, view, widthCells)}
+                spark={isSparkline(widget, view, ownWidth ?? widthCells)}
                 {...extras}
             />
         );

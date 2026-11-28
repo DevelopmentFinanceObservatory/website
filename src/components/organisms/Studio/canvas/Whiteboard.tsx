@@ -13,20 +13,17 @@ import {
     effectiveKind,
     FILTER_KIND,
     GAP,
-    heightIsDerived,
-    heightIsFree,
-    gripRange,
     resolveCardView,
     widgetTitle,
 } from './layout';
 import { useArrivals } from './useArrivals';
 import { useBoardView } from './useBoardView';
-import { DRAG_SLACK, useCardDrag } from './useCardDrag';
+import { useCardDrag } from './useCardDrag';
 import { useCardResize } from './useCardResize';
 import { useFilterFly } from './useFilterFly';
 import { usePan } from './usePan';
 import { useShockwave } from './useShockwave';
-import { useSlots } from './useSlots';
+import { type SavedBoard, useSlots } from './useSlots';
 import styles from './Whiteboard.module.scss';
 
 import GridPattern, { GRID_CELL } from '@/components/atoms/GridPattern/GridPattern';
@@ -66,11 +63,15 @@ export type WhiteboardProps = {
     notes: Record<string, string>;
     onEditNote: (id: string) => void;
     onRemoveNote: (id: string) => void;
-    // A restored conversation's saved card rects — newcomers found here mount
-    // straight into their old spot and size instead of auto-placing.
+    // A restored conversation's saved board: the cards it names take their
+    // saved places, by the saved rows when it has them and by the rects
+    // otherwise. Read once each time it changes.
     initialLayout?: CardLayout;
-    // Reports the live layout after every settle, for persistence.
-    onLayoutChange?: (layout: CardLayout) => void;
+    initialOrder?: string[][][];
+    // Reports the board after every change, for persistence.
+    onLayoutChange?: (saved: SavedBoard) => void;
+    // The turn each harness card came in, so a turn's cards land together.
+    turns: Record<string, number>;
     // Cards that replaced another in its slot, new id → old id: each keeps
     // the old card's place and size.
     replacedIds?: Record<string, string>;
@@ -103,8 +104,7 @@ export type WhiteboardProps = {
     // alone — a share has no conversation to save them to.
     resizable?: boolean;
     // A one-card share: the card sits in the middle of the view (re-centred
-    // as the view resizes) instead of at its saved spot, and the sheet is a
-    // still — no shockwaves.
+    // as the view resizes), and the sheet is a still — no shockwaves.
     centerSingle?: boolean;
     // A live share's canvas: each data card's refresh state, handed to the
     // card with the share's id and creation time. Absent for a snapshot and
@@ -113,11 +113,11 @@ export type WhiteboardProps = {
 };
 
 /**
- * The whiteboard sheet: cards pinned to exact pattern cells, its own grid
- * layer scrolling along, drag-to-rearrange by a card's head row and frame,
- * corner resize, background panning, off-screen beacons and the arrival
- * shockwave. The sheet hugs its content in both axes (plus slack while
- * dragging) — the viewport is just a window onto it.
+ * The whiteboard sheet: cards laid out in rows on exact pattern cells
+ * (useSlots), its own grid layer scrolling along, drag-to-rearrange by a
+ * card's head row and frame, corner resize, background panning, off-screen
+ * beacons and the arrival shockwave. The sheet is as wide as the view and as
+ * tall as its rows, and scrolls down only.
  */
 const Whiteboard = ({
     widgets,
@@ -136,7 +136,9 @@ const Whiteboard = ({
     onEditNote,
     onRemoveNote,
     initialLayout,
+    initialOrder,
     onLayoutChange,
+    turns,
     replacedIds,
     flyToCardRef,
     theme,
@@ -162,14 +164,12 @@ const Whiteboard = ({
     // On a phone the panel covers the sheet anyway, so the card stays put.
     const isPhone = useIsPhone();
     const { view, origin, viewCols } = useBoardView(boardRef, CELL);
-    // The layout is in cells, so it's the SAME arrangement on every screen —
-    // on a phone the cells are just smaller (useGridCell fits them to the
-    // width) and the sheet pans.
-    const { slots, setSlots, fitRows, raise } = useSlots({
+    const { slots, rows, height, fitCard, update, raise } = useSlots({
         widgets,
-        pinnedIds,
         views,
+        turns,
         initialLayout,
+        initialOrder,
         viewCols,
         onLayoutChange,
         replacedIds,
@@ -188,7 +188,18 @@ const Whiteboard = ({
 
         void downloadCardImage(node, cardImageName(title));
     };
-    const dragging = useCardDrag({ boardRef, CELL, f, slots, setSlots, raise, widgetIds });
+    const dragging = useCardDrag({
+        boardRef,
+        CELL,
+        f,
+        origin,
+        slots,
+        rows,
+        cols: viewCols,
+        update,
+        raise,
+        widgetIds,
+    });
     const pan = usePan(boardRef);
     const { canvasRef: fxCanvasRef, spawnWave } = useShockwave({
         boardRef,
@@ -200,34 +211,16 @@ const Whiteboard = ({
         enabled: !centerSingle,
     });
 
-    const { drag, grab, dragged, swap, landing } = dragging;
-
-    // The sheet hugs its content in both axes: it reaches to the outermost
-    // card (and the live landing hint), plus slack cells while dragging so
-    // there's always room to keep going. min-width/height:100% cover the
-    // empty state — the view is never smaller than the window.
-    const swapPartner = swap ? slots[swap.id] : undefined;
-    const bottomRow = Math.max(
-        0,
-        ...Object.values(slots).map((slot) => slot.row + slot.h),
-        landing && dragged ? landing.row + dragged.h : 0,
-        swap && swapPartner ? swap.theirRow + swapPartner.h : 0,
-    );
-    const rightCol = Math.max(
-        0,
-        ...Object.values(slots).map((slot) => slot.col + slot.w),
-        landing && dragged ? landing.col + dragged.w : 0,
-        swap && swapPartner ? swap.theirCol + swapPartner.w : 0,
-    );
+    const { drag, grab, held } = dragging;
 
     const resizing = useCardResize({
         boardRef,
         CELL,
         f,
-        slots,
-        setSlots,
-        pinnedIds,
-        extent: { rightCol, bottomRow },
+        rows,
+        cols: viewCols,
+        update,
+        height,
     });
 
     useArrivals({
@@ -277,16 +270,9 @@ const Whiteboard = ({
         <div
             ref={boardRef}
             className={classNames(styles.board, pan.panning && styles.boardPanning)}
-            style={{
-                width:
-                    origin.x +
-                    Math.max(rightCol + GAP + (drag ? DRAG_SLACK : 0), resizing.floor?.cols ?? 0) *
-                        CELL,
-                height:
-                    origin.y +
-                    Math.max(bottomRow + GAP + (drag ? DRAG_SLACK : 0), resizing.floor?.rows ?? 0) *
-                        CELL,
-            }}
+            // As wide as the view, and as tall as the rows with a cell of air
+            // below; min-height covers the empty state.
+            style={{ height: origin.y + (Math.max(height, resizing.floor ?? 0) + GAP) * CELL }}
             onPointerDown={pan.startPan}
             onPointerMove={pan.movePan}
             onPointerUp={pan.endPan}
@@ -337,44 +323,26 @@ const Whiteboard = ({
 
             {/* The vacated slot stays visible as a ghost outline until the
                 card is dropped (per the design). */}
-            {dragged && (
+            {held && (
                 <span
                     className={styles.ghost}
                     style={{
-                        left: origin.x + dragged.col * CELL,
-                        top: origin.y + dragged.row * CELL,
-                        width: dragged.w * CELL,
-                        height: dragged.h * CELL,
+                        left: origin.x + held.col * CELL,
+                        top: origin.y + held.row * CELL,
+                        width: held.w * CELL,
+                        height: held.h * CELL,
                     }}
                 />
             )}
 
-            {/* Where the card will land on release — always present, riding
-                the nearest spot that actually fits. */}
-            {dragged && landing && (
-                <span
-                    className={styles.ghostTarget}
-                    style={{
-                        left: origin.x + landing.col * CELL,
-                        top: origin.y + landing.row * CELL,
-                        width: dragged.w * CELL,
-                        height: dragged.h * CELL,
-                    }}
-                />
-            )}
-
-            {/* Slot-driven (not props-driven) so a replaced card keeps its DOM
+            {/* Slot-driven (not props-driven) so a removed card keeps its DOM
                 node through the leaving fade — each slot carries its widget. */}
             {Object.values(slots).map((slot) => {
                 const { widget } = slot;
                 const isLeaving = !!slot.leaving;
                 const isDragged = drag?.id === widget.id;
-                // The swap partner previews the trade live: it rides over to
-                // its proposed landing (and back, if the drag moves on).
-                const isSwapPartner = swap?.id === widget.id;
-                // A one-card share shows the card in the middle of the view
-                // (its saved spot meant something on the sharer's canvas, not
-                // here) — a display position, the slot itself is untouched.
+                // A one-card share shows the card in the middle of the view,
+                // a display position; the slot itself is untouched.
                 const centred =
                     centerSingle && liveCount === 1 && view.width && view.height
                         ? {
@@ -382,16 +350,10 @@ const Whiteboard = ({
                               row: Math.max(0, Math.floor((view.height / CELL - slot.h) / 2)),
                           }
                         : null;
-                const col = centred
-                    ? centred.col
-                    : isSwapPartner && swap
-                      ? swap.theirCol
-                      : slot.col;
-                const row = centred
-                    ? centred.row
-                    : isSwapPartner && swap
-                      ? swap.theirRow
-                      : slot.row;
+                // The dragged card rides from where it was lifted.
+                const at = (isDragged && held) || centred || slot;
+                const x = origin.x + at.col * CELL + (isDragged && drag ? drag.dx : 0);
+                const y = origin.y + at.row * CELL + (isDragged && drag ? drag.dy : 0);
                 const title = titleOf(widget);
                 const {
                     view: cardView,
@@ -399,13 +361,11 @@ const Whiteboard = ({
                     chartSource,
                 } = resolveCardView(widget, views[widget.id]);
                 const isText = widget.kind === 'text';
-                // A card's derived height follows its content, so its grip
-                // changes the width alone — except a chart view at a ratio,
-                // whose height the grip sets (the card turns it into its
-                // ratio) within the view's range.
+                // A table's and a note's height follows its content, so their
+                // grip changes the width alone.
                 const widthOnly =
-                    heightIsDerived(widget, cardView) && !heightIsFree(cardView, chartSource);
-                const hRange = gripRange(widget, cardView, slot.h);
+                    isText || effectiveKind(widget, cardView ?? undefined) === 'table';
+                const size = rows.size[widget.id];
                 const dimmed = !!dimKind && effectiveKind(widget, views[widget.id]) !== dimKind;
                 const unitOffer =
                     onChangeUnit && !readOnly && !isLeaving ? cardUnitOffer(widget) : null;
@@ -446,12 +406,7 @@ const Whiteboard = ({
                 // canvas it also leaves the theme scope, so it carries it.
                 const place: Record<string, string | number> = focused
                     ? themeVars(theme)
-                    : {
-                          left: origin.x + col * CELL,
-                          top: origin.y + row * CELL,
-                          zIndex: slot.z,
-                          translate: isDragged && drag ? `${drag.dx}px ${drag.dy}px` : '0px 0px',
-                      };
+                    : { translate: `${x}px ${y}px`, zIndex: slot.z };
                 const slotNode = (
                     <div
                         key={widget.id}
@@ -504,18 +459,18 @@ const Whiteboard = ({
                                     onPointerCancel: dragging.endDrag(false),
                                 })}
                         >
-                            {!isLeaving && (!readOnly || resizable) && !isText && (
+                            {!isLeaving && (!readOnly || resizable) && (
                                 <span
                                     className={classNames(
                                         styles.resizeGrip,
                                         widthOnly && styles.resizeGripWidth,
                                     )}
                                     data-nowave=""
-                                    onPointerDown={resizing.startResize(
-                                        widget.id,
+                                    onPointerDown={resizing.startResize(widget.id, {
+                                        widget,
+                                        view: cardView,
                                         widthOnly,
-                                        hRange,
-                                    )}
+                                    })}
                                     onPointerMove={resizing.moveResize}
                                     onPointerUp={resizing.endResize}
                                     onPointerCancel={resizing.endResize}
@@ -532,8 +487,10 @@ const Whiteboard = ({
                                 scale={f}
                                 theme={theme}
                                 widthCells={slot.w}
+                                ownWidth={size?.w}
                                 heightCells={slot.h}
-                                onFit={(report) => fitRows(widget.id, report.rows)}
+                                onFit={(report) => fitCard(widget.id, report)}
+                                ask={size?.ask}
                                 ratio={ratios[widget.id]}
                                 onRatio={(ratio) => onRatioChange(widget.id, ratio)}
                                 pitch={pitches?.[widget.id]}

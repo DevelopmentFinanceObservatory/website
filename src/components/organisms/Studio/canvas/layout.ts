@@ -15,8 +15,8 @@ import {
 } from '../../../../lib/studio/tableFit.ts';
 
 /**
- * The whiteboard's geometry: cells, card footprints, the free-spot search
- * and the "what does this card read as" helpers. Pure functions and
+ * The whiteboard's geometry: cells, card footprints and the "what does this
+ * card read as" helpers. The rows the cards sit in are rows.ts's. Pure functions and
  * constants — no React, no DOM.
  *
  * Whiteboard cells ARE the pattern cells. Their px size is fluid (GRID_CELL
@@ -25,11 +25,8 @@ import {
  * exact number of cells per kind, so its edges always land on grid lines.
  */
 
-// Cells kept clear around auto-placed cards.
+// Cells kept clear between cards.
 export const GAP = 1;
-// The sheet has no fixed size — it grows with the content, right and down.
-// MAX_COLS is only a distant sanity cap for the placement math.
-export const MAX_COLS = 500;
 
 // The rows of the smallest table card: one body row, a one-line title and
 // one-line source, no caption.
@@ -114,12 +111,10 @@ export const FILTER_KIND: Record<string, Widget['kind']> = {
 };
 
 export type Rect = { col: number; row: number; w: number; h: number };
-export type Spot = { col: number; row: number };
 
-// A placed card. The slot carries its widget's data, so a card taken off the
-// canvas (`leaving`) can keep rendering while it fades out. `need` is the
-// rows a stat card's content last measured at (useSlots' fitRows), the floor
-// of its grip. It is live state, and the saved layout holds only col, row, w and h.
+// A placed card as drawn. The slot carries its widget's data, so a card taken
+// off the canvas (`leaving`) can keep rendering while it fades out. `need` is
+// the rows a stat card's content needs, read by floorRange.
 export type Slot = Rect & { z: number; widget: Widget; leaving?: boolean; need?: number };
 export type Slots = Record<string, Slot>;
 
@@ -138,128 +133,6 @@ export const tooCloseRects = (a: Rect, b: Rect) =>
         a.row >= b.row + b.h + GAP ||
         b.row >= a.row + a.h + GAP
     );
-
-// First free spot scanning left→right, top→bottom, from the very corner —
-// the GAP cells of air apply BETWEEN cards (tooCloseRects), not to the
-// edges. The sheet grows downward, so the row scan is open-ended.
-export const findSpot = (w: number, h: number, taken: Rect[], cols: number): Spot => {
-    const maxCol = Math.max(0, cols - w);
-
-    for (let row = 0; row < 400; row++) {
-        for (let col = 0; col <= maxCol; col++) {
-            if (!taken.some((other) => tooCloseRects({ col, row, w, h }, other))) {
-                return { col, row };
-            }
-        }
-    }
-
-    return { col: 0, row: 0 };
-};
-
-// Candidate offsets sorted by distance, precomputed once — the landing logic
-// walks this list to find the nearest spot where a card actually fits.
-const NEAR_OFFSETS: [number, number][] = (() => {
-    const offsets: [number, number][] = [];
-
-    for (let dy = -24; dy <= 24; dy++) {
-        for (let dx = -24; dx <= 24; dx++) {
-            offsets.push([dx, dy]);
-        }
-    }
-
-    return offsets.sort((a, b) => a[0] * a[0] + a[1] * a[1] - (b[0] * b[0] + b[1] * b[1]));
-})();
-
-// Nearest spot to `desired` where a w×h card fits among `others` — walking
-// the distance-sorted offsets means a landing hint never just vanishes; it
-// slides to wherever the card can actually settle.
-export const nearestSpot = (
-    desired: Spot,
-    w: number,
-    h: number,
-    others: Rect[],
-    cols: number,
-): Spot | null => {
-    const maxCol = Math.max(0, cols - w);
-
-    for (const [dx, dy] of NEAR_OFFSETS) {
-        const col = desired.col + dx;
-        const row = desired.row + dy;
-
-        if (col < 0 || col > maxCol || row < 0) {
-            continue;
-        }
-
-        if (!others.some((other) => tooCloseRects({ col, row, w, h }, other))) {
-            return { col, row };
-        }
-    }
-
-    return null;
-};
-
-// The live cards' rects, minus `exclude` — the geometry helpers work on
-// plain lists; leaving cards are already gone as far as layout goes.
-export const liveRects = (slots: Slots, exclude: string[] = []): Rect[] =>
-    Object.entries(slots)
-        .filter(([id, slot]) => !exclude.includes(id) && !slot.leaving)
-        .map(([, slot]) => slot as Rect);
-
-// Where a crowded card goes: the nearest spot that fits among `settled`, or,
-// when nothing within nearestSpot's window does, the first clear row straight
-// down. The second always exists (the sheet grows downward), so a card never
-// stays on top of another.
-export const settleSpot = (rect: Rect, settled: Rect[]): Spot => {
-    const near = nearestSpot({ col: rect.col, row: rect.row }, rect.w, rect.h, settled, MAX_COLS);
-
-    if (near) {
-        return near;
-    }
-
-    let { row } = rect;
-
-    for (;;) {
-        const at = { ...rect, row };
-        const crowding = settled.filter((other) => tooCloseRects(at, other));
-
-        if (crowding.length === 0) {
-            return { col: rect.col, row };
-        }
-
-        row = Math.max(...crowding.map((other) => other.row + other.h + GAP));
-    }
-};
-
-// Post-move settling: anchors (and pinned cards) hold their ground, every
-// other card that got crowded slides to its nearest fit. `movePinned`:
-// pinned cards normally hold their ground (walls for a resize), but a card
-// whose height is derived moves them when it grows to its content. Its
-// height is not negotiable, so holding the pinned card would leave the two
-// overlapping.
-export const settleAround = (
-    next: Slots,
-    anchors: string[],
-    pinnedIds: string[],
-    movePinned = false,
-): Slots => {
-    const holds = (id: string) => anchors.includes(id) || (!movePinned && pinnedIds.includes(id));
-    const settled: Rect[] = Object.entries(next)
-        .filter(([id, s]) => !s.leaving && holds(id))
-        .map(([, s]) => s);
-    const others = Object.entries(next)
-        .filter(([id, s]) => !s.leaving && !holds(id))
-        .sort(([, a], [, b]) => a.row - b.row || a.col - b.col);
-
-    for (const [id, s] of others) {
-        if (settled.some((rect) => tooCloseRects(s, rect))) {
-            next[id] = { ...s, ...settleSpot(s, settled) };
-        }
-
-        settled.push(next[id]!);
-    }
-
-    return next;
-};
 
 // --- What a card reads as -----------------------------------------------------
 
@@ -365,7 +238,7 @@ type ResolvedView = Pick<ReturnType<typeof resolveCardView>, 'view' | 'chartSour
 
 // Whether the card's height follows its content: every card but a stat
 // card, whose height is its kind's or the user's (its slot grows past that
-// only to hold what it shows, see useSlots' fitRows). `view` is the resolved view
+// only to hold what it shows, see rows.ts's fit). `view` is the resolved view
 // (resolveCardView). A table whose data cannot chart has none and is derived
 // all the same. Such a card reports its rows through `onFit`; nothing else
 // sets its height.

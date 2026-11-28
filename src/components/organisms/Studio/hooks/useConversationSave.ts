@@ -20,15 +20,20 @@ type UseConversationSaveArgs = {
     // save it.
     readOnly: boolean;
     initialLayout?: CardLayout;
+    initialOrder?: string[][][];
 };
+
+// The board a conversation opens with. The canvas reads it once each time
+// its `layout` object changes.
+type OpenedBoard = { layout: CardLayout; order?: string[][][] };
 
 // No share was made, for a reason a second try may outlive.
 const SHARE_FAILED: ShareMint = { refusal: { code: 'failed' } };
 
 /**
  * The conversation as one saveable document (history save, share snapshot):
- * transcript, widgets, activity, the canvas document and the exact card
- * layout. Saves are debounced and keyed by a conversation id minted on the
+ * transcript, widgets, activity, the canvas document and the board's rows
+ * and card sizes. Saves are debounced and keyed by a conversation id minted on the
  * first send; a Chat + Canvas share marks the transcript so everything
  * after stays private.
  */
@@ -37,12 +42,15 @@ export const useConversationSave = ({
     doc,
     readOnly,
     initialLayout,
+    initialOrder,
 }: UseConversationSaveArgs) => {
     const conversationIdRef = useRef<string | null>(null);
     const layoutRef = useRef<CardLayout>(initialLayout ?? {});
-    // The layout a (re)opened conversation mounts with — the sheet honours
-    // it for newcomers it finds there.
-    const [openedLayout, setOpenedLayout] = useState<CardLayout>(initialLayout ?? {});
+    const orderRef = useRef<string[][][] | undefined>(initialOrder);
+    const [opened, setOpened] = useState<OpenedBoard>(() => ({
+        layout: initialLayout ?? {},
+        order: initialOrder,
+    }));
     const saveTimer = useRef(0);
     const { snapshot: takeChatSnapshot } = chat;
     // The latest saveable state, refreshed by effect (the save fires from a
@@ -61,6 +69,7 @@ export const useConversationSave = ({
             | 'theme'
             | 'views'
             | 'ratios'
+            | 'pitches'
             | 'textCards'
             | 'titles'
             | 'notes'
@@ -99,9 +108,11 @@ export const useConversationSave = ({
             graceIds: snap.doc.graceIds,
             graceTurn: snap.doc.graceTurn,
             layout: layoutRef.current,
+            order: orderRef.current,
             theme: snap.doc.theme,
             views: snap.doc.views,
             ratios: snap.doc.ratios,
+            pitches: snap.doc.pitches,
             textCards: snap.doc.textCards,
             titles: snap.doc.titles,
             notes: snap.doc.notes,
@@ -159,6 +170,7 @@ export const useConversationSave = ({
                 theme: doc.theme,
                 views: doc.views,
                 ratios: doc.ratios,
+                pitches: doc.pitches,
                 textCards: doc.textCards,
                 titles: doc.titles,
                 notes: doc.notes,
@@ -197,6 +209,7 @@ export const useConversationSave = ({
         doc.theme,
         doc.views,
         doc.ratios,
+        doc.pitches,
         doc.textCards,
         doc.titles,
         doc.notes,
@@ -209,8 +222,9 @@ export const useConversationSave = ({
 
     // Card moves/resizes come straight from the canvas.
     const handleLayoutChange = useCallback(
-        (layout: CardLayout) => {
+        ({ layout, order }: { layout: CardLayout; order: string[][][] }) => {
             layoutRef.current = layout;
+            orderRef.current = order;
             scheduleSave();
         },
         [scheduleSave],
@@ -265,17 +279,19 @@ export const useConversationSave = ({
 
     // Start tracking a conversation: a fresh id (new prompt) or a saved one.
     const track = useCallback(
-        (id: string | null, layout: CardLayout) => {
+        (id: string | null, layout: CardLayout, order?: string[][][]) => {
             conversationIdRef.current = id;
             layoutRef.current = layout;
-            setOpenedLayout(layout);
+            orderRef.current = order;
+            setOpened({ layout, order });
             waiters.track(id);
         },
         [waiters],
     );
 
     return {
-        openedLayout,
+        openedLayout: opened.layout,
+        openedOrder: opened.order,
         buildSnapshot,
         flush,
         handleLayoutChange,

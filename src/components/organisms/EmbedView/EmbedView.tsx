@@ -1,7 +1,7 @@
 'use client';
 
 import classNames from 'classnames';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import styles from './EmbedView.module.scss';
 
@@ -227,6 +227,7 @@ const SingleCard = ({
             widthCells={saved.layout?.[widget.id]?.w ?? 0}
             onFit={noop}
             ratio={saved.ratios?.[widget.id]}
+            pitch={saved.pitches?.[widget.id]}
             extras={extras}
         />
     );
@@ -256,6 +257,10 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
     const flyToCardRef = useRef<((id: string) => void) | null>(null);
     const [infoCardId, setInfoCardId] = useState<string | null>(null);
     const { widgets, live } = useLiveCards(shared, savedCanvasWidgetsOf(saved));
+    const turns = useMemo(
+        () => Object.fromEntries(saved.widgets.map((widget) => [widget.id, widget.turn])),
+        [saved],
+    );
     const infoWidget = widgets.find((widget) => widget.id === infoCardId) ?? null;
     const single = kind === 'card' ? widgets[0] : undefined;
     const noted = isLiveCanvas(live);
@@ -298,12 +303,15 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
                     onEditNote={noop}
                     onRemoveNote={noop}
                     initialLayout={saved.layout}
+                    initialOrder={saved.order}
+                    turns={turns}
                     flyToCardRef={flyToCardRef}
                     theme={theme}
                     views={saved.views ?? {}}
                     onViewChange={noop}
                     ratios={saved.ratios ?? {}}
                     onRatioChange={noop}
+                    pitches={saved.pitches}
                     onCardInfo={setInfoCardId}
                     focusedId={infoCardId}
                     readOnly

@@ -50,9 +50,9 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     // The plot ratio a height asked of a chart card set (ChartCard), by
     // widget id — saved with the conversation, like the view.
     const [ratios, setRatios] = useState<Record<string, number>>(initial?.ratios ?? {});
-    // A ranking's row pitch, set the same way, by widget id. Held for the
-    // page's life and not saved.
-    const [pitches, setPitches] = useState<Record<string, number>>({});
+    // A ranking's row pitch, set the same way, by widget id, and saved the
+    // same way.
+    const [pitches, setPitches] = useState<Record<string, number>>(initial?.pitches ?? {});
     // User-authored text cards (Add Text Card) — local, turn-independent,
     // they stay on the canvas until removed.
     const [textCards, setTextCards] = useState<TextWidget[]>(initial?.textCards ?? []);
@@ -99,7 +99,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setGrace({ ids: saved.graceIds ?? [], turn: saved.graceTurn ?? 0 });
         setViews(saved.views ?? {});
         setRatios(saved.ratios ?? {});
-        setPitches({});
+        setPitches(saved.pitches ?? {});
         setTextCards(saved.textCards ?? []);
         setTitles(saved.titles ?? {});
         setNotes(saved.notes ?? {});

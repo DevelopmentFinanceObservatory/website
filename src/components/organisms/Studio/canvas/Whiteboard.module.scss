@@ -2,9 +2,9 @@
 @use "mixins" as *;
 
 // The whiteboard sheet: carries its own grid pattern (so lines scroll with
-// the cards) and hosts absolutely-placed cards pinned to exact cells. It
-// sizes itself to the content (inline width/height, never below the window)
-// and grabbing it pans the view.
+// the cards) and hosts absolutely-placed cards pinned to exact cells. It is
+// as wide as the view and as tall as its rows (inline height, never below
+// the window), and grabbing it pans the view.
 .board {
     position: relative;
     min-width: 100%;
@@ -60,32 +60,27 @@
     border-radius: rem(6);
 }
 
-// The landing preview — same visual language as the vacated slot, just
-// stronger (darker border + a filled face). Only shown over a free spot, so
-// its absence reads as "drop rejected, the card will glide back".
-.ghostTarget {
-    position: absolute;
-    z-index: 0;
-    pointer-events: none;
-    background-color: rgb(28 27 26 / 6%);
-    border: 1px solid var(--th-muted, var(--color-sage));
-    border-radius: rem(6);
-}
-
-// A placed card: cell-exact box; dropping animates the settle (left/top and
-// the drag translate resolve on the same curve, so it glides into the cells).
-// The same left/top transition carries the live swap preview. The curve
-// launches fast and decelerates long — a moving drop reads as carried
-// momentum easing out, not a snap.
+// A placed card: cell-exact box, placed by its inline `translate` from the
+// sheet's corner. A move, a rewrap and a drop all run on the translate
+// transition, which retargets from where the card is when interrupted. No
+// slot-level animation may touch `translate`: a running animation outranks
+// the inline value and would hold the card at the corner.
 .slot {
     position: absolute;
+    top: 0;
+    left: 0;
     transition:
-        left 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-        top 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-        translate 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+        translate 240ms cubic-bezier(0.23, 1, 0.32, 1),
         width 0.2s $ease-out,
         height 0.2s $ease-out,
         opacity 0.3s ease;
+
+    @media (prefers-reduced-motion: reduce) {
+        transition:
+            width 0.2s $ease-out,
+            height 0.2s $ease-out,
+            opacity 0.3s ease;
+    }
 }
 
 // Filtered out by the card-type tabs: faded down, never fully gone, and
@@ -108,8 +103,8 @@
     transition: none;
 }
 
-// Taken off the canvas: fades away in place, inert, then its slot is
-// pruned (LEAVE_MS in the component).
+// Taken off the canvas: fades away in place under its neighbours (its inline
+// z-index is 0), inert, then its slot is pruned (LEAVE_MS in useSlots).
 .slotLeaving {
     pointer-events: none;
     opacity: 0;
@@ -138,9 +133,9 @@
 }
 
 // The resize grip: a corner glyph at the card's bottom-right, hover-only.
-// Dragging it resizes the card cell by cell within its kind's range. On a
-// table, a ranking or a text card it changes the width alone (the height
-// follows the rows); on a bar or line chart it sets the plot's ratio too.
+// Dragging it resizes the card cell by cell within the widths its view reads
+// at and the heights the card reported. On a table or a note it changes the
+// width alone (the height follows the content).
 .resizeGrip {
     @include flex(row, center, center);
 

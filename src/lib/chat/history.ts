@@ -51,7 +51,14 @@ export type SavedConversation = {
     // made it stale). Only the legacy rule reads them (legacyCanvasWidgetsOf).
     graceIds?: string[];
     graceTurn?: number;
+    // Each card's place and size: `col` and `row` at the owner's view width
+    // when saved, the card's own `w` and `h`. A save with `order` loads from
+    // it, and the rects keep the cards apart for a reader without it.
     layout: CardLayout;
+    // The board's rows, left to right, each a list of cells, each a stack of
+    // card ids, top to bottom. Optional: saves from before the rows layout
+    // load from `layout`.
+    order?: string[][][];
     // Canvas theme (Customize).
     theme?: StudioTheme;
     // Per-card visualisation picked in the kebab (chart↔table↔line).
@@ -59,6 +66,9 @@ export type SavedConversation = {
     // The plot ratio (width over height) a card's dragged height set, by
     // widget id; a card without one holds the default (chartFit).
     ratios?: Record<string, number>;
+    // The row pitch (cells per bar) a ranking's height set, by widget id; a
+    // card without one holds the default (chartFit).
+    pitches?: Record<string, number>;
     // User-authored text cards (Add Text Card).
     textCards?: TextWidget[];
     // Renamed card titles (menu → Edit Title), by widget id.
