@@ -15,12 +15,14 @@ import {
     widthRange,
 } from './layout';
 import {
+    ARRIVAL_COLS,
     arrive,
     type DropTarget,
     emptyRows,
     type FitReport,
     fit,
     gather,
+    type LoadedPads,
     moveTo,
     originOf,
     rectsOf,
@@ -38,7 +40,7 @@ import type { CardShapes } from '../hooks/useCanvasDocument';
 import type { CardLayout } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 
-export type SavedBoard = { layout: CardLayout; order: string[][][] };
+export type SavedBoard = { layout: CardLayout; order: string[][][]; pads?: Record<string, number> };
 
 // What a board action did: 'unchanged' when the board was left as it was.
 export type BoardChange = 'changed' | 'unchanged';
@@ -58,6 +60,9 @@ type UseSlotsArgs = {
     // save has one and by the rects otherwise.
     initialLayout?: CardLayout;
     initialOrder?: string[][][];
+    // The saved cells each content card is held over its need. A save
+    // without them predates pads (LoadedPads).
+    initialPads?: Record<string, number>;
     // The width in cells the rows wrap at.
     viewCols: number;
     // Reports the board after every change, for persistence.
@@ -156,22 +161,39 @@ const gathered = (
         return state;
     }
 
-    const next = gather(state, onBoard, { cols, small: (id) => isSmall(widgets[id]) });
+    const next = gather(state, onBoard, {
+        cols: Math.max(cols, ARRIVAL_COLS),
+        small: (id) => isSmall(widgets[id]),
+    });
 
     return JSON.stringify(next.rows) === JSON.stringify(state.rows) ? state : next;
 };
 
 type SyncArgs = Required<Pick<UseSlotsArgs, 'widgets' | 'views' | 'turns' | 'replacedIds'>> &
-    Pick<UseSlotsArgs, 'initialLayout' | 'initialOrder'> & { cols: number };
+    Pick<UseSlotsArgs, 'initialLayout' | 'initialOrder' | 'initialPads'> & {
+        cols: number;
+        // When this sync ran, stamped on each card that leaves.
+        at: number;
+    };
 
 // Feeds the widgets on the canvas to the rows: replacements take their old
 // card's place, cards gone leave, a new save loads, and the rest arrive.
 const sync = (prev: Board, args: SyncArgs): Board => {
-    const { widgets, views, turns, replacedIds, initialLayout, initialOrder, cols } = args;
+    const {
+        widgets,
+        views,
+        turns,
+        replacedIds,
+        initialLayout,
+        initialOrder,
+        initialPads,
+        cols,
+        at,
+    } = args;
     const byId: Record<string, Widget> = Object.fromEntries(widgets.map((w) => [w.id, w]));
     const viewOf = (widget: Widget) => viewIn(widget, views);
     const ctx = {
-        cols,
+        cols: Math.max(cols, ARRIVAL_COLS),
         turnOf: (id: string) => turns[id],
         small: (id: string) => isSmall(byId[id]),
     };
@@ -203,7 +225,6 @@ const sync = (prev: Board, args: SyncArgs): Board => {
 
     if (gone.length) {
         const { rects } = rectsOf(rows, cols);
-        const at = performance.now();
 
         for (const id of gone) {
             const widget = prev.widgets[id];
@@ -233,15 +254,21 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         const named = widgets.filter((w) => !rows.size[w.id] && initialLayout?.[w.id]);
 
         if (initialLayout && named.length) {
+            const pads: LoadedPads = {
+                pads: initialPads,
+                keyNumber: (id) => byId[id]?.kind === 'key_number',
+            };
             const loaded = initialOrder
                 ? rowsFromOrder(
                       named.map((w) => w.id),
                       initialOrder,
                       initialLayout,
+                      pads,
                   )
                 : rowsFromRects(
                       named.map((w) => ({ id: w.id, small: isSmall(w) })),
                       initialLayout,
+                      pads,
                   );
 
             rows = {
@@ -324,6 +351,7 @@ export const useSlots = ({
     turns,
     initialLayout,
     initialOrder,
+    initialPads,
     viewCols,
     onLayoutChange,
     replacedIds,
@@ -340,6 +368,10 @@ export const useSlots = ({
 
         let timer = 0;
         const frame = requestAnimationFrame(() => {
+            // Stamped before the timer below is set, so the timer prunes
+            // every card this sync takes off.
+            const at = performance.now();
+
             setBoard((prev) =>
                 sync(prev, {
                     widgets,
@@ -348,7 +380,9 @@ export const useSlots = ({
                     replacedIds: replacedIds ?? {},
                     initialLayout,
                     initialOrder,
+                    initialPads,
                     cols: viewCols,
+                    at,
                 }),
             );
 
@@ -372,7 +406,7 @@ export const useSlots = ({
             cancelAnimationFrame(frame);
             window.clearTimeout(timer);
         };
-    }, [widgets, views, turns, viewCols, initialLayout, initialOrder, replacedIds]);
+    }, [widgets, views, turns, viewCols, initialLayout, initialOrder, initialPads, replacedIds]);
 
     const { rects, height } = useMemo(
         () => (viewCols ? rectsOf(board.rows, viewCols) : { rects: {}, height: 0 }),
@@ -540,17 +574,19 @@ export const useSlots = ({
 
     // Puts back the rows, sizes and shapes from before the last press, in
     // one commit, and drops a pending second step.
-    const undo = () => {
+    const undo = (): BoardChange => {
         const { undo: before } = board;
 
         if (!before) {
-            return;
+            return 'unchanged';
         }
 
         setBoard((prev) =>
             prev.undo ? { ...prev, rows: prev.undo.rows, undo: undefined, tidy: undefined } : prev,
         );
         onShapesRestore?.(before.shapes);
+
+        return 'changed';
     };
 
     // Lifts a card above everything else (a grab); it stays there.
@@ -568,6 +604,7 @@ export const useSlots = ({
         slots,
         rows: board.rows,
         height,
+        canUndo: !!board.undo,
         fitCard,
         update,
         raise,

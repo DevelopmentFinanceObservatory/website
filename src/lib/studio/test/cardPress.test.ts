@@ -26,6 +26,11 @@ describe('pressAction', () => {
         ['touch', 'handle', true, 'pan'],
         ['touch', 'content', true, 'pan'],
         ['mouse', 'control', true, 'none'],
+        ['mouse', 'text', false, 'none'],
+        ['pen', 'text', false, 'none'],
+        ['touch', 'text', false, 'pan'],
+        ['mouse', 'text', true, 'pan'],
+        ['touch', 'text', true, 'pan'],
     ];
 
     for (const [pointerType, zone, readOnly, expected] of cases) {
@@ -60,6 +65,10 @@ type Fake = {
     tagName: string;
     marks: string[];
     parent: Fake | null;
+    clientWidth: number;
+    clientHeight: number;
+    scrollWidth: number;
+    scrollHeight: number;
     closest: (selector: string) => Fake | null;
     hasAttribute: (name: string) => boolean;
 };
@@ -67,6 +76,7 @@ type Fake = {
 const MARKS: Record<string, string> = {
     '[data-card-box]': 'box',
     '[data-drag-handle]': 'handle',
+    '[data-selectable]': 'selectable',
 };
 
 const ATTRIBUTES: Record<string, string> = {
@@ -74,11 +84,22 @@ const ATTRIBUTES: Record<string, string> = {
     'data-card-frame': 'frame',
 };
 
-const fake = (tagName: string, marks: string[], parent: Fake | null): Fake => {
+// `size`: client and scroll width and height, for a scroll container.
+const fake = (
+    tagName: string,
+    marks: string[],
+    parent: Fake | null,
+    size: Partial<Pick<Fake, 'clientWidth' | 'clientHeight' | 'scrollWidth' | 'scrollHeight'>> = {},
+): Fake => {
     const node: Fake = {
         tagName,
         marks,
         parent,
+        clientWidth: 0,
+        clientHeight: 0,
+        scrollWidth: 0,
+        scrollHeight: 0,
+        ...size,
         closest: (selector) => {
             const wanted = MARKS[selector];
 
@@ -139,6 +160,37 @@ describe('pressZone and cardPressAction', () => {
         assert.equal(cardPressAction({ target: plot as never, pointerType: 'touch' }), 'pan');
         assert.equal(cardPressAction({ target: title as never, pointerType: 'touch' }), 'drag');
         assert.equal(cardPressAction({ target: pin as never, pointerType: 'mouse' }), 'none');
+    });
+
+    it('selects a table body and a note text with a mouse, and pans them with a finger', () => {
+        const tableWrap = fake('DIV', ['selectable'], fake('DIV', [], article));
+        const cell = fake('TD', [], fake('TR', [], tableWrap));
+        const sort = fake('BUTTON', [], fake('TH', [], tableWrap));
+        const noteBody = fake('P', ['selectable'], fake('DIV', ['frame'], article));
+
+        assert.equal(pressZone(cell, box), 'text');
+        assert.equal(pressZone(noteBody, box), 'text');
+        assert.equal(pressZone(sort, box), 'control');
+        assert.equal(cardPressAction({ target: cell as never, pointerType: 'mouse' }), 'none');
+        assert.equal(cardPressAction({ target: noteBody as never, pointerType: 'pen' }), 'none');
+        assert.equal(cardPressAction({ target: cell as never, pointerType: 'touch' }), 'pan');
+    });
+
+    it('keeps a press on a scrollbar inside a card', () => {
+        const size = { clientWidth: 200, clientHeight: 100, scrollWidth: 400, scrollHeight: 300 };
+        const scroller = fake('DIV', [], article, size);
+        const fits = fake('DIV', [], article, { ...size, scrollWidth: 200, scrollHeight: 100 });
+        const press = (target: Fake, offsetX: number, offsetY: number) =>
+            cardPressAction({
+                target: target as never,
+                pointerType: 'mouse',
+                nativeEvent: { offsetX, offsetY },
+            });
+
+        assert.equal(press(scroller, 50, 50), 'drag');
+        assert.equal(press(scroller, 204, 50), 'none');
+        assert.equal(press(scroller, 50, 104), 'none');
+        assert.equal(press(fits, 204, 104), 'drag');
     });
 
     it('pans from a card the reader cannot move', () => {

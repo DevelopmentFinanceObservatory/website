@@ -304,6 +304,7 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
                     onRemoveNote={noop}
                     initialLayout={saved.layout}
                     initialOrder={saved.order}
+                    initialPads={saved.pads}
                     turns={turns}
                     flyToCardRef={flyToCardRef}
                     theme={theme}

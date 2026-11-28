@@ -59,6 +59,11 @@ export type SavedConversation = {
     // card ids, top to bottom. Optional: saves from before the rows layout
     // load from `layout`.
     order?: string[][][];
+    // The cells a content card (table, key number, note) is held over the
+    // height its content needs, by widget id; only non-zero entries are
+    // written. Optional: in a save without it, a key number takes its pad
+    // from its saved height and every other card takes none.
+    pads?: Record<string, number>;
     // Canvas theme (Customize).
     theme?: StudioTheme;
     // Per-card visualisation picked in the kebab (chart↔table↔line).

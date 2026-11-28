@@ -76,6 +76,8 @@ export const useCardDrag = ({
     // enough to pick the card up. The grab point is measured at the press.
     const startRef = useRef<{
         id: string;
+        // The card box the press came down on; it captures the pointer on lift.
+        box: HTMLElement;
         pointerId: number;
         pointerType: string;
         x: number;
@@ -101,12 +103,23 @@ export const useCardDrag = ({
     const targetRef = useRef<DropTarget | null>(null);
     // The frame loop and the release read the board as it is now.
     const boardStateRef = useRef({ rows, cols, CELL });
+    // Removes the window listeners that follow a press until it lifts.
+    const unwatchRef = useRef<(() => void) | null>(null);
+    // The window listeners lift through this render's `lift`, which reads
+    // this render's slots.
+    const liftRef = useRef<(event: PointerEvent) => void>(() => undefined);
 
     useEffect(() => {
         boardStateRef.current = { rows, cols, CELL };
     });
 
+    const unwatch = useCallback(() => {
+        unwatchRef.current?.();
+        unwatchRef.current = null;
+    }, []);
+
     const cancel = useCallback(() => {
+        unwatch();
         startRef.current = null;
         dragRef.current = null;
         targetRef.current = null;
@@ -115,9 +128,15 @@ export const useCardDrag = ({
         rafRef.current = 0;
         tiltRef.current = 0;
         setDrag(null);
-    }, []);
+    }, [unwatch]);
 
-    useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
+    useEffect(
+        () => () => {
+            unwatch();
+            cancelAnimationFrame(rafRef.current);
+        },
+        [unwatch],
+    );
 
     // The grabbed card vanished (taken off the canvas) → let go.
     useEffect(() => {
@@ -260,8 +279,10 @@ export const useCardDrag = ({
         // the pointer came down on.
         const slotRect = event.currentTarget.getBoundingClientRect();
 
+        unwatch();
         startRef.current = {
             id,
+            box: event.currentTarget,
             pointerId: event.pointerId,
             pointerType: event.pointerType,
             x: event.clientX,
@@ -272,6 +293,44 @@ export const useCardDrag = ({
             lifted: false,
         };
         pointRef.current = { x: event.clientX, y: event.clientY };
+
+        // Until it lifts, the press is followed on the window: a press near
+        // the card's edge that heads outward leaves the box before it has
+        // moved far enough, and the box would hear no more of it.
+        const onMove = (move: PointerEvent) => {
+            const start = startRef.current;
+
+            if (!start || start.lifted || move.pointerId !== start.pointerId) {
+                return;
+            }
+
+            // A release the window missed, outside the browser.
+            if (move.buttons === 0) {
+                cancel();
+
+                return;
+            }
+
+            pointRef.current = { x: move.clientX, y: move.clientY };
+
+            if (dragLifts(move.clientX - start.x, move.clientY - start.y, start.pointerType)) {
+                liftRef.current(move);
+            }
+        };
+        const onEnd = (end: PointerEvent) => {
+            if (end.pointerId === startRef.current?.pointerId && !startRef.current.lifted) {
+                cancel();
+            }
+        };
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onEnd);
+        window.addEventListener('pointercancel', onEnd);
+        unwatchRef.current = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onEnd);
+            window.removeEventListener('pointercancel', onEnd);
+        };
     };
 
     // A single mouse press that may drag selects no text; a double click
@@ -284,15 +343,16 @@ export const useCardDrag = ({
 
     // The press has moved far enough: pick the card up. From here the card
     // holds the pointer, so the moves and the release stay with it.
-    const lift = (event: React.PointerEvent<HTMLElement>) => {
+    const lift = (event: PointerEvent) => {
         const start = startRef.current;
 
         if (!start) {
             return;
         }
 
+        unwatch();
         start.lifted = true;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        start.box.setPointerCapture(event.pointerId);
         window.getSelection()?.removeAllRanges();
         setGrab({ id: start.id, x: start.grabX, y: start.grabY });
 
@@ -314,30 +374,21 @@ export const useCardDrag = ({
         rafRef.current = requestAnimationFrame(frame);
     };
 
+    useEffect(() => {
+        liftRef.current = lift;
+    });
+
     const moveDrag = (event: React.PointerEvent<HTMLElement>) => {
         const start = startRef.current;
 
-        if (!start || event.pointerId !== start.pointerId) {
-            return;
-        }
-
-        // A press released outside the card before it lifted.
-        if (!start.lifted && event.buttons === 0) {
-            startRef.current = null;
-
+        // Before the lift the window listeners in startDrag follow the press.
+        if (!start?.lifted || event.pointerId !== start.pointerId) {
             return;
         }
 
         // The frame loop reads pointer positions per frame and derives the
         // acceleration itself — the handler only records where the pointer is.
         pointRef.current = { x: event.clientX, y: event.clientY };
-
-        if (
-            !start.lifted &&
-            dragLifts(event.clientX - start.x, event.clientY - start.y, start.pointerType)
-        ) {
-            lift(event);
-        }
     };
 
     const endDrag = (commit: boolean) => () => {

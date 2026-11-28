@@ -220,7 +220,8 @@ const TableCard = ({
                 className={classNames(styles.tableFrame, fade.right && styles.fadeRight)}
                 style={{ '--scrollbar': `${fade.scrollbar}px` } as React.CSSProperties}
             >
-                <div ref={wrapRef} className={styles.tableWrap}>
+                {/* data-selectable: a mouse press here selects the table's text (cardPress.ts). */}
+                <div ref={wrapRef} className={styles.tableWrap} data-selectable="">
                     <table ref={tableRef} className={styles.table}>
                         <thead>
                             <tr ref={headRef}>

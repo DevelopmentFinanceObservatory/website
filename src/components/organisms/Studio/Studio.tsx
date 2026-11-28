@@ -219,6 +219,8 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
     // The canvas hands up Tidy, Undo and Gather the same way.
     const boardActionsRef = useRef<BoardActions | null>(null);
     const tidyButton = useTidyButton(boardActionsRef);
+    // Whether the board holds a snapshot Undo can restore.
+    const [canUndo, setCanUndo] = useState(false);
     const leaveTimer = useRef(0);
 
     const doc = useCanvasDocument(sharedSaved);
@@ -397,6 +399,7 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
         readOnly: !account,
         initialLayout: sharedSaved?.layout,
         initialOrder: sharedSaved?.order,
+        initialPads: sharedSaved?.pads,
     });
     const { buildSnapshot } = save;
 
@@ -506,7 +509,7 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
         window.history.replaceState(null, '', `/studio/${saved.id}`);
         saved.widgets.forEach((widget) => trackedCards.current.add(widget.id));
         logRefusedDescriptions(saved.widgets);
-        save.track(saved.id, saved.layout, saved.order);
+        save.track(saved.id, saved.layout, saved.order, saved.pads);
         doc.load(saved);
         setQuery(saved.title);
         chat.hydrate(saved);
@@ -919,11 +922,13 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
                         onRemoveNote={doc.removeNote}
                         initialLayout={save.openedLayout}
                         initialOrder={save.openedOrder}
+                        initialPads={save.openedPads}
                         onLayoutChange={save.handleLayoutChange}
                         turns={cardTurns}
                         replacedIds={doc.replacedIds}
                         flyToCardRef={flyToCardRef}
                         boardActionsRef={boardActionsRef}
+                        onUndoChange={setCanUndo}
                         theme={derivedTheme}
                         views={doc.views}
                         onViewChange={doc.setView}
@@ -1108,6 +1113,7 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
                         onCustomize={() => modals.customize.setOpen((prev) => !prev)}
                         onShare={readOnly ? undefined : () => modals.share.show({ kind: 'whole' })}
                         tidy={!readOnly && visibleWidgets.length > 1 ? tidyButton : undefined}
+                        canUndo={canUndo}
                         note={
                             liveCanvas ? (
                                 <LiveNote

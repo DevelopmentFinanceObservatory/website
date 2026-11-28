@@ -46,7 +46,7 @@ import type { UnitChoice } from '@/lib/studio/wire';
 // The board's own actions, for the workspace toolbar and the chat.
 export type BoardActions = {
     tidy: () => BoardChange;
-    undo: () => void;
+    undo: () => BoardChange;
     gather: (ids: string[]) => BoardChange;
     canGather: (ids: string[]) => boolean;
 };
@@ -81,6 +81,7 @@ export type WhiteboardProps = {
     // otherwise. Read once each time it changes.
     initialLayout?: CardLayout;
     initialOrder?: string[][][];
+    initialPads?: Record<string, number>;
     // Reports the board after every change, for persistence.
     onLayoutChange?: (saved: SavedBoard) => void;
     // The turn each harness card came in, so a turn's cards land together.
@@ -93,6 +94,9 @@ export type WhiteboardProps = {
     flyToCardRef?: MutableRefObject<((id: string) => void) | null>;
     // Filled with Tidy, Undo and Gather for the parent.
     boardActionsRef?: MutableRefObject<BoardActions | null>;
+    // Called with true when the board gains a snapshot Undo can restore,
+    // and with false when it drops it.
+    onUndoChange?: (available: boolean) => void;
     // The resolved canvas theme (Customize) — Chart.js and the shockwave
     // need hex values, the SCSS reads the matching --th-* variables.
     theme: ThemeDerived;
@@ -154,11 +158,13 @@ const Whiteboard = ({
     onRemoveNote,
     initialLayout,
     initialOrder,
+    initialPads,
     onLayoutChange,
     turns,
     replacedIds,
     flyToCardRef,
     boardActionsRef,
+    onUndoChange,
     theme,
     views,
     onViewChange,
@@ -183,12 +189,13 @@ const Whiteboard = ({
     // On a phone the panel covers the sheet anyway, so the card stays put.
     const isPhone = useIsPhone();
     const { view, origin, viewCols } = useBoardView(boardRef, CELL);
-    const { slots, rows, height, fitCard, update, raise, actions } = useSlots({
+    const { slots, rows, height, canUndo, fitCard, update, raise, actions } = useSlots({
         widgets,
         views,
         turns,
         initialLayout,
         initialOrder,
+        initialPads,
         viewCols,
         onLayoutChange,
         replacedIds,
@@ -354,6 +361,16 @@ const Whiteboard = ({
             boardActionsRef.current = null;
         };
     });
+
+    useEffect(() => {
+        if (!onUndoChange) {
+            return undefined;
+        }
+
+        onUndoChange(canUndo);
+
+        return () => onUndoChange(false);
+    }, [canUndo, onUndoChange]);
 
     const titleOf = (widget: Widget) => titles[widget.id] ?? widgetTitle(widget);
     const dimKind = filter ? FILTER_KIND[filter] : undefined;
@@ -605,7 +622,10 @@ const Whiteboard = ({
                                 ownWidth={size?.w}
                                 heightCells={slot.h}
                                 onFit={(report) => fitCard(widget.id, report)}
-                                ask={size?.ask}
+                                // A card drawn narrower than its own width
+                                // would answer an ask at the drawn width; it
+                                // is answered when the view widens.
+                                ask={size && slot.w === size.w ? size.ask : undefined}
                                 ratio={ratios[widget.id]}
                                 onRatio={(ratio) => onRatioChange(widget.id, ratio)}
                                 pitch={pitches?.[widget.id]}

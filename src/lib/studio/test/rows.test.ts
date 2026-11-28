@@ -245,8 +245,9 @@ function legacyBoard(seed: number, cols: number) {
     return { cards, rects };
 }
 
-test('legacy boards keep horizontal neighbours in one row and keep reading order', () => {
+test('legacy boards keep side-by-side neighbours in one row and keep reading order', () => {
     let pairs = 0;
+    let staggered = 0;
     for (let cols = 43; cols <= 63; cols++) {
         for (let seed = 1; seed <= 60; seed++) {
             const { cards, rects } = legacyBoard(seed * 1000 + cols, cols);
@@ -265,18 +266,45 @@ test('legacy boards keep horizontal neighbours in one row and keep reading order
                 label,
             );
 
+            // Each card's side neighbours to its right: column-disjoint,
+            // overlapping by at least half the shorter, with no card between
+            // them across the rows they share.
+            const right = new Map<string, string[]>(sorted.map((id) => [id, []]));
+            const left = new Map<string, string[]>(sorted.map((id) => [id, []]));
             for (const a of sorted) {
                 for (const b of sorted) {
                     const ra = rects[a];
                     const rb = rects[b];
-                    if (rb.col !== ra.col + ra.w + GAP || rb.row !== ra.row) continue;
-                    pairs++;
-                    assert.equal(rowOf.get(a), rowOf.get(b), `${label}: ${a} and ${b}`);
+                    if (rb.col < ra.col + ra.w) continue;
+                    const top = Math.max(ra.row, rb.row);
+                    const bottom = Math.min(ra.row + ra.h, rb.row + rb.h);
+                    if (bottom - top < Math.min(ra.h, rb.h) / 2) continue;
+                    const between = Object.values(rects).some(
+                        (rc) =>
+                            rc.col >= ra.col + ra.w &&
+                            rc.col + rc.w <= rb.col &&
+                            rc.row < bottom &&
+                            rc.row + rc.h > top,
+                    );
+                    if (between) continue;
+                    right.get(a)?.push(b);
+                    left.get(b)?.push(a);
                 }
+            }
+            // A pair counts when each is the other's only neighbour on that
+            // side. A card beside two cards of different rows (a tall card
+            // reaching into the next row) cannot share a row with both.
+            for (const a of sorted) {
+                const [b, ...more] = right.get(a) ?? [];
+                if (!b || more.length || left.get(b)?.length !== 1) continue;
+                pairs++;
+                if (rects[a].row !== rects[b].row) staggered++;
+                assert.equal(rowOf.get(a), rowOf.get(b), `${label}: ${a} and ${b}`);
             }
         }
     }
     assert.ok(pairs > 500, `only ${pairs} neighbour pairs generated`);
+    assert.ok(staggered > 500, `only ${staggered} staggered pairs generated`);
 });
 
 describe('rowsFromOrder and saveOf', () => {
@@ -433,29 +461,59 @@ describe('fit and heights', () => {
         assert.equal(rectsOf(narrow, 54).rects.c.h, 15);
     });
 
+    const keyFlex = { min: 9, max: 14, ideal: 9 };
     const loads: {
         name: string;
         saved: number;
+        pads?: Record<string, number>;
+        keyNumber?: boolean;
         reports: FitReport[];
         h: number;
         pad?: number;
     }[] = [
         {
-            name: 'a loaded key number keeps the height its reader gave it',
+            name: 'a key number from a save without pads keeps the height its reader gave it',
             saved: 12,
+            keyNumber: true,
             reports: [
-                report(8, { settled: false, shaped: false, flex: { min: 9, max: 14, ideal: 9 } }),
-                report(9, { shaped: false, flex: { min: 9, max: 14, ideal: 9 } }),
+                report(8, { settled: false, shaped: false, flex: keyFlex }),
+                report(9, { shaped: false, flex: keyFlex }),
             ],
             h: 12,
             pad: 3,
         },
         {
-            name: 'a loaded table stale height is clamped to its content',
-            saved: 30,
+            name: 'a table from a save without pads takes no pad from its saved height',
+            saved: 45,
+            reports: [report(16, { shaped: false, flex: { min: 16, max: 19, ideal: 16 } })],
+            h: 16,
+        },
+        {
+            name: 'a saved pad holds through an unsettled report and returns',
+            saved: 12,
+            pads: { c: 2 },
+            reports: [
+                report(8, { settled: false, shaped: false, flex: keyFlex }),
+                report(10, { shaped: false, flex: keyFlex }),
+            ],
+            h: 12,
+            pad: 2,
+        },
+        {
+            name: 'a saved pad is clamped to the band at the first settled fit',
+            saved: 15,
+            pads: { c: 5 },
             reports: [report(10, { shaped: false, flex: { min: 10, max: 13, ideal: 10 } })],
             h: 13,
             pad: 3,
+        },
+        {
+            name: 'a key number in a save with pads takes its saved pad, not its height',
+            saved: 12,
+            pads: {},
+            keyNumber: true,
+            reports: [report(9, { shaped: false, flex: keyFlex })],
+            h: 9,
         },
         {
             name: 'a loaded chart height is its first paint only',
@@ -464,9 +522,14 @@ describe('fit and heights', () => {
             h: 15,
         },
     ];
-    for (const { name, saved, reports, h, pad } of loads) {
+    for (const { name, saved, pads, keyNumber = false, reports, h, pad } of loads) {
         test(name, () => {
-            const loaded = rowsFromOrder(['c'], [[['c']]], { c: { w: 26, h: saved } });
+            const loaded = rowsFromOrder(
+                ['c'],
+                [[['c']]],
+                { c: { w: 26, h: saved } },
+                { pads, keyNumber: () => keyNumber },
+            );
             const first = fit(loaded, 'c', reports[0]);
             if (reports.length > 1) assert.equal(first.size.c.h, saved, 'unsettled holds');
             const state = reports.slice(1).reduce((s, r) => fit(s, 'c', r), first);
@@ -485,6 +548,25 @@ describe('fit and heights', () => {
         assert.deepEqual([state.size.c.h, state.size.c.pad], [14, 3]);
     });
 
+    test('pads are saved and read back; a save waiting on a key number height writes none', () => {
+        const flex = { min: 9, max: 14, ideal: 9 };
+        const padded = setHeight(fit(one(), 'c', report(9, { shaped: false, flex })), 'c', 12);
+        const saved = saveOf(padded, 54);
+        assert.deepEqual(saved.pads, { c: 3 });
+        assert.deepEqual(saveOf(fit(one(), 'c', report(9, { shaped: false, flex })), 54).pads, {});
+
+        const again = rowsFromOrder(['c'], saved.order, saved.layout, {
+            pads: saved.pads,
+            keyNumber: () => true,
+        });
+        assert.equal(saveOf(again, 54).pads?.c, 3, 'a held card saves its loaded pad');
+        const settled = fit(again, 'c', report(10, { shaped: false, flex }));
+        assert.deepEqual([settled.size.c.h, settled.size.c.pad], [13, 3]);
+
+        const legacy = rowsFromOrder(['c'], saved.order, saved.layout, { keyNumber: () => true });
+        assert.equal(saveOf(legacy, 54).pads, undefined);
+    });
+
     test('a width change clears the pad and the ask', () => {
         const flex = { min: 9, max: 14, ideal: 9 };
         const padded = setHeight(fit(one(), 'c', report(9, { shaped: false, flex })), 'c', 12);
@@ -495,6 +577,15 @@ describe('fit and heights', () => {
             assert.equal(size.pad, undefined);
             assert.equal(size.ask, undefined);
         }
+    });
+
+    test('a card taking the width it is drawn at takes the height it reported there', () => {
+        const drawn = fit(fit(one(), 'c', report(15)), 'c', report(9, { width: 18 }));
+        assert.deepEqual(
+            [setWidth(drawn, 'c', 18, 18).size.c.h, rectsOf(drawn, 18).rects.c.h],
+            [9, 9],
+        );
+        assert.equal(setWidth(drawn, 'c', 20, 18).size.c.h, 15, 'another width keeps its fit');
     });
 });
 
@@ -598,14 +689,35 @@ describe('drag', () => {
     });
 
     test('a drag that has not moved far keeps the card in place', () => {
-        for (const id of ['low', 'drc']) {
-            const state = seven();
-            const rect = rectsOf(state, 54).rects[id];
-            const point = { col: rect.col + 1, row: rect.row + 1 };
-            const target = dragTarget(state, id, point, originOf(state, id), 54);
-            assert.ok(target);
-            assert.deepEqual(moveTo(state, id, target).rows, state.rows, id);
+        // A tall card above two shorter ones: with it taken out, the next
+        // row slides up into its place.
+        const tall = rowsFromOrder(['A', 'B', 'C'], [[['A']], [['B']], [['C']]], {
+            A: { w: 20, h: 20 },
+            B: { w: 20, h: 10 },
+            C: { w: 20, h: 10 },
+        });
+        let points = 0;
+        for (const cols of [54, 18]) {
+            for (const state of [tall, seven(), mixed()]) {
+                const { rects } = rectsOf(state, cols);
+                for (const [id, rect] of Object.entries(rects)) {
+                    for (let row = rect.row; row < rect.row + rect.h; row += 0.5) {
+                        for (let col = rect.col; col < rect.col + rect.w; col += 0.5) {
+                            const point = { col, row };
+                            const target = dragTarget(state, id, point, originOf(state, id), cols);
+                            assert.ok(target);
+                            assert.equal(
+                                moveTo(state, id, target),
+                                state,
+                                `${id} at ${col},${row}`,
+                            );
+                            points++;
+                        }
+                    }
+                }
+            }
         }
+        assert.ok(points > 10000, `only ${points} points sampled`);
     });
 
     test('a zone edge keeps the target until the pointer is 0.75 cells inside', () => {

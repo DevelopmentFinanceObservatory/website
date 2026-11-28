@@ -57,10 +57,13 @@ const TextCard = ({
 
     return (
         <article ref={cardRef} className={classNames(styles.card, styles.cardText)}>
-            {/* data-card-frame: a press in the gaps between head and body moves the card (cardPress.ts). */}
+            {/* data-card-frame: a press in the gaps between head and body moves the card;
+                data-selectable: a mouse press on the body selects its text (cardPress.ts). */}
             <div ref={innerRef} className={styles.textInner} data-card-frame="">
                 <CardHead {...extras} />
-                <p className={styles.textBody}>{widget.body}</p>
+                <p className={styles.textBody} data-selectable="">
+                    {widget.body}
+                </p>
             </div>
         </article>
     );

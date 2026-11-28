@@ -196,11 +196,11 @@ export const useCardResize = ({
             }
 
             // A card drawn narrower than its own width resizes from the width
-            // it is drawn at.
+            // and height it is drawn at.
             const w = Math.min(size.w, cols);
 
             if (w !== size.w) {
-                update((prev) => setWidth(prev, id, w));
+                update((prev) => setWidth(prev, id, w, cols));
             }
 
             startRef.current = {
