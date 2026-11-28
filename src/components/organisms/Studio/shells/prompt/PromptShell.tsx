@@ -396,6 +396,7 @@ const PromptStage = () => {
         },
         canvas,
         panels: { shareData },
+        arrival,
         title,
         firstPrompt,
     } = model;
@@ -554,6 +555,7 @@ const PromptStage = () => {
             data-overlay={overlay || undefined}
             data-focus={state.focus || undefined}
             data-transition={travel === 'moving' || leaving || undefined}
+            data-arrival={arrival ? 'route' : undefined}
         >
             <CanvasBackdrop className={docked ? styles.backdropDocked : undefined} />
 

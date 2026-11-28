@@ -42,6 +42,7 @@ import { datasetsFetch } from './datasetsFetch.ts';
 import { pollOperation } from './operationPoll.ts';
 import type { OperationProgress } from './operationPoll';
 import { parsePlaceCatalogue, type PlaceCatalogue } from './catalogue.ts';
+import { studioRoute } from './studioRoute.ts';
 import {
     outcomeFromDocument,
     type VersionLink,
@@ -72,6 +73,7 @@ import {
     type Spec,
     type SpecIdentity,
     type SpecObservations,
+    type StudioRoute,
     type Warning,
 } from './types.ts';
 
@@ -137,6 +139,17 @@ export type SearchEvent =
           ms?: number | null;
       }
     | { kind: 'response'; response: ResolveResponse }
+    | {
+          /** The router's early verdict on a run that opted in to Studio
+           *  routing (`studio_routing`), sent before `interpretation`. Only an
+           *  `offer` route sends one; the run goes on, and its response
+           *  carries the same route. `traceId` is the run's trace id, which
+           *  the response's diagnostics repeat, and null when the frame
+           *  carries none. */
+          kind: 'route';
+          route: StudioRoute;
+          traceId: string | null;
+      }
     | {
           kind: 'slot_options';
           spec_id: string;
@@ -231,12 +244,20 @@ export function keyRef(key: SlotKey): string {
  *  part order. */
 export type SearchInput = RawTextInput | DatasetResubmitInput;
 
-export function buildRequest(input: SearchInput, includeCoverage: boolean) {
+export function buildRequest(
+    input: SearchInput,
+    includeCoverage: boolean,
+    { studioRouting = false }: { studioRouting?: boolean } = {},
+) {
     return {
         // Contract v1 (integer version tag; the string "1.0" was the pre-release
         // form and is refused with unsupported_schema_version).
         schema_version: 1,
-        input,
+        // `studio_routing` opts a raw-text run in to the search API's Studio
+        // router (see studioRoute.ts). Only Get Data's own submits send it,
+        // and every other caller leaves it out and gets no route.
+        input:
+            studioRouting && input.kind === 'raw_text' ? { ...input, studio_routing: true } : input,
         // include_observations: without it the engine skips the materialise
         // pass and Spec.observations / the trailing `observations` SSE event
         // never arrive. Every buildRequest caller drives the real result
@@ -642,14 +663,24 @@ function flattenPart(part: any): Part {
  */
 export function normalizeResponse(body: any): ResolveResponse {
     if (body?.kind === 'resolution' && Array.isArray(body.parts)) {
-        return { ...body, parts: body.parts.map(flattenPart) };
+        return withRoute({ ...body, parts: body.parts.map(flattenPart) });
     }
-    if (body?.kind === 'catalogue' || body?.kind === 'declined') return body;
+    if (body?.kind === 'catalogue' || body?.kind === 'declined') return withRoute(body);
     throw new Error(
         body?.kind === 'resolution'
             ? 'The search API answered with a resolution that has no parts.'
             : `The search API answered with ${body?.kind == null ? 'no kind' : `kind "${body.kind}"`}, which this site does not read.`,
     );
+}
+
+/** `body` with its `route` read by studioRoute: kept when readable, dropped
+ *  when not (a null route included). A body with no `route` key is returned
+ *  as it came. */
+function withRoute(body: any) {
+    if (!('route' in body)) return body;
+    const { route, ...rest } = body;
+    const readable = studioRoute(route);
+    return readable ? { ...rest, route: readable } : rest;
 }
 
 /**
@@ -1102,12 +1133,18 @@ export async function resolveStream(
     // A frame the page cannot read ends the stream: its `error` event is the
     // run's last, so a trailing `done` cannot settle the run over it.
     let unreadable = false;
-    const parse = makeSseParser((_event, data) => {
+    const parse = makeSseParser((event, data) => {
         if (unreadable) return;
         // `kind` inside the payload duplicates the `event:` line; trust the payload.
+        // A `route` frame's data is the route object itself, so it is read by
+        // its event name.
         try {
             const ev = JSON.parse(data);
-            if (ev?.kind === 'response') {
+            if (event === 'route' || ev?.kind === 'route') {
+                const route = studioRoute(ev);
+                const traceId = typeof ev?.trace_id === 'string' ? ev.trace_id : null;
+                if (route) onEvent({ kind: 'route', route, traceId });
+            } else if (ev?.kind === 'response') {
                 unreadable = !emitResponse(onEvent, ev.response, ev);
             } else if (ev?.kind === 'place_options') {
                 // Wire SlotOption[] -> the flat EntityOption shape a live
@@ -1146,88 +1183,6 @@ export async function resolveStream(
             return;
         }
     }
-}
-
-/**
- * The live suggestion for a draft query: the answer the stream's `response`
- * event carries. It posts the body a submit of the same text posts
- * (buildRequest with coverage) over SSE, so the search API's response cache
- * stores the run under the submit's key and can serve the submit from it.
- * The stream keeps reading to `done` after the promise settles, since the
- * cache stores nothing for a run that ends early; abort `signal` to stop it.
- * Rejects on an `error` event before the response, on a stream that ends
- * without one, and with AbortError on an abort.
- */
-export function resolveSuggestion(query: string, signal: AbortSignal): Promise<ResolveResponse> {
-    return new Promise((resolve, reject) => {
-        resolveStream(
-            buildRequest({ kind: 'raw_text', query }, true),
-            (event) => {
-                if (event.kind === 'response') {
-                    resolve(event.response);
-                } else if (event.kind === 'error') {
-                    reject(new Error(event.detail));
-                }
-            },
-            signal,
-        ).then(() => reject(new Error('Search stream ended without a response')), reject);
-    });
-}
-
-/** The one live suggestion stream a prompt holds; see createSuggestionSlot. */
-export type SuggestionSlot = {
-    /** The suggestion for `query`: the live stream's when it asked the same
-     *  text, otherwise a new stream, which aborts the live one. */
-    suggest(query: string): Promise<ResolveResponse>;
-    /** Aborts the live stream unless it asked `query`; null aborts it
-     *  whatever it asked. */
-    keepOnly(query: string | null): void;
-};
-
-/**
- * Holds the prompt's suggestion stream. The search API single-flights
- * identical requests, so a submit of the suggestion's text joins the live
- * stream and is answered at its `done`, and aborting that stream would send
- * the submit back to a cold run. The stream is aborted only when the draft
- * moves to other text, a different text is submitted, or the prompt goes
- * away. A failed stream is aborted and leaves the slot, so asking again
- * retries.
- */
-export function createSuggestionSlot(): SuggestionSlot {
-    let live: {
-        query: string;
-        controller: AbortController;
-        response: Promise<ResolveResponse>;
-    } | null = null;
-
-    const keepOnly = (query: string | null) => {
-        if (live && live.query !== query) {
-            live.controller.abort();
-            live = null;
-        }
-    };
-
-    return {
-        suggest(query) {
-            keepOnly(query);
-            if (live) {
-                return live.response;
-            }
-            const controller = new AbortController();
-            const response = resolveSuggestion(query, controller.signal);
-            const entry = { query, controller, response };
-
-            live = entry;
-            response.catch(() => {
-                controller.abort();
-                if (live === entry) {
-                    live = null;
-                }
-            });
-            return response;
-        },
-        keepOnly,
-    };
 }
 
 // ---------------------------------------------------------------------------

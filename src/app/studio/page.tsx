@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 
+import RouteMove from '@/components/atoms/RouteMove/RouteMove';
 import Studio from '@/components/organisms/Studio/Studio';
 import { getSession } from '@/lib/auth/session';
 import { pickExamples } from '@/lib/studio/examples';
@@ -21,7 +22,11 @@ const StudioPage = async () => {
         promptEnabled(process.env.STUDIO_PROMPT_ENABLED),
     );
 
-    return <Studio guest={!session} examples={pickExamples()} variant={variant} />;
+    return (
+        <RouteMove layer="sheet">
+            <Studio guest={!session} examples={pickExamples()} variant={variant} />
+        </RouteMove>
+    );
 };
 
 export default StudioPage;

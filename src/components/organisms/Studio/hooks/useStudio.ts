@@ -42,7 +42,15 @@ import { type CardChangeRequest, placesChange, yearsChange } from '@/lib/studio/
 import { standingTarget } from '@/lib/studio/cardReplace';
 import { cardUnitChange, type CardUnitChange } from '@/lib/studio/cardUnit';
 import type { EditTarget } from '@/lib/studio/composer';
-import { HANDOFF_VIA_PARAM, handoffPromptSource } from '@/lib/studio/examples';
+import { liveDataThrough } from '@/lib/studio/dataThrough';
+import {
+    arrivalDraftHref,
+    HANDOFF_HOLD_PARAM,
+    handoffPromptSource,
+    questionParam,
+    routedArrival,
+    STUDIO_DRAFT_PARAM,
+} from '@/lib/studio/examples';
 import { stashGuestSession, takeGuestSession } from '@/lib/studio/guestStash';
 import {
     type CiteLink,
@@ -51,8 +59,15 @@ import {
     citeLinkOnce,
     logRefusedDescriptions,
 } from '@/lib/studio/infoPanel';
-import { GUEST_PROMPTS, promptEvent, type PromptIntent } from '@/lib/studio/promptAllowance';
+import {
+    addGuestPrompts,
+    guestOutOfPrompts,
+    guestPromptsUsed,
+    promptEvent,
+    type PromptIntent,
+} from '@/lib/studio/promptAllowance';
 import { takeSeeds } from '@/lib/studio/seedStore';
+import { type HeldTurn, takeHeldTurn } from '@/lib/studio/studioClient';
 import { deriveTheme, type ThemeDerived } from '@/lib/studio/theme';
 import { isPrompt, isRefundedPrompt } from '@/lib/studio/transcript';
 import type { StudioVariant } from '@/lib/studio/variant';
@@ -65,6 +80,9 @@ const FILL_SHADES = ['#ffffff', '#eceada', '#dedcc6', '#cfceb6'];
 // Landing → workspace choreography: the landing staggers out first, then the
 // workspace mounts (pattern morphs, chat slides in, bar actions cascade).
 const STAGE_OUT_MS = 560;
+// The chat line a turn opens with (useChat's send), shown on a handed-over
+// question until its turn starts.
+const ARRIVAL_STATUS = 'Resolving the question';
 
 /** The Studio's stage: the landing, its stage-out, the workspace. */
 export type StudioMode = 'start' | 'leaving' | 'workspace';
@@ -105,13 +123,17 @@ export type StudioProps = {
 // The guest's prompt count in this browser, which decides when the wall goes
 // up. The proxy holds the allowance (src/lib/studio/spendPrompt): a
 // guest past it, from a cleared browser too, gets its refusal as the reply.
-const GUEST_KEY = 'dfo-guest-prompts';
 const guestListeners = new Set<() => void>();
-const readGuestUsed = () => Number(localStorage.getItem(GUEST_KEY)) || 0;
-const writeGuestUsed = (used: number) => {
-    localStorage.setItem(GUEST_KEY, String(used));
+const readGuestUsed = () => guestPromptsUsed(localStorage);
+const addGuestUsed = (delta: number) => {
+    addGuestPrompts(() => localStorage, delta);
     guestListeners.forEach((listener) => listener());
 };
+// True once the page renders on the client: false on the server and for the
+// hydration pass, true from the first render of a client navigation.
+const subscribeNothing = () => () => {};
+const onClient = () => true;
+const onServer = () => false;
 const subscribeGuest = (listener: () => void) => {
     guestListeners.add(listener);
 
@@ -150,7 +172,8 @@ export type StudioModel = {
 
     /** The conversation, with `send`, `applyChoice`, `applyUnit` and
      *  `applyChange` behind the guest gate, which also records
-     *  `studio.prompt`. */
+     *  `studio.prompt`. A handed-over question shows here as its own first
+     *  turn, pending, until that turn starts (`arrival`). */
     chat: ReturnType<typeof useChat>;
     doc: ReturnType<typeof useCanvasDocument>;
     save: ReturnType<typeof useConversationSave>;
@@ -162,8 +185,15 @@ export type StudioModel = {
         current: StudioMode;
         leaving: boolean;
         inWorkspace: boolean;
-        /** A new conversation from the landing's field or an example. */
-        begin: (text: string, source?: PromptSource, seeds?: Seed[]) => void;
+        /** A new conversation from the landing's field or an example.
+         *  `held` is the turn Get Data started for the question, or
+         *  `adopted` when this page load took it already. */
+        begin: (
+            text: string,
+            source?: PromptSource,
+            seeds?: Seed[],
+            held?: HeldTurn | 'adopted',
+        ) => void;
         /** A follow-up typed into the landing's field while it leaves. */
         sendDraft: (text: string, source?: PromptSource) => void;
         /** New Chat: save, record the session's end, back to the landing. */
@@ -208,10 +238,20 @@ export type StudioModel = {
         showFilters: boolean;
     };
 
+    /** A question handed over from Get Data (`/studio?q=…`), shown on the
+     *  workspace from the first render; null once New Chat leaves it. */
+    arrival: string | null;
+    /** A question the search API's router moved here, for the line that
+     *  says why and offers the way back (RouteArrival); null once New Chat
+     *  or a saved conversation replaces it. */
+    routed: ReturnType<typeof routedArrival>;
+
     /** The cards on the canvas and what a card's controls do. */
     canvas: {
         widgets: Widget[];
         live: ReturnType<typeof useLiveCards>['live'];
+        /** How far a live share's data runs (liveDataThrough), for its note. */
+        liveDataThrough: ReturnType<typeof liveDataThrough> | undefined;
         /** Set by the whiteboard to its fly-to-card function. */
         flyToCardRef: RefObject<((id: string) => void) | null>;
         isOnCanvas: (id: string) => boolean;
@@ -282,7 +322,18 @@ export const useStudio = ({
     // whiteboard) rides the root font-size like the rest of the page.
     const gridCell = useGridCell();
     const gridScale = gridCell / GRID_CELL;
-    const [mode, setMode] = useState<StudioMode>(shared ? 'workspace' : 'start');
+    const searchParams = useSearchParams();
+    // A question handed over from Get Data (`/studio?q=…`, studioHref in
+    // src/lib/search/studioHandoff.ts) opens straight on the workspace, the
+    // question and a pending line already in its transcript (`shownChat`),
+    // so the page Get Data's move carries in is the page that stays. The
+    // section's `data-arrival` holds the workspace's entrance animations
+    // until New Chat leaves it. Read once, at mount. A blank question is no
+    // arrival, and opens the landing.
+    const [arrival, setArrival] = useState(() =>
+        shared || openId ? null : questionParam(searchParams, 'q'),
+    );
+    const [mode, setMode] = useState<StudioMode>(shared || arrival ? 'workspace' : 'start');
     // Cols/rows span a full desktop viewport; off-viewport cells on smaller
     // screens clip.
     const fills = useGridFills({
@@ -293,7 +344,13 @@ export const useStudio = ({
     });
     // The landing's opener is a growing textarea; the type covers both.
     const inputRef = useRef<PromptField>(null);
-    const [query, setQuery] = useState(sharedSaved?.title ?? '');
+    // A guest's handed-over question, once its turn started, comes back as
+    // a draft (`/studio?draft=`, arrivalDraftHref): the landing opens with
+    // it in the opener, unsent.
+    const [query, setQuery] = useState(
+        () =>
+            sharedSaved?.title ?? arrival ?? questionParam(searchParams, STUDIO_DRAFT_PARAM) ?? '',
+    );
     // The chat's follow-up field, kept here so text typed into the landing's
     // field while it leaves carries into it (see `leaving` below).
     const [followDraft, setFollowDraft] = useState('');
@@ -345,12 +402,15 @@ export const useStudio = ({
     });
     // Guest prompts spent so far (0 on the server and for the hydration pass).
     const guestUsed = useSyncExternalStore(subscribeGuest, readGuestUsed, () => 0);
+    const clientRendered = useSyncExternalStore(subscribeNothing, onClient, onServer);
     // A prompt counts once it is actually sent (a queued one can still be
     // removed): the count follows the user turns in the transcript, so the
     // queue's own drain is covered too. A prompt the harness refused before
     // its turn started comes back, as the server's meter gives it back, also
     // when it then left the transcript (droppedRefunds). Only growth counts,
     // of either: New Chat empties the transcript without giving prompts back.
+    // A turn Get Data started and this page adopted counts here as Studio's
+    // own; Get Data counts one this page did not adopt.
     const sentCount = conversation.messages.filter(isPrompt).length;
     const refundedCount =
         conversation.messages.filter(isRefundedPrompt).length + conversation.droppedRefunds;
@@ -365,12 +425,12 @@ export const useStudio = ({
         refundedRef.current = refundedCount;
 
         if (guest && spent !== refunded) {
-            writeGuestUsed(Math.max(0, readGuestUsed() + spent - refunded));
+            addGuestUsed(spent - refunded);
         }
     }, [guest, sentCount, refundedCount]);
 
     // Queued prompts hold their place in the limit until sent or removed.
-    const walled = guest && guestUsed + conversation.queued.length >= GUEST_PROMPTS;
+    const walled = guestOutOfPrompts({ guest, used: guestUsed + conversation.queued.length });
     // Every prompt (landing, follow-up, card menu, a clicked chip) goes
     // through here: past the limit a guest's is dropped, the rest are counted
     // as usage (turn, intent and a typed prompt's length, never the text). A
@@ -407,14 +467,20 @@ export const useStudio = ({
 
         return true;
     };
-    const send: typeof conversation.send = (text, options, seeds, asked, source) =>
-        prompt(
+    // A held turn (takeHeldTurn) the gate drops is cancelled.
+    const send: typeof conversation.send = (text, options, seeds, asked, source, held) => {
+        const went = prompt(
             options?.intent,
             text.trim().length,
-            () => conversation.send(text, options, seeds, asked, source),
+            () => conversation.send(text, options, seeds, asked, source, held),
             undefined,
             source,
         );
+
+        if (!went) {
+            void held?.cancel();
+        }
+    };
     const applyChoice: typeof conversation.applyChoice = (chip) =>
         prompt('apply_choice', undefined, () => conversation.applyChoice(chip));
     // A card change the chat holds (changesHeld) sends nothing, so it
@@ -548,20 +614,36 @@ export const useStudio = ({
 
     // A new canvas from the prompt (or a suggestion).
     // A question handed over from the search page (`/studio?q=…&seed=…`),
-    // with the token its seeds are stored under and, for a search example,
-    // its source. Consumed once, below, after `begin` exists.
-    const searchParams = useSearchParams();
-    const handover = searchParams.get('q');
+    // with the token its seeds are stored under, the token of the turn Get
+    // Data started for it (`hold`) and, for a search example, its source.
+    // Consumed once, below, after `begin` exists.
+    const handover = questionParam(searchParams, 'q');
     const seedToken = searchParams.get('seed');
-    const handoverSource = handoffPromptSource(searchParams.get(HANDOFF_VIA_PARAM));
+    const holdToken = searchParams.get(HANDOFF_HOLD_PARAM);
+    const handoverSource = handoffPromptSource(searchParams);
     const handedOver = useRef(false);
+    // A question the search API's router moved here: its conversation says
+    // why and offers the way back, until New Chat or a saved conversation
+    // replaces it. Read once, since an account's first turn moves the URL.
+    const [routed, setRouted] = useState(() => routedArrival(searchParams));
 
     // `source` names the example a picked question came from; a typed one
-    // has none.
-    const begin = (text: string, source?: PromptSource, seeds?: Seed[]) => {
+    // has none. `held` is the turn Get Data started for the question, or
+    // `adopted` when this page load took it already and starts nothing more.
+    const begin = (
+        text: string,
+        source?: PromptSource,
+        seeds?: Seed[],
+        held?: HeldTurn | 'adopted',
+    ) => {
         const trimmed = text.trim();
 
+        if (held === 'adopted') {
+            return;
+        }
+
         if (!trimmed) {
+            void held?.cancel();
             inputRef.current?.focus();
 
             return;
@@ -578,8 +660,12 @@ export const useStudio = ({
         save.track(id, {});
         doc.reset();
         setQuery(trimmed);
-        chat.send(trimmed, undefined, seeds, undefined, source);
-        enterWorkspace();
+        chat.send(trimmed, undefined, seeds, undefined, source, held);
+
+        // A handed-over question is already on the workspace.
+        if (mode === 'start') {
+            enterWorkspace();
+        }
     };
 
     // Reopen a saved conversation exactly as it was left, with the same
@@ -591,6 +677,8 @@ export const useStudio = ({
     const openSaved = (stored: SavedConversation, fromGuest = false) => {
         // A fork's inherited turns and cards are marked as such (openedSave).
         const saved = openedSave(stored);
+
+        setRouted(null);
 
         window.history.replaceState(null, '', `/studio/${saved.id}`);
         saved.widgets.forEach((widget) => trackedCards.current.add(widget.id));
@@ -636,8 +724,11 @@ export const useStudio = ({
 
     // Signed in, with a guest canvas waiting in this tab, Studio reopens it
     // instead of the empty landing. Saving is on by then, so hydrating it
-    // also writes it to history. Deferred by a tick for the same reason as
-    // the `?q=` handover below (see its note).
+    // also writes it to history. Deferred by a tick on purpose. `openSaved`
+    // starts the landing's stage-out on a timer that the mount effect's
+    // cleanup clears, and in development React mounts, cleans up and mounts
+    // again; starting it inside that window would cancel the transition and
+    // leave the page on a blank stage.
     const restored = useRef(false);
 
     useEffect(() => {
@@ -684,6 +775,8 @@ export const useStudio = ({
         save.track(null, {});
         window.history.replaceState(null, '', '/studio');
         window.clearTimeout(leaveTimer.current);
+        setRouted(null);
+        setArrival(null);
         setQuery('');
         setFollowDraft('');
         setChatCollapsed(false);
@@ -824,30 +917,39 @@ export const useStudio = ({
     };
 
     // Studio opens on the handed-over question instead of a blank canvas.
-    // The id-bearing URL replaces this one as soon as the turn starts, so a
-    // refresh continues the conversation rather than re-asking.
+    // For an account, the id-bearing URL replaces this one as soon as the
+    // turn starts, so a refresh continues the conversation. A guest's
+    // conversation has no URL of its own, so its entry becomes the
+    // question as a draft (arrivalDraftHref): Back, Forward, a reload or a
+    // copied link open the landing with the question unsent, and spend no
+    // second prompt. The question is already on the workspace, so the turn
+    // starts here, after the commit that showed it. A turn Get Data started
+    // during the move's hold is adopted, and a hard load or a reload, which
+    // find none, post their own. A turn this page load adopted already
+    // starts nothing more.
     useEffect(() => {
-        // Deferred by a tick on purpose. `begin` starts the landing's
-        // stage-out on a timer that the mount effect's cleanup clears, and in
-        // development React mounts, cleans up and mounts again, so starting
-        // the turn inside that window would cancel the transition and leave the
-        // page on a blank stage. A tick puts it safely after.
-        const handle = window.setTimeout(() => {
-            if (handover && !handedOver.current) {
-                handedOver.current = true;
-                // Seeds that cannot be read leave the question alone.
-                begin(
-                    handover,
-                    handoverSource,
-                    (seedToken && takeSeeds(() => window.sessionStorage, seedToken)) || undefined,
-                );
-            }
-        }, 0);
+        if (!handover || handedOver.current) {
+            return;
+        }
 
-        return () => window.clearTimeout(handle);
+        handedOver.current = true;
+        // Seeds that cannot be read leave the question alone.
+        begin(
+            handover,
+            handoverSource,
+            (seedToken && takeSeeds(() => window.sessionStorage, seedToken)) || undefined,
+            (holdToken && takeHeldTurn(holdToken, { seedToken, source: handoverSource })) ||
+                undefined,
+        );
+
+        const draft = !account && arrivalDraftHref(new URLSearchParams(window.location.search));
+
+        if (draft) {
+            window.history.replaceState(null, '', draft);
+        }
         // `begin` is rebuilt every render; the ref is what makes this run once.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [handover, handoverSource, seedToken]);
+    }, [handover, handoverSource, seedToken, holdToken]);
 
     // Card menu → Ask follow up: the question itself is typed in the chat
     // input, so this only arms the card as its target (chip above the input)
@@ -907,6 +1009,22 @@ export const useStudio = ({
     };
 
     const title = doc.conversationTitle ?? query;
+    // A handed-over question before its turn starts: shown as the turn will
+    // show it, the question with its pending line. React runs the effects
+    // of a commit that a view transition carries only once the transition
+    // ends, so the turn the handover effect starts lands after Get Data's
+    // move, and the move carries this transcript in. A guest's wall is known
+    // only on the client, so a guest's hard load shows it from the first
+    // client render, and a guest out of prompts never sees it.
+    const shownChat =
+        arrival && chat.messages.length === 0 && !walled && (!guest || clientRendered)
+            ? {
+                  ...chat,
+                  messages: [{ role: 'user' as const, text: arrival, turn: 1 }],
+                  thinking: true,
+                  status: ARRIVAL_STATUS,
+              }
+            : chat;
     const firstPrompt = chat.messages.find((message) => message.role === 'user')?.text ?? query;
     const inWorkspace = mode === 'workspace';
 
@@ -941,7 +1059,7 @@ export const useStudio = ({
         guest,
         walled,
         phone,
-        chat,
+        chat: shownChat,
         doc,
         save,
         modals,
@@ -985,6 +1103,7 @@ export const useStudio = ({
         canvas: {
             widgets: visibleWidgets,
             live: liveCanvas,
+            liveDataThrough: liveCanvas ? liveDataThrough(visibleWidgets, liveCanvas) : undefined,
             flyToCardRef,
             isOnCanvas,
             titleOf: cardTitleOf,
@@ -1007,6 +1126,8 @@ export const useStudio = ({
             setDownloadCardId,
             shareData,
         },
+        arrival,
+        routed,
         title,
         firstPrompt,
     };

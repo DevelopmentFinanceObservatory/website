@@ -1,6 +1,7 @@
 import { useId } from 'react';
 
 import { useStudioModel } from '../../../hooks/studioContext';
+import RouteArrival from '../../../workspace/RouteArrival';
 import { usePromptShell } from '../shellContext';
 import { usePanelNav } from './panelNav';
 import { CardChip, Chips, CountChip } from './parts/CardChip';
@@ -248,11 +249,17 @@ const SourcesSection = ({ view }: { view: OverviewView }) => {
     );
 };
 
-/** The panel's overview: the cards by question, `Keep in mind`, sources. */
-export const Overview = (props: OverviewProps) => (
-    <>
-        <CardsSection {...props} />
-        <KeepSection {...props} />
-        <SourcesSection view={props.view} />
-    </>
-);
+/** The panel's overview: why a routed question opened here (RouteArrival),
+ *  the cards by question, `Keep in mind`, sources. */
+export const Overview = (props: OverviewProps) => {
+    const { routed } = useStudioModel();
+
+    return (
+        <>
+            {routed && <RouteArrival {...routed} />}
+            <CardsSection {...props} />
+            <KeepSection {...props} />
+            <SourcesSection view={props.view} />
+        </>
+    );
+};

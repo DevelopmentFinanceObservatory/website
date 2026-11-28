@@ -14,6 +14,7 @@ import CardInfoPanel from '../modals/CardInfoPanel';
 import StudioModals from '../modals/StudioModals';
 import styles from '../Studio.module.scss';
 import ChatPanel from '../workspace/ChatPanel';
+import RouteArrival from '../workspace/RouteArrival';
 import WorkspaceToolbar from '../workspace/WorkspaceToolbar';
 
 import Button from '@/components/atoms/Button/Button';
@@ -67,6 +68,7 @@ const ClassicShell = () => {
         canvas: {
             widgets: visibleWidgets,
             live: liveCanvas,
+            liveDataThrough,
             isOnCanvas,
             titleOf: cardTitleOf,
             flyTo: flyToCard,
@@ -74,6 +76,8 @@ const ClassicShell = () => {
             remove: removeCard,
         },
         panels: { infoCardId, setInfoCardId, infoWidget, infoCiteLink, citeInfoCard, shareData },
+        arrival,
+        routed,
         title,
         firstPrompt,
     } = model;
@@ -86,6 +90,7 @@ const ClassicShell = () => {
                 filtersRow && styles.filtersRow,
                 chatShown && styles.chatShown,
             )}
+            data-arrival={arrival ? 'route' : undefined}
         >
             {/* Docking starts with the stage-out, so the landing leaves in one
                 continuous move. */}
@@ -236,7 +241,11 @@ const ClassicShell = () => {
                         onNewChat={startNew}
                         onCustomize={() => modals.customize.setOpen((prev) => !prev)}
                         onShare={readOnly ? undefined : () => modals.share.show({ kind: 'whole' })}
-                        note={liveCanvas ? <LiveNote live={liveCanvas} /> : undefined}
+                        note={
+                            liveCanvas ? (
+                                <LiveNote live={liveCanvas} dataThrough={liveDataThrough} />
+                            ) : undefined
+                        }
                     />
                     <ChatPanel
                         draft={followDraft}
@@ -255,6 +264,7 @@ const ClassicShell = () => {
                         // a share, which opens straight on the workspace.
                         autoFocus={!shared && !phone}
                         wall={walled ? <GuestWall /> : null}
+                        arrival={routed && <RouteArrival {...routed} />}
                         shareMarks={doc.shareMarks}
                         titles={doc.titles}
                         views={doc.views}
