@@ -16,6 +16,7 @@ import { DATASET_FRAME, MOVED_FRAME, slotRead } from './fixtures/component-read.
 import describedChart from './fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 
 const { disclosureOfView, shareCsvResponse } = await import('../shareData.ts');
+const { embedFallbackResponse } = await import('../embedFallback.ts');
 
 type Frame = { spec_id: string; content_version: string };
 
@@ -901,3 +902,150 @@ for (const [label, record, query, replies, status, code, retryAfter] of [
         );
     });
 }
+
+// The embed fallback route's answer for `record` on a dfo-apis whose slots
+// answer `reply`, with the card reads cut off at `deadlineMs`.
+const fallbackOf = async (
+    record: ShareRecord,
+    reply: (slot: number) => Response | Promise<Response>,
+    { deadlineMs }: { deadlineMs?: number } = {},
+) => {
+    const { deps } = apisOf({ record, reply });
+    const response = await embedFallbackResponse(deps, SHARE, { deadlineMs });
+
+    return { status: response.status, body: await response.json() };
+};
+
+const SOURCE_LINE = 'Source: World Development Indicators (CC BY 4.0).';
+const PAGE_LINK = { label: 'Data and sources', href: `/s/${SHARE}` };
+const LATEST_LINK = { label: 'Latest data', href: `/s/${SHARE}` };
+
+// `body`, a slot read, crediting `label` alone.
+const creditedTo = (body: ReturnType<typeof slotBody>, label: string) => ({
+    ...body,
+    resolved_payload: {
+        ...body.resolved_payload,
+        description: {
+            ...body.resolved_payload.description,
+            sources: [{ ref: `provenance/${label}`, label, licence: null }],
+        },
+    },
+});
+
+for (const [label, mode, reply, body] of [
+    [
+        "a snapshot card share's fallback carries its lead, its source and links to its page and pinned CSV",
+        'snapshot',
+        () => Response.json(slotBody(1, DATASET_FRAME)),
+        {
+            lines: [LEAD, SOURCE_LINE],
+            links: [PAGE_LINK, { label: 'CSV', href: pinnedCsv(1, DATASET_FRAME) }],
+            complete: true,
+        },
+    ],
+    [
+        "a live card share's fallback carries its source, no lead, and links to its latest data and current CSV",
+        'live',
+        () => Response.json(slotBody(1, DATASET_FRAME)),
+        {
+            lines: [SOURCE_LINE],
+            links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+            complete: true,
+        },
+    ],
+    [
+        'a card share whose read fails gives the links alone and is not complete',
+        'live',
+        () => Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
+        {
+            lines: [],
+            links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+            complete: false,
+        },
+    ],
+] as const) {
+    test(label, async (t) => {
+        t.mock.method(console, 'warn', () => {});
+        t.mock.method(console, 'error', () => {});
+
+        assert.deepEqual(await fallbackOf(recordOf({ kind: 'card', mode }), reply), {
+            status: 200,
+            body,
+        });
+    });
+}
+
+test("a note card share's fallback is complete with no text", async () => {
+    const record = recordOf({
+        kind: 'card',
+        slots: [],
+        widgets: [{ kind: 'text', id: 'note', turn: 1, title: 'Why', body: 'Words' }],
+    });
+
+    assert.deepEqual(await fallbackOf(record, () => assert.fail('a note reads no slot')), {
+        status: 200,
+        body: { lines: [], links: [], complete: true },
+    });
+});
+
+for (const [mode, page] of [
+    ['snapshot', PAGE_LINK],
+    ['live', LATEST_LINK],
+] as const) {
+    test(`a ${mode} canvas names every publisher once all its cards are read, and none before`, async (t) => {
+        t.mock.method(console, 'warn', () => {});
+        t.mock.method(console, 'error', () => {});
+
+        const record = recordOf({
+            mode,
+            slots: [1, 2],
+            widgets: [slotted('c1', 1), slotted('c2', 2)],
+        });
+        let release = () => {};
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        const reply = async (slot: number) => {
+            if (slot === 2) {
+                await held;
+            }
+
+            return Response.json(
+                creditedTo(slotBody(slot, DATASET_FRAME), slot === 1 ? 'OECD CRS' : 'IMF WEO'),
+            );
+        };
+
+        assert.deepEqual(await fallbackOf(record, reply, { deadlineMs: 20 }), {
+            status: 200,
+            body: { lines: [], links: [page], complete: false },
+        });
+
+        release();
+
+        assert.deepEqual(await fallbackOf(record, reply, { deadlineMs: 1_000 }), {
+            status: 200,
+            body: { lines: ['Sources: OECD CRS and IMF WEO.'], links: [page], complete: true },
+        });
+    });
+}
+
+test('the embed fallback of an unknown share or a search share is 404', async () => {
+    const unknown: SharesBackend = {
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        fetch: async () => Response.json({ code: 'not_found' }, { status: 404 }),
+    };
+    const search = apisOf({
+        record: recordOf({ kind: 'search', slots: [], payload: null }),
+        reply: () => assert.fail('a search share reads no slot'),
+    });
+    const answers = await Promise.all([
+        embedFallbackResponse({ shares: unknown }, SHARE),
+        embedFallbackResponse(search.deps, SHARE),
+    ]);
+
+    assert.deepEqual(
+        answers.map(({ status }) => status),
+        [404, 404],
+    );
+});

@@ -318,8 +318,13 @@ const servedSince = async (
 
 /** A Studio share as `readRecordView` reads it: the view its page passes to
  *  the client, and, for the server alone, the card and frame each drawn
- *  card's read served, by payload id, which its CSV link names. */
-export type RecordView = { view: SharedView; served: Record<string, SlotPin> };
+ *  card's read served, which its CSV link names, and the state each card's
+ *  read ended in, by payload id. */
+export type RecordView = {
+    view: SharedView;
+    served: Record<string, SlotPin>;
+    states: Record<string, CardLoad['state']>;
+};
 
 // What a card's load leaves on the page: the drawn widget, or none.
 const drawnWidget = (load: CardLoad): Widget | null =>
@@ -327,25 +332,25 @@ const drawnWidget = (load: CardLoad): Widget | null =>
 
 /**
  * A Studio share from dfo-apis: the view its page passes to the client, and
- * the card and frame each of its reads served (`RecordView`). Every held
- * card has its slot's revision as `ref`, and `slots` names each one's slot.
- * A share whose payload holds no widgets shows one card per filled slot. A
+ * the card and frame each of its reads served (`RecordView`). Every held card
+ * has its slot's revision as `ref`, and `slots` names each one's slot. A
+ * share whose payload holds no widgets shows one card per filled slot. A
  * snapshot's held cards are drawn here from their slots' cards (`loadCards`
- * over `readSlotTarget`), each on the frame the record pins for its slot:
- * the frame of the card's revision for a share made as a snapshot, and the
- * frame the slot served at the switch for a live share made a snapshot. A
- * reply on another frame, or of another card, draws nothing, and `served`
- * names the card and frame each drawn card's read served. `servedAt` gives
- * each held card of a snapshot the moment its slot began to show that
- * frame, from the share's history read a page at a time; a card is left out
- * when no entry matches or a page it needs cannot be read. A snapshot's
- * reads share `deadlineMs`, and a read not done by then is stopped, so a
- * queued read that has not started makes no request. A snapshot card whose
- * read fails or is not done by then stays held and is named in `undrawn`,
- * so the browser asks the refresh route for it, and the failure is logged.
- * `pins` names the card and frame the record pins for each undrawn card,
- * which its refresh URL carries for the route to check the slot's answer
- * against.
+ * over `readSlotTarget`), each on the frame the record pins for its slot: the
+ * frame of the card's revision for a share made as a snapshot, and the frame
+ * the slot served at the switch for a live share made a snapshot. A reply on
+ * another frame, or of another card, draws nothing, and `served` names the
+ * card and frame each drawn card's read served, and `states` the state each
+ * read ended in (`CardLoad`). `servedAt` gives each held card of a snapshot
+ * the moment its slot began to show that frame, from the share's history read
+ * a page at a time; a card is left out when no entry matches or a page it
+ * needs cannot be read. A snapshot's reads share `deadlineMs`, and a read not
+ * done by then is stopped, so a queued read that has not started makes no
+ * request. A snapshot card whose read fails or is not done by then stays held
+ * and is named in `undrawn`, so the browser asks the refresh route for it,
+ * and the failure is logged. `pins` names the card and frame the record pins
+ * for each undrawn card, which its refresh URL carries for the route to check
+ * the slot's answer against.
  *
  * A live share's cards stay held for the browser, unless `readLive` is set:
  * then each slotted card is drawn here on the frame its slot serves, through
@@ -382,6 +387,7 @@ export const readRecordView = async (
     const unreadable: string[] = [];
     const slots: Record<string, number> = {};
     const served: Record<string, SlotPin> = {};
+    const states: Record<string, CardLoad['state']> = {};
     const reads: { id: string; held: Widget; slot: number }[] = [];
     const placed = pageWidgets(record).map((widget) => {
         const page = pageCardOf(record, widget);
@@ -454,6 +460,8 @@ export const readRecordView = async (
         const load = loads[index] as CardLoad;
         const widget = drawnWidget(load);
 
+        states[id] = load.state;
+
         if (widget) {
             drawnById.set(id, widget);
 
@@ -516,6 +524,7 @@ export const readRecordView = async (
             createdAt: record.createdAt,
         },
         served,
+        states,
     };
 };
 

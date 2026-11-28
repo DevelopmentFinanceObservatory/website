@@ -624,3 +624,14 @@ export const cardsToFill = (
  *  (`savedCanvasWidgetsOf`) other than a text card. */
 export const dataCardsOf = (saved: SavedConversation): Widget[] =>
     savedCanvasWidgetsOf(saved).filter(isLiveDataCard);
+
+/** The cards `/embed/<id>` draws for `view`: the one card of a card share,
+ *  the first its canvas shows, and every card a canvas or conversation
+ *  share's canvas shows (`savedCanvasWidgetsOf`). The embed and the text its
+ *  code carries after the frame (src/lib/studio/embedFallback.ts) both read
+ *  them here. */
+export const embedCardsOf = (view: Pick<SharedView, 'kind' | 'saved'>): Widget[] => {
+    const shown = savedCanvasWidgetsOf(view.saved);
+
+    return view.kind === 'card' ? shown.slice(0, 1) : shown;
+};
