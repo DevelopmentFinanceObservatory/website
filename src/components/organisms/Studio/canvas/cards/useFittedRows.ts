@@ -53,8 +53,8 @@ export const cardEdges = (
 
 /**
  * A card whose height follows its content: measures it and reports the rows
- * through `onFit`, with the width they were measured at, once per `token`. Rows are an invariant of the content.
- * Type and cell scale by the same factor, so a viewport change never changes
+ * through `onFit`, with the width they were measured at, once per `token`.
+ * Rows are an invariant of the content. Type and cell scale by the same factor, so a viewport change never changes
  * how many cells a card needs. Measuring again there only re-rounds (±1 row),
  * and a row is permanent for the neighbours it moves.
  *

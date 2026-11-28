@@ -51,18 +51,17 @@ export type SavedConversation = {
     // made it stale). Only the legacy rule reads them (legacyCanvasWidgetsOf).
     graceIds?: string[];
     graceTurn?: number;
-    // Each card's place and size: `col` and `row` at the owner's view width
-    // when saved, the card's own `w` and `h`. A save with `order` loads from
-    // it, and the rects keep the cards apart for a reader without it.
+    // Each card's `col` and `row` at the owner's view width when saved, and
+    // its own `w` and `h`. A save with `order` loads from `order`. A reader
+    // without `order` uses these rects, which keep the cards apart.
     layout: CardLayout;
     // The board's rows, left to right, each a list of cells, each a stack of
-    // card ids, top to bottom. Optional: saves from before the rows layout
-    // load from `layout`.
+    // card ids, top to bottom. A save without it loads from `layout`.
     order?: string[][][];
     // The cells a content card (table, key number, note) is held over the
-    // height its content needs, by widget id; only non-zero entries are
-    // written. Optional: in a save without it, a key number takes its pad
-    // from its saved height and every other card takes none.
+    // height its content needs, by widget id. Only non-zero entries are
+    // written. A save without it gives a key number its pad from its saved
+    // height and every other card none.
     pads?: Record<string, number>;
     // Canvas theme (Customize).
     theme?: StudioTheme;
@@ -71,7 +70,7 @@ export type SavedConversation = {
     // The plot ratio (width over height) a card's dragged height set, by
     // widget id; a card without one holds the default (chartFit).
     ratios?: Record<string, number>;
-    // The row pitch (cells per bar) a ranking's height set, by widget id; a
+    // The row pitch (cells per bar) a ranking's height set, by widget id. A
     // card without one holds the default (chartFit).
     pitches?: Record<string, number>;
     // User-authored text cards (Add Text Card).

@@ -950,7 +950,7 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
                         onDownload={setDownloadCardId}
                         readOnly={readOnly}
                         // A viewer may resize a share's cards for
-                        // themselves: the sizes and shapes stay in this
+                        // themselves. The sizes and shapes stay in this
                         // page (a share has no conversation id, so
                         // useConversationSave saves nothing).
                         resizable={readOnly}

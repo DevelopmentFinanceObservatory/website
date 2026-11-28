@@ -4,16 +4,16 @@ import { type CardView, clamp, effectiveKind, type Slots } from './layout';
 import type { Widget } from '@/lib/chat/widgets';
 
 /**
- * Off-screen beacons: for every card above or below the current view, a
- * little arrow pinned to the view's top or bottom edge points at it (title +
+ * Off-screen beacons. Every card above or below the current view gets an
+ * arrow pinned to the view's top or bottom edge, pointing at it (title +
  * distance in cells), so nothing parked far away ever gets lost. The sheet
  * is as wide as the view, so a card is only ever out of view vertically.
  * Neighbours along an edge within a pill's footprint merge into a stacked
- * cluster. All coordinates are VIEW-space — the pills live in a sticky
- * layer, so panning never moves them.
+ * cluster. All coordinates are VIEW-space, since the pills live in a sticky
+ * layer and panning never moves them.
  */
 
-// Beacons hug the VISIBLE canvas edge at this constant distance — identical
+// Beacons hug the VISIBLE canvas edge at this constant distance, identical
 // on both edges. (The canvas bottom runs past the viewport; the measured
 // overhang is subtracted so "visible edge" really means visible.)
 const BEACON_PAD = 4;

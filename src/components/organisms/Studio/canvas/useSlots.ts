@@ -55,7 +55,7 @@ type UseSlotsArgs = {
     views: Record<string, CardView>;
     // The turn each harness card came in, so a turn's cards land together.
     turns: Record<string, number>;
-    // A restored conversation's saved board, read once when it changes: the
+    // A restored conversation's saved board, read once when it changes. The
     // cards it names take their saved places, by `initialOrder` when the
     // save has one and by the rects otherwise.
     initialLayout?: CardLayout;
@@ -67,7 +67,7 @@ type UseSlotsArgs = {
     viewCols: number;
     // Reports the board after every change, for persistence.
     onLayoutChange?: (saved: SavedBoard) => void;
-    // Cards that replaced another, new id → old id: each takes the old
+    // Cards that replaced another, new id → old id. Each takes the old
     // card's place and width.
     replacedIds?: Record<string, string>;
     // The stored chart shapes, kept with the board before a Tidy or Gather
@@ -96,9 +96,9 @@ type Board = {
     // The board before the last Tidy or Gather press, for one level of
     // Undo. A reader's move or resize and a card coming or going clear it.
     undo?: { rows: RowsState; shapes: CardShapes };
-    // Tidy's second step, waiting on the cards the first step resized: each
-    // with the width its settled report comes at. `late` once TIDY_WAIT_MS
-    // has passed since the press.
+    // Tidy's second step, waiting on the cards the first step resized, each
+    // with the width its settled report comes at. `late` is set once
+    // TIDY_WAIT_MS has passed since the press.
     tidy?: { press: number; awaited: Record<string, number>; late: boolean };
 };
 
@@ -107,8 +107,8 @@ const EMPTY_BOARD: Board = { rows: emptyRows(), widgets: {}, z: {}, nextZ: 1, le
 const isSmall = (widget: Widget | undefined) =>
     widget?.kind === 'key_number' || widget?.kind === 'text';
 
-// The width a card keeps in its view: a sparkline stays at SPARK_W, and any
-// other width comes inside the view's range.
+// The width a card keeps in its view. A sparkline stays at SPARK_W, and any
+// other width is clamped to the view's range.
 const widthIn = (widget: Widget, view: CardView | null, w: number) => {
     if (isSparkline(widget, view, w)) {
         return SPARK_W;
@@ -339,7 +339,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
 };
 
 /**
- * Where every card sits: a thin adapter over the Rows engine (`rows.ts`).
+ * Where every card sits, as a thin adapter over the Rows engine (`rows.ts`).
  * It feeds the engine the widgets as they stream in, a loaded save, each
  * card's fit, removals and replacements, and derives every card's rect at
  * the committed view width. A card taken off the canvas leaves the rows at
@@ -386,7 +386,8 @@ export const useSlots = ({
                 }),
             );
 
-            // Prune whatever finished fading; a no-op when nothing left.
+            // Prunes whatever finished fading, and does nothing when no card
+            // left.
             timer = window.setTimeout(() => {
                 const now = performance.now();
 
@@ -437,8 +438,8 @@ export const useSlots = ({
         }
     }, [board.rows, viewCols, onLayoutChange]);
 
-    // A reader's move or resize: it ends the chance to undo the last press
-    // and drops a pending second step of Tidy.
+    // A reader's move or resize ends the chance to undo the last press and
+    // drops a pending second step of Tidy.
     const update = useCallback(
         (change: (rows: RowsState) => RowsState) =>
             setBoard((prev) => {
@@ -471,7 +472,7 @@ export const useSlots = ({
     );
 
     // Tidy's second step is late once TIDY_WAIT_MS has passed since the
-    // press: it then levels only the rows whose cards have all reported.
+    // press. It then levels only the rows whose cards have all reported.
     const tidyPress = board.tidy?.press;
     const tidyLate = board.tidy?.late;
 
@@ -524,8 +525,8 @@ export const useSlots = ({
         return () => cancelAnimationFrame(frame);
     }, [board]);
 
-    // Tidy canvas: step one at once, step two once the resized cards have
-    // measured themselves at their new widths.
+    // Tidy canvas runs step one at once and step two once the resized cards
+    // have measured themselves at their new widths.
     const tidy = (): BoardChange => {
         const current = board.rows;
         const ctx = tidyContext(current, board.widgets, views, viewCols);
@@ -589,7 +590,7 @@ export const useSlots = ({
         return 'changed';
     };
 
-    // Lifts a card above everything else (a grab); it stays there.
+    // Lifts a card above everything else (a grab), and it stays there.
     const raise = useCallback(
         (id: string) =>
             setBoard((prev) =>

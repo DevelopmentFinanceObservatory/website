@@ -21,7 +21,7 @@ import { cardsSummary, removableIds, type TurnCardRow } from '@/lib/studio/turnC
  * removes them all.
  */
 
-// Gather on the canvas: pulls a turn's cards on the canvas back together.
+// The Gather on the canvas action pulls a turn's cards back together.
 export type GatherAction = {
     can: (ids: string[]) => boolean;
     run: (ids: string[]) => void;

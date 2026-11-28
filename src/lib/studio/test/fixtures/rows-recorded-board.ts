@@ -1,8 +1,8 @@
 import type { Rect } from '../../../../components/organisms/Studio/canvas/layout.ts';
 
-// A layout saved by the free-position canvas, ids shortened: a line chart
-// beside a table (turn 1), then three key numbers down the left beside a
-// ranking (a key number of turn 1, the rest of turn 2).
+// A layout saved by the free-position canvas, with ids shortened. It holds a
+// line chart beside a table (turn 1), then three key numbers down the left
+// beside a ranking (one key number from turn 1, the rest from turn 2).
 export const RECORDED_CARDS = [
     { id: 'a', small: false },
     { id: 'b', small: false },

@@ -12,9 +12,9 @@ import {
 
 /**
  * Tidy neatens the arrangement the reader has. It keeps reading order and
- * never splits a row the reader built; a row that wraps at the view width
+ * never splits a row the reader built. A row that wraps at the view width
  * becomes one row per line. It runs in two steps, because a new width
- * changes the height a card needs: `tidyWidths` regroups and sets widths,
+ * changes the height a card needs. `tidyWidths` regroups and sets widths,
  * and `levelRows` evens heights once the resized cards have measured
  * themselves again. Each returns the state it was given when nothing
  * changes.
@@ -210,7 +210,7 @@ const justify = (row: string[][], draft: Draft) => {
 const fingerprint = (rows: string[][][], state: RowsState) =>
     JSON.stringify([rows, rows.flat(2).map((id) => state.size[id].w)]);
 
-// One round: the passes repeat until the rows and widths stop changing.
+// One round. The passes repeat until the rows and widths stop changing.
 // Squeeze floors and growth caps are measured from the round's start.
 const tidyRound = (state: RowsState, ctx: TidyContext): RowsState => {
     const before = Object.fromEntries(Object.entries(state.size).map(([id, s]) => [id, s.w]));
@@ -251,7 +251,7 @@ export const tidyWidths = (state: RowsState, ctx: TidyContext): RowsState => {
 type Range = { min: number; max: number; ideal: number };
 
 // The heights Tidy may give a card. A content card carries at most
-// CONTENT_PAD rows over its need; a card that has not reported is fixed at
+// CONTENT_PAD rows over its need. A card that has not reported is fixed at
 // the height it shows.
 const tidyRange = (size: CardSize): Range => {
     const { flex } = size;
@@ -289,7 +289,7 @@ const rowTargets = (state: RowsState, row: string[][]): Map<string, number> => {
     const targets = new Map<string, number>();
     const ranges = row.map((cell) => cell.map((id) => tidyRange(state.size[id])));
 
-    // A row of one cell has nothing to level against: a card keeps a height
+    // A row of one cell has nothing to level against, so a card keeps a height
     // inside its range and takes its ideal from outside it.
     if (row.length === 1) {
         row[0].forEach((id, k) => {
@@ -326,11 +326,11 @@ const rowTargets = (state: RowsState, row: string[][]): Map<string, number> => {
 };
 
 /**
- * The second step of Tidy: evens heights inside each row, or only the rows
- * at the indexes given, from each card's `flex` and never from the heights
- * cards show. A row takes the lower median of its cells' ideal heights
- * within the band every cell can reach; with no shared band, the tallest
- * minimum, which each cell meets as far as its maximum allows. A shape card
+ * The second step of Tidy. It evens heights inside each row, or only the
+ * rows at the indexes given, from each card's `flex` alone. A row takes the
+ * lower median of its cells' ideal heights within the band every cell can
+ * reach, or with no shared band the tallest minimum, which each cell meets
+ * as far as its maximum allows. A shape card
  * receives its height as an ask and a content card as a pad; a card already
  * showing its target, or with no `flex` yet, is left alone.
  */
@@ -351,8 +351,7 @@ export const levelRows = (state: RowsState, rows?: number[]): RowsState => {
 
 /**
  * The cards whose width `after` changed from `before`, each with its new
- * width: the cards whose settled report at that width the second step waits
- * for.
+ * width. The second step waits for each one's settled report at that width.
  */
 export const resizedCards = (before: RowsState, after: RowsState): Record<string, number> => {
     const resized: Record<string, number> = {};

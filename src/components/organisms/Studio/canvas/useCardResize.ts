@@ -20,12 +20,12 @@ import { estimatedRows } from '@/lib/studio/chartFit';
 /**
  * Corner-grip resizing, snapped to cells. The width follows the pointer
  * within the card's readable widths in its view, up to the view's width
- * (layout's snapWidth, which also reaches a sparkline's width: a one-series
+ * (layout's snapWidth, which also reaches a sparkline's width. A one-series
  * line holds at its readable minimum until the pointer is SNAP_HYSTERESIS
  * past it, then snaps). The height, once the pointer has moved a whole cell
- * vertically, is asked of the card within the heights it reported (`flex`):
- * a shape card turns it into its ratio or pitch, a stat card holds it as a
- * pad. A table, a note and a sparkline resize in width alone. Like a drag,
+ * vertically, is asked of the card within the heights it reported (`flex`).
+ * A shape card turns it into its ratio or pitch, and a stat card holds it as
+ * a pad. A table, a note and a sparkline resize in width alone. Like a drag,
  * holding the grip near the top or bottom edge auto-scrolls the sheet, and
  * the scrolled distance counts toward the resize (its own rAF loop).
  */
@@ -45,13 +45,13 @@ export type ResizeCard = { widget: Widget; view: CardView | null; widthOnly: boo
 type Form = 'spark' | 'readable';
 
 // A sparkline's padding, one-line head and three-cell plot come to about
-// this many cells; the card's own report corrects it.
+// this many cells, and the card's own report corrects it.
 const SPARK_ROWS_GUESS = 7;
 
 // The height a card takes in the commit that switches its form, so its
-// width, height and form change together; its next report replaces it.
-// The height it last showed in that form during this gesture, else an
-// estimate.
+// width, height and form change together. It is the height the card last
+// showed in that form during this gesture, else an estimate. Its next report
+// replaces it.
 const formHeight = (
     card: ResizeCard,
     form: Form,
@@ -100,8 +100,8 @@ export const useCardResize = ({
     const rafRef = useRef(0);
     const pointRef = useRef({ x: 0, y: 0 });
     const speedRef = useRef(0);
-    // While a grip is held the sheet must not shrink under it: its height at
-    // grab is the floor until release, or shrinking a card at the bottom
+    // While a grip is held the sheet must not shrink under it. Its height at
+    // grab is the floor until release, since shrinking a card at the bottom
     // yanks the scroll and the grip escapes.
     const [floor, setFloor] = useState<number | null>(null);
 
@@ -150,8 +150,8 @@ export const useCardResize = ({
             // measured its readable form yet, and its band is the sparkline's.
             const measured = !isSparkline(widget, view, SPARK_W) || sized.shaped === true;
 
-            // The same height is not asked again: the card answers a changed
-            // ask only.
+            // The same height is not asked again, since the card answers a
+            // changed ask only.
             if (!card.widthOnly && form === 'readable' && measured && start.moved && sized.flex) {
                 const h = clamp(start.h + steps, sized.flex.min, sized.flex.max);
 

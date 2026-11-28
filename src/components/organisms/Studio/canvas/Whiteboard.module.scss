@@ -50,10 +50,9 @@
     left: 0;
 }
 
-// Where a held card lands if it is let go now: a quiet sage tint in its
-// previewed place, over the pattern and under every card (z-index 0). It
-// moves on the slots' translate curve, so it travels with the cards parting
-// around it.
+// Where a held card lands if it is let go now. A sage tint in its previewed
+// place, over the pattern and under every card (z-index 0). It moves on the
+// slots' translate curve, so it travels with the cards parting around it.
 .marker {
     position: absolute;
     top: 0;
@@ -82,11 +81,12 @@
     }
 }
 
-// A placed card: cell-exact box, placed by its inline `translate` from the
-// sheet's corner. A move, a rewrap and a drop all run on the translate
-// transition, which retargets from where the card is when interrupted. No
-// slot-level animation may touch `translate`: a running animation outranks
-// the inline value and would hold the card at the corner.
+// A placed card is a cell-exact box positioned by its inline `translate`
+// from the sheet's corner. A move, a rewrap and a drop all run on the
+// translate transition, which retargets from where the card is when
+// interrupted. No slot-level animation may touch `translate`, because a
+// running animation outranks the inline value and would hold the card at
+// the corner.
 .slot {
     position: absolute;
     top: 0;
@@ -125,8 +125,9 @@
     transition: none;
 }
 
-// Taken off the canvas: fades away in place under its neighbours (its inline
-// z-index is 0), inert, then its slot is pruned (LEAVE_MS in useSlots).
+// A card taken off the canvas fades away in place under its neighbours (its
+// inline z-index is 0), inert, then its slot is pruned (LEAVE_MS in
+// useSlots).
 .slotLeaving {
     pointer-events: none;
     opacity: 0;
@@ -214,8 +215,8 @@
 }
 
 // An editable card moves by a press anywhere but its controls, which keep
-// their own cursors (cardPress.ts). A double click still selects a word of
-// its content. The board's touch-action covers the box. Mid-drag the whole
+// their own cursors (cardPress.ts). A double click selects a word of its
+// content. The board's touch-action covers the box. Mid-drag the whole
 // card shows the grabbing cursor (.slotDragging).
 .slot:not(.slotDragging) .cardBox[data-draggable] {
     article {

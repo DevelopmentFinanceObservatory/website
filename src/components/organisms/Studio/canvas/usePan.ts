@@ -6,7 +6,7 @@ import { scrollerOf } from './board';
 import { cardPressAction } from './cardPress';
 
 /**
- * Grab-the-background panning: the empty sheet drags the view up and down,
+ * Grab-the-background panning. The empty sheet drags the view up and down,
  * and so do the cards wherever cardPress.ts says a press pans (touch on card
  * content, any card on a read-only canvas). The view eases
  * toward the grab point viscously while held, and glides out on decaying

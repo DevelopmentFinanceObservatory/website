@@ -35,7 +35,7 @@ export const TABLE_ROWS_COLLAPSED = 10;
 export const HEADER_LABEL_MAX = 84;
 
 /** The widest a body row's label runs in the held first column, in px,
- *  before it ends in an ellipsis: 56% of the narrowest table card's table
+ *  before it ends in an ellipsis. It is 56% of the narrowest table card's table
  *  (SPAN_MIN.table.w, 286 px inside the card), so the value columns keep
  *  the rest of every card. */
 export const ROW_LABEL_MAX = 160;

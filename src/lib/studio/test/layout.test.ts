@@ -144,9 +144,9 @@ for (const [name, widget, view, w, spark] of SPARKS) {
     });
 }
 
-// The grip's asked width from the card's width: a readable one-series line
-// holds at 16 until the pointer is two cells under it, and a sparkline at
-// 10 until it is two cells past.
+// The grip's asked width against the card's width. A readable one-series line
+// holds at 16 until the pointer is two cells under it, and a sparkline holds
+// at 10 until it is two cells past.
 const SNAPS: [name: string, widget: Widget, requested: number, from: number, w: number][] = [
     ['a readable line asked for 15 holds at 16', chart, 15, 16, 16],
     ['a readable line asked for 14 snaps to 10', chart, 14, 16, 10],

@@ -19,7 +19,7 @@ import type { ChartWidget } from '../chat/widgets';
 /** Cells of plot height one category takes in a ranking, by default. */
 export const ROW_PITCH = 1;
 
-/** The band of a ranking's row pitch, in cells: 16 to 28 px at the design
+/** The band of a ranking's row pitch in cells, 16 to 28 px at the design
  *  cell. */
 export const PITCH_MIN = 0.8;
 export const PITCH_MAX = 1.4;
@@ -34,7 +34,7 @@ export const GUTTER_SHARE = 0.34;
  *  the user sets the card's own. */
 export const PLOT_RATIO = 16 / 9;
 
-/** The band of a plot's ratio: the tallest plot and the flattest. */
+/** The band of a plot's ratio, from the tallest plot to the flattest. */
 export const RATIO_MIN = 5 / 4;
 export const RATIO_MAX = 21 / 9;
 
@@ -73,8 +73,8 @@ export const labelFontSize = (scale: number): number => 8 * scale;
 /** The design cell in px, which `scale` is measured against. */
 const DESIGN_CELL = 20;
 
-/** The least pitch, in cells, of a ranking any of whose names wraps: two
- *  label lines, so autoSkip keeps every name. */
+/** The least pitch, in cells, of a ranking any of whose names wraps. It is
+ *  two label lines, so autoSkip keeps every name. */
 export const PITCH_WRAPPED = (LABEL_LINES * LABEL_LINE_HEIGHT * labelFontSize(1)) / DESIGN_CELL;
 
 /** The least pitch a ranking may take, by whether any of its names wraps. */
@@ -85,7 +85,7 @@ const clampTo = (value: number, min: number, max: number): number =>
     Math.min(Math.max(value, min), max);
 
 /** A ratio inside the band. A stored ratio is clamped when read and before
- *  it is stored, so an older, flatter chart grows on open. */
+ *  it is stored, so a stored ratio flatter than the band grows on open. */
 export const clampRatio = (ratio: number): number => clampTo(ratio, RATIO_MIN, RATIO_MAX);
 
 /** A row pitch inside the band, floored at `floor` (pitchFloor). */
@@ -97,7 +97,7 @@ export type PlotShape =
     | { kind: 'ratio'; ratio: number }
     | { kind: 'spark' };
 
-/** A sparkline's plot: SPARK_PLOT_ROWS cells whatever the width. */
+/** A sparkline's plot is SPARK_PLOT_ROWS cells whatever the width. */
 export const SPARK_SHAPE: PlotShape = { kind: 'spark' };
 
 type Shaped = Pick<ChartWidget, 'categories' | 'horizontal'>;
@@ -173,10 +173,10 @@ const fitOf = (shape: PlotShape, metrics: PlotMetrics): number =>
         shape,
     });
 
-/** The heights in cells a shape's card can take at its width: from the
+/** The heights in cells a shape's card can take at its width, from the
  *  flattest ratio or the least pitch to the tallest ratio or the greatest
- *  pitch, and the height at the default shape. Computed from the band ends
- *  with fittedRows' rounding and never from the height the card has, so
+ *  pitch, and the height at the default shape. They come from the band ends
+ *  with fittedRows' rounding and do not depend on the height the card has, so
  *  levelling a row cannot feed back into it. A sparkline has one height.
  *  `floor` is the ranking's least pitch (pitchFloor). */
 export const flexRows = (
@@ -203,10 +203,10 @@ export const flexRows = (
     return { min: rows, max: rows, ideal: rows };
 };
 
-/** The shape that makes the card `rows` cells tall, clamped to its band: a
- *  ratio whose plot fills what the chrome leaves, or the pitch that puts the
- *  need in the middle of the ranking's rounding step. For every `rows` in
- *  flexRows' range, the fit of the shape returned is `rows`; a height past
+/** The shape that makes the card `rows` cells tall, clamped to its band. It
+ *  is a ratio whose plot fills what the chrome leaves, or the pitch that puts
+ *  the need in the middle of the ranking's rounding step. For every `rows` in
+ *  flexRows' range, the fit of the shape returned is `rows`. A height past
  *  either end gives that end's shape. A sparkline has no other shape. */
 export const shapeForRows = (
     shape: PlotShape,
@@ -228,7 +228,7 @@ export const shapeForRows = (
         }
 
         // fittedRows takes ceil(need - FIT_SLACK), so the need for `rows`
-        // runs over (rows - 1 - FIT_SLACK, rows - FIT_SLACK]; aim at its middle.
+        // runs over (rows - 1 - FIT_SLACK, rows - FIT_SLACK]. Aim at its middle.
         const need = rows - FIT_SLACK - 0.5;
 
         return {

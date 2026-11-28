@@ -76,7 +76,7 @@ export type WhiteboardProps = {
     notes: Record<string, string>;
     onEditNote: (id: string) => void;
     onRemoveNote: (id: string) => void;
-    // A restored conversation's saved board: the cards it names take their
+    // A restored conversation's saved board. The cards it names take their
     // saved places, by the saved rows when it has them and by the rects
     // otherwise. Read once each time it changes.
     initialLayout?: CardLayout;
@@ -125,7 +125,7 @@ export type WhiteboardProps = {
     // alone — a share has no conversation to save them to.
     resizable?: boolean;
     // A one-card share: the card sits in the middle of the view (re-centred
-    // as the view resizes), and the sheet is a still — no shockwaves.
+    // as the view resizes), and the sheet is a still with no shockwaves.
     centerSingle?: boolean;
     // A live share's canvas: each data card's refresh state, handed to the
     // card with the share's id and creation time. Absent for a snapshot and
@@ -240,7 +240,7 @@ const Whiteboard = ({
 
     const { drag, grab, held } = dragging;
     // While a card is held, the board shows the rows as the drop would leave
-    // them: the others part around the previewed place, and the marker sits
+    // them. The others part around the previewed place, and the marker sits
     // in it.
     const dragId = drag?.id;
     const dropTarget = drag?.target;
@@ -253,8 +253,8 @@ const Whiteboard = ({
     );
     const marker = drag && preview ? preview.rects[drag.id] : undefined;
 
-    // Move earlier and Move later in the card menu: a row is offered while
-    // the step changes the rows.
+    // The card menu offers Move earlier and Move later only while the step
+    // changes the rows.
     const moves = useMemo(() => {
         const next: Record<string, { earlier: boolean; later: boolean }> = {};
 
@@ -265,7 +265,7 @@ const Whiteboard = ({
         return next;
     }, [rows]);
     const reduceMotion = usePrefersReducedMotion();
-    // The card a menu move just stepped, and the rows before the step: it
+    // The card a menu move stepped, and the rows before the step. The card
     // is scrolled into view once the rows have changed.
     const followRef = useRef<{ id: string; from: typeof rows } | null>(null);
     const moveCard = (id: string, dir: -1 | 1) => {
@@ -289,7 +289,7 @@ const Whiteboard = ({
         const bottom = top + slot.h * CELL;
         const visible = scroller.clientHeight - view.overhang;
         const from = scroller.scrollTop;
-        // The least scroll that shows the whole card, with a cell of air; a
+        // The least scroll that shows the whole card, with a cell of air. A
         // card taller than the view shows its top.
         const to =
             top - CELL < from || bottom - top + 2 * CELL > visible
@@ -382,7 +382,7 @@ const Whiteboard = ({
             ref={boardRef}
             className={classNames(styles.board, pan.panning && styles.boardPanning)}
             // As wide as the view, and as tall as the rows with a cell of air
-            // below; min-height covers the empty state.
+            // below. min-height covers the empty state.
             style={{
                 height:
                     origin.y +
@@ -450,13 +450,14 @@ const Whiteboard = ({
             )}
 
             {/* Slot-driven (not props-driven) so a removed card keeps its DOM
-                node through the leaving fade — each slot carries its widget. */}
+                node through the leaving fade, since each slot carries its
+                widget. */}
             {Object.values(slots).map((slot) => {
                 const { widget } = slot;
                 const isLeaving = !!slot.leaving;
                 const isDragged = drag?.id === widget.id;
                 // A one-card share shows the card in the middle of the view,
-                // a display position; the slot itself is untouched.
+                // a display position, and the slot itself is untouched.
                 const centred =
                     centerSingle && liveCount === 1 && view.width && view.height
                         ? {
@@ -464,7 +465,7 @@ const Whiteboard = ({
                               row: Math.max(0, Math.floor((view.height / CELL - slot.h) / 2)),
                           }
                         : null;
-                // The dragged card rides from where it was lifted; the others
+                // The dragged card rides from where it was lifted. The others
                 // take their place in the preview.
                 const at =
                     (isDragged && held) ||
@@ -570,7 +571,7 @@ const Whiteboard = ({
                             instead of hanging off the static slot.
 
                             A press anywhere but a control moves the card
-                            (cardPress.ts); one that does not move clicks.
+                            (cardPress.ts). A press that does not move clicks.
                             Only a fading card cannot be dragged. Pinned ones
                             still can, since the pin guards against INCOMING
                             widgets, not the user. */}
@@ -623,8 +624,8 @@ const Whiteboard = ({
                                 heightCells={slot.h}
                                 onFit={(report) => fitCard(widget.id, report)}
                                 // A card drawn narrower than its own width
-                                // would answer an ask at the drawn width; it
-                                // is answered when the view widens.
+                                // would answer an ask at the drawn width, so
+                                // the ask is answered when the view widens.
                                 ask={size && slot.w === size.w ? size.ask : undefined}
                                 ratio={ratios[widget.id]}
                                 onRatio={(ratio) => onRatioChange(widget.id, ratio)}

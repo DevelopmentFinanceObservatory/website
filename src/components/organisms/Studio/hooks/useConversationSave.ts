@@ -35,8 +35,8 @@ const SHARE_FAILED: ShareMint = { refusal: { code: 'failed' } };
 /**
  * The conversation as one saveable document (history save, share snapshot):
  * transcript, widgets, activity, the canvas document and the board's rows
- * and card sizes. Saves are debounced and keyed by a conversation id minted on the
- * first send; a Chat + Canvas share marks the transcript so everything
+ * and card sizes. Saves are debounced and keyed by a conversation id minted
+ * on the first send; a Chat + Canvas share marks the transcript so everything
  * after stays private.
  */
 export const useConversationSave = ({

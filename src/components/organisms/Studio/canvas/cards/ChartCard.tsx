@@ -107,11 +107,12 @@ const FORM_FADE: KeyframeAnimationOptions = {
 //
 // The shape is the card's own `ratio` (a line or vertical bars) or `pitch`
 // (a ranking), held by the parent and clamped to its band here. A height
-// asked of the card (`ask`, in cells) becomes the shape that gives it: the
+// asked of the card (`ask`, in cells) becomes the shape that gives it. The
 // card reports that shape through `onRatio` or `onPitch` and answers with a
-// settled fit that echoes the ask. Nothing else sets the shape.
+// settled fit that echoes the ask. The ask is the only thing that changes the
+// shape.
 //
-// `spark` draws the card as a sparkline: a one-line title and the bare line,
+// `spark` draws the card as a sparkline, a one-line title over the bare line
 // with the hover dot and tooltip. The legend, axes and source foot are left
 // out, and the card's menu stays in its head.
 const ChartCard = ({

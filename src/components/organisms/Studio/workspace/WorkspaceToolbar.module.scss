@@ -164,8 +164,8 @@
     animation: ws-rise 0.5s $ease-out 0.55s both;
 }
 
-// The quietest control in the row: the pills' type and height, no fill and
-// no border. The labels share one grid cell, so the widest sets the width.
+// The quietest control in the row, with the pills' type and height, no fill
+// and no border. The labels share one grid cell, so the widest sets the width.
 .tidy {
     @include font-size(11px, 1);
 

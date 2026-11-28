@@ -9,13 +9,13 @@ import { type DropTarget, dragTarget, moveTo, originOf, type RowsState } from '.
 
 /**
  * Drag-to-rearrange (see cardPress.ts for which presses drag). A press lifts
- * the card only after a short move, so it can still be a click on what it
- * landed on. Heavy-object drag: mass lives in POSITION, not angle — the card
- * trails the pointer through a viscous follow and catches up (FOLLOW per
- * frame), and leans slightly AGAINST its own motion around the grab point.
- * Everything is critically damped — no spring, no oscillation, nothing
- * jelly. Held near the scroller's top or bottom edge for EDGE_DWELL_MS, the
- * sheet auto-scrolls; the scrolled distance counts toward the drag.
+ * the card only after a short move, so it can be a click on what it landed
+ * on. Heavy-object drag: mass shows in POSITION. The card trails the pointer
+ * through a viscous follow and catches up (FOLLOW per frame), and leans
+ * slightly AGAINST its own motion around the grab point.
+ * Everything is critically damped, with no spring and no oscillation. Held
+ * near the scroller's top or bottom edge for EDGE_DWELL_MS, the sheet
+ * auto-scrolls. The scrolled distance counts toward the drag.
  *
  * The target is the rows' place under the grab point as the card is drawn
  * (`dragTarget`, from the card's own place), so the marker the board shows
@@ -32,7 +32,7 @@ export type Drag = {
     dx: number;
     dy: number;
     tilt: number;
-    // Where the card lands if it is dropped now; the board previews it.
+    // Where the card lands if it is dropped now. The board previews it.
     target: DropTarget | null;
 };
 
@@ -76,7 +76,8 @@ export const useCardDrag = ({
     // enough to pick the card up. The grab point is measured at the press.
     const startRef = useRef<{
         id: string;
-        // The card box the press came down on; it captures the pointer on lift.
+        // The card box the press came down on, which captures the pointer on
+        // lift.
         box: HTMLElement;
         pointerId: number;
         pointerType: string;
@@ -101,7 +102,7 @@ export const useCardDrag = ({
     const edgeSinceRef = useRef<number | null>(null);
     // The drop target the drawn card last resolved to.
     const targetRef = useRef<DropTarget | null>(null);
-    // The frame loop and the release read the board as it is now.
+    // The frame loop and the release read the latest board.
     const boardStateRef = useRef({ rows, cols, CELL });
     // Removes the window listeners that follow a press until it lifts.
     const unwatchRef = useRef<(() => void) | null>(null);
@@ -145,7 +146,7 @@ export const useCardDrag = ({
         }
     }, [widgetIds, cancel]);
 
-    // Escape drops nothing: the card goes back to its place and the others
+    // Escape drops nothing. The card goes back to its place and the others
     // close up again, since the rows never changed.
     const lifted = !!drag;
 
@@ -268,8 +269,8 @@ export const useCardDrag = ({
 
     const startDrag = (id: string) => (event: React.PointerEvent<HTMLElement>) => {
         // The board's pan handler reads the same decision, so a drag press
-        // needs no stopPropagation. The press is neither captured nor
-        // prevented: until it lifts, the content under it gets its click.
+        // needs no stopPropagation. The press is left uncaptured and
+        // unprevented until it lifts, so the content under it gets its click.
         if (event.button !== 0 || cardPressAction(event) !== 'drag') {
             return;
         }
@@ -294,9 +295,9 @@ export const useCardDrag = ({
         };
         pointRef.current = { x: event.clientX, y: event.clientY };
 
-        // Until it lifts, the press is followed on the window: a press near
-        // the card's edge that heads outward leaves the box before it has
-        // moved far enough, and the box would hear no more of it.
+        // The window follows the press until it lifts. A press near the
+        // card's edge that heads outward leaves the box before it has moved
+        // far enough, and the box would hear no more of it.
         const onMove = (move: PointerEvent) => {
             const start = startRef.current;
 
@@ -333,16 +334,16 @@ export const useCardDrag = ({
         };
     };
 
-    // A single mouse press that may drag selects no text; a double click
-    // still selects a word.
+    // A single mouse press that may drag selects no text. A double click
+    // selects a word.
     const holdSelection = (event: React.MouseEvent) => {
         if (startRef.current && !startRef.current.lifted && event.detail < 2) {
             event.preventDefault();
         }
     };
 
-    // The press has moved far enough: pick the card up. From here the card
-    // holds the pointer, so the moves and the release stay with it.
+    // Picks the card up once the press has moved far enough. From here the
+    // card holds the pointer, so the moves and the release stay with it.
     const lift = (event: PointerEvent) => {
         const start = startRef.current;
 
@@ -407,7 +408,7 @@ export const useCardDrag = ({
     return {
         drag,
         grab,
-        // The card's rect when it was lifted: its translate is this rect
+        // The card's rect when it was lifted. Its translate is this rect
         // plus the drag offset.
         held: drag ? held : null,
         // Read by frame-lag-safe checks (the arrival scroll skips a busy user).

@@ -79,9 +79,10 @@ export type TidyButton = {
     face: TidyFace;
     // The polite live region's line after the last press.
     message: string;
-    // `canUndo`: the board still holds the snapshot an Undo restores.
+    // `canUndo` is true while the board holds the snapshot an Undo restores.
     press: (canUndo: boolean) => void;
-    // Gather in the chat changed the board: the button offers its Undo.
+    // Called after Gather in the chat changes the board, so the button offers
+    // its Undo.
     gathered: () => void;
 };
 
@@ -179,11 +180,11 @@ type WorkspaceToolbarProps = {
     // in the phone's tools row, which a canvas or card share leaves empty.
     note?: React.ReactNode;
     // Tidy canvas, absent on a read-only page and with fewer than two cards.
-    // A phone shows no Tidy: there every row wraps to one card per line, so
-    // a tidy would split each side-by-side pair of the saved board.
+    // A phone shows no Tidy, since every row wraps to one card per line there
+    // and a tidy would split each side-by-side pair of the saved board.
     tidy?: TidyButton;
-    // The board holds the snapshot the button's Undo restores; the reader
-    // moving a card or a card arriving drops it.
+    // True while the board holds the snapshot the button's Undo restores. The
+    // reader moving a card, or a card arriving, drops it.
     canUndo: boolean;
 };
 

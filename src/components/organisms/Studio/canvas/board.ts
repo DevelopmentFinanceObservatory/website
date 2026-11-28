@@ -14,7 +14,7 @@ const SCROLL_SPEED = 14;
 export const scrollerOf = (boardRef: RefObject<HTMLDivElement | null>): HTMLElement | null =>
     boardRef.current?.parentElement ?? null;
 
-// Edge auto-scroll speed for a pointer height: the deeper into the zone at
+// Edge auto-scroll speed for a pointer height. The deeper into the zone at
 // the top or bottom edge, the faster the sheet slides that way. The sheet
 // scrolls down only, so there is no sideways speed. (The canvas overhangs
 // the window bottom, so the visible edge is what counts.)
@@ -49,8 +49,8 @@ export const edgeScrollSpeed = (
 export const EDGE_DWELL_MS = 200;
 
 // The edge speed once the pointer has stayed inside the zone for
-// EDGE_DWELL_MS. `since` is when it entered, null while outside; the caller
-// keeps it between frames.
+// EDGE_DWELL_MS. `since` is when it entered (null while outside), and the
+// caller keeps it between frames.
 export const dwellScrollSpeed = (
     speed: number,
     since: number | null,

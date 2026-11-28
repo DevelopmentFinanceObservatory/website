@@ -67,8 +67,8 @@ const MIXED_ROWS = [
 // note, and a second turn's table and key number.
 const mixed = () => arrive(emptyRows(), MIXED, ctx);
 
-// Seven cards captured from a local session: a chart above three rows of
-// two key numbers, the last pair staggered by a row.
+// Seven cards: a chart above three rows of two key numbers, the last pair
+// staggered by a row.
 const SEVEN_CARDS = ['drc', 'peak', 'low', 'avg', 'change', 'avgProj', 'peakProj'].map((id) => ({
     id,
     small: id !== 'drc',
@@ -193,8 +193,8 @@ describe('rowsFromRects', () => {
     });
 });
 
-// The legacy placement rule: first free spot scanning left to right, top to
-// bottom, keeping GAP cells between cards.
+// The legacy placement rule scans left to right, top to bottom, for the first
+// free spot that keeps GAP cells between cards.
 const tooClose = (a: Rect, b: Rect) =>
     !(
         a.col >= b.col + b.w + GAP ||
@@ -689,7 +689,7 @@ describe('drag', () => {
     });
 
     test('a drag that has not moved far keeps the card in place', () => {
-        // A tall card above two shorter ones: with it taken out, the next
+        // A tall card above two shorter ones. With it taken out, the next
         // row slides up into its place.
         const tall = rowsFromOrder(['A', 'B', 'C'], [[['A']], [['B']], [['C']]], {
             A: { w: 20, h: 20 },

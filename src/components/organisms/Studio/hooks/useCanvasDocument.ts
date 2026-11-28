@@ -51,7 +51,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     // drives the filters/tabs and is saved with the conversation.
     const [views, setViews] = useState<Record<string, CardView>>(initial?.views ?? {});
     // The plot ratio a height asked of a chart card set (ChartCard), by
-    // widget id — saved with the conversation, like the view.
+    // widget id, saved with the conversation like the view.
     const [ratios, setRatios] = useState<Record<string, number>>(initial?.ratios ?? {});
     // A ranking's row pitch, set the same way, by widget id, and saved the
     // same way.

@@ -479,9 +479,9 @@ ChartJS.register(seriesFocus);
 //
 // `rows` marks a ranking (see plotShape in lib/studio/chartFit). Every bar is
 // named, a long name wraps to a second line, and `onLayout` hears what the
-// plot needs beside its rows after each layout. `spark` draws a sparkline:
-// the bare line, with no axes, grid or ticks, and the hover dot and the
-// tooltip as on any line.
+// plot needs beside its rows after each layout. `spark` draws a sparkline, the
+// bare line with no axes, grid or ticks, and the hover dot and the tooltip as
+// on any line.
 export const buildChartOptions = (
     scale: number,
     autoSkip: boolean,
@@ -575,8 +575,8 @@ export const buildChartOptions = (
 
     const readableScales = {
         // The category axis carries the names, the value axis the
-        // numbers — which one is x and which is y flips with the
-        // orientation, the configs do not.
+        // numbers. Which of x and y each takes flips with the
+        // orientation.
         [horizontal ? 'y' : 'x']: {
             grid: { display: false },
             border: { display: false },

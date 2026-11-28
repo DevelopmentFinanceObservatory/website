@@ -22,8 +22,8 @@ const EDGE_CLASS = {
 };
 
 /**
- * Zero-size sticky anchor pinned to the view's top-left corner — beacons inside are
- * positioned in VIEW space, so scrolling/panning never moves them.
+ * Zero-size sticky anchor pinned to the view's top-left corner. Beacons
+ * inside are positioned in VIEW space, so scrolling/panning never moves them.
  * Collapsed: an arrow in a circle; hover expands to the list, one clickable
  * row per card. A finger has no hover: its first tap opens the list, a
  * row's tap flies (two taps, always), a tap anywhere else closes it.

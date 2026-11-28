@@ -3,19 +3,19 @@
  * card's drag handler and the board's pan handler.
  *
  * With a mouse or pen, a press anywhere on a card outside its controls and
- * its selectable text drags it once the pointer has moved DRAG_THRESHOLD px;
- * a press that does not move stays a click on whatever it landed on. A finger drags a card by
- * its head row (`[data-drag-handle]` on CardHead and on a LivePlaceholder's
- * title) and its frame (the card's own box: its padding and the gaps between
- * its rows), after TOUCH_DRAG_THRESHOLD px; a finger on the content pans the
- * board, as does any press on a read-only card. A wrapper inside the article
- * that only lays rows out, such as TextCard's measured `textInner`, carries
- * `data-card-frame`: a press on the wrapper itself is frame, a press on a row
- * inside it is that row's. Controls and scrollbars keep the press to
- * themselves.
+ * its selectable text drags it once the pointer has moved DRAG_THRESHOLD px.
+ * A press that does not move stays a click on whatever it landed on. A
+ * finger drags a card by its head row (`[data-drag-handle]` on CardHead and
+ * on a LivePlaceholder's title) and its frame (the card's own box: its
+ * padding and the gaps between its rows), after TOUCH_DRAG_THRESHOLD px. A
+ * finger on the content pans the board, as does any press on a read-only
+ * card. A wrapper inside the article that only lays rows out, such as
+ * TextCard's measured `textInner`, carries `data-card-frame`. A press on the
+ * wrapper itself is frame, and a press on a row inside it is that row's.
+ * Controls and scrollbars keep the press to themselves.
  *
- * A table's body and a note's text carry `data-selectable`: a mouse or pen press there selects text, and a finger
- * pans the board.
+ * A table's body and a note's text carry `data-selectable`. A mouse or pen
+ * press there selects text, and a finger pans the board.
  */
 /**
  * Everything inside a card that owns its own press. `data-no-drag` is the
@@ -79,8 +79,8 @@ type PressTarget = Pick<
 // (MouseEvent.offsetX and offsetY).
 export type PressPoint = { offsetX: number; offsetY: number };
 
-// A press on a scroll container's scrollbar lands past its client box: the
-// vertical bar sits right of `clientWidth`, the horizontal one below
+// A press on a scroll container's scrollbar lands past its client box. The
+// vertical bar sits right of `clientWidth` and the horizontal one below
 // `clientHeight`.
 const onScrollbar = (target: PressTarget, point: PressPoint | undefined): boolean =>
     !!point &&

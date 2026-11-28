@@ -2,8 +2,9 @@
 @use "mixins" as *;
 
 // Off-screen card beacons: tiny pills pinned to the view's top and bottom
-// edges, an arrow pointing up or down at the card plus its title and distance. Positioned in board
-// coordinates recomputed from the live scroll, always above the cards.
+// edges, an arrow pointing up or down at the card plus its title and
+// distance. Positioned in board coordinates recomputed from the live scroll,
+// always above the cards.
 // Zero-size sticky anchor riding the scroller's visible corner — beacons
 // inside are laid out in view space and stay put through any pan/scroll.
 .beaconLayer {
@@ -112,8 +113,8 @@
         visibility 0s;
 }
 
-// Where the panel blooms from: the edge the pill is pinned to, centred on
-// the badge.
+// The panel blooms from the edge the pill is pinned to, centred on the
+// badge.
 .beaconTop .beaconPanel {
     top: 0;
     left: 50%;
