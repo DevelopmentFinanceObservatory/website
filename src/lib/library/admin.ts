@@ -457,25 +457,51 @@ export const publish = async (request: Request): Promise<Response> => {
     );
 };
 
-// `latest` is the stored text and topics with the revision they are at, so
-// the editor can compare its draft and save it from that revision. The
-// artifact's mode and share stay on the server.
-const artifactChanged = ({
+// The stored text and topics with the revision they are at, which the 409
+// and the GET answer. The artifact's mode and share stay on the server.
+const storedText = ({
     title,
     description,
     contentTitle,
     content,
     topics,
     revision,
-}: ArtifactText & { revision: number }): Response =>
+}: ArtifactText & { revision: number }) => ({
+    title,
+    description,
+    contentTitle,
+    content,
+    topics,
+    revision,
+});
+
+// `latest` lets the editor compare its draft and save it from that revision.
+const artifactChanged = (latest: ArtifactText & { revision: number }): Response =>
     problem({
         status: 409,
         code: 'artifact_changed',
         detail: 'Someone changed this artifact after you opened it.',
         retryable: false,
-        extra: { latest: { title, description, contentTitle, content, topics, revision } },
+        extra: { latest: storedText(latest) },
         headers: NO_STORE,
     });
+
+/**
+ * GET /api/library/artifacts/<id> → { title, description, contentTitle,
+ * content, topics, revision }, the stored text an edit starts from, for an
+ * edit whose 409 carried none it could read.
+ */
+export const stored = async (request: Request, id: string): Promise<Response> => {
+    const { refusal } = await gate(request, false);
+
+    if (refusal) {
+        return refusal;
+    }
+
+    const latest = await artifactText(id);
+
+    return latest ? Response.json(storedText(latest), { headers: NO_STORE }) : notFound();
+};
 
 /**
  * PATCH /api/library/artifacts/<id> (ArtifactEdit: the text and the

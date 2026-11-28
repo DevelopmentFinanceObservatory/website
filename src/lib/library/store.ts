@@ -32,14 +32,17 @@ import { uuid } from '@/lib/uuid';
  * browser.
  */
 
-const topicsOf = async (ids: string[]): Promise<Map<string, string[]>> => {
+const topicsOf = async (
+    ids: string[],
+    executor: Pick<typeof db, 'select'> = db,
+): Promise<Map<string, string[]>> => {
     const byArtifact = new Map<string, string[]>();
 
     if (ids.length === 0) {
         return byArtifact;
     }
 
-    const rows = await db
+    const rows = await executor
         .select({ artifactId: libraryArtifactTopic.artifactId, label: libraryTopic.label })
         .from(libraryArtifactTopic)
         .innerJoin(libraryTopic, eq(libraryTopic.id, libraryArtifactTopic.topicId))
@@ -561,27 +564,36 @@ export const updateArtifact = (
  *  on show, else null. The edit route checks the fields an edit changes
  *  against them, answers a stale edit with them, and checks a live
  *  artifact's cards through its share. */
-export const artifactText = async (
+export const artifactText = (
     id: string,
-): Promise<(ArtifactText & { revision: number; mode: ArtifactMode; shareId: string }) | null> => {
-    const [row] = await db
-        .select({
-            title: libraryArtifact.title,
-            description: libraryArtifact.description,
-            contentTitle: libraryArtifact.contentTitle,
-            content: libraryArtifact.content,
-            revision: libraryArtifact.revision,
-            mode: libraryArtifact.mode,
-            shareId: libraryArtifact.shareId,
-        })
-        .from(libraryArtifact)
-        .where(and(eq(libraryArtifact.id, id), live));
+): Promise<(ArtifactText & { revision: number; mode: ArtifactMode; shareId: string }) | null> =>
+    // One snapshot, so the topics belong to the revision read beside them.
+    db.transaction(
+        async (tx) => {
+            const [row] = await tx
+                .select({
+                    title: libraryArtifact.title,
+                    description: libraryArtifact.description,
+                    contentTitle: libraryArtifact.contentTitle,
+                    content: libraryArtifact.content,
+                    revision: libraryArtifact.revision,
+                    mode: libraryArtifact.mode,
+                    shareId: libraryArtifact.shareId,
+                })
+                .from(libraryArtifact)
+                .where(and(eq(libraryArtifact.id, id), live));
 
-    // The check constraint on `mode` holds it to ArtifactMode.
-    return row
-        ? { ...row, mode: row.mode as ArtifactMode, topics: (await topicsOf([id])).get(id) ?? [] }
-        : null;
-};
+            // The check constraint on `mode` holds it to ArtifactMode.
+            return row
+                ? {
+                      ...row,
+                      mode: row.mode as ArtifactMode,
+                      topics: (await topicsOf([id], tx)).get(id) ?? [],
+                  }
+                : null;
+        },
+        { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
 
 /** An artifact's slug and the share the Library made for it, with that
  *  share's owner token. */
