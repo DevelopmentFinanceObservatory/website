@@ -1,0 +1,590 @@
+import assert from 'node:assert/strict';
+import test, { beforeEach } from 'node:test';
+
+// Before shareData.ts, which loads next/cache.
+import { nextCache } from '../../test/nextCacheStub.ts';
+import type { ShareRecord, SharesBackend } from '../../chat/apisShares.ts';
+import type { SavedConversation } from '../../chat/history.ts';
+import { studioShareBody } from '../../chat/sharePayload.ts';
+import type { Widget } from '../../chat/widgets.ts';
+import { drawSlotCard } from '../../share/cardLoad.ts';
+import { dataCardsOf } from '../liveCards.ts';
+import {
+    disclosureOfView,
+    liveDisclosure,
+    shareCsvResponse,
+    warmShareChartData,
+} from '../shareData.ts';
+import { readRecordView } from '../slotCards.ts';
+import { DATASET_FRAME, MOVED_FRAME, slotRead } from './fixtures/component-read.ts';
+import describedChart from './fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
+
+type Frame = { spec_id: string; content_version: string };
+
+const SHARE = 'Ab3dEf7h';
+const SHARE_PATH = `/api/presentation/shares/${SHARE}`;
+const CARD = { component_id: 'cmp_test', revision: 2 };
+const LEAD = 'Health expenditure per capita was highest for Niger in 2023.';
+
+beforeEach(nextCache.clear);
+
+// dfo-apis' read of a slot whose bar chart plots Kenya at `value` in 2023,
+// drawn on `frame`.
+const slotBody = (value: number, frame: Frame) => {
+    const body = slotRead(CARD.component_id, CARD.revision, DATASET_FRAME, frame);
+
+    return {
+        ...body,
+        resolved_payload: {
+            ...body.resolved_payload,
+            component: {
+                ...describedChart.component,
+                type: 'bar_chart',
+                category_axis: { mode: 'entity', category_dimension: 'country', period: '2023' },
+                series: [{ label: 'Kenya', unit: 'USD', points: [{ period: '2023', value }] }],
+            },
+            description: {
+                ...describedChart.description,
+                lead: LEAD,
+                about: {
+                    measure: { label: 'health expenditure per capita', definition: null },
+                    drawn: {
+                        dimensions: [
+                            {
+                                property: { ref: 'observationAbout', label: 'country' },
+                                count: 1,
+                                of: 1,
+                                values: [{ ref: 'country/KEN', label: 'Kenya', value }],
+                            },
+                        ],
+                    },
+                },
+                sources: [
+                    {
+                        ref: 'provenance/WorldDevelopmentIndicators',
+                        label: 'World Development Indicators',
+                        licence: 'CC BY 4.0',
+                    },
+                ],
+            },
+        },
+    };
+};
+
+const rowAt = (value: number) => [{ series: 'Kenya', period: '2023', value, unit: 'USD' }];
+
+// A payload chart that slot `slot` (from 1) draws, or a stored one.
+const slotted = (id: string, slot: number) => ({
+    kind: 'chart',
+    id,
+    turn: 1,
+    chartType: 'bar',
+    slot: slot - 1,
+});
+
+// A stored chart with its values, as a snapshot's payload keeps a card with
+// no ref: the slot read's card drawn into the payload.
+const stored = (id: string, value: number): Widget & { turn: number } => {
+    const widget = drawSlotCard(
+        { kind: 'chart', id, chartType: 'bar', title: '', categories: [], series: [] },
+        slotBody(value, DATASET_FRAME),
+    );
+
+    assert.ok(widget);
+
+    return { ...widget, turn: 1 };
+};
+
+const recordOf = ({
+    kind = 'canvas',
+    mode = 'snapshot',
+    slots = [1],
+    frame = DATASET_FRAME,
+    widgets = [slotted('c1', 1)],
+    payload,
+}: {
+    kind?: ShareRecord['kind'];
+    mode?: ShareRecord['mode'];
+    slots?: number[];
+    frame?: Frame;
+    widgets?: unknown[];
+    payload?: Record<string, unknown> | null;
+} = {}): ShareRecord => ({
+    id: SHARE,
+    kind,
+    mode,
+    title: 'Health spending',
+    slots: slots.map((slot) => ({ slot, card: { ...CARD, frame } })),
+    payload:
+        payload === undefined
+            ? { title: 'Health spending', pinnedIds: [], removedIds: [], widgets }
+            : payload,
+    createdAt: '2026-11-28T00:00:00Z',
+});
+
+/** A dfo-apis holding `state.record`, whose slots answer `state.reply`, and
+ *  every slot card URL it was asked, counted at the fetch. */
+const apisOf = (state: {
+    record: ShareRecord;
+    reply: (slot: number) => Response | Promise<Response>;
+}) => {
+    const asked: string[] = [];
+    const shares: SharesBackend = {
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        fetch: async (input) => {
+            const url = new URL(String(input));
+
+            if (url.pathname === SHARE_PATH) {
+                const { createdAt, ...rest } = state.record;
+
+                return Response.json({ ...rest, revision: 1, created_at: createdAt });
+            }
+
+            if (url.pathname === `${SHARE_PATH}/history`) {
+                return Response.json({ id: SHARE, served: [] });
+            }
+
+            const [, n] = /\/slots\/(\d+)$/.exec(url.pathname) ?? [];
+
+            assert.ok(n, `unexpected read ${url.pathname}`);
+            asked.push(`${url.pathname}${url.search}`);
+
+            return state.reply(Number(n));
+        },
+    };
+
+    return { deps: { shares }, asked };
+};
+
+// The /s page's data section for `record`, as the page builds it.
+const pageSection = async (deps: { shares: SharesBackend }, record: ShareRecord) => {
+    const { view, frames } = await readRecordView(deps, record);
+
+    return record.mode === 'live'
+        ? liveDisclosure(deps.shares, record, view)
+        : disclosureOfView(record, view, frames);
+};
+
+const pinnedCsv = (slot: number, frame: Frame) =>
+    `/s/${SHARE}/data.csv?${new URLSearchParams({
+        slot: String(slot),
+        component_id: CARD.component_id,
+        revision: String(CARD.revision),
+        ...frame,
+    })}`;
+
+test("a share switched to a snapshot discloses its pinned frame's values, never the live entry's", async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const state = {
+        record: recordOf({ mode: 'live' }),
+        reply: (): Response => Response.json(slotBody(1, DATASET_FRAME)),
+    };
+    const { deps } = apisOf(state);
+
+    // Control: the live section fills the cache on F1 with value 1.
+    const live = await pageSection(deps, state.record);
+
+    assert.deepEqual(
+        live.map(({ rows, csvHref }) => [rows, csvHref]),
+        [[rowAt(1), pinnedCsv(1, DATASET_FRAME)]],
+    );
+
+    // The share becomes a snapshot pinning F2, which its slot serves.
+    state.record = recordOf({ frame: MOVED_FRAME });
+    state.reply = () => Response.json(slotBody(2, MOVED_FRAME));
+
+    assert.deepEqual(
+        (await pageSection(deps, state.record)).map(({ rows, csvHref }) => [rows, csvHref]),
+        [[rowAt(2), pinnedCsv(1, MOVED_FRAME)]],
+    );
+
+    // A slot still answering F1 under the snapshot record draws nothing.
+    state.reply = () => Response.json(slotBody(1, DATASET_FRAME));
+
+    assert.deepEqual(await pageSection(deps, state.record), []);
+});
+
+test('a cold 20-card snapshot page reads each slot once, for the Studio and the section alike', async () => {
+    const ids = Array.from({ length: 20 }, (_, n) => n + 1);
+    const record = recordOf({
+        slots: ids,
+        widgets: ids.map((slot) => slotted(`c${slot}`, slot)),
+    });
+    const { deps, asked } = apisOf({
+        record,
+        reply: () => Response.json(slotBody(1, DATASET_FRAME)),
+    });
+    const section = await pageSection(deps, record);
+
+    assert.equal(section.length, 20);
+    assert.equal(asked.length, 20);
+    assert.equal(new Set(asked).size, 20);
+});
+
+// A saved conversation of two charts with their values and a note.
+const conversation = (): SavedConversation =>
+    ({
+        id: 'conv-1',
+        sessionId: 'session-1',
+        title: 'Health spending',
+        updatedAt: 1,
+        messages: [],
+        turnCount: 1,
+        pinnedIds: [],
+        removedIds: [],
+        widgets: [
+            { ...stored('first', 1), ref: CARD },
+            { kind: 'text', id: 'note', turn: 1, title: 'Why', body: 'Words' },
+            { ...stored('second', 2), ref: CARD },
+        ],
+    }) as unknown as SavedConversation;
+
+test('a stored conversation share discloses each data card from its payload, with no slot read', async () => {
+    const body = studioShareBody({ saved: conversation(), kind: 'conversation', mode: 'snapshot' });
+
+    assert.ok('payload' in body);
+    assert.deepEqual(body.cards, []);
+
+    const record = recordOf({ kind: 'conversation', slots: [], payload: body.payload });
+    const { deps, asked } = apisOf({
+        record,
+        reply: () => assert.fail('a stored card reads no slot'),
+    });
+    const section = await pageSection(deps, record);
+
+    assert.deepEqual(
+        section.map(({ id, rows, sourceLine, csvHref }) => [id, rows, sourceLine, csvHref]),
+        [
+            ['first', rowAt(1), 'Source: World Development Indicators (CC BY 4.0).', null],
+            ['second', rowAt(2), 'Source: World Development Indicators (CC BY 4.0).', null],
+        ],
+    );
+    assert.deepEqual(asked, []);
+});
+
+const storedConversationRecord = () => {
+    const body = studioShareBody({ saved: conversation(), kind: 'conversation', mode: 'snapshot' });
+
+    assert.ok('payload' in body);
+
+    return recordOf({ kind: 'conversation', slots: [], payload: body.payload });
+};
+
+// Each share's section discloses exactly the data cards its Studio draws.
+for (const [label, record, ids] of [
+    ['a stored conversation share', storedConversationRecord(), ['first', 'second']],
+    [
+        'a canvas',
+        recordOf({
+            slots: [1, 2],
+            widgets: [
+                slotted('c1', 1),
+                { kind: 'text', id: 'n1', turn: 1, title: 'Mine', body: 'Words' },
+                slotted('c2', 2),
+            ],
+        }),
+        ['c1', 'c2'],
+    ],
+    ['a card share', recordOf({ kind: 'card' }), ['c1']],
+    [
+        'a two-slot SDK card share',
+        recordOf({ kind: 'card', slots: [1, 2], payload: null }),
+        ['slot-1', 'slot-2'],
+    ],
+    [
+        'a canvas with a removed card',
+        recordOf({
+            payload: {
+                title: 'Health spending',
+                pinnedIds: [],
+                removedIds: ['gone'],
+                widgets: [slotted('c1', 1), stored('gone', 3)],
+            },
+        }),
+        ['c1'],
+    ],
+    [
+        'a snapshot canvas with a stored card',
+        recordOf({ widgets: [slotted('c1', 1), stored('kept', 3)] }),
+        ['c1', 'kept'],
+    ],
+] as const) {
+    test(`${label} discloses the data cards its Studio draws`, async () => {
+        const { deps } = apisOf({ record, reply: () => Response.json(slotBody(1, DATASET_FRAME)) });
+        const { view, frames } = await readRecordView(deps, record);
+        const section = disclosureOfView(record, view, frames);
+
+        assert.deepEqual(
+            section.map(({ id }) => id),
+            dataCardsOf(view.saved).map(({ id }) => id),
+        );
+        assert.deepEqual(
+            section.map(({ id }) => id),
+            ids,
+        );
+    });
+}
+
+test('a stored card discloses its table with no CSV link beside a slotted card linked to its pin', async () => {
+    const record = recordOf({ widgets: [slotted('c1', 1), stored('kept', 3)] });
+    const { deps } = apisOf({ record, reply: () => Response.json(slotBody(1, DATASET_FRAME)) });
+
+    assert.deepEqual(
+        (await pageSection(deps, record)).map(({ id, rows, csvHref }) => [id, rows, csvHref]),
+        [
+            ['c1', rowAt(1), pinnedCsv(1, DATASET_FRAME)],
+            ['kept', rowAt(3), null],
+        ],
+    );
+});
+
+test('a live card not read by the deadline is left out and logged, and fills the cache after', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    let pending: Promise<unknown> | undefined;
+    const record = recordOf({
+        mode: 'live',
+        slots: [1, 2],
+        widgets: [slotted('quick', 1), slotted('slow', 2)],
+    });
+    const { deps } = apisOf({
+        record,
+        reply: async (n) => {
+            if (n === 2) {
+                await new Promise((resolve) => setTimeout(resolve, 60));
+            }
+
+            return Response.json(slotBody(n, DATASET_FRAME));
+        },
+    });
+    const { view } = await readRecordView(deps, record);
+    const section = await liveDisclosure(deps.shares, record, view, {
+        deadlineMs: 20,
+        waitUntil: (late) => {
+            pending = late;
+        },
+    });
+
+    assert.deepEqual(
+        section.map(({ id }) => id),
+        ['quick'],
+    );
+    await pending;
+    assert.deepEqual(
+        warn.mock.calls.map(({ arguments: [event, fields] }) => [
+            event,
+            fields?.card,
+            fields?.code,
+        ]),
+        [['share_chart_data_unavailable', 'slow', 'page_deadline']],
+    );
+
+    // Every slot now fails, so the rows can only come from the cache.
+    const failing = apisOf({
+        record,
+        reply: () =>
+            Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
+    });
+
+    assert.deepEqual(
+        (await liveDisclosure(failing.deps.shares, record, view)).map(({ rows }) => rows),
+        [rowAt(1), rowAt(2)],
+    );
+});
+
+test("a new live share's warm read fills the cache its page's section reads; a snapshot's reads nothing", async () => {
+    const live = recordOf({ mode: 'live' });
+    const warm = apisOf({ record: live, reply: () => Response.json(slotBody(1, DATASET_FRAME)) });
+
+    await warmShareChartData(warm.deps, SHARE);
+    assert.equal(warm.asked.length, 1);
+
+    const failing = apisOf({
+        record: live,
+        reply: () =>
+            Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
+    });
+
+    assert.deepEqual(
+        (await pageSection(failing.deps, live)).map(({ rows }) => rows),
+        [rowAt(1)],
+    );
+
+    const snapshot = apisOf({
+        record: recordOf(),
+        reply: () => assert.fail('a snapshot is not warmed'),
+    });
+
+    await warmShareChartData(snapshot.deps, SHARE);
+    assert.deepEqual(snapshot.asked, []);
+});
+
+const ORIGIN = 'https://dev.example';
+
+// The CSV route on a dfo-apis holding `record`, whose slot data route
+// answers `file`, and the slot data queries it was sent.
+const csvApis = (record: ShareRecord | null, file: () => Response) => {
+    const queries: string[] = [];
+    const shares: SharesBackend = {
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        fetch: async (input) => {
+            const url = new URL(String(input));
+
+            if (url.pathname === SHARE_PATH) {
+                if (!record) {
+                    return Response.json({ code: 'not_found' }, { status: 404 });
+                }
+
+                const { createdAt, ...rest } = record;
+
+                return Response.json({ ...rest, revision: 1, created_at: createdAt });
+            }
+
+            assert.equal(url.pathname, `${SHARE_PATH}/slots/1/data`);
+            queries.push(url.search);
+
+            return file();
+        },
+    };
+
+    return { deps: { shares }, queries };
+};
+
+const csvFile = () =>
+    new Response('country,period,value\r\nKenya,2023,1\r\n', {
+        headers: {
+            'content-type': 'text/csv; charset=utf-8',
+            'content-disposition': 'attachment; filename="health.csv"',
+        },
+    });
+
+const pinQuery = (card = CARD) =>
+    new URLSearchParams({
+        component_id: card.component_id,
+        revision: String(card.revision),
+        ...DATASET_FRAME,
+    }).toString();
+
+const csvRequest = (query: string, headers: Record<string, string> = {}) =>
+    new Request(`${ORIGIN}/s/${SHARE}/data.csv?${query}`, { headers });
+
+for (const [label, mode, query, upstream] of [
+    ["a snapshot slot's current frame", 'snapshot', 'slot=1', '?format=csv&bundle=false'],
+    [
+        'the pin a snapshot link names',
+        'snapshot',
+        `slot=1&${pinQuery()}`,
+        `?format=csv&bundle=false&${pinQuery()}`,
+    ],
+    // A live slot can move to a newer card, so dfo-apis judges the pin.
+    [
+        "a live link's pin of another card",
+        'live',
+        `slot=1&${pinQuery({ component_id: 'cmp_new', revision: 3 })}`,
+        `?format=csv&bundle=false&${pinQuery({ component_id: 'cmp_new', revision: 3 })}`,
+    ],
+] as const) {
+    test(`the CSV alias serves the unbundled CSV on ${label} and cites the share page`, async () => {
+        const { deps, queries } = csvApis(recordOf({ mode }), csvFile);
+        const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
+
+        assert.equal(response.status, 200);
+        assert.deepEqual(
+            ['content-type', 'cache-control', 'link'].map((name) => response.headers.get(name)),
+            ['text/csv; charset=utf-8', 'no-store', `<${ORIGIN}/s/${SHARE}>; rel="cite-as"`],
+        );
+        assert.equal(await response.text(), 'country,period,value\r\nKenya,2023,1\r\n');
+        assert.deepEqual(queries, [upstream]);
+    });
+}
+
+test('the CSV alias cites the share page on the host Cloudflare forwarded', async () => {
+    const { deps } = csvApis(recordOf(), csvFile);
+    const response = await shareCsvResponse(
+        deps,
+        SHARE,
+        new Request(`http://10.0.0.7:8080/s/${SHARE}/data.csv?slot=1`, {
+            headers: {
+                host: '10.0.0.7:8080',
+                'x-forwarded-host': 'developmentfinance.org',
+                'x-forwarded-proto': 'https',
+            },
+        }),
+    );
+
+    assert.equal(
+        response.headers.get('link'),
+        `<https://developmentfinance.org/s/${SHARE}>; rel="cite-as"`,
+    );
+});
+
+for (const query of [
+    '',
+    'slot=0',
+    'slot=two',
+    `slot=1&spec_id=${DATASET_FRAME.spec_id}&content_version=${DATASET_FRAME.content_version}`,
+    `slot=1&${pinQuery().replace('revision=2', 'revision=0')}`,
+]) {
+    test(`the CSV alias refuses "${query}" with 400 and reads nothing`, async () => {
+        const { deps, queries } = csvApis(recordOf(), () => new Response('unused'));
+        const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
+
+        assert.deepEqual(
+            [response.status, (await response.json()).code, queries],
+            [400, 'request_invalid', []],
+        );
+    });
+}
+
+for (const [label, record, query, reply, status, code] of [
+    [
+        "a snapshot pin of another card than its slot's",
+        recordOf(),
+        `slot=1&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
+        null,
+        404,
+        'frame_not_served',
+    ],
+    [
+        'a pin on a share dfo-apis does not have',
+        null,
+        `slot=1&${pinQuery()}`,
+        null,
+        404,
+        'not_found',
+    ],
+    ["dfo-apis' 404 for an empty slot", recordOf(), 'slot=1', [404, 'not_found'], 404, 'not_found'],
+    [
+        "dfo-apis' 404 for a pin it never served",
+        recordOf({ mode: 'live' }),
+        `slot=1&${pinQuery()}`,
+        [404, 'frame_not_served'],
+        404,
+        'frame_not_served',
+    ],
+    [
+        "dfo-apis' 410 for a pinned frame it no longer holds",
+        recordOf(),
+        `slot=1&${pinQuery()}`,
+        [410, 'frame_expired'],
+        410,
+        'frame_expired',
+    ],
+] as const) {
+    test(`the CSV alias answers ${label} with ${status} ${code} and no Link header`, async () => {
+        const { deps, queries } = csvApis(record, () =>
+            reply
+                ? Response.json({ code: reply[1], retryable: false }, { status: reply[0] })
+                : assert.fail('no file is read'),
+        );
+        const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
+
+        assert.deepEqual(
+            [response.status, (await response.json()).code, response.headers.get('link')],
+            [status, code, null],
+        );
+        assert.equal(queries.length, reply ? 1 : 0);
+    });
+}

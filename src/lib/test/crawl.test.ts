@@ -59,6 +59,7 @@ const paths = sitemapPaths({
 const NOINDEX_PATHS = [
     '/s/abc',
     '/s/abc/download',
+    '/s/abc/data.csv',
     '/embed/abc',
     '/studio',
     '/studio/abc',
