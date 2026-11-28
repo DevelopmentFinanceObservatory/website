@@ -651,7 +651,7 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
                 return;
             }
 
-            tidyButton.gathered();
+            tidyButton.gathered(ids);
 
             const [first] = ids;
 
@@ -659,6 +659,8 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
                 requestAnimationFrame(() => flyToCard(first));
             }
         },
+        undoable: (ids: string[]) => tidyButton.undoesGather(ids, canUndo),
+        undo: tidyButton.undo,
     };
     // Card menu → Change unit → Send: a turn that moves the card to `unit`.
     const changeUnit = (id: string, unit: UnitChoice) => {

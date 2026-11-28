@@ -81,10 +81,16 @@ export type TidyButton = {
     message: string;
     // `canUndo` is true while the board holds the snapshot an Undo restores.
     press: (canUndo: boolean) => void;
-    // Called after Gather in the chat changes the board, so the button offers
-    // its Undo.
-    gathered: () => void;
+    // Called after Gather in the chat changes the board, so the button and
+    // that group's menu offer its Undo.
+    gathered: (ids: string[]) => void;
+    // Whether the Undo restores the board from before the gather of `ids`.
+    undoesGather: (ids: string[], canUndo: boolean) => boolean;
+    // The group menu's Undo, which leaves the button on its Tidy face too.
+    undo: () => void;
 };
+
+const groupKey = (ids: string[]) => ids.join('\n');
 
 /**
  * The state of the Tidy canvas button. Studio holds it, so Gather in the
@@ -94,6 +100,8 @@ export const useTidyButton = (actionsRef: MutableRefObject<BoardActions | null>)
     const [face, setFace] = useState<TidyFace>('tidy');
     const [message, setMessage] = useState('');
     const [undoes, setUndoes] = useState<'tidy' | 'gather'>('tidy');
+    // The card group the last gather pulled together.
+    const [gatheredKey, setGatheredKey] = useState<string | null>(null);
     const timer = useRef(0);
 
     useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -104,6 +112,21 @@ export const useTidyButton = (actionsRef: MutableRefObject<BoardActions | null>)
         timer.current = window.setTimeout(() => setFace('tidy'), ms);
     };
 
+    const undo = () => {
+        const actions = actionsRef.current;
+
+        if (!actions || face !== 'undo') {
+            return;
+        }
+
+        window.clearTimeout(timer.current);
+        setFace('tidy');
+
+        if (actions.undo() === 'changed') {
+            setMessage(undoes === 'gather' ? 'Gather undone' : 'Tidy undone');
+        }
+    };
+
     const press = (canUndo: boolean) => {
         const actions = actionsRef.current;
 
@@ -112,12 +135,7 @@ export const useTidyButton = (actionsRef: MutableRefObject<BoardActions | null>)
         }
 
         if (face === 'undo' && canUndo) {
-            window.clearTimeout(timer.current);
-            setFace('tidy');
-
-            if (actions.undo() === 'changed') {
-                setMessage(undoes === 'gather' ? 'Gather undone' : 'Tidy undone');
-            }
+            undo();
 
             return;
         }
@@ -132,12 +150,17 @@ export const useTidyButton = (actionsRef: MutableRefObject<BoardActions | null>)
         }
     };
 
-    const gathered = () => {
+    const gathered = (ids: string[]) => {
         setUndoes('gather');
+        setGatheredKey(groupKey(ids));
         hold('undo', UNDO_MS);
+        setMessage('Cards gathered');
     };
 
-    return { face, message, press, gathered };
+    const undoesGather = (ids: string[], canUndo: boolean) =>
+        canUndo && face === 'undo' && undoes === 'gather' && gatheredKey === groupKey(ids);
+
+    return { face, message, press, gathered, undoesGather, undo };
 };
 
 const CHAT_TABS = [
@@ -207,12 +230,18 @@ const TidyControl = ({ tidy, canUndo }: { tidy: TidyButton; canUndo: boolean }) 
                     </span>
                 ))}
             </button>
-            <span className={styles.tidyStatus} aria-live="polite">
-                {tidy.message}
-            </span>
+            <TidyStatus tidy={tidy} />
         </>
     );
 };
+
+// The phone renders it without the button, for a gather and its Undo in the
+// chat's card group menu.
+const TidyStatus = ({ tidy }: { tidy: TidyButton }) => (
+    <span className={styles.tidyStatus} aria-live="polite">
+        {tidy.message}
+    </span>
+);
 
 /**
  * The tools row over the workspace: the Chat/Activity pill and the collapse
@@ -268,6 +297,7 @@ const WorkspaceToolbar = ({
                     )}
                     {note}
                     {!readOnly && <MoreMenu items={items} />}
+                    {tidy && <TidyStatus tidy={tidy} />}
                 </div>
                 {/* The filters ride a strip over the sheet's top edge — only
                     while the sheet is what's on screen. */}
