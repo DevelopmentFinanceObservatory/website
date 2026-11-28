@@ -6,6 +6,8 @@ import { nextCache } from '../../test/nextCacheStub.ts';
 import { SharesError, type SharesBackend } from '../../chat/apisShares.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from '../../studio/test/fixtures/component-read.ts';
 import describedChart from '../../studio/test/fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
+import computedCredited from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
+import computedOlder from '../../studio/test/fixtures/descriptions/description-computed-quotient.json' with { type: 'json' };
 import {
     chartDataOf,
     libraryChartData,
@@ -395,21 +397,63 @@ const shownChart = (sources: { name: string; url: string | null; licence: string
     rows: [{ series: 'Kenya', period: '2023', value: 1, unit: 'USD' }],
     seriesHeading: 'Country' as const,
     sources,
+    computed: false,
 });
 
 test("the artifact's sources stand in for a single chart, and for no chart of a canvas", () => {
     const bare = shownChart([]);
     const line = (single: boolean) =>
         chartDataOf(bare, artifact, ORIGIN, { single })?.sourceLine ?? null;
+    const second = chartDataOf({ ...bare, position: 2 }, artifact, ORIGIN, { single: false });
 
     assert.equal(line(true), 'Source: World Development Indicators.');
     assert.equal(line(false), null);
+    assert.equal(second?.dataset.isBasedOn, undefined);
+    assert.equal(second?.dataset.license, undefined);
+    assert.doesNotMatch(second?.dataset.description ?? '', /Source:|World Development Indicators/);
     assert.equal(
         chartDataOf(shownChart([{ name: 'OECD', url: null, licence: null }]), artifact, ORIGIN, {
             single: false,
         })?.sourceLine,
         'Source: OECD.',
     );
+});
+
+test("a computed card credits its inputs' sources, else DFO, and never its inputs", async () => {
+    const inputs = new Set(['Gross ODA disbursements', 'Gross national income']);
+    const read = async (description: unknown) => {
+        const body = slotBody('2023', 'unknown');
+
+        nextCache.clear();
+        body.resolved_payload.description = description as typeof body.resolved_payload.description;
+
+        const [data] = await libraryChartData(
+            backend('live', () => Response.json(body)),
+            artifact,
+            ORIGIN,
+        );
+
+        assert.ok(data);
+
+        return data;
+    };
+    const [current, older] = [await read(computedCredited.input), await read(computedOlder.input)];
+
+    assert.deepEqual(
+        [current.sourceLine, older.sourceLine],
+        [
+            'Sources: OECD Creditor Reporting System (CRS) (OECD Terms and Conditions) and World Development Indicators (CC BY 4.0).',
+            'Source: DFO calculation.',
+        ],
+    );
+    assert.deepEqual(
+        current.dataset.isBasedOn?.map(({ name }) => name),
+        ['OECD Creditor Reporting System (CRS)', 'World Development Indicators'],
+    );
+    assert.equal(older.dataset.isBasedOn, undefined);
+    for (const { dataset } of [current, older]) {
+        assert.ok(!(dataset.isBasedOn ?? []).some(({ name }) => inputs.has(name)));
+    }
 });
 
 test('a lead is cut at the schema cap', async () => {

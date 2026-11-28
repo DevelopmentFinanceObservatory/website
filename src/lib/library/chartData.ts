@@ -44,7 +44,7 @@ import {
     type ShareRecord,
     type SharesBackend,
 } from '../chat/apisShares.ts';
-import type { CardData, FrameRef, Widget } from '../chat/widgets.ts';
+import { type CardData, describedCredit, type FrameRef, type Widget } from '../chat/widgets.ts';
 import { cardDataDates } from '../studio/dataThrough.ts';
 import { gateOf } from '../studio/gate.ts';
 import { cardDescription } from '../studio/infoPanel.ts';
@@ -177,7 +177,12 @@ export type SlotChart = {
     dataDate: string | null;
     rows: Row[];
     seriesHeading: 'Country' | 'Series';
+    // The sources the card credits, a computed card's inputs left out
+    // (`describedCredit`, as the Studio card face reads them).
     sources: { name: string; url: string | null; licence: string | null }[];
+    // Whether DFO computed the card, whose line credits DFO's calculation
+    // when it credits no source.
+    computed: boolean;
 };
 
 /** A card's current read: the chart it draws on the frame its slot serves,
@@ -210,7 +215,8 @@ export type LibraryChartData = {
     // The card's lead sentence, null when it has none.
     lead: string | null;
     // "Source: <name> (<licence>)." or "Sources: <a> (<licence>), <b>.", with
-    // a licence only where one is stated; null with no sources.
+    // a licence only where one is stated; "Source: DFO calculation." for a
+    // computed card that credits none; null otherwise.
     sourceLine: string | null;
 };
 
@@ -444,6 +450,7 @@ const chartOf = (
     }
 
     const description = widget.info && cardDescription(widget.info);
+    const credit = describedCredit(widget.info?.description);
     const countries = new Set(
         (description?.about.drawn?.dimensions ?? [])
             .flatMap(({ values }) => values ?? [])
@@ -463,11 +470,10 @@ const chartOf = (
         seriesHeading: rows.every(({ series }) => countries.has(series.toLowerCase()))
             ? 'Country'
             : 'Series',
-        sources: (widget.info?.sources ?? []).map(({ name, url, licence }) => ({
-            name,
-            url,
-            licence,
-        })),
+        sources: (widget.info?.sources ?? [])
+            .filter(({ name }) => !credit || credit.names.includes(name))
+            .map(({ name, url, licence }) => ({ name, url, licence })),
+        computed: credit?.computed ?? false,
     };
 };
 
@@ -762,9 +768,15 @@ export const chartDataOf = (
     const end = monthBound(window.end, true);
     const csvHref = csvHrefOf(artifact.slug, chart, { single });
     const storedSources = new Map(artifact.sources.map(({ name, url }) => [name, url]));
+    // The chart's own sources; else the artifact's, when the artifact is that
+    // one chart and DFO did not compute it, since a computed artifact's
+    // stored sources can name its inputs; else none. The line, the
+    // description, `isBasedOn` and the licence all read this one list.
     const chartSources = chart.sources.length
         ? chart.sources
-        : artifact.sources.map((source) => ({ ...source, licence: null }));
+        : single && !chart.computed
+          ? artifact.sources.map((source) => ({ ...source, licence: null }))
+          : [];
     const sources: Source[] = chartSources.map(({ name, url, licence }) => {
         const sourceUrl = url ?? storedSources.get(name);
 
@@ -778,11 +790,9 @@ export const chartDataOf = (
         };
     });
     const [source] = sources;
-    // The artifact's sources stand in for a chart with none only when the
-    // artifact is that one chart; a canvas chart without its own says nothing.
     const named = [
         ...new Set(
-            (chart.sources.length || single ? sources : []).map(({ name, license }) =>
+            sources.map(({ name, license }) =>
                 typeof license === 'object' ? `${name} (${license.name})` : name,
             ),
         ),
@@ -806,7 +816,9 @@ export const chartDataOf = (
         lead: chart.lead,
         sourceLine: named.length
             ? `${named.length === 1 ? 'Source' : 'Sources'}: ${listOf(named).replace(/\.$/, '')}.`
-            : null,
+            : chart.computed
+              ? 'Source: DFO calculation.'
+              : null,
         dataset: {
             '@context': 'https://schema.org',
             '@type': 'Dataset',
