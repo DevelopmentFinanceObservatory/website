@@ -90,6 +90,9 @@ const OPEN_CACHE = 'public, max-age=300, must-revalidate';
 // Names a built description lists before it counts the rest.
 const NAMES_LISTED = 8;
 
+// The schema's cap on a description's lead.
+const LEAD_MAX = 300;
+
 const CARD_VIEWS: readonly CardView[] = ['chart-bar', 'chart-line', 'chart-table'];
 
 type ChartArtifact = Pick<
@@ -454,7 +457,7 @@ const chartOf = (
         slot: card.slot,
         title: card.title ?? widgetTitle(widget),
         measure: description?.about.measure?.label ?? null,
-        lead: description?.lead?.trim() || null,
+        lead: clip(description?.lead?.trim() ?? '', LEAD_MAX) || null,
         dataDate: dataDateOf(widget.info, description),
         rows,
         seriesHeading: rows.every(({ series }) => countries.has(series.toLowerCase()))
@@ -775,12 +778,15 @@ export const chartDataOf = (
         };
     });
     const [source] = sources;
-    const sourceNames = sources.map(({ name }, index) => {
-        // A licence given as a URL stays in the Dataset block only.
-        const licence = licenceOf(chartSources[index]?.licence);
-
-        return typeof licence === 'object' ? `${name} (${licence.name})` : name;
-    });
+    // The artifact's sources stand in for a chart with none only when the
+    // artifact is that one chart; a canvas chart without its own says nothing.
+    const named = [
+        ...new Set(
+            (chart.sources.length || single ? sources : []).map(({ name, license }) =>
+                typeof license === 'object' ? `${name} (${license.name})` : name,
+            ),
+        ),
+    ];
     const title =
         chart.title.trim() ||
         (single ? artifact.title : `${artifact.title}, chart ${chart.position}`);
@@ -798,8 +804,8 @@ export const chartDataOf = (
         window,
         csvHref,
         lead: chart.lead,
-        sourceLine: sourceNames.length
-            ? `${sourceNames.length === 1 ? 'Source' : 'Sources'}: ${sourceNames.join(', ')}.`
+        sourceLine: named.length
+            ? `${named.length === 1 ? 'Source' : 'Sources'}: ${listOf(named).replace(/\.$/, '')}.`
             : null,
         dataset: {
             '@context': 'https://schema.org',

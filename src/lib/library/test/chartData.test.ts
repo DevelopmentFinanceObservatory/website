@@ -7,6 +7,7 @@ import { SharesError, type SharesBackend } from '../../chat/apisShares.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from '../../studio/test/fixtures/component-read.ts';
 import describedChart from '../../studio/test/fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 import {
+    chartDataOf,
     libraryChartData,
     libraryCsvResponse,
     readFailureResponse,
@@ -356,13 +357,19 @@ for (const [label, sources, line] of [
     [
         'several sources, a licence on one',
         [{ label: 'WDI', licence: 'CC BY 4.0' }, { label: 'OECD' }],
-        'Sources: WDI (CC BY 4.0), OECD.',
+        'Sources: WDI (CC BY 4.0) and OECD.',
     ],
     [
         'a licence given as a URL',
         [{ label: 'WDI', licence: 'https://creativecommons.org/licenses/by/4.0/' }],
         'Source: WDI.',
     ],
+    [
+        'three sources, one repeated',
+        [{ label: 'WDI' }, { label: 'OECD' }, { label: 'WDI' }, { label: 'IMF' }],
+        'Sources: WDI, OECD, and IMF.',
+    ],
+    ['a source name ending in a full stop', [{ label: 'Eurostat Inc.' }], 'Source: Eurostat Inc.'],
     ['a licence that is not stated', [{ label: 'WDI', licence: 'Not stated' }], 'Source: WDI.'],
 ] as const) {
     test(`the source line for ${label}`, async () => {
@@ -372,6 +379,44 @@ for (const [label, sources, line] of [
 
 test('a card with no sources has no source line', async () => {
     assert.equal((await leadAndSources(undefined, [], { ...artifact, sources: [] }))[1], null);
+});
+
+// A chart as `chartDataOf` takes it, with `sources` of its own.
+const shownChart = (sources: { name: string; url: string | null; licence: string | null }[]) => ({
+    id: 'a',
+    position: 1,
+    slot: 1,
+    frame: DATASET_FRAME,
+    title: 'Chart',
+    measure: null,
+    lead: null,
+    dataDate: null,
+    dateModified: null,
+    rows: [{ series: 'Kenya', period: '2023', value: 1, unit: 'USD' }],
+    seriesHeading: 'Country' as const,
+    sources,
+});
+
+test("the artifact's sources stand in for a single chart, and for no chart of a canvas", () => {
+    const bare = shownChart([]);
+    const line = (single: boolean) =>
+        chartDataOf(bare, artifact, ORIGIN, { single })?.sourceLine ?? null;
+
+    assert.equal(line(true), 'Source: World Development Indicators.');
+    assert.equal(line(false), null);
+    assert.equal(
+        chartDataOf(shownChart([{ name: 'OECD', url: null, licence: null }]), artifact, ORIGIN, {
+            single: false,
+        })?.sourceLine,
+        'Source: OECD.',
+    );
+});
+
+test('a lead is cut at the schema cap', async () => {
+    const long = `${'word '.repeat(80)}end`;
+    const [lead] = await leadAndSources(long, [{ label: 'WDI' }]);
+
+    assert.ok(typeof lead === 'string' && lead.length <= 300 && lead.endsWith('…'));
 });
 
 test('the lead follows the current read, not an earlier one', async () => {
