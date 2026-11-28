@@ -1,0 +1,350 @@
+// Relative .ts imports, so the node test runner loads this module as it is.
+import { CONTENT_PAD, GAP } from './layout.ts';
+import {
+    type CardSize,
+    cellWidth,
+    rowWidth,
+    type RowsState,
+    setHeight,
+    setWidth,
+    shownHeight,
+} from './rows.ts';
+
+/**
+ * Tidy neatens the arrangement the reader has. It keeps reading order and
+ * never splits a row the reader built; a row that wraps at the view width
+ * becomes one row per line. It runs in two steps, because a new width
+ * changes the height a card needs: `tidyWidths` regroups and sets widths,
+ * and `levelRows` evens heights once the resized cards have measured
+ * themselves again. Each returns the state it was given when nothing
+ * changes.
+ */
+
+export type TidyContext = {
+    cols: number;
+    widthRange: (id: string) => { min: number; max: number };
+    // A key number or a note.
+    small: (id: string) => boolean;
+    // A card drawn in its sparkline form at its present width.
+    sparkline: (id: string) => boolean;
+};
+
+const PASSES = 20;
+const ROUNDS = 4;
+const STACK_SLACK = 1; // a folded stack may be this many rows taller than the tall card
+const SQUEEZE = 0.15; // a merge narrows each card by at most 15%
+const LEFTOVER = 0.35; // a row is widened when its leftover is at most 35% of its width
+const GROWTH = 1.5; // a card grows to at most 150% of its width
+
+type Draft = { state: RowsState; ctx: TidyContext; before: Record<string, number> };
+
+const resize = (draft: Draft, id: string, w: number) => {
+    if (draft.state.size[id].w !== w) draft.state = setWidth(draft.state, id, w);
+};
+
+const splitLines = (rows: string[][][], draft: Draft) =>
+    rows.flatMap((row) => {
+        const lines: string[][][] = [];
+        let x = 0;
+        for (const cell of row) {
+            const w = cellWidth(draft.state, cell, draft.ctx.cols);
+            if (lines.length && x + w > draft.ctx.cols) {
+                lines.push([]);
+                x = 0;
+            }
+            if (!lines.length) lines.push([]);
+            lines[lines.length - 1].push(cell);
+            x += w + GAP;
+        }
+        return lines;
+    });
+
+// Small cards that follow a single tall card become a stack beside it while
+// the stack stays within the tall card's height plus STACK_SLACK.
+const foldStacks = (row: string[][], draft: Draft) => {
+    const { ctx } = draft;
+    const size = draft.state.size;
+    const smallCell = (cell: string[]) =>
+        cell.length === 1 && (ctx.small(cell[0]) || ctx.sparkline(cell[0]));
+    const out: string[][] = [];
+    let i = 0;
+    while (i < row.length) {
+        const cell = row[i++];
+        out.push(cell);
+        if (cell.length !== 1 || smallCell(cell)) continue;
+        const room = shownHeight(size[cell[0]]) + STACK_SLACK;
+        const stack: string[] = [];
+        let height = -GAP;
+        while (i < row.length && smallCell(row[i])) {
+            const next = height + GAP + shownHeight(size[row[i][0]]);
+            if (next > room) break;
+            stack.push(row[i++][0]);
+            height = next;
+        }
+        if (stack.length) out.push(stack);
+    }
+    return out;
+};
+
+// Every card of a stack takes the stack's width, within its own maximum.
+// A sparkline keeps its width.
+const unifyStacks = (row: string[][], draft: Draft) => {
+    for (const cell of row) {
+        if (cell.length < 2) continue;
+        const width = cellWidth(draft.state, cell);
+        for (const id of cell) {
+            if (draft.ctx.sparkline(id)) continue;
+            resize(draft, id, Math.min(width, draft.ctx.widthRange(id).max));
+        }
+    }
+};
+
+// Shares `amount` whole cells across cells in proportion to `widths`, each
+// within its `room`, largest remainder first and ties to the left. Null
+// when the rooms cannot take all of it.
+const shareOut = (amount: number, widths: number[], room: number[]): number[] | null => {
+    if (room.reduce((sum, r) => sum + r, 0) < amount) return null;
+    const grant = widths.map(() => 0);
+    let left = amount;
+    while (left > 0) {
+        const open = widths.map((_, c) => c).filter((c) => room[c] > grant[c]);
+        const total = open.reduce((sum, c) => sum + widths[c], 0);
+        const exact = new Map(open.map((c) => [c, (left * widths[c]) / total]));
+        const fraction = (c: number) => (exact.get(c) ?? 0) % 1;
+        let given = 0;
+        for (const c of open) {
+            const share = Math.min(Math.floor(exact.get(c) ?? 0), room[c] - grant[c]);
+            grant[c] += share;
+            given += share;
+        }
+        for (const c of open.toSorted((p, q) => fraction(q) - fraction(p) || p - q)) {
+            if (given >= left) break;
+            if (room[c] > grant[c]) {
+                grant[c] += 1;
+                given += 1;
+            }
+        }
+        if (!given) return null;
+        left -= given;
+    }
+    return grant;
+};
+
+// The narrowest a merge may make a card: 85% of its width at the start of
+// the round and its minimum, whichever is wider. A sparkline is not narrowed.
+const squeezeFloor = (draft: Draft, id: string) => {
+    const { w } = draft.state.size[id];
+    if (draft.ctx.sparkline(id)) return w;
+    const before = draft.before[id] ?? w;
+    const floor = Math.max(Math.ceil((1 - SQUEEZE) * before), draft.ctx.widthRange(id).min);
+    return Math.min(w, floor);
+};
+
+// A whole row joins the row above when it fits, narrowing cards within
+// their squeeze floors when it is a little too wide.
+const mergeRows = (rows: string[][][], draft: Draft) => {
+    const out: string[][][] = [];
+    for (const row of rows) {
+        const above = out.at(-1);
+        if (!above) {
+            out.push(row);
+            continue;
+        }
+        const both = [...above, ...row];
+        const over = rowWidth(draft.state, both) - draft.ctx.cols;
+        if (over <= 0) {
+            out[out.length - 1] = both;
+            continue;
+        }
+        const widths = both.map((cell) => cellWidth(draft.state, cell));
+        const room = both.map(
+            (cell, c) => widths[c] - Math.max(...cell.map((id) => squeezeFloor(draft, id))),
+        );
+        const grant = shareOut(over, widths, room);
+        if (!grant) {
+            out.push(row);
+            continue;
+        }
+        both.forEach((cell, c) => {
+            const target = widths[c] - grant[c];
+            for (const id of cell) resize(draft, id, Math.min(draft.state.size[id].w, target));
+        });
+        out[out.length - 1] = both;
+    }
+    return out;
+};
+
+// Widens a row's cells to end flush with the view when its leftover is
+// within LEFTOVER, or leaves the row as it is when the caps cannot take
+// all of it.
+const justify = (row: string[][], draft: Draft) => {
+    if (row.length < 2) return;
+    const { ctx } = draft;
+    const widths = row.map((cell) => cellWidth(draft.state, cell));
+    const used = rowWidth(draft.state, row);
+    const left = ctx.cols - used;
+    if (left <= 0 || left > LEFTOVER * used) return;
+
+    const growable = (id: string) => !ctx.sparkline(id);
+    const capOf = (id: string) => {
+        const before = draft.before[id] ?? draft.state.size[id].w;
+        return Math.min(ctx.widthRange(id).max, Math.floor(GROWTH * before));
+    };
+    const room = row.map((cell, c) => {
+        const caps = cell.filter(growable).map(capOf);
+        return caps.length ? Math.max(0, Math.min(...caps) - widths[c]) : 0;
+    });
+    const grant = shareOut(left, widths, room);
+    if (!grant) return;
+
+    row.forEach((cell, c) => {
+        if (!grant[c]) return;
+        const target = widths[c] + grant[c];
+        for (const id of cell.filter(growable)) {
+            const { w } = draft.state.size[id];
+            resize(draft, id, Math.max(w, Math.min(target, capOf(id))));
+        }
+    });
+};
+
+const fingerprint = (rows: string[][][], state: RowsState) =>
+    JSON.stringify([rows, rows.flat(2).map((id) => state.size[id].w)]);
+
+// One round: the passes repeat until the rows and widths stop changing.
+// Squeeze floors and growth caps are measured from the round's start.
+const tidyRound = (state: RowsState, ctx: TidyContext): RowsState => {
+    const before = Object.fromEntries(Object.entries(state.size).map(([id, s]) => [id, s.w]));
+    const draft: Draft = { state, ctx, before };
+    let rows = state.rows;
+    for (let pass = 0; pass < PASSES; pass++) {
+        const was = fingerprint(rows, draft.state);
+        const folded = splitLines(rows, draft).map((row) => foldStacks(row, draft));
+        for (const row of folded) unifyStacks(row, draft);
+        rows = mergeRows(folded, draft);
+        for (const row of rows) justify(row, draft);
+        if (fingerprint(rows, draft.state) === was) break;
+    }
+    return { ...draft.state, rows };
+};
+
+const sameBoard = (a: RowsState, b: RowsState) =>
+    JSON.stringify(a.rows) === JSON.stringify(b.rows) &&
+    Object.keys(b.size).every((id) => a.size[id] === b.size[id]);
+
+/**
+ * The first step of Tidy: splits wrapped rows into their lines, folds small
+ * cards beside a tall card, gives a stack one width, merges whole rows
+ * upward and widens rows that end near the edge. Rounds repeat, each from
+ * the last one's result, until one changes nothing, so tidying a tidy board
+ * returns it as it is. A changed width clears that card's pad and ask.
+ */
+export const tidyWidths = (state: RowsState, ctx: TidyContext): RowsState => {
+    let current = state;
+    for (let round = 0; round < ROUNDS; round++) {
+        const next = tidyRound(current, ctx);
+        if (sameBoard(next, current)) break;
+        current = next;
+    }
+    return sameBoard(current, state) ? state : current;
+};
+
+type Range = { min: number; max: number; ideal: number };
+
+// The heights Tidy may give a card. A content card carries at most
+// CONTENT_PAD rows over its need; a card that has not reported is fixed at
+// the height it shows.
+const tidyRange = (size: CardSize): Range => {
+    const { flex } = size;
+    if (!flex) {
+        const h = shownHeight(size);
+        return { min: h, max: h, ideal: h };
+    }
+    const max = size.shaped ? flex.max : Math.min(flex.max, flex.min + CONTENT_PAD);
+    return { min: flex.min, max, ideal: Math.min(max, Math.max(flex.min, flex.ideal)) };
+};
+
+// Shares `amount` whole rows in proportion to `room`, largest remainder
+// first, ties to the card lower in the stack.
+const shareByRoom = (amount: number, room: number[]) => {
+    const total = room.reduce((sum, r) => sum + r, 0);
+    if (!amount || !total) return room.map(() => 0);
+    const exact = room.map((r) => (amount * r) / total);
+    const grant = exact.map(Math.floor);
+    let left = amount - grant.reduce((sum, g) => sum + g, 0);
+    const order = room
+        .map((_, k) => k)
+        .toSorted((p, q) => (exact[q] % 1) - (exact[p] % 1) || q - p);
+    for (const k of order) {
+        if (!left) break;
+        if (grant[k] < room[k]) {
+            grant[k] += 1;
+            left -= 1;
+        }
+    }
+    return grant;
+};
+
+// Each card's target height in a row, from the cards' ranges alone.
+const rowTargets = (state: RowsState, row: string[][]): Map<string, number> => {
+    const targets = new Map<string, number>();
+    const ranges = row.map((cell) => cell.map((id) => tidyRange(state.size[id])));
+
+    // A row of one cell has nothing to level against: a card keeps a height
+    // inside its range and takes its ideal from outside it.
+    if (row.length === 1) {
+        row[0].forEach((id, k) => {
+            const { min, max, ideal } = ranges[0][k];
+            const h = shownHeight(state.size[id]);
+            if (h < min || h > max) targets.set(id, ideal);
+        });
+        return targets;
+    }
+
+    const total = (list: Range[], key: keyof Range) =>
+        list.reduce((sum, r) => sum + r[key], 0) + GAP * (list.length - 1);
+    const cells = ranges.map((list) => ({
+        min: total(list, 'min'),
+        max: total(list, 'max'),
+        ideal: total(list, 'ideal'),
+    }));
+    const lo = Math.max(...cells.map((c) => c.min));
+    const hi = Math.min(...cells.map((c) => c.max));
+    let target = lo;
+    if (lo <= hi) {
+        const ideals = cells.map((c) => c.ideal).toSorted((p, q) => p - q);
+        target = Math.min(hi, Math.max(lo, ideals[Math.floor((ideals.length - 1) / 2)]));
+    }
+
+    row.forEach((cell, c) => {
+        const list = ranges[c];
+        const diff = Math.min(target, cells[c].max) - cells[c].ideal;
+        const room = list.map((r) => (diff > 0 ? r.max - r.ideal : r.ideal - r.min));
+        const grant = shareByRoom(Math.abs(diff), room);
+        cell.forEach((id, k) => targets.set(id, list[k].ideal + Math.sign(diff) * grant[k]));
+    });
+    return targets;
+};
+
+/**
+ * The second step of Tidy: evens heights inside each row, or only the rows
+ * at the indexes given, from each card's `flex` and never from the heights
+ * cards show. A row takes the lower median of its cells' ideal heights
+ * within the band every cell can reach; with no shared band, the tallest
+ * minimum, which each cell meets as far as its maximum allows. A shape card
+ * receives its height as an ask and a content card as a pad; a card already
+ * showing its target, or with no `flex` yet, is left alone.
+ */
+export const levelRows = (state: RowsState, rows?: number[]): RowsState => {
+    let next = state;
+    const indexes = rows ?? state.rows.map((_, r) => r);
+    for (const r of indexes) {
+        const row = state.rows[r];
+        if (!row) continue;
+        for (const [id, h] of rowTargets(state, row)) {
+            const size = state.size[id];
+            if (!size.flex || h === shownHeight(size)) continue;
+            next = setHeight(next, id, h);
+        }
+    }
+    return next;
+};
