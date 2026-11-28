@@ -1,23 +1,21 @@
 import assert from 'node:assert/strict';
 import test, { beforeEach } from 'node:test';
 
-// Before shareData.ts, which loads next/cache.
+// Before shareData.ts, which loads next/cache and `@/` paths.
 import { nextCache } from '../../test/nextCacheStub.ts';
+import '../../test/serverModules.ts';
 import type { ShareRecord, SharesBackend } from '../../chat/apisShares.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import { studioShareBody } from '../../chat/sharePayload.ts';
 import type { Widget } from '../../chat/widgets.ts';
 import { drawSlotCard } from '../../share/cardLoad.ts';
 import { dataCardsOf } from '../liveCards.ts';
-import {
-    disclosureOfView,
-    liveDisclosure,
-    shareCsvResponse,
-    warmShareChartData,
-} from '../shareData.ts';
 import { readRecordView } from '../slotCards.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from './fixtures/component-read.ts';
 import describedChart from './fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
+
+const { disclosureOfView, liveDisclosure, shareCsvResponse, warmShareChartData } =
+    await import('../shareData.ts');
 
 type Frame = { spec_id: string; content_version: string };
 
@@ -29,20 +27,27 @@ const LEAD = 'Health expenditure per capita was highest for Niger in 2023.';
 beforeEach(nextCache.clear);
 
 // dfo-apis' read of a slot whose bar chart plots Kenya at `value` in 2023,
-// drawn on `frame`.
-const slotBody = (value: number, frame: Frame) => {
-    const body = slotRead(CARD.component_id, CARD.revision, DATASET_FRAME, frame);
+// drawn on `frame`: card `card`'s, and `component` in place of the chart.
+const slotBody = (
+    value: number,
+    frame: Frame,
+    {
+        card = CARD,
+        component = {
+            ...describedChart.component,
+            type: 'bar_chart',
+            category_axis: { mode: 'entity', category_dimension: 'country', period: '2023' },
+            series: [{ label: 'Kenya', unit: 'USD', points: [{ period: '2023', value }] }],
+        },
+    }: { card?: typeof CARD; component?: Record<string, unknown> } = {},
+) => {
+    const body = slotRead(card.component_id, card.revision, DATASET_FRAME, frame);
 
     return {
         ...body,
         resolved_payload: {
             ...body.resolved_payload,
-            component: {
-                ...describedChart.component,
-                type: 'bar_chart',
-                category_axis: { mode: 'entity', category_dimension: 'country', period: '2023' },
-                series: [{ label: 'Kenya', unit: 'USD', points: [{ period: '2023', value }] }],
-            },
+            component,
             description: {
                 ...describedChart.description,
                 lead: LEAD,
@@ -73,9 +78,9 @@ const slotBody = (value: number, frame: Frame) => {
 
 const rowAt = (value: number) => [{ series: 'Kenya', period: '2023', value, unit: 'USD' }];
 
-// A payload chart that slot `slot` (from 1) draws, or a stored one.
-const slotted = (id: string, slot: number) => ({
-    kind: 'chart',
+// A payload card of `kind` that slot `slot` (from 1) draws.
+const slotted = (id: string, slot: number, kind = 'chart') => ({
+    kind,
     id,
     turn: 1,
     chartType: 'bar',
@@ -420,12 +425,116 @@ test("a new live share's warm read fills the cache its page's section reads; a s
     assert.deepEqual(snapshot.asked, []);
 });
 
+// A key number as dfo-apis serves a stat card, with `change` when given.
+const statCard = (change?: Record<string, unknown>) => ({
+    type: 'stat_card',
+    title: describedChart.component.title,
+    value: 91.127,
+    label: 'Kenya',
+    period: '2023',
+    unit: 'USD',
+    ...(change ? { change } : {}),
+});
+
+for (const [label, change, note] of [
+    ['with no change says nothing beside its CSV link', undefined, false],
+    [
+        "with a change says its file holds the change's periods",
+        { derivation: 'difference', basis: ['2019', '2023'], value: 12.5 },
+        true,
+    ],
+] as const) {
+    test(`a key number ${label}`, async () => {
+        const record = recordOf({ widgets: [slotted('k1', 1, 'key_number')] });
+        const { deps } = apisOf({
+            record,
+            reply: () => Response.json(slotBody(1, DATASET_FRAME, { component: statCard(change) })),
+        });
+        const [card] = await pageSection(deps, record);
+
+        assert.ok(card);
+        assert.deepEqual(
+            [card.rows.map(({ period }) => period), card.csvHref, card.fileNote !== null],
+            [['2023'], pinnedCsv(1, DATASET_FRAME), note],
+        );
+    });
+}
+
+test('a stored card whose data cannot be read is logged and left out, and the others stand', async (t) => {
+    const error = t.mock.method(console, 'error', () => {});
+    const malformed = {
+        kind: 'chart',
+        id: 'bad',
+        turn: 1,
+        chartType: 'bar',
+        title: '',
+        categories: [],
+        series: [],
+        data: {},
+    };
+    const record = recordOf({ widgets: [slotted('c1', 1), malformed, stored('kept', 3)] });
+    const { deps } = apisOf({ record, reply: () => Response.json(slotBody(1, DATASET_FRAME)) });
+
+    assert.deepEqual(
+        (await pageSection(deps, record)).map(({ id }) => id),
+        ['c1', 'kept'],
+    );
+    assert.deepEqual(
+        error.mock.calls.map(({ arguments: [event, fields] }) => [event, fields?.card]),
+        [['share_chart_data_failed', 'bad']],
+    );
+});
+
+test('a refused live card is logged with its code and status', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    const record = recordOf({ mode: 'live' });
+    const { deps } = apisOf({
+        record,
+        reply: () => Response.json({ code: 'not_found', retryable: false }, { status: 404 }),
+    });
+
+    assert.deepEqual(await pageSection(deps, record), []);
+    assert.deepEqual(
+        warn.mock.calls.map(({ arguments: [event, fields] }) => [
+            event,
+            fields?.code,
+            fields?.status,
+        ]),
+        [['share_chart_data_unavailable', 'not_found', 404]],
+    );
+});
+
 const ORIGIN = 'https://dev.example';
 
-// The CSV route on a dfo-apis holding `record`, whose slot data route
-// answers `file`, and the slot data queries it was sent.
-const csvApis = (record: ShareRecord | null, file: () => Response) => {
-    const queries: string[] = [];
+// The card a named slot read pins, as dfo-apis draws it on the pinned frame
+// with value 1.
+const pinnedCard = (query: URLSearchParams) =>
+    Response.json(
+        slotBody(
+            1,
+            {
+                spec_id: query.get('spec_id') ?? '',
+                content_version: query.get('content_version') ?? '',
+            },
+            {
+                card: {
+                    component_id: query.get('component_id') ?? '',
+                    revision: Number(query.get('revision')),
+                },
+            },
+        ),
+    );
+
+// The CSV route on a dfo-apis holding `record`, whose slot card route
+// answers `card` and slot data route `file`, and the slot reads it was sent.
+const csvApis = (
+    record: ShareRecord | null,
+    {
+        card = pinnedCard,
+        file = csvFile,
+    }: { card?: (query: URLSearchParams) => Response; file?: () => Response } = {},
+) => {
+    const reads: string[] = [];
     const shares: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
@@ -442,14 +551,19 @@ const csvApis = (record: ShareRecord | null, file: () => Response) => {
                 return Response.json({ ...rest, revision: 1, created_at: createdAt });
             }
 
+            reads.push(`${url.pathname.replace(SHARE_PATH, '')}${url.search}`);
+
+            if (url.pathname === `${SHARE_PATH}/slots/1`) {
+                return card(url.searchParams);
+            }
+
             assert.equal(url.pathname, `${SHARE_PATH}/slots/1/data`);
-            queries.push(url.search);
 
             return file();
         },
     };
 
-    return { deps: { shares }, queries };
+    return { deps: { shares }, reads };
 };
 
 const csvFile = () =>
@@ -470,38 +584,56 @@ const pinQuery = (card = CARD) =>
 const csvRequest = (query: string, headers: Record<string, string> = {}) =>
     new Request(`${ORIGIN}/s/${SHARE}/data.csv?${query}`, { headers });
 
-for (const [label, mode, query, upstream] of [
-    ["a snapshot slot's current frame", 'snapshot', 'slot=1', '?format=csv&bundle=false'],
+const OTHER_CARD = { component_id: 'cmp_new', revision: 3 };
+
+for (const [label, mode, query, reads] of [
+    [
+        "a snapshot slot's current frame",
+        'snapshot',
+        'slot=1',
+        ['/slots/1/data?format=csv&bundle=false'],
+    ],
+    // A pinned request loads the card on its pin before it reads the file.
     [
         'the pin a snapshot link names',
         'snapshot',
         `slot=1&${pinQuery()}`,
-        `?format=csv&bundle=false&${pinQuery()}`,
+        [`/slots/1?${pinQuery()}`, `/slots/1/data?format=csv&bundle=false&${pinQuery()}`],
     ],
     // A live slot can move to a newer card, so dfo-apis judges the pin.
     [
         "a live link's pin of another card",
         'live',
-        `slot=1&${pinQuery({ component_id: 'cmp_new', revision: 3 })}`,
-        `?format=csv&bundle=false&${pinQuery({ component_id: 'cmp_new', revision: 3 })}`,
+        `slot=1&${pinQuery(OTHER_CARD)}`,
+        [
+            `/slots/1?${pinQuery(OTHER_CARD)}`,
+            `/slots/1/data?format=csv&bundle=false&${pinQuery(OTHER_CARD)}`,
+        ],
     ],
 ] as const) {
     test(`the CSV alias serves the unbundled CSV on ${label} and cites the share page`, async () => {
-        const { deps, queries } = csvApis(recordOf({ mode }), csvFile);
-        const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
+        const apis = csvApis(recordOf({ mode }));
+        const response = await shareCsvResponse(apis.deps, SHARE, csvRequest(query));
 
         assert.equal(response.status, 200);
         assert.deepEqual(
-            ['content-type', 'cache-control', 'link'].map((name) => response.headers.get(name)),
-            ['text/csv; charset=utf-8', 'no-store', `<${ORIGIN}/s/${SHARE}>; rel="cite-as"`],
+            ['content-type', 'content-disposition', 'cache-control', 'link'].map((name) =>
+                response.headers.get(name),
+            ),
+            [
+                'text/csv; charset=utf-8',
+                'attachment; filename="health.csv"',
+                'no-store',
+                `<${ORIGIN}/s/${SHARE}>; rel="cite-as"`,
+            ],
         );
         assert.equal(await response.text(), 'country,period,value\r\nKenya,2023,1\r\n');
-        assert.deepEqual(queries, [upstream]);
+        assert.deepEqual(apis.reads, reads);
     });
 }
 
 test('the CSV alias cites the share page on the host Cloudflare forwarded', async () => {
-    const { deps } = csvApis(recordOf(), csvFile);
+    const { deps } = csvApis(recordOf());
     const response = await shareCsvResponse(
         deps,
         SHARE,
@@ -528,63 +660,124 @@ for (const query of [
     `slot=1&${pinQuery().replace('revision=2', 'revision=0')}`,
 ]) {
     test(`the CSV alias refuses "${query}" with 400 and reads nothing`, async () => {
-        const { deps, queries } = csvApis(recordOf(), () => new Response('unused'));
+        const { deps, reads } = csvApis(recordOf());
         const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
 
         assert.deepEqual(
-            [response.status, (await response.json()).code, queries],
+            [response.status, (await response.json()).code, reads],
             [400, 'request_invalid', []],
         );
     });
 }
 
-for (const [label, record, query, reply, status, code] of [
+const refusal =
+    (status: number, code: string, headers: Record<string, string> = {}) =>
+    () =>
+        Response.json({ code, retryable: status === 429 }, { status, headers });
+
+// A slot card whose values make no rows.
+const rowless = () =>
+    Response.json(
+        slotBody(1, DATASET_FRAME, {
+            component: {
+                ...describedChart.component,
+                type: 'bar_chart',
+                category_axis: { mode: 'entity', category_dimension: 'country', period: '2023' },
+                series: [],
+            },
+        }),
+    );
+
+for (const [label, record, query, replies, status, code, retryAfter] of [
     [
         "a snapshot pin of another card than its slot's",
         recordOf(),
         `slot=1&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
-        null,
+        {},
         404,
         'frame_not_served',
+        null,
     ],
     [
         'a pin on a share dfo-apis does not have',
         null,
         `slot=1&${pinQuery()}`,
-        null,
+        {},
         404,
         'not_found',
+        null,
     ],
-    ["dfo-apis' 404 for an empty slot", recordOf(), 'slot=1', [404, 'not_found'], 404, 'not_found'],
+    [
+        'a pinned card that draws no rows',
+        recordOf(),
+        `slot=1&${pinQuery()}`,
+        { card: rowless },
+        404,
+        'not_found',
+        null,
+    ],
+    [
+        "dfo-apis' 404 for an empty slot",
+        recordOf(),
+        'slot=1',
+        { file: refusal(404, 'not_found') },
+        404,
+        'not_found',
+        null,
+    ],
     [
         "dfo-apis' 404 for a pin it never served",
         recordOf({ mode: 'live' }),
         `slot=1&${pinQuery()}`,
-        [404, 'frame_not_served'],
+        { card: refusal(404, 'frame_not_served') },
         404,
         'frame_not_served',
+        null,
     ],
     [
-        "dfo-apis' 410 for a pinned frame it no longer holds",
+        "dfo-apis' 410 for a pinned frame it has dropped",
         recordOf(),
         `slot=1&${pinQuery()}`,
-        [410, 'frame_expired'],
+        { card: refusal(410, 'frame_expired') },
         410,
         'frame_expired',
+        null,
+    ],
+    [
+        "dfo-apis' 410 for an unpinned slot's file",
+        recordOf(),
+        'slot=1',
+        { file: refusal(410, 'frame_expired') },
+        410,
+        'frame_expired',
+        null,
+    ],
+    [
+        "dfo-apis' 429 for the file",
+        recordOf(),
+        'slot=1',
+        { file: refusal(429, 'rate_limited', { 'retry-after': '30' }) },
+        429,
+        'rate_limited',
+        '30',
     ],
 ] as const) {
     test(`the CSV alias answers ${label} with ${status} ${code} and no Link header`, async () => {
-        const { deps, queries } = csvApis(record, () =>
-            reply
-                ? Response.json({ code: reply[1], retryable: false }, { status: reply[0] })
-                : assert.fail('no file is read'),
-        );
+        const { deps } = csvApis(record, {
+            card: () => assert.fail('no card is read'),
+            file: () => assert.fail('no file is read'),
+            ...replies,
+        });
         const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
 
         assert.deepEqual(
-            [response.status, (await response.json()).code, response.headers.get('link')],
-            [status, code, null],
+            [
+                response.status,
+                (await response.json()).code,
+                response.headers.get('link'),
+                response.headers.get('retry-after'),
+            ],
+            [status, code, null, retryAfter],
         );
-        assert.equal(queries.length, reply ? 1 : 0);
     });
 }

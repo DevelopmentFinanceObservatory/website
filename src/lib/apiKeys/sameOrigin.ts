@@ -1,4 +1,4 @@
-import { problem } from '../proxy/problem.ts';
+import { problem } from '@/lib/proxy/problem';
 
 /** The host a request was sent to: the first `X-Forwarded-Host` entry
  *  behind a proxy, else `Host`. */

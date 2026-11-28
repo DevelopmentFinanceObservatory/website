@@ -597,15 +597,12 @@ const noFile = (
  * refuses a format or bundle it cannot write (JSON as a bundle, or an
  * unknown format) with 400. A download that cannot be served answers a
  * problem document under an error status, so a browser does not save it as
- * the file. With `pin`, the file is the pinned card's on the pinned frame
- * (`readSlotFile`), and dfo-apis' 410 `frame_expired` for a frame DFO no
- * longer holds passes through beside its 404 `frame_not_served`.
+ * the file.
  */
 export const slotDataResponse = async (
     deps: SlotDeps,
     shareId: string,
     query: URLSearchParams,
-    { pin = null }: { pin?: SlotPin | null } = {},
 ): Promise<Response> => {
     const shares = { ...deps.shares, signal: AbortSignal.timeout(EXPORT_DEADLINE_MS) };
     const slot = slotOfQuery(query.get('slot'));
@@ -618,7 +615,6 @@ export const slotDataResponse = async (
         const upstream = await readSlotFile(shares, shareId, slot, {
             format: query.get('format') ?? 'csv',
             bundle: query.get('bundle') ?? 'true',
-            pin,
         });
         const headers = new Headers(NO_STORE);
 
@@ -631,10 +627,7 @@ export const slotDataResponse = async (
             throw error;
         }
 
-        const refusals: readonly ProblemStatus[] = pin
-            ? [...REQUEST_REFUSALS, 410]
-            : REQUEST_REFUSALS;
-        const status = refusals.find((refusal) => refusal === error.status) ?? 502;
+        const status = REQUEST_REFUSALS.find((refusal) => refusal === error.status) ?? 502;
 
         return noFile(error, status);
     }

@@ -4,6 +4,7 @@ import {
     ChartRowsTable,
     shownRowsNote,
 } from '@/components/molecules/ChartRowsTable/ChartRowsTable';
+import type { ShareRecord } from '@/lib/chat/apisShares';
 import type { ShareChartData } from '@/lib/studio/shareData';
 
 // A card with no rows shows its lead and source line alone, and a stored
@@ -12,6 +13,7 @@ const ShareCardData = ({ data }: { data: ShareChartData }): React.JSX.Element =>
     // A table cut to fit the page says so above it, beside the link to the
     // full data, as the Library's does.
     const cut = data.rows.length < data.totalRows;
+    const note = cut ? shownRowsNote(data) : data.fileNote;
     const download = data.csvHref ? (
         <a href={data.csvHref} aria-label={`Download CSV of ${data.title}`}>
             Download CSV
@@ -23,9 +25,9 @@ const ShareCardData = ({ data }: { data: ShareChartData }): React.JSX.Element =>
             <summary>{data.title}</summary>
             {data.lead ? <p>{data.lead}</p> : null}
             {data.sourceLine ? <p>{data.sourceLine}</p> : null}
-            {cut ? (
+            {note ? (
                 <p>
-                    {shownRowsNote(data)} {download}
+                    {note} {download}
                 </p>
             ) : download ? (
                 <p>{download}</p>
@@ -38,14 +40,21 @@ const ShareCardData = ({ data }: { data: ShareChartData }): React.JSX.Element =>
 /**
  * The data behind a share's cards, below the Studio canvas: one disclosure
  * per data card, in page order, with the card's lead sentence, sources, CSV
- * link and table where it has each, as server HTML. Nothing renders when no
- * card has data.
+ * link and table where it has each, as server HTML. The heading names the
+ * share's kind: "this card" for a card share, "these cards" for a canvas or
+ * conversation. Nothing renders when no card has data.
  */
-export const ShareData = ({ cards }: { cards: readonly ShareChartData[] }) =>
+export const ShareData = ({
+    kind,
+    cards,
+}: {
+    kind: ShareRecord['kind'];
+    cards: readonly ShareChartData[];
+}) =>
     cards.length ? (
         <section className={styles.section} aria-labelledby="share-data-heading">
             <h2 id="share-data-heading" className={styles.heading}>
-                Data in {cards.length === 1 ? 'this card' : 'these cards'}
+                Data in {kind === 'card' ? 'this card' : 'these cards'}
             </h2>
             {cards.map((data) => (
                 <ShareCardData key={data.id} data={data} />

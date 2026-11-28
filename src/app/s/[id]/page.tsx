@@ -81,7 +81,7 @@ const SharePage = async ({ params }: SharePageProps) => {
     return (
         <>
             <Studio shared={view} />
-            <ShareData cards={cards} />
+            <ShareData kind={row.kind} cards={cards} />
         </>
     );
 };

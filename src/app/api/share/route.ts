@@ -160,9 +160,9 @@ export const POST = async (request: NextRequest) => {
         ]),
     );
 
-    // A live share's page reads its data section from a cache; reading it
-    // now means the link's first visit finds it there. A snapshot's section
-    // comes from the cards its page draws, so it needs no warming.
+    // A live share's page reads its data section from a cache, which this
+    // read fills before the link's first visit. A snapshot's section comes
+    // from the cards its page draws, so it needs no warming.
     if (share.latest) {
         after(() => warmShareChartData(slotDepsFor(request.headers), created.id));
     }
