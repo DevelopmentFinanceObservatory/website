@@ -185,6 +185,9 @@ export type LibraryChartData = Omit<ChartTable, 'window'> & {
     // The download link of the page and of the Dataset block, pinned to the
     // frame the rows are drawn on; null when the card has no rows.
     csvHref: string | null;
+    // A sentence beside the CSV link when the file holds more than the
+    // table: a key number's change basis periods (`rowsCoverFile`).
+    fileNote: string | null;
     dataset: Dataset | null;
     // The card's lead sentence, null when it has none.
     lead: string | null;
@@ -434,8 +437,8 @@ const frameChart = (
     )();
 
 // The chart card `card` shows on the page: its current read's, which also
-// fills the frame entry a pinned CSV request reads. Null when the card draws
-// no rows. A failed read throws.
+// fills the frame entry a pinned CSV request reads. Null for a note, a card
+// that holds no data, or a read that names no frame. A failed read throws.
 const pageChart = async (
     backend: SharesBackend,
     shareId: string,
@@ -569,6 +572,7 @@ export const chartDataOf = (
             seriesHeading: chart.seriesHeading,
             periodHeading: 'Year',
             csvHref: null,
+            fileNote: null,
             dataset: null,
         };
     }
@@ -583,6 +587,9 @@ export const chartDataOf = (
         ...shown,
         ...table,
         csvHref,
+        fileNote: chart.rowsCoverFile
+            ? null
+            : 'The file also holds the values for the periods the change compares.',
         dataset: chart.rowsCoverFile
             ? {
                   '@context': 'https://schema.org',
@@ -619,13 +626,13 @@ export const chartDataOf = (
 };
 
 /**
- * What the page shows of each data card a Library artifact shows
- * (`chartDataOf`), on the frames its public slots serve, in page order. Each
- * table is cut to the rows `withRowBudget` keeps. The result is empty when
- * the share shows no data card, the share's read fails, or it is not done in `deadlineMs`, and leaves out
- * a card whose own read fails or is not done by then. A read that misses the
- * deadline goes on to fill the cache, and `waitUntil` receives it so the
- * server keeps running it after the response.
+ * What the page shows of each data card a Library artifact shows (`chartDataOf`), on the frames
+ * its public slots serve, in page order. Each table is cut to the rows `withRowBudget` keeps. A
+ * card with no rows, no lead and no source line has nothing to show and is left out. The result is
+ * empty when the share shows no data card, the share's read fails, or it is not done in
+ * `deadlineMs`, and leaves out a card whose own read fails or is not done by then. A read that
+ * misses the deadline goes on to fill the cache, and `waitUntil` receives it so the server keeps
+ * running it after the response.
  */
 export const libraryChartData = async (
     backend: SharesBackend,
@@ -702,9 +709,11 @@ export const libraryChartData = async (
         const labelled = share.cards.length > 1;
 
         return withRowBudget(
-            shown.map((chart) =>
-                chartDataOf(shownChart(chart, share), artifact, origin, { single, labelled }),
-            ),
+            shown
+                .map((chart) =>
+                    chartDataOf(shownChart(chart, share), artifact, origin, { single, labelled }),
+                )
+                .filter(({ rows, lead, sourceLine }) => rows.length || lead || sourceLine),
         );
     } catch (error) {
         if (!isReadFailure(error)) {

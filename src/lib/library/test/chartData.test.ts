@@ -998,37 +998,65 @@ test('a key number with a change keeps its row and CSV link, and no Dataset clai
 
     assert.ok(data);
     assert.deepEqual(
-        [data.rows.map(({ period }) => period), data.csvHref, data.dataset],
-        [['2023'], pinned(DATASET_FRAME), null],
+        [data.rows.map(({ period }) => period), data.csvHref, data.dataset, Boolean(data.fileNote)],
+        [['2023'], pinned(DATASET_FRAME), null, true],
     );
 });
 
-test('a card whose values make no rows shows its lead and source line, with no table, CSV or Dataset', async () => {
+// A card whose values make no rows, with `lead`, and with the source it
+// credits unless `bare`; `bare` also drops the artifact's sources.
+const rowless = (lead: string | null, bare: boolean) => {
     const body = slotBody('2023', 'CC BY 4.0', valueless('2023'));
     const description: Record<string, unknown> = body.resolved_payload.description;
 
-    description['lead'] = 'Health spending per person, by country.';
+    description['lead'] = lead;
 
-    const [data, ...rest] = await libraryChartData(
-        backend('snapshot', () => Response.json(body)),
-        artifact,
-        ORIGIN,
-    );
+    if (bare) {
+        description['sources'] = [];
+    }
 
-    assert.deepEqual(rest, []);
-    assert.ok(data);
-    assert.deepEqual(
-        [data.lead, data.sourceLine, data.rows, data.window, data.csvHref, data.dataset],
+    return { body, artifact: bare ? { ...artifact, sources: [] } : artifact };
+};
+
+for (const [label, lead, bare, expected] of [
+    [
+        'shows its lead and source line, with no table, CSV or Dataset',
+        'Health spending per person, by country.',
+        false,
         [
-            'Health spending per person, by country.',
-            'Source: World Development Indicators (CC BY 4.0).',
-            [],
-            null,
-            null,
-            null,
+            [
+                'Health spending per person, by country.',
+                'Source: World Development Indicators (CC BY 4.0).',
+                [],
+                null,
+                null,
+                null,
+            ],
         ],
-    );
-});
+    ],
+    ['with no lead and no source has nothing to show and is left out', null, true, []],
+] as const) {
+    test(`a card whose values make no rows ${label}`, async () => {
+        const { body, artifact: shown } = rowless(lead, bare);
+        const data = await libraryChartData(
+            backend('snapshot', () => Response.json(body)),
+            shown,
+            ORIGIN,
+        );
+
+        assert.deepEqual(
+            data.map(({ lead, sourceLine, rows, window, csvHref, dataset }) => [
+                lead,
+                sourceLine,
+                rows,
+                window,
+                csvHref,
+                dataset,
+            ]),
+            expected,
+        );
+    });
+}
 
 test('the page shows the wording of its current read on an unmoved frame', async () => {
     let measure = 'current health expenditure per capita';

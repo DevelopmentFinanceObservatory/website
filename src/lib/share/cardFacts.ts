@@ -33,10 +33,12 @@ export type CardFacts = {
     // One row per value the card shows; empty when its data yields none.
     rows: Row[];
     seriesHeading: 'Country' | 'Series';
-    // Whether the slot's data file holds exactly the periods of `rows`. A key
-    // number with a change holds two more: dfo-apis exports the change's
-    // basis periods beside the headline, and the card's data carries only
-    // the headline's value.
+    // Whether the slot's data file holds exactly the periods of `rows`. For a
+    // stat card, dfo-apis' export writes one frame row per distinct period
+    // among the headline's and the change's two basis periods (`[from, to]`),
+    // each with the frame's value there. A key number with a change thus
+    // adds one row, or two when neither basis period is the headline's,
+    // while its data holds the headline's value alone.
     rowsCoverFile: boolean;
 };
 

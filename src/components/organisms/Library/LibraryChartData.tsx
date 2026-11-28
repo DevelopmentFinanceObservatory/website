@@ -19,6 +19,7 @@ export const LibraryChartData = ({ data }: { data: ChartData }): React.JSX.Eleme
     // A table cut to fit the page says so above it, beside the link to the
     // full data, since a cut table can run to thousands of pixels.
     const cut = data.rows.length < data.totalRows;
+    const note = cut ? shownNote(data) : data.fileNote;
     const download = data.csvHref ? (
         <a
             href={data.csvHref}
@@ -36,9 +37,9 @@ export const LibraryChartData = ({ data }: { data: ChartData }): React.JSX.Eleme
                 <summary>{data.window ? `${name} (${formatWindow(data.window)})` : name}</summary>
                 {data.lead ? <p>{data.lead}</p> : null}
                 {data.sourceLine ? <p>{data.sourceLine}</p> : null}
-                {cut ? (
+                {note ? (
                     <p>
-                        {shownNote(data)} {download}
+                        {note} {download}
                     </p>
                 ) : (
                     download
