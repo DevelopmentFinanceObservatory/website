@@ -1,0 +1,617 @@
+// Relative .ts imports, so the node test runner loads this module as it is.
+import { clamp, GAP, type Rect } from './layout.ts';
+
+/**
+ * The Rows layout of the whiteboard. The state is a list of rows; a row is a
+ * list of cells, left to right; a cell is a stack of card ids, top to bottom.
+ * Positions are derived for a view width, so every width reads the same
+ * state: a row wider than the view wraps onto further lines and keeps its
+ * cards. Pure functions over `RowsState`, with no React and no DOM.
+ */
+
+// Mirrors `FitReport` in `cards/types.ts`.
+export type FitReport = {
+    rows: number;
+    width: number;
+    settled: boolean;
+    shaped: boolean;
+    flex: { min: number; max: number; ideal: number };
+    asked?: number;
+};
+
+export type CardSize = {
+    w: number; // the card's own width
+    h: number; // its last settled fit at `w`
+    pad?: number; // rows a content card is held over its need
+    ask?: number; // a height a shape card has been asked to take, open until answered
+    saved?: number; // a loaded height awaiting the first settled fit
+    flex?: FitReport['flex'];
+    shaped?: boolean;
+};
+
+export type RowsState = {
+    rows: string[][][];
+    size: Record<string, CardSize>;
+    // Heights reported at a width other than `w` (a card drawn at `cols`);
+    // display only, never saved.
+    drawn: Record<string, number>;
+};
+
+export type Point = { col: number; row: number };
+
+// Where a dragged card lands, in the rows without it: a new row at `index`,
+// a new cell at `index` of a row, or a place in a cell's stack.
+export type DropTarget =
+    | { type: 'row'; index: number }
+    | { type: 'cell'; row: number; index: number }
+    | { type: 'stack'; row: number; cell: number; index: number };
+
+export type ArrivingCard = { id: string; turn?: number; w: number; h: number; small: boolean };
+
+export type ArriveContext = {
+    cols: number;
+    turnOf: (id: string) => number | undefined;
+    // A key number or a note, for the cards already on the board.
+    small: (id: string) => boolean;
+};
+
+export type LoadingCard = { id: string; small: boolean };
+
+const BAND = 1; // how far the new-row zone at a row boundary reaches into each row
+const DEEP = 0.75; // how far inside another zone the pointer goes before the target changes
+const STACK_FROM = 0.6; // the lower 40% of a card stacks under it
+const STACK_WIDTH = 1.5; // a dragged card wider than 1.5 times a cell does not stack there
+
+export const emptyRows = (): RowsState => ({ rows: [], size: {}, drawn: {} });
+
+// Copies the rows and the maps; size entries are replaced, never mutated.
+export const cloneState = (state: RowsState): RowsState => ({
+    rows: cloneRows(state.rows),
+    size: { ...state.size },
+    drawn: { ...state.drawn },
+});
+
+const cloneRows = (rows: string[][][]) => rows.map((row) => row.map((cell) => [...cell]));
+
+// The height a slot shows: an open ask within the card's band, else its fit.
+export const shownHeight = (size: CardSize): number => {
+    if (size.ask === undefined) return size.h;
+    return size.flex ? clamp(size.ask, size.flex.min, size.flex.max) : size.ask;
+};
+
+export const cellWidth = (state: RowsState, cell: string[], cols = Infinity): number =>
+    Math.max(...cell.map((id) => Math.min(state.size[id].w, cols)));
+
+export const rowWidth = (state: RowsState, row: string[][], cols = Infinity): number =>
+    row.reduce((sum, cell) => sum + cellWidth(state, cell, cols), 0) + GAP * (row.length - 1);
+
+export const readingOrder = (rows: string[][][]): string[] => rows.flat(2);
+
+type Location = { r: number; c: number; k: number };
+
+const locate = (rows: string[][][], id: string): Location | null => {
+    for (let r = 0; r < rows.length; r++) {
+        for (let c = 0; c < rows[r].length; c++) {
+            const k = rows[r][c].indexOf(id);
+            if (k >= 0) return { r, c, k };
+        }
+    }
+    return null;
+};
+
+// Takes the card out, then its cell if empty, then its row if empty.
+// `origin` is the target that puts it back where it was.
+const detach = (rows: string[][][], id: string) => {
+    const loc = locate(rows, id);
+    if (!loc) return { rows, origin: null };
+    const out = cloneRows(rows);
+    const { r, c, k } = loc;
+    const row = out[r];
+    row[c].splice(k, 1);
+    let origin: DropTarget;
+    if (row[c].length) {
+        origin = { type: 'stack', row: r, cell: c, index: k };
+    } else {
+        row.splice(c, 1);
+        if (row.length) {
+            origin = { type: 'cell', row: r, index: c };
+        } else {
+            out.splice(r, 1);
+            origin = { type: 'row', index: r };
+        }
+    }
+    return { rows: out, origin };
+};
+
+// A target that no longer fits the rows (they changed under a drag) becomes
+// a new row at the end.
+const insertAt = (rows: string[][][], id: string, target: DropTarget): string[][][] => {
+    const out = cloneRows(rows);
+    const row = target.type === 'row' ? undefined : out[target.row];
+    if (target.type === 'cell' && row && target.index <= row.length) {
+        row.splice(target.index, 0, [id]);
+    } else if (target.type === 'stack' && row?.[target.cell]) {
+        row[target.cell].splice(target.index, 0, id);
+    } else if (target.type === 'row' && target.index <= out.length) {
+        out.splice(target.index, 0, [[id]]);
+    } else {
+        out.push([[id]]);
+    }
+    return out;
+};
+
+const withRows = (state: RowsState, rows: string[][][]): RowsState => ({ ...state, rows });
+
+// A height read from a save, held until the card's first settled fit.
+const loadedSize = ({ w, h }: { w: number; h: number }): CardSize => ({ w, h, saved: h });
+
+/**
+ * Rebuilds saved rows. Ids the order names that are not in `ids` (or have no
+ * size) are dropped; ids it lacks are left out, for the caller to `arrive`.
+ */
+export const rowsFromOrder = (
+    ids: string[],
+    order: string[][][],
+    sizes: Record<string, { w: number; h: number }>,
+): RowsState => {
+    const wanted = new Set(ids.filter((id) => sizes[id]));
+    const size: Record<string, CardSize> = {};
+    const rows: string[][][] = [];
+    for (const savedRow of order) {
+        const row: string[][] = [];
+        for (const savedCell of savedRow) {
+            const cell: string[] = [];
+            for (const id of savedCell) {
+                if (!wanted.has(id) || size[id]) continue;
+                size[id] = loadedSize(sizes[id]);
+                cell.push(id);
+            }
+            if (cell.length) row.push(cell);
+        }
+        if (row.length) rows.push(row);
+    }
+    return { rows, size, drawn: {} };
+};
+
+type Placed = Rect & { id: string; small: boolean };
+
+const overlapRows = (a: Rect, b: Rect) =>
+    Math.min(a.row + a.h, b.row + b.h) - Math.max(a.row, b.row);
+const overlapCols = (a: Rect, b: Rect) => a.col < b.col + b.w && b.col < a.col + a.w;
+
+/**
+ * Reads a board saved as free rects into rows, keeping the reader's order and
+ * side-by-side neighbours and closing only the gaps. Cards without a rect are
+ * left out, for the caller to `arrive`.
+ */
+export const rowsFromRects = (cards: LoadingCard[], rects: Record<string, Rect>): RowsState => {
+    const items: Placed[] = cards
+        .filter((card) => rects[card.id])
+        .map((card) => ({ ...rects[card.id], id: card.id, small: card.small }))
+        .toSorted((p, q) => p.row - q.row || p.col - q.col);
+
+    // A card joins the current row when it stacks under a small card of it or
+    // overlaps any of its cards by half the shorter. Testing stacked cards too
+    // keeps a card beside a stacked key number in that key number's row.
+    const groups: { members: Placed[]; bottom: number }[] = [];
+    for (const item of items) {
+        const current = groups.at(-1);
+        const joins =
+            current !== undefined &&
+            current.members.some((o) => {
+                if (overlapRows(o, item) >= Math.min(o.h, item.h) / 2) return true;
+                const below = item.row - (o.row + o.h);
+                const under = overlapCols(o, item) && below >= 0 && below <= GAP + 1;
+                return item.small && o.small && under && item.row < current.bottom;
+            });
+        if (current && joins) {
+            current.members.push(item);
+            current.bottom = Math.max(current.bottom, item.row + item.h);
+        } else {
+            groups.push({ members: [item], bottom: item.row + item.h });
+        }
+    }
+
+    const rows = groups.map(({ members }) => {
+        const cells: { end: number; items: Placed[] }[] = [];
+        for (const item of members.toSorted((p, q) => p.col - q.col || p.row - q.row)) {
+            const cell = cells.at(-1);
+            if (cell && item.col < cell.end) {
+                cell.items.push(item);
+                cell.end = Math.max(cell.end, item.col + item.w);
+            } else {
+                cells.push({ end: item.col + item.w, items: [item] });
+            }
+        }
+        return cells.map((cell) => cell.items.toSorted((p, q) => p.row - q.row).map((i) => i.id));
+    });
+
+    const size = Object.fromEntries(items.map((item) => [item.id, loadedSize(item)]));
+    return { rows, size, drawn: {} };
+};
+
+// Places one card in the last row holding a card of its turn: beside the
+// row's cells while it fits, or under the small cards beside a tall card
+// while the stack stays within the tall card's height; else in a new row
+// after it. A card with no turn, or of a turn not on the board, takes a new
+// row at the end. Mutates `rows`.
+const placeOne = (rows: string[][][], state: RowsState, card: ArrivingCard, ctx: ArriveContext) => {
+    const { id, turn, w, h } = card;
+    const own =
+        turn === undefined
+            ? -1
+            : rows.findLastIndex((row) =>
+                  row.some((cell) => cell.some((o) => ctx.turnOf(o) === turn)),
+              );
+    if (own < 0) {
+        rows.push([[id]]);
+        return;
+    }
+    const last = rows[own];
+    if (card.small && last.length >= 2) {
+        const stack = last[last.length - 1];
+        const beside = last[last.length - 2];
+        if (beside.length === 1 && !ctx.small(beside[0]) && stack.every(ctx.small)) {
+            const stackH = stack.reduce((sum, o) => sum + state.size[o].h + GAP, 0) + h;
+            const stackW = cellWidth(state, stack);
+            const widened = rowWidth(state, last) - stackW + Math.max(stackW, w);
+            if (stackH <= state.size[beside[0]].h && widened <= ctx.cols) {
+                stack.push(id);
+                return;
+            }
+        }
+    }
+    if (rowWidth(state, last) + GAP + w <= ctx.cols) {
+        last.push([id]);
+        return;
+    }
+    rows.splice(own + 1, 0, [[id]]);
+};
+
+/** Lands new cards; cards already on the board are skipped. */
+export const arrive = (state: RowsState, cards: ArrivingCard[], ctx: ArriveContext): RowsState => {
+    const next = cloneState(state);
+    const batch = new Map(cards.map((card) => [card.id, card]));
+    const local: ArriveContext = {
+        cols: ctx.cols,
+        turnOf: (id) => (batch.has(id) ? batch.get(id)?.turn : ctx.turnOf(id)),
+        small: (id) => batch.get(id)?.small ?? ctx.small(id),
+    };
+    for (const card of cards) {
+        if (next.size[card.id]) continue;
+        next.size[card.id] = { w: card.w, h: card.h };
+        placeOne(next.rows, next, card, local);
+    }
+    return next;
+};
+
+/**
+ * Takes the cards of one turn out of the rows and lands them again as one
+ * arrival, at the place of the first of them in reading order, keeping
+ * their sizes.
+ */
+export const gather = (
+    state: RowsState,
+    ids: string[],
+    ctx: Pick<ArriveContext, 'cols' | 'small'>,
+): RowsState => {
+    const set = new Set(ids);
+    const order = readingOrder(state.rows).filter((id) => set.has(id));
+    if (!order.length) return state;
+
+    const { r, c, k } = locate(state.rows, order[0]) as Location;
+    const keepsHead = c > 0 || k > 0;
+    const left = state.rows
+        .map((row) =>
+            row.map((cell) => cell.filter((id) => !set.has(id))).filter((cell) => cell.length),
+        )
+        .filter((row, i) => row.length || i === r);
+    // Row `r` may have emptied; it stays in `left` only as the splice point.
+    const at = keepsHead ? r + 1 : r;
+    const group: string[][][] = [];
+    const local: ArriveContext = { cols: ctx.cols, small: ctx.small, turnOf: () => 0 };
+    for (const id of order) {
+        const { w, h } = state.size[id];
+        placeOne(group, state, { id, turn: 0, w, h, small: ctx.small(id) }, local);
+    }
+    const rows = left.toSpliced(at, 0, ...group).filter((row) => row.length);
+    return withRows(state, rows);
+};
+
+const sameSize = (a: CardSize, b: CardSize) =>
+    a.w === b.w &&
+    a.h === b.h &&
+    a.pad === b.pad &&
+    a.ask === b.ask &&
+    a.saved === b.saved &&
+    a.shaped === b.shaped &&
+    a.flex?.min === b.flex?.min &&
+    a.flex?.max === b.flex?.max &&
+    a.flex?.ideal === b.flex?.ideal;
+
+const withSize = (state: RowsState, id: string, size: CardSize): RowsState =>
+    sameSize(state.size[id], size) ? state : { ...state, size: { ...state.size, [id]: size } };
+
+/**
+ * Takes a card's measurement. A report at a width other than the card's own
+ * is display only. A shape card takes the reported height; its open ask
+ * closes on the first settled report that echoes it. A content card takes
+ * the reported height plus its pad, within `flex.max`; a loaded height
+ * becomes the pad at the first settled report. Until then an unsettled
+ * report leaves a loaded height in place.
+ */
+export const fit = (state: RowsState, id: string, report: FitReport): RowsState => {
+    const size = state.size[id];
+    if (!size) return state;
+    if (report.width !== size.w) {
+        if (state.drawn[id] === report.rows) return state;
+        return { ...state, drawn: { ...state.drawn, [id]: report.rows } };
+    }
+
+    const { rows, settled, shaped, flex } = report;
+    const holdsSaved = size.saved !== undefined && !settled;
+    const next: CardSize = { w: size.w, h: size.h, flex, shaped };
+    if (holdsSaved) next.saved = size.saved;
+
+    if (shaped) {
+        if (!holdsSaved) next.h = rows;
+        const answered = settled && report.asked === size.ask;
+        if (size.ask !== undefined && !answered) next.ask = size.ask;
+        return withSize(state, id, next);
+    }
+
+    if (!holdsSaved) {
+        const wanted = settled && size.saved !== undefined ? size.saved - rows : (size.pad ?? 0);
+        const pad = clamp(wanted, 0, Math.max(0, flex.max - rows));
+        next.h = rows + pad;
+        if (pad) next.pad = pad;
+    } else if (size.pad !== undefined) {
+        next.pad = size.pad;
+    }
+    return withSize(state, id, next);
+};
+
+/**
+ * Sets the height a reader or Tidy chose: an ask for a shape card, a pad for
+ * a content card. A card that has not reported yet, or a content card still
+ * holding a loaded height, is left as it is.
+ */
+export const setHeight = (state: RowsState, id: string, height: number): RowsState => {
+    const size = state.size[id];
+    if (!size || size.shaped === undefined) return state;
+    const target = Math.round(height);
+    if (size.shaped) return withSize(state, id, { ...size, ask: target });
+    if (size.saved !== undefined) return state;
+
+    const need = size.h - (size.pad ?? 0);
+    const room = size.flex ? Math.max(0, size.flex.max - need) : Infinity;
+    const pad = clamp(target - need, 0, room);
+    const next: CardSize = { ...size, h: need + pad, pad };
+    if (!pad) delete next.pad;
+    return withSize(state, id, next);
+};
+
+/** Sets a card's own width and clears its pad and ask. */
+export const setWidth = (state: RowsState, id: string, w: number): RowsState => {
+    const size = state.size[id];
+    if (!size) return state;
+    const next: CardSize = { ...size, w: Math.round(w) };
+    delete next.pad;
+    delete next.ask;
+    return withSize(state, id, next);
+};
+
+export const remove = (state: RowsState, id: string): RowsState => {
+    if (!state.size[id]) return state;
+    const next = cloneState(state);
+    delete next.size[id];
+    delete next.drawn[id];
+    return { ...next, rows: detach(state.rows, id).rows };
+};
+
+/** Puts `to` in the place of `from`, at its width. */
+export const rename = (state: RowsState, from: string, to: string): RowsState => {
+    const size = state.size[from];
+    if (!size || from === to) return state;
+    if (state.size[to]) return remove(state, from);
+    const gone = remove(state, from);
+    return {
+        rows: state.rows.map((row) => row.map((cell) => cell.map((id) => (id === from ? to : id)))),
+        size: { ...gone.size, [to]: { w: size.w, h: size.h } },
+        drawn: gone.drawn,
+    };
+};
+
+type CellGeom = { index: number; x: number; w: number; cards: (Rect & { id: string })[] };
+type LineGeom = { top: number; bottom: number; cells: CellGeom[] };
+type RowGeom = { top: number; bottom: number; lines: LineGeom[] };
+
+// The rows at `cols`, split into lines and cells. `logical` measures each
+// card by its saved height, ignoring asks and drawn heights.
+const geometry = (state: RowsState, cols: number, logical: boolean) => {
+    const heightOf = (id: string) => {
+        const size = state.size[id];
+        if (logical) return size.h;
+        if (size.w > cols) return state.drawn[id] ?? shownHeight(size);
+        return shownHeight(size);
+    };
+    const rows: RowGeom[] = [];
+    let y = 0;
+    state.rows.forEach((row, ri) => {
+        if (ri > 0) y += GAP;
+        const lines: LineGeom[] = [];
+        let line: LineGeom | null = null;
+        let x = 0;
+        row.forEach((cell, ci) => {
+            const width = cellWidth(state, cell, cols);
+            if (line && x + width > cols) {
+                y = line.bottom + GAP;
+                line = null;
+            }
+            if (!line) {
+                line = { top: y, bottom: y, cells: [] };
+                lines.push(line);
+                x = 0;
+            }
+            let cy = line.top;
+            const cards = cell.map((id) => {
+                const h = heightOf(id);
+                const rect = { id, col: x, row: cy, w: Math.min(state.size[id].w, cols), h };
+                cy += h + GAP;
+                return rect;
+            });
+            line.cells.push({ index: ci, x, w: width, cards });
+            line.bottom = Math.max(line.bottom, cy - GAP);
+            x += width + GAP;
+        });
+        y = lines[lines.length - 1].bottom;
+        rows.push({ top: lines[0].top, bottom: y, lines });
+    });
+    return { rows, height: y };
+};
+
+const rectsFrom = (rows: RowGeom[]) => {
+    const rects: Record<string, Rect> = {};
+    for (const row of rows) {
+        for (const line of row.lines) {
+            for (const cell of line.cells) {
+                for (const { id, ...rect } of cell.cards) rects[id] = rect;
+            }
+        }
+    }
+    return rects;
+};
+
+/** Every card's rect as drawn at `cols`, and the height of the sheet. */
+export const rectsOf = (state: RowsState, cols: number) => {
+    const { rows, height } = geometry(state, cols, false);
+    return { rects: rectsFrom(rows), height };
+};
+
+/**
+ * The saved form: each card's place at `cols` with its own width and saved
+ * height, and the rows. A card wider than `cols` sits alone on its line, so
+ * the rects keep `GAP` apart.
+ */
+export const saveOf = (state: RowsState, cols: number) => {
+    const { rows } = geometry(state, cols, true);
+    const layout = rectsFrom(rows);
+    for (const id of Object.keys(layout)) {
+        layout[id] = { ...layout[id], w: state.size[id].w };
+    }
+    return { layout, order: cloneRows(state.rows) };
+};
+
+// The raw target under a point, judged against the rows without the card.
+const hit = (rows: RowGeom[], x: number, y: number, dragW: number): DropTarget => {
+    if (!rows.length || y < rows[0].top + BAND) return { type: 'row', index: 0 };
+    for (let r = 0; r < rows.length; r++) {
+        if (y < rows[r].bottom - BAND) return hitRow(rows[r], r, x, y, dragW);
+        if (r === rows.length - 1) break;
+        if (y < rows[r + 1].top + BAND) return { type: 'row', index: r + 1 };
+    }
+    return { type: 'row', index: rows.length };
+};
+
+const hitRow = (row: RowGeom, r: number, x: number, y: number, dragW: number): DropTarget => {
+    const line = row.lines.find((l) => y < l.bottom + GAP / 2) ?? row.lines[row.lines.length - 1];
+    for (const cell of line.cells) {
+        if (x < cell.x + cell.w / 3) return { type: 'cell', row: r, index: cell.index };
+        if (x >= cell.x + (2 * cell.w) / 3) continue;
+        const { cards } = cell;
+        const j = cards.findIndex((_, k) => k === cards.length - 1 || y < cards[k + 1].row);
+        const card = cards[j];
+        if (dragW <= STACK_WIDTH * cell.w && y >= card.row + STACK_FROM * card.h) {
+            return { type: 'stack', row: r, cell: cell.index, index: j + 1 };
+        }
+        const before = x < cell.x + cell.w / 2;
+        return { type: 'cell', row: r, index: before ? cell.index : cell.index + 1 };
+    }
+    return { type: 'cell', row: r, index: line.cells[line.cells.length - 1].index + 1 };
+};
+
+const sameTarget = (a: DropTarget, b: DropTarget) => {
+    if (a.type === 'row' || b.type === 'row') return a.type === b.type && a.index === b.index;
+    if (a.type === 'cell' || b.type === 'cell') {
+        return a.type === b.type && a.row === b.row && a.index === b.index;
+    }
+    return a.row === b.row && a.cell === b.cell && a.index === b.index;
+};
+
+const NEAR = [-1, 0, 1].flatMap((dx) =>
+    [-1, 0, 1].filter((dy) => dx || dy).map((dy) => [dx, dy] as const),
+);
+
+/** The target that puts a card back where it is: a drag's first `prev`. */
+export const originOf = (state: RowsState, id: string): DropTarget | null =>
+    detach(state.rows, id).origin;
+
+/**
+ * Where a card dragged to `point` lands. The target stays `prev` until the
+ * pointer is `DEEP` cells inside another zone, so a zone edge does not
+ * flicker; resolving again at the same point with the result as `prev`
+ * returns it, so the drop equals the last preview.
+ */
+export const dragTarget = (
+    state: RowsState,
+    id: string,
+    point: Point,
+    prev: DropTarget | null,
+    cols: number,
+): DropTarget | null => {
+    const size = state.size[id];
+    if (!size) return null;
+    const { rows } = geometry(withRows(state, detach(state.rows, id).rows), cols, false);
+    const dragW = Math.min(size.w, cols);
+    const raw = hit(rows, point.col, point.row, dragW);
+    if (!prev || sameTarget(raw, prev)) return raw;
+    const deep = NEAR.every(([dx, dy]) =>
+        sameTarget(hit(rows, point.col + dx * DEEP, point.row + dy * DEEP, dragW), raw),
+    );
+    return deep ? raw : prev;
+};
+
+export const moveTo = (state: RowsState, id: string, target: DropTarget): RowsState => {
+    if (!locate(state.rows, id)) return state;
+    return withRows(state, insertAt(detach(state.rows, id).rows, id, target));
+};
+
+/**
+ * Trades a card's place with its neighbour in reading order: inside its
+ * stack, or with the next cell of its row. At a stack's end it leaves the
+ * stack for a cell beside it; at a row's end it becomes the last cell of the
+ * row before or the first of the row after. At either end of the board the
+ * state is returned as it is.
+ */
+export const step = (state: RowsState, id: string, dir: -1 | 1): RowsState => {
+    const flat = readingOrder(state.rows);
+    const i = flat.indexOf(id);
+    if (i < 0 || i + dir < 0 || i + dir >= flat.length) return state;
+
+    const rows = cloneRows(state.rows);
+    const { r, c, k } = locate(rows, id) as Location;
+    const row = rows[r];
+    const cell = row[c];
+    if (cell.length > 1) {
+        const j = k + dir;
+        if (j >= 0 && j < cell.length) {
+            [cell[k], cell[j]] = [cell[j], cell[k]];
+        } else {
+            cell.splice(k, 1);
+            row.splice(dir < 0 ? c : c + 1, 0, [id]);
+        }
+        return withRows(state, rows);
+    }
+    const d = c + dir;
+    if (d >= 0 && d < row.length) {
+        [row[c], row[d]] = [row[d], row[c]];
+        return withRows(state, rows);
+    }
+    row.splice(c, 1);
+    if (dir < 0) rows[r - 1].push([id]);
+    else rows[r + 1].unshift([id]);
+    return withRows(
+        state,
+        rows.filter((each) => each.length),
+    );
+};
