@@ -2,17 +2,17 @@
  * What a press on the whiteboard does, decided in one place for both the
  * card's drag handler and the board's pan handler.
  *
- * A card moves by its head row (`[data-drag-handle]` on CardHead and on a
- * LivePlaceholder's title) and its frame (the card's own box: its padding and
- * the gaps between its rows). A wrapper inside the article that only lays
- * rows out, such as TextCard's measured `textInner`, carries
+ * With a mouse or pen, a press anywhere on a card that is not a control
+ * drags it once the pointer has moved DRAG_THRESHOLD px; a press that does
+ * not move stays a click on whatever it landed on. A finger drags a card by
+ * its head row (`[data-drag-handle]` on CardHead and on a LivePlaceholder's
+ * title) and its frame (the card's own box: its padding and the gaps between
+ * its rows), after TOUCH_DRAG_THRESHOLD px; a finger on the content pans the
+ * board, as does any press on a read-only card. A wrapper inside the article
+ * that only lays rows out, such as TextCard's measured `textInner`, carries
  * `data-card-frame`: a press on the wrapper itself is frame, a press on a row
- * inside it is that row's.
- * With a mouse or pen a press on the content clicks and selects text; with
- * touch it pans the board, as does any press on a read-only card. Controls
- * keep the press to themselves.
+ * inside it is that row's. Controls keep the press to themselves.
  */
-
 /**
  * Everything inside a card that owns its own press. `data-no-drag` is the
  * opt-out for anything the selector cannot name.
@@ -24,8 +24,9 @@ const CONTROLS = 'button, a, input, textarea, select, [role="menuitem"], [data-n
 const BOX = '[data-card-box]';
 
 // A drag lifts the card only after the pointer travels this far (px), so a
-// press on the head or frame that does not move stays a click.
+// press that does not move stays a click. A finger wobbles more.
 export const DRAG_THRESHOLD = 4;
+export const TOUCH_DRAG_THRESHOLD = 6;
 
 export type PressZone = 'control' | 'handle' | 'content';
 
@@ -47,16 +48,13 @@ export const pressAction = ({ pointerType, zone, readOnly }: Press): PressAction
         return 'pan';
     }
 
-    if (zone === 'handle') {
-        return 'drag';
-    }
-
     // A finger has no other way to move the board, so content pans it.
-    return pointerType === 'touch' ? 'pan' : 'none';
+    return pointerType === 'touch' && zone === 'content' ? 'pan' : 'drag';
 };
 
 // A pending drag lifts the card once the pointer has moved far enough.
-export const dragLifts = (dx: number, dy: number): boolean => Math.hypot(dx, dy) >= DRAG_THRESHOLD;
+export const dragLifts = (dx: number, dy: number, pointerType: string): boolean =>
+    Math.hypot(dx, dy) >= (pointerType === 'touch' ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD);
 
 type PressTarget = Pick<Element, 'closest' | 'hasAttribute' | 'tagName'>;
 

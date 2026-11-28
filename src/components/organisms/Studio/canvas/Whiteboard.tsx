@@ -5,6 +5,7 @@ import { type MutableRefObject, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 import BeaconLayer from './BeaconLayer';
+import { scrollerOf } from './board';
 import { computeBeacons } from './beacons';
 import CardBody from './cards/CardBody';
 import type { CardExtras } from './cards/types';
@@ -16,6 +17,7 @@ import {
     resolveCardView,
     widgetTitle,
 } from './layout';
+import { moveTo, rectsOf, step } from './rows';
 import { useArrivals } from './useArrivals';
 import { useBoardView } from './useBoardView';
 import { useCardDrag } from './useCardDrag';
@@ -29,6 +31,7 @@ import styles from './Whiteboard.module.scss';
 import GridPattern, { GRID_CELL } from '@/components/atoms/GridPattern/GridPattern';
 import { useGridCell } from '@/hooks/useGridCell';
 import { useIsPhone } from '@/hooks/useMediaQuery';
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import type { CardLayout } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 import { cardRefOf } from '@/lib/studio/cardDownload';
@@ -192,7 +195,6 @@ const Whiteboard = ({
         boardRef,
         CELL,
         f,
-        origin,
         slots,
         rows,
         cols: viewCols,
@@ -212,6 +214,70 @@ const Whiteboard = ({
     });
 
     const { drag, grab, held } = dragging;
+    // While a card is held, the board shows the rows as the drop would leave
+    // them: the others part around the previewed place, and the marker sits
+    // in it.
+    const dragId = drag?.id;
+    const dropTarget = drag?.target;
+    const preview = useMemo(
+        () =>
+            dragId && dropTarget && viewCols
+                ? rectsOf(moveTo(rows, dragId, dropTarget), viewCols)
+                : null,
+        [rows, dragId, dropTarget, viewCols],
+    );
+    const marker = drag && preview ? preview.rects[drag.id] : undefined;
+
+    // Move earlier and Move later in the card menu: a row is offered while
+    // the step changes the rows.
+    const moves = useMemo(() => {
+        const next: Record<string, { earlier: boolean; later: boolean }> = {};
+
+        for (const id of Object.keys(rows.size)) {
+            next[id] = { earlier: step(rows, id, -1) !== rows, later: step(rows, id, 1) !== rows };
+        }
+
+        return next;
+    }, [rows]);
+    const reduceMotion = usePrefersReducedMotion();
+    // The card a menu move just stepped, and the rows before the step: it
+    // is scrolled into view once the rows have changed.
+    const followRef = useRef<{ id: string; from: typeof rows } | null>(null);
+    const moveCard = (id: string, dir: -1 | 1) => {
+        followRef.current = { id, from: rows };
+        update((prev) => step(prev, id, dir));
+    };
+    const { stopGlide } = pan;
+
+    useEffect(() => {
+        const follow = followRef.current;
+        const slot = follow && rows !== follow.from ? slots[follow.id] : undefined;
+        const scroller = scrollerOf(boardRef);
+
+        if (!slot || !scroller) {
+            return;
+        }
+
+        followRef.current = null;
+
+        const top = origin.y + slot.row * CELL;
+        const bottom = top + slot.h * CELL;
+        const visible = scroller.clientHeight - view.overhang;
+        const from = scroller.scrollTop;
+        // The least scroll that shows the whole card, with a cell of air; a
+        // card taller than the view shows its top.
+        const to =
+            top - CELL < from || bottom - top + 2 * CELL > visible
+                ? top - CELL
+                : bottom + CELL > from + visible
+                  ? bottom + CELL - visible
+                  : from;
+
+        if (to !== from) {
+            stopGlide();
+            scroller.scrollTo({ top: Math.max(0, to), behavior: reduceMotion ? 'auto' : 'smooth' });
+        }
+    }, [rows, slots, origin.y, CELL, view.overhang, reduceMotion, stopGlide]);
 
     const resizing = useCardResize({
         boardRef,
@@ -272,7 +338,11 @@ const Whiteboard = ({
             className={classNames(styles.board, pan.panning && styles.boardPanning)}
             // As wide as the view, and as tall as the rows with a cell of air
             // below; min-height covers the empty state.
-            style={{ height: origin.y + (Math.max(height, resizing.floor ?? 0) + GAP) * CELL }}
+            style={{
+                height:
+                    origin.y +
+                    (Math.max(height, preview?.height ?? 0, resizing.floor ?? 0) + GAP) * CELL,
+            }}
             onPointerDown={pan.startPan}
             onPointerMove={pan.movePan}
             onPointerUp={pan.endPan}
@@ -287,7 +357,7 @@ const Whiteboard = ({
                     pan.panMoved() ||
                     pan.panFromCard() ||
                     target.closest(
-                        'article, button, a, input, textarea, select, [data-beacon], [data-nowave]',
+                        'article, button, a, input, textarea, select, [data-card-box], [data-beacon], [data-nowave]',
                     )
                 ) {
                     return;
@@ -321,16 +391,15 @@ const Whiteboard = ({
                 />
             </div>
 
-            {/* The vacated slot stays visible as a ghost outline until the
-                card is dropped (per the design). */}
-            {held && (
+            {/* Where the held card lands if it is let go now. */}
+            {marker && (
                 <span
-                    className={styles.ghost}
+                    className={styles.marker}
+                    aria-hidden="true"
                     style={{
-                        left: origin.x + held.col * CELL,
-                        top: origin.y + held.row * CELL,
-                        width: held.w * CELL,
-                        height: held.h * CELL,
+                        translate: `${origin.x + marker.col * CELL}px ${origin.y + marker.row * CELL}px`,
+                        width: marker.w * CELL,
+                        height: marker.h * CELL,
                     }}
                 />
             )}
@@ -350,8 +419,13 @@ const Whiteboard = ({
                               row: Math.max(0, Math.floor((view.height / CELL - slot.h) / 2)),
                           }
                         : null;
-                // The dragged card rides from where it was lifted.
-                const at = (isDragged && held) || centred || slot;
+                // The dragged card rides from where it was lifted; the others
+                // take their place in the preview.
+                const at =
+                    (isDragged && held) ||
+                    centred ||
+                    (!isLeaving && preview?.rects[widget.id]) ||
+                    slot;
                 const x = origin.x + at.col * CELL + (isDragged && drag ? drag.dx : 0);
                 const y = origin.y + at.row * CELL + (isDragged && drag ? drag.dy : 0);
                 const title = titleOf(widget);
@@ -395,6 +469,17 @@ const Whiteboard = ({
                     onRemoveNote: isText ? null : () => onRemoveNote(widget.id),
                     onView: (next) => onViewChange(widget.id, next),
                     onShare: onShare && !readOnly ? () => onShare(widget.id) : null,
+                    move:
+                        readOnly || isLeaving || !moves[widget.id]
+                            ? undefined
+                            : {
+                                  earlier: moves[widget.id].earlier
+                                      ? () => moveCard(widget.id, -1)
+                                      : null,
+                                  later: moves[widget.id].later
+                                      ? () => moveCard(widget.id, 1)
+                                      : null,
+                              },
                     readOnly,
                     live: cardLiveOf(live, widget.id),
                 };
@@ -439,8 +524,8 @@ const Whiteboard = ({
                             so the resize grip rides along with the card
                             instead of hanging off the static slot.
 
-                            The card moves by its head row and its frame
-                            (cardPress.ts); the content clicks and selects.
+                            A press anywhere but a control moves the card
+                            (cardPress.ts); one that does not move clicks.
                             Only a fading card cannot be dragged. Pinned ones
                             still can, since the pin guards against INCOMING
                             widgets, not the user. */}
@@ -454,6 +539,7 @@ const Whiteboard = ({
                             {...(!isLeaving &&
                                 !readOnly && {
                                     onPointerDown: dragging.startDrag(widget.id),
+                                    onMouseDown: dragging.holdSelection,
                                     onPointerMove: dragging.moveDrag,
                                     onPointerUp: dragging.endDrag(true),
                                     onPointerCancel: dragging.endDrag(false),
@@ -466,6 +552,7 @@ const Whiteboard = ({
                                         widthOnly && styles.resizeGripWidth,
                                     )}
                                     data-nowave=""
+                                    data-no-drag=""
                                     onPointerDown={resizing.startResize(widget.id, {
                                         widget,
                                         view: cardView,

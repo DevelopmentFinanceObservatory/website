@@ -17,8 +17,8 @@ import { keyNumberFace } from '@/lib/studio/statFace';
 // The stat card: one big number (a per cent sign lighter after it), one
 // muted caption close under it (unit, price basis, period, change), then
 // the source and the user's note. The card reports the rows its content
-// needs. Its slot grows to them and the grip stops there (useSlots' fitRows).
-// A pad may hold it up to the stat span, or at its need when that is taller.
+// needs and its slot grows to them (rows.ts's fit). A pad may hold it up to
+// the stat span, or at its need when that is taller.
 const KeyNumberCard = ({
     widget,
     widthCells,

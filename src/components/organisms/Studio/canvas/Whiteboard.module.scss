@@ -50,14 +50,36 @@
     left: 0;
 }
 
-// The vacated slot: an empty outline that stays put while its card is being
-// dragged (the pattern shows through).
-.ghost {
+// Where a held card lands if it is let go now: a quiet sage tint in its
+// previewed place, over the pattern and under every card (z-index 0). It
+// moves on the slots' translate curve, so it travels with the cards parting
+// around it.
+.marker {
     position: absolute;
+    top: 0;
+    left: 0;
     z-index: 0;
     pointer-events: none;
-    border: 1px solid var(--th-line, var(--color-sage-light));
+    background-color: color-mix(in sRGB, var(--color-sage-dark) 18%, transparent);
+    border: 1px solid var(--color-sage-dark);
     border-radius: rem(6);
+    transition:
+        translate 240ms cubic-bezier(0.23, 1, 0.32, 1),
+        width 0.2s $ease-out,
+        height 0.2s $ease-out;
+    animation: marker-in 0.15s ease-out;
+
+    @media (prefers-reduced-motion: reduce) {
+        transition:
+            width 0.2s $ease-out,
+            height 0.2s $ease-out;
+    }
+}
+
+@keyframes marker-in {
+    from {
+        opacity: 0;
+    }
 }
 
 // A placed card: cell-exact box, placed by its inline `translate` from the
@@ -191,27 +213,16 @@
         scale 0.5s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-// An editable card moves by its frame (the card's padding and the gaps
-// between its rows) and its head row; the content clicks and selects text
-// (cardPress.ts). The board's touch-action covers the box. Mid-drag the
-// whole card shows the grabbing cursor (.slotDragging).
+// An editable card moves by a press anywhere but its controls, which keep
+// their own cursors (cardPress.ts). A double click still selects a word of
+// its content. The board's touch-action covers the box. Mid-drag the whole
+// card shows the grabbing cursor (.slotDragging).
 .slot:not(.slotDragging) .cardBox[data-draggable] {
     article {
         cursor: grab;
 
         > * {
-            cursor: auto;
             user-select: text;
-        }
-
-        // A layout wrapper such as TextCard's textInner is frame in its gaps;
-        // its rows keep the text cursor and inherit its text selection.
-        > [data-card-frame] {
-            cursor: grab;
-
-            > :not([data-drag-handle]) {
-                cursor: auto;
-            }
         }
     }
 

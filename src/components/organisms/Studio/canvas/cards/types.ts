@@ -62,6 +62,11 @@ export type CardExtras = {
     // Opens the Share modal for this card (link / embed) — null on a
     // read-only sheet.
     onShare: (() => void) | null;
+    // The menu's Move earlier and Move later: each steps the card one place
+    // in reading order, null at that end of the board (the row is disabled).
+    // Absent on a read-only sheet and on a fading card, and the rows are
+    // hidden.
+    move?: { earlier: (() => void) | null; later: (() => void) | null };
     // A shared/embedded sheet: no pin, no menu, no drag or resize.
     readOnly?: boolean;
     // A data card of a live share: the share's id and creation time, and

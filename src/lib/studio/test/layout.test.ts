@@ -2,10 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-    heightIsDerived,
-    heightIsFree,
-    floorRange,
-    gripRange,
     heightRange,
     isSparkline,
     resolveCardView,
@@ -74,27 +70,6 @@ const twoSeries: ChartWidget = {
     ],
 };
 
-test('every card but a stat card has a derived height, a table that cannot chart too', () => {
-    const lone = table(['Country'], [['Kenya']]);
-
-    assert.equal(resolveCardView(lone, undefined).view, null);
-    assert.equal(heightIsDerived(lone, null), true);
-    assert.equal(heightIsDerived(kenya, 'chart-table'), true);
-    assert.equal(heightIsDerived(chart, 'chart-table'), true);
-    assert.equal(heightIsDerived(stat, null), false);
-});
-
-test('the grip sets the height of a chart view at a ratio and of nothing else', () => {
-    const ranking: ChartWidget = { ...chart, horizontal: true };
-
-    assert.equal(heightIsFree('chart-bar', chart), true);
-    assert.equal(heightIsFree('chart-line', chart), true);
-    assert.equal(heightIsFree('chart-line', ranking), true);
-    assert.equal(heightIsFree('chart-bar', ranking), false);
-    assert.equal(heightIsFree('chart-table', chart), false);
-    assert.equal(heightIsFree(null, null), false);
-});
-
 test('the height range follows the kind the card reads as', () => {
     const tableRange = { min: SPAN_MIN.table.h, max: FITTED_ROWS_MAX };
     // A chart's own band bounds its height, down to a sparkline's.
@@ -107,23 +82,6 @@ test('the height range follows the kind the card reads as', () => {
         min: SPAN_MIN.key_number.h,
         max: FITTED_ROWS_MAX,
     });
-    // The grip stops at the stat span, or at a height a note already gave.
-    assert.equal(gripRange(stat, null, 9).max, SPAN_MAX.key_number.h);
-    assert.equal(gripRange(stat, null, 20).max, 20);
-    assert.deepEqual(gripRange(kenya, null, 12), tableRange);
-    // Each grip step floors a stat card's range at the rows its content
-    // needs, even past the max taken at grab. Another kind's slot is never
-    // floored, even with a need left from a stat card that held it.
-    assert.deepEqual(floorRange(gripRange(stat, null, 9), { widget: stat, need: 12 }), {
-        min: 12,
-        max: SPAN_MAX.key_number.h,
-    });
-    assert.deepEqual(floorRange(gripRange(stat, null, 9), { widget: stat, need: 15 }), {
-        min: 15,
-        max: 15,
-    });
-    assert.deepEqual(floorRange(tableRange, { widget: kenya }), tableRange);
-    assert.deepEqual(floorRange(tableRange, { widget: kenya, need: 15 }), tableRange);
 });
 
 test('a fresh table spawns at its estimated width and rows', () => {
