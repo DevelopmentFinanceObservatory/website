@@ -18,7 +18,7 @@ type CardBodyProps = {
     theme: ThemeDerived;
     // Every card reports the rows its content needs, with the heights it can
     // take (FitReport). A one-series line view narrower than its readable width
-    // draws as a sparkline (layout's isSparkline).
+    // draws as a sparkline unless `extras.note` is set (layout's isSparkline).
     widthCells: number;
     // The card's own width when it is drawn narrower (a view narrower than
     // the card); its form follows this width.
@@ -102,7 +102,7 @@ const CardBody = ({
                 pitch={pitch}
                 onPitch={onPitch}
                 ask={ask}
-                spark={isSparkline(widget, view, ownWidth ?? widthCells)}
+                spark={isSparkline(widget, view, ownWidth ?? widthCells, !!extras.note)}
                 {...extras}
             />
         );

@@ -129,36 +129,72 @@ for (const [name, widget, view, min, max] of WIDTHS) {
     });
 }
 
-const SPARKS: [name: string, widget: Widget, view: CardView, w: number, spark: boolean][] = [
-    ['a one-series line at 10 cells', chart, 'chart-line', 10, true],
-    ['a one-series line at its readable minimum', chart, 'chart-line', 16, false],
-    ['a one-series line of unknown width', chart, 'chart-line', 0, false],
-    ['a two-series line at 10 cells', twoSeries, 'chart-line', 10, false],
-    ['one-series bars at 10 cells', chart, 'chart-bar', 10, false],
-    ['a one-series table at 10 cells', chart, 'chart-table', 10, false],
+const SPARKS: [
+    name: string,
+    widget: Widget,
+    view: CardView,
+    w: number,
+    noted: boolean,
+    spark: boolean,
+][] = [
+    ['a one-series line at 10 cells', chart, 'chart-line', 10, false, true],
+    ['a noted one-series line at 10 cells', chart, 'chart-line', 10, true, false],
+    ['a one-series line at its readable minimum', chart, 'chart-line', 16, false, false],
+    ['a one-series line of unknown width', chart, 'chart-line', 0, false, false],
+    ['a two-series line at 10 cells', twoSeries, 'chart-line', 10, false, false],
+    ['one-series bars at 10 cells', chart, 'chart-bar', 10, false, false],
+    ['a one-series table at 10 cells', chart, 'chart-table', 10, false, false],
 ];
 
-for (const [name, widget, view, w, spark] of SPARKS) {
+for (const [name, widget, view, w, noted, spark] of SPARKS) {
     test(`${name} is ${spark ? '' : 'not '}a sparkline`, () => {
-        assert.equal(isSparkline(widget, view, w), spark);
+        assert.equal(isSparkline(widget, view, w, noted), spark);
     });
 }
 
 // The grip's asked width against the card's width. A readable one-series line
 // holds at 16 until the pointer is two cells under it, and a sparkline holds
-// at 10 until it is two cells past.
-const SNAPS: [name: string, widget: Widget, requested: number, from: number, w: number][] = [
-    ['a readable line asked for 15 holds at 16', chart, 15, 16, 16],
-    ['a readable line asked for 14 snaps to 10', chart, 14, 16, 10],
-    ['a readable line asked for 40 stops at 34', chart, 40, 22, 34],
-    ['a sparkline asked for 11 holds at 10', chart, 11, 10, 10],
-    ['a sparkline asked for 12 snaps to 16', chart, 12, 10, 16],
-    ['a sparkline asked for 20 takes 20', chart, 20, 10, 20],
-    ['a two-series line asked for 10 holds at 16', twoSeries, 10, 16, 16],
+// at 10 until the pointer reaches 16. A noted line holds at 16.
+const SNAPS: [
+    name: string,
+    widget: Widget,
+    requested: number,
+    from: number,
+    noted: boolean,
+    w: number,
+][] = [
+    ['a readable line asked for 15 holds at 16', chart, 15, 16, false, 16],
+    ['a readable line asked for 14 snaps to 10', chart, 14, 16, false, 10],
+    ['a readable line asked for 40 stops at 34', chart, 40, 22, false, 34],
+    ['a sparkline asked for 11 holds at 10', chart, 11, 10, false, 10],
+    ['a sparkline asked for 15 holds at 10', chart, 15, 10, false, 10],
+    ['a sparkline asked for 16 takes 16', chart, 16, 10, false, 16],
+    ['a sparkline asked for 20 takes 20', chart, 20, 10, false, 20],
+    ['a two-series line asked for 10 holds at 16', twoSeries, 10, 16, false, 16],
+    ['a noted line asked for 14 holds at 16', chart, 14, 16, true, 16],
+    ['a noted line asked for 1 holds at 16', chart, 1, 16, true, 16],
+    ['a noted line saved at 10 asked for 12 takes 16', chart, 12, 10, true, 16],
 ];
 
-for (const [name, widget, requested, from, w] of SNAPS) {
+for (const [name, widget, requested, from, noted, w] of SNAPS) {
     test(name, () => {
-        assert.equal(snapWidth(widget, 'chart-line', requested, from), w);
+        assert.equal(snapWidth(widget, 'chart-line', requested, from, noted), w);
     });
 }
+
+// During a drag the card's width after one move is the `from` of the next, so a
+// pointer held still must leave the width where the first move put it.
+test('a pointer held at one width settles the grip after one move', () => {
+    for (const noted of [false, true]) {
+        for (const start of [16, 10]) {
+            for (let requested = 8; requested <= 18; requested++) {
+                const first = snapWidth(chart, 'chart-line', requested, start, noted);
+                let w = first;
+                for (let i = 0; i < 4; i++) {
+                    w = snapWidth(chart, 'chart-line', requested, w, noted);
+                    assert.equal(w, first, `asked for ${requested} from ${start}, ${noted}`);
+                }
+            }
+        }
+    }
+});

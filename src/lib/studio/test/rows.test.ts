@@ -18,6 +18,7 @@ import {
     rectsOf,
     remove,
     rename,
+    restoreChoices,
     rowsFromOrder,
     rowsFromRects,
     type RowsState,
@@ -186,6 +187,47 @@ describe('rowsFromRects', () => {
             ],
         },
         {
+            // `x` sorts between `t1` and `t2` and overlaps `t1` by less than
+            // half, so a test against the last row alone splits `t1` and `t2`.
+            name: 'a card that starts a row between two side-by-side cards does not split them',
+            cards: [
+                { id: 't1', small: false },
+                { id: 'x', small: true },
+                { id: 't2', small: false },
+            ],
+            rects: {
+                t1: { col: 0, row: 0, w: 22, h: 30 },
+                x: { col: 46, row: 17, w: 14, h: 30 },
+                t2: { col: 23, row: 18, w: 22, h: 24 },
+            },
+            rows: [[['t1'], ['t2'], ['x']]],
+        },
+        {
+            // Generated legacy board (seed 5, 58 columns). `c3` joins the first
+            // row through `c0` and sits beside `c2`, so it takes its own cell
+            // although its columns overlap the wide `c1`.
+            name: 'a card beside a stacked card takes its own cell',
+            cards: [
+                { id: 'c0', small: false },
+                { id: 'c1', small: false },
+                { id: 'c2', small: true },
+                { id: 'c3', small: true },
+                { id: 'c4', small: true },
+                { id: 'c5', small: false },
+                { id: 'c6', small: false },
+            ],
+            rects: {
+                c0: { col: 0, row: 0, w: 22, h: 14 },
+                c1: { col: 23, row: 0, w: 28, h: 9 },
+                c2: { col: 23, row: 10, w: 18, h: 10 },
+                c3: { col: 42, row: 10, w: 14, h: 6 },
+                c4: { col: 0, row: 15, w: 14, h: 7 },
+                c5: { col: 15, row: 21, w: 18, h: 14 },
+                c6: { col: 0, row: 36, w: 26, h: 14 },
+            },
+            rows: [[['c0', 'c4'], ['c1', 'c2'], ['c3']], [['c5']], [['c6']]],
+        },
+        {
             name: 'a card without a rect is left for arrival',
             cards: [
                 { id: 'a', small: false },
@@ -280,6 +322,19 @@ test('legacy boards keep side-by-side neighbours in one row and keep reading ord
                 indices.toSorted((p, q) => p - q),
                 label,
             );
+
+            // A cell is a stack, so no two cards of one cell sit side by side.
+            for (const cell of state.rows.flat()) {
+                for (const a of cell) {
+                    for (const b of cell) {
+                        if (a >= b) continue;
+                        const [ra, rb] = [rects[a], rects[b]];
+                        const shared =
+                            Math.min(ra.row + ra.h, rb.row + rb.h) - Math.max(ra.row, rb.row);
+                        assert.ok(shared < Math.min(ra.h, rb.h) / 2, `${label}: ${a} ${b} stack`);
+                    }
+                }
+            }
 
             // Each card's side neighbours to its right: column-disjoint,
             // overlapping by at least half the shorter, with no card between
@@ -594,13 +649,70 @@ describe('fit and heights', () => {
         }
     });
 
-    test('a card taking the width it is drawn at takes the height it reported there', () => {
-        const drawn = fit(fit(one(), 'c', report(15)), 'c', report(9, { width: 18 }));
+    test('a card taking the width it is drawn at takes the report it sent there', () => {
+        const narrow = { min: 6, max: 12, ideal: 9 };
+        const drawn = fit(fit(one(), 'c', report(15)), 'c', report(9, { width: 18, flex: narrow }));
+        const adopted = setWidth(drawn, 'c', 18);
         assert.deepEqual(
-            [setWidth(drawn, 'c', 18, 18).size.c.h, rectsOf(drawn, 18).rects.c.h],
-            [9, 9],
+            [adopted.size.c.h, adopted.size.c.flex, rectsOf(drawn, 18).rects.c.h],
+            [9, narrow, 9],
         );
-        assert.equal(setWidth(drawn, 'c', 20, 18).size.c.h, 15, 'another width keeps its fit');
+        assert.equal(saveOf(adopted, 18).layout.c.h, 9);
+        assert.equal(shownHeight(setHeight(adopted, 'c', 11).size.c), 11, 'within the band');
+        assert.equal(shownHeight(setHeight(adopted, 'c', 16).size.c), 12, 'over the band');
+        assert.equal(setWidth(drawn, 'c', 20).size.c.h, 15, 'another width keeps its fit');
+    });
+});
+
+describe('restoreChoices', () => {
+    const content = (rows: number, max: number, pad?: number): RowsState['size'][string] => ({
+        w: 20,
+        h: rows + (pad ?? 0),
+        flex: { min: rows, max, ideal: rows },
+        shaped: false,
+        ...(pad ? { pad } : {}),
+    });
+    const before: RowsState = {
+        rows: [[['note'], ['gone']], [['chart']]],
+        size: {
+            note: content(9, 14, 3),
+            gone: content(8, 11),
+            chart: { w: 26, h: 15, flex: { min: 10, max: 20, ideal: 15 }, shaped: true },
+        },
+        drawn: {},
+    };
+    // After a press: the note lost its pad and its text grew by two rows, the
+    // chart was asked a height, `gone` was removed, and `late` arrived beside
+    // the chart.
+    const now: RowsState = {
+        rows: [[['chart'], ['late']], [['note']]],
+        size: {
+            note: content(11, 16),
+            chart: { ...before.size.chart, h: 18, ask: 18 },
+            late: content(6, 9),
+        },
+        drawn: {},
+    };
+    const restored = restoreChoices(now, before);
+
+    test('a content card keeps its present fit and takes back its pad', () => {
+        assert.deepEqual([restored.size.note.h, restored.size.note.pad], [14, 3]);
+        assert.deepEqual(restored.size.note.flex, now.size.note.flex);
+    });
+
+    test('a shape card keeps its fit and loses the ask the press set', () => {
+        assert.deepEqual([restored.size.chart.h, restored.size.chart.ask], [18, undefined]);
+    });
+
+    test('the rows come back, a removed card stays removed and an added one keeps its place', () => {
+        assert.deepEqual(restored.rows, [[['note']], [['chart'], ['late']]]);
+        assert.equal(restored.size.gone, undefined);
+        assert.equal(restored.size.late, now.size.late);
+    });
+
+    test('a card at another width takes its earlier size whole', () => {
+        const wide = { ...now, size: { ...now.size, note: { ...content(7, 12), w: 30 } } };
+        assert.deepEqual(restoreChoices(wide, before).size.note, before.size.note);
     });
 });
 
@@ -782,10 +894,16 @@ describe('step', () => {
             rows: [[['chart'], ['s2', 's1']], ...MIXED_ROWS.slice(1)],
         },
         {
-            name: 'a card at the foot of a stack leaves it for the cell after',
+            name: 'a card at the foot of a stack moving later lands after the next cell',
             id: 's2',
             dir: 1,
-            rows: [[['chart'], ['s1'], ['s2']], ...MIXED_ROWS.slice(1)],
+            rows: [[['chart'], ['s1']], [['bars'], ['s2'], ['note']], MIXED_ROWS[2]],
+        },
+        {
+            name: 'a card at the top of a stack moving earlier lands before the cell before',
+            id: 's1',
+            dir: -1,
+            rows: [[['s1'], ['chart'], ['s2']], ...MIXED_ROWS.slice(1)],
         },
         {
             name: 'a card trades places with the next cell',
@@ -794,16 +912,16 @@ describe('step', () => {
             rows: [[['s1', 's2'], ['chart']], ...MIXED_ROWS.slice(1)],
         },
         {
-            name: 'a first cell moving earlier ends the row before',
+            name: 'a first cell moving earlier lands before the last cell of the row before',
             id: 'bars',
             dir: -1,
-            rows: [[['chart'], ['s1', 's2'], ['bars']], [['note']], MIXED_ROWS[2]],
+            rows: [[['chart'], ['bars'], ['s1', 's2']], [['note']], MIXED_ROWS[2]],
         },
         {
-            name: 'a last cell moving later starts the row after',
+            name: 'a last cell moving later lands after the first cell of the row after',
             id: 'note',
             dir: 1,
-            rows: [MIXED_ROWS[0], [['bars']], [['note'], ['t2a'], ['t2b']]],
+            rows: [MIXED_ROWS[0], [['bars']], [['t2a'], ['note'], ['t2b']]],
         },
     ];
     for (const { name, id, dir, rows } of steps) {
@@ -814,6 +932,35 @@ describe('step', () => {
             if (rows === MIXED_ROWS) assert.equal(next, state);
         });
     }
+
+    // Every press away from the board's ends moves the card past one card
+    // inside its stack, or past the whole adjacent cell, and every other pair
+    // keeps its order.
+    test('every press moves a card one place in reading order', () => {
+        const state = mixed();
+        const before = readingOrder(state.rows);
+        const cellOf = new Map(state.rows.flat().flatMap((cell) => cell.map((id) => [id, cell])));
+        let checked = 0;
+        for (const id of before) {
+            for (const dir of [-1, 1] as const) {
+                const i = before.indexOf(id);
+                const neighbour = before[i + dir];
+                if (neighbour === undefined) continue;
+                const own = cellOf.get(id);
+                const crossed = own?.includes(neighbour) ? [neighbour] : cellOf.get(neighbour);
+                const after = readingOrder(step(state, id, dir).rows);
+                const label = `${id} ${dir}`;
+                assert.equal(after.indexOf(id) - i, dir * (crossed?.length ?? 0), label);
+                assert.deepEqual(
+                    after.filter((o) => o !== id),
+                    before.filter((o) => o !== id),
+                    label,
+                );
+                checked++;
+            }
+        }
+        assert.equal(checked, 12);
+    });
 });
 
 describe('gather', () => {

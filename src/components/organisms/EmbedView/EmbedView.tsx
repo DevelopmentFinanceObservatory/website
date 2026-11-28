@@ -31,6 +31,10 @@ import { deriveTheme, DEFAULT_THEME, type ThemeDerived, themeVars } from '@/lib/
 
 const noop = () => undefined;
 
+// One object for every render, since the board lays out again when its notes
+// prop changes identity.
+const NO_NOTES: Record<string, string> = {};
+
 // The bottom edge of the root's content, read with nothing stretching it to
 // the frame. Each child's min-height is lifted (the whiteboard and a text
 // card fill the frame otherwise), and with `liftHeight` its height too, for
@@ -299,7 +303,7 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
                     onEditText={noop}
                     onEditTitle={noop}
                     titles={saved.titles ?? {}}
-                    notes={saved.notes ?? {}}
+                    notes={saved.notes ?? NO_NOTES}
                     onEditNote={noop}
                     onRemoveNote={noop}
                     initialLayout={saved.layout}

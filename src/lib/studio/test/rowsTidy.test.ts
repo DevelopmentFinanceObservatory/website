@@ -92,17 +92,19 @@ function randomBoard(seed: number) {
     return board(rows);
 }
 
-// The ids of each line a row wraps onto at `cols`.
-function linesOf(state: RowsState, cols: number) {
-    const { rects } = rectsOf(state, cols);
-    return state.rows.flatMap((r) => {
-        const tops = new Map<number, string[]>();
-        for (const cell of r) {
-            const top = rects[cell[0]].row;
-            tops.set(top, [...(tops.get(top) ?? []), ...cell]);
-        }
-        return [...tops.values()];
-    });
+// Tidies at `cols` and checks what holds on every board: reading order is
+// kept, the cards of each row share a row after (rows only merge whole),
+// and a second press returns its input.
+function tidied(state: RowsState, ctx: TidyContext, label = '') {
+    const next = tidyWidths(state, ctx);
+    assert.deepEqual(readingOrder(next.rows), readingOrder(state.rows), label);
+    const rowOf = new Map(next.rows.flatMap((r, i) => r.flat().map((id) => [id, i] as const)));
+    for (const r of state.rows) {
+        const at = new Set(r.flat().map((id) => rowOf.get(id)));
+        assert.equal(at.size, 1, `${label}: row ${r.flat().join(',')} regrouped`);
+    }
+    assert.equal(tidyWidths(next, ctx), next, `${label}: idempotent`);
+    return next;
 }
 
 describe('tidyWidths over random boards', () => {
@@ -110,38 +112,21 @@ describe('tidyWidths over random boards', () => {
         test(`at ${cols} columns`, () => {
             for (let seed = 1; seed <= 80; seed++) {
                 const { state, ctx } = randomBoard(seed * 100 + cols);
-                const label = `seed ${seed}`;
-                const tidied = tidyWidths(state, ctx(cols));
-                assert.deepEqual(readingOrder(tidied.rows), readingOrder(state.rows), label);
-
-                const rowOf = new Map(
-                    tidied.rows.flatMap((r, i) => r.flat().map((id) => [id, i] as const)),
-                );
-                for (const line of linesOf(state, cols)) {
-                    const at = new Set(line.map((id) => rowOf.get(id)));
-                    assert.equal(at.size, 1, `${label}: line ${line.join(',')} split`);
-                }
-
-                assert.equal(tidyWidths(tidied, ctx(cols)), tidied, `${label}: idempotent`);
+                tidied(state, ctx(cols), `seed ${seed}`);
             }
         });
     }
 });
 
 describe('tidyWidths', () => {
-    test('a wrapped row becomes one row per line', () => {
-        const { state, ctx } = row(['a', 'line', 26, 18], ['b', 'line', 26, 18]);
-        assert.deepEqual(tidyWidths(state, ctx(40)).rows, [[['a']], [['b']]]);
-    });
-
     test('a changed width clears the pad and the ask', () => {
         const { state, ctx } = row(['a', 'key', 18, 9], ['b', 'key', 18, 9]);
         state.size.a = { ...state.size.a, pad: 2, h: 11 };
         state.size.b = { ...state.size.b, ask: 12 };
-        const tidied = tidyWidths(state, ctx(41));
-        assert.deepEqual(widths(tidied), [20, 20]);
-        assert.equal(tidied.size.a.pad, undefined);
-        assert.equal(tidied.size.b.ask, undefined);
+        const next = tidied(state, ctx(41));
+        assert.deepEqual(widths(next), [20, 20]);
+        assert.equal(next.size.a.pad, undefined);
+        assert.equal(next.size.b.ask, undefined);
     });
 
     const structures: { name: string; rows: Spec[][][]; cols: number; expect: string[][][] }[] = [
@@ -175,11 +160,71 @@ describe('tidyWidths', () => {
             cols: 54,
             expect: [[['n1'], ['n2'], ['ch']]],
         },
+        {
+            // 26 + 1 + 26 is 7 over 46; a 15% squeeze frees 3 per card.
+            name: 'a row that wraps at the view width stays one row',
+            rows: [[[['a', 'line', 26, 18]], [['b', 'line', 26, 18]]]],
+            cols: 46,
+            expect: [[['a'], ['b']]],
+        },
+        {
+            name: 'a wrapped row folds small cards only beside a tall card on their line',
+            rows: [
+                [
+                    [['ch', 'line', 30, 18]],
+                    [['d', 'line', 30, 18]],
+                    [['n1', 'note', 10, 8]],
+                    [['n2', 'note', 10, 8]],
+                ],
+            ],
+            cols: 44,
+            expect: [[['ch'], ['d'], ['n1'], ['n2']]],
+        },
     ];
     for (const { name, rows, cols, expect } of structures) {
         test(name, () => {
             const { state, ctx } = board(rows);
-            assert.deepEqual(tidyWidths(state, ctx(cols)).rows, expect);
+            assert.deepEqual(tidied(state, ctx(cols)).rows, expect);
+        });
+    }
+
+    test('a row tidied while it wraps draws side by side at a wider view', () => {
+        const { state, ctx } = row(['a', 'line', 26, 18], ['b', 'line', 26, 18]);
+        const next = tidied(state, ctx(46));
+        assert.equal(next, state);
+        const { rects } = rectsOf(next, 54);
+        assert.equal(rects.a.row, rects.b.row);
+        assert.equal(rects.b.col, 27);
+    });
+
+    const wrapped: { name: string; cols: number; specs: Spec[]; widths: number[] }[] = [
+        {
+            name: 'a wrapped row within the squeeze comes back onto one line',
+            cols: 46,
+            specs: [
+                ['a', 'line', 24, 12],
+                ['b', 'line', 24, 12],
+            ],
+            widths: [22, 23],
+        },
+        {
+            name: 'each line of a wrapped row ends flush on its own',
+            cols: 44,
+            specs: [
+                ['a', 'line', 20, 12],
+                ['b', 'line', 20, 12],
+                ['c', 'line', 20, 12],
+                ['d', 'line', 20, 12],
+            ],
+            widths: [22, 21, 22, 21],
+        },
+    ];
+    for (const { name, cols, specs, widths: expected } of wrapped) {
+        test(name, () => {
+            const { state, ctx } = row(...specs);
+            const next = tidied(state, ctx(cols));
+            assert.deepEqual(next.rows, [specs.map(([id]) => [id])]);
+            assert.deepEqual(widths(next), expected);
         });
     }
 
@@ -193,8 +238,8 @@ describe('tidyWidths', () => {
                 ],
             ],
         ]);
-        const tidied = tidyWidths(state, ctx(80));
-        assert.equal(tidied.size.n.w, tidied.size.t.w);
+        const next = tidied(state, ctx(80));
+        assert.equal(next.size.n.w, next.size.t.w);
     });
 
     const justified: { name: string; cols: number; specs: Spec[]; widths: number[] }[] = [
@@ -263,9 +308,9 @@ describe('tidyWidths', () => {
     for (const { name, cols, specs, widths: expected } of justified) {
         test(name, () => {
             const { state, ctx } = row(...specs);
-            const tidied = tidyWidths(state, ctx(cols));
-            assert.deepEqual(widths(tidied), expected);
-            if (expected.every((w, i) => w === specs[i][2])) assert.equal(tidied, state);
+            const next = tidied(state, ctx(cols));
+            assert.deepEqual(widths(next), expected);
+            if (expected.every((w, i) => w === specs[i][2])) assert.equal(next, state);
         });
     }
 
@@ -286,17 +331,17 @@ describe('tidyWidths', () => {
     for (const { name, cols, rows, widths: expected } of squeezes) {
         test(name, () => {
             const { state, ctx } = board([[[['a', 'line', 30, 17]]], [[['b', 'bars', 30, 18]]]]);
-            const tidied = tidyWidths(state, ctx(cols));
-            assert.deepEqual(tidied.rows, rows);
-            assert.deepEqual(widths(tidied), expected);
+            const next = tidied(state, ctx(cols));
+            assert.deepEqual(next.rows, rows);
+            assert.deepEqual(widths(next), expected);
         });
     }
 
     test('the squeeze never goes under a card minimum', () => {
         const { state, ctx } = board([[[['a', 'line', 17, 12]]], [[['b', 'line', 34, 18]]]]);
-        const tidied = tidyWidths(state, ctx(47));
-        assert.deepEqual(tidied.rows, [[['a'], ['b']]]);
-        assert.deepEqual(widths(tidied), [16, 30]);
+        const next = tidied(state, ctx(47));
+        assert.deepEqual(next.rows, [[['a'], ['b']]]);
+        assert.deepEqual(widths(next), [16, 30]);
     });
 });
 
@@ -331,6 +376,7 @@ describe('levelRows', () => {
         rows: string[][][];
         cards: Record<string, Flexed>;
         heights: Record<string, number>;
+        cols?: number;
     }[] = [
         {
             name: 'two charts meet at the lower median ideal inside their shared band',
@@ -380,13 +426,24 @@ describe('levelRows', () => {
             cards: { ch: chart(15, 12, 24, 15), x: { h: 20 } },
             heights: { ch: 20, x: 20 },
         },
+        {
+            name: 'a row that wraps is levelled line by line',
+            rows: [[['a'], ['b'], ['c']]],
+            cards: { a: chart(15, 12, 24, 15), b: chart(19, 10, 20, 19), c: chart(22, 12, 24, 15) },
+            heights: { a: 15, b: 15, c: 22 },
+            cols: 41,
+        },
     ];
-    for (const { name, rows, cards, heights } of levelled) {
+    for (const { name, rows, cards, heights, cols } of levelled) {
         test(name, () => {
             const state = flexed(rows, cards);
-            const next = levelRows(state);
+            const next = levelRows(state, undefined, cols);
             assert.deepEqual(shown(next), heights);
-            assert.equal(levelRows(next), next, 'levelling a levelled board changes nothing');
+            assert.equal(
+                levelRows(next, undefined, cols),
+                next,
+                'levelling a levelled board changes nothing',
+            );
             for (const id of Object.keys(cards)) {
                 if (heights[id] === shownHeight(state.size[id])) {
                     assert.equal(next.size[id], state.size[id], `${id} untouched`);
@@ -444,7 +501,7 @@ describe('the two-step run', () => {
             [[['a', 'line', 20, 10]], [['b', 'line', 20, 10]]],
             [[['k', 'key', 18, 9]]],
         ]);
-        const widened = tidyWidths(state, ctx(45));
+        const widened = tidied(state, ctx(45));
         const resized = resizedCards(state, widened);
         assert.deepEqual(Object.keys(resized), ['a', 'b']);
         assert.deepEqual(resized, { a: widened.size.a.w, b: widened.size.b.w });

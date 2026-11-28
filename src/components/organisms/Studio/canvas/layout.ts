@@ -287,9 +287,10 @@ export const spawnSpan = (
 // --- Widths and the sparkline -------------------------------------------------
 
 // Whether a card in this view may be a sparkline, which a line view of exactly
-// one series may.
-const sparkCapable = (widget: Widget, view: CardView | null): boolean =>
-    view === 'chart-line' && chartSourceOf(widget)?.series.length === 1;
+// one series may unless the card is `noted`. A noted card holds a saved note,
+// which only the readable card's foot shows.
+const sparkCapable = (widget: Widget, view: CardView | null, noted: boolean): boolean =>
+    !noted && view === 'chart-line' && chartSourceOf(widget)?.series.length === 1;
 
 // The widths in cells a card reads in its current view. Vertical bars need a
 // cell per category and some room besides. A one-series line chart may also
@@ -310,31 +311,39 @@ export const widthRange = (widget: Widget, view: CardView | null): { min: number
 };
 
 // Whether the card draws as a sparkline at `w` cells, which a one-series line
-// view does when narrower than its readable width. A `w` of 0 means the caller
-// does not know the width, and draws the readable card.
-export const isSparkline = (widget: Widget, view: CardView | null, w: number): boolean =>
-    sparkCapable(widget, view) && w > 0 && w < widthRange(widget, view).min;
+// view without a note does when narrower than its readable width. A `w` of 0
+// means the caller does not know the width, and draws the readable card.
+export const isSparkline = (
+    widget: Widget,
+    view: CardView | null,
+    w: number,
+    noted: boolean,
+): boolean => sparkCapable(widget, view, noted) && w > 0 && w < widthRange(widget, view).min;
 
 // The width the grip gives a card when the pointer asks for `requested`
 // cells, from the card's width `from`. No width lies between the sparkline
 // and the readable minimum: the readable card holds at its minimum until the
 // pointer is SNAP_HYSTERESIS cells under it, then snaps to SPARK_W, and a
-// sparkline holds until the pointer is SNAP_HYSTERESIS cells past SPARK_W.
+// sparkline holds until the pointer reaches the readable minimum. The two
+// thresholds do not overlap, because `from` follows each result during a drag
+// and an overlap would flip the form at one pointer position. A `noted` card
+// holds at the readable minimum.
 export const snapWidth = (
     widget: Widget,
     view: CardView | null,
     requested: number,
     from: number,
+    noted: boolean,
 ): number => {
     const { min, max } = widthRange(widget, view);
     const readable = clamp(requested, min, max);
 
-    if (!sparkCapable(widget, view)) {
+    if (!sparkCapable(widget, view, noted)) {
         return readable;
     }
 
-    if (isSparkline(widget, view, from)) {
-        return requested >= SPARK_W + SNAP_HYSTERESIS ? readable : SPARK_W;
+    if (isSparkline(widget, view, from, noted)) {
+        return requested >= min ? readable : SPARK_W;
     }
 
     return requested <= min - SNAP_HYSTERESIS ? SPARK_W : readable;

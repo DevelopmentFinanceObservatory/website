@@ -28,6 +28,7 @@ import {
     rectsOf,
     remove,
     rename,
+    restoreChoices,
     type RowsState,
     rowsFromOrder,
     rowsFromRects,
@@ -53,6 +54,9 @@ type UseSlotsArgs = {
     widgets: Widget[];
     // Per-card view picks. A view decides the widths a card may take.
     views: Record<string, CardView>;
+    // The saved notes by widget id. A noted card is never a sparkline, so a
+    // note added to one widens it to its readable minimum.
+    notes: Record<string, string>;
     // The turn each harness card came in, so a turn's cards land together.
     turns: Record<string, number>;
     // A restored conversation's saved board, read once when it changes. The
@@ -109,8 +113,8 @@ const isSmall = (widget: Widget | undefined) =>
 
 // The width a card keeps in its view. A sparkline stays at SPARK_W, and any
 // other width is clamped to the view's range.
-const widthIn = (widget: Widget, view: CardView | null, w: number) => {
-    if (isSparkline(widget, view, w)) {
+const widthIn = (widget: Widget, view: CardView | null, w: number, noted: boolean) => {
+    if (isSparkline(widget, view, w, noted)) {
         return SPARK_W;
     }
 
@@ -129,6 +133,7 @@ const tidyContext = (
     state: RowsState,
     widgets: Record<string, Widget>,
     views: Record<string, CardView>,
+    notes: Record<string, string>,
     cols: number,
 ): TidyContext => ({
     cols,
@@ -143,7 +148,9 @@ const tidyContext = (
     sparkline: (id) => {
         const widget = widgets[id];
 
-        return !!widget && isSparkline(widget, viewIn(widget, views), state.size[id].w);
+        return (
+            !!widget && isSparkline(widget, viewIn(widget, views), state.size[id].w, !!notes[id])
+        );
     },
 });
 
@@ -169,7 +176,9 @@ const gathered = (
     return JSON.stringify(next.rows) === JSON.stringify(state.rows) ? state : next;
 };
 
-type SyncArgs = Required<Pick<UseSlotsArgs, 'widgets' | 'views' | 'turns' | 'replacedIds'>> &
+type SyncArgs = Required<
+    Pick<UseSlotsArgs, 'widgets' | 'views' | 'notes' | 'turns' | 'replacedIds'>
+> &
     Pick<UseSlotsArgs, 'initialLayout' | 'initialOrder' | 'initialPads'> & {
         cols: number;
         // When this sync ran, stamped on each card that leaves.
@@ -182,6 +191,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     const {
         widgets,
         views,
+        notes,
         turns,
         replacedIds,
         initialLayout,
@@ -306,7 +316,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
             continue;
         }
 
-        const w = widthIn(widget, viewOf(widget), size.w);
+        const w = widthIn(widget, viewOf(widget), size.w, !!notes[widget.id]);
 
         if (w !== size.w) {
             rows = setWidth(rows, widget.id, w);
@@ -348,6 +358,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
 export const useSlots = ({
     widgets,
     views,
+    notes,
     turns,
     initialLayout,
     initialOrder,
@@ -376,6 +387,7 @@ export const useSlots = ({
                 sync(prev, {
                     widgets,
                     views,
+                    notes,
                     turns,
                     replacedIds: replacedIds ?? {},
                     initialLayout,
@@ -407,7 +419,17 @@ export const useSlots = ({
             cancelAnimationFrame(frame);
             window.clearTimeout(timer);
         };
-    }, [widgets, views, turns, viewCols, initialLayout, initialOrder, initialPads, replacedIds]);
+    }, [
+        widgets,
+        views,
+        notes,
+        turns,
+        viewCols,
+        initialLayout,
+        initialOrder,
+        initialPads,
+        replacedIds,
+    ]);
 
     const { rects, height } = useMemo(
         () => (viewCols ? rectsOf(board.rows, viewCols) : { rects: {}, height: 0 }),
@@ -516,6 +538,7 @@ export const useSlots = ({
                 const rows = levelRows(
                     prev.rows,
                     awaited.length ? readyRows(prev.rows, awaited) : undefined,
+                    viewCols,
                 );
 
                 return { ...prev, rows, tidy: undefined };
@@ -523,15 +546,19 @@ export const useSlots = ({
         );
 
         return () => cancelAnimationFrame(frame);
-    }, [board]);
+    }, [board, viewCols]);
 
     // Tidy canvas runs step one at once and step two once the resized cards
     // have measured themselves at their new widths.
     const tidy = (): BoardChange => {
         const current = board.rows;
-        const ctx = tidyContext(current, board.widgets, views, viewCols);
+        const ctx = tidyContext(current, board.widgets, views, notes, viewCols);
 
-        if (!viewCols || (tidyWidths(current, ctx) === current && levelRows(current) === current)) {
+        if (
+            !viewCols ||
+            (tidyWidths(current, ctx) === current &&
+                levelRows(current, undefined, viewCols) === current)
+        ) {
             return 'unchanged';
         }
 
@@ -540,7 +567,7 @@ export const useSlots = ({
         setBoard((prev) => {
             const rows = tidyWidths(
                 prev.rows,
-                tidyContext(prev.rows, prev.widgets, views, viewCols),
+                tidyContext(prev.rows, prev.widgets, views, notes, viewCols),
             );
 
             return {
@@ -573,8 +600,9 @@ export const useSlots = ({
         return 'changed';
     };
 
-    // Puts back the rows, sizes and shapes from before the last press, in
-    // one commit, and drops a pending second step.
+    // Puts back the rows, widths, pads, asks and shapes from before the last
+    // press, in one commit, and drops a pending second step. Each card keeps
+    // its present measurement (restoreChoices).
     const undo = (): BoardChange => {
         const { undo: before } = board;
 
@@ -583,7 +611,14 @@ export const useSlots = ({
         }
 
         setBoard((prev) =>
-            prev.undo ? { ...prev, rows: prev.undo.rows, undo: undefined, tidy: undefined } : prev,
+            prev.undo
+                ? {
+                      ...prev,
+                      rows: restoreChoices(prev.rows, prev.undo.rows),
+                      undo: undefined,
+                      tidy: undefined,
+                  }
+                : prev,
         );
         onShapesRestore?.(before.shapes);
 

@@ -40,7 +40,13 @@ type UseCardResizeArgs = {
     height: number;
 };
 
-export type ResizeCard = { widget: Widget; view: CardView | null; widthOnly: boolean };
+// `noted`: the card holds a saved note, so its grip stops at the readable width.
+export type ResizeCard = {
+    widget: Widget;
+    view: CardView | null;
+    widthOnly: boolean;
+    noted: boolean;
+};
 
 type Form = 'spark' | 'readable';
 
@@ -129,14 +135,14 @@ export const useCardResize = ({
                 return prev;
             }
 
-            const { widget, view } = card;
+            const { widget, view, noted } = card;
             const cap = Math.max(cols, widthRange(widget, view).min);
             const w = Math.min(
-                snapWidth(widget, view, start.w + Math.round(dx / CELL), size.w),
+                snapWidth(widget, view, start.w + Math.round(dx / CELL), size.w, noted),
                 cap,
             );
-            const from: Form = isSparkline(widget, view, size.w) ? 'spark' : 'readable';
-            const form: Form = isSparkline(widget, view, w) ? 'spark' : 'readable';
+            const from: Form = isSparkline(widget, view, size.w, noted) ? 'spark' : 'readable';
+            const form: Form = isSparkline(widget, view, w, noted) ? 'spark' : 'readable';
             let next = w === size.w ? prev : setWidth(prev, id, w);
 
             if (form !== from) {
@@ -148,7 +154,7 @@ export const useCardResize = ({
             const sized = next.size[id];
             // A spark-capable card whose last report is a sparkline's has not
             // measured its readable form yet, and its band is the sparkline's.
-            const measured = !isSparkline(widget, view, SPARK_W) || sized.shaped === true;
+            const measured = !isSparkline(widget, view, SPARK_W, noted) || sized.shaped === true;
 
             // The same height is not asked again, since the card answers a
             // changed ask only.
@@ -200,7 +206,7 @@ export const useCardResize = ({
             const w = Math.min(size.w, cols);
 
             if (w !== size.w) {
-                update((prev) => setWidth(prev, id, w, cols));
+                update((prev) => setWidth(prev, id, w));
             }
 
             startRef.current = {
@@ -209,7 +215,7 @@ export const useCardResize = ({
                 moved: false,
                 seen: {},
                 w,
-                h: size.w > cols ? (rows.drawn[id] ?? shownHeight(size)) : shownHeight(size),
+                h: size.w > cols ? (rows.drawn[id]?.rows ?? shownHeight(size)) : shownHeight(size),
                 x: event.clientX,
                 y: event.clientY,
                 scrollTop: scrollerOf(boardRef)?.scrollTop ?? 0,

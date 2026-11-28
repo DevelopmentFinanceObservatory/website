@@ -194,6 +194,7 @@ const Whiteboard = ({
     const { slots, rows, height, canUndo, fitCard, update, raise, actions } = useSlots({
         widgets,
         views,
+        notes,
         turns,
         initialLayout,
         initialOrder,
@@ -500,9 +501,10 @@ const Whiteboard = ({
                     isText || effectiveKind(widget, cardView ?? undefined) === 'table';
                 const size = rows.size[widget.id];
                 const dimmed = !!dimKind && effectiveKind(widget, views[widget.id]) !== dimKind;
+                const noted = !isText && !!notes[widget.id];
                 // The chart a sparkline card draws, for its image (ReadableImage).
                 const sparkSource =
-                    cardView && isSparkline(widget, cardView, size?.w ?? slot.w)
+                    cardView && isSparkline(widget, cardView, size?.w ?? slot.w, noted)
                         ? chartSource
                         : null;
                 const unitOffer =
@@ -637,6 +639,7 @@ const Whiteboard = ({
                                         widget,
                                         view: cardView,
                                         widthOnly,
+                                        noted,
                                     })}
                                     onPointerMove={resizing.moveResize}
                                     onPointerUp={resizing.endResize}
