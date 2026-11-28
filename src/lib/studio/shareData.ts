@@ -32,7 +32,7 @@ import {
 } from '../library/chartData.ts';
 import { requestHost } from '../apiKeys/sameOrigin.ts';
 import { requestInvalidProblem } from '../proxy/problem.ts';
-import { licenceOf } from '../structuredData.ts';
+import { type Licence, licenceOf } from '../structuredData.ts';
 import {
     SHARE_PAGE_DEADLINE_MS,
     slotDataResponse,
@@ -57,6 +57,8 @@ export type ShareChartData = ChartTable & {
     // What the table's values measure, else the title.
     caption: string;
     lead: string | null;
+    // The card's sources, each with its licence where one is stated.
+    sources: { name: string; license?: Licence }[];
     sourceLine: string | null;
     // The card's slot CSV, pinned to the frame the table is drawn on.
     csvHref: string;
@@ -111,6 +113,10 @@ export const shareChartData = async (
                 }
 
                 const title = chart.title.trim() || `Card ${chart.position}`;
+                const sources = chart.sources.map(({ name, licence }) => ({
+                    name,
+                    license: licenceOf(licence),
+                }));
 
                 return [
                     {
@@ -119,13 +125,8 @@ export const shareChartData = async (
                         title,
                         caption: chart.measure?.trim() || title,
                         lead: chart.lead,
-                        sourceLine: sourceLineOf(
-                            chart.sources.map(({ name, licence }) => ({
-                                name,
-                                license: licenceOf(licence),
-                            })),
-                            { computed: chart.computed },
-                        ),
+                        sources,
+                        sourceLine: sourceLineOf(sources, { computed: chart.computed }),
                         csvHref: shareCsvHref(share.id, chart.slot, chart.frame),
                     },
                 ];

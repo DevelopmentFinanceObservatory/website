@@ -26,6 +26,7 @@ import {
     cardDownloadMessage,
     fetchCardData,
 } from '@/lib/studio/cardDownload';
+import { type EmbedFallback, embedFallbackOf, embedSnippet } from '@/lib/studio/embedSnippet';
 import {
     openShareLink,
     type ShareLink,
@@ -48,6 +49,11 @@ import {
  * share, and a link whose cards cannot show live data is withdrawn. Data
  * offers each card's stored rows as a file from the export route
  * (src/lib/studio/cardDownload).
+ *
+ * The embed code is the frame alone at first. Once the share is made, the
+ * dialog asks GET /api/share/<id>/embed-fallback for the text that follows
+ * the frame (src/lib/studio/embedSnippet) and shows the full code when it
+ * answers; if the ask fails, the code stays the frame alone.
  *
  * The server records `share.create` when it makes a link. Copying a link or
  * an embed code records `share.copy`, and a Data file saved to the device
@@ -138,9 +144,6 @@ const COPY = {
 const origin = () => (typeof window === 'undefined' ? '' : window.location.origin);
 
 const shareUrl = (id: string) => `${origin()}/s/${id}`;
-
-const embedSnippet = (id: string, title: string) =>
-    `<iframe src="${origin()}/embed/${id}" width="100%" height="640" style="border:0" title="${title.replace(/"/g, '&quot;')}"></iframe>`;
 
 // One card on the Data tab: its title and its file from the export route, in
 // the format and bundle chosen above the list.
@@ -254,6 +257,11 @@ const ShareModal = ({
     // The Data tab's file choice, shared by every card's Download.
     const [format, setFormat] = useState<DatasetFormat>('csv');
     const [bundle, setBundle] = useState(true);
+    // The text after each share's embed frame, by share id, once its route
+    // answers.
+    const [fallbacks, setFallbacks] = useState<Record<string, EmbedFallback>>({});
+    // Share ids whose fallback has been asked for, so each is asked once.
+    const fallbackAskedRef = useRef<Set<string>>(new Set());
 
     // Which share kind the current tab needs. Data needs none, and Publish
     // makes its own share when its form is sent.
@@ -329,12 +337,35 @@ const ShareModal = ({
         }
     };
 
+    const showEmbed = scope.kind === 'whole' ? tab === 'canvas' : tab === 'embed';
+
+    // Ask for the text after the embed frame once a share is shown there.
+    useEffect(() => {
+        if (!open || !showEmbed || !id || fallbackAskedRef.current.has(id)) {
+            return;
+        }
+
+        fallbackAskedRef.current.add(id);
+        void (async () => {
+            try {
+                const response = await fetch(`/api/share/${encodeURIComponent(id)}/embed-fallback`);
+                const fallback = response.ok ? embedFallbackOf(await response.json()) : null;
+
+                if (fallback) {
+                    setFallbacks((prev) => ({ ...prev, [id]: fallback }));
+                }
+            } catch {
+                // The code stays the frame alone, which is what the dialog
+                // shows until the text arrives.
+            }
+        })();
+    }, [open, showEmbed, id]);
+
     const scopeTabs = scope.kind === 'whole' ? WHOLE_TABS : CARD_TABS;
     const tabs = publish ? [...scopeTabs, PUBLISH_TAB] : scopeTabs;
     const embedTitle = scope.kind === 'card' ? scope.title : title;
     const pending = !!key && !link;
     const showLink = scope.kind === 'whole' ? tab !== 'data' : tab === 'link';
-    const showEmbed = scope.kind === 'whole' ? tab === 'canvas' : tab === 'embed';
     // A live link made a snapshot keeps its tab and reads as a snapshot.
     const shownMode: ShareMode = link?.status === 'ready' ? link.mode : linkMode;
     const canSwitch = hasMode && !guest && link?.status === 'ready' && link.mode === 'live';
@@ -493,7 +524,16 @@ const ShareModal = ({
                                     </>
                                 )}
                                 <CopyBox
-                                    value={id ? embedSnippet(id, embedTitle) : ''}
+                                    value={
+                                        id
+                                            ? embedSnippet({
+                                                  origin: origin(),
+                                                  id,
+                                                  title: embedTitle,
+                                                  fallback: fallbacks[id],
+                                              })
+                                            : ''
+                                    }
                                     code
                                     pending={pending && !failed}
                                     pendingText={pendingText}

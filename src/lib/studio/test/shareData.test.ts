@@ -5,6 +5,7 @@ import test, { beforeEach } from 'node:test';
 import { nextCache } from '../../test/nextCacheStub.ts';
 import type { ShareRecord, SharesBackend } from '../../chat/apisShares.ts';
 import { shareChartData, shareCsvResponse, warmShareChartData } from '../shareData.ts';
+import { embedFallbackResponse } from '../embedFallback.ts';
 import { DATASET_FRAME, slotRead } from './fixtures/component-read.ts';
 import describedChart from './fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 
@@ -440,3 +441,100 @@ for (const [query, status, code] of [
         );
     });
 }
+
+// The embed fallback route for share `share` on a dfo-apis whose slots
+// answer `slot(n)`, and whose Library lookup gives `slug`.
+const fallbackOf = async (
+    share: ShareRecord,
+    slot: (n: number) => Response,
+    slug: () => Promise<string | null> = async () => null,
+) => {
+    const response = await embedFallbackResponse(
+        { backend: backend(slot, share), librarySlug: slug },
+        SHARE,
+    );
+
+    return { status: response.status, body: await response.json() };
+};
+
+const DATA_LINK = { label: 'Data and sources', href: `/s/${SHARE}` };
+const CSV_LINK = { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=2` };
+const SOURCE_LINE = 'Source: World Development Indicators (CC BY 4.0).';
+
+for (const [label, slot, slug, body] of [
+    [
+        "a card share's fallback carries its lead, its source and links to its page and CSV",
+        () => Response.json(slotBody('2023')),
+        async () => null,
+        { lines: [LEAD, SOURCE_LINE], links: [DATA_LINK, CSV_LINK] },
+    ],
+    [
+        'a card share in the Library links to the Library page for its data and sources',
+        () => Response.json(slotBody('2023')),
+        async () => 'health-spending',
+        {
+            lines: [LEAD, SOURCE_LINE],
+            links: [{ ...DATA_LINK, href: '/library/health-spending' }, CSV_LINK],
+        },
+    ],
+    [
+        'a card whose read fails gives the links alone',
+        () => Response.json({ code: 'service_unavailable' }, { status: 503 }),
+        async () => null,
+        { lines: [], links: [DATA_LINK, CSV_LINK] },
+    ],
+    [
+        'a failed Library lookup links to the share page',
+        () => Response.json(slotBody('2023')),
+        () => Promise.reject(new Error('database down')),
+        { lines: [LEAD, SOURCE_LINE], links: [DATA_LINK, CSV_LINK] },
+    ],
+] as const) {
+    test(label, async (t) => {
+        t.mock.method(console, 'warn', () => {});
+        t.mock.method(console, 'error', () => {});
+
+        assert.deepEqual(await fallbackOf(cardShare('live'), slot, slug), {
+            status: 200,
+            body,
+        });
+    });
+}
+
+test("a canvas share's fallback has one source line for all its cards and no sentence", async () => {
+    const share = record(
+        'canvas',
+        'live',
+        [
+            { id: 'first', kind: 'chart', turn: 1, slot: 0 },
+            { id: 'second', kind: 'chart', turn: 1, slot: 1 },
+        ],
+        [1, 2],
+    );
+
+    assert.deepEqual(await fallbackOf(share, () => Response.json(slotBody('2023'))), {
+        status: 200,
+        body: { lines: [SOURCE_LINE], links: [DATA_LINK] },
+    });
+});
+
+test('the embed fallback of an unknown share or a search share is 404', async () => {
+    const unknown: SharesBackend = {
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        fetch: async () => Response.json({ code: 'not_found' }, { status: 404 }),
+    };
+    const search = record('search', 'snapshot', [], []);
+    const answers = await Promise.all([
+        embedFallbackResponse({ backend: unknown, librarySlug: async () => null }, SHARE),
+        embedFallbackResponse(
+            { backend: backend(() => new Response(), search), librarySlug: async () => null },
+            SHARE,
+        ),
+    ]);
+
+    assert.deepEqual(
+        answers.map(({ status }) => status),
+        [404, 404],
+    );
+});

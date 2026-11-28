@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { embedFallbackOf, embedSnippet } from '../embedSnippet.ts';
+
+const ORIGIN = 'https://developmentfinance.org';
+const FRAME_START = `<iframe src="${ORIGIN}/embed/Ab3dEf7h" width="100%" height="640" style="border:0" title=`;
+
+test('the bare code is the frame, with every special character in the title escaped once', () => {
+    assert.equal(
+        embedSnippet({ origin: ORIGIN, id: 'Ab3dEf7h', title: 'Aid & "debt" <2023> it\'s' }),
+        `${FRAME_START}"Aid &amp; &quot;debt&quot; &lt;2023&gt; it&#39;s"></iframe>`,
+    );
+});
+
+test('the full code puts each line and the links, escaped, after the frame', () => {
+    const code = embedSnippet({
+        origin: ORIGIN,
+        id: 'Ab3dEf7h',
+        title: 'Aid',
+        fallback: {
+            lines: ['Aid was US$1 <billion> & rising in 2023.', 'Source: "OECD" CRS (CC BY 4.0).'],
+            links: [
+                { label: 'Data and sources', href: '/library/aid' },
+                { label: 'CSV', href: '/s/Ab3dEf7h/data.csv?slot=2&x="1"' },
+            ],
+        },
+    });
+
+    assert.deepEqual(code.split('\n'), [
+        `${FRAME_START}"Aid"></iframe>`,
+        '<p>Aid was US$1 &lt;billion&gt; &amp; rising in 2023.</p>',
+        '<p>Source: &quot;OECD&quot; CRS (CC BY 4.0).</p>',
+        `<p><a href="${ORIGIN}/library/aid">Data and sources</a> · <a href="${ORIGIN}/s/Ab3dEf7h/data.csv?slot=2&amp;x=%221%22">CSV</a></p>`,
+    ]);
+});
+
+test('a fallback with no lines and no links leaves the frame alone', () => {
+    assert.equal(
+        embedSnippet({
+            origin: ORIGIN,
+            id: 'Ab3dEf7h',
+            title: 'Aid',
+            fallback: { lines: [], links: [] },
+        }),
+        `${FRAME_START}"Aid"></iframe>`,
+    );
+});
+
+for (const [label, body, expected] of [
+    [
+        'a well-formed answer',
+        { lines: ['Source: CRS.'], links: [{ label: 'CSV', href: '/s/x/data.csv?slot=1' }] },
+        { lines: ['Source: CRS.'], links: [{ label: 'CSV', href: '/s/x/data.csv?slot=1' }] },
+    ],
+    ['a problem document', { code: 'not_found' }, null],
+    ['a line that is not text', { lines: [3], links: [] }, null],
+    ['a link without an href', { lines: [], links: [{ label: 'CSV' }] }, null],
+    ['null', null, null],
+] as const) {
+    test(`embedFallbackOf reads ${label}`, () => {
+        assert.deepEqual(embedFallbackOf(body), expected);
+    });
+}

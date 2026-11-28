@@ -1,0 +1,88 @@
+/**
+ * The embed code the Share dialog copies: the share's `/embed/<id>` frame,
+ * then plain lines of text after `</iframe>` that a host page keeps in its
+ * own HTML, so a crawler or text reader of that page reads what the frame
+ * shows (`/embed` is noindex). `GET /api/share/<id>/embed-fallback` gives
+ * the lines (src/lib/studio/embedFallback.ts).
+ *
+ * Pure, with no React or `@/` imports, so `node --test` loads it.
+ */
+
+/** The text after the frame: each line a paragraph, then one paragraph of
+ *  links. A link's `href` is a path on the site, or an absolute URL. */
+export type EmbedFallback = {
+    lines: string[];
+    links: { label: string; href: string }[];
+};
+
+const ENTITIES: Record<string, string> = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+};
+
+/** `text` safe in HTML text and in a double-quoted attribute. */
+export const escapeHtml = (text: string): string =>
+    text.replace(/[&<>"']/g, (char) => ENTITIES[char] ?? char);
+
+/**
+ * The code for share `id`, framed from `origin` and titled `title`, with
+ * `fallback`'s lines and links after the frame when given. Every value is
+ * escaped once, and each link is made absolute on `origin`.
+ */
+export const embedSnippet = ({
+    origin,
+    id,
+    title,
+    fallback,
+}: {
+    origin: string;
+    id: string;
+    title: string;
+    fallback?: EmbedFallback | null;
+}): string => {
+    const src = `${origin}/embed/${encodeURIComponent(id)}`;
+    const frame = `<iframe src="${escapeHtml(src)}" width="100%" height="640" style="border:0" title="${escapeHtml(title)}"></iframe>`;
+
+    if (!fallback) {
+        return frame;
+    }
+
+    const lines = fallback.lines.map((line) => `<p>${escapeHtml(line)}</p>`);
+    const links = fallback.links.map(
+        ({ label, href }) =>
+            `<a href="${escapeHtml(new URL(href, origin).href)}">${escapeHtml(label)}</a>`,
+    );
+
+    return [frame, ...lines, ...(links.length ? [`<p>${links.join(' · ')}</p>`] : [])].join('\n');
+};
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+/** The fallback in `body`, a parsed answer of the fallback route, or null
+ *  when it is not one. */
+export const embedFallbackOf = (body: unknown): EmbedFallback | null => {
+    if (typeof body !== 'object' || body === null) {
+        return null;
+    }
+
+    const { lines, links } = body as Record<string, unknown>;
+
+    if (!Array.isArray(lines) || !Array.isArray(links) || !lines.every(isText)) {
+        return null;
+    }
+
+    const named = links.flatMap((link: unknown) => {
+        if (typeof link !== 'object' || link === null) {
+            return [];
+        }
+
+        const { label, href } = link as Record<string, unknown>;
+
+        return isText(label) && isText(href) ? [{ label, href }] : [];
+    });
+
+    return named.length === links.length ? { lines, links: named } : null;
+};
