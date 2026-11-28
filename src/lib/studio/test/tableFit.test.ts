@@ -378,6 +378,17 @@ test('a table follows its need plus the spare it carries', () => {
     assert.equal(shownFit(short, 10, { spare: loaded.spare }).rows, short.heightAt(10) + 2);
 });
 
+test('a title that wraps in the card title type adds the row its second line takes', () => {
+    // 61 characters fit one line at 12 px / 300 and wrap at 14 px / 500.
+    const body = recipients(2);
+    const rows = (title: string) => tableRows({ widget: { ...body, title }, widthCells: 22 });
+
+    assert.equal(
+        rows('Health aid per person in the lowest income countries over the') - rows('Health aid'),
+        1,
+    );
+});
+
 test('a table wider than its card makes room for the scrollbar', () => {
     // Five row counts step the height through every px offset in a cell, so
     // the 8 px bar tips at least one of them into another cell.
