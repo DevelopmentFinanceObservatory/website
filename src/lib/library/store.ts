@@ -573,17 +573,6 @@ export const artifactText = async (
     return row ?? null;
 };
 
-/** The slug of the artifact on show that share `shareId` draws, or null
- *  when none does. */
-export const librarySlugOfShare = async (shareId: string): Promise<string | null> => {
-    const [row] = await db
-        .select({ slug: libraryArtifact.slug })
-        .from(libraryArtifact)
-        .where(and(eq(libraryArtifact.shareId, shareId), live));
-
-    return row?.slug ?? null;
-};
-
 /** An artifact's slug and the share the Library made for it, with that
  *  share's owner token. */
 export type ArtifactShare = { slug: string; shareId: string; shareWriteToken: string };

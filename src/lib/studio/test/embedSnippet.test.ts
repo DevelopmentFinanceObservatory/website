@@ -21,7 +21,7 @@ test('the full code puts each line and the links, escaped, after the frame', () 
         fallback: {
             lines: ['Aid was US$1 <billion> & rising in 2023.', 'Source: "OECD" CRS (CC BY 4.0).'],
             links: [
-                { label: 'Data and sources', href: '/library/aid' },
+                { label: 'Data and sources', href: '/s/Ab3dEf7h' },
                 { label: 'CSV', href: '/s/Ab3dEf7h/data.csv?slot=2&x="1"' },
             ],
         },
@@ -31,7 +31,7 @@ test('the full code puts each line and the links, escaped, after the frame', () 
         `${FRAME_START}"Aid"></iframe>`,
         '<p>Aid was US$1 &lt;billion&gt; &amp; rising in 2023.</p>',
         '<p>Source: &quot;OECD&quot; CRS (CC BY 4.0).</p>',
-        `<p><a href="${ORIGIN}/library/aid">Data and sources</a> · <a href="${ORIGIN}/s/Ab3dEf7h/data.csv?slot=2&amp;x=%221%22">CSV</a></p>`,
+        `<p><a href="${ORIGIN}/s/Ab3dEf7h">Data and sources</a> &middot; <a href="${ORIGIN}/s/Ab3dEf7h/data.csv?slot=2&amp;x=%221%22">CSV</a></p>`,
     ]);
 });
 
@@ -56,6 +56,17 @@ for (const [label, body, expected] of [
     ['a problem document', { code: 'not_found' }, null],
     ['a line that is not text', { lines: [3], links: [] }, null],
     ['a link without an href', { lines: [], links: [{ label: 'CSV' }] }, null],
+    [
+        'a link off the site',
+        { lines: [], links: [{ label: 'CSV', href: 'https://elsewhere.example/x' }] },
+        null,
+    ],
+    [
+        'a protocol-relative link',
+        { lines: [], links: [{ label: 'CSV', href: '//elsewhere.example' }] },
+        null,
+    ],
+    ['a link that is not a path', { lines: [], links: [{ label: 'CSV', href: 'http://[' }] }, null],
     ['null', null, null],
 ] as const) {
     test(`embedFallbackOf reads ${label}`, () => {

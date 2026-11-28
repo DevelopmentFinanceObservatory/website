@@ -53,7 +53,9 @@ import {
  * The embed code is the frame alone at first. Once the share is made, the
  * dialog asks GET /api/share/<id>/embed-fallback for the text that follows
  * the frame (src/lib/studio/embedSnippet) and shows the full code when it
- * answers; if the ask fails, the code stays the frame alone.
+ * answers. A failed ask leaves the frame alone and is asked again on the
+ * next visit to the embed code, as is a card share's answer with no lines.
+ * A live share made a snapshot is asked again.
  *
  * The server records `share.create` when it makes a link. Copying a link or
  * an embed code records `share.copy`, and a Data file saved to the device
@@ -144,6 +146,10 @@ const COPY = {
 const origin = () => (typeof window === 'undefined' ? '' : window.location.origin);
 
 const shareUrl = (id: string) => `${origin()}/s/${id}`;
+
+// `record` without the entry under `key`.
+const without = <T,>(record: Record<string, T>, key: string): Record<string, T> =>
+    Object.fromEntries(Object.entries(record).filter(([other]) => other !== key));
 
 // One card on the Data tab: its title and its file from the export route, in
 // the format and bundle chosen above the list.
@@ -260,8 +266,12 @@ const ShareModal = ({
     // The text after each share's embed frame, by share id, once its route
     // answers.
     const [fallbacks, setFallbacks] = useState<Record<string, EmbedFallback>>({});
-    // Share ids whose fallback has been asked for, so each is asked once.
-    const fallbackAskedRef = useRef<Set<string>>(new Set());
+    // Share ids whose first ask for the fallback has ended, either way.
+    const [fallbackSettled, setFallbackSettled] = useState<Record<string, true>>({});
+    // The ask in flight or answered for each share id. An id without one is
+    // asked on the next visit, and an answer to an ask no longer held is
+    // dropped.
+    const fallbackAskedRef = useRef<Map<string, object>>(new Map());
 
     // Which share kind the current tab needs. Data needs none, and Publish
     // makes its own share when its form is sent.
@@ -328,6 +338,10 @@ const ShareModal = ({
         setSwitching((prev) => ({ ...prev, [key]: 'busy' }));
 
         if (await snapshotShare(browserLiveDeps.fetch, id)) {
+            // The snapshot's fallback is asked for afresh.
+            fallbackAskedRef.current.delete(id);
+            setFallbacks((prev) => without(prev, id));
+            setFallbackSettled((prev) => without(prev, id));
             setLinks((prev) => ({
                 ...prev,
                 [key]: { status: 'ready', id, mode: 'snapshot' },
@@ -339,27 +353,50 @@ const ShareModal = ({
 
     const showEmbed = scope.kind === 'whole' ? tab === 'canvas' : tab === 'embed';
 
+    const idMode = link?.status === 'ready' ? link.mode : null;
+    const cardScope = scope.kind === 'card';
+
     // Ask for the text after the embed frame once a share is shown there.
     useEffect(() => {
         if (!open || !showEmbed || !id || fallbackAskedRef.current.has(id)) {
             return;
         }
 
-        fallbackAskedRef.current.add(id);
+        const ask = {};
+        const asked = fallbackAskedRef.current;
+
+        asked.set(id, ask);
         void (async () => {
+            let fallback: EmbedFallback | null = null;
+
             try {
                 const response = await fetch(`/api/share/${encodeURIComponent(id)}/embed-fallback`);
-                const fallback = response.ok ? embedFallbackOf(await response.json()) : null;
 
-                if (fallback) {
-                    setFallbacks((prev) => ({ ...prev, [id]: fallback }));
+                fallback = response.ok ? embedFallbackOf(await response.json()) : null;
+
+                if (!fallback) {
+                    console.warn('embed_fallback_failed', { share: id, status: response.status });
                 }
-            } catch {
-                // The code stays the frame alone, which is what the dialog
-                // shows until the text arrives.
+            } catch (error) {
+                console.warn('embed_fallback_failed', { share: id, error: String(error) });
             }
+
+            if (asked.get(id) !== ask) {
+                return;
+            }
+
+            if (!fallback || (cardScope && !fallback.lines.length)) {
+                asked.delete(id);
+            }
+
+            if (fallback) {
+                setFallbacks((prev) => ({ ...prev, [id]: fallback }));
+            }
+
+            setFallbackSettled((prev) => ({ ...prev, [id]: true }));
         })();
-    }, [open, showEmbed, id]);
+        // `idMode` asks again once a live share is made a snapshot.
+    }, [open, showEmbed, id, idMode, cardScope]);
 
     const scopeTabs = scope.kind === 'whole' ? WHOLE_TABS : CARD_TABS;
     const tabs = publish ? [...scopeTabs, PUBLISH_TAB] : scopeTabs;
@@ -539,6 +576,9 @@ const ShareModal = ({
                                     pendingText={pendingText}
                                     onCopied={() => trackCopy('embed_code')}
                                 />
+                                {id && !fallbacks[id] && !fallbackSettled[id] && (
+                                    <p className={styles.note}>Adding the source and links…</p>
+                                )}
                             </>
                         )}
                         {canSwitch && (

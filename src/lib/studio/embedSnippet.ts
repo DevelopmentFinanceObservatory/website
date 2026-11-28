@@ -9,7 +9,7 @@
  */
 
 /** The text after the frame: each line a paragraph, then one paragraph of
- *  links. A link's `href` is a path on the site, or an absolute URL. */
+ *  links. A link's `href` is a path on the site, starting with one `/`. */
 export type EmbedFallback = {
     lines: string[];
     links: { label: string; href: string }[];
@@ -56,13 +56,20 @@ export const embedSnippet = ({
             `<a href="${escapeHtml(new URL(href, origin).href)}">${escapeHtml(label)}</a>`,
     );
 
-    return [frame, ...lines, ...(links.length ? [`<p>${links.join(' · ')}</p>`] : [])].join('\n');
+    return [frame, ...lines, ...(links.length ? [`<p>${links.join(' &middot; ')}</p>`] : [])].join(
+        '\n',
+    );
 };
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
+// A path on the site: one leading `/`, so `new URL(href, origin)` cannot
+// throw or leave the origin.
+const isSitePath = (value: unknown): value is string =>
+    isText(value) && value.startsWith('/') && !value.startsWith('//');
+
 /** The fallback in `body`, a parsed answer of the fallback route, or null
- *  when it is not one. */
+ *  when it is not one or a link's `href` is not a path on the site. */
 export const embedFallbackOf = (body: unknown): EmbedFallback | null => {
     if (typeof body !== 'object' || body === null) {
         return null;
@@ -81,7 +88,7 @@ export const embedFallbackOf = (body: unknown): EmbedFallback | null => {
 
         const { label, href } = link as Record<string, unknown>;
 
-        return isText(label) && isText(href) ? [{ label, href }] : [];
+        return isText(label) && isSitePath(href) ? [{ label, href }] : [];
     });
 
     return named.length === links.length ? { lines, links: named } : null;
