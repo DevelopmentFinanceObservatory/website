@@ -1,7 +1,16 @@
 'use client';
 
+import type { Chart as ChartJS } from 'chart.js';
 import classNames from 'classnames';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+    type FocusEvent,
+    type KeyboardEvent,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
 import { Bar, Line } from 'react-chartjs-2';
 
 import { barDatasets, legendShown, lineDatasets } from '../chart/chartDatasets';
@@ -15,13 +24,23 @@ import cardStyles from './Card.module.scss';
 import styles from './ChartCard.module.scss';
 import CardChrome from './CardChrome';
 import CardHead from './CardHead';
-import type { CardExtras } from './types';
+import type { CardExtras, FitReport } from './types';
 import { cardEdges, type Fit, useFittedRows, useFontsReady } from './useFittedRows';
 
-import { gridCell } from '@/hooks/useGridCell';
 import type { ChartWidget } from '@/lib/chat/widgets';
 import { chartAlt } from '@/lib/studio/chartAlt';
-import { CARD_BORDERS, fittedRows, plotHeight, plotRatio, plotShape } from '@/lib/studio/chartFit';
+import {
+    CARD_BORDERS,
+    clampPitch,
+    fittedRows,
+    flexRows,
+    pitchFloor,
+    plotHeight,
+    type PlotShape,
+    plotShape,
+    shapeForRows,
+    SPARK_SHAPE,
+} from '@/lib/studio/chartFit';
 import { legendLabels } from '@/lib/studio/seriesLabels';
 import type { ThemeDerived } from '@/lib/studio/theme';
 
@@ -56,21 +75,45 @@ const cardMetrics = (
     };
 };
 
+// Whether two shapes are the same, to a float's noise.
+const sameShape = (a: PlotShape, b: PlotShape): boolean => {
+    if (a.kind === 'ratio' && b.kind === 'ratio') {
+        return Math.abs(a.ratio - b.ratio) < 1e-9;
+    }
+
+    if (a.kind === 'rows' && b.kind === 'rows') {
+        return Math.abs(a.pitch - b.pitch) < 1e-9;
+    }
+
+    return a.kind === b.kind;
+};
+
+// The fade a card's body takes when it switches between the readable card
+// and the sparkline, over the slot's own size change.
+const FORM_FADE: KeyframeAnimationOptions = {
+    duration: 200,
+    easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
+};
+
 // A bar or line chart (Chart.js) with a clickable legend; `scale` is the
 // fluid grid factor — Chart.js px must ride it like everything else.
 //
 // The card's height follows the chart (lib/studio/chartFit): it measures its
-// own chrome, adds the height the plot's shape calls for, and asks the sheet
-// for that many cells through `onFit`. A height the card already has
-// (`heightCells`) is kept while it fits. The plot then takes what the card
-// leaves it, so where the card is not given that height (an embed, the
-// landing page) the chart draws in the box it has.
+// own chrome, adds the height the plot's shape calls for, and reports the
+// cells through `onFit`, with the heights the shape's band allows. A height
+// the card already has (`heightCells`) is kept while it fits. The plot then
+// takes what the card leaves it, so where the card is not given that height
+// (an embed, the landing page) the chart draws in the box it has.
 //
-// A height the sheet gives the card that it did not ask for is one the user
-// dragged (the grip is free in a ratio view, layout's heightIsFree). The card
-// turns it into the plot ratio it stands for and reports it through
-// `onRatio`; `ratio` is that ratio once the parent holds it, and every fit
-// from then on (a new width, a reopened conversation, a share) keeps it.
+// The shape is the card's own `ratio` (a line or vertical bars) or `pitch`
+// (a ranking), held by the parent and clamped to its band here. A height
+// asked of the card (`ask`, in cells) becomes the shape that gives it: the
+// card reports that shape through `onRatio` or `onPitch` and answers with a
+// settled fit that echoes the ask. Nothing else sets the shape.
+//
+// `spark` draws the card as a sparkline: a one-line title and the bare line,
+// with the hover dot and tooltip. The legend, axes and source foot are left
+// out, and the card's menu stays in its head.
 const ChartCard = ({
     widget,
     line,
@@ -81,6 +124,10 @@ const ChartCard = ({
     onFit,
     ratio,
     onRatio,
+    pitch,
+    onPitch,
+    ask,
+    spark = false,
     ...extras
 }: {
     widget: ChartWidget;
@@ -89,14 +136,22 @@ const ChartCard = ({
     theme: ThemeDerived;
     widthCells: number;
     heightCells?: number;
-    onFit: (rows: number) => void;
+    onFit: (report: FitReport) => void;
     ratio?: number;
     onRatio?: (ratio: number) => void;
+    pitch?: number;
+    onPitch?: (pitch: number) => void;
+    ask?: number;
+    spark?: boolean;
 } & CardExtras) => {
     const cardRef = useRef<HTMLElement>(null);
     const plotRef = useRef<HTMLDivElement>(null);
+    const chartRef = useRef<ChartJS<'line'>>(null);
 
-    const shape = useMemo(() => plotShape(widget, !!line, ratio), [widget, line, ratio]);
+    const shape = useMemo(
+        () => (spark ? SPARK_SHAPE : plotShape(widget, !!line, ratio, pitch)),
+        [spark, widget, line, ratio, pitch],
+    );
     const rows = shape.kind === 'rows';
     const fontsReady = useFontsReady();
 
@@ -128,72 +183,115 @@ const ChartCard = ({
             }
 
             const { chrome, plotWidth } = cardMetrics(card, plot, widthCells, cell);
-            const needed = plotHeight(shape, { plotWidth, band: layout?.band ?? 0, cell });
+            const metrics = { chrome, plotWidth, band: layout?.band ?? 0, cell };
+            const settled = !rows || !!layout?.settled;
             const sameWidth =
                 measuredWidthRef.current == null || measuredWidthRef.current === widthCells;
 
             measuredWidthRef.current = widthCells;
 
-            return {
-                rows: fittedRows({
+            if (shape.kind === 'spark') {
+                const fit = fittedRows({
                     chrome,
-                    plot: needed,
+                    plot: plotHeight(shape, metrics),
                     cell,
                     shape,
                     current: sameWidth ? heightRef.current : undefined,
-                }),
-                settled: !rows || !!layout?.settled,
+                });
+
+                return {
+                    rows: fit,
+                    settled,
+                    shaped: false,
+                    flex: { min: fit, max: fit, ideal: fit },
+                    asked: ask,
+                };
+            }
+
+            const floor = pitchFloor(!!layout?.wrapped);
+            const own: PlotShape =
+                shape.kind === 'rows' ? { ...shape, pitch: clampPitch(shape.pitch, floor) } : shape;
+            const flex = flexRows(own, metrics, floor);
+
+            if (ask != null) {
+                const target = shapeForRows(own, ask, metrics, floor);
+
+                // A ranking's band is a low reading until its layout settles.
+                if (settled && !sameShape(target, shape)) {
+                    if (target.kind === 'ratio') {
+                        onRatio?.(target.ratio);
+                    } else if (target.kind === 'rows') {
+                        onPitch?.(target.pitch);
+                    }
+                }
+
+                return {
+                    rows: fittedRows({
+                        chrome,
+                        plot: plotHeight(target, metrics),
+                        cell,
+                        shape: target,
+                    }),
+                    settled,
+                    shaped: true,
+                    flex,
+                    asked: ask,
+                };
+            }
+
+            const fit = fittedRows({
+                chrome,
+                plot: plotHeight(own, metrics),
+                cell,
+                shape: own,
+                current: sameWidth ? heightRef.current : undefined,
+            });
+
+            return {
+                rows: Math.min(Math.max(fit, flex.min), flex.max),
+                settled,
+                shaped: true,
+                flex,
             };
         },
-        [shape, rows, widthCells],
+        [shape, rows, widthCells, ask, onRatio, onPitch],
     );
 
     // One value per set of measuring inputs. The view is not among them,
-    // because a switch remounts the card (see CardBody).
+    // because a switch remounts the card (see CardBody). The shape and the
+    // ask are, so a new shape measures again and a new ask is answered.
     const token = useMemo(
-        () => ({ widget, widthCells, title: extras.title, note: extras.note, fontsReady }),
-        [widget, widthCells, extras.title, extras.note, fontsReady],
+        () => ({
+            widget,
+            widthCells,
+            shape,
+            ask,
+            title: extras.title,
+            note: extras.note,
+            fontsReady,
+        }),
+        [widget, widthCells, shape, ask, extras.title, extras.note, fontsReady],
     );
-    // The rows the card last asked for, so a height it did not ask for can
-    // be told from its own fit's answer (clamped or not).
-    const requestedRef = useRef<number | null>(null);
-    const fit = useCallback(
-        (cells: number) => {
-            requestedRef.current = cells;
-            onFit(cells);
-        },
-        [onFit],
-    );
-    const onLayout = useFittedRows({ cardRef, widthCells, token, measure, onFit: fit });
+    const onLayout = useFittedRows({ cardRef, widthCells, token, measure, onFit });
 
-    // A height the user dragged becomes the card's ratio. Only once the card
-    // has fitted (the spawned or restored height is not the user's), only at
-    // the width of that fit (a new width's height is the fit's to answer),
-    // and only where the plot holds a ratio.
+    // The body fades in its new form when the card switches between the
+    // readable card and the sparkline. The fade stays under reduced motion:
+    // it moves nothing.
+    const formRef = useRef(spark);
+
     useEffect(() => {
         const card = cardRef.current;
 
-        if (
-            !card ||
-            heightCells == null ||
-            requestedRef.current == null ||
-            heightCells === requestedRef.current ||
-            measuredWidthRef.current !== widthCells ||
-            shape.kind !== 'ratio'
-        ) {
+        if (formRef.current === spark || !card) {
             return;
         }
 
-        requestedRef.current = heightCells;
+        formRef.current = spark;
 
-        const cell = gridCell();
-        const { chrome, plotWidth } = cardMetrics(card, plotRef.current, widthCells, cell);
-        const next = plotRatio({ heightCells, chrome, plotWidth, cell });
-
-        if (next != null && next !== shape.ratio) {
-            onRatio?.(next);
+        for (const child of card.children) {
+            child.animate([{ opacity: 0 }, { opacity: 1 }], FORM_FADE);
         }
-    }, [heightCells, widthCells, shape, onRatio]);
+    }, [spark]);
 
     // Legend clicks park series here — a hidden series greys its legend
     // entry and drops out of the plot (the scale re-fits live).
@@ -201,7 +299,7 @@ const ChartCard = ({
 
     // The series the plot's hover names. The legend fades the others' entries.
     const [focusedSeries, setFocusedSeries] = useState<number | null>(null);
-    const showLegend = legendShown(widget);
+    const showLegend = !spark && legendShown(widget);
 
     const toggleSeries = (index: number) =>
         setHiddenSeries((prev) =>
@@ -221,10 +319,11 @@ const ChartCard = ({
                 rows,
                 fontsReady,
                 legend: showLegend,
+                spark,
                 onLayout,
                 onFocus: setFocusedSeries,
             }),
-        [widget, scale, theme, rows, fontsReady, showLegend, onLayout],
+        [widget, scale, theme, rows, fontsReady, showLegend, spark, onLayout],
     );
     const barData = useMemo(
         () => ({
@@ -264,8 +363,42 @@ const ChartCard = ({
     // away (QA-57).
     const names = useMemo(() => legendLabels(widget.series.map((s) => s.label)), [widget]);
 
+    // A sparkline names its figures only on hover, so a keyboard reaches
+    // them through the plot: focus shows the latest point, and the arrow
+    // keys step along the points that hold a value.
+    const [sparkPoint, setSparkPoint] = useState<number | null>(null);
+    const values = widget.series[0]?.values ?? [];
+    const valued = values.flatMap((value, index) => (value == null ? [] : [index]));
+
+    useEffect(() => {
+        const chart = chartRef.current;
+
+        if (!spark || !chart) {
+            return;
+        }
+
+        const active = sparkPoint == null ? [] : [{ datasetIndex: 0, index: sparkPoint }];
+
+        chart.setActiveElements(active);
+        chart.tooltip?.setActiveElements(active, { x: 0, y: 0 });
+        chart.update();
+    }, [spark, sparkPoint]);
+
+    const stepSpark = (event: KeyboardEvent<HTMLDivElement>) => {
+        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        const at = sparkPoint == null ? -1 : valued.indexOf(sparkPoint);
+        const next = valued[at + step];
+
+        if (step === 0 || next == null) {
+            return;
+        }
+
+        event.preventDefault();
+        setSparkPoint(next);
+    };
+
     return (
-        <article ref={cardRef} className={cardStyles.card}>
+        <article ref={cardRef} className={classNames(cardStyles.card, spark && styles.spark)}>
             <CardHead {...extras} />
 
             {showLegend && (
@@ -301,19 +434,40 @@ const ChartCard = ({
                 </ul>
             )}
 
-            <div ref={plotRef} className={styles.plot}>
+            <div
+                ref={plotRef}
+                className={styles.plot}
+                {...(spark && {
+                    tabIndex: 0,
+                    onFocus: (event: FocusEvent<HTMLDivElement>) => {
+                        if (event.currentTarget.matches(':focus-visible')) {
+                            setSparkPoint(valued.at(-1) ?? null);
+                        }
+                    },
+                    onBlur: () => setSparkPoint(null),
+                    onKeyDown: stepSpark,
+                })}
+            >
                 {line ? (
-                    <Line data={lineData} options={options} role="img" aria-label={alt} />
+                    <Line
+                        ref={chartRef}
+                        data={lineData}
+                        options={options}
+                        role="img"
+                        aria-label={alt}
+                    />
                 ) : (
                     <Bar data={barData} options={options} role="img" aria-label={alt} />
                 )}
             </div>
-            <CardChrome
-                source={widget.source}
-                info={widget.info}
-                onInfo={extras.onInfo}
-                note={extras.note}
-            />
+            {!spark && (
+                <CardChrome
+                    source={widget.source}
+                    info={widget.info}
+                    onInfo={extras.onInfo}
+                    note={extras.note}
+                />
+            )}
         </article>
     );
 };

@@ -88,6 +88,9 @@ export type WhiteboardProps = {
     // the parent, so it persists and a share holds it).
     ratios: Record<string, number>;
     onRatioChange: (id: string, ratio: number) => void;
+    // Per-card row pitch of a ranking, held the same way.
+    pitches?: Record<string, number>;
+    onPitchChange?: (id: string, pitch: number) => void;
     // Card menu → Share (link / embed of that one card).
     onShare?: (id: string) => void;
     // Card download button → Download Data (that card's rows).
@@ -141,6 +144,8 @@ const Whiteboard = ({
     onViewChange,
     ratios,
     onRatioChange,
+    pitches,
+    onPitchChange,
     onShare,
     onDownload,
     readOnly = false,
@@ -528,9 +533,15 @@ const Whiteboard = ({
                                 theme={theme}
                                 widthCells={slot.w}
                                 heightCells={slot.h}
-                                onFit={(rows) => fitRows(widget.id, rows)}
+                                onFit={(report) => fitRows(widget.id, report.rows)}
                                 ratio={ratios[widget.id]}
                                 onRatio={(ratio) => onRatioChange(widget.id, ratio)}
+                                pitch={pitches?.[widget.id]}
+                                onPitch={
+                                    onPitchChange
+                                        ? (pitch) => onPitchChange(widget.id, pitch)
+                                        : undefined
+                                }
                                 extras={extras}
                             />
                         </div>

@@ -39,18 +39,20 @@ const TABLE_ROWS_MIN = tableRows({
 });
 
 // Card footprints in cells: cards SPAWN at the default size, and the corner
-// grip takes every width between min and max.
+// grip takes every width between min and max of the widget's kind. The width
+// a card may take in its current view is widthRange's.
 //
 // A stat card's grip takes its height from min to max, or up to the height
 // its slot already has, and never below the rows its content needs (the
 // slot's `need`, see gripRange and floorRange). Every other card has a
 // DERIVED height (see heightIsDerived): the card reports the rows
 // it needs and the slot takes them, between the minimum of the kind it reads
-// as (effectiveKind) and FITTED_ROWS_MAX. So `chart.h` is the floor of a
-// chart view, and `table.h` the floor of a table view, the smallest table
-// card (TABLE_ROWS_MIN). A fresh chart or
-// table takes the height its content is estimated to need (spawnSpan); their
-// default h serves cards placed without that estimate, such as the showcase.
+// as (effectiveKind) and FITTED_ROWS_MAX. A chart's own band (chartFit's
+// flexRows) bounds its height, so `chart.h` bounds nothing. `table.h` is the
+// floor of a table view, the smallest table card (TABLE_ROWS_MIN). A fresh
+// chart or table takes the height its content is estimated to need
+// (spawnSpan); their default h serves cards placed without that estimate,
+// such as the showcase.
 //
 // A stat card's height is budgeted, not guessed (QA-28). At rem(20) a cell,
 // its column needs: 32 padding, the title, the 20 gap under it, the number
@@ -79,17 +81,29 @@ export const SPAN_DEFAULT: Record<Widget['kind'], { w: number; h: number }> = {
 
 export const SPAN_MIN: Record<Widget['kind'], { w: number; h: number }> = {
     key_number: { w: 18, h: 9 },
-    chart: { w: 22, h: 13 },
-    table: { w: 22, h: TABLE_ROWS_MIN },
-    text: { w: 14, h: 3 },
+    chart: { w: 16, h: 1 },
+    table: { w: 16, h: TABLE_ROWS_MIN },
+    text: { w: 10, h: 3 },
 };
 
 export const SPAN_MAX: Record<Widget['kind'], { w: number; h: number }> = {
     key_number: { w: 26, h: 13 },
-    chart: { w: 34, h: 21 },
+    chart: { w: 34, h: FITTED_ROWS_MAX },
     table: { w: 34, h: FITTED_ROWS_MAX },
-    text: { w: 14, h: FITTED_ROWS_MAX },
+    text: { w: 24, h: FITTED_ROWS_MAX },
 };
+
+// Rows of empty space a table or a note may carry at its foot over what its
+// content needs, so the bottoms of a row can line up.
+export const CONTENT_PAD = 3;
+
+// A one-series line chart's sparkline width, and how far past a width
+// boundary the grip must go before the card switches form.
+export const SPARK_W = 10;
+export const SNAP_HYSTERESIS = 2;
+
+// The cells vertical bars take beyond one per category to stay readable.
+const BARS_EXTRA = 6;
 
 // Card-type filter tab → widget kind; everything else on the sheet fades down.
 export const FILTER_KIND: Record<string, Widget['kind']> = {
@@ -360,8 +374,8 @@ export const heightIsDerived = (widget: Widget, view: CardView | null): boolean 
 
 // Whether the user may set the card's height by its grip: a chart view whose
 // plot holds a ratio (a line or vertical bars). The height is derived still,
-// but from the card's own ratio, which the dragged height sets (see
-// chartFit's plotRatio). A ranking's rows and a table's rows are the
+// but from the card's own ratio, which a height asked of the card sets (see
+// chartFit's shapeForRows). A ranking's rows and a table's rows are the
 // content's. A stat card has no view, and its grip sets a height that is not
 // derived (gripRange).
 export const heightIsFree = (view: CardView | null, chartSource: ChartWidget | null): boolean =>
@@ -421,8 +435,9 @@ export const floorRange = (
 // The footprint a fresh card spawns at, estimated from its content so the
 // measured fit that follows moves it by a cell or two at most. A chart view
 // takes the height its shape needs at the default width. A table view takes
-// the width its columns need, within the table's span, and the height its
-// rows need at that width; an empty table keeps the default.
+// the width its columns need, from the default width to the table's widest,
+// and the height its rows need at that width; an empty table keeps the
+// default.
 export const spawnSpan = (
     widget: Widget,
     { view, chartSource }: ResolvedView,
@@ -442,7 +457,7 @@ export const spawnSpan = (
         }
 
         const display = tableDisplay(table);
-        const w = clamp(tableWidthCells(display), SPAN_MIN.table.w, SPAN_MAX.table.w);
+        const w = clamp(tableWidthCells(display), SPAN_DEFAULT.table.w, SPAN_MAX.table.w);
 
         return { w, h: clamp(tableRows({ widget: table, widthCells: w, display }), min, max) };
     }
@@ -455,4 +470,60 @@ export const spawnSpan = (
         w: span.w,
         h: clamp(estimatedRows(chartSource, view === 'chart-line', span.w), min, max),
     };
+};
+
+// --- Widths and the sparkline -------------------------------------------------
+
+// Whether a card in this view may be a sparkline: a line view of exactly one
+// series.
+const sparkCapable = (widget: Widget, view: CardView | null): boolean =>
+    view === 'chart-line' && chartSourceOf(widget)?.series.length === 1;
+
+// The widths in cells a card reads in its current view. Vertical bars need a
+// cell per category and some room besides. A one-series line chart may also
+// be a sparkline at SPARK_W, under this range (isSparkline).
+export const widthRange = (widget: Widget, view: CardView | null): { min: number; max: number } => {
+    const kind = effectiveKind(widget, view ?? undefined);
+    const chart = kind === 'chart' ? chartSourceOf(widget) : null;
+    const max = SPAN_MAX[kind].w;
+
+    if (chart && view === 'chart-bar' && !chart.horizontal) {
+        return {
+            min: Math.min(max, Math.max(SPAN_MIN.chart.w, chart.categories.length + BARS_EXTRA)),
+            max,
+        };
+    }
+
+    return { min: SPAN_MIN[kind].w, max };
+};
+
+// Whether the card draws as a sparkline at `w` cells: a one-series line view
+// narrower than its readable width. A width of 0 is one the caller does not
+// know, and draws the readable card.
+export const isSparkline = (widget: Widget, view: CardView | null, w: number): boolean =>
+    sparkCapable(widget, view) && w > 0 && w < widthRange(widget, view).min;
+
+// The width the grip gives a card when the pointer asks for `requested`
+// cells, from the card's width `from`. No width lies between the sparkline
+// and the readable minimum: the readable card holds at its minimum until the
+// pointer is SNAP_HYSTERESIS cells under it, then snaps to SPARK_W, and a
+// sparkline holds until the pointer is SNAP_HYSTERESIS cells past SPARK_W.
+export const snapWidth = (
+    widget: Widget,
+    view: CardView | null,
+    requested: number,
+    from: number,
+): number => {
+    const { min, max } = widthRange(widget, view);
+    const readable = clamp(requested, min, max);
+
+    if (!sparkCapable(widget, view)) {
+        return readable;
+    }
+
+    if (isSparkline(widget, view, from)) {
+        return requested >= SPARK_W + SNAP_HYSTERESIS ? readable : SPARK_W;
+    }
+
+    return requested <= min - SNAP_HYSTERESIS ? SPARK_W : readable;
 };

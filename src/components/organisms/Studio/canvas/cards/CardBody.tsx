@@ -3,8 +3,8 @@ import KeyNumberCard from './KeyNumberCard';
 import LivePlaceholder from './LivePlaceholder';
 import TableCard from './TableCard';
 import TextCard from './TextCard';
-import type { CardExtras } from './types';
-import { type CardView, tableOf } from '../layout';
+import type { CardExtras, FitReport } from './types';
+import { type CardView, isSparkline, tableOf } from '../layout';
 
 import type { ChartWidget, Widget } from '@/lib/chat/widgets';
 import type { ThemeDerived } from '@/lib/studio/theme';
@@ -16,16 +16,22 @@ type CardBodyProps = {
     chartSource: ChartWidget | null;
     scale: number;
     theme: ThemeDerived;
-    // Every card reports the rows its content needs. A stat card's slot only
-    // grows to them (useSlots' fitRows).
+    // Every card reports the rows its content needs, with the heights it can
+    // take (FitReport). A stat card's slot only grows to them (useSlots'
+    // fitRows). A one-series line view narrower than its readable width
+    // draws as a sparkline (layout's isSparkline).
     widthCells: number;
     // The card's current height in cells. A chart keeps it while it fits.
     heightCells?: number;
-    onFit: (rows: number) => void;
-    // A chart's plot ratio when the user has set one, and where a height
-    // the user drags reports the ratio it stands for (see ChartCard).
+    onFit: (report: FitReport) => void;
+    // A chart's plot ratio or a ranking's row pitch when one is set, and
+    // where a height asked of the card (`ask`, in cells) reports the shape
+    // that gives it (see ChartCard).
     ratio?: number;
     onRatio?: (ratio: number) => void;
+    pitch?: number;
+    onPitch?: (pitch: number) => void;
+    ask?: number;
     extras: CardExtras;
 };
 
@@ -46,6 +52,9 @@ const CardBody = ({
     onFit,
     ratio,
     onRatio,
+    pitch,
+    onPitch,
+    ask,
     extras,
 }: CardBodyProps) => {
     // A live share's data card holds nothing to draw until its refresh
@@ -87,6 +96,10 @@ const CardBody = ({
                 onFit={onFit}
                 ratio={ratio}
                 onRatio={onRatio}
+                pitch={pitch}
+                onPitch={onPitch}
+                ask={ask}
+                spark={isSparkline(widget, view, widthCells)}
                 {...extras}
             />
         );

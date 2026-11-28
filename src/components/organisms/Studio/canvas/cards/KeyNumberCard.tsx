@@ -6,8 +6,9 @@ import { useCallback, useMemo, useRef } from 'react';
 import styles from './Card.module.scss';
 import CardChrome from './CardChrome';
 import CardHead from './CardHead';
-import type { CardExtras } from './types';
-import { cardEdges, type Fit, useFittedRows, useFontsReady } from './useFittedRows';
+import type { CardExtras, FitReport } from './types';
+import { cardEdges, contentFit, type Fit, useFittedRows, useFontsReady } from './useFittedRows';
+import { SPAN_MAX } from '../layout';
 
 import type { KeyNumberWidget } from '@/lib/chat/widgets';
 import { CARD_BORDERS } from '@/lib/studio/chartFit';
@@ -17,6 +18,7 @@ import { keyNumberFace } from '@/lib/studio/statFace';
 // muted caption close under it (unit, price basis, period, change), then
 // the source and the user's note. The card reports the rows its content
 // needs. Its slot grows to them and the grip stops there (useSlots' fitRows).
+// A pad may hold it up to the stat span, or at its need when that is taller.
 const KeyNumberCard = ({
     widget,
     widthCells,
@@ -25,7 +27,7 @@ const KeyNumberCard = ({
 }: {
     widget: KeyNumberWidget;
     widthCells: number;
-    onFit: (rows: number) => void;
+    onFit: (report: FitReport) => void;
 } & CardExtras) => {
     const { amount, suffix, caption } = keyNumberFace(widget);
     const cardRef = useRef<HTMLElement>(null);
@@ -54,7 +56,9 @@ const KeyNumberCard = ({
 
             // A fifth of a cell of slack, as in TableCard and TextCard, falls
             // inside the card's bottom padding.
-            return { rows: Math.max(1, Math.ceil(px / cell - 0.2)), settled: true };
+            const rows = Math.max(1, Math.ceil(px / cell - 0.2));
+
+            return contentFit(rows, Math.max(SPAN_MAX.key_number.h, rows));
         },
         [fontsReady],
     );

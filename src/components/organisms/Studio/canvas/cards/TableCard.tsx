@@ -7,8 +7,9 @@ import cardStyles from './Card.module.scss';
 import styles from './TableCard.module.scss';
 import CardChrome from './CardChrome';
 import CardHead from './CardHead';
-import type { CardExtras } from './types';
-import { cardEdges, type Fit, useFittedRows, useFontsReady } from './useFittedRows';
+import type { CardExtras, FitReport } from './types';
+import { cardEdges, contentFit, type Fit, useFittedRows, useFontsReady } from './useFittedRows';
+import { CONTENT_PAD } from '../layout';
 
 import Icon from '@/components/atoms/Icon/Icon';
 import type { TableWidget } from '@/lib/chat/widgets';
@@ -51,7 +52,7 @@ const TableCard = ({
 }: {
     widget: TableWidget;
     widthCells: number;
-    onFit: (rows: number) => void;
+    onFit: (report: FitReport) => void;
 } & CardExtras) => {
     const { view } = useMemo(() => tableDisplay(widget), [widget]);
     const [sort, setSort] = useState<TableSort | null>(null);
@@ -108,7 +109,9 @@ const TableCard = ({
         px += table.offsetHeight + scrollbar;
 
         // A fifth of a cell of slack absorbs fluid rounding (see TextCard).
-        return { rows: Math.max(1, Math.ceil(px / cell - 0.2)), settled: true };
+        const rows = Math.max(1, Math.ceil(px / cell - 0.2));
+
+        return contentFit(rows, rows + CONTENT_PAD);
     }, []);
 
     // One value per set of measuring inputs. Sorting reorders rows of one
