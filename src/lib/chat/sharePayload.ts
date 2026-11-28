@@ -93,14 +93,18 @@ export type SlottedCanvas =
     // The ids of the shown data cards a live share cannot hold.
     | { unslotted: string[] };
 
+/** The most cards dfo-apis takes on a share (`MAX_SHARE_CARDS`). */
+export const SHARE_MAX_CARDS = 24;
+
 /**
- * The slots of a canvas or card share and its payload widgets. The data
- * cards the canvas shows (`savedCanvasWidgetsOf`) get a slot each, in that order,
- * when they have a ref. Two cards drawing the same revision get one each. A
- * live share needs a slot for every shown data card, and holds every data
- * card, shown or not, because live share pages show none of the numbers
- * stored with the share. A snapshot keeps a card with no ref, and every card
- * it does not show, as stored.
+ * The slots of a Studio share and its payload widgets. The data cards the
+ * canvas shows (`savedCanvasWidgetsOf`) get a slot each, in that order, when
+ * they have a ref. Two cards drawing the same revision get one each. A live
+ * share needs a slot for every shown data card, and holds every data card,
+ * shown or not, because live share pages show none of the numbers stored
+ * with the share. A snapshot slots its first `SHARE_MAX_CARDS` shown cards
+ * with a ref, and keeps the rest, a card with no ref, and every card it does
+ * not show, as stored.
  */
 export const slotCanvas = (saved: SavedConversation, mode: ShareMode): SlottedCanvas => {
     const slots: ShareSlot[] = [];
@@ -116,10 +120,12 @@ export const slotCanvas = (saved: SavedConversation, mode: ShareMode): SlottedCa
 
         const slot = slotOf(widget as StoredWidget);
 
-        if (slot) {
+        // A live share keeps a slot for every card: one over the cap is
+        // refused before it is made (`liveCardsRefusal`).
+        if (slot && (mode === 'live' || slots.length < SHARE_MAX_CARDS)) {
             slotIndex.set(widget as StoredWidget, slots.length);
             slots.push(slot);
-        } else {
+        } else if (!slot) {
             unslotted.push(widget.id);
         }
     }
@@ -175,9 +181,11 @@ export type StudioShareBody = {
 
 /**
  * What `POST /api/share` sends dfo-apis for a Studio share of `kind`, or
- * the ids of the data cards that keep it from being live. A card share
- * whose card has no ref has no slot, which dfo-apis refuses (a card share
- * takes 1 to 24 cards).
+ * the ids of the data cards that keep it from being live. Every kind places
+ * its cards through `slotCanvas`; a conversation share, always a snapshot,
+ * also keeps its messages and activity in the payload. A card share whose
+ * card has no ref has no slot, which dfo-apis refuses (a card share takes 1
+ * to `SHARE_MAX_CARDS` cards).
  */
 export const studioShareBody = ({
     saved,
@@ -193,10 +201,6 @@ export const studioShareBody = ({
     const data = pruneForShare(saved, kind, cardId);
     const title = studioShareTitle(data, { kind, mode, cardId, savedTitle: saved.title });
     const latest = mode === 'live';
-
-    if (kind === 'conversation') {
-        return { kind, latest, title, cards: [], payload: viewerCopy(data) };
-    }
 
     const slotted = slotCanvas(data, mode);
 

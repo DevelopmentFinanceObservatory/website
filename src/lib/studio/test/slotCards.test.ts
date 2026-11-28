@@ -28,9 +28,12 @@ beforeEach(nextCache.clear);
 
 const NOTE = { kind: 'text', id: 'n1', turn: 1, title: 'Mine', body: 'Words' };
 
-const recordOf = (mode: 'live' | 'snapshot'): ShareRecord => ({
+const recordOf = (
+    mode: 'live' | 'snapshot',
+    { kind = 'canvas', messages = [] }: { kind?: ShareRecord['kind']; messages?: unknown[] } = {},
+): ShareRecord => ({
     id: 'Ab3dEf7h',
-    kind: 'canvas',
+    kind,
     mode,
     title: 'Aid',
     slots: [{ slot: 1, card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME } }],
@@ -40,7 +43,7 @@ const recordOf = (mode: 'live' | 'snapshot'): ShareRecord => ({
         componentRefs: [],
         title: 'Aid',
         updatedAt: 1,
-        messages: [],
+        messages,
         turnCount: 1,
         pinnedIds: [],
         removedIds: [],
@@ -194,6 +197,20 @@ test("a snapshot's slotted cards are drawn on the server on the frame each slot 
     assert.deepEqual((await readRecordView(deps, record)).served, {
         c1: { card: { component_id: 'cmp_a', revision: 2 }, frame: MOVED_FRAME },
     });
+});
+
+test("a conversation share's slotted cards are drawn from slots and its prose from the payload", async () => {
+    const messages = [{ role: 'user', text: 'aid' }];
+    const record = recordOf('snapshot', { kind: 'conversation', messages });
+    const view = await sharedViewOfRecord(depsOf(record).deps, record);
+    const [chart, table] = view.saved.widgets;
+
+    assert.deepEqual(view.undrawn, []);
+    assert.deepEqual(view.slots, { c1: 1 });
+    assert.ok(chart?.kind === 'chart');
+    assert.ok(chart.series.length > 0 && chart.title);
+    assert.deepEqual(table, { kind: 'table', id: 'c2', turn: 1 });
+    assert.deepEqual(view.saved.messages, messages);
 });
 
 const servedEntry = (slot: number, frame: typeof DATASET_FRAME | null, at: string) => ({
