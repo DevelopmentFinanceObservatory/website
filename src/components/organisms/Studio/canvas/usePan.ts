@@ -6,11 +6,11 @@ import { scrollerOf } from './board';
 import { cardPressAction } from './cardPress';
 
 /**
- * Grab-the-background panning: the empty sheet drags the view around, and
- * so do the cards wherever cardPress.ts says a press pans (touch on card
+ * Grab-the-background panning: the empty sheet drags the view up and down,
+ * and so do the cards wherever cardPress.ts says a press pans (touch on card
  * content, any card on a read-only canvas). The view eases
  * toward the grab point viscously while held, and glides out on decaying
- * momentum after release. `flyTo` scrolls smoothly to a board point,
+ * momentum after release. `flyTo` scrolls smoothly to a board height,
  * killing any lingering glide first (its frame loop would fight the flight).
  */
 const PAN_FOLLOW = 0.25;
@@ -20,9 +20,9 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>) => {
     const [panning, setPanning] = useState(false);
     // Pointer + scroll offsets at pan start, the eased target while held,
     // and the glide velocity after release.
-    const startRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
-    const targetRef = useRef<{ x: number; y: number } | null>(null);
-    const velRef = useRef({ x: 0, y: 0 });
+    const startRef = useRef<{ y: number; top: number } | null>(null);
+    const targetRef = useRef<number | null>(null);
+    const velRef = useRef(0);
     const rafRef = useRef(0);
     // Distinguishes a plain click on the sheet (→ test shockwave) from the
     // tail end of a pan — and remembers whether the press landed on a card
@@ -44,28 +44,21 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>) => {
 
         const target = targetRef.current;
 
-        if (target) {
-            const nextX = scroller.scrollLeft + (target.x - scroller.scrollLeft) * PAN_FOLLOW;
-            const nextY = scroller.scrollTop + (target.y - scroller.scrollTop) * PAN_FOLLOW;
+        if (target !== null) {
+            const nextY = scroller.scrollTop + (target - scroller.scrollTop) * PAN_FOLLOW;
 
-            velRef.current = {
-                x: nextX - scroller.scrollLeft,
-                y: nextY - scroller.scrollTop,
-            };
-            scroller.scrollTo(nextX, nextY);
+            velRef.current = nextY - scroller.scrollTop;
+            scroller.scrollTo({ top: nextY });
         } else {
-            velRef.current = {
-                x: velRef.current.x * PAN_DECAY,
-                y: velRef.current.y * PAN_DECAY,
-            };
+            velRef.current *= PAN_DECAY;
 
-            if (Math.abs(velRef.current.x) < 0.3 && Math.abs(velRef.current.y) < 0.3) {
+            if (Math.abs(velRef.current) < 0.3) {
                 rafRef.current = 0;
 
                 return;
             }
 
-            scroller.scrollBy(velRef.current.x, velRef.current.y);
+            scroller.scrollBy({ top: velRef.current });
         }
 
         rafRef.current = requestAnimationFrame(frame);
@@ -97,16 +90,11 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>) => {
 
         const scroller = scrollerOf(boardRef);
 
-        startRef.current = {
-            x: event.clientX,
-            y: event.clientY,
-            left: scroller?.scrollLeft ?? 0,
-            top: scroller?.scrollTop ?? 0,
-        };
+        startRef.current = { y: event.clientY, top: scroller?.scrollTop ?? 0 };
         movedRef.current = false;
         fromCardRef.current = !!(event.target as HTMLElement).closest('article');
-        targetRef.current = { x: startRef.current.left, y: startRef.current.top };
-        velRef.current = { x: 0, y: 0 };
+        targetRef.current = startRef.current.top;
+        velRef.current = 0;
         setPanning(true);
         cancelAnimationFrame(rafRef.current);
         rafRef.current = requestAnimationFrame(frame);
@@ -116,14 +104,11 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>) => {
         const start = startRef.current;
 
         if (start) {
-            if (Math.abs(event.clientX - start.x) + Math.abs(event.clientY - start.y) > 5) {
+            if (Math.abs(event.clientY - start.y) > 5) {
                 movedRef.current = true;
             }
 
-            targetRef.current = {
-                x: Math.max(0, start.left - (event.clientX - start.x)),
-                y: Math.max(0, start.top - (event.clientY - start.y)),
-            };
+            targetRef.current = Math.max(0, start.top - (event.clientY - start.y));
         }
     };
 
@@ -142,17 +127,14 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>) => {
     const stopGlide = useCallback(() => {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = 0;
-        velRef.current = { x: 0, y: 0 };
+        velRef.current = 0;
     }, []);
 
-    // Fly the view so that board point (cx, cy) sits in the middle.
-    const flyTo = (cx: number, cy: number, viewWidth: number, viewHeight: number) => {
+    // Fly the view so that board height `cy` sits in the middle. `_cx` and
+    // `_viewWidth` are unused; Whiteboard.tsx still passes them.
+    const flyTo = (_cx: number, cy: number, _viewWidth: number, viewHeight: number) => {
         stopGlide();
-        scrollerOf(boardRef)?.scrollTo({
-            left: cx - viewWidth / 2,
-            top: cy - viewHeight / 2,
-            behavior: 'smooth',
-        });
+        scrollerOf(boardRef)?.scrollTo({ top: cy - viewHeight / 2, behavior: 'smooth' });
     };
 
     return {

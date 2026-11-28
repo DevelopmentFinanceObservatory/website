@@ -2,13 +2,13 @@ import classNames from 'classnames';
 import { useEffect, useState } from 'react';
 
 import styles from './BeaconLayer.module.scss';
-import type { Beacon } from './beacons';
+import type { Beacon, BeaconEdge } from './beacons';
 
-// The arrow glyph (shaft + head), spun straight toward the card.
-const Arrow = ({ deg }: { deg: number }) => (
+// The arrow glyph (shaft + head), turned up or down toward the card.
+const Arrow = ({ edge }: { edge: BeaconEdge }) => (
     <svg
         className={styles.beaconArrow}
-        style={{ rotate: `${deg}deg` }}
+        style={{ rotate: edge === 'top' ? '-90deg' : '90deg' }}
         viewBox="0 0 10 10"
         aria-hidden="true"
     >
@@ -17,14 +17,12 @@ const Arrow = ({ deg }: { deg: number }) => (
 );
 
 const EDGE_CLASS = {
-    left: styles.beaconLeft,
-    right: styles.beaconRight,
     top: styles.beaconTop,
     bottom: styles.beaconBottom,
 };
 
 /**
- * Zero-size sticky anchor pinned to the view's corner — beacons inside are
+ * Zero-size sticky anchor pinned to the view's top-left corner — beacons inside are
  * positioned in VIEW space, so scrolling/panning never moves them.
  * Collapsed: an arrow in a circle; hover expands to the list, one clickable
  * row per card. A finger has no hover: its first tap opens the list, a
@@ -93,7 +91,7 @@ const BeaconLayer = ({
                     }}
                 >
                     <span className={styles.beaconBadge}>
-                        <Arrow deg={beacon.deg} />
+                        <Arrow edge={beacon.edge} />
                         {beacon.items.length > 1 && (
                             <span className={styles.beaconCount}>{beacon.items.length}</span>
                         )}
@@ -110,7 +108,7 @@ const BeaconLayer = ({
                                     onFly(item.cx, item.cy);
                                 }}
                             >
-                                <Arrow deg={item.deg} />
+                                <Arrow edge={beacon.edge} />
                                 <span className={styles.beaconTitle}>{item.title}</span>
                             </button>
                         ))}
