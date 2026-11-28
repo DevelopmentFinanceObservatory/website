@@ -185,7 +185,7 @@
 // The sparkline: a one-line title over the bare line, and a plot the
 // keyboard can focus to read its points.
 .spark {
-    [data-drag-handle] > p {
+    .sparkTitle > p {
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -196,4 +196,53 @@
         outline: 1px solid var(--color-sage-dark);
         outline-offset: 2px;
     }
+}
+
+// The title and its More Info mark share the line, and the title gives way.
+.sparkTitle {
+    @include flex(row, flex-start, center);
+
+    min-width: 0;
+}
+
+// A 24 px target around the foot's 10 px info mark. The negative margins
+// keep its box inside the title's line, so the head and the plot keep their
+// heights.
+.sparkInfo {
+    @include flex(row, center, center);
+
+    flex-shrink: 0;
+    width: rem(24);
+    height: rem(24);
+    margin: rem(-6) rem(-7) rem(-6) 0;
+    padding: 0;
+    color: var(--th-caption, var(--color-gray-1500));
+    cursor: pointer;
+    background: none;
+    border: 0;
+    transition: opacity 0.2s ease;
+
+    &:hover {
+        opacity: 0.6;
+    }
+
+    &:focus-visible {
+        outline: 1px solid var(--color-sage-dark);
+        outline-offset: -2px;
+    }
+}
+
+.sparkInfoIcon {
+    display: block;
+    width: rem(10);
+    height: rem(10);
+}
+
+.srOnly {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+    clip-path: inset(50%);
 }

@@ -7,6 +7,7 @@ import {
     type KeyboardEvent,
     useCallback,
     useEffect,
+    useId,
     useMemo,
     useRef,
     useState,
@@ -22,11 +23,13 @@ import {
 } from '../chart/chartSetup';
 import cardStyles from './Card.module.scss';
 import styles from './ChartCard.module.scss';
+import CardActions from './CardActions';
 import CardChrome from './CardChrome';
 import CardHead from './CardHead';
 import type { CardExtras, FitReport } from './types';
 import { cardEdges, type Fit, useFittedRows, useFontsReady } from './useFittedRows';
 
+import Icon from '@/components/atoms/Icon/Icon';
 import type { ChartWidget } from '@/lib/chat/widgets';
 import { chartAlt } from '@/lib/studio/chartAlt';
 import {
@@ -41,6 +44,7 @@ import {
     shapeForRows,
     SPARK_SHAPE,
 } from '@/lib/studio/chartFit';
+import { tooltipUnit, tooltipValue } from '@/lib/studio/chartValue';
 import { legendLabels } from '@/lib/studio/seriesLabels';
 import type { ThemeDerived } from '@/lib/studio/theme';
 
@@ -115,6 +119,28 @@ const FORM_FADE: KeyframeAnimationOptions = {
 // `spark` draws the card as a sparkline, a one-line title over the bare line
 // with the hover dot and tooltip. The legend, axes and source foot are left
 // out, and the card's menu stays in its head.
+// A sparkline's head: CardHead's row with the foot's More Info mark after
+// the title, since a sparkline has no foot.
+const SparkHead = (extras: CardExtras) => (
+    <header className={cardStyles.cardHead} data-drag-handle="">
+        <div className={styles.sparkTitle}>
+            <p className={cardStyles.cardTitle}>{extras.title}</p>
+            {extras.onInfo && (
+                <button
+                    type="button"
+                    className={styles.sparkInfo}
+                    aria-label="More Info about this card"
+                    title="More Info"
+                    onClick={extras.onInfo}
+                >
+                    <Icon name="info" className={styles.sparkInfoIcon} />
+                </button>
+            )}
+        </div>
+        <CardActions {...extras} />
+    </header>
+);
+
 const ChartCard = ({
     widget,
     line,
@@ -368,6 +394,10 @@ const ChartCard = ({
     // them through the plot: focus shows the latest point, and the arrow
     // keys step along the points that hold a value.
     const [sparkPoint, setSparkPoint] = useState<number | null>(null);
+    // The point's line for a screen reader, the tooltip's text written into
+    // a polite live region once Chart.js has filled the tooltip.
+    const sparkSayRef = useRef<HTMLSpanElement>(null);
+    const sparkHintId = useId();
     const values = widget.series[0]?.values ?? [];
     const valued = values.flatMap((value, index) => (value == null ? [] : [index]));
 
@@ -383,6 +413,20 @@ const ChartCard = ({
         chart.setActiveElements(active);
         chart.tooltip?.setActiveElements(active, { x: 0, y: 0 });
         chart.update();
+
+        const say = sparkSayRef.current;
+        const point = chart.tooltip?.dataPoints?.[0];
+
+        if (say) {
+            const unit = tooltipUnit(chart);
+
+            say.textContent =
+                sparkPoint == null || !point
+                    ? ''
+                    : `${chart.tooltip?.title.join(' ') ?? ''}: ${tooltipValue(chart, point.parsed)}${
+                          unit ? ` ${unit}` : ''
+                      }`;
+        }
     }, [spark, sparkPoint]);
 
     const stepSpark = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -400,7 +444,7 @@ const ChartCard = ({
 
     return (
         <article ref={cardRef} className={classNames(cardStyles.card, spark && styles.spark)}>
-            <CardHead {...extras} />
+            {spark ? <SparkHead {...extras} /> : <CardHead {...extras} />}
 
             {showLegend && (
                 <ul className={styles.legend}>
@@ -440,6 +484,9 @@ const ChartCard = ({
                 className={styles.plot}
                 {...(spark && {
                     tabIndex: 0,
+                    role: 'group',
+                    'aria-label': alt,
+                    'aria-describedby': sparkHintId,
                     onFocus: (event: FocusEvent<HTMLDivElement>) => {
                         if (event.currentTarget.matches(':focus-visible')) {
                             setSparkPoint(valued.at(-1) ?? null);
@@ -459,6 +506,16 @@ const ChartCard = ({
                     />
                 ) : (
                     <Bar data={barData} options={options} role="img" aria-label={alt} />
+                )}
+                {/* Inside the plot, since cardMetrics counts every other
+                    child of the card as chrome. */}
+                {spark && (
+                    <div className={styles.srOnly} data-no-export="">
+                        <span id={sparkHintId}>
+                            Use the left and right arrow keys to read each value.
+                        </span>
+                        <span ref={sparkSayRef} aria-live="polite" />
+                    </div>
                 )}
             </div>
             {!spark && (
