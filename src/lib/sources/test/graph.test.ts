@@ -5,6 +5,7 @@ import test, { beforeEach } from 'node:test';
 import { nextCache } from '../../test/nextCacheStub.ts';
 
 import {
+    loadDatasetRef,
     loadSourceDoc,
     loadSources,
     toCard,
@@ -339,6 +340,30 @@ test('a failed catalogue read is rethrown without a read for 15 s, then read aga
         ['un/wfp'],
     );
     assert.equal(fetchMock.mock.callCount(), 2);
+});
+
+test('loadDatasetRef gives a Dataset and each of its Provenances the Dataset as canonical reference', async (t) => {
+    t.mock.method(globalThis, 'fetch', async () => json({ sources: [WFP, WORLD_BANK] }));
+
+    const cases: [string, string | null][] = [
+        [WDI.ref, WDI.ref],
+        ['dc/base/WorldBank_WDI', WDI.ref],
+        ['dcid:dc/base/WorldBank_WDI', WDI.ref],
+        ['provenance/WorldBankInternationalDebtStatistics', IDS.ref],
+        ['un/wfp', 'un/wfp'],
+        ['dc/base/NotInTheCatalogue', null],
+    ];
+
+    for (const [dcid, expected] of cases) {
+        assert.equal(await loadDatasetRef(dcid), expected, dcid);
+    }
+});
+
+test('loadDatasetRef gives null when the catalogue read fails, so the page still renders', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    t.mock.method(globalThis, 'fetch', async () => json({ code: 'busy' }, 503));
+
+    assert.equal(await loadDatasetRef(WDI.ref), null);
 });
 
 test('loadSourceDoc does not retry a 503', async (t) => {

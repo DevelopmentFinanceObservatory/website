@@ -1,7 +1,14 @@
 /**
  * A source page's schema.org `Dataset` block, built from the documentation
- * the page shows. Each property comes from a field of the document, and a
- * field the document leaves empty leaves its property out.
+ * the page shows. `url` is the page of the catalogue Dataset the source
+ * belongs to; every other property comes from a field of the document, and
+ * a field the document leaves empty leaves its property out.
+ *
+ * The block has no sameAs, distribution, citation or dateModified. No field
+ * marks a URL as this dataset's own page or as a file to download,
+ * `details.citation` is attribution text where Google reads Dataset.citation
+ * as a related academic work, and `license.last_update` is the date DFO
+ * imported the data, which can differ from the publisher's release.
  *
  * No `@/` imports, so `node --test` can load it.
  */
@@ -17,7 +24,7 @@ import {
 } from '../structuredData.ts';
 
 import type { SourceDoc } from './graph.ts';
-import { cleanDcid } from './url.ts';
+import { sourcePath } from './url.ts';
 
 type Organization = { '@type': 'Organization'; name: string };
 
@@ -27,12 +34,9 @@ export type SourceDataset = {
     name: string;
     description: string;
     url: string;
-    sameAs?: string;
     creator?: Organization;
     publisher?: Organization;
-    citation?: string;
     license?: Licence | string[];
-    dateModified?: string;
     temporalCoverage?: string;
     spatialCoverage?: { '@type': 'Place'; name: string }[];
     includedInDataCatalog: {
@@ -41,31 +45,14 @@ export type SourceDataset = {
         url: string;
         publisher: typeof DFO_ORGANIZATION;
     };
-    distribution?: { '@type': 'DataDownload'; contentUrl: string }[];
-};
-
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?)?$/;
-
-// An ISO date or datetime whose day exists in the calendar.
-const isCalendarDate = (value: string): boolean => {
-    const match = value.match(ISO_DATE);
-
-    if (!match) {
-        return false;
-    }
-
-    const [year, month, day] = match.slice(1).map(Number);
-    const date = new Date(Date.UTC(year, month - 1, day));
-
-    return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 };
 
 // "1970-2033" or "2021": the forms the graph writes years covered in.
 const YEARS = /^(\d{4})(?:\s*[-–]\s*(\d{4}))?$/;
 
-// The graph joins several URLs in one field with commas, and a URL can hold
-// a comma of its own (an SDMX query), so a list splits only where the next
-// URL starts.
+// The graph joins several licence URLs in one field with commas, and a URL
+// can hold a comma of its own, so a list splits only where the next URL
+// starts.
 const httpUrls = (value: string | null | undefined): string[] =>
     (value ?? '')
         .split(/,(?=\s*https?:)/i)
@@ -114,11 +101,12 @@ const descriptionOf = (name: string, publisher: string | null, doc: SourceDoc): 
 };
 
 /**
- * The Dataset block of the source `dcid`, or null when its document has no
- * name, which Google requires.
+ * The Dataset block of the source page for `datasetRef`, the page's
+ * canonical reference (see `loadDatasetRef`), or null when its document has
+ * no name, which Google requires.
  */
-export const sourceDataset = (dcid: string, doc: SourceDoc): SourceDataset | null => {
-    const { details, license, scope_and_units: scope } = doc;
+export const sourceDataset = (datasetRef: string, doc: SourceDoc): SourceDataset | null => {
+    const { details, scope_and_units: scope } = doc;
     const name = details.name_of_source?.trim();
 
     if (!name) {
@@ -130,24 +118,16 @@ export const sourceDataset = (dcid: string, doc: SourceDoc): SourceDataset | nul
     const publisher: Organization | undefined = publisherName
         ? { '@type': 'Organization', name: publisherName }
         : undefined;
-    const sameAs = httpUrl(details.source_url);
-    // Many sources give their web page as the data URL too. That page is
-    // the publisher's site, so it is the Dataset's sameAs and no download.
-    const downloads = httpUrls(details.source_data_url).filter((url) => url !== sameAs);
-    const lastUpdate = license.last_update?.trim();
 
     return {
         '@context': 'https://schema.org',
         '@type': 'Dataset',
         name,
         description: descriptionOf(name, publisherName, doc),
-        url: new URL(`/data/sources/${cleanDcid(dcid)}`, SITE_ORIGIN).href,
-        sameAs,
+        url: new URL(sourcePath(datasetRef), SITE_ORIGIN).href,
         creator: publisher,
         publisher,
-        citation: details.citation?.trim() || undefined,
         license: licenceOfDoc(doc),
-        dateModified: lastUpdate && isCalendarDate(lastUpdate) ? lastUpdate : undefined,
         temporalCoverage: temporalCoverageOf(scope.years_covered),
         spatialCoverage: scope.countries.length
             ? scope.countries.map((country) => ({ '@type': 'Place', name: country }))
@@ -158,8 +138,5 @@ export const sourceDataset = (dcid: string, doc: SourceDoc): SourceDataset | nul
             url: new URL('/data/sources', SITE_ORIGIN).href,
             publisher: DFO_ORGANIZATION,
         },
-        distribution: downloads.length
-            ? downloads.map((contentUrl) => ({ '@type': 'DataDownload', contentUrl }))
-            : undefined,
     };
 };

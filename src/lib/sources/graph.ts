@@ -242,6 +242,35 @@ const readSources = async (): Promise<SourceCard[]> => {
     );
 };
 
+/**
+ * The catalogue Dataset whose page documents `dcid`: the Dataset itself, or
+ * the Dataset holding it when it is one of its Provenances. The
+ * documentation door answers a Provenance with its Dataset's document, so
+ * both addresses show one page, and this is its canonical reference, the
+ * one the sitemap lists. Null when the catalogue holds neither, or when the
+ * catalogue read fails, which leaves the page without a canonical link
+ * rather than failing it. Memoised per server request.
+ */
+export const loadDatasetRef = cache(async (dcid: string): Promise<string | null> => {
+    const ref = cleanDcid(dcid);
+
+    try {
+        const catalogue = await readGraph<SourceCatalogue>('sources');
+        const datasets = (catalogue?.sources ?? []).flatMap((entry) => entry.datasets);
+        const dataset = datasets.find(
+            (candidate) =>
+                candidate.ref === ref ||
+                candidate.provenances.some((provenance) => provenance.ref === ref),
+        );
+
+        return dataset?.ref ?? null;
+    } catch (error) {
+        console.error(`sources: no canonical reference for "${ref}"`, error);
+
+        return null;
+    }
+});
+
 /** Every Dataset the platform publishes, as cards, in the catalogue's order.
  *  Safe to call from a server component. Throws when the read fails, and
  *  for FAILURE_TTL_MS after that rethrows the same error without reading. */
