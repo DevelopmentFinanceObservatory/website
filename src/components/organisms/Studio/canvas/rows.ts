@@ -60,8 +60,9 @@ export type LoadedPads = { pads?: Record<string, number>; keyNumber: (id: string
 
 const NO_PADS: LoadedPads = { keyNumber: () => false };
 
-// Two default 22-cell cards and the gap between them. New cards are composed
-// for a desktop-width board on any screen, and a narrower view wraps them.
+// Holds two default 22-cell cards and the gap between them, with a cell to
+// spare. New cards are composed for a desktop-width board on any screen, and
+// a narrower view wraps them.
 export const ARRIVAL_COLS = 46;
 
 export type { FitReport };
