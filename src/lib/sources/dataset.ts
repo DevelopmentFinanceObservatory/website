@@ -1,14 +1,13 @@
 /**
- * A source page's schema.org `Dataset` block, built from the documentation
- * the page shows. `url` is the page of the catalogue Dataset the source
- * belongs to; every other property comes from a field of the document, and
- * a field the document leaves empty leaves its property out.
- *
- * The block has no sameAs, distribution, citation or dateModified. No field
- * marks a URL as this dataset's own page or as a file to download,
- * `details.citation` is attribution text where Google reads Dataset.citation
- * as a related academic work, and `license.last_update` is the date DFO
- * imported the data, which can differ from the publisher's release.
+ * A source page's schema.org `Dataset` block. The block states the fields
+ * the documentation types: the name, a description, the publisher as creator
+ * and publisher, the licence, and the years and places covered. Each comes
+ * from a field of the document, and an empty field leaves its property out.
+ * `url` is the page of the catalogue Dataset the source belongs to. The
+ * publisher's page, the data URLs, the attribution text and the import date
+ * stay in the page's own text: the document leaves open which URL identifies
+ * the dataset or is a file, Google reads Dataset.citation as a related
+ * academic work, and `license.last_update` is the date DFO imported the data.
  *
  * No `@/` imports, so `node --test` can load it.
  */
@@ -102,14 +101,15 @@ const descriptionOf = (name: string, publisher: string | null, doc: SourceDoc): 
 
 /**
  * The Dataset block of the source page for `datasetRef`, the page's
- * canonical reference (see `loadDatasetRef`), or null when its document has
- * no name, which Google requires.
+ * canonical reference (see `loadDatasetRef`). Null when there is no
+ * reference, so the page states one identity or none, and when the document
+ * has no name, which Google requires.
  */
-export const sourceDataset = (datasetRef: string, doc: SourceDoc): SourceDataset | null => {
+export const sourceDataset = (datasetRef: string | null, doc: SourceDoc): SourceDataset | null => {
     const { details, scope_and_units: scope } = doc;
     const name = details.name_of_source?.trim();
 
-    if (!name) {
+    if (!datasetRef || !name) {
         return null;
     }
 

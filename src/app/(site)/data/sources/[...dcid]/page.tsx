@@ -42,7 +42,7 @@ const SourcePage = async ({ params }: SourcePageProps) => {
         notFound();
     }
 
-    const dataset = sourceDataset(datasetRef ?? ref, doc);
+    const dataset = sourceDataset(datasetRef, doc);
 
     return (
         <main>

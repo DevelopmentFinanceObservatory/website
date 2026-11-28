@@ -22,6 +22,7 @@ import { unstable_cache } from 'next/cache.js';
 import { cache } from 'react';
 
 import { apisFetch } from '../apisAuth.ts';
+import { boundedLookup } from '../events/boundedLookup.ts';
 import { sourceOriginLine } from '../dataCommons.ts';
 import { searchApiBase } from '../searchApi.ts';
 import type {
@@ -50,12 +51,21 @@ const RETRY_DELAY_MS = 1000;
 
 const FAILURE_TTL_MS = 15_000;
 
+// How long a source page waits on the catalogue for its canonical reference,
+// as the Library page waits on its tables. The read runs on past it and
+// fills the cache for the next request.
+const DATASET_REF_DEADLINE_MS = 1_500;
+
+/** One catalogue read: the cards, and the Dataset each Dataset and
+ *  Provenance ref belongs to. */
+type Catalogue = { cards: SourceCard[]; datasetRefs: ReadonlyMap<string, string> };
+
 // The last failed catalogue read and when it happened. A read only goes out
 // once FAILURE_TTL_MS has passed since then, so nothing needs to clear it.
 let catalogueFailure: { error: unknown; at: number } | null = null;
 
 // The catalogue read under way, which concurrent callers share.
-let catalogueRead: Promise<SourceCard[]> | null = null;
+let catalogueRead: Promise<Catalogue> | null = null;
 
 /** One card's chip. `href` turns it into a link; the list order IS the
  *  display order, so every card reads the same way. */
@@ -234,52 +244,33 @@ export const toCard = (entry: SourceCatalogueEntry, dataset: SourceDataset): Sou
     };
 };
 
-const readSources = async (): Promise<SourceCard[]> => {
+const readCatalogue = async (): Promise<Catalogue> => {
     const catalogue = await readGraph<SourceCatalogue>('sources', { retries: 1 });
+    const entries = catalogue?.sources ?? [];
+    const datasetRefs = new Map<string, string>();
 
-    return (catalogue?.sources ?? []).flatMap((entry) =>
-        entry.datasets.map((dataset) => toCard(entry, dataset)),
-    );
+    for (const dataset of entries.flatMap((entry) => entry.datasets)) {
+        datasetRefs.set(dataset.ref, dataset.ref);
+
+        for (const provenance of dataset.provenances) {
+            datasetRefs.set(provenance.ref, dataset.ref);
+        }
+    }
+
+    return {
+        cards: entries.flatMap((entry) => entry.datasets.map((dataset) => toCard(entry, dataset))),
+        datasetRefs,
+    };
 };
 
-/**
- * The catalogue Dataset whose page documents `dcid`: the Dataset itself, or
- * the Dataset holding it when it is one of its Provenances. The
- * documentation door answers a Provenance with its Dataset's document, so
- * both addresses show one page, and this is its canonical reference, the
- * one the sitemap lists. Null when the catalogue holds neither, or when the
- * catalogue read fails, which leaves the page without a canonical link
- * rather than failing it. Memoised per server request.
- */
-export const loadDatasetRef = cache(async (dcid: string): Promise<string | null> => {
-    const ref = cleanDcid(dcid);
-
-    try {
-        const catalogue = await readGraph<SourceCatalogue>('sources');
-        const datasets = (catalogue?.sources ?? []).flatMap((entry) => entry.datasets);
-        const dataset = datasets.find(
-            (candidate) =>
-                candidate.ref === ref ||
-                candidate.provenances.some((provenance) => provenance.ref === ref),
-        );
-
-        return dataset?.ref ?? null;
-    } catch (error) {
-        console.error(`sources: no canonical reference for "${ref}"`, error);
-
-        return null;
-    }
-});
-
-/** Every Dataset the platform publishes, as cards, in the catalogue's order.
- *  Safe to call from a server component. Throws when the read fails, and
- *  for FAILURE_TTL_MS after that rethrows the same error without reading. */
-export const loadSources = async (): Promise<SourceCard[]> => {
+/** The catalogue read every caller shares: one read in flight at a time,
+ *  and for FAILURE_TTL_MS after a failure the same error without reading. */
+const loadCatalogue = async (): Promise<Catalogue> => {
     if (catalogueFailure && Date.now() - catalogueFailure.at < FAILURE_TTL_MS) {
         throw catalogueFailure.error;
     }
 
-    catalogueRead ??= readSources()
+    catalogueRead ??= readCatalogue()
         .catch((error: unknown) => {
             catalogueFailure = { error, at: Date.now() };
 
@@ -291,6 +282,31 @@ export const loadSources = async (): Promise<SourceCard[]> => {
 
     return catalogueRead;
 };
+
+/** Every Dataset the platform publishes, as cards, in the catalogue's order.
+ *  Safe to call from a server component. Throws when the read fails, and
+ *  for FAILURE_TTL_MS after that rethrows the same error without reading. */
+export const loadSources = async (): Promise<SourceCard[]> => (await loadCatalogue()).cards;
+
+/**
+ * The catalogue Dataset whose page documents `dcid`: the Dataset itself, or
+ * the Dataset holding it when it is one of its Provenances. The
+ * documentation door answers a Provenance with its Dataset's document, so
+ * both addresses show one page, and this is its canonical reference, the
+ * one the sitemap lists. It reads the catalogue `loadSources` shares and
+ * waits DATASET_REF_DEADLINE_MS for it. A ref the catalogue does not hold
+ * gives null, and so do a failed catalogue read and one past the deadline,
+ * and the page renders without a canonical link or Dataset block. Memoised
+ * per server request.
+ */
+export const loadDatasetRef = cache(async (dcid: string): Promise<string | null> =>
+    boundedLookup(
+        async () => (await loadCatalogue()).datasetRefs.get(cleanDcid(dcid)) ?? null,
+        null,
+        'sources: the canonical reference',
+        DATASET_REF_DEADLINE_MS,
+    ),
+);
 
 // A segment that would change where the request goes once it sits in the URL
 // path: empty, a dot segment, or one holding a query, fragment, escape or

@@ -343,6 +343,7 @@ test('a failed catalogue read is rethrown without a read for 15 s, then read aga
 });
 
 test('loadDatasetRef gives a Dataset and each of its Provenances the Dataset as canonical reference', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now });
     t.mock.method(globalThis, 'fetch', async () => json({ sources: [WFP, WORLD_BANK] }));
 
     const cases: [string, string | null][] = [
@@ -359,11 +360,77 @@ test('loadDatasetRef gives a Dataset and each of its Provenances the Dataset as 
     }
 });
 
-test('loadDatasetRef gives null when the catalogue read fails, so the page still renders', async (t) => {
-    t.mock.method(console, 'error', () => {});
-    t.mock.method(globalThis, 'fetch', async () => json({ code: 'busy' }, 503));
+test('loadDatasetRef shares the catalogue read loadSources makes', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now });
 
+    let answer: ((res: Response) => void) | undefined;
+    const fetchMock = t.mock.method(
+        globalThis,
+        'fetch',
+        () =>
+            new Promise<Response>((resolve) => {
+                answer = resolve;
+            }),
+    );
+
+    const cards = loadSources();
+    const ref = loadDatasetRef('dc/base/WorldBank_WDI');
+
+    await flush();
+    answer!(json({ sources: [WORLD_BANK] }));
+
+    assert.equal((await cards).length, 2);
+    assert.equal(await ref, WDI.ref);
+    assert.equal(fetchMock.mock.callCount(), 1);
+});
+
+test('loadDatasetRef gives null for 15 s after a failed catalogue read, without reading', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now });
+    t.mock.method(console, 'warn', () => {});
+
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
+        fetchMock.mock.callCount() === 0
+            ? json({ code: 'boom' }, 500)
+            : json({ sources: [WORLD_BANK] }),
+    );
+
+    await assert.rejects(loadSources(), /HTTP 500/);
     assert.equal(await loadDatasetRef(WDI.ref), null);
+    assert.equal(fetchMock.mock.callCount(), 1);
+});
+
+test('a slow catalogue gives the page its document and no canonical reference after 1.5 s', async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+    t.mock.method(console, 'warn', () => {});
+    let answer: ((res: Response) => void) | undefined;
+
+    t.mock.method(globalThis, 'fetch', (url: string) =>
+        /\/sources$/.test(String(url))
+            ? new Promise<Response>((resolve) => {
+                  answer = resolve;
+              })
+            : Promise.resolve(json({ details: { name_of_source: 'WDI' }, gaps: [] })),
+    );
+
+    let settled = false;
+    const page = Promise.all([loadSourceDoc(WDI.ref), loadDatasetRef(WDI.ref)]).finally(() => {
+        settled = true;
+    });
+
+    await flush();
+    t.mock.timers.tick(1_499);
+    await flush();
+    assert.equal(settled, false);
+    t.mock.timers.tick(1);
+
+    const [doc, datasetRef] = await page;
+
+    assert.equal(doc?.details.name_of_source, 'WDI');
+    assert.equal(datasetRef, null);
+
+    // The read runs on past the deadline; answering it frees the shared read for later tests.
+    answer!(json({ sources: [WORLD_BANK] }));
+    assert.equal((await loadSources()).length, 2);
 });
 
 test('loadSourceDoc does not retry a 503', async (t) => {

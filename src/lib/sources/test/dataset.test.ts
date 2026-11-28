@@ -125,7 +125,8 @@ test('sourceDataset gives the page URL the sitemap lists, without a dcid: prefix
     }
 });
 
-test('sourceDataset gives no block for a document without a name', () => {
+test('sourceDataset gives no block without a canonical reference or for a document without a name', () => {
+    assert.equal(sourceDataset(null, IDS), null);
     assert.equal(sourceDataset('dc/d/Test', docOf({ details: { name_of_source: '  ' } })), null);
     assert.equal(sourceDataset('dc/d/Test', docOf({ details: { publisher: 'World Bank' } })), null);
 });
