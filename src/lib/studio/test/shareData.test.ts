@@ -1029,6 +1029,63 @@ for (const [mode, page] of [
     });
 }
 
+test('a snapshot two-slot card share reads the one slot its embed draws, and no history', async () => {
+    const record = recordOf({ kind: 'card', slots: [1, 2], payload: null });
+    const { deps, asked } = apisOf({
+        record,
+        reply: () => Response.json(slotBody(1, DATASET_FRAME)),
+    });
+    const fetched: string[] = [];
+    const counted = {
+        shares: {
+            ...deps.shares,
+            fetch: (input: string | URL | Request, init?: RequestInit) => {
+                fetched.push(new URL(String(input)).pathname);
+
+                return deps.shares.fetch(input, init);
+            },
+        },
+    };
+    const response = await embedFallbackResponse(counted, SHARE);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).lines, [LEAD, SOURCE_LINE]);
+    assert.deepEqual(asked, [`${SHARE_PATH}/slots/1`]);
+    assert.deepEqual(
+        fetched.filter((path) => path.endsWith('/history')),
+        [],
+    );
+});
+
+test('a live card whose read throws a fault of its own is logged and gives the links alone, not complete', async (t) => {
+    const error = t.mock.method(console, 'error', () => {});
+    t.mock.method(console, 'warn', () => {});
+
+    // An answer whose reading throws a TypeError, a fault no failed read names.
+    const broken = {
+        ok: true,
+        status: 200,
+        headers: {
+            get: () => {
+                throw new TypeError('unreadable header');
+            },
+        },
+    } as unknown as Response;
+
+    assert.deepEqual(await fallbackOf(recordOf({ kind: 'card', mode: 'live' }), () => broken), {
+        status: 200,
+        body: {
+            lines: [],
+            links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+            complete: false,
+        },
+    });
+    assert.deepEqual(
+        error.mock.calls.map(({ arguments: [event, fields] }) => [event, fields?.share]),
+        [['embed_fallback_failed', SHARE]],
+    );
+});
+
 test('the embed fallback of an unknown share or a search share is 404', async () => {
     const unknown: SharesBackend = {
         base: 'https://apis.example',

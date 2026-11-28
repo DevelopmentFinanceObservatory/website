@@ -81,6 +81,21 @@ for (const [label, body, expected] of [
         null,
     ],
     [
+        'a backslash link',
+        { lines: [], links: [{ label: 'CSV', href: '/\\elsewhere.example' }], complete: true },
+        null,
+    ],
+    [
+        'a link with a tab after its slash',
+        { lines: [], links: [{ label: 'CSV', href: '/\t/elsewhere.example' }], complete: true },
+        null,
+    ],
+    [
+        'a link with a newline after its slash',
+        { lines: [], links: [{ label: 'CSV', href: '/\n/elsewhere.example' }], complete: true },
+        null,
+    ],
+    [
         'a link that is not a path',
         { lines: [], links: [{ label: 'CSV', href: 'http://[' }], complete: true },
         null,

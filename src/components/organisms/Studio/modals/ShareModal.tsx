@@ -281,8 +281,8 @@ const ShareModal = ({
     // Bumped by a timed retry, so the ask runs again.
     const [fallbackTick, setFallbackTick] = useState(0);
     // The ask in flight or answered in full for each share id. An id without
-    // one is asked on the next visit, and an answer to an ask no longer held
-    // is dropped.
+    // one is asked on the next visit, and an answer to an ask the map does
+    // not hold is dropped.
     const fallbackAskedRef = useRef<Map<string, object>>(new Map());
     // The timed retries made so far, by share id, and the timers pending.
     const fallbackRetriesRef = useRef<Map<string, number>>(new Map());

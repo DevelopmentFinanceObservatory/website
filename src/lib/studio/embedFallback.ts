@@ -13,11 +13,12 @@
  * CSV link, and a card share whose card discloses nothing, such as a note,
  * gets no text.
  *
- * A snapshot's cards are read as its pages read them, uncached, each on the
- * frame its record pins (`readRecordView`); a live share's through the
- * loader's cache under `live` (`cachedCardLoad`). The reads share one
- * deadline, longer than a page's, since the dialog shows the bare frame
- * meanwhile. A source line names every publisher or none: while a card the
+ * Only the cards the embed draws are read, each through the loader's cache
+ * (`cachedCardLoad`): a snapshot's on the frame its record pins, so a read
+ * of another frame states nothing, and a live share's under `live`. The
+ * reads share one deadline, longer than a page's, since the dialog shows
+ * the bare frame meanwhile. A card whose drawing throws is logged as
+ * `embed_fallback_failed` and counts as unavailable. A source line names every publisher or none: while a card the
  * embed draws is unavailable, the answer has no source line and `complete`
  * is false, and the dialog asks again.
  *
@@ -32,6 +33,7 @@ import { type CardFacts, cardFactsOf, sourceLineOf } from '../share/cardFacts.ts
 import {
     cachedCardLoad,
     type CardLoad,
+    isReadFailure,
     loadCards,
     type SlotTarget,
     slotTargetOf,
@@ -88,42 +90,30 @@ const factsOf = (record: ShareRecord, widget: Widget): CardFacts | null => {
     }
 };
 
-// A snapshot's cards as its embed draws them: read uncached on the frames
-// its record pins, and its stored cards from the payload.
-const snapshotCards = async (
-    deps: SlotDeps,
-    record: ShareRecord,
-    deadlineMs: number,
-): Promise<EmbedCard[]> => {
-    const { view, states } = await readRecordView(deps, record, { deadlineMs });
-
-    return embedCardsOf(view).map((widget): EmbedCard => {
-        if (!isLiveDataCard(widget)) {
-            return SETTLED;
-        }
-
-        const target = targetOf(record, view.slots, widget);
-
-        if (states[widget.id] === 'unavailable') {
-            return { state: 'unavailable', target };
-        }
-
-        // A refused read, or one that drew nothing, leaves the card undrawn.
-        const facts = view.undrawn.includes(widget.id) ? null : factsOf(record, widget);
-
-        return facts ? { state: 'drawn', facts, target } : SETTLED;
+// The load a read gives when drawing the card throws an error other than a
+// failed read, logged as `embed_fallback_failed`.
+const failedDraw = (record: ShareRecord, widget: Widget, error: unknown): CardLoad => {
+    console.error('embed_fallback_failed', {
+        share: record.id,
+        card: widget.id,
+        error: String(error),
     });
+
+    return { state: 'unavailable', code: 'draw_failed' };
 };
 
-// A live share's cards as its embed draws them, each slot read through the
-// loader's cache. A late read runs on under `waitUntil` to fill the cache.
-const liveCards = async (
+// The cards `record`'s embed draws (`embedCardsOf`), each slotted one read
+// through the loader's cache: on the frame its record pins for a snapshot,
+// under `live` for a live share. A stored card gives its payload's facts.
+// A late read runs on under `waitUntil` to fill the cache, and `lateLoad`
+// logs what it gives.
+const embedCards = async (
     deps: EmbedFallbackDeps,
     record: ShareRecord,
     deadlineMs: number,
 ): Promise<EmbedCard[]> => {
-    // A live share's view makes no reads: its cards stay held.
-    const { view } = await readRecordView(deps, record);
+    // Every card stays held, and the cards the embed draws are read below.
+    const { view } = await readRecordView(deps, record, { read: false });
     const shown = embedCardsOf(view).map((widget) => ({
         widget,
         target: isLiveDataCard(widget) ? targetOf(record, view.slots, widget) : null,
@@ -141,8 +131,17 @@ const liveCards = async (
     };
     const loads = await loadCards(
         reads,
-        ({ widget, target }, signal) =>
-            cachedCardLoad({ ...deps.shares, signal }, record.id, target, widget),
+        async ({ widget, target }, signal) => {
+            try {
+                return await cachedCardLoad({ ...deps.shares, signal }, record.id, target, widget);
+            } catch (error) {
+                if (isReadFailure(error)) {
+                    throw error;
+                }
+
+                return failedDraw(record, widget, error);
+            }
+        },
         {
             deadlineMs,
             fillMs: Math.max(deadlineMs, FILL_DEADLINE_MS),
@@ -153,10 +152,21 @@ const liveCards = async (
     const byId = new Map(reads.map(({ widget }, index) => [widget.id, loads[index]]));
 
     return shown.map(({ widget, target }): EmbedCard => {
+        if (!isLiveDataCard(widget)) {
+            return SETTLED;
+        }
+
+        if (!target) {
+            const facts = factsOf(record, widget);
+
+            return facts ? { state: 'drawn', facts, target: null } : SETTLED;
+        }
+
         const load = byId.get(widget.id);
 
-        if (!target || !load) {
-            return SETTLED;
+        if (!load || (load.state === 'unavailable' && load.code === 'page_deadline')) {
+            // A late read: `lateLoad` logs what it gives.
+            return { state: 'unavailable', target };
         }
 
         logged({ widget, target }, load);
@@ -270,10 +280,7 @@ export const embedFallbackResponse = async (
         return noSuchShare();
     }
 
-    const cards =
-        record.mode === 'snapshot'
-            ? await snapshotCards(deps, record, deadlineMs)
-            : await liveCards(deps, record, deadlineMs);
+    const cards = await embedCards(deps, record, deadlineMs);
 
     return Response.json(embedFallbackFor(record, cards), {
         headers: { 'Cache-Control': 'no-store' },

@@ -66,10 +66,24 @@ export const embedSnippet = ({
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
-// A path on the site: one leading `/`, so `new URL(href, origin)` cannot
-// throw or leave the origin.
-const isSitePath = (value: unknown): value is string =>
-    isText(value) && value.startsWith('/') && !value.startsWith('//');
+// Any origin serves to resolve a path against: a path that stays on one
+// stays on every other.
+const SITE = 'https://site.invalid';
+
+// A path on the site: it starts with `/` and resolves on the origin it is
+// read against. The URL parser drops tabs and newlines and reads `\` as
+// `/`, so `/\host` and `/<tab>/host` name another host and are refused.
+const isSitePath = (value: unknown): value is string => {
+    if (!isText(value) || !value.startsWith('/')) {
+        return false;
+    }
+
+    try {
+        return new URL(value, SITE).origin === SITE;
+    } catch {
+        return false;
+    }
+};
 
 /** The fallback in `body`, a parsed answer of the fallback route, or null
  *  when it is not one or a link's `href` is not a path on the site. */
