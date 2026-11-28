@@ -37,8 +37,10 @@ export const escapeHtml = (text: string): string =>
  * escaped once, and each link is made absolute on `origin`. The frame is
  * full width and `height` CSS pixels tall, rounded. The embed fills
  * whatever height it is given, so `height` is the one the content needs:
- * 640 by default, as Studio's Share dialog gives, and on the Library the
- * height its own frame shows plus the live strip the embed draws elsewhere.
+ * 640 by default, as Studio's Share dialog gives. The Library gives the
+ * content's natural height, which the embed last posted
+ * (lib/studio/embedHeight), plus the live strip the embed draws on another
+ * page.
  */
 export const embedSnippet = ({
     origin,
