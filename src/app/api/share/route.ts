@@ -2,6 +2,7 @@ import { after, NextResponse, type NextRequest } from 'next/server';
 
 import { getUser } from '@/lib/auth/session';
 import { SharesError } from '@/lib/chat/apisShares';
+import { makeStudioShare } from '@/lib/chat/makeStudioShare';
 import { sharesRefusal } from '@/lib/chat/shareRefusal';
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
 import { getShare, makeShare } from '@/lib/chat/shareStore';
@@ -107,6 +108,8 @@ const snapshotServedAt = async (id: string): Promise<string | null> => {
 // when its cards fail: 400 `live_cards_blocked` names a data card it shows
 // that names no component revision, or one that cannot follow newer data,
 // and 400 `live_too_many_cards` gives the cap.
+// A snapshot canvas or conversation share whose frames dfo-apis can no
+// longer pin is made with every card stored (`makeStudioShare`).
 // A snapshot's answer adds `servedAt`, the moment its data dates from, which
 // the card's citation gives as "data as of" (`snapshotServedAt`).
 // Every refusal is a problem document (src/lib/proxy/problem).
@@ -137,7 +140,9 @@ export const POST = async (request: NextRequest) => {
     let created: { id: string };
 
     try {
-        created = await makeShare(request.headers, user?.id ?? null, share);
+        created = await makeStudioShare(read, share, (body) =>
+            makeShare(request.headers, user?.id ?? null, body),
+        );
     } catch (error) {
         if (error instanceof SharesError) {
             return sharesRefusal(error);

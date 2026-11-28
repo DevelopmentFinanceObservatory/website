@@ -17,6 +17,8 @@ const chart = (id: string, extra: Record<string, unknown> = {}) => ({
     ...extra,
 });
 
+const ACTIVITY = [{ id: 'a1', turn: 1, kind: 'tool', label: 'Read the data' }];
+
 const saved = (widgets: unknown[]): SavedConversation =>
     ({
         id: 'conv-1',
@@ -26,7 +28,7 @@ const saved = (widgets: unknown[]): SavedConversation =>
         updatedAt: 1,
         messages: [{ role: 'user', text: 'aid' }],
         widgets,
-        activity: [],
+        activity: ACTIVITY,
         turnCount: 1,
         pinnedIds: [],
         removedIds: [],
@@ -126,11 +128,13 @@ test('a conversation slots its data cards as a snapshot canvas does and keeps it
     assert.deepEqual(body.payload['widgets'], canvas.payload['widgets']);
     assert.deepEqual((body.payload['widgets'] as unknown[])[1], stored);
     assert.deepEqual(body.payload['messages'], [{ role: 'user', text: 'aid' }]);
+    assert.deepEqual(body.payload['activity'], ACTIVITY);
+    assert.deepEqual(canvas.payload['activity'], []);
     assert.equal(body.payload['sessionId'], null);
     assert.deepEqual(body.payload['componentRefs'], []);
 });
 
-test('a snapshot slots its first 24 shown cards and keeps the 25th as stored', () => {
+test('a new snapshot slots its first 24 shown cards and keeps the 25th; an export slots all', () => {
     const widgets = Array.from({ length: 25 }, (_card, index) =>
         chart(`c${index}`, { ref: { component_id: `cmp_${index}`, revision: 1 } }),
     );
@@ -144,6 +148,13 @@ test('a snapshot slots its first 24 shown cards and keeps the 25th as stored', (
         assert.equal((body.payload['widgets'] as { slot?: number }[])[23]?.slot, 23);
         assert.deepEqual((body.payload['widgets'] as unknown[])[24], widgets[24]);
     }
+
+    // db/share-export.ts keeps every slot, so a re-run export matches the
+    // share dfo-apis imported.
+    const exported = slotCanvas(saved(widgets), 'snapshot');
+
+    assert.ok('slots' in exported);
+    assert.equal(exported.slots.length, 25);
 });
 
 test("a live card share's title is the sharer's own, never the card's", () => {

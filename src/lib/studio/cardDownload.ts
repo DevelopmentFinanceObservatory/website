@@ -12,8 +12,9 @@
  * Its rows come from the share's own route,
  * `GET /api/share/{id}/cards/{cardId}/data?slot=&format=&bundle=`, which
  * serves the rows of that frame, in every format and as a bundle or a bare
- * file. A card of a share that no slot draws, such as every card of a
- * conversation share, exports its own revision.
+ * file. A card of a share that no slot draws, such as a stored card or
+ * every card of a conversation share made before conversation shares held
+ * slots, exports its own revision.
  */
 
 import type { CardRef, Widget } from '../chat/widgets.ts';

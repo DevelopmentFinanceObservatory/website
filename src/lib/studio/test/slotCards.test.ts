@@ -168,49 +168,50 @@ const depsOf = (
 };
 
 test("a snapshot's slotted cards are drawn on the server on the frame each slot recorded", async () => {
-    // A live share made a snapshot after a data release: its slot recorded a
-    // newer frame than the card's revision stands on.
-    const record = pinnedTo(recordOf('snapshot'), MOVED_FRAME);
-    const { deps, calls } = depsOf(record, MOVED_FRAME);
-    const view = await sharedViewOfRecord(deps, record);
-    const [chart, table, note] = view.saved.widgets;
+    // A conversation share draws its cards as a canvas does, and its prose
+    // comes from the payload.
+    const rows = [
+        { kind: 'canvas', messages: [] },
+        { kind: 'conversation', messages: [{ role: 'user', text: 'aid' }] },
+    ] as const;
 
-    assert.equal(view.live, false);
-    assert.deepEqual(view.undrawn, []);
-    // Only the slotted card names a slot; its URLs carry it.
-    assert.deepEqual(view.slots, { c1: 1 });
-    assert.ok(chart?.kind === 'chart');
-    assert.ok(chart.series.length > 0 && chart.title);
-    assert.deepEqual(chart.frame, MOVED_FRAME);
-    assert.deepEqual(chart.ref, { component_id: 'cmp_a', revision: 2 });
-    // A snapshot's card with no slot stays as stored, and so does a note.
-    assert.deepEqual(table, { kind: 'table', id: 'c2', turn: 1 });
-    assert.deepEqual(note, NOTE);
-    // The slot card read, never the revision's own read, with no credential,
-    // and one read of the share's history.
-    assert.deepEqual(calls.map(({ path }) => path).toSorted(), [
-        '/api/presentation/shares/Ab3dEf7h/history?limit=100',
-        '/api/presentation/shares/Ab3dEf7h/slots/1',
-    ]);
-    assert.ok(calls.every(({ headers }) => headers.get('x-dfo-principal') === null));
-    // The card and frame the card's read served, for the server.
-    assert.deepEqual((await readRecordView(deps, record)).served, {
-        c1: { card: { component_id: 'cmp_a', revision: 2 }, frame: MOVED_FRAME },
-    });
-});
+    for (const { kind, messages } of rows) {
+        // A live share made a snapshot after a data release: its slot
+        // recorded a newer frame than the card's revision stands on.
+        const record = pinnedTo(
+            recordOf('snapshot', { kind, messages: [...messages] }),
+            MOVED_FRAME,
+        );
+        const { deps, calls } = depsOf(record, MOVED_FRAME);
+        const view = await sharedViewOfRecord(deps, record);
+        const [chart, table, note] = view.saved.widgets;
 
-test("a conversation share's slotted cards are drawn from slots and its prose from the payload", async () => {
-    const messages = [{ role: 'user', text: 'aid' }];
-    const record = recordOf('snapshot', { kind: 'conversation', messages });
-    const view = await sharedViewOfRecord(depsOf(record).deps, record);
-    const [chart, table] = view.saved.widgets;
-
-    assert.deepEqual(view.undrawn, []);
-    assert.deepEqual(view.slots, { c1: 1 });
-    assert.ok(chart?.kind === 'chart');
-    assert.ok(chart.series.length > 0 && chart.title);
-    assert.deepEqual(table, { kind: 'table', id: 'c2', turn: 1 });
-    assert.deepEqual(view.saved.messages, messages);
+        assert.equal(view.live, false, kind);
+        assert.deepEqual(view.undrawn, [], kind);
+        // Only the slotted card names a slot; its URLs carry it.
+        assert.deepEqual(view.slots, { c1: 1 }, kind);
+        assert.ok(chart?.kind === 'chart', kind);
+        assert.ok(chart.series.length > 0 && chart.title, kind);
+        assert.deepEqual(chart.frame, MOVED_FRAME, kind);
+        assert.deepEqual(chart.ref, { component_id: 'cmp_a', revision: 2 }, kind);
+        // A snapshot's card with no slot stays as stored, and so does a note.
+        assert.deepEqual(table, { kind: 'table', id: 'c2', turn: 1 }, kind);
+        assert.deepEqual(note, NOTE, kind);
+        assert.deepEqual(view.saved.messages, messages, kind);
+        // The slot card read, never the revision's own read, with no credential,
+        // and one read of the share's history.
+        assert.deepEqual(calls.map(({ path }) => path).toSorted(), [
+            '/api/presentation/shares/Ab3dEf7h/history?limit=100',
+            '/api/presentation/shares/Ab3dEf7h/slots/1',
+        ]);
+        assert.ok(calls.every(({ headers }) => headers.get('x-dfo-principal') === null));
+        // The card and frame the card's read served, for the server.
+        assert.deepEqual(
+            (await readRecordView(deps, record)).served,
+            { c1: { card: { component_id: 'cmp_a', revision: 2 }, frame: MOVED_FRAME } },
+            kind,
+        );
+    }
 });
 
 const servedEntry = (slot: number, frame: typeof DATASET_FRAME | null, at: string) => ({

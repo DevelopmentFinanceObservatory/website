@@ -45,8 +45,9 @@ import type { FactSummary } from './wire.ts';
  *  The browser fills every other data card of a live share, each from the
  *  slot's current card. `slots`
  *  maps each card a slot draws to that slot (from 1), which its refresh and
- *  data URLs carry; a card with none, such as every card of a conversation
- *  share, exports its own revision. `servedAt` maps
+ *  data URLs carry; a card with none, such as a stored card or every card of
+ *  a conversation share made before conversation shares held slots, exports
+ *  its own revision. `servedAt` maps
  *  each card of a snapshot to the ISO moment its slot began to show the
  *  data it shows, when dfo-apis' history says. `createdAt` is an ISO
  *  timestamp: the moment the share's text was written. */
