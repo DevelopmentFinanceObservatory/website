@@ -90,7 +90,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
         );
     }
 
-    // Each data card the artifact shows (`readCurrentSlot`), with its lead,
+    // Each data card the artifact shows (`cachedCardLoad`), with its lead,
     // source line and, where its values make rows, its table, Dataset block
     // and ./data.csv address.
     const chartData = await libraryChartData(

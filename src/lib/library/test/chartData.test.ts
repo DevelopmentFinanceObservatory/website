@@ -12,6 +12,7 @@ import { recentRows, withRowBudget } from '../../share/cardFacts.ts';
 import {
     chartDataOf,
     libraryChartData,
+    libraryCsvQuery,
     libraryCsvResponse,
     readFailureResponse,
 } from '../chartData.ts';
@@ -27,22 +28,24 @@ const ORIGIN = 'https://developmentfinance.org';
 const CSV = '/library/health-expenditure/data.csv';
 type Frame = { spec_id: string; content_version: string };
 
-// The page's CSV link, pinned to the frame its rows are drawn on.
+// The card every slot of the test shares holds.
+const CARD = { component_id: 'cmp_test', revision: 2 };
+
+// The page's CSV link, pinned to the card and frame its rows are drawn on.
 const pinned = (frame: Frame, query: Record<string, string> = {}) =>
-    `${CSV}?${new URLSearchParams({ ...query, ...frame })}`;
+    `${CSV}?${new URLSearchParams({ ...query, component_id: CARD.component_id, revision: String(CARD.revision), ...frame })}`;
 
 // The CSV route's arguments for a link of the page.
 const csvQuery = (href: string) => {
-    const query = new URL(href, ORIGIN).searchParams;
-    const specId = query.get('spec_id');
-    const contentVersion = query.get('content_version');
+    const query = libraryCsvQuery(new URL(href, ORIGIN).searchParams);
 
-    return {
-        card: query.get('card'),
-        frame:
-            specId && contentVersion ? { spec_id: specId, content_version: contentVersion } : null,
-    };
+    assert.ok(query, href);
+
+    return query;
 };
+
+// A CSV request pinned to `frame` and the test's card.
+const pinOn = (frame: Frame) => ({ card: CARD, frame });
 const countries = [
     { ref: 'country/KEN', label: 'Kenya', value: 91.127 },
     { ref: 'country/LBR', label: 'Liberia', value: 0 },
@@ -128,6 +131,8 @@ type Shape = {
     slots: number[];
     widgets: Record<string, unknown>[];
     extra?: Record<string, unknown>;
+    // The frame the record names for each slot's card.
+    frame?: Frame;
 };
 
 // The frame a slot route's query names, or null.
@@ -151,7 +156,7 @@ const exported = (n: number, frame: Frame | null) =>
 // one a read names, and whose slot data route answers `file(n, frame)`.
 const shareBackend = (
     mode: 'live' | 'snapshot',
-    { kind, slots, widgets, extra = {} }: Shape,
+    { kind, slots, widgets, extra = {}, frame = DATASET_FRAME }: Shape,
     slot: (n: number, frame: Frame | null) => Response | Promise<Response>,
     file: (n: number, frame: Frame | null) => Response = exported,
 ): SharesBackend => ({
@@ -169,7 +174,7 @@ const shareBackend = (
                 title: artifact.title,
                 slots: slots.map((n) => ({
                     slot: n,
-                    card: { component_id: 'cmp_test', revision: 2, frame: DATASET_FRAME },
+                    card: { ...CARD, frame },
                 })),
                 payload: { widgets, ...extra },
                 created_at: '2026-11-28T00:00:00Z',
@@ -214,6 +219,9 @@ const backend = (
     );
 
 beforeEach(nextCache.clear);
+
+// Whether a cache key is a card load's (`cachedCardLoad`).
+const isCardEntry = (key: string) => key.includes('-share-card,');
 
 test('a pinned country chart publishes only its plotted year, exact values and its slot CSV', async () => {
     const licence = 'https://creativecommons.org/licenses/by/4.0/';
@@ -387,6 +395,7 @@ const shownChart = (sources: { name: string; url: string | null; licence: string
     id: 'a',
     position: 1,
     slot: 1,
+    card: CARD,
     frame: DATASET_FRAME,
     title: 'Chart',
     measure: null,
@@ -477,7 +486,7 @@ test('the lead follows the current read, not an earlier one', async () => {
     assert.equal((await libraryChartData(shares, artifact, ORIGIN))[0]?.lead, 'First wording.');
 
     for (const key of nextCache.stored.keys()) {
-        if (key.includes('library-slot-current')) {
+        if (isCardEntry(key)) {
             nextCache.stored.delete(key);
         }
     }
@@ -515,10 +524,10 @@ test('a retryable refusal leaves the last good rows in the cache', async () => {
 
     assert.deepEqual(await libraryChartData(shares, artifact, ORIGIN), []);
 
-    const current = [...nextCache.stored].filter(([key]) => key.includes('library-slot-current'));
+    const current = [...nextCache.stored].filter(([key]) => isCardEntry(key));
 
     assert.equal(current.length, 1);
-    assert.deepEqual(JSON.parse(current[0][1].data.body).chart.rows, plotted);
+    assert.deepEqual(JSON.parse(current[0][1].data.body).facts.rows, plotted);
 
     answer = () => Response.json(slotBody('2024', 'unknown'));
 
@@ -533,7 +542,8 @@ test('a retryable refusal leaves the last good rows in the cache', async () => {
 test('the pinned CSV serves the frame the page showed from any server after the slot moves on', async () => {
     let moved = false;
     const reads: (Frame | null)[] = [];
-    const shares = backend('live', (frame) => {
+    const queries: string[] = [];
+    const served = backend('live', (frame) => {
         reads.push(frame);
 
         if (frame) {
@@ -546,6 +556,19 @@ test('the pinned CSV serves the frame the page showed from any server after the 
                 : slotBody('2023', 'unknown'),
         );
     });
+    // Each slot route's query, as dfo-apis gets it.
+    const shares: SharesBackend = {
+        ...served,
+        fetch: (input, init) => {
+            const url = new URL(String(input));
+
+            if (url.pathname.includes('/slots/')) {
+                queries.push(`${url.pathname.replace(/^.*\/slots\//, '')}?${url.searchParams}`);
+            }
+
+            return served.fetch(input, init);
+        },
+    };
     const [page] = await libraryChartData(shares, artifact, ORIGIN);
     const csv = (href: string) =>
         libraryCsvResponse(shares, artifact, { ...csvQuery(href), open: true });
@@ -559,6 +582,7 @@ test('the pinned CSV serves the frame the page showed from any server after the 
     moved = true;
     nextCache.clear();
     reads.length = 0;
+    queries.length = 0;
 
     const response = await csv(page.csvHref);
 
@@ -580,6 +604,11 @@ test('the pinned CSV serves the frame the page showed from any server after the 
         `slot 2 on ${DATASET_FRAME.spec_id}@${DATASET_FRAME.content_version}\r\n`,
     );
     assert.deepEqual(reads, [DATASET_FRAME]);
+
+    // The card read and the file read name the card and frame of the link.
+    const pin = `component_id=cmp_test&revision=2&spec_id=${DATASET_FRAME.spec_id}&content_version=${DATASET_FRAME.content_version}`;
+
+    assert.deepEqual(queries, [`2?${pin}`, `2/data?format=csv&bundle=false&${pin}`]);
 
     // The frame entry the pinned read filled serves the next request.
     await (await csv(page.csvHref)).text();
@@ -607,16 +636,116 @@ for (const [label, refusal, expected] of [
             return Response.json(slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME));
         });
         const csv = () =>
-            libraryCsvResponse(shares, artifact, { card: null, frame: DATASET_FRAME, open: true });
+            libraryCsvResponse(shares, artifact, {
+                card: null,
+                pin: pinOn(DATASET_FRAME),
+                open: true,
+            });
         const response = await csv();
+        const again = await csv();
 
-        await csv();
+        // The refusal is kept with the card's load on that pin.
         assert.deepEqual(
-            [response.status, (await response.json()).code, refused],
-            [refusal, expected, 2],
+            [response.status, (await response.json()).code, again.status, refused],
+            [refusal, expected, refusal, 1],
         );
     });
 }
+
+test('a share made a snapshot draws on the frame its record pins, never a live entry', async () => {
+    let record: 'live' | 'snapshot' = 'live';
+    let reply: Frame = DATASET_FRAME;
+    const shape = (mode: 'live' | 'snapshot') =>
+        shareBackend(
+            mode,
+            {
+                kind: 'card',
+                slots: [2],
+                widgets: [{ id: 'health', kind: 'chart', turn: 1, slot: 1 }],
+                frame: mode === 'snapshot' ? MOVED_FRAME : DATASET_FRAME,
+            },
+            () =>
+                Response.json(
+                    reply === MOVED_FRAME
+                        ? slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME)
+                        : slotBody('2023', 'unknown'),
+                ),
+        );
+    const shares: SharesBackend = {
+        ...shape('live'),
+        fetch: (input, init) => shape(record).fetch(input, init),
+    };
+    const shown = async () =>
+        (await libraryChartData(shares, artifact, ORIGIN)).map(({ rows, csvHref }) => [
+            rows.map(({ period }) => period),
+            csvHref,
+        ]);
+    // The share's record is read afresh; card entries stay.
+    const freshRecord = () => {
+        for (const key of nextCache.stored.keys()) {
+            if (key.includes('library-share-cards')) {
+                nextCache.stored.delete(key);
+            }
+        }
+    };
+
+    // Control: the live share fills a live entry on the frame its slot serves.
+    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
+
+    // Made a snapshot pinning the newer frame, which its slot serves.
+    record = 'snapshot';
+    reply = MOVED_FRAME;
+    freshRecord();
+    assert.deepEqual(await shown(), [[['2024', '2024', '2024'], pinned(MOVED_FRAME)]]);
+
+    // A slot that answers the old frame under the snapshot draws nothing and
+    // stores nothing.
+    nextCache.clear();
+    reply = DATASET_FRAME;
+    assert.deepEqual(await shown(), []);
+    assert.ok(![...nextCache.stored.keys()].some(isCardEntry));
+});
+
+test('a slot that answers another revision than the share names draws nothing and stores nothing', async () => {
+    const answer = (revision: number) =>
+        backend('live', () => Response.json({ ...slotBody('2023', 'unknown'), revision }));
+
+    // Control: the revision the share names.
+    assert.equal((await libraryChartData(answer(2), artifact, ORIGIN)).length, 1);
+    nextCache.clear();
+    assert.deepEqual(await libraryChartData(answer(3), artifact, ORIGIN), []);
+    assert.ok(![...nextCache.stored.keys()].some(isCardEntry));
+});
+
+test('the CSV route takes a pin of all four values or none', () => {
+    const pin = {
+        component_id: 'cmp_test',
+        revision: '2',
+        spec_id: 'spec_aid',
+        content_version: 'cv_1',
+    };
+    const parsed = (query: Record<string, string>) =>
+        libraryCsvQuery(new URLSearchParams({ card: 'spend', ...query }));
+
+    assert.deepEqual(parsed(pin), {
+        card: 'spend',
+        pin: {
+            card: { component_id: 'cmp_test', revision: 2 },
+            frame: { spec_id: 'spec_aid', content_version: 'cv_1' },
+        },
+    });
+    assert.deepEqual(parsed({}), { card: 'spend', pin: null });
+
+    for (const query of [
+        { spec_id: pin.spec_id, content_version: pin.content_version },
+        { ...pin, revision: '' },
+        { ...pin, revision: '0' },
+        { ...pin, revision: '2.5' },
+        { component_id: pin.component_id, revision: pin.revision },
+    ] as Record<string, string>[]) {
+        assert.equal(parsed(query), null, JSON.stringify(query));
+    }
+});
 
 const csvFile = () => Response.json(slotBody('2023', 'unknown'));
 
@@ -712,7 +841,7 @@ for (const [label, slot, file, expected] of [
             file,
         );
         const csv = () =>
-            libraryCsvResponse(shares, artifact, { card: null, frame: null, open: true });
+            libraryCsvResponse(shares, artifact, { card: null, pin: null, open: true });
         const response = await csv();
 
         await csv();
@@ -794,7 +923,7 @@ test('a canvas serves each card it shows, under its own name and CSV address', a
     const csv = async (card: string | null) => {
         const response = await libraryCsvResponse(shares, artifact, {
             card,
-            frame: null,
+            pin: null,
             open: false,
         });
 
@@ -840,7 +969,7 @@ test('a canvas card whose read fails leaves the other cards their tables', async
     // A CSV that names no card passes over the failing card.
     const first = await libraryCsvResponse(shares, artifact, {
         card: null,
-        frame: null,
+        pin: null,
         open: true,
     });
 
@@ -958,7 +1087,7 @@ test("a key number's card shows its lead, source line, CSV link, headings and Da
     const [data] = await libraryChartData(shares, artifact, ORIGIN);
     const csv = await libraryCsvResponse(shares, artifact, {
         card: null,
-        frame: DATASET_FRAME,
+        pin: pinOn(DATASET_FRAME),
         open: true,
     });
 
@@ -1072,7 +1201,7 @@ test('the page shows the wording of its current read on an unmoved frame', async
 
     // The current read's entry runs out while the frame's entry is kept.
     for (const key of nextCache.stored.keys()) {
-        if (key.includes('library-slot-current')) {
+        if (isCardEntry(key)) {
             nextCache.stored.delete(key);
         }
     }
@@ -1092,7 +1221,11 @@ test('a pinned read dfo-apis answers on another frame is refused and not kept', 
         return Response.json(slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME));
     });
     const csv = () =>
-        libraryCsvResponse(shares, artifact, { card: null, frame: DATASET_FRAME, open: true });
+        libraryCsvResponse(shares, artifact, {
+            card: null,
+            pin: pinOn(DATASET_FRAME),
+            open: true,
+        });
     const response = await csv();
 
     await csv();
@@ -1100,19 +1233,30 @@ test('a pinned read dfo-apis answers on another frame is refused and not kept', 
         [response.status, (await response.json()).code, reads],
         [502, 'backend_invalid', 2],
     );
-    assert.ok(![...nextCache.stored.keys()].some((key) => key.includes('library-slot-frame')));
+    assert.ok(![...nextCache.stored.keys()].some((key) => isCardEntry(key)));
 });
 
-test('a chart whose slot read names no frame draws no table and says so', async (t) => {
-    const warn = t.mock.method(console, 'warn', () => {});
-    const shares = backend('live', () =>
-        Response.json(slotBody('2023', 'unknown', barChart('2023'), null)),
+test('a live chart whose read names no frame keeps its lead, source line and table, with no CSV or Dataset', async () => {
+    const body = slotBody('2023', 'CC BY 4.0', barChart('2023'), null);
+
+    Object.assign(body.resolved_payload.description, { lead: 'Health spending, 2023.' });
+
+    const [data, ...rest] = await libraryChartData(
+        backend('live', () => Response.json(body)),
+        artifact,
+        ORIGIN,
     );
 
-    assert.deepEqual(await libraryChartData(shares, artifact, ORIGIN), []);
+    assert.deepEqual(rest, []);
     assert.deepEqual(
-        warn.mock.calls.map(({ arguments: args }) => args),
-        [['library_slot_unframed', { share: artifact.shareId, slot: 2 }]],
+        [data?.lead, data?.sourceLine, data?.rows, data?.csvHref, data?.dataset],
+        [
+            'Health spending, 2023.',
+            'Source: World Development Indicators (CC BY 4.0).',
+            plotted,
+            null,
+            null,
+        ],
     );
 });
 
