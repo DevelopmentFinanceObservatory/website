@@ -302,6 +302,100 @@ test('a live chart reports the served period and leaves an unknown licence out',
     assert.equal(data.dataset.isBasedOn?.[0].license, undefined);
 });
 
+// The page's lead and source line for a description holding `lead` and `sources`.
+const leadAndSources = async (
+    lead: unknown,
+    sources: { label: string; licence?: string }[],
+    page = artifact,
+) => {
+    const body = slotBody('2023', 'unknown');
+    const description: Record<string, unknown> = body.resolved_payload.description;
+
+    description['sources'] = sources.map(({ label, licence }) => ({
+        ref: `provenance/${label}`,
+        label,
+        licence,
+    }));
+
+    if (lead !== undefined) {
+        description['lead'] = lead;
+    }
+
+    const [data] = await libraryChartData(
+        backend('live', () => Response.json(body)),
+        page,
+        ORIGIN,
+    );
+
+    assert.ok(data);
+
+    return [data.lead, data.sourceLine];
+};
+
+test('the lead is the description sentence trimmed, and null when absent or empty', async () => {
+    const wdi = [{ label: 'WDI' }];
+
+    assert.equal(
+        (await leadAndSources('  Health spending, 2023.  ', wdi))[0],
+        'Health spending, 2023.',
+    );
+    nextCache.clear();
+    assert.equal((await leadAndSources(undefined, wdi))[0], null);
+    nextCache.clear();
+    assert.equal((await leadAndSources('   ', wdi))[0], null);
+    nextCache.clear();
+    assert.equal((await leadAndSources(null, wdi))[0], null);
+});
+
+for (const [label, sources, line] of [
+    [
+        'one source with a licence',
+        [{ label: 'WDI', licence: 'CC BY 4.0' }],
+        'Source: WDI (CC BY 4.0).',
+    ],
+    [
+        'several sources, a licence on one',
+        [{ label: 'WDI', licence: 'CC BY 4.0' }, { label: 'OECD' }],
+        'Sources: WDI (CC BY 4.0), OECD.',
+    ],
+    [
+        'a licence given as a URL',
+        [{ label: 'WDI', licence: 'https://creativecommons.org/licenses/by/4.0/' }],
+        'Source: WDI.',
+    ],
+    ['a licence that is not stated', [{ label: 'WDI', licence: 'Not stated' }], 'Source: WDI.'],
+] as const) {
+    test(`the source line for ${label}`, async () => {
+        assert.equal((await leadAndSources(undefined, [...sources]))[1], line);
+    });
+}
+
+test('a card with no sources has no source line', async () => {
+    assert.equal((await leadAndSources(undefined, [], { ...artifact, sources: [] }))[1], null);
+});
+
+test('the lead follows the current read, not an earlier one', async () => {
+    let lead = 'First wording.';
+    const shares = backend('live', () => {
+        const body = slotBody('2023', 'unknown');
+
+        Object.assign(body.resolved_payload.description, { lead });
+
+        return Response.json(body);
+    });
+
+    assert.equal((await libraryChartData(shares, artifact, ORIGIN))[0]?.lead, 'First wording.');
+
+    for (const key of nextCache.stored.keys()) {
+        if (key.includes('library-slot-current')) {
+            nextCache.stored.delete(key);
+        }
+    }
+
+    lead = 'Second wording.';
+    assert.equal((await libraryChartData(shares, artifact, ORIGIN))[0]?.lead, 'Second wording.');
+});
+
 for (const [label, answer, retryable, readsAfterTwo] of [
     ['a slot dfo-apis no longer has is kept as no data', 404, false, 1],
     ['a frame dfo-apis marks retryable is read again', 404, true, 2],

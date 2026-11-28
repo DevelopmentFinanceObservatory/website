@@ -182,6 +182,9 @@ export type Cite = {
 export type Description = {
     describes: Describes;
     title: string;
+    /** The sentence that says what the card shows, absent until the platform
+     *  serves one. */
+    lead?: string | null;
     about: About;
     sources: DescriptionSource[];
     freshness: DescriptionFreshness;
@@ -662,5 +665,7 @@ export const readDescription = (
         return { refused: rendering };
     }
 
-    return { description: { ...blocks, ...rendering } };
+    return {
+        description: { ...blocks, ...optional(record, 'lead', orNull(asText)), ...rendering },
+    };
 };

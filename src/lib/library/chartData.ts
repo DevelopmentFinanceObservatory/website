@@ -166,6 +166,9 @@ export type SlotChart = {
     frame: FrameRef;
     title: string;
     measure: string | null;
+    // The sentence the card's description opens with, trimmed; null when it
+    // has none.
+    lead: string | null;
     // When the card's data last changed by the card's own account, as an ISO
     // 8601 date or time, or null when it says nothing.
     dataDate: string | null;
@@ -201,6 +204,11 @@ export type LibraryChartData = {
     // frame the rows are drawn on.
     csvHref: string;
     dataset: Dataset;
+    // The card's lead sentence, null when it has none.
+    lead: string | null;
+    // "Source: <name> (<licence>)." or "Sources: <a> (<licence>), <b>.", with
+    // a licence only where one is stated; null with no sources.
+    sourceLine: string | null;
 };
 
 // Compare the ends independently so an interval can overlap shorter periods.
@@ -446,6 +454,7 @@ const chartOf = (
         slot: card.slot,
         title: card.title ?? widgetTitle(widget),
         measure: description?.about.measure?.label ?? null,
+        lead: description?.lead?.trim() || null,
         dataDate: dataDateOf(widget.info, description),
         rows,
         seriesHeading: rows.every(({ series }) => countries.has(series.toLowerCase()))
@@ -750,11 +759,10 @@ export const chartDataOf = (
     const end = monthBound(window.end, true);
     const csvHref = csvHrefOf(artifact.slug, chart, { single });
     const storedSources = new Map(artifact.sources.map(({ name, url }) => [name, url]));
-    const sources: Source[] = (
-        chart.sources.length
-            ? chart.sources
-            : artifact.sources.map((source) => ({ ...source, licence: null }))
-    ).map(({ name, url, licence }) => {
+    const chartSources = chart.sources.length
+        ? chart.sources
+        : artifact.sources.map((source) => ({ ...source, licence: null }));
+    const sources: Source[] = chartSources.map(({ name, url, licence }) => {
         const sourceUrl = url ?? storedSources.get(name);
 
         return {
@@ -767,6 +775,12 @@ export const chartDataOf = (
         };
     });
     const [source] = sources;
+    const sourceNames = sources.map(({ name }, index) => {
+        // A licence given as a URL stays in the Dataset block only.
+        const licence = licenceOf(chartSources[index]?.licence);
+
+        return typeof licence === 'object' ? `${name} (${licence.name})` : name;
+    });
     const title =
         chart.title.trim() ||
         (single ? artifact.title : `${artifact.title}, chart ${chart.position}`);
@@ -783,6 +797,10 @@ export const chartDataOf = (
         periodHeading,
         window,
         csvHref,
+        lead: chart.lead,
+        sourceLine: sourceNames.length
+            ? `${sourceNames.length === 1 ? 'Source' : 'Sources'}: ${sourceNames.join(', ')}.`
+            : null,
         dataset: {
             '@context': 'https://schema.org',
             '@type': 'Dataset',

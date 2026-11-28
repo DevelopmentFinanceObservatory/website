@@ -791,6 +791,18 @@ test('a moment is read as the calendar day it falls on where the reader is', () 
     assert.equal(localDay(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
 });
 
+test('a lead reads through as a string, and any other value is left out', () => {
+    const input = vectorInput('description-card-revision.json');
+
+    assert.equal(
+        described({ ...input, lead: 'Health spending, 2023.' }).lead,
+        'Health spending, 2023.',
+    );
+    assert.equal(described({ ...input, lead: null }).lead, null);
+    assert.equal('lead' in described({ ...input, lead: 7 }), false);
+    assert.equal('lead' in described(input), false);
+});
+
 test('a rendering without its frame, or a frame without its rendering, is refused', () => {
     const live = vectorInput('description-card-live-rendering.json');
     const withoutFrame = { ...live };
