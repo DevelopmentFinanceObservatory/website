@@ -7,13 +7,13 @@ type Context = { params: Promise<{ id: string }> };
 
 export const dynamic = 'force-dynamic';
 
-// GET /s/<id>/data.csv?slot=<n> (text/csv)
-// The data file of the card in slot n of a share, on the frame the slot
-// serves, which the share page's data section links to. robots.txt leaves
+// GET /s/<id>/data.csv?slot=<n>[&spec_id=&content_version=] (text/csv)
+// The data file of the card in slot n of a share, on the frame the page's
+// data section links to, or on the frame the slot serves without one. robots.txt leaves
 // the route open while it closes /api/, and next.config.ts sends noindex on
 // it as on every /s route. See src/lib/studio/shareData.
 export const GET = async (request: NextRequest, { params }: Context) => {
     const { id } = await params;
 
-    return shareCsvResponse(slotDepsFor(request.headers), id, request.nextUrl.searchParams);
+    return shareCsvResponse(slotDepsFor(request.headers), id, request);
 };

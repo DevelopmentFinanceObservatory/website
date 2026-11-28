@@ -510,12 +510,14 @@ const noFile = (
  * refuses a format or bundle it cannot write (JSON as a bundle, or an
  * unknown format) with 400. A download that cannot be served answers a
  * problem document under an error status, so a browser does not save it as
- * the file.
+ * the file. With `frame`, the file is on that frame (dfo-apis' named read),
+ * and dfo-apis' 410 for a frame it no longer holds passes through as well.
  */
 export const slotDataResponse = async (
     deps: SlotDeps,
     shareId: string,
     query: URLSearchParams,
+    { frame = null }: { frame?: FrameRef | null } = {},
 ): Promise<Response> => {
     const shares = { ...deps.shares, signal: AbortSignal.timeout(EXPORT_DEADLINE_MS) };
     const slot = slotOfQuery(query.get('slot'));
@@ -528,6 +530,7 @@ export const slotDataResponse = async (
         const upstream = await readSlotFile(shares, shareId, slot, {
             format: query.get('format') ?? 'csv',
             bundle: query.get('bundle') ?? 'true',
+            frame,
         });
         const headers = new Headers(NO_STORE);
 
@@ -540,7 +543,10 @@ export const slotDataResponse = async (
             throw error;
         }
 
-        const status = REQUEST_REFUSALS.find((refusal) => refusal === error.status) ?? 502;
+        const refusals: readonly ProblemStatus[] = frame
+            ? [...REQUEST_REFUSALS, 410]
+            : REQUEST_REFUSALS;
+        const status = refusals.find((refusal) => refusal === error.status) ?? 502;
 
         return noFile(error, status);
     }

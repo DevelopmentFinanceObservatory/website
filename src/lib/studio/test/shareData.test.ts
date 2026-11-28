@@ -4,7 +4,7 @@ import test, { beforeEach } from 'node:test';
 // Before shareData.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
 import type { ShareRecord, SharesBackend } from '../../chat/apisShares.ts';
-import { shareChartData, shareCsvResponse } from '../shareData.ts';
+import { shareChartData, shareCsvResponse, warmShareChartData } from '../shareData.ts';
 import { DATASET_FRAME, slotRead } from './fixtures/component-read.ts';
 import describedChart from './fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 
@@ -88,13 +88,24 @@ const record = (
     createdAt: '2026-11-28T00:00:00Z',
 });
 
-// dfo-apis, answering slot `n` with `slot(n)` and refusing a read of the
-// share itself, which the section must not make.
-const backend = (slot: (n: number) => Response | Promise<Response>): SharesBackend => ({
+// dfo-apis, answering slot `n` with `slot(n)`. With `share`, it answers a
+// read of the share with it; without, it refuses that read, which the
+// section must not make.
+const backend = (
+    slot: (n: number) => Response | Promise<Response>,
+    share?: ShareRecord,
+): SharesBackend => ({
     base: 'https://apis.example',
     nameCaller: () => {},
     fetch: async (input) => {
         const { pathname } = new URL(String(input));
+
+        if (share && pathname === SHARE_PATH) {
+            const { createdAt, ...rest } = share;
+
+            return Response.json({ ...rest, created_at: createdAt });
+        }
+
         const [, n] = new RegExp(`^${SHARE_PATH}/slots/(\\d+)$`).exec(pathname) ?? [];
 
         assert.ok(n, `unexpected read ${pathname}`);
@@ -103,47 +114,47 @@ const backend = (slot: (n: number) => Response | Promise<Response>): SharesBacke
     },
 });
 
+// A card share whose one card, `health`, reads slot 2.
+const cardShare = (mode: ShareRecord['mode']) =>
+    record('card', mode, [{ id: 'health', kind: 'chart', turn: 1, slot: 1 }], [2]);
+
+// The page's CSV link for slot `slot`, pinned to the fixture's frame.
+const pinnedCsv = (slot: number) =>
+    `/s/${SHARE}/data.csv?${new URLSearchParams({ slot: String(slot), ...DATASET_FRAME })}`;
+
 beforeEach(nextCache.clear);
 
-for (const mode of ['live', 'snapshot'] as const) {
-    test(`a ${mode} card share's section shows its card's current table, lead, sources and slot CSV`, async () => {
-        const share = record(
-            'card',
-            mode,
-            [{ id: 'health', kind: 'chart', turn: 1, slot: 1 }],
-            [2],
-        );
-        const cards = await shareChartData(
-            backend(() => Response.json(slotBody('2023'))),
-            share,
-        );
+test("a card share's section shows its card's table, lead, sources and pinned CSV link", async () => {
+    const cards = await shareChartData(
+        backend(() => Response.json(slotBody('2023'))),
+        cardShare('live'),
+    );
 
-        assert.deepEqual(
-            cards.map(({ id, title, caption, lead, sourceLine, csvHref, rows, window }) => ({
-                id,
-                title,
-                caption,
-                lead,
-                sourceLine,
-                csvHref,
-                rows,
-                window,
-            })),
-            [
-                {
-                    id: 'health',
-                    title: 'Health spending per person',
-                    caption: 'current health expenditure per capita',
-                    lead: LEAD,
-                    sourceLine: 'Source: World Development Indicators (CC BY 4.0).',
-                    csvHref: `/s/${SHARE}/data.csv?slot=2`,
-                    rows: rowsIn('2023'),
-                    window: { start: '2023', end: '2023' },
-                },
-            ],
-        );
-    });
-}
+    assert.deepEqual(
+        cards.map(({ id, title, caption, lead, sourceLine, csvHref, rows, window }) => ({
+            id,
+            title,
+            caption,
+            lead,
+            sourceLine,
+            csvHref,
+            rows,
+            window,
+        })),
+        [
+            {
+                id: 'health',
+                title: 'Health spending per person',
+                caption: 'current health expenditure per capita',
+                lead: LEAD,
+                sourceLine: 'Source: World Development Indicators (CC BY 4.0).',
+                csvHref: pinnedCsv(2),
+                rows: rowsIn('2023'),
+                window: { start: '2023', end: '2023' },
+            },
+        ],
+    );
+});
 
 test("a conversation share's section lists its data cards in canvas order and skips notes", async () => {
     const share = record(
@@ -166,8 +177,8 @@ test("a conversation share's section lists its data cards in canvas order and sk
     assert.deepEqual(
         cards.map(({ id, title, csvHref, window }) => [id, title, csvHref, window.start]),
         [
-            ['first', WIDGET_TITLE, `/s/${SHARE}/data.csv?slot=1`, '2021'],
-            ['second', WIDGET_TITLE, `/s/${SHARE}/data.csv?slot=2`, '2022'],
+            ['first', WIDGET_TITLE, pinnedCsv(1), '2021'],
+            ['second', WIDGET_TITLE, pinnedCsv(2), '2022'],
         ],
     );
 });
@@ -212,26 +223,111 @@ test('a card not read by the deadline is left out and logged, and the others sta
     await pending;
 });
 
-test('the section waits for a slot read as long as the snapshot cards do', async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
+// A live share's page waits the Library's 1.5 s for the section; a
+// snapshot's waits the 4 s its own cards take.
+for (const [mode, answerAt, shown] of [
+    ['live', 1_600, []],
+    ['live', 1_400, ['health']],
+    ['snapshot', 3_900, ['health']],
+] as const) {
+    test(`a ${mode} share's section with a slot answering at ${answerAt} ms shows ${shown.length} cards`, async (t) => {
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        t.mock.method(console, 'warn', () => {});
 
-    let answer: (response: Response) => void = () => {};
-    const share = record('card', 'live', [{ id: 'health', kind: 'chart', turn: 1, slot: 1 }], [2]);
-    const cards = shareChartData(
-        backend(() => new Promise((resolve) => (answer = resolve))),
+        let answer: (response: Response) => void = () => {};
+        const cards = shareChartData(
+            backend(() => new Promise((resolve) => (answer = resolve))),
+            cardShare(mode),
+        );
+
+        await new Promise((resolve) => setImmediate(resolve));
+        t.mock.timers.tick(answerAt);
+        answer(Response.json(slotBody('2023')));
+
+        assert.deepEqual(
+            (await cards).map(({ id }) => id),
+            shown,
+        );
+    });
+}
+
+test("a card whose read names no frame is logged under the share page's name", async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+
+    assert.deepEqual(
+        await shareChartData(
+            backend(() => Response.json({ ...slotBody('2023'), frame: null })),
+            cardShare('live'),
+        ),
+        [],
+    );
+    assert.deepEqual(
+        warn.mock.calls.map(({ arguments: args }) => args),
+        [['share_slot_unframed', { share: SHARE, slot: 2 }]],
+    );
+});
+
+test('a fault outside the slot reads leaves the section empty and is logged', async (t) => {
+    const error = t.mock.method(console, 'error', () => {});
+    const share = Object.defineProperty(cardShare('live'), 'payload', {
+        get: () => {
+            throw new TypeError('payload unreadable');
+        },
+    });
+
+    assert.deepEqual(
+        await shareChartData(
+            backend(() => Response.json(slotBody('2023'))),
+            share,
+        ),
+        [],
+    );
+    assert.deepEqual(
+        error.mock.calls.map(({ arguments: [event, fields] }) => [event, fields?.share]),
+        [['share_chart_data_failed', SHARE]],
+    );
+});
+
+test("a new share's warm read fills the cache its page's section reads", async () => {
+    const share = cardShare('live');
+
+    await warmShareChartData(
+        backend(() => Response.json(slotBody('2023')), share),
+        SHARE,
+    );
+
+    // Every slot read now fails, so the rows can only come from the cache.
+    const cards = await shareChartData(
+        backend(() => Response.json({ code: 'service_unavailable' }, { status: 503 })),
         share,
     );
 
-    // Past the Library's 1.5 s and short of the share page's 4 s.
-    await new Promise((resolve) => setImmediate(resolve));
-    t.mock.timers.tick(3_900);
-    answer(Response.json(slotBody('2023')));
-
     assert.deepEqual(
-        (await cards).map(({ id }) => id),
-        ['health'],
+        cards.map(({ rows }) => rows),
+        [rowsIn('2023')],
     );
 });
+
+test('a warm read that fails resolves and is logged', async (t) => {
+    const error = t.mock.method(console, 'error', () => {});
+    const failing: SharesBackend = {
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        fetch: () => Promise.reject(new TypeError('fetch failed')),
+    };
+
+    assert.equal(await warmShareChartData(failing, SHARE), undefined);
+    assert.deepEqual(
+        error.mock.calls.map(({ arguments: [event, fields] }) => [event, fields?.share]),
+        [['share_chart_data_warm_failed', SHARE]],
+    );
+});
+
+const ORIGIN = 'https://dev.example';
+
+// A request for the CSV route on `ORIGIN` with `query`, and `headers`.
+const csvRequest = (query: string, headers: Record<string, string> = {}) =>
+    new Request(`${ORIGIN}/s/${SHARE}/data.csv?${query}`, { headers });
 
 // The CSV route on a dfo-apis whose slot data route answers `file`, and the
 // slot data queries it was sent.
@@ -253,41 +349,74 @@ const csvBackend = (file: () => Response) => {
     return { deps: { shares }, queries };
 };
 
-test("the CSV alias serves the slot's current unbundled CSV and cites the share page", async () => {
-    const { deps, queries } = csvBackend(
-        () =>
-            new Response('country,period,value\r\nKenya,2023,91.127\r\n', {
-                headers: {
-                    'content-type': 'text/csv; charset=utf-8',
-                    'content-disposition': 'attachment; filename="health.csv"',
-                },
-            }),
-    );
-    const response = await shareCsvResponse(deps, SHARE, new URLSearchParams('slot=2'));
-
-    assert.equal(response.status, 200);
-    assert.deepEqual(
-        Object.fromEntries(
-            ['content-type', 'content-disposition', 'cache-control', 'link'].map((name) => [
-                name,
-                response.headers.get(name),
-            ]),
-        ),
-        {
+const csvFile = () =>
+    new Response('country,period,value\r\nKenya,2023,91.127\r\n', {
+        headers: {
             'content-type': 'text/csv; charset=utf-8',
             'content-disposition': 'attachment; filename="health.csv"',
-            'cache-control': 'no-store',
-            link: `<https://developmentfinance.org/s/${SHARE}>; rel="cite-as"`,
         },
+    });
+
+const frameQuery = new URLSearchParams(DATASET_FRAME).toString();
+
+for (const [label, query, upstream] of [
+    ["the slot's current frame", 'slot=2', '?format=csv&bundle=false'],
+    ['the frame the link names', `slot=2&${frameQuery}`, `?format=csv&bundle=false&${frameQuery}`],
+] as const) {
+    test(`the CSV alias serves the unbundled CSV on ${label} and cites the share page`, async () => {
+        const { deps, queries } = csvBackend(csvFile);
+        const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
+
+        assert.equal(response.status, 200);
+        assert.deepEqual(
+            Object.fromEntries(
+                ['content-type', 'content-disposition', 'cache-control', 'link'].map((name) => [
+                    name,
+                    response.headers.get(name),
+                ]),
+            ),
+            {
+                'content-type': 'text/csv; charset=utf-8',
+                'content-disposition': 'attachment; filename="health.csv"',
+                'cache-control': 'no-store',
+                link: `<${ORIGIN}/s/${SHARE}>; rel="cite-as"`,
+            },
+        );
+        assert.equal(await response.text(), 'country,period,value\r\nKenya,2023,91.127\r\n');
+        assert.deepEqual(queries, [upstream]);
+    });
+}
+
+test('the CSV alias cites the share page on the host Cloudflare forwarded', async () => {
+    const { deps } = csvBackend(csvFile);
+    const response = await shareCsvResponse(
+        deps,
+        SHARE,
+        new Request(`http://10.0.0.7:8080/s/${SHARE}/data.csv?slot=2`, {
+            headers: {
+                host: '10.0.0.7:8080',
+                'x-forwarded-host': 'developmentfinance.org',
+                'x-forwarded-proto': 'https',
+            },
+        }),
     );
-    assert.equal(await response.text(), 'country,period,value\r\nKenya,2023,91.127\r\n');
-    assert.deepEqual(queries, ['?format=csv&bundle=false']);
+
+    assert.equal(
+        response.headers.get('link'),
+        `<https://developmentfinance.org/s/${SHARE}>; rel="cite-as"`,
+    );
 });
 
-for (const query of ['', 'slot=0', 'slot=two']) {
+for (const query of [
+    '',
+    'slot=0',
+    'slot=two',
+    `slot=2&spec_id=${DATASET_FRAME.spec_id}`,
+    `slot=2&content_version=${DATASET_FRAME.content_version}`,
+]) {
     test(`the CSV alias refuses "${query}" with 400 and reads nothing`, async () => {
         const { deps, queries } = csvBackend(() => new Response('unused'));
-        const response = await shareCsvResponse(deps, SHARE, new URLSearchParams(query));
+        const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
 
         assert.deepEqual(
             [response.status, (await response.json()).code, queries],
@@ -296,26 +425,18 @@ for (const query of ['', 'slot=0', 'slot=two']) {
     });
 }
 
-test('the CSV alias is 404 for a share taken down after its section was cached', async () => {
-    const share = record('card', 'live', [{ id: 'health', kind: 'chart', turn: 1, slot: 1 }], [2]);
+for (const [query, status, code] of [
+    ['slot=2', 404, 'not_found'],
+    [`slot=2&${frameQuery}`, 404, 'frame_not_served'],
+    [`slot=2&${frameQuery}`, 410, 'frame_expired'],
+] as const) {
+    test(`the CSV alias passes dfo-apis' ${status} ${code} through without a Link header`, async () => {
+        const { deps } = csvBackend(() => Response.json({ code, retryable: false }, { status }));
+        const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
 
-    assert.equal(
-        (
-            await shareChartData(
-                backend(() => Response.json(slotBody('2023'))),
-                share,
-            )
-        ).length,
-        1,
-    );
-
-    const { deps } = csvBackend(() =>
-        Response.json({ code: 'not_found', retryable: false }, { status: 404 }),
-    );
-    const response = await shareCsvResponse(deps, SHARE, new URLSearchParams('slot=2'));
-
-    assert.deepEqual(
-        [response.status, (await response.json()).code, response.headers.get('link')],
-        [404, 'not_found', null],
-    );
-});
+        assert.deepEqual(
+            [response.status, (await response.json()).code, response.headers.get('link')],
+            [status, code, null],
+        );
+    });
+}

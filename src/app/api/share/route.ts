@@ -4,9 +4,10 @@ import { getUser } from '@/lib/auth/session';
 import { SharesError } from '@/lib/chat/apisShares';
 import { sharesRefusal } from '@/lib/chat/shareRefusal';
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
-import { getShare, makeShare } from '@/lib/chat/shareStore';
+import { getShare, makeShare, sharesBackendFor } from '@/lib/chat/shareStore';
 import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
+import { warmShareChartData } from '@/lib/studio/shareData';
 import { logAccount } from '@/lib/proxy/requestLog';
 import { track, userWho } from '@/lib/events/track';
 import { createSearchShare } from '@/lib/search/searchShare';
@@ -158,6 +159,9 @@ export const POST = async (request: NextRequest) => {
             logAccount(request.headers, '/api/share', async () => user?.id ?? null),
         ]),
     );
+    // The share page's data section reads its cards' slots from a cache;
+    // reading them now means the link's first visit finds them there.
+    after(() => warmShareChartData(sharesBackendFor(request.headers), created.id));
 
     const servedAt = share.latest ? null : await snapshotServedAt(created.id);
 

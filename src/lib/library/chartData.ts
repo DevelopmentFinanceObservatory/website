@@ -24,8 +24,11 @@
  * and renders without the tables still missing, while those reads run on for
  * up to `FILL_DEADLINE_MS` to fill the cache for the next request.
  *
- * A share's own page reads its cards' slots through the same entries and
- * deadline (`shareSlotCharts`, src/lib/studio/shareData.ts).
+ * A share's own page reads its cards' slots through the same slot entries
+ * (`shareSlotCharts`, src/lib/studio/shareData.ts), with its own deadline,
+ * its own log names, and its cards from its own read of the share in place
+ * of `cachedShareCards`. The entries and `libraryShareTag` cover any share
+ * read that way, whether or not the Library holds it.
  *
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
@@ -73,7 +76,7 @@ const REVALIDATE_SECONDS = 300;
 // read can start dfo-apis' check of a live slot for newer data, its slow
 // path. The page gives the reads 1.5 s and renders without the tables still
 // missing after that.
-const PAGE_DEADLINE_MS = 1_500;
+export const PAGE_DEADLINE_MS = 1_500;
 
 // How long a read that missed the page's deadline may run on to fill the
 // cache.
@@ -95,6 +98,16 @@ const NAMES_LISTED = 8;
 
 // The schema's cap on a description's lead.
 const LEAD_MAX = 300;
+
+/** The log names of a page's slot reads: a card or share left out for a
+ *  failed or late read (`unavailable`), and a card whose read names no
+ *  frame (`unframed`). */
+export type ReadEvents = { unavailable: string; unframed: string };
+
+const LIBRARY_EVENTS: ReadEvents = {
+    unavailable: 'library_chart_data_unavailable',
+    unframed: 'library_slot_unframed',
+};
 
 const CARD_VIEWS: readonly CardView[] = ['chart-bar', 'chart-line', 'chart-table'];
 
@@ -494,12 +507,14 @@ const sameFrame = (a: FrameRef, b: FrameRef): boolean => frameKey(a) === frameKe
 // one is named, under the frame dfo-apis says it drew. A named read whose
 // reply names another frame, or none, is `backend_invalid`, thrown so no
 // entry keeps it under the named frame. A chart whose reply names no frame
-// draws no table, with a log line, since the table's CSV link needs one.
+// draws no table, with a log line under `unframed`, since the table's CSV
+// link needs one.
 const readSlot = async (
     shares: SharesBackend,
     shareId: string,
     card: ShareCard,
     frame: FrameRef | null,
+    unframed = LIBRARY_EVENTS.unframed,
 ): Promise<SlotChart | null> => {
     const read = await readSlotCard(shares, shareId, card.slot, { frame });
 
@@ -514,7 +529,7 @@ const readSlot = async (
     }
 
     if (!read.frame) {
-        console.warn('library_slot_unframed', { share: shareId, slot: card.slot });
+        console.warn(unframed, { share: shareId, slot: card.slot });
 
         return null;
     }
@@ -599,9 +614,10 @@ export const readCurrentSlot = async (
     shares: SharesBackend,
     shareId: string,
     card: ShareCard,
+    unframed = LIBRARY_EVENTS.unframed,
 ): Promise<SlotRead> => {
     try {
-        return { chart: await readSlot(shares, shareId, card, null), refusal: null };
+        return { chart: await readSlot(shares, shareId, card, null, unframed), refusal: null };
     } catch (error) {
         const refusal = permanentRefusal(error, card.id);
 
@@ -643,15 +659,17 @@ export const cachedShareCards = (backend: SharesBackend, shareId: string): Promi
  * `readCurrentSlot`, cached per share and card under `libraryShareTag` for
  * `REVALIDATE_SECONDS`, as `cachedShareCards` is. The key holds the whole
  * card, so a card the share saves another view or title for is read afresh.
- * A failed read keeps this card's last good entry and no other's.
+ * A failed read keeps this card's last good entry and no other's. A read
+ * that fills the entry logs a card it cannot frame under `unframed`.
  */
 export const cachedCurrentSlot = (
     backend: SharesBackend,
     shareId: string,
     card: ShareCard,
+    unframed = LIBRARY_EVENTS.unframed,
 ): Promise<SlotRead> =>
     unstable_cache(
-        (id: string, shown: ShareCard) => readCurrentSlot(filling(backend), id, shown),
+        (id: string, shown: ShareCard) => readCurrentSlot(filling(backend), id, shown, unframed),
         ['library-slot-current'],
         { revalidate: REVALIDATE_SECONDS, tags: [libraryShareTag(shareId)] },
     )(shareId, card);
@@ -685,8 +703,9 @@ const pageChart = async (
     backend: SharesBackend,
     shareId: string,
     card: ShareCard,
+    unframed: string,
 ): Promise<SlotChart | null> => {
-    const { chart } = await cachedCurrentSlot(backend, shareId, card);
+    const { chart } = await cachedCurrentSlot(backend, shareId, card, unframed);
 
     if (chart) {
         await frameChart(shareId, card, chart.frame, () => Promise.resolve(chart));
@@ -910,28 +929,37 @@ export type ReadTiming = {
 };
 
 /**
- * The charts the cards of share `shareId` (`cards`, a read of
- * `shareCards`) draw on the frames their slots serve, in page order, with
- * those cards. Null when `cards` fails or is not done in `deadlineMs`. A
- * card whose own read fails, is not done by then, or draws no rows is left
- * out, and each one missing is logged under `event`. A read that misses the
- * deadline goes on to fill the cache, and `waitUntil` receives it so the
- * server keeps running it after the response.
+ * The charts the cards of share `shareId` draw on the frames their slots
+ * serve, in page order, with those cards. `cards` gives the cards: the
+ * Library's `cachedShareCards`, or `shareCardsOf` over the share the page
+ * read itself. Null when `cards` fails with a read failure or is not done in
+ * `deadlineMs`. A card whose own read fails or is not done by then is left
+ * out and logged under `events.unavailable`; a card that draws no rows is
+ * left out without a log. A read that misses the deadline goes on to fill
+ * the cache, and `waitUntil` receives it so the server keeps running it
+ * after the response. Any other error throws.
  */
 export const shareSlotCharts = async (
     backend: SharesBackend,
     shareId: string,
     cards: Promise<ShareCards>,
-    { deadlineMs = PAGE_DEADLINE_MS, waitUntil, event }: ReadTiming & { event: string },
+    {
+        deadlineMs = PAGE_DEADLINE_MS,
+        waitUntil,
+        events = LIBRARY_EVENTS,
+    }: ReadTiming & { events?: ReadEvents },
 ): Promise<{ share: ShareCards; charts: SlotChart[] } | null> => {
     const unavailable = (code: string, card?: string) => {
-        console.warn(event, { share: shareId, card, code });
+        console.warn(events.unavailable, { share: shareId, card, code });
 
         return null;
     };
     const gate = gateOf(READ_CONCURRENCY);
     const chartsOf = ({ cards: shown }: ShareCards) =>
-        shown.map((card) => ({ card, read: gate(() => pageChart(backend, shareId, card)) }));
+        shown.map((card) => ({
+            card,
+            read: gate(() => pageChart(backend, shareId, card, events.unframed)),
+        }));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<'late'>((resolve) => {
         timer = setTimeout(resolve, deadlineMs, 'late');
@@ -1011,10 +1039,12 @@ export const libraryChartData = async (
     timing: ReadTiming = {},
 ): Promise<LibraryChartData[]> => {
     const { shareId } = artifact;
-    const read = await shareSlotCharts(backend, shareId, cachedShareCards(backend, shareId), {
-        ...timing,
-        event: 'library_chart_data_unavailable',
-    });
+    const read = await shareSlotCharts(
+        backend,
+        shareId,
+        cachedShareCards(backend, shareId),
+        timing,
+    );
 
     if (!read) {
         return [];
