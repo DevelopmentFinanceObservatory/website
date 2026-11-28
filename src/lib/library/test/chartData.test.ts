@@ -644,10 +644,10 @@ for (const [label, refusal, expected] of [
         const response = await csv();
         const again = await csv();
 
-        // The refusal is kept with the card's load on that pin.
+        // A pin comes from a link, so its refusal is not kept.
         assert.deepEqual(
             [response.status, (await response.json()).code, again.status, refused],
-            [refusal, expected, refusal, 1],
+            [refusal, expected, refusal, 2],
         );
     });
 }
@@ -706,15 +706,114 @@ test('a share made a snapshot draws on the frame its record pins, never a live e
     assert.ok(![...nextCache.stored.keys()].some(isCardEntry));
 });
 
-test('a slot that answers another revision than the share names draws nothing and stores nothing', async () => {
+test('a snapshot slot that answers another revision than the share names draws nothing and stores nothing', async () => {
     const answer = (revision: number) =>
-        backend('live', () => Response.json({ ...slotBody('2023', 'unknown'), revision }));
+        backend('snapshot', () => Response.json({ ...slotBody('2023', 'unknown'), revision }));
 
     // Control: the revision the share names.
     assert.equal((await libraryChartData(answer(2), artifact, ORIGIN)).length, 1);
     nextCache.clear();
     assert.deepEqual(await libraryChartData(answer(3), artifact, ORIGIN), []);
     assert.ok(![...nextCache.stored.keys()].some(isCardEntry));
+});
+
+test('a live slot that moved to a newer revision than the cached share names is drawn, and its link names it', async () => {
+    const [data] = await libraryChartData(
+        backend('live', () => Response.json({ ...slotBody('2023', 'unknown'), revision: 3 })),
+        artifact,
+        ORIGIN,
+    );
+
+    assert.deepEqual(data?.rows, plotted);
+    assert.equal(
+        data?.csvHref,
+        `${CSV}?${new URLSearchParams({ component_id: CARD.component_id, revision: '3', ...DATASET_FRAME })}`,
+    );
+});
+
+test('two page cards of one slot each keep the facts their own kind draws', async () => {
+    const page = (widgets: { id: string; kind: string }[]) =>
+        libraryChartData(
+            shareBackend(
+                'live',
+                {
+                    kind: 'canvas',
+                    slots: [1],
+                    widgets: widgets.map((widget) => ({ ...widget, turn: 1, slot: 0 })),
+                },
+                () => Response.json(slotBody('2023', 'CC BY 4.0', barChart('2023'))),
+            ),
+            artifact,
+            ORIGIN,
+        );
+    const titled = async (widgets: { id: string; kind: string }[]) =>
+        (await page(widgets)).map(({ id, dataset }) => [id, dataset?.name]);
+    const chart = { id: 'spend', kind: 'chart' };
+    const table = { id: 'rows', kind: 'table' };
+    // Control: each card alone, on an empty cache.
+    const [[, chartLabel], [, tableLabel]] = [
+        ...(await titled([chart, { id: 'pad', kind: 'text' }])),
+        ...(nextCache.clear(), await titled([{ id: 'pad', kind: 'text' }, table])),
+    ];
+
+    nextCache.clear();
+    assert.notEqual(chartLabel, tableLabel);
+    // The chart's entry is in the cache when the table on its slot is read,
+    // under a share record read afresh.
+    await page([chart]);
+
+    for (const key of nextCache.stored.keys()) {
+        if (key.includes('library-share-cards')) {
+            nextCache.stored.delete(key);
+        }
+    }
+
+    assert.deepEqual(await titled([chart, table]), [
+        ['spend', chartLabel],
+        ['rows', tableLabel],
+    ]);
+});
+
+test("a pinned CSV of another card is a snapshot's local 404, and a live share's question for dfo-apis", async () => {
+    for (const [mode, expectedReads] of [
+        ['snapshot', []],
+        ['live', ['cmp_test@9']],
+    ] as const) {
+        nextCache.clear();
+
+        const reads: string[] = [];
+        const shares = backend(mode, () => Response.json(slotBody('2023', 'unknown')));
+        // dfo-apis binds a pin to the card the slot holds: revision 2.
+        const bound: SharesBackend = {
+            ...shares,
+            fetch: (input, init) => {
+                const query = new URL(String(input)).searchParams;
+                const revision = query.get('revision');
+
+                if (revision === null) {
+                    return shares.fetch(input, init);
+                }
+
+                reads.push(`${query.get('component_id')}@${revision}`);
+
+                return revision === String(CARD.revision)
+                    ? shares.fetch(input, init)
+                    : Promise.resolve(Response.json({ code: 'frame_not_served' }, { status: 404 }));
+            },
+        };
+        const response = await libraryCsvResponse(bound, artifact, {
+            card: null,
+            pin: { card: { ...CARD, revision: 9 }, frame: DATASET_FRAME },
+            open: true,
+        });
+
+        assert.deepEqual(
+            [response.status, (await response.json()).code, reads],
+            [404, 'frame_not_served', expectedReads],
+            mode,
+        );
+        assert.ok(![...nextCache.stored.keys()].some(isCardEntry), mode);
+    }
 });
 
 test('the CSV route takes a pin of all four values or none', () => {
@@ -1310,6 +1409,61 @@ test('a slow slot read leaves the page without the table, then fills the cache',
 
     assert.deepEqual(cached?.rows, plotted);
     assert.equal(reads, 1);
+});
+
+test("the page's reads start four at a time, and none after the batch's fill window", async () => {
+    const slots = Array.from({ length: 12 }, (_, n) => n + 1);
+    let asked = 0;
+    let inFlight = 0;
+    let most = 0;
+    const pending: Promise<unknown>[] = [];
+    const held = shareBackend(
+        'live',
+        {
+            kind: 'canvas',
+            slots,
+            widgets: slots.map((n) => ({ id: `c${n}`, kind: 'chart', turn: 1, slot: n - 1 })),
+        },
+        () => Response.json(slotBody('2023', 'unknown')),
+    );
+    // Every slot card read holds its answer until its request is given up.
+    const shares: SharesBackend = {
+        ...held,
+        fetch: (input, init) => {
+            if (!/\/slots\/\d+$/.test(new URL(String(input)).pathname)) {
+                return held.fetch(input, init);
+            }
+
+            asked += 1;
+            inFlight += 1;
+            most = Math.max(most, inFlight);
+
+            return new Promise((_resolve, reject) => {
+                const signal = init?.signal;
+                const give = () => {
+                    inFlight -= 1;
+                    reject(signal?.reason);
+                };
+
+                if (signal?.aborted) {
+                    give();
+                }
+
+                signal?.addEventListener('abort', give);
+            });
+        },
+    };
+
+    const data = await libraryChartData(shares, artifact, ORIGIN, {
+        deadlineMs: 5,
+        fillMs: 30,
+        waitUntil: (read) => pending.push(read),
+    });
+
+    assert.deepEqual(data, []);
+    await Promise.all(pending);
+    // The first wave started; the queued reads never did.
+    assert.deepEqual([asked, most], [4, 4]);
 });
 
 for (const [label, description, check] of [

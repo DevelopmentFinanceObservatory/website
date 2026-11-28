@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
+
+// Before slotCards.ts, which loads next/cache.
+import { nextCache } from '../../test/nextCacheStub.ts';
 
 import {
     readShare,
@@ -10,6 +13,7 @@ import {
 import {
     liveCardsRefusal,
     LIVE_SHARE_MAX_DATA_CARDS,
+    readRecordView,
     sharedViewOfRecord,
     slotDataResponse,
     slotOfQuery,
@@ -19,6 +23,8 @@ import {
 import { APIS, componentRead, DATASET_FRAME, MOVED_FRAME } from './fixtures/component-read.ts';
 
 type Call = { method: string; path: string; headers: Headers; signal?: AbortSignal | null };
+
+beforeEach(nextCache.clear);
 
 const NOTE = { kind: 'text', id: 'n1', turn: 1, title: 'Mine', body: 'Words' };
 
@@ -173,7 +179,6 @@ test("a snapshot's slotted cards are drawn on the server on the frame each slot 
     assert.ok(chart?.kind === 'chart');
     assert.ok(chart.series.length > 0 && chart.title);
     assert.deepEqual(chart.frame, MOVED_FRAME);
-    assert.deepEqual(view.frames, { c1: MOVED_FRAME });
     assert.deepEqual(chart.ref, { component_id: 'cmp_a', revision: 2 });
     // A snapshot's card with no slot stays as stored, and so does a note.
     assert.deepEqual(table, { kind: 'table', id: 'c2', turn: 1 });
@@ -185,6 +190,8 @@ test("a snapshot's slotted cards are drawn on the server on the frame each slot 
         '/api/presentation/shares/Ab3dEf7h/slots/1',
     ]);
     assert.ok(calls.every(({ headers }) => headers.get('x-dfo-principal') === null));
+    // The frame the card's read served, for the server.
+    assert.deepEqual((await readRecordView(deps, record)).frames, { c1: MOVED_FRAME });
 });
 
 const servedEntry = (slot: number, frame: typeof DATASET_FRAME | null, at: string) => ({
@@ -306,14 +313,15 @@ for (const [label, served, revision] of [
         // Control: the reply its record names is drawn.
         const control = await sharedViewOfRecord(depsOf(record).deps, record);
 
-        assert.deepEqual([control.undrawn, control.frames], [[], { c1: DATASET_FRAME }]);
+        assert.deepEqual(control.undrawn, []);
 
         const view = await sharedViewOfRecord(deps, record);
         const [chart] = view.saved.widgets;
 
-        assert.deepEqual([view.undrawn, view.frames], [['c1'], {}]);
+        assert.deepEqual(view.undrawn, ['c1']);
         assert.ok(chart?.kind === 'chart');
         assert.deepEqual(chart.series, []);
+        assert.deepEqual((await readRecordView(deps, record)).frames, {});
     });
 }
 
@@ -520,6 +528,12 @@ test("a live card is its slot's card from dfo-apis, under the slot's ETag and ca
         [MOVED_FRAME, 'redrawn'],
     ] as const) {
         const { deps, calls } = depsOf(recordOf('live'), served);
+
+        // A cold cache reads the share's record once.
+        nextCache.clear();
+        await slotRefreshResponse(deps, 'Ab3dEf7h', 1);
+        calls.length = 0;
+
         const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1);
         const answer = await response.json();
 
@@ -583,6 +597,29 @@ test('a card route with no slot, or a slot dfo-apis does not have, is 404', asyn
     assert.ok(calls.every(({ path }) => path.includes('/slots/')));
 });
 
+test("a snapshot card's refresh refuses a slot that answers another frame or card than its record pins", async () => {
+    const record = recordOf('snapshot');
+
+    for (const [label, served, revision, expected] of [
+        ['the pinned card on the pinned frame', DATASET_FRAME, 2, 'current'],
+        ['another frame', MOVED_FRAME, 2, 'error'],
+        ['another revision', DATASET_FRAME, 3, 'error'],
+    ] as const) {
+        const { deps } = depsOf(record, DATASET_FRAME, () =>
+            Response.json({ ...slotCard(served), revision }),
+        );
+        const response = await slotRefreshResponse(deps, record.id, 1);
+        const answer = await response.json();
+
+        assert.equal(answer.status, expected, label);
+
+        if (expected === 'error') {
+            assert.deepEqual(answer, { status: 'error', code: 'backend_invalid' }, label);
+            assert.equal(response.headers.get('cache-control'), 'no-store', label);
+        }
+    }
+});
+
 test('a slot query is a whole number from 1', () => {
     for (const [value, slot] of [
         ['1', 1],
@@ -601,7 +638,8 @@ test('a slot query is a whole number from 1', () => {
 });
 
 test("a snapshot card's refresh and rows come from its slot, on the frame the slot recorded", async () => {
-    const { deps, calls } = depsOf(recordOf('snapshot'), MOVED_FRAME);
+    const record = pinnedTo(recordOf('snapshot'), MOVED_FRAME);
+    const { deps, calls } = depsOf(record, MOVED_FRAME);
     const refreshed = await slotRefreshResponse(deps, 'Ab3dEf7h', 1);
 
     assert.equal(refreshed.status, 200);

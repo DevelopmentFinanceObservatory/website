@@ -507,6 +507,7 @@ export const readSlotFile = async (
         `${sharePath(id)}/slots/${slot}/data?${new URLSearchParams({ format, bundle, ...pinQuery(pin) })}`,
     );
 
+/** Take down the share `id` with its write token. */
 export const takeDown = (backend: SharesBackend, id: string, token: string): Promise<Response> =>
     send(backend, sharePath(id), { method: 'DELETE', token });
 

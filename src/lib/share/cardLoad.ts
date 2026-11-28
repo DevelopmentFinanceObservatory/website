@@ -3,14 +3,17 @@
  * make, and what one read gives (`CardLoad`).
  *
  * A read targets one slot and the card the share record says it holds
- * (`SlotTarget`). A snapshot's target also names the frame the record pins,
- * and the read must be drawn on it: a reply on another frame, or of another
- * card, is `unavailable` and is never stored. A snapshot read thus gives the
- * frame its record pins or nothing.
+ * (`SlotTarget`). A snapshot's target, and a pinned link's, also names a
+ * frame, and the reply must be that card drawn on that frame
+ * (`servesTarget`): any other reply is `unavailable` and is never stored. A
+ * snapshot read thus gives the frame its record pins or nothing. A live
+ * slot can move to a newer revision than a cached record names, so a live
+ * read takes the card its reply names.
  *
  * `cachedCardLoad` keeps a load's facts for `REVALIDATE_SECONDS` under the
  * share's tag (`libraryShareTag`), keyed by share, slot, card and frame, with
- * `live` in the frame's place for a live slot. A snapshot's target always
+ * `live` in the frame's place for a live slot, and by the page card that
+ * draws it. A snapshot's target always
  * names its frame, so a snapshot read never reaches a live entry.
  * `loadCards` runs a batch of reads four at a time under one deadline.
  *
@@ -20,15 +23,17 @@
 import { unstable_cache } from 'next/cache.js';
 
 import {
+    readShare,
     readSlotCard,
     SharesError,
     type ShareRecord,
     type SharesBackend,
+    type SlotCard,
     type SlotPin,
 } from '../chat/apisShares.ts';
 import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
 import { gateOf } from '../studio/gate.ts';
-import { BackendError, componentReadOf } from '../studio/liveBackend.ts';
+import { BackendError, componentReadOf, type LiveCard } from '../studio/liveBackend.ts';
 import { widgetFromLiveCard } from '../studio/liveCards.ts';
 import { type CardFacts, cardFactsOf } from './cardFacts.ts';
 
@@ -90,8 +95,8 @@ export const drawSlotCard = (held: Widget, body: Record<string, unknown>): Widge
 
 /** The target of slot `slot` of `record`: the card the slot holds and, for a
  *  snapshot, the frame the record pins. Null for an empty slot, and for a
- *  snapshot slot with no recorded frame, which no read can be checked
- *  against. */
+ *  snapshot slot with no recorded frame: dfo-apis pins every data card's
+ *  frame, so that slot holds a note, which has nothing to draw. */
 export const slotTargetOf = (record: ShareRecord, slot: number): SlotTarget | null => {
     const held = record.slots.find((entry) => entry.slot === slot)?.card;
 
@@ -127,13 +132,22 @@ const failedLoad = (error: SharesError | BackendError): CardLoad =>
 
 const MISMATCH: CardLoad = { state: 'unavailable', code: 'backend_invalid' };
 
+/** Whether `read`, whose body holds `card`, is `target`'s card drawn on its
+ *  frame. A target with no frame, a live slot's, takes any reply. */
+export const servesTarget = (target: SlotTarget, read: SlotCard, card: LiveCard): boolean =>
+    !target.frame ||
+    (read.frame !== null &&
+        sameFrame(read.frame, target.frame) &&
+        card.component_id === target.card.component_id &&
+        card.revision === target.card.revision);
+
 /**
  * Reads `target`'s slot of share `shareId` and draws `held` from it. With
  * `named`, the read names the target's card and frame (`SlotPin`), as a
  * pinned link does; otherwise it reads the frame the slot serves, which for
- * a snapshot is the one its record pins. A reply drawn on another frame than
- * the target's, or of another card, is `unavailable` (`backend_invalid`).
- * A failed read is a load too; any other error throws.
+ * a snapshot is the one its record pins. A reply `servesTarget` refuses is
+ * `unavailable` (`backend_invalid`). A drawn live load names the card its
+ * reply holds. A failed read is a load too; any other error throws.
  */
 export const readSlotTarget = async (
     backend: SharesBackend,
@@ -154,11 +168,7 @@ export const readSlotTarget = async (
 
         const { card } = componentReadOf(read.body);
 
-        if (
-            (target.frame && !(read.frame && sameFrame(read.frame, target.frame))) ||
-            card.component_id !== target.card.component_id ||
-            card.revision !== target.card.revision
-        ) {
+        if (!servesTarget(target, read, card)) {
             return MISMATCH;
         }
 
@@ -170,8 +180,16 @@ export const readSlotTarget = async (
 
         const facts = cardFactsOf(widget);
 
+        const served = { component_id: card.component_id, revision: card.revision };
+
         return facts
-            ? { state: 'drawn', target, frame: read.frame, facts, widget }
+            ? {
+                  state: 'drawn',
+                  target: { ...target, card: served },
+                  frame: read.frame,
+                  facts,
+                  widget,
+              }
             : { state: 'absent', reason: widget.kind === 'text' ? 'note' : 'no_data', widget };
     } catch (error) {
         if (isReadFailure(error)) {
@@ -196,12 +214,22 @@ class Unstored extends Error {
 const frameKey = ({ spec_id, content_version }: FrameRef): string =>
     `${spec_id}@${content_version}`;
 
+// The part of a held card its facts depend on beside the slot's reply: its
+// kind and chart shape (`heldWidget` keeps no more).
+const heldKey = (held: Widget): string =>
+    held.kind === 'chart'
+        ? `chart:${held.chartType}${held.horizontal ? ':horizontal' : ''}`
+        : held.kind;
+
 /**
  * `readSlotTarget`, cached for `REVALIDATE_SECONDS` under `libraryShareTag`,
- * keyed by share, slot, card and the target's frame (`live` for none). The
+ * keyed by share, slot, card, the target's frame (`live` for none), and the
+ * page card `held` stands for: its payload id and shape (`heldKey`). The
  * entry holds the load without its widget. An `unavailable` load is stored
- * nowhere and leaves the last good entry in place. The cache is
- * stale-while-revalidate, as `unstable_cache` is.
+ * nowhere and leaves the last good entry in place, and so is a refusal of a
+ * `named` read, whose pin comes from a link, so a link's values fill no entry
+ * and a renewed frame serves at once. The cache is stale-while-revalidate, as
+ * `unstable_cache` is.
  */
 export const cachedCardLoad = async (
     backend: SharesBackend,
@@ -217,6 +245,8 @@ export const cachedCardLoad = async (
         target.card.component_id,
         String(target.card.revision),
         target.frame ? frameKey(target.frame) : 'live',
+        held.id,
+        heldKey(held),
     ];
 
     try {
@@ -224,7 +254,7 @@ export const cachedCardLoad = async (
             async (): Promise<CardLoad> => {
                 const load = await readSlotTarget(backend, shareId, target, held, options);
 
-                if (load.state === 'unavailable') {
+                if (load.state === 'unavailable' || (options.named && load.state === 'refused')) {
                     throw new Unstored(load);
                 }
 
@@ -246,13 +276,32 @@ export const cachedCardLoad = async (
 };
 
 /**
+ * `readShare`, cached per share under `libraryShareTag` for
+ * `REVALIDATE_SECONDS`, null for a share dfo-apis does not have. A
+ * snapshot's pins never change, so a check against them can read an old
+ * entry. A share switched from live that the entry still lists as live goes
+ * unchecked, and dfo-apis serves its slots at their pins regardless. A
+ * failed read throws and stores nothing.
+ */
+export const cachedShareRecord = (
+    backend: SharesBackend,
+    shareId: string,
+): Promise<ShareRecord | null> =>
+    unstable_cache((id: string) => readShare(backend, id), ['share-record'], {
+        revalidate: REVALIDATE_SECONDS,
+        tags: [libraryShareTag(shareId)],
+    })(shareId);
+
+/**
  * Runs `read` for each item, `READ_CONCURRENCY` at a time, under one signal
  * that ends `fillMs` after the batch starts. A queued read that has not
  * started by then is `unavailable` (`fill_deadline`) and makes no request.
  * The batch answers after `deadlineMs` at most: a read not done by then is
  * `unavailable` (`page_deadline`) in the answer and runs on under the
  * signal, handed to `waitUntil`, and `lateLoad` receives what it gives. A
- * failed read is `unavailable`; any other error throws.
+ * read that throws a failed dfo-apis read gives a refusal when a later read
+ * will not change it, else `unavailable` (`failedLoad`); any other error
+ * throws.
  */
 export const loadCards = async <Item>(
     items: readonly Item[],

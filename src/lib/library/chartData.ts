@@ -74,8 +74,8 @@ import { artifactPath, type LibraryArtifact } from './artifact.ts';
 
 const REVALIDATE_SECONDS = 300;
 
-// The share read, then its slots in waves of `READ_CONCURRENCY` reads, so a
-// canvas of nine data cards takes the share read and three waves. A slot
+// The share read, then its slots four at a time through `loadCards`' gate,
+// so a canvas of nine data cards takes the share read and three waves. A slot
 // read can start dfo-apis' check of a live slot for newer data, its slow
 // path. The page gives the reads 1.5 s and renders without the tables still
 // missing after that.
@@ -329,10 +329,14 @@ const filling = (backend: SharesBackend): SharesBackend => ({
  * card entries' do.
  */
 export const cachedShareCards = (backend: SharesBackend, shareId: string): Promise<ShareCards> =>
-    unstable_cache((id: string) => readShareCards(filling(backend), id), ['library-share-cards'], {
-        revalidate: REVALIDATE_SECONDS,
-        tags: [libraryShareTag(shareId)],
-    })(shareId);
+    unstable_cache(
+        (id: string) => readShareCards(filling(backend), id),
+        ['library-share-cards-v2'],
+        {
+            revalidate: REVALIDATE_SECONDS,
+            tags: [libraryShareTag(shareId)],
+        },
+    )(shareId);
 
 // Card `card`'s load, cached (`cachedCardLoad`), with every call bounded by
 // `signal`.
@@ -534,8 +538,9 @@ export const chartDataOf = (
  * card with no rows, no lead and no source line has nothing to show and is left out. The result is
  * empty when the share shows no data card, the share's read fails, or it is not done in
  * `deadlineMs`, and leaves out a card whose own read fails or is not done by then. A read that
- * misses the deadline goes on to fill the cache, and `waitUntil` receives it so the server keeps
- * running it after the response.
+ * misses the deadline goes on to fill the cache, until `fillMs` after its batch started, and
+ * `waitUntil` receives it so the server keeps running it after the response. A read still queued
+ * at `fillMs` makes no request.
  */
 export const libraryChartData = async (
     backend: SharesBackend,
@@ -543,8 +548,13 @@ export const libraryChartData = async (
     origin: string,
     {
         deadlineMs = PAGE_DEADLINE_MS,
+        fillMs = FILL_DEADLINE_MS,
         waitUntil,
-    }: { deadlineMs?: number; waitUntil?: (pending: Promise<unknown>) => void } = {},
+    }: {
+        deadlineMs?: number;
+        fillMs?: number;
+        waitUntil?: (pending: Promise<unknown>) => void;
+    } = {},
 ): Promise<LibraryChartData[]> => {
     const { shareId } = artifact;
     const started = Date.now();
@@ -575,7 +585,7 @@ export const libraryChartData = async (
                 shareRead
                     .then(async ({ cards }) => {
                         const loads = await loadCards(cards, read, {
-                            deadlineMs: FILL_DEADLINE_MS,
+                            deadlineMs: fillMs,
                         });
 
                         loads.forEach((load, index) => logged(cards[index] as ShareCard, load));
@@ -591,7 +601,7 @@ export const libraryChartData = async (
 
         const loads = await loadCards(share.cards, read, {
             deadlineMs: Math.max(0, deadlineMs - (Date.now() - started)),
-            fillMs: FILL_DEADLINE_MS,
+            fillMs,
             waitUntil,
             lateLoad: logged,
         });
@@ -599,6 +609,11 @@ export const libraryChartData = async (
             const load = loads[index] as CardLoad;
 
             logged(card, load);
+
+            if (load.state === 'drawn' && !load.frame) {
+                // Its table shows with no CSV link or Dataset, which need a frame.
+                console.warn('library_slot_unframed', { share: shareId, slot: card.target.slot });
+            }
 
             return chartOf(card, load) ?? [];
         });
@@ -818,6 +833,19 @@ export const libraryCsvResponse = async (
         }
 
         const { shown } = requested;
+
+        // A snapshot's slots keep their cards, so a pin of another card is
+        // one no read could serve, answered here. A live slot's card can be
+        // newer than the cached record, so dfo-apis judges that pin.
+        if (
+            pin &&
+            share.snapshotAt !== null &&
+            (pin.card.component_id !== shown.target.card.component_id ||
+                pin.card.revision !== shown.target.card.revision)
+        ) {
+            return readFailureResponse({ code: 'frame_not_served', status: 404 });
+        }
+
         const load = pin
             ? await cachedCardLoad(
                   reads,
