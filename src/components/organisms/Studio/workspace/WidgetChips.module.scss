@@ -303,6 +303,17 @@
     }
 }
 
+// Gather on the canvas: a plain row above the red remove-all.
+.menuRow.menuRowPlain {
+    color: var(--color-charcoal);
+
+    &[data-disabled] {
+        cursor: default;
+        background: none;
+        opacity: 0.4;
+    }
+}
+
 .menuRow .menuIcon {
     flex-shrink: 0;
     width: rem(16);

@@ -7,7 +7,7 @@ import remarkGfm from 'remark-gfm';
 import ApprovedPlanPill from './ApprovedPlanPill';
 import styles from './ChatPanel.module.scss';
 import MessageFeedback from './MessageFeedback';
-import WidgetChips from './WidgetChips';
+import WidgetChips, { type GatherAction } from './WidgetChips';
 import type { ChatMessage as ChatMessageData, TurnWidget } from '../hooks/useChat';
 import type { CardView } from '../canvas/layout';
 import { chipAction, chipKey } from '@/lib/studio/chips';
@@ -31,6 +31,7 @@ type ChatMessageProps = {
     onApplyChoice: (chip: ApplyChoiceSuggestion) => void;
     // A shared (read-only) transcript: chips without actions, no follow-ups.
     readOnly: boolean;
+    gather?: GatherAction;
 };
 
 // A wide GFM table scrolls inside its own wrapper instead of widening the thread.
@@ -62,6 +63,7 @@ const ChatMessage = ({
     onFollowup,
     onApplyChoice,
     readOnly,
+    gather,
 }: ChatMessageProps) => {
     if (message.role === 'user') {
         return (
@@ -107,6 +109,7 @@ const ChatMessage = ({
                 onAdd={onAdd}
                 onRemove={onRemove}
                 readOnly={readOnly}
+                gather={gather}
             />
             {/* The plan the user approved for this answer, to read again. */}
             {message.plan && <ApprovedPlanPill plan={message.plan} />}

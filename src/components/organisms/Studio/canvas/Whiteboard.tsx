@@ -25,8 +25,10 @@ import { useCardResize } from './useCardResize';
 import { useFilterFly } from './useFilterFly';
 import { usePan } from './usePan';
 import { useShockwave } from './useShockwave';
-import { type SavedBoard, useSlots } from './useSlots';
+import { type BoardChange, type SavedBoard, useSlots } from './useSlots';
 import styles from './Whiteboard.module.scss';
+
+import type { CardShapes } from '../hooks/useCanvasDocument';
 
 import GridPattern, { GRID_CELL } from '@/components/atoms/GridPattern/GridPattern';
 import { useGridCell } from '@/hooks/useGridCell';
@@ -40,6 +42,14 @@ import { cardUnitOffer } from '@/lib/studio/cardUnit';
 import { cardLiveOf, type LiveCanvas } from '@/lib/studio/liveCards';
 import { type ThemeDerived, themeVars } from '@/lib/studio/theme';
 import type { UnitChoice } from '@/lib/studio/wire';
+
+// The board's own actions, for the workspace toolbar and the chat.
+export type BoardActions = {
+    tidy: () => BoardChange;
+    undo: () => void;
+    gather: (ids: string[]) => BoardChange;
+    canGather: (ids: string[]) => boolean;
+};
 
 export type WhiteboardProps = {
     widgets: Widget[];
@@ -81,6 +91,8 @@ export type WhiteboardProps = {
     // Filled with a fly-to-card function for the parent (Activity → View on
     // whiteboard, chat chips).
     flyToCardRef?: MutableRefObject<((id: string) => void) | null>;
+    // Filled with Tidy, Undo and Gather for the parent.
+    boardActionsRef?: MutableRefObject<BoardActions | null>;
     // The resolved canvas theme (Customize) — Chart.js and the shockwave
     // need hex values, the SCSS reads the matching --th-* variables.
     theme: ThemeDerived;
@@ -95,6 +107,8 @@ export type WhiteboardProps = {
     // Per-card row pitch of a ranking, held the same way.
     pitches?: Record<string, number>;
     onPitchChange?: (id: string, pitch: number) => void;
+    // Undo after Tidy or Gather puts the shapes from before the press back.
+    onShapesRestore?: (shapes: CardShapes) => void;
     // Card menu → Share (link / embed of that one card).
     onShare?: (id: string) => void;
     // Card download button → Download Data (that card's rows).
@@ -144,6 +158,7 @@ const Whiteboard = ({
     turns,
     replacedIds,
     flyToCardRef,
+    boardActionsRef,
     theme,
     views,
     onViewChange,
@@ -151,6 +166,7 @@ const Whiteboard = ({
     onRatioChange,
     pitches,
     onPitchChange,
+    onShapesRestore,
     onShare,
     onDownload,
     readOnly = false,
@@ -167,7 +183,7 @@ const Whiteboard = ({
     // On a phone the panel covers the sheet anyway, so the card stays put.
     const isPhone = useIsPhone();
     const { view, origin, viewCols } = useBoardView(boardRef, CELL);
-    const { slots, rows, height, fitCard, update, raise } = useSlots({
+    const { slots, rows, height, fitCard, update, raise, actions } = useSlots({
         widgets,
         views,
         turns,
@@ -176,6 +192,8 @@ const Whiteboard = ({
         viewCols,
         onLayoutChange,
         replacedIds,
+        shapes: { ratios, pitches: pitches ?? {} },
+        onShapesRestore,
     });
     const widgetIds = useMemo(() => new Set(widgets.map((widget) => widget.id)), [widgets]);
     // Download Image. The card is found in the document rather than held in
@@ -300,7 +318,7 @@ const Whiteboard = ({
 
     useFilterFly({ boardRef, filter, slots, views, origin, view, CELL, stopGlide: pan.stopGlide });
 
-    const flyTo = (cx: number, cy: number) => pan.flyTo(cx, cy, view.width, view.height);
+    const flyTo = (cy: number) => pan.flyTo(cy, view.height);
 
     // Fly to a card by id (Activity's "View on whiteboard", the chat chips),
     // published to the parent through the ref.
@@ -316,14 +334,24 @@ const Whiteboard = ({
                 return;
             }
 
-            flyTo(
-                origin.x + (slot.col + slot.w / 2) * CELL,
-                origin.y + (slot.row + slot.h / 2) * CELL,
-            );
+            flyTo(origin.y + (slot.row + slot.h / 2) * CELL);
         };
 
         return () => {
             flyToCardRef.current = null;
+        };
+    });
+
+    // Tidy, Undo and Gather, published to the parent through the ref.
+    useEffect(() => {
+        if (!boardActionsRef) {
+            return undefined;
+        }
+
+        boardActionsRef.current = actions;
+
+        return () => {
+            boardActionsRef.current = null;
         };
     });
 

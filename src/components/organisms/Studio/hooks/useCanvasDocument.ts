@@ -20,6 +20,9 @@ import type { OwedRemoval } from '@/lib/studio/owedRemovals';
 import { DEFAULT_THEME, type StudioTheme } from '@/lib/studio/theme';
 import { uuid } from '@/lib/uuid';
 
+// The stored chart shapes: plot ratios and ranking row pitches, by card id.
+export type CardShapes = { ratios: Record<string, number>; pitches: Record<string, number> };
+
 /**
  * Everything on the canvas that ISN'T the chat: which cards are pinned or
  * removed, per-card views / titles / notes, the user's text cards, the
@@ -224,6 +227,12 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [],
     );
 
+    // Tidy's Undo: the shapes from before the press, put back whole.
+    const restoreShapes = useCallback((shapes: CardShapes) => {
+        setRatios(shapes.ratios);
+        setPitches(shapes.pitches);
+    }, []);
+
     const setTitle = useCallback(
         (id: string, title: string) => setTitles((prev) => ({ ...prev, [id]: title })),
         [],
@@ -305,6 +314,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setView,
         setRatio,
         setPitch,
+        restoreShapes,
         setTitle,
         setNote,
         removeNote,

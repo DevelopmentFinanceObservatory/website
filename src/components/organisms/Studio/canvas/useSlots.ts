@@ -20,6 +20,7 @@ import {
     emptyRows,
     type FitReport,
     fit,
+    gather,
     moveTo,
     originOf,
     rectsOf,
@@ -31,11 +32,20 @@ import {
     saveOf,
     setWidth,
 } from './rows';
+import { levelRows, readyRows, resizedCards, type TidyContext, tidyWidths } from './rowsTidy';
+import type { CardShapes } from '../hooks/useCanvasDocument';
 
 import type { CardLayout } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 
 export type SavedBoard = { layout: CardLayout; order: string[][][] };
+
+// What a board action did: 'unchanged' when the board was left as it was.
+export type BoardChange = 'changed' | 'unchanged';
+
+// How long Tidy's second step waits for the resized cards to measure
+// themselves before it levels the rows that are ready.
+const TIDY_WAIT_MS = 1000;
 
 type UseSlotsArgs = {
     widgets: Widget[];
@@ -55,6 +65,10 @@ type UseSlotsArgs = {
     // Cards that replaced another, new id → old id: each takes the old
     // card's place and width.
     replacedIds?: Record<string, string>;
+    // The stored chart shapes, kept with the board before a Tidy or Gather
+    // press, and the way to put them back on Undo.
+    shapes: CardShapes;
+    onShapesRestore?: (shapes: CardShapes) => void;
 };
 
 // A card taken off the board, drawn at its last rect while it fades. Its
@@ -74,6 +88,13 @@ type Board = {
     leaving: Record<string, Leaving>;
     // The saved layout the board was last loaded from.
     opened?: CardLayout;
+    // The board before the last Tidy or Gather press, for one level of
+    // Undo. A reader's move or resize and a card coming or going clear it.
+    undo?: { rows: RowsState; shapes: CardShapes };
+    // Tidy's second step, waiting on the cards the first step resized: each
+    // with the width its settled report comes at. `late` once TIDY_WAIT_MS
+    // has passed since the press.
+    tidy?: { press: number; awaited: Record<string, number>; late: boolean };
 };
 
 const EMPTY_BOARD: Board = { rows: emptyRows(), widgets: {}, z: {}, nextZ: 1, leaving: {} };
@@ -96,6 +117,50 @@ const widthIn = (widget: Widget, view: CardView | null, w: number) => {
 const withRows = (board: Board, rows: RowsState): Board =>
     rows === board.rows ? board : { ...board, rows };
 
+const viewIn = (widget: Widget, views: Record<string, CardView>) =>
+    resolveCardView(widget, views[widget.id]).view;
+
+const tidyContext = (
+    state: RowsState,
+    widgets: Record<string, Widget>,
+    views: Record<string, CardView>,
+    cols: number,
+): TidyContext => ({
+    cols,
+    widthRange: (id) => {
+        const widget = widgets[id];
+
+        return widget
+            ? widthRange(widget, viewIn(widget, views))
+            : { min: state.size[id].w, max: state.size[id].w };
+    },
+    small: (id) => isSmall(widgets[id]),
+    sparkline: (id) => {
+        const widget = widgets[id];
+
+        return !!widget && isSparkline(widget, viewIn(widget, views), state.size[id].w);
+    },
+});
+
+// One turn's cards gathered, or the state itself when fewer than two of them
+// are on the board or gathering moves none of them.
+const gathered = (
+    state: RowsState,
+    widgets: Record<string, Widget>,
+    ids: string[],
+    cols: number,
+): RowsState => {
+    const onBoard = ids.filter((id) => state.size[id]);
+
+    if (onBoard.length < 2) {
+        return state;
+    }
+
+    const next = gather(state, onBoard, { cols, small: (id) => isSmall(widgets[id]) });
+
+    return JSON.stringify(next.rows) === JSON.stringify(state.rows) ? state : next;
+};
+
 type SyncArgs = Required<Pick<UseSlotsArgs, 'widgets' | 'views' | 'turns' | 'replacedIds'>> &
     Pick<UseSlotsArgs, 'initialLayout' | 'initialOrder'> & { cols: number };
 
@@ -104,7 +169,7 @@ type SyncArgs = Required<Pick<UseSlotsArgs, 'widgets' | 'views' | 'turns' | 'rep
 const sync = (prev: Board, args: SyncArgs): Board => {
     const { widgets, views, turns, replacedIds, initialLayout, initialOrder, cols } = args;
     const byId: Record<string, Widget> = Object.fromEntries(widgets.map((w) => [w.id, w]));
-    const viewOf = (widget: Widget) => resolveCardView(widget, views[widget.id]).view;
+    const viewOf = (widget: Widget) => viewIn(widget, views);
     const ctx = {
         cols,
         turnOf: (id: string) => turns[id],
@@ -234,7 +299,16 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         return prev;
     }
 
-    return { rows, widgets: byId, z, nextZ, leaving, opened: initialLayout };
+    return {
+        rows,
+        widgets: byId,
+        z,
+        nextZ,
+        leaving,
+        opened: initialLayout,
+        undo: rows === prev.rows ? prev.undo : undefined,
+        tidy: prev.tidy,
+    };
 };
 
 /**
@@ -253,6 +327,8 @@ export const useSlots = ({
     viewCols,
     onLayoutChange,
     replacedIds,
+    shapes,
+    onShapesRestore,
 }: UseSlotsArgs) => {
     const [board, setBoard] = useState<Board>(EMPTY_BOARD);
 
@@ -327,16 +403,155 @@ export const useSlots = ({
         }
     }, [board.rows, viewCols, onLayoutChange]);
 
+    // A reader's move or resize: it ends the chance to undo the last press
+    // and drops a pending second step of Tidy.
     const update = useCallback(
         (change: (rows: RowsState) => RowsState) =>
-            setBoard((prev) => withRows(prev, change(prev.rows))),
+            setBoard((prev) => {
+                const rows = change(prev.rows);
+
+                return rows === prev.rows
+                    ? prev
+                    : { ...prev, rows, undo: undefined, tidy: undefined };
+            }),
         [],
     );
 
     const fitCard = useCallback(
-        (id: string, report: FitReport) => update((rows) => fit(rows, id, report)),
-        [update],
+        (id: string, report: FitReport) =>
+            setBoard((prev) => {
+                const rows = fit(prev.rows, id, report);
+                const { tidy } = prev;
+
+                if (!tidy || !report.settled || tidy.awaited[id] !== report.width) {
+                    return withRows(prev, rows);
+                }
+
+                const awaited = { ...tidy.awaited };
+
+                delete awaited[id];
+
+                return { ...prev, rows, tidy: { ...tidy, awaited } };
+            }),
+        [],
     );
+
+    // Tidy's second step is late once TIDY_WAIT_MS has passed since the
+    // press: it then levels only the rows whose cards have all reported.
+    const tidyPress = board.tidy?.press;
+    const tidyLate = board.tidy?.late;
+
+    useEffect(() => {
+        if (tidyPress === undefined || tidyLate) {
+            return undefined;
+        }
+
+        const timer = window.setTimeout(
+            () =>
+                setBoard((prev) =>
+                    prev.tidy?.press === tidyPress
+                        ? { ...prev, tidy: { ...prev.tidy, late: true } }
+                        : prev,
+                ),
+            TIDY_WAIT_MS,
+        );
+
+        return () => window.clearTimeout(timer);
+    }, [tidyPress, tidyLate]);
+
+    // The second step runs only on the rows the cards were last drawn from.
+    // A card answers a changed `ask` value only, so a report queued in the
+    // same commit must not clear an ask the step then sets to the same
+    // number. When other changes are queued the step waits for their commit.
+    useEffect(() => {
+        const { tidy } = board;
+
+        if (!tidy || (!tidy.late && Object.keys(tidy.awaited).length)) {
+            return undefined;
+        }
+
+        const shown = board.rows;
+        const frame = requestAnimationFrame(() =>
+            setBoard((prev) => {
+                if (!prev.tidy || prev.rows !== shown) {
+                    return prev;
+                }
+
+                const awaited = Object.keys(prev.tidy.awaited);
+                const rows = levelRows(
+                    prev.rows,
+                    awaited.length ? readyRows(prev.rows, awaited) : undefined,
+                );
+
+                return { ...prev, rows, tidy: undefined };
+            }),
+        );
+
+        return () => cancelAnimationFrame(frame);
+    }, [board]);
+
+    // Tidy canvas: step one at once, step two once the resized cards have
+    // measured themselves at their new widths.
+    const tidy = (): BoardChange => {
+        const current = board.rows;
+        const ctx = tidyContext(current, board.widgets, views, viewCols);
+
+        if (!viewCols || (tidyWidths(current, ctx) === current && levelRows(current) === current)) {
+            return 'unchanged';
+        }
+
+        const press = performance.now();
+
+        setBoard((prev) => {
+            const rows = tidyWidths(
+                prev.rows,
+                tidyContext(prev.rows, prev.widgets, views, viewCols),
+            );
+
+            return {
+                ...prev,
+                rows,
+                undo: { rows: prev.rows, shapes },
+                tidy: { press, awaited: resizedCards(prev.rows, rows), late: false },
+            };
+        });
+
+        return 'changed';
+    };
+
+    const canGather = (ids: string[]) =>
+        !!viewCols && gathered(board.rows, board.widgets, ids, viewCols) !== board.rows;
+
+    const gatherCards = (ids: string[]): BoardChange => {
+        if (!canGather(ids)) {
+            return 'unchanged';
+        }
+
+        setBoard((prev) => {
+            const rows = gathered(prev.rows, prev.widgets, ids, viewCols);
+
+            return rows === prev.rows
+                ? prev
+                : { ...prev, rows, undo: { rows: prev.rows, shapes }, tidy: undefined };
+        });
+
+        return 'changed';
+    };
+
+    // Puts back the rows, sizes and shapes from before the last press, in
+    // one commit, and drops a pending second step.
+    const undo = () => {
+        const { undo: before } = board;
+
+        if (!before) {
+            return;
+        }
+
+        setBoard((prev) =>
+            prev.undo ? { ...prev, rows: prev.undo.rows, undo: undefined, tidy: undefined } : prev,
+        );
+        onShapesRestore?.(before.shapes);
+    };
 
     // Lifts a card above everything else (a grab); it stays there.
     const raise = useCallback(
@@ -349,5 +564,13 @@ export const useSlots = ({
         [],
     );
 
-    return { slots, rows: board.rows, height, fitCard, update, raise };
+    return {
+        slots,
+        rows: board.rows,
+        height,
+        fitCard,
+        update,
+        raise,
+        actions: { tidy, undo, gather: gatherCards, canGather },
+    };
 };

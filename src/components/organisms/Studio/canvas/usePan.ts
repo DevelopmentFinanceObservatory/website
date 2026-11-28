@@ -132,7 +132,7 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>) => {
 
     // Fly the view so that board height `cy` sits in the middle. `_cx` and
     // `_viewWidth` are unused; Whiteboard.tsx still passes them.
-    const flyTo = (_cx: number, cy: number, _viewWidth: number, viewHeight: number) => {
+    const flyTo = (cy: number, viewHeight: number) => {
         stopGlide();
         scrollerOf(boardRef)?.scrollTo({ top: cy - viewHeight / 2, behavior: 'smooth' });
     };

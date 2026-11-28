@@ -10,6 +10,8 @@ import {
 } from '../../../components/organisms/Studio/canvas/rows.ts';
 import {
     levelRows,
+    readyRows,
+    resizedCards,
     type TidyContext,
     tidyWidths,
 } from '../../../components/organisms/Studio/canvas/rowsTidy.ts';
@@ -433,5 +435,21 @@ describe('levelRows', () => {
             b: chart(15, 10, 20, 19),
         });
         assert.equal(levelRows(state), state);
+    });
+});
+
+describe('the two-step run', () => {
+    test('step two waits on the cards step one resized, row by row', () => {
+        const { state, ctx } = board([
+            [[['a', 'line', 20, 10]], [['b', 'line', 20, 10]]],
+            [[['k', 'key', 18, 9]]],
+        ]);
+        const widened = tidyWidths(state, ctx(45));
+        const resized = resizedCards(state, widened);
+        assert.deepEqual(Object.keys(resized), ['a', 'b']);
+        assert.deepEqual(resized, { a: widened.size.a.w, b: widened.size.b.w });
+        assert.deepEqual(readyRows(widened, Object.keys(resized)), [1]);
+        assert.deepEqual(readyRows(widened, []), [0, 1]);
+        assert.deepEqual(resizedCards(widened, widened), {});
     });
 });

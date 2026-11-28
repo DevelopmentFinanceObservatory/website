@@ -28,13 +28,7 @@ const EDGE_CLASS = {
  * row per card. A finger has no hover: its first tap opens the list, a
  * row's tap flies (two taps, always), a tap anywhere else closes it.
  */
-const BeaconLayer = ({
-    beacons,
-    onFly,
-}: {
-    beacons: Beacon[];
-    onFly: (cx: number, cy: number) => void;
-}) => {
+const BeaconLayer = ({ beacons, onFly }: { beacons: Beacon[]; onFly: (cy: number) => void }) => {
     const [openKey, setOpenKey] = useState<string | null>(null);
 
     useEffect(() => {
@@ -87,7 +81,7 @@ const BeaconLayer = ({
                         }
 
                         setOpenKey(null);
-                        onFly(beacon.cx, beacon.cy);
+                        onFly(beacon.cy);
                     }}
                 >
                     <span className={styles.beaconBadge}>
@@ -105,7 +99,7 @@ const BeaconLayer = ({
                                 onPointerUp={(event) => {
                                     event.stopPropagation();
                                     setOpenKey(null);
-                                    onFly(item.cx, item.cy);
+                                    onFly(item.cy);
                                 }}
                             >
                                 <Arrow edge={beacon.edge} />

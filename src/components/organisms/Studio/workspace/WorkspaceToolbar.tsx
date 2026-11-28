@@ -1,8 +1,9 @@
 'use client';
 
 import classNames from 'classnames';
-import { useEffect, useRef, useState } from 'react';
+import { type MutableRefObject, useEffect, useRef, useState } from 'react';
 
+import type { BoardActions } from '../canvas/Whiteboard';
 import type { ChatTab } from './ChatPanel';
 import MoreMenu, { type MoreMenuItem } from './MoreMenu';
 import styles from './WorkspaceToolbar.module.scss';
@@ -61,6 +62,79 @@ const TitleText = ({ title }: { title: string }) => {
     );
 };
 
+// The Tidy button's three faces. Each label holds the button for a while
+// after a press: Undo for UNDO_MS, Already tidy for TIDIED_MS.
+const TIDY_LABELS = {
+    tidy: 'Tidy canvas',
+    undo: 'Undo',
+    tidied: 'Already tidy',
+} as const;
+const UNDO_MS = 6000;
+const TIDIED_MS = 2000;
+
+type TidyFace = keyof typeof TIDY_LABELS;
+
+export type TidyButton = {
+    face: TidyFace;
+    // The polite live region's line after the last press.
+    message: string;
+    press: () => void;
+    // Gather in the chat changed the board: the button offers its Undo.
+    gathered: () => void;
+};
+
+/**
+ * The state of the Tidy canvas button. Studio holds it, so Gather in the
+ * chat can put the button into its Undo face.
+ */
+export const useTidyButton = (actionsRef: MutableRefObject<BoardActions | null>): TidyButton => {
+    const [face, setFace] = useState<TidyFace>('tidy');
+    const [message, setMessage] = useState('');
+    const [undoes, setUndoes] = useState<'tidy' | 'gather'>('tidy');
+    const timer = useRef(0);
+
+    useEffect(() => () => window.clearTimeout(timer.current), []);
+
+    const hold = (next: TidyFace, ms: number) => {
+        window.clearTimeout(timer.current);
+        setFace(next);
+        timer.current = window.setTimeout(() => setFace('tidy'), ms);
+    };
+
+    const press = () => {
+        const actions = actionsRef.current;
+
+        if (!actions || face === 'tidied') {
+            return;
+        }
+
+        if (face === 'undo') {
+            window.clearTimeout(timer.current);
+            actions.undo();
+            setFace('tidy');
+            setMessage(undoes === 'gather' ? 'Gather undone' : 'Tidy undone');
+
+            return;
+        }
+
+        if (actions.tidy() === 'changed') {
+            setUndoes('tidy');
+            hold('undo', UNDO_MS);
+            setMessage('Canvas tidied');
+        } else {
+            hold('tidied', TIDIED_MS);
+            setMessage('Canvas already tidy');
+        }
+    };
+
+    const gathered = () => {
+        setUndoes('gather');
+        hold('undo', UNDO_MS);
+    };
+
+    return { face, message, press, gathered };
+};
+
 const CHAT_TABS = [
     { id: 'chat', label: 'Chat' },
     { id: 'activity', label: 'Activity' },
@@ -100,7 +174,31 @@ type WorkspaceToolbarProps = {
     // A live share's caption (see LiveNote), placed after the title or alone
     // in the phone's tools row, which a canvas or card share leaves empty.
     note?: React.ReactNode;
+    // Tidy canvas, absent on a read-only page and with fewer than two cards.
+    tidy?: TidyButton;
 };
+
+// A quiet text button beside the filter pills. Every label sits in one grid
+// cell, so the button keeps the width of the longest and the pills stay put.
+const TidyControl = ({ tidy }: { tidy: TidyButton }) => (
+    <>
+        <button
+            type="button"
+            className={styles.tidy}
+            onClick={tidy.press}
+            aria-disabled={tidy.face === 'tidied' || undefined}
+        >
+            {Object.entries(TIDY_LABELS).map(([face, label]) => (
+                <span key={face} className={styles.tidyLabel} data-shown={face === tidy.face}>
+                    {label}
+                </span>
+            ))}
+        </button>
+        <span className={styles.tidyStatus} aria-live="polite">
+            {tidy.message}
+        </span>
+    </>
+);
 
 /**
  * The tools row over the workspace: the Chat/Activity pill and the collapse
@@ -126,6 +224,7 @@ const WorkspaceToolbar = ({
     onCustomize,
     onShare,
     note,
+    tidy,
 }: WorkspaceToolbarProps) => {
     if (phone) {
         const view = chatCollapsed ? 'canvas' : chatTab;
@@ -133,6 +232,9 @@ const WorkspaceToolbar = ({
             { label: 'New Chat', icon: 'ask', onSelect: onNewChat },
             { label: 'Customize', icon: 'edit', onSelect: onCustomize },
             ...(onShare ? [{ label: 'Share', icon: 'share' as const, onSelect: onShare }] : []),
+            ...(tidy
+                ? [{ label: TIDY_LABELS[tidy.face], icon: 'canvas' as const, onSelect: tidy.press }]
+                : []),
         ];
 
         return (
@@ -154,6 +256,11 @@ const WorkspaceToolbar = ({
                     )}
                     {note}
                     {!readOnly && <MoreMenu items={items} />}
+                    {tidy && (
+                        <span className={styles.tidyStatus} aria-live="polite">
+                            {tidy.message}
+                        </span>
+                    )}
                 </div>
                 {/* The filters ride a strip over the sheet's top edge — only
                     while the sheet is what's on screen. */}
@@ -214,9 +321,12 @@ const WorkspaceToolbar = ({
                 )}
                 {note && <span className={styles.titleNote}>{note}</span>}
             </p>
-            {cardTabs && (
+            {(cardTabs || tidy) && (
                 <div className={styles.cardTabs}>
-                    <SegmentedTabs tabs={cardTabs} value={cardsTab} onChange={onCardsTab} />
+                    {tidy && <TidyControl tidy={tidy} />}
+                    {cardTabs && (
+                        <SegmentedTabs tabs={cardTabs} value={cardsTab} onChange={onCardsTab} />
+                    )}
                 </div>
             )}
         </div>

@@ -348,3 +348,25 @@ export const levelRows = (state: RowsState, rows?: number[]): RowsState => {
     }
     return next;
 };
+
+/**
+ * The cards whose width `after` changed from `before`, each with its new
+ * width: the cards whose settled report at that width the second step waits
+ * for.
+ */
+export const resizedCards = (before: RowsState, after: RowsState): Record<string, number> => {
+    const resized: Record<string, number> = {};
+    for (const [id, size] of Object.entries(after.size)) {
+        const was = before.size[id];
+        if (was && was.w !== size.w) resized[id] = size.w;
+    }
+    return resized;
+};
+
+/** The indexes of the rows that hold none of the `awaited` cards. */
+export const readyRows = (state: RowsState, awaited: Iterable<string>): number[] => {
+    const waiting = new Set(awaited);
+    return state.rows.flatMap((row, r) =>
+        row.some((cell) => cell.some((id) => waiting.has(id))) ? [] : [r],
+    );
+};
