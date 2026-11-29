@@ -4,8 +4,7 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import styles from './PromptDock.module.scss';
-import { type CardView } from '../../../canvas/layout';
-import { widgetTitle } from '@/lib/studio/widgetTitle';
+import type { CardView } from '../../../canvas/layout';
 import type { TurnWidget } from '../../../hooks/useChat';
 import { useStreamedText } from '../../../hooks/useStreamedText';
 import ApprovedPlanPill from '../../../workspace/ApprovedPlanPill';
@@ -17,6 +16,7 @@ import { changeNote } from '@/lib/studio/changeNote';
 import { streamBlocks } from '@/lib/studio/dockView';
 import type { Question } from '@/lib/studio/questions';
 import type { ReplyStream } from '@/lib/studio/replyStream';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 /** What a reply's card chips need: the cards, their names and the way to
  *  each on the canvas. */

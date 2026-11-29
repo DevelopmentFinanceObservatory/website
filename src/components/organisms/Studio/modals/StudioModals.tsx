@@ -6,7 +6,6 @@ import NoteModal from './NoteModal';
 import ShareModal, { type ShareDatum } from './ShareModal';
 import TextCardModal from './TextCardModal';
 import type { StudioModalsState } from './useStudioModals';
-import { widgetTitle } from '@/lib/studio/widgetTitle';
 import type { CanvasDocument } from '../hooks/useCanvasDocument';
 
 import { useAdmin } from '@/hooks/useAdmin';
@@ -14,6 +13,7 @@ import type { SavedConversation } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 import { isLiveDataCard } from '@/lib/studio/liveCards';
 import type { ShareLinkDeps } from '@/lib/studio/shareDialog';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 type StudioModalsProps = {
     modals: StudioModalsState;

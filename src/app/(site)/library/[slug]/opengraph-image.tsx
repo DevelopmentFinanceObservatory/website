@@ -5,6 +5,7 @@ import { cardFonts } from '@/lib/cardFonts';
 import { kindLabel } from '@/lib/library/artifact';
 import { libraryEnabled } from '@/lib/library/enabled';
 import { artifactBySlug } from '@/lib/library/store';
+import { REVALIDATE_SECONDS } from '@/lib/share/readBudgets';
 import { CARD_SIZE, CARD_TYPE, SITE_NAME } from '@/lib/site';
 
 // Either card shows the DFO mark, and the page's own title names the artifact.
@@ -18,7 +19,7 @@ export const dynamic = 'force-dynamic';
 
 // ImageResponse defaults to a one-year immutable cache, but the card changes
 // when an artifact is edited or withdrawn and the og:image URL does not.
-const CACHE_CONTROL = 'public, max-age=300, must-revalidate';
+const CACHE_CONTROL = `public, max-age=${REVALIDATE_SECONDS}, must-revalidate`;
 
 // At most `max` characters, cut at a word break when one is near.
 const shorten = (text: string, max: number) => {

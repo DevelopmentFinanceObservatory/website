@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 
 import { useStudioModel } from '../../../hooks/studioContext';
-import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 import type { Widget } from '@/lib/chat/widgets';
 import { overviewOf, type SessionInput } from '@/lib/studio/sessionView';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 /**
  * The session panel's inputs from the Studio model. A streaming reply's
