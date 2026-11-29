@@ -184,7 +184,8 @@ const parsed = (text: string): unknown => {
 // (`readSlotTarget`), uncached, and the failure its load stands for. A card
 // the page draws passes, a note or a card that resolves no rows included. A
 // snapshot slot that records no frame holds a note, which the page leaves
-// held, and its rows read fails (`no_frame`).
+// held, and its rows read fails (`no_frame`): a published card that shows a
+// note in place of its data is a fault the check reports.
 const readCard = async (
     backend: SharesBackend,
     share: ShareRecord,
