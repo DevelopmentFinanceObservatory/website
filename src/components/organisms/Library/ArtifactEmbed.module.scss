@@ -41,9 +41,10 @@
     margin-left: auto;
 
     // The data download's refusal line takes a line of its own under the
-    // buttons.
+    // buttons, after every one of them.
     > [role="alert"] {
         flex-basis: 100%;
+        order: 1;
         margin-top: 0;
         text-align: right;
     }

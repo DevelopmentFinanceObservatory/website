@@ -48,6 +48,7 @@ export const LibraryChartData = ({
                             download={download}
                             href={csvHref}
                             name={downloadName(data)}
+                            bordered
                         />
                     </div>
                 ) : null}
