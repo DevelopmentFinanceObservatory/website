@@ -7,19 +7,16 @@
  * withholds the numbers the stored copy showed at mint).
  *
  * The section discloses the data cards the page's Studio draws
- * (`dataCardsOf` over the view the page hands it). A snapshot's or a
- * conversation's section is the view itself (`disclosureOfView`): the cards
- * its page drew from their slots on the frames the record pins, and the
- * stored cards its payload keeps, so the section makes no reads of its own
- * and states what the Studio states. A live share's cards leave the server
- * held, so its section reads each slot through the loader's cache
- * (`liveDisclosure`, src/lib/share/cardLoad.ts), keyed by `live`, and can be
- * one refresh behind the canvas the browser fills. Making a live share
- * starts those reads (`warmShareChartData`), so the first visit finds them
- * cached. Each slotted card's CSV link names the card and frame its table
- * was drawn on, so the file holds the table's rows. A key number with a
- * change holds more in its file than in its table, the periods the change
- * compares, and its note beside the link says so (`rowsCoverFile`).
+ * (`dataCardsOf` over the view the page hands it), from the view itself
+ * (`disclosureOfView`): the cards its page drew from their slots, on the
+ * frames a snapshot's record pins or the frames a live share's slots serve
+ * (read through the loader's cache), and the stored cards its payload keeps.
+ * The section makes no reads of its own and states what the Studio states.
+ * A live card the page could not draw is filled in the browser and left out
+ * of the section. Each slotted card's CSV link names the card and frame its
+ * table was drawn on, so the file holds the table's rows. A key number
+ * with a change holds more in its file than in its table, the periods the
+ * change compares, and its note beside the link says so (`rowsCoverFile`).
  *
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
@@ -33,7 +30,7 @@ import {
     type SharesBackend,
     type SlotPin,
 } from '../chat/apisShares.ts';
-import type { FrameRef, Widget } from '../chat/widgets.ts';
+import type { Widget } from '../chat/widgets.ts';
 import {
     type CardFacts,
     cardFactsOf,
@@ -43,34 +40,17 @@ import {
     withRowBudget,
 } from '../share/cardFacts.ts';
 import { readFailureResponse } from '../library/chartData.ts';
-import {
-    cachedCardLoad,
-    type CardLoad,
-    isReadFailure,
-    loadCards,
-    slotTargetOf,
-} from '../share/cardLoad.ts';
+import { cachedCardLoad, type CardLoad, isReadFailure, slotTargetOf } from '../share/cardLoad.ts';
 import { problem, type ProblemStatus, requestInvalidProblem } from '../proxy/problem.ts';
 import { licenceOf } from '../structuredData.ts';
 import { dataCardsOf, type SharedView } from './liveCards.ts';
 import {
     pageCards,
-    readRecordView,
     REQUEST_REFUSALS,
     slotOfQuery,
     slotPinOfQuery,
     type SlotDeps,
 } from './slotCards.ts';
-
-// How long a live share's page waits for its section's reads, as a Library
-// page does, and how long after the batch starts a late read may run on to
-// fill the cache.
-const LIVE_DEADLINE_MS = 1_500;
-const FILL_DEADLINE_MS = 10_000;
-
-// How long a share's creation lets its section's reads run, after its
-// response, to fill the cache.
-const WARM_DEADLINE_MS = 10_000;
 
 // One CSV export call: dfo-apis stops a component route at 30 seconds.
 const EXPORT_DEADLINE_MS = 35_000;
@@ -167,21 +147,34 @@ const shownCard = (
 const disclosedCards = (view: SharedView): { widget: Widget; position: number }[] =>
     dataCardsOf(view.saved).map((widget, index) => ({ widget, position: index + 1 }));
 
+// The CSV link of card `id`, pinned to the card and frame its read served
+// (`served`), or null for a card with no slot or no such read.
+const csvHrefOf = (
+    record: ShareRecord,
+    view: SharedView,
+    served: Readonly<Record<string, SlotPin>>,
+    id: string,
+): string | null => {
+    const slot = view.slots[id];
+    const pin = served[id];
+
+    return slot !== undefined && pin ? shareCsvHref(record.id, slot, pin) : null;
+};
+
 /**
- * The data section of a snapshot or conversation share's page, from the
- * view the page hands its Studio (`readRecordView`): every data card the
- * Studio draws with values (`cardFactsOf`), in page order. A slotted card
- * links to its CSV pinned to the record's card and the frame its read served
- * (`frames`); a stored card has no slot and no link. A card the page could
- * not draw holds no values and is left out, as are a note and a card with
- * nothing to show. A card whose facts cannot be read, such as a stored card
+ * The data section of a share's page, from the view the page hands its
+ * Studio (`readRecordView`, with `readLive`): every data card the Studio
+ * draws with values (`cardFactsOf`), in page order. A slotted card links to
+ * its CSV pinned to the card and frame its read served (`served`); a stored
+ * card has no slot and no link. A card the page could not draw holds no
+ * values and is left out, as are a note and a card with nothing to show. A card whose facts cannot be read, such as a stored card
  * with malformed data, is logged as `share_chart_data_failed` and left out,
  * so the others stand. Pure apart from that log: it makes no reads.
  */
 export const disclosureOfView = (
     record: ShareRecord,
     view: SharedView,
-    frames: Readonly<Record<string, FrameRef>>,
+    served: Readonly<Record<string, SlotPin>>,
 ): ShareChartData[] =>
     withRowBudget(
         disclosedCards(view).flatMap(({ widget, position }) => {
@@ -203,134 +196,15 @@ export const disclosureOfView = (
                 return [];
             }
 
-            const slot = view.slots[widget.id];
-            const target = slot === undefined ? null : slotTargetOf(record, slot);
-            const frame = frames[widget.id];
-            const csvHref =
-                target && frame
-                    ? shareCsvHref(record.id, target.slot, { card: target.card, frame })
-                    : null;
-
             return (
                 shownCard(
                     { id: widget.id, position, savedTitle: view.saved.titles?.[widget.id] },
                     facts,
-                    csvHref,
+                    csvHrefOf(record, view, served, widget.id),
                 ) ?? []
             );
         }),
     );
-
-/**
- * The data section of a live share's page: each slotted data card its
- * Studio draws, read through the loader's cache (`cachedCardLoad`, keyed by
- * `live`), in page order, its CSV link pinned to the card and frame the read
- * drew. The page waits `deadlineMs` for the reads; a read not done by then
- * is left out and runs on to fill the cache until `fillMs` after the batch
- * started, under `waitUntil`. A card whose read fails, is refused or is
- * late is logged as `share_chart_data_unavailable`, with dfo-apis' code and
- * status. The section is extra to the page, so
- * any other error is logged as `share_chart_data_failed` and gives no
- * cards.
- */
-export const liveDisclosure = async (
-    backend: SharesBackend,
-    record: ShareRecord,
-    view: SharedView,
-    {
-        deadlineMs = LIVE_DEADLINE_MS,
-        fillMs = Math.max(deadlineMs, FILL_DEADLINE_MS),
-        waitUntil,
-    }: {
-        deadlineMs?: number;
-        fillMs?: number;
-        waitUntil?: (pending: Promise<unknown>) => void;
-    } = {},
-): Promise<ShareChartData[]> => {
-    try {
-        const items = disclosedCards(view).flatMap(({ widget, position }) => {
-            const slot = view.slots[widget.id];
-            const target = slot === undefined ? null : slotTargetOf(record, slot);
-
-            return target ? [{ held: widget, position, target }] : [];
-        });
-        const logged = ({ held }: (typeof items)[number], load: CardLoad) => {
-            if (load.state === 'unavailable' || load.state === 'refused') {
-                console.warn('share_chart_data_unavailable', {
-                    share: record.id,
-                    card: held.id,
-                    code: load.code,
-                    status: load.status,
-                });
-            }
-        };
-        const loads = await loadCards(
-            items,
-            ({ held, target }, signal) =>
-                cachedCardLoad({ ...backend, signal }, record.id, target, held),
-            { deadlineMs, fillMs, waitUntil, lateLoad: logged },
-        );
-
-        return withRowBudget(
-            items.flatMap((item, index) => {
-                const load = loads[index];
-
-                if (!load) {
-                    return [];
-                }
-
-                logged(item, load);
-
-                if (load.state !== 'drawn') {
-                    return [];
-                }
-
-                const { held, position, target } = item;
-                const csvHref = load.frame
-                    ? shareCsvHref(record.id, target.slot, {
-                          card: load.target.card,
-                          frame: load.frame,
-                      })
-                    : null;
-
-                return (
-                    shownCard(
-                        { id: held.id, position, savedTitle: view.saved.titles?.[held.id] },
-                        load.facts,
-                        csvHref,
-                    ) ?? []
-                );
-            }),
-        );
-    } catch (error) {
-        console.error('share_chart_data_failed', { share: record.id, error: String(error) });
-
-        return [];
-    }
-};
-
-/**
- * Read a live share's slots into the cache its page's data section reads,
- * for a share just made. A snapshot's section reads nothing from the cache,
- * so a snapshot is left alone. Run after the response; it never throws, and
- * a failure is logged as `share_chart_data_warm_failed`.
- */
-export const warmShareChartData = async (deps: SlotDeps, shareId: string): Promise<void> => {
-    try {
-        const record = await readShare(deps.shares, shareId);
-
-        if (record?.mode !== 'live' || record.kind === 'search') {
-            return;
-        }
-
-        // A live share's view makes no reads: its cards stay held.
-        const { view } = await readRecordView(deps, record);
-
-        await liveDisclosure(deps.shares, record, view, { deadlineMs: WARM_DEADLINE_MS });
-    } catch (error) {
-        console.error('share_chart_data_warm_failed', { share: shareId, error: String(error) });
-    }
-};
 
 /** The origin `request` was sent to, behind Cloudflare and Cloud Run as
  *  well: the host `requestHost` names, under the first `X-Forwarded-Proto`
@@ -422,8 +296,8 @@ const pinRefusal = async (
  * `GET /s/<id>/data.csv?slot=<n>[&component_id=&revision=&spec_id=&content_version=]`:
  * the data file of slot `n` of share `id`, dfo-apis' unbundled CSV export of
  * the slot. With all four pin values, as the page's link names them, the
- * file is that card's on that frame, so it holds the table's rows. A pinned
- * request first reads the share record (`readShare`) and loads the
+ * file is that card's on that frame, so it holds the table's rows. A
+ * pinned request first reads the share record (`readShare`) and loads the
  * card on its pin (`cachedCardLoad` with a read that names the pin), as the
  * Library's CSV route does: 404 `not_found` for a share dfo-apis does not
  * have, a slot the page does not draw, or a card that draws no rows on the

@@ -10,7 +10,7 @@ import { getShare, slotDepsFor, viewerOwnsShare } from '@/lib/chat/shareStore';
 import { refererHost } from '@/lib/events/referer';
 import { shareViewEvent } from '@/lib/events/shareView';
 import { track } from '@/lib/events/track';
-import { disclosureOfView, liveDisclosure } from '@/lib/studio/shareData';
+import { disclosureOfView } from '@/lib/studio/shareData';
 import { readRecordView } from '@/lib/studio/slotCards';
 
 type SharePageProps = { params: Promise<{ id: string }> };
@@ -28,14 +28,15 @@ export const generateMetadata = async ({ params }: SharePageProps): Promise<Meta
 };
 
 // A public share: the Studio, read-only, on the share dfo-apis holds. No
-// account needed to look. A snapshot's data cards are drawn here from their
-// component revisions; a live share's leave the server held and are filled
-// in the browser on current data (src/lib/studio/slotCards). Below the
-// Studio, the data section shows each data card's values as server HTML
-// (src/lib/studio/shareData): a snapshot's or conversation's from the view
-// the Studio gets, a live share's from cached slot reads. It is awaited
-// with the Studio, outside any Suspense boundary, so its HTML arrives in
-// place in the document instead of streamed into a hidden element.
+// account needed to look. Its data cards are drawn here from their slots,
+// a snapshot's on the frames its record pins and a live share's on current
+// data through the loader's cache, and a card not drawn in time is filled
+// in the browser (src/lib/studio/slotCards). Below the Studio, the data
+// section shows each drawn card's values as server HTML
+// (src/lib/studio/shareData), from the same view the Studio gets, so one
+// load per card draws both. It is awaited with the Studio, outside any
+// Suspense boundary, so its HTML arrives in place in the document instead
+// of streamed into a hidden element.
 const SharePage = async ({ params }: SharePageProps) => {
     const { id } = await params;
     const row = await getShare(id);
@@ -72,11 +73,10 @@ const SharePage = async ({ params }: SharePageProps) => {
     }
 
     const deps = slotDepsFor(incoming);
-    const { view, frames } = await readRecordView(deps, row);
-    const cards =
-        row.mode === 'live'
-            ? await liveDisclosure(deps.shares, row, view, { waitUntil: after })
-            : disclosureOfView(row, view, frames);
+    // A live card read that misses the page runs on after the response to
+    // fill the cache the next view reads.
+    const { view, served } = await readRecordView(deps, row, { readLive: true, waitUntil: after });
+    const cards = disclosureOfView(row, view, served);
 
     return (
         <>

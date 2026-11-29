@@ -21,10 +21,11 @@ import type { FactSummary } from './wire.ts';
  *
  * A live share's stored copy holds the numbers its cards showed when it was
  * made. `sharedViewOf` withholds them on the server, so neither the HTML nor
- * the props of `/s/[id]` and `/embed/[id]` carry them. Every data card
- * arrives as a held card, which keeps its id, kind, turn, and `ref` and
- * nothing it showed. `refreshLiveCards` then asks the refresh route for each
- * card, and `widgetFromLiveCard` draws the answer onto the held card. Text
+ * the props of `/s/[id]` and `/embed/[id]` carry them. A data card arrives
+ * either drawn on current data by the page's own slot read (`drawn`) or as a
+ * held card, which keeps its id, kind, turn, and `ref` and nothing it
+ * showed. `refreshLiveCards` then asks the refresh route for each held
+ * card, and `widgetFromLiveCard` draws the answer onto it. Text
  * cards, notes, title overrides, views, layout, and pins are the user's own
  * words and choices and pass through as stored.
  *
@@ -34,12 +35,18 @@ import type { FactSummary } from './wire.ts';
 
 /** What a share page hands `Studio` or `EmbedView`. `undrawn` names the
  *  snapshot cards the server could not draw, which the browser asks the
- *  refresh route for. It is empty for a live share, whose cards the browser
- *  fills all. `pins` names the card and frame the share's record pins for
- *  each undrawn card, which its refresh URL carries, so the route checks
- *  the slot's answer against what the page rendered. `slots` maps each card a slot draws to that slot (from 1),
- *  which its refresh and data URLs carry; a card with none, such as every
- *  card of a conversation share, exports its own revision. `servedAt` maps
+ *  refresh route for. It is empty for a live share. `pins` names the card
+ *  and frame the share's record pins for each undrawn card, which its
+ *  refresh URL carries, so the route checks the slot's answer against what
+ *  the page rendered. `drawn` names the live cards the server drew on
+ *  current data, which the browser leaves as they are. `unreadable` names
+ *  the live cards the server read whose slot's card draws nothing, which
+ *  the canvas shows as failed (`card_unreadable`) with no read of its own.
+ *  The browser fills every other data card of a live share, each from the
+ *  slot's current card. `slots`
+ *  maps each card a slot draws to that slot (from 1), which its refresh and
+ *  data URLs carry; a card with none, such as every card of a conversation
+ *  share, exports its own revision. `servedAt` maps
  *  each card of a snapshot to the ISO moment its slot began to show the
  *  data it shows, when dfo-apis' history says. `createdAt` is an ISO
  *  timestamp: the moment the share's text was written. */
@@ -50,6 +57,8 @@ export type SharedView = {
     live: boolean;
     undrawn: string[];
     pins?: Record<string, SlotPin>;
+    drawn: string[];
+    unreadable: string[];
     slots: Record<string, number>;
     servedAt: Record<string, string>;
     createdAt: string;
@@ -112,6 +121,8 @@ export const sharedViewOf = (row: {
         saved: live ? withholdCardData(saved) : saved,
         live,
         undrawn: [],
+        drawn: [],
+        unreadable: [],
         slots: {},
         servedAt: {},
         createdAt: row.createdAt.toISOString(),
@@ -122,13 +133,15 @@ export const sharedViewOf = (row: {
  * One data card of a live share, as the card components see it. `ready`
  * carries the refresh route's card, whose `payload.provenance` names the
  * frame it was drawn on, the revision it was refreshed from, and its
- * warnings. `error` carries the route's `code`, or one of
+ * warnings, or `page` for a card the share page drew from its own slot read
+ * (`SharedView.drawn`). `error` carries the route's `code`, or one of
  * `LIVE_CLIENT_CODES`, and `retryable` when the back end said asking again
  * might succeed.
  */
 export type LiveCardState =
     | { status: 'loading' }
     | { status: 'ready'; outcome: 'current' | 'redrawn'; card: LiveCard }
+    | { status: 'ready'; outcome: 'page' }
     | { status: 'error'; code: string; retryable?: boolean };
 
 /** A settled card is every `LiveCardState` but `loading`. */
@@ -553,27 +566,57 @@ export const isLiveDataCard = (widget: Widget): boolean => widget.kind !== 'text
 
 /**
  * The cards of `share` the browser fills from the refresh route: every data
- * card of a live share, and the snapshot cards its page could not draw
- * (`undrawn`). Null when there is nothing to fill: no share, or a snapshot
- * whose page drew every card. A live share with no data card still answers,
- * so its canvas reads as live.
+ * card of a live share its page did not draw (`drawn`) or settle
+ * (`unreadable`), and the snapshot cards its page could not draw
+ * (`undrawn`). `drawnIds` and `unreadableIds` name the live data cards on
+ * the canvas the page drew or settled, which the browser reads nothing for.
+ * Null when there is nothing to fill: no share, or a snapshot whose page
+ * drew every card. A live share with no data card still answers, so its
+ * canvas reads as live.
  */
 export const cardsToFill = (
-    share: { id: string; live?: boolean; undrawn?: string[] } | undefined,
+    share:
+        | {
+              id: string;
+              live?: boolean;
+              undrawn?: string[];
+              drawn?: string[];
+              unreadable?: string[];
+          }
+        | undefined,
     widgets: Widget[],
-): { shareId: string; snapshot: boolean; cardIds: string[] } | null => {
+): {
+    shareId: string;
+    snapshot: boolean;
+    cardIds: string[];
+    drawnIds: string[];
+    unreadableIds: string[];
+} | null => {
     if (!share || (!share.live && !share.undrawn?.length)) {
         return null;
     }
 
-    const fill = share.live
-        ? isLiveDataCard
-        : (widget: Widget) => isLiveDataCard(widget) && !!share.undrawn?.includes(widget.id);
+    const data = widgets.filter(isLiveDataCard).map((widget) => widget.id);
+
+    if (!share.live) {
+        return {
+            shareId: share.id,
+            snapshot: true,
+            cardIds: data.filter((id) => !!share.undrawn?.includes(id)),
+            drawnIds: [],
+            unreadableIds: [],
+        };
+    }
+
+    const drawn = new Set(share.drawn);
+    const unreadable = new Set(share.unreadable);
 
     return {
         shareId: share.id,
-        snapshot: !share.live,
-        cardIds: widgets.filter(fill).map((widget) => widget.id),
+        snapshot: false,
+        cardIds: data.filter((id) => !drawn.has(id) && !unreadable.has(id)),
+        drawnIds: data.filter((id) => drawn.has(id)),
+        unreadableIds: data.filter((id) => unreadable.has(id)),
     };
 };
 

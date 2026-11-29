@@ -4,11 +4,10 @@ import { getUser } from '@/lib/auth/session';
 import { SharesError } from '@/lib/chat/apisShares';
 import { sharesRefusal } from '@/lib/chat/shareRefusal';
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
-import { getShare, makeShare, slotDepsFor } from '@/lib/chat/shareStore';
+import { getShare, makeShare } from '@/lib/chat/shareStore';
 import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { logAccount } from '@/lib/proxy/requestLog';
-import { warmShareChartData } from '@/lib/studio/shareData';
 import { track, userWho } from '@/lib/events/track';
 import { createSearchShare } from '@/lib/search/searchShare';
 import { readSearchShareRequest } from '@/lib/search/searchShareRequest';
@@ -159,13 +158,6 @@ export const POST = async (request: NextRequest) => {
             logAccount(request.headers, '/api/share', async () => user?.id ?? null),
         ]),
     );
-
-    // A live share's page reads its data section from a cache, which this
-    // read fills before the link's first visit. A snapshot's section comes
-    // from the cards its page draws, so it needs no warming.
-    if (share.latest) {
-        after(() => warmShareChartData(slotDepsFor(request.headers), created.id));
-    }
 
     const servedAt = share.latest ? null : await snapshotServedAt(created.id);
 

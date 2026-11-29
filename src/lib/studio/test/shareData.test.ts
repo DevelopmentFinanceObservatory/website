@@ -7,15 +7,15 @@ import '../../test/serverModules.ts';
 import type { ShareRecord, SharesBackend } from '../../chat/apisShares.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import { studioShareBody } from '../../chat/sharePayload.ts';
+import { savedCanvasWidgetsOf } from '../../chat/canvas.ts';
 import type { Widget } from '../../chat/widgets.ts';
 import { drawSlotCard } from '../../share/cardLoad.ts';
-import { dataCardsOf } from '../liveCards.ts';
+import { cardsToFill, dataCardsOf, refreshLiveCards } from '../liveCards.ts';
 import { readRecordView } from '../slotCards.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from './fixtures/component-read.ts';
 import describedChart from './fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 
-const { disclosureOfView, liveDisclosure, shareCsvResponse, warmShareChartData } =
-    await import('../shareData.ts');
+const { disclosureOfView, shareCsvResponse } = await import('../shareData.ts');
 
 type Frame = { spec_id: string; content_version: string };
 
@@ -127,17 +127,18 @@ const recordOf = ({
     createdAt: '2026-11-28T00:00:00Z',
 });
 
-/** A dfo-apis holding `state.record`, whose slots answer `state.reply`, and
- *  every slot card URL it was asked, counted at the fetch. */
+/** A dfo-apis holding `state.record`, whose slots answer `state.reply`, which
+ *  receives the read's signal, and every slot card URL it was asked, counted
+ *  at the fetch. */
 const apisOf = (state: {
     record: ShareRecord;
-    reply: (slot: number) => Response | Promise<Response>;
+    reply: (slot: number, signal: AbortSignal | undefined) => Response | Promise<Response>;
 }) => {
     const asked: string[] = [];
     const shares: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async (input) => {
+        fetch: async (input, init) => {
             const url = new URL(String(input));
 
             if (url.pathname === SHARE_PATH) {
@@ -155,27 +156,65 @@ const apisOf = (state: {
             assert.ok(n, `unexpected read ${url.pathname}`);
             asked.push(`${url.pathname}${url.search}`);
 
-            return state.reply(Number(n));
+            return state.reply(Number(n), init?.signal ?? undefined);
         },
     };
 
     return { deps: { shares }, asked };
 };
 
-// The /s page's data section for `record`, as the page builds it.
-const pageSection = async (deps: { shares: SharesBackend }, record: ShareRecord) => {
-    const { view, frames } = await readRecordView(deps, record);
+// The /s page's view and data section for `record`, as the page builds
+// them.
+const pageOf = async (
+    deps: { shares: SharesBackend },
+    record: ShareRecord,
+    options: {
+        deadlineMs?: number;
+        fillMs?: number;
+        waitUntil?: (pending: Promise<unknown>) => void;
+    } = {},
+) => {
+    const { view, served } = await readRecordView(deps, record, { ...options, readLive: true });
 
-    return record.mode === 'live'
-        ? liveDisclosure(deps.shares, record, view)
-        : disclosureOfView(record, view, frames);
+    return { view, section: disclosureOfView(record, view, served) };
 };
 
-const pinnedCsv = (slot: number, frame: Frame) =>
+const pageSection = async (deps: { shares: SharesBackend }, record: ShareRecord) =>
+    (await pageOf(deps, record)).section;
+
+// The cards the page's Studio asks the refresh route for in the browser
+// (`useLiveCards`, over the canvas Studio builds from the view), counted at
+// the browser's fetch.
+const browserReads = async (view: Awaited<ReturnType<typeof pageOf>>['view']) => {
+    const asked: string[] = [];
+    const fill = cardsToFill(view, savedCanvasWidgetsOf(view.saved));
+
+    await refreshLiveCards(
+        {
+            fetch: async (input) => {
+                asked.push(String(input));
+
+                return Response.json({ status: 'error', code: 'not_found' }, { status: 404 });
+            },
+        },
+        {
+            shareId: SHARE,
+            cardIds: fill?.cardIds ?? [],
+            slots: view.slots,
+            pins: view.pins,
+            signal: new AbortController().signal,
+            onSettled: () => {},
+        },
+    );
+
+    return asked;
+};
+
+const pinnedCsv = (slot: number, frame: Frame, card = CARD) =>
     `/s/${SHARE}/data.csv?${new URLSearchParams({
         slot: String(slot),
-        component_id: CARD.component_id,
-        revision: String(CARD.revision),
+        component_id: card.component_id,
+        revision: String(card.revision),
         ...frame,
     })}`;
 
@@ -188,7 +227,7 @@ test("a share switched to a snapshot discloses its pinned frame's values, never 
     };
     const { deps } = apisOf(state);
 
-    // Control: the live section fills the cache on F1 with value 1.
+    // Control: the live section shows F1's value 1, its link pinned to F1.
     const live = await pageSection(deps, state.record);
 
     assert.deepEqual(
@@ -211,22 +250,39 @@ test("a share switched to a snapshot discloses its pinned frame's values, never 
     assert.deepEqual(await pageSection(deps, state.record), []);
 });
 
-test('a cold 20-card snapshot page reads each slot once, for the Studio and the section alike', async () => {
-    const ids = Array.from({ length: 20 }, (_, n) => n + 1);
-    const record = recordOf({
-        slots: ids,
-        widgets: ids.map((slot) => slotted(`c${slot}`, slot)),
-    });
-    const { deps, asked } = apisOf({
-        record,
-        reply: () => Response.json(slotBody(1, DATASET_FRAME)),
-    });
-    const section = await pageSection(deps, record);
+// A live page reads its slots through the cache, so a second view within
+// the cache's period reads none; a snapshot's reads are its own each view.
+for (const [mode, again] of [
+    ['snapshot', 20],
+    ['live', 0],
+] as const) {
+    test(`a cold 20-card ${mode} page reads each slot once on the server and none in the browser`, async () => {
+        const ids = Array.from({ length: 20 }, (_, n) => n + 1);
+        const record = recordOf({
+            mode,
+            slots: ids,
+            widgets: ids.map((slot) => slotted(`c${slot}`, slot)),
+        });
+        const { deps, asked } = apisOf({
+            record,
+            reply: () => Response.json(slotBody(1, DATASET_FRAME)),
+        });
+        const { view, section } = await pageOf(deps, record);
 
-    assert.equal(section.length, 20);
-    assert.equal(asked.length, 20);
-    assert.equal(new Set(asked).size, 20);
-});
+        assert.equal(section.length, 20);
+        assert.equal(asked.length, 20);
+        assert.equal(new Set(asked).size, 20);
+        assert.deepEqual(await browserReads(view), []);
+        assert.deepEqual(view.drawn, mode === 'live' ? section.map(({ id }) => id) : []);
+
+        const second = await pageOf(deps, record);
+
+        assert.equal(asked.length, 20 + again);
+        assert.deepEqual(second.section, section);
+        assert.deepEqual(second.view.saved.widgets, view.saved.widgets);
+        assert.deepEqual(await browserReads(second.view), []);
+    });
+}
 
 // A saved conversation of two charts with their values and a note.
 const conversation = (): SavedConversation =>
@@ -318,8 +374,8 @@ for (const [label, record, ids] of [
 ] as const) {
     test(`${label} discloses the data cards its Studio draws`, async () => {
         const { deps } = apisOf({ record, reply: () => Response.json(slotBody(1, DATASET_FRAME)) });
-        const { view, frames } = await readRecordView(deps, record);
-        const section = disclosureOfView(record, view, frames);
+        const { view, served } = await readRecordView(deps, record);
+        const section = disclosureOfView(record, view, served);
 
         assert.deepEqual(
             section.map(({ id }) => id),
@@ -345,84 +401,152 @@ test('a stored card discloses its table with no CSV link beside a slotted card l
     );
 });
 
-test('a live card not read by the deadline is left out and logged, and fills the cache after', async (t) => {
-    const warn = t.mock.method(console, 'warn', () => {});
-    let pending: Promise<unknown> | undefined;
+// A live share of a quick card and a slow one, whose slot answers after
+// `slow`, and the page as it renders with a 20 ms deadline, its late reads
+// handed to `waitUntil` collected in `pending`.
+const lateLive = (slow: (signal: AbortSignal | undefined) => Promise<Response>) => {
     const record = recordOf({
         mode: 'live',
         slots: [1, 2],
         widgets: [slotted('quick', 1), slotted('slow', 2)],
     });
-    const { deps } = apisOf({
+    const apis = apisOf({
         record,
-        reply: async (n) => {
-            if (n === 2) {
-                await new Promise((resolve) => setTimeout(resolve, 60));
-            }
+        reply: (n, signal) => (n === 2 ? slow(signal) : Response.json(slotBody(n, DATASET_FRAME))),
+    });
+    const pending: Promise<unknown>[] = [];
+    const render = (fillMs = 5_000) =>
+        pageOf(apis.deps, record, {
+            deadlineMs: 20,
+            fillMs,
+            waitUntil: (late) => pending.push(late),
+        });
 
-            return Response.json(slotBody(n, DATASET_FRAME));
-        },
+    return { ...apis, pending, render };
+};
+
+test('a live card read that misses the page fills the cache, so the next view draws it with no read', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    const { asked, pending, render } = lateLive(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+
+        return Response.json(slotBody(2, DATASET_FRAME));
     });
-    const { view } = await readRecordView(deps, record);
-    const section = await liveDisclosure(deps.shares, record, view, {
-        deadlineMs: 20,
-        waitUntil: (late) => {
-            pending = late;
-        },
-    });
+    const first = await render();
 
     assert.deepEqual(
-        section.map(({ id }) => id),
+        first.section.map(({ id }) => id),
         ['quick'],
     );
-    await pending;
+    assert.deepEqual(first.view.drawn, ['quick']);
+    // The late card reads the slot's current card, with no pin.
+    assert.equal(first.view.pins, undefined);
     assert.deepEqual(
-        warn.mock.calls.map(({ arguments: [event, fields] }) => [
-            event,
-            fields?.card,
-            fields?.code,
+        warn.mock.calls.map(({ arguments: [, fields] }) => [fields?.slot, fields?.error]),
+        [[2, 'page_deadline']],
+    );
+    assert.deepEqual(await browserReads(first.view), [
+        `/api/share/${SHARE}/cards/slow/refresh?slot=2`,
+    ]);
+
+    await Promise.all(pending);
+
+    const second = await render();
+
+    assert.deepEqual(
+        second.section.map(({ id, rows }) => [id, rows]),
+        [
+            ['quick', rowAt(1)],
+            ['slow', rowAt(2)],
+        ],
+    );
+    assert.deepEqual(second.view.drawn, ['quick', 'slow']);
+    assert.deepEqual(await browserReads(second.view), []);
+    // Each slot was read once.
+    assert.equal(asked.length, 2);
+});
+
+test('a late live card read stops at the fill deadline and fills nothing', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    const error = t.mock.method(console, 'error', () => {});
+    let aborted = 0;
+    const { asked, pending, render } = lateLive(
+        (signal) =>
+            new Promise((_, reject) => {
+                signal?.addEventListener('abort', () => {
+                    aborted += 1;
+                    reject(signal.reason);
+                });
+            }),
+    );
+    const started = performance.now();
+    const first = await render(60);
+
+    assert.deepEqual(first.view.drawn, ['quick']);
+
+    await Promise.all(pending);
+
+    // Stopped by the 60 ms fill deadline, well before any call's own.
+    assert.equal(aborted, 1);
+    assert.ok(performance.now() - started < 1_000);
+    assert.deepEqual(
+        [...warn.mock.calls, ...error.mock.calls].map(({ arguments: [, fields] }) => [
+            fields?.slot,
+            fields?.error,
         ]),
-        [['share_chart_data_unavailable', 'slow', 'page_deadline']],
+        [
+            [2, 'page_deadline'],
+            [2, 'backend_timeout'],
+        ],
     );
 
-    // Every slot now fails, so the rows can only come from the cache.
-    const failing = apisOf({
+    // Nothing was stored for the slow slot, so the next view reads it again.
+    await render(60);
+    await Promise.all(pending);
+
+    assert.equal(asked.filter((path) => path.endsWith('/slots/2')).length, 2);
+});
+
+test("a live card's CSV link names the card and frame its slot served", async () => {
+    // The live slot moved to revision 3 on a newer frame than the record names.
+    const served = { component_id: CARD.component_id, revision: 3 };
+    const record = recordOf({ mode: 'live' });
+    const { deps } = apisOf({
         record,
-        reply: () =>
-            Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
+        reply: () => Response.json(slotBody(1, MOVED_FRAME, { card: served })),
     });
 
     assert.deepEqual(
-        (await liveDisclosure(failing.deps.shares, record, view)).map(({ rows }) => rows),
-        [rowAt(1), rowAt(2)],
+        (await pageSection(deps, record)).map(({ rows, csvHref }) => [rows, csvHref]),
+        [[rowAt(1), pinnedCsv(1, MOVED_FRAME, served)]],
     );
 });
 
-test("a new live share's warm read fills the cache its page's section reads; a snapshot's reads nothing", async () => {
-    const live = recordOf({ mode: 'live' });
-    const warm = apisOf({ record: live, reply: () => Response.json(slotBody(1, DATASET_FRAME)) });
-
-    await warmShareChartData(warm.deps, SHARE);
-    assert.equal(warm.asked.length, 1);
-
-    const failing = apisOf({
-        record: live,
-        reply: () =>
-            Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
+test('a live card whose slot draws nothing is settled on the page and read by no browser', async () => {
+    const record = recordOf({
+        mode: 'live',
+        slots: [1, 2],
+        widgets: [slotted('c1', 1), slotted('c2', 2)],
     });
+    const { deps } = apisOf({
+        record,
+        reply: (n) =>
+            Response.json(
+                n === 1
+                    ? slotBody(1, DATASET_FRAME)
+                    : slotBody(2, DATASET_FRAME, {
+                          component: { ...describedChart.component, type: 'bar_chart', series: [] },
+                      }),
+            ),
+    });
+    const { view, section } = await pageOf(deps, record);
 
     assert.deepEqual(
-        (await pageSection(failing.deps, live)).map(({ rows }) => rows),
-        [rowAt(1)],
+        section.map(({ id }) => id),
+        ['c1'],
     );
-
-    const snapshot = apisOf({
-        record: recordOf(),
-        reply: () => assert.fail('a snapshot is not warmed'),
-    });
-
-    await warmShareChartData(snapshot.deps, SHARE);
-    assert.deepEqual(snapshot.asked, []);
+    assert.deepEqual([view.drawn, view.unreadable], [['c1'], ['c2']]);
+    assert.deepEqual(await browserReads(view), []);
 });
 
 // A key number as dfo-apis serves a stat card, with `change` when given.
@@ -486,7 +610,7 @@ test('a stored card whose data cannot be read is logged and left out, and the ot
 });
 
 test('a refused live card is logged with its code and status', async (t) => {
-    const warn = t.mock.method(console, 'warn', () => {});
+    const error = t.mock.method(console, 'error', () => {});
     const record = recordOf({ mode: 'live' });
     const { deps } = apisOf({
         record,
@@ -495,12 +619,8 @@ test('a refused live card is logged with its code and status', async (t) => {
 
     assert.deepEqual(await pageSection(deps, record), []);
     assert.deepEqual(
-        warn.mock.calls.map(({ arguments: [event, fields] }) => [
-            event,
-            fields?.code,
-            fields?.status,
-        ]),
-        [['share_chart_data_unavailable', 'not_found', 404]],
+        error.mock.calls.map(({ arguments: [, fields] }) => [fields?.error, fields?.status]),
+        [['not_found', 404]],
     );
 });
 
