@@ -142,12 +142,12 @@ test("a canvas's code names each source once, with any card's licence, and links
 
 for (const [name, credits, line] of [
     [
-        'one key under two names keeps the first name',
+        'one key under two names credits both, as the card face does',
         [
             { name: 'WDI', key: 'dc/base/WDI' },
             { name: 'World Development Indicators', key: 'dc/base/WDI' },
         ],
-        'Source: WDI.',
+        'Sources: WDI and World Development Indicators.',
     ],
     [
         'one name under two keys keeps the first licence stated',
@@ -165,6 +165,14 @@ for (const [name, credits, line] of [
     [
         "a stored name with '/' for '|' matches the drawn name",
         [{ name: 'OECD | CRS', key: 'oecd' }, { name: 'OECD / CRS' }],
+        'Source: OECD | CRS.',
+    ],
+    [
+        "a drawn name wins over a stored credit's '/' for '|' that comes first",
+        [
+            { name: 'OECD / CRS', key: 'oecd', stored: true },
+            { name: 'OECD | CRS', key: 'oecd' },
+        ],
         'Source: OECD | CRS.',
     ],
     [

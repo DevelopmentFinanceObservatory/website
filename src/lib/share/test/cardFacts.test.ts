@@ -105,7 +105,27 @@ for (const [name, description, expected] of [
         ],
     ],
     [
-        'two specs documented under one source page credit it once, and an escaped page links escaped',
+        'two specs documented under one source page under one name credit it once, and an escaped page links escaped',
+        {
+            ...computed.input,
+            sources: [
+                { ...oecd, documentation: '/api/graph/documentation/dc/d/CRS%23v2' },
+                { ...oecd, ref: 'spec_2', documentation: '/api/graph/documentation/dc/d/CRS%23v2' },
+                oda,
+                gni,
+            ],
+        },
+        [
+            {
+                key: 'dc/d/CRS#v2',
+                name: 'OECD Creditor Reporting System (CRS)',
+                url: '/data/sources/dc/d/CRS%23v2',
+                licence: 'OECD Terms and Conditions',
+            },
+        ],
+    ],
+    [
+        'two specs documented under one source page under two names credit both, as the card face does',
         {
             ...computed.input,
             sources: [
@@ -125,6 +145,12 @@ for (const [name, description, expected] of [
                 name: 'OECD Creditor Reporting System (CRS)',
                 url: '/data/sources/dc/d/CRS%23v2',
                 licence: 'OECD Terms and Conditions',
+            },
+            {
+                key: 'dc/d/CRS#v2',
+                name: 'World Bank CRS flows',
+                url: '/data/sources/dc/d/CRS%23v2',
+                licence: 'CC BY 4.0',
             },
         ],
     ],

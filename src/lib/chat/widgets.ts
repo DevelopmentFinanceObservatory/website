@@ -284,8 +284,9 @@ export const creditedSources = (info: CardInfo): CardSourceEntry[] => {
 
 /** The name of the first source a card credits (`creditedSources`), else
  *  "DFO calculation" for a card DFO computed, else, for a card without a
- *  description, its stored source name, as the card face credits them
- *  (`sourceLine`). Null when it credits none. */
+ *  description, its stored source name, else what its attribution label
+ *  names, as the card face credits them (`sourceLine`). Null when it
+ *  credits none. */
 export const firstCreditName = (info: CardInfo): string | null => {
     const described = describedCredit(info.description);
     const [first] = creditedSources(info);
@@ -298,20 +299,26 @@ export const firstCreditName = (info: CardInfo): string | null => {
         return described.computed ? 'DFO calculation' : null;
     }
 
-    return info.sourceName;
+    return info.sourceName ?? labelSources(info.label);
 };
 
 /** The Source row of a card's download details, read from the sources it
  *  credits (`creditedSources`), each name once: one credited source by its
- *  name, several by their count, and none as `firstCreditName` names it.
- *  Null when it credits none. */
+ *  name, several by their count, and none as `firstCreditName` names it. A
+ *  card without a description saved before its sources were kept holds one
+ *  of them (`legacySources`), so it gives its stored count when that is
+ *  more than one. Null when it credits none. */
 export const sourceDetail = (
     info: CardInfo,
 ): { label: 'Source' | 'Sources'; value: string } | null => {
     const names = new Set(creditedSources(info).map(({ name }) => name));
+    const count =
+        !info.sources && !describedCredit(info.description)
+            ? Math.max(names.size, info.sourceCount)
+            : names.size;
 
-    if (names.size > 1) {
-        return { label: 'Sources', value: `${names.size} sources` };
+    if (count > 1) {
+        return { label: 'Sources', value: `${count} sources` };
     }
 
     const name = firstCreditName(info);

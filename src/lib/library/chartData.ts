@@ -212,8 +212,10 @@ export type LibraryChartData = Omit<ChartTable, 'window'> & {
     // The sources the source line names, with "DFO calculation" for a
     // computed card that credits none, so the lines of several cards merge
     // into one (`sourceLineOf`). `key` is the source's `sourceKey`, where the
-    // card or its stored citation knows it.
-    credits: { name: string; key?: string; license?: Licence }[];
+    // card or its stored citation knows it. `stored` marks a credit read from
+    // the artifact's stored citation (`storedCreditsOf`), whose name the
+    // Library cut (`sourceName`).
+    credits: { name: string; key?: string; license?: Licence; stored?: true }[];
 };
 
 // Quarter and half-year labels become ISO 8601 month bounds in the metadata.
@@ -595,6 +597,7 @@ const storedCreditsOf = (
         name,
         key,
         license: licenceOf(licence),
+        stored: true,
     }));
 };
 

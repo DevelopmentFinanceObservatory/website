@@ -137,9 +137,10 @@ const dataDateOf = (
         description?.freshness.computed,
     ].find(isoDate) ?? null;
 
-// The sources `info` credits (`creditedSources`), each once by key under
-// its first entry, as `publishedCite` keeps them: two credited specs
-// documented under one source page share a key. A described card's source
+// The sources `info` credits (`creditedSources`), each once by its key and
+// name, as `publishedCite` keeps them: two credited specs documented under
+// one source page share a key, and stay apart under different names, as the
+// card face names them (`sourceLine`). A described card's source
 // links to its page on this site, else to the outside page of its stored
 // entry (`info.sources`, matched by id or name), and takes that entry's
 // licence where the description states none. `cardSources` lists the
@@ -167,7 +168,10 @@ const sourcesOf = (info: CardInfo, description: Description | undefined): CardFa
         };
     });
 
-    return facts.filter(({ key }, index) => facts.findIndex((fact) => fact.key === key) === index);
+    return facts.filter(
+        ({ key, name }, index) =>
+            facts.findIndex((fact) => fact.key === key && fact.name === name) === index,
+    );
 };
 
 /** The sources `info` credits and whether DFO computed it, as a drawn card's

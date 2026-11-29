@@ -217,13 +217,17 @@ test("a card is cited as its source asks, or by its own sources and title, withi
     const credited = {
         sources: [
             { key: 'OECD | CRS', name: 'OECD | CRS', licence: null },
+            { key: 'OECD | CRS', name: 'OECD / CRS', licence: null },
             { key: 'OECD | CRS', name: 'OECD CRS', licence: null },
             { key: 'dc/base/WDI', name: 'World Bank WDI', licence: 'CC BY 4.0' },
         ],
         computed: false,
     };
+    // One key under two names, as two datasets documented under one source
+    // page, keeps both, as the card face credits both.
     const credits = [
         { key: 'OECD | CRS', name: 'OECD / CRS' },
+        { key: 'OECD | CRS', name: 'OECD CRS' },
         { key: 'dc/base/WDI', name: 'World Bank WDI', licence: 'CC BY 4.0' },
     ];
     const long = { text: `${'t'.repeat(400)}  x`, title: 'd'.repeat(400) };

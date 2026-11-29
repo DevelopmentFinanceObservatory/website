@@ -436,10 +436,10 @@ export const sourceName = (name: string): string =>
  * its own title. Every card keeps the names of the sources its panel view
  * lists, each once, for its citation (`citation` in ./artifact.ts), and the
  * sources it credits as its drawn copy credits them (`credited`, from
- * `cardCreditsOf`), each once by key, for the embed's source line when the
- * card cannot be drawn. `computed` marks a card DFO computed. Each value is
- * cut to the Library's limits, a name as `sourceName` cuts it. The credits
- * keep every source, as the drawn card's line credits every source.
+ * `cardCreditsOf`), each once by key and name, for the embed's source line
+ * when the card cannot be drawn. `computed` marks a card DFO computed. Each
+ * value is cut to the Library's limits, a name as `sourceName` cuts it. The
+ * credits keep every source, as the drawn card's line credits every source.
  */
 export const publishedCite = (
     title: string,
@@ -461,8 +461,10 @@ export const publishedCite = (
         const kept = sourceName(name);
         const stated = licence ? clip(licence, LIMITS.line) : '';
 
-        if (key && kept && !credits.has(key)) {
-            credits.set(key, stated ? { key, name: kept, licence: stated } : { key, name: kept });
+        const id = JSON.stringify([key, kept]);
+
+        if (key && kept && !credits.has(id)) {
+            credits.set(id, stated ? { key, name: kept, licence: stated } : { key, name: kept });
         }
     }
 

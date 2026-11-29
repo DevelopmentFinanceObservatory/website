@@ -306,17 +306,29 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
             { lead: 'Source:', first: 'World Bank IDS', more: 0 },
             { label: 'Source', value: 'World Bank IDS' },
         ],
+        // Such a card that held several sources keeps their count in its
+        // download details.
+        [
+            {
+                ...info([], 'World Bank IDS'),
+                sources: undefined,
+                sourceId: 'wb_ids',
+                sourceCount: 3,
+            },
+            { lead: 'Source:', first: 'World Bank IDS', more: 0 },
+            { label: 'Sources', value: '3 sources' },
+        ],
         // A card saved with neither names what its attribution label names,
         // the count dropped.
         [
             { ...info([], null), sources: undefined },
             { lead: 'Source:', first: 'IDS; WDI', more: 0 },
-            null,
+            { label: 'Source', value: 'IDS; WDI' },
         ],
         [
             { ...info([], null), sources: undefined, label: 'OECD DAC1 · 1 indicator' },
             { lead: 'Source:', first: 'OECD DAC1', more: 0 },
-            null,
+            { label: 'Source', value: 'OECD DAC1' },
         ],
         [
             {
@@ -325,7 +337,7 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
                 label: 'WorldDevelopmentIndicators · 3000 indicator(s)',
             },
             { lead: 'Source:', first: 'WorldDevelopmentIndicators', more: 0 },
-            null,
+            { label: 'Source', value: 'WorldDevelopmentIndicators' },
         ],
         [{ ...info([], null), label: 'Unknown source · 1 indicator(s)' }, null, null],
     ];
@@ -336,7 +348,7 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
     );
     // The download's Source row reads the same credited sources: a name, a
     // count of names, or DFO's calculation, and a card with none and no
-    // description its stored source name.
+    // description its stored source name, else its attribution label's.
     assert.deepEqual(
         cases.map(([card]) => sourceDetail(card)),
         cases.map(([, , detail]) => detail),
