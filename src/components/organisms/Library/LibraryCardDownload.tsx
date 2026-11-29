@@ -13,11 +13,13 @@ const subscribeNever = () => () => {};
  *  (`DatasetDownload`) over the share's data route for the slot that draws
  *  the card, pinned to the card and frame the page drew. Before hydration
  *  its Download button is a link to the card's pinned CSV (`href`), which
- *  serves a reader without JavaScript, under the same text. `name` names
+ *  serves a reader without JavaScript, under the same text. Every file it
+ *  saves takes the name that CSV's route gives it (`fileBase`), with its
+ *  format's extension. `name` names
  *  the card in the button's accessible name. `bordered` and
  *  `buttonClassName` style it for a row of actions. */
 export const LibraryCardDownload = ({
-    download: { kind, ref, shared },
+    download: { kind, ref, shared, fileBase },
     href,
     name,
     bordered = false,
@@ -29,7 +31,7 @@ export const LibraryCardDownload = ({
     bordered?: boolean;
     buttonClassName?: string;
 }) => {
-    const state = useCardDownload(ref, kind, shared, 'library');
+    const state = useCardDownload(ref, kind, shared, 'library', fileBase);
     const hydrated = useSyncExternalStore(
         subscribeNever,
         () => true,

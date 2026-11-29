@@ -734,6 +734,30 @@ test("a pinned card's refresh reads a snapshot pin's slot once without naming it
             assert.equal(response.headers.get('cache-control'), 'no-store', label);
         }
     }
+
+    // A fault of the site's own in the pinned read is thrown, with no
+    // fallback read.
+    const { deps, calls } = depsOf(recordOf('live'));
+    const fault = new TypeError('broken');
+    let named = 0;
+    const faulty: SlotDeps = {
+        shares: {
+            ...deps.shares,
+            nameCaller: () => {
+                named += 1;
+
+                if (named === 1) {
+                    throw fault;
+                }
+            },
+        },
+    };
+
+    await assert.rejects(
+        slotRefreshResponse(faulty, 'Ab3dEf7h', 1, null, pin, { liveFallback: true }),
+        (error) => error === fault,
+    );
+    assert.deepEqual([named, calls.length], [1, 0]);
 });
 
 test('a slot query is a whole number from 1', () => {
@@ -980,18 +1004,18 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
         },
     };
 
-    // A body that sends a chunk every 30 seconds for 10 minutes completes.
+    // A body that sends a chunk every 30 seconds for 9.5 minutes completes.
     const steady = await slotDataResponse(streaming, 'Ab3dEf7h', query, checkPin);
     const steadyText = steady.text();
 
-    for (let minute = 0; minute < 20; minute += 1) {
+    for (let chunk = 0; chunk < 19; chunk += 1) {
         body!.enqueue(new TextEncoder().encode('P'));
         await settle();
         t.mock.timers.tick(30_000);
     }
 
     body!.close();
-    assert.equal(await steadyText, 'P'.repeat(20));
+    assert.equal(await steadyText, 'P'.repeat(19));
     assert.equal(signals[0]!.aborted, false);
 
     // A body that stalls after its headers errors once the wait runs out,
@@ -1011,6 +1035,29 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
     await settle();
     assert.equal((failed as DOMException | undefined)?.name, 'TimeoutError');
     assert.equal(signals[1]!.aborted, true);
+
+    // A body that keeps coming errors at ten minutes, and its read upstream
+    // is aborted.
+    const endless = await slotDataResponse(streaming, 'Ab3dEf7h', query, checkPin);
+    let cut: unknown;
+
+    void endless.text().catch((error: unknown) => {
+        cut = error;
+    });
+
+    for (let chunk = 0; chunk < 19; chunk += 1) {
+        body!.enqueue(new TextEncoder().encode('P'));
+        await settle();
+        t.mock.timers.tick(30_000);
+    }
+
+    assert.deepEqual([cut, signals[2]!.aborted], [undefined, false]);
+    body!.enqueue(new TextEncoder().encode('P'));
+    await settle();
+    t.mock.timers.tick(30_000);
+    await settle();
+    assert.equal((cut as DOMException | undefined)?.name, 'TimeoutError');
+    assert.equal(signals[2]!.aborted, true);
 
     // Headers that do not come by the deadline time out.
     const late = slotDataResponse(
@@ -1110,30 +1157,58 @@ test("a card's data file names a pin of all four values to dfo-apis, reads the c
     assert.equal(calls.length, 0);
 });
 
-for (const [label, mode, served, revision, expected] of [
+// The slot's card on DATASET_FRAME with every value missing, so it draws no
+// rows.
+const rowless = () => {
+    const body = slotCard(DATASET_FRAME) as ReturnType<typeof slotCard> & {
+        resolved_payload: { component: { series: { points: { value: number | null }[] }[] } };
+    };
+    const { component } = body.resolved_payload;
+
+    for (const series of component.series) {
+        for (const point of series.points) {
+            point.value = null;
+        }
+    }
+
+    return Response.json(body);
+};
+
+for (const [label, mode, served, revision, expected, slotReply] of [
     [
         'a live slot that answers another frame is 502',
         'live',
         MOVED_FRAME,
         '2',
-        { status: 502, code: 'backend_invalid', cardReads: 1 },
+        { status: 502, code: 'backend_invalid', cardReads: 1, stored: false },
+        undefined,
     ],
     [
         'a snapshot pin of another card than the slot holds is 404 before any slot read',
         'snapshot',
         DATASET_FRAME,
         '3',
-        { status: 404, code: 'frame_not_served', cardReads: 0 },
+        { status: 404, code: 'frame_not_served', cardReads: 0, stored: false },
+        undefined,
+    ],
+    [
+        'a card that draws no rows on the pin is 404',
+        'live',
+        DATASET_FRAME,
+        '2',
+        // A load that draws no rows is a lasting answer, kept like a drawn one.
+        { status: 404, code: 'not_found', cardReads: 1, stored: true },
+        rowless,
     ],
 ] as const) {
-    test(`a pinned data file: ${label}, with no file read and nothing stored`, async () => {
+    test(`a pinned data file: ${label}, with no file read`, async () => {
         const pin = {
             component_id: 'cmp_a',
             revision,
             spec_id: DATASET_FRAME.spec_id,
             content_version: DATASET_FRAME.content_version,
         };
-        const { deps, calls } = depsOf(recordOf(mode), served);
+        const { deps, calls } = depsOf(recordOf(mode), served, slotReply);
         const response = await slotDataResponse(
             deps,
             'Ab3dEf7h',
@@ -1146,12 +1221,12 @@ for (const [label, mode, served, revision, expected] of [
                 status: response.status,
                 code: (await response.json()).code,
                 cardReads: calls.filter(({ path }) => path.includes('/slots/1?')).length,
+                stored: [...nextCache.stored.keys()].some((key) => key.includes('share-card,')),
             },
             expected,
         );
         assert.equal(response.headers.get('cache-control'), 'no-store');
         assert.equal(calls.filter(({ path }) => path.includes('/data?')).length, 0);
-        assert.ok(![...nextCache.stored.keys()].some((key) => key.includes('share-card,')));
     });
 }
 

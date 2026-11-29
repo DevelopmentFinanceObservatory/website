@@ -24,17 +24,21 @@ import {
  * sheet offers no extra columns, and keeps its choices for this card only.
  * A saved file records `studio.download` with the card's `kind` and
  * `source`, the page the sheet is on: `card` for Studio and its shares, with
- * the Studio layout, and `library` for a Library artifact page.
+ * the Studio layout, and `library` for a Library artifact page. With
+ * `fileBase`, every file saves under that name with its format's extension.
  */
 export const useCardDownload = (
     ref: CardRef,
     kind: Widget['kind'],
     shared: SharedCardAddress | null = null,
     source: 'card' | 'library' = 'card',
+    fileBase?: string,
 ): DownloadSheetState => {
     const [format, setFormat] = useState<DatasetFormat>('csv');
-    // A Library page's first download is the bare CSV its server-rendered
-    // link serves under the same label, so the bundle starts off there.
+    // Before hydration a Library page's Download button links to the card's
+    // pinned CSV on the Library's CSV route. The hydrated button reads the
+    // share's data route, so its first download is a bare CSV too, of the
+    // same pinned rows, saved under the Library route's name (`fileBase`).
     const [bundle, setBundle] = useState(source !== 'library');
     const [optionsOpen, setOptionsOpen] = useState(false);
     const [downloading, setDownloading] = useState(false);
@@ -46,7 +50,11 @@ export const useCardDownload = (
         setError(null);
 
         try {
-            const { blob, fileName } = await fetchCardData(ref, { format, bundle }, { shared });
+            const { blob, fileName } = await fetchCardData(
+                ref,
+                { format, bundle },
+                { shared, fileBase },
+            );
 
             downloadBlob(blob, fileName);
             const props = {

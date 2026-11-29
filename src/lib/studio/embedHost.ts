@@ -27,16 +27,19 @@ export const EMBED_FOOT_HOST = 'host';
  *  once per card (`embedPinValue`). */
 export const EMBED_PIN_PARAM = 'pin';
 
-// One `pin` value: the page card id beside the four values of its pin, as
-// JSON, so no id or frame value needs a separator it cannot hold.
+// The separator of a `pin` value's five parts. Each part is
+// percent-encoded (`encodeURIComponent`), which always escapes a comma, so
+// no part can hold one.
+const PIN_SEPARATOR = ',';
+
+// One `pin` value: the page card id, then the four values of its pin,
+// `card,component_id,revision,spec_id,content_version`. A canvas at the
+// live card cap keeps its embed URL a few KiB long, well under the request
+// header limit its Referer counts against.
 const embedPinValue = (cardId: string, { card, frame }: SlotPin): string =>
-    JSON.stringify({
-        card: cardId,
-        component_id: card.component_id,
-        revision: card.revision,
-        spec_id: frame.spec_id,
-        content_version: frame.content_version,
-    });
+    [cardId, card.component_id, String(card.revision), frame.spec_id, frame.content_version]
+        .map(encodeURIComponent)
+        .join(PIN_SEPARATOR);
 
 /** The embed of share `id` for a page of the site that draws its foot, with
  *  each live card `pins` names drawn on its pin, the frame the page served. */
@@ -65,35 +68,32 @@ export const embedPinsOf = (
         ),
     );
 
-const text = (value: unknown): string | null =>
-    typeof value === 'string' && value !== '' ? value : null;
-
-// One `pin` value as `[cardId, pin]`, or null when it is not one.
-const readEmbedPin = (value: string): [string, SlotPin] | null => {
-    let parsed: unknown;
-
+// One part of a `pin` value, decoded, or null when it is empty or not
+// percent-encoded text.
+const pinPart = (part: string): string | null => {
     try {
-        parsed = JSON.parse(value);
+        return decodeURIComponent(part) || null;
     } catch {
         return null;
     }
+};
 
-    if (typeof parsed !== 'object' || parsed === null) {
+// One `pin` value as `[cardId, pin]`, or null when it is not one.
+const readEmbedPin = (value: string): [string, SlotPin] | null => {
+    const parts = value.split(PIN_SEPARATOR);
+
+    if (parts.length !== 5) {
         return null;
     }
 
-    const fields = parsed as Record<string, unknown>;
-    const cardId = text(fields['card']);
-    const componentId = text(fields['component_id']);
-    const revision = fields['revision'];
-    const specId = text(fields['spec_id']);
-    const contentVersion = text(fields['content_version']);
+    const [cardId, componentId, revisionText, specId, contentVersion] = parts.map(pinPart);
+    const revision = Number(revisionText);
 
     return cardId &&
         componentId &&
         specId &&
         contentVersion &&
-        typeof revision === 'number' &&
+        revisionText === String(revision) &&
         Number.isSafeInteger(revision) &&
         revision >= 1
         ? [
