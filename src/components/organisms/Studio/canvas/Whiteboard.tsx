@@ -103,9 +103,11 @@ export type PromptCanvas = {
     // Cards a research plan made, whose menu opens with View Research Plan.
     viewPlanIds: ReadonlySet<string>;
     onViewPlan: (id: string) => void;
-    // A question's turn is running. When it ends, the view brings the
-    // highest row its cards landed in to one cell under the top.
-    replying: boolean;
+    // The page turn of the question being answered, or null while none is.
+    // When a turn ends, the view brings the highest row its cards landed in
+    // to one cell under the top. One turn can follow another with no idle
+    // render between (a queued question), so turns are told apart by number.
+    answering: number | null;
     // The cards the running turn has announced (comingGhosts.ts). Each
     // stands in the rows as a dashed outline until its card takes its place.
     coming: readonly Coming[];
@@ -267,7 +269,7 @@ const Whiteboard = ({
     const onPoint = prompt?.onPoint;
     const viewPlanIds = prompt?.viewPlanIds;
     const onViewPlan = prompt?.onViewPlan;
-    const replying = prompt?.replying;
+    const answering = prompt?.answering ?? null;
     const coming = prompt?.coming;
     const anchors = prompt?.anchors;
     const dockAware = !!prompt;
@@ -286,23 +288,34 @@ const Whiteboard = ({
             inset ? { x: gridOrigin.x + inset * CELL, y: gridOrigin.y + inset * CELL } : gridOrigin,
         [inset, gridOrigin, CELL],
     );
-    const { slots, ghosts, claimed, rows, height, canUndo, fitCard, update, raise, actions } =
-        useSlots({
-            widgets,
-            views,
-            notes,
-            turns,
-            initialLayout,
-            initialOrder,
-            initialPads,
-            viewCols,
-            onLayoutChange,
-            replacedIds,
-            shapes: { ratios, pitches: pitches ?? {} },
-            onShapesRestore,
-            coming,
-            anchors,
-        });
+    const {
+        slots,
+        ghosts,
+        claimed,
+        redrawn,
+        rows,
+        height,
+        canUndo,
+        fitCard,
+        update,
+        raise,
+        actions,
+    } = useSlots({
+        widgets,
+        views,
+        notes,
+        turns,
+        initialLayout,
+        initialOrder,
+        initialPads,
+        viewCols,
+        onLayoutChange,
+        replacedIds,
+        shapes: { ratios, pitches: pitches ?? {} },
+        onShapesRestore,
+        coming,
+        anchors,
+    });
     const widgetIds = useMemo(() => new Set(widgets.map((widget) => widget.id)), [widgets]);
     // Download Image. The card is found in the document rather than held in
     // a ref: the button that asks for it is rendered inside the very card
@@ -510,9 +523,17 @@ const Whiteboard = ({
         // Under Prompt a new answer's first row comes to one cell under the
         // top. A card joining rows on show, its turn's placeholders among
         // them, and an answer beside the card it was asked about are revealed
-        // just clear of the prompt, so that card stays in view.
+        // just clear of the prompt, so that card stays in view. A card that
+        // redrew another in its place, naming a placeholder the view went
+        // to, is revealed the same way.
         placeView: prompt
             ? (shown, fresh, scroller) => {
+                  const again = [...fresh].find((id) => redrawn.has(id));
+
+                  if (again && slots[again]) {
+                      return revealRect(slots[again], scroller);
+                  }
+
                   const block = arrivalBlock(shown, slots, fresh);
                   const turn = questionTurn(shown.widget);
                   const isNew =
@@ -568,12 +589,12 @@ const Whiteboard = ({
             return;
         }
 
-        const batch = new Set(fresh.map((ghost) => ghost.id));
+        const batch = new Set(fresh.map((ghost) => ghost.key));
         const onShow =
             Object.values(slots).some(
                 (slot) => !slot.leaving && questionTurn(slot.widget) === first.turn,
             ) ||
-            ghosts.some((ghost) => ghost.turn === first.turn && !batch.has(ghost.id)) ||
+            ghosts.some((ghost) => ghost.turn === first.turn && !batch.has(ghost.key)) ||
             anchored(first.turn);
         const top = Math.min(
             ...fresh.filter((ghost) => ghost.turn === first.turn).map((ghost) => ghost.row),
@@ -585,20 +606,36 @@ const Whiteboard = ({
         }
     });
 
-    // Each batch of placeholders that appears is announced once.
+    // Each batch of placeholders that appears is announced once. A batch is
+    // the placeholders standing that the board did not hold standing before,
+    // by rows id, which holds the turn; a placeholder that leaves is
+    // forgotten, so the same id standing again later is a batch again.
     const seenGhosts = useRef<Set<string>>(new Set());
     const noticeTimer = useRef(0);
-    const [notice, setNotice] = useState('');
+    // The words for the latest batch, and the placeholders standing when it
+    // came. The status reads them only while no other placeholder stands, so
+    // it never shows a notice written for an earlier batch, and it is empty
+    // for the pause before the words go in, so words that read like the
+    // last batch's are heard again.
+    const [notice, setNotice] = useState<{ words: string; keys: ReadonlySet<string> } | null>(null);
 
     useEffect(() => {
-        const fresh = ghosts.filter((ghost) => !ghost.leaving && !seenGhosts.current.has(ghost.id));
+        const standing = ghosts.filter((ghost) => !ghost.leaving);
+        const keys = new Set(standing.map((ghost) => ghost.key));
+        const fresh = standing.filter((ghost) => !seenGhosts.current.has(ghost.key));
+
+        for (const key of seenGhosts.current) {
+            if (!keys.has(key)) {
+                seenGhosts.current.delete(key);
+            }
+        }
 
         if (fresh.length === 0) {
             return;
         }
 
         for (const ghost of fresh) {
-            seenGhosts.current.add(ghost.id);
+            seenGhosts.current.add(ghost.key);
         }
 
         showGhosts(fresh);
@@ -606,10 +643,7 @@ const Whiteboard = ({
         const words = comingNotice(fresh);
 
         window.clearTimeout(noticeTimer.current);
-        noticeTimer.current = window.setTimeout(() => {
-            setNotice('');
-            noticeTimer.current = window.setTimeout(() => setNotice(words), NOTICE_GAP_MS);
-        });
+        noticeTimer.current = window.setTimeout(() => setNotice({ words, keys }), NOTICE_GAP_MS);
     }, [ghosts]);
 
     useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
@@ -656,25 +690,27 @@ const Whiteboard = ({
         };
     }, [dockAware]);
 
-    // The live cards when the running turn began, to tell which landed in it.
+    // The live cards when the turn being answered began, to tell which
+    // landed in it.
     const turnStart = useRef<ReadonlySet<string> | null>(null);
+    const liveIds = useEffectEvent(
+        () =>
+            new Set(
+                Object.entries(slots)
+                    .filter(([, slot]) => !slot.leaving)
+                    .map(([id]) => id),
+            ),
+    );
     const markTurn = useEffectEvent(() => {
         sentAt.current = performance.now();
         heldSheet.current = 0;
         holdFoot(true);
-        turnStart.current = new Set(
-            Object.entries(slots)
-                .filter(([, slot]) => !slot.leaving)
-                .map(([id]) => id),
-        );
+        turnStart.current = liveIds();
     });
-    const showReply = useEffectEvent(() => {
-        const before = turnStart.current;
+    const showReply = useEffectEvent((before: ReadonlySet<string>) => {
         const scroller = scrollerOf(boardRef);
 
-        turnStart.current = null;
-
-        if (!before || !scroller || dragging.isDragging() || pan.isPanning()) {
+        if (!scroller || dragging.isDragging() || pan.isPanning()) {
             return;
         }
 
@@ -708,29 +744,59 @@ const Whiteboard = ({
         scrollView(scroller, { top: rowToTop(top), behavior: scrollBehavior() });
     });
 
-    // The turn's last cards join the rows a frame after they arrive
-    // (useSlots), so the view moves two frames after the turn ends.
+    // Each change of the turn being answered closes the turn that ended and
+    // marks the one that started, also when one follows the other with no
+    // idle render between. A turn's last cards join the rows a frame after
+    // they arrive (useSlots), so its end moves the view two frames later,
+    // and a turn that started in the same change counts its cards from
+    // then. A later change leaves a pending end in place.
+    const markedTurn = useRef<number | null>(null);
+    const replyFrames = useRef<Set<number>>(new Set());
+
     useEffect(() => {
-        if (replying === undefined) {
-            return undefined;
+        const ended = markedTurn.current;
+
+        if (!dockAware || ended === answering) {
+            return;
         }
 
-        if (replying) {
+        const before = turnStart.current;
+        const started = answering;
+
+        markedTurn.current = started;
+
+        if (started !== null) {
             markTurn();
-
-            return undefined;
         }
 
-        let inner = 0;
+        if (ended === null || !before) {
+            return;
+        }
+
+        const frames = replyFrames.current;
         const outer = requestAnimationFrame(() => {
-            inner = requestAnimationFrame(() => showReply());
+            frames.delete(outer);
+
+            const inner = requestAnimationFrame(() => {
+                frames.delete(inner);
+                showReply(before);
+
+                if (started !== null && markedTurn.current === started) {
+                    turnStart.current = liveIds();
+                }
+            });
+
+            frames.add(inner);
         });
 
-        return () => {
-            cancelAnimationFrame(outer);
-            cancelAnimationFrame(inner);
-        };
-    }, [replying]);
+        frames.add(outer);
+    }, [answering, dockAware]);
+
+    useEffect(() => {
+        const frames = replyFrames.current;
+
+        return () => frames.forEach((frame) => cancelAnimationFrame(frame));
+    }, []);
 
     // The held card comes into view when it changes, and again when the rows
     // rewrap while it is held: the session panel that holds it changes the
@@ -1034,7 +1100,11 @@ const Whiteboard = ({
             })}
             {prompt && (
                 <span role="status" className={styles.comingStatus}>
-                    {standingGhosts.length > 0 ? notice : ''}
+                    {notice &&
+                    standingGhosts.length > 0 &&
+                    standingGhosts.every((ghost) => notice.keys.has(ghost.key))
+                        ? notice.words
+                        : ''}
                 </span>
             )}
 

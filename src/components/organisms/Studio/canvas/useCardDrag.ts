@@ -1,6 +1,6 @@
 'use client';
 
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { dwellScrollSpeed, edgeScrollSpeed, scrollerOf } from './board';
 import { cardPressAction, dragLifts } from './cardPress';
@@ -113,7 +113,8 @@ export const useCardDrag = ({
     // this render's slots.
     const liftRef = useRef<(event: PointerEvent) => void>(() => undefined);
 
-    useEffect(() => {
+    // A layout effect, so the re-aim below reads this render's rows.
+    useLayoutEffect(() => {
         boardStateRef.current = { rows, cols, CELL };
     });
 
@@ -386,18 +387,27 @@ export const useCardDrag = ({
     // at its drop, so rows that change while a card is held changed under
     // it (a card or a placeholder arriving, landing or leaving), and a held
     // target may name another place now. It is resolved afresh, with no
-    // hysteresis, against the new rows.
+    // hysteresis, against the new rows, and written to the drag the board
+    // previews before the browser paints, so no frame aims at the place the
+    // old indices named.
     const rowList = rows.rows;
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         const start = startRef.current;
+        const current = dragRef.current;
 
-        if (!start?.lifted) {
+        if (!start?.lifted || !current) {
             return;
         }
 
         targetRef.current = null;
-        targetRef.current = aim(start);
+
+        const target = aim(start);
+
+        if (!sameTarget(target, current.target)) {
+            dragRef.current = { ...current, target };
+            setDrag(dragRef.current);
+        }
     }, [rowList]);
 
     const moveDrag = (event: React.PointerEvent<HTMLElement>) => {

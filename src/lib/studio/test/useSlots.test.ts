@@ -288,9 +288,9 @@ test('a card lands in the row, cell and stack place its placeholder held, and on
     await hook.settle();
 
     const before = hook.result().slots;
-    const stat0 = where(before.rows.rows, 'coming:s1.0');
-    const chart1 = where(before.rows.rows, 'coming:s1.1');
-    const stacked = where(before.rows.rows, 'coming:s2.2');
+    const stat0 = where(before.rows.rows, 'coming:2:s1.0');
+    const chart1 = where(before.rows.rows, 'coming:2:s1.1');
+    const stacked = where(before.rows.rows, 'coming:2:s2.2');
     const chartRect = before.ghosts.find((ghost) => ghost.id === 's1.1');
 
     assert.ok(stat0 && chart1 && chartRect);
@@ -353,6 +353,55 @@ test('a card naming a placeholder the board does not hold arrives as any card do
     hook.unmount();
 });
 
+test("a placeholder id a card of an earlier turn named stands again for a later turn's card", async () => {
+    // Turn 1 drew `old` from step s1's first placeholder, and turn 2's line
+    // announces placeholders under the same ids.
+    const props: Props = { widgets: [card('old', 1, 's1.0')], coming: announced() };
+    const hook = ghostBoard(props);
+
+    await hook.settle();
+
+    const stood = where(hook.result().slots.rows.rows, 'coming:2:s1.0');
+
+    assert.ok(stood, "turn 2's outline stands");
+    props.widgets = [card('old', 1, 's1.0'), card('k', 2, 's1.0')];
+    props.coming = announced().filter((ghost) => ghost.id !== 's1.0');
+    hook.result().bump(1);
+    await hook.settle();
+    assert.deepEqual(where(hook.result().slots.rows.rows, 'k'), stood);
+    assert.deepEqual([...hook.result().slots.claimed], ['k']);
+    hook.unmount();
+});
+
+test('a card that redraws a card in its place leaves its placeholder where it stood, and is redrawn', async () => {
+    const props: Props = { widgets: [card('a', 1)], coming: announced() };
+    const hook = ghostBoard(props);
+
+    await hook.settle();
+
+    const outline = hook.result().slots.ghosts.find((ghost) => ghost.id === 's1.0');
+
+    assert.ok(outline);
+    // The answer redraws `a` as `a2`, which names turn 2's first placeholder.
+    props.widgets = [card('a2', 2, 's1.0')];
+    props.replacedIds = { a2: 'a' };
+    hook.result().bump(1);
+    await hook.settle();
+
+    const { rows, redrawn, claimed, ghosts } = hook.result().slots;
+
+    assert.deepEqual(rows.rows, [[['a2']], [['coming:2:s1.1']]]);
+    assert.deepEqual([...redrawn], ['a2']);
+    assert.equal(claimed.size, 0);
+    assert.deepEqual(
+        ghosts
+            .filter((ghost) => ghost.id === 's1.0')
+            .map(({ leaving, col, row }) => [leaving, col, row]),
+        [[true, outline.col, outline.row]],
+    );
+    hook.unmount();
+});
+
 test('a turn whose placeholders change ids in one update keeps its place', async () => {
     // A running plan's planned placeholder for turn 2 stands between a card
     // of turn 1 and a note with no turn. Its drawing line then retires it
@@ -368,7 +417,7 @@ test('a turn whose placeholders change ids in one update keeps its place', async
     assert.deepEqual(hook.result().slots.rows.rows, [
         [['a']],
         [['text-1']],
-        [['coming:planned:plan_01j9ze2k7c/s3']],
+        [['coming:2:planned:plan_01j9ze2k7c/s3']],
     ]);
 
     // The planned outline goes last, so the note is moved to stand after it.
@@ -380,7 +429,7 @@ test('a turn whose placeholders change ids in one update keeps its place', async
     await hook.settle();
     assert.deepEqual(hook.result().slots.rows.rows, [
         [['a']],
-        [['coming:planned:plan_01j9ze2k7c/s3']],
+        [['coming:2:planned:plan_01j9ze2k7c/s3']],
         [['text-2']],
     ]);
 
@@ -389,7 +438,7 @@ test('a turn whose placeholders change ids in one update keeps its place', async
     await hook.settle();
     assert.deepEqual(hook.result().slots.rows.rows, [
         [['a']],
-        [['coming:s1.0'], ['coming:s1.1']],
+        [['coming:2:s1.0'], ['coming:2:s1.1']],
         [['text-2']],
     ]);
     hook.unmount();
@@ -418,7 +467,7 @@ test("a turn's placeholders start after the card it was asked about, through its
     // The waiting plan's outlines stand after the replacement's row.
     assert.deepEqual(await step({ coming: announced() }, 2), [
         [['a2']],
-        [['coming:s1.0'], ['coming:s1.1']],
+        [['coming:2:s1.0'], ['coming:2:s1.1']],
         [['text-1']],
     ]);
     // On approval the turn has no placeholder for a moment, and the running
@@ -426,7 +475,7 @@ test("a turn's placeholders start after the card it was asked about, through its
     assert.deepEqual(await step({ coming: [] }, 3), [[['a2']], [['text-1']]]);
     assert.deepEqual(await step({ coming: shown(comingAfter(NO_COMING, approved, 2)) }, 4), [
         [['a2']],
-        [['coming:planned:plan_01j9ze2k7c/s3']],
+        [['coming:2:planned:plan_01j9ze2k7c/s3']],
         [['text-1']],
     ]);
     hook.unmount();
@@ -486,5 +535,32 @@ test('Tidy with a placeholder standing leaves its width alone', async () => {
     assert.deepEqual(widths(), before);
     // Gather waits while its turn has placeholders standing.
     assert.equal(hook.result().slots.actions.canGather(['a']), false);
+    hook.unmount();
+});
+
+test("Tidy stacks a key number's placeholder beside a tall card as arrival does", async () => {
+    // A chart's outline and a key number's outline of turn 2, then two key
+    // numbers of turn 3 on the row below. Tidy at 100 columns merges the
+    // rows, and the key number's outline is small, so it and the first key
+    // number fold beside the chart's outline.
+    const props: Props = {
+        widgets: [],
+        coming: [
+            { id: 'c.0', type: 'line_chart', title: '', turn: 2, stepId: 'c' },
+            { id: 'c.1', type: 'stat_card', title: '', turn: 2, stepId: 'c' },
+        ],
+        viewCols: 100,
+    };
+    const hook = ghostBoard(props);
+
+    await hook.settle();
+    props.widgets = [card('a', 3), card('b', 3)];
+    hook.result().bump(1);
+    await hook.settle();
+    assert.equal(hook.result().slots.actions.tidy(), 'changed');
+    await hook.settle();
+    assert.deepEqual(hook.result().slots.rows.rows, [
+        [['coming:2:c.0'], ['coming:2:c.1', 'a'], ['b']],
+    ]);
     hook.unmount();
 });

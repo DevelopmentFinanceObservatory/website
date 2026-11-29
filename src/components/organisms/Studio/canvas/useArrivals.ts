@@ -31,7 +31,7 @@ type UseArrivalsArgs = {
  * Every freshly placed card, except one that took its placeholder's place
  * (`quiet`), announces itself: the surrounding grid cells
  * flare in a sweep, and the view scrolls (smoothly, minimally) until the
- * card sits comfortably inside, or to where `placeView` puts it — unless
+ * card sits comfortably inside, or to where `placeView` puts it, unless
  * the user is busy dragging or panning right now. Runs post-commit, so the
  * sheet has already grown and the scroll bounds are real.
  */
@@ -94,8 +94,8 @@ export const useArrivals = ({
         if (top !== scroller.scrollTop) {
             scroller.scrollTo({ top, behavior: 'smooth' });
         }
-        // spawnWave/busy/quiet/placeView only read refs and the DOM; slots (and
-        // the origin) are the real trigger.
+        // spawnWave, busy, quiet and placeView are rebuilt each render and read
+        // that render's state; slots and the origin are the trigger.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [slots, origin]);
 };

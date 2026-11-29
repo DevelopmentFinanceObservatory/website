@@ -3,7 +3,14 @@ import test from 'node:test';
 
 import type { ChatMessage } from '@/components/organisms/Studio/hooks/useChat';
 import type { ApprovedPlan } from '../plan.ts';
-import { anchorsOf, firstSentence, promptsOf, questionsOf, replyPreview } from '../questions.ts';
+import {
+    anchorsOf,
+    answeringTurn,
+    firstSentence,
+    promptsOf,
+    questionsOf,
+    replyPreview,
+} from '../questions.ts';
 
 const ask = (text: string, turn: number, extra: Partial<ChatMessage> = {}): ChatMessage =>
     ({ role: 'user', text, turn, ...extra }) as ChatMessage;
@@ -165,4 +172,26 @@ test('each card question anchors its turn to the card it was asked about', () =>
     ];
 
     assert.deepEqual(anchorsOf(queued), { 2: 'cmp_a', 4: 'cmp_b' });
+});
+
+test('the turn being answered is the newest prompt while the chat thinks', () => {
+    const first = [ask('Aid to Kenya', 1), reply('')];
+    // A question queued behind the first joins as the first ends, with the
+    // chat thinking throughout.
+    const queued = [
+        ...first.slice(0, 1),
+        reply('Kenya received US$2bn.'),
+        ask('And Chad?', 2),
+        reply(''),
+    ];
+    const change = [
+        ...queued,
+        ask('Show it in euros', 3, { edit: { card: 'c1', row: 'unit' } }),
+        reply(''),
+    ];
+
+    assert.equal(answeringTurn(first, true), 1);
+    assert.equal(answeringTurn(queued, true), 2);
+    assert.equal(answeringTurn(queued, false), null);
+    assert.equal(answeringTurn(change, true), null);
 });

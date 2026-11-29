@@ -35,7 +35,7 @@ import {
     PANEL_WIDTH,
     SHELL_GUTTER,
 } from '@/lib/studio/promptShell';
-import { anchorsOf } from '@/lib/studio/questions';
+import { anchorsOf, answeringTurn } from '@/lib/studio/questions';
 import { themeVars } from '@/lib/studio/theme';
 
 // The landing prompt's move into the dock: 0.9 s after 0.1 s (--ws-dur and
@@ -414,10 +414,8 @@ const PromptStage = () => {
         report,
     } = shell;
     const unit = useDesignUnit();
-    // A question's turn is running. A card change's turn (its prompt marked
-    // `edit`) redraws one card in place, so the canvas stays where it is.
-    const asked = model.chat.messages.findLast((message) => message.role === 'user');
-    const replying = model.chat.thinking && !(asked?.role === 'user' && asked.edit);
+    // The page turn of the question being answered (answeringTurn).
+    const answering = answeringTurn(model.chat.messages, model.chat.thinking);
     // The cards the running turn announced (useChat), drawn as placeholders.
     const coming = model.chat.coming;
     const viewPlanIds = useMemo(() => new Set(links.plans.flatMap((plan) => plan.cards)), [links]);
@@ -494,7 +492,7 @@ const PromptStage = () => {
             onPoint: pointCard,
             viewPlanIds,
             onViewPlan: showPlan,
-            replying,
+            answering,
             coming,
             anchors,
         }),
@@ -507,7 +505,7 @@ const PromptStage = () => {
             pointCard,
             viewPlanIds,
             showPlan,
-            replying,
+            answering,
             coming,
             anchors,
         ],

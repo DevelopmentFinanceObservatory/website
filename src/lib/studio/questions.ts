@@ -109,6 +109,20 @@ export const anchorsOf = (messages: readonly ChatMessage[]): Record<number, stri
     return anchors;
 };
 
+/** The page turn of the question being answered: the newest prompt's turn
+ *  while the chat is thinking, or null. A card change's turn (its prompt
+ *  marked `edit`) redraws one card in place and answers no question, so it
+ *  gives null. A queued question starts as the turn before it ends, with no
+ *  idle render between, so the turn changes with no null between them. */
+export const answeringTurn = (
+    messages: readonly ChatMessage[],
+    thinking: boolean,
+): number | null => {
+    const asked = messages.findLast((message) => message.role === 'user');
+
+    return thinking && asked?.role === 'user' && !asked.edit ? (asked.turn ?? null) : null;
+};
+
 /**
  * A reply's first sentence as plain text: its first non-empty line without
  * the underscores that wrap a note, a heading or list marker, emphasis, code
