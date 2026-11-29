@@ -717,9 +717,27 @@ test("the page's embed draws the frame its download serves after the slot moves 
     );
 });
 
-for (const [label, refusal, expected] of [
-    ['a frame the slot never served answers 404', 404, 'frame_not_served'],
-    ['a frame DFO no longer holds answers 410', 410, 'frame_expired'],
+for (const [label, answer, refusal, expected] of [
+    [
+        'a frame the slot never served answers 404',
+        () => Response.json({ code: 'frame_not_served', retryable: false }, { status: 404 }),
+        404,
+        'frame_not_served',
+    ],
+    [
+        'a frame DFO no longer holds answers 410',
+        () => Response.json({ code: 'frame_expired', retryable: false }, { status: 410 }),
+        410,
+        'frame_expired',
+    ],
+    // A refusal with no status of dfo-apis' own (`backend_invalid`) means the
+    // card has no data to serve, as the unpinned CSV answers it.
+    [
+        "a reply outside dfo-apis' shape answers 404 not_found",
+        () => new Response('<html>Bad gateway</html>'),
+        404,
+        'not_found',
+    ],
 ] as const) {
     test(`the pinned CSV: ${label}`, async () => {
         let refused = 0;
@@ -727,7 +745,7 @@ for (const [label, refusal, expected] of [
             if (frame) {
                 refused += 1;
 
-                return Response.json({ code: expected, retryable: false }, { status: refusal });
+                return answer();
             }
 
             return Response.json(slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME));

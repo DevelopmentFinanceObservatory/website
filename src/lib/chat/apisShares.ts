@@ -40,8 +40,8 @@ import type { CardRef, FrameRef } from './widgets.ts';
  *
  * Every call has 35 seconds (`CALL_DEADLINE_MS`), within any deadline the
  * backend's own `signal` sets. The deadline covers the whole answer, except
- * for a data file (`readSlotFile`), whose body streams on once its headers
- * arrive, within the backend's `signal`. Every failure is a `SharesError` whose `code`
+ * for a data file read with `stream` (`readSlotFile`), whose body streams on
+ * once its headers arrive, within the backend's `signal`. Every failure is a `SharesError` whose `code`
  * is machine-readable: the code of dfo-apis' refusal, or one of
  * `backend_unreachable`, `backend_timeout`, `backend_refused`,
  * `backend_invalid`. No free text of a refusal leaves this module.
@@ -525,20 +525,25 @@ export const readSlotCard = async (
  *  `pin` as `readSlotCard` names one, as a file. dfo-apis' slot data route
  *  takes the same `format` and `bundle` as the component export (a bundle is
  *  refused for JSON) and refuses a value it cannot write with 400, so both
- *  go through as given. The call's deadline ends with the headers, so the
- *  body streams on, bounded by the backend's `signal`: a caller that reads
- *  it whole aborts it at a deadline, and one that streams it aborts it once
- *  it stalls (`slotDataResponse`). */
+ *  go through as given. The call's deadline covers the whole body, unless
+ *  `stream` is set: the deadline then ends with the headers, and the body
+ *  streams on, bounded only by the backend's `signal`, which the caller
+ *  aborts once the body stalls (`slotDataResponse`). */
 export const readSlotFile = async (
     backend: SharesBackend,
     id: string,
     slot: number,
-    { format, bundle, pin = null }: { format: string; bundle: string; pin?: SlotPin | null },
+    {
+        format,
+        bundle,
+        pin = null,
+        stream = false,
+    }: { format: string; bundle: string; pin?: SlotPin | null; stream?: boolean },
 ): Promise<Response> =>
     send(
         backend,
         `${sharePath(id)}/slots/${slot}/data?${new URLSearchParams({ format, bundle, ...pinQuery(pin) })}`,
-        { streamed: true },
+        { streamed: stream },
     );
 
 /** Take down the share `id` with its write token. */

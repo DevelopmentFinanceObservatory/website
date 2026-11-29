@@ -1691,6 +1691,13 @@ span.slotMarked {
         outline: 2px solid currentColor;
         outline-offset: 2px;
     }
+
+    // A link Download button while its download runs, drawn as the Button
+    // atom draws `:disabled`.
+    > [aria-disabled="true"] {
+        pointer-events: none;
+        opacity: 0.45;
+    }
 }
 
 .downloadError {

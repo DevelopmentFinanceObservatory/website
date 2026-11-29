@@ -71,16 +71,31 @@ export type SharedCardAddress = {
 
 /** The address of a card on `share`, or null when no slot of the share
  *  draws it, or there is no share: the card then exports its own revision.
- *  A share is live unless its `live` is false, as Studio reads it. */
+ *  A share is live unless its `live` is false, as Studio reads it. A live
+ *  share's card that `pins` names is drawn on that card and frame (the
+ *  Library's artifact page pins them, `withEmbedPins`), so the address
+ *  carries it as `pin`. A snapshot's slot serves its pinned frame itself. */
 export const sharedCardAddress = (
-    share: { id: string; live?: boolean; slots?: Record<string, number> } | undefined,
+    share:
+        | {
+              id: string;
+              live?: boolean;
+              slots?: Record<string, number>;
+              pins?: Record<string, { card: CardRef; frame: FrameRef }>;
+          }
+        | undefined,
     cardId: string,
 ): SharedCardAddress | null => {
     const slot = share?.slots?.[cardId];
 
-    return share && slot !== undefined
-        ? { shareId: share.id, cardId, slot, live: share.live !== false }
-        : null;
+    if (!share || slot === undefined) {
+        return null;
+    }
+
+    const live = share.live !== false;
+    const pin = live ? share.pins?.[cardId] : undefined;
+
+    return { shareId: share.id, cardId, slot, live, ...(pin ? { pin } : {}) };
 };
 
 const dataQuery = (
