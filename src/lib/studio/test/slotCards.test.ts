@@ -629,47 +629,116 @@ test('a card route with no slot, or a slot dfo-apis does not have, is 404', asyn
     assert.ok(calls.every(({ path }) => path.includes('/slots/')));
 });
 
-test("a pinned card's refresh names its pin to dfo-apis and refuses a reply of another frame or card", async () => {
+test("a pinned card's refresh reads the slot, names the pin to dfo-apis when the slot has moved on, and refuses another frame or card", async () => {
     const pin = { card: { component_id: 'cmp_a', revision: 2 }, frame: DATASET_FRAME };
-    const pinned = `/api/presentation/shares/Ab3dEf7h/slots/1?${new URLSearchParams({
+    const unpinned = '/api/presentation/shares/Ab3dEf7h/slots/1';
+    const pinned = `${unpinned}?${new URLSearchParams({
         component_id: 'cmp_a',
         revision: '2',
         spec_id: DATASET_FRAME.spec_id,
         content_version: DATASET_FRAME.content_version,
     })}`;
+    const refusal = (status: number, code: string) => () =>
+        Response.json({ code, retryable: false }, { status });
+    // A slot that serves MOVED_FRAME, whose pinned read answers `named`.
+    const movedOn =
+        (named: () => Response) =>
+        ({ path }: Call): Response =>
+            path.includes('spec_id=') ? named() : Response.json(slotCard(MOVED_FRAME));
 
     // dfo-apis' record of the share is live, as a record read before the
-    // share was made a snapshot is, so the page's pin decides.
-    for (const [label, reply, expected] of [
-        ['the pinned card on the pinned frame', () => slotCard(DATASET_FRAME), 'current'],
-        // A live slot that moved on to another frame: dfo-apis draws the
-        // pinned frame only for a read that names it.
+    // share was made a snapshot is, so the page's pin decides. Each row: the
+    // slot's replies, whether the URL names the live fallback, the reads
+    // made, and the answer's status, with its code for an error.
+    for (const [label, reply, liveFallback, reads, expected] of [
         [
-            'a live slot that moved on',
-            (path: string) => slotCard(path.includes('spec_id=') ? DATASET_FRAME : MOVED_FRAME),
+            'a slot that serves the pin',
+            () => Response.json(slotCard(DATASET_FRAME)),
+            false,
+            [unpinned],
             'current',
         ],
-        ['another frame', () => slotCard(MOVED_FRAME), 'error'],
-        ['another revision', () => ({ ...slotCard(DATASET_FRAME), revision: 3 }), 'error'],
+        [
+            'a live slot that moved on',
+            movedOn(() => Response.json(slotCard(DATASET_FRAME))),
+            false,
+            [unpinned, pinned],
+            'current',
+        ],
+        [
+            'another frame',
+            () => Response.json(slotCard(MOVED_FRAME)),
+            false,
+            [unpinned, pinned],
+            'backend_invalid',
+        ],
+        [
+            'another revision',
+            () => Response.json({ ...slotCard(DATASET_FRAME), revision: 3 }),
+            true,
+            [unpinned, pinned],
+            'backend_invalid',
+        ],
+        // A snapshot's record pin is strict.
+        [
+            'a pin the slot never served',
+            movedOn(refusal(404, 'frame_not_served')),
+            false,
+            [unpinned, pinned],
+            'frame_not_served',
+        ],
+        [
+            'an expired pin',
+            movedOn(refusal(410, 'frame_expired')),
+            false,
+            [unpinned, pinned],
+            'frame_expired',
+        ],
+        // A live card's Library pin draws the slot's current card instead.
+        [
+            'a live pin the slot never served',
+            movedOn(refusal(404, 'frame_not_served')),
+            true,
+            [unpinned, pinned],
+            'redrawn',
+        ],
+        [
+            'an expired live pin',
+            movedOn(refusal(410, 'frame_expired')),
+            true,
+            [unpinned, pinned],
+            'redrawn',
+        ],
+        [
+            'a live pin read that fails',
+            movedOn(refusal(503, 'service_unavailable')),
+            true,
+            [unpinned, pinned],
+            'service_unavailable',
+        ],
     ] as const) {
-        const { deps, calls } = depsOf(recordOf('live'), DATASET_FRAME, ({ path }) =>
-            Response.json(reply(path)),
-        );
-        const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, null, pin);
+        const { deps, calls } = depsOf(recordOf('live'), DATASET_FRAME, reply);
+        const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, null, pin, {
+            liveFallback,
+        });
         const answer = await response.json();
 
-        assert.equal(answer.status, expected, label);
         assert.deepEqual(
             calls.map(({ path }) => path),
-            [pinned],
+            reads,
             label,
         );
 
-        if (expected === 'error') {
-            assert.deepEqual(answer, { status: 'error', code: 'backend_invalid' }, label);
-            assert.equal(response.headers.get('cache-control'), 'no-store', label);
+        if (expected === 'current' || expected === 'redrawn') {
+            assert.equal(answer.status, expected, label);
+            assert.deepEqual(
+                answer.card.payload.provenance.inputs,
+                [expected === 'current' ? DATASET_FRAME : MOVED_FRAME],
+                label,
+            );
         } else {
-            assert.deepEqual(answer.card.payload.provenance.inputs, [DATASET_FRAME], label);
+            assert.deepEqual([answer.status, answer.code], ['error', expected], label);
+            assert.equal(response.headers.get('cache-control'), 'no-store', label);
         }
     }
 });
@@ -885,6 +954,56 @@ test("a share's data file streams dfo-apis' body, unread until the response is",
 
         assert.ok(pulls.count > 0, String(cut));
     }
+});
+
+test("a streamed data file's deadline covers dfo-apis' headers alone, and the body streams past it", async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    // `AbortSignal.timeout` on the mocked clock, so every deadline ticks.
+    t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+        const controller = new AbortController();
+
+        setTimeout(() => controller.abort(new DOMException('late', 'TimeoutError')), ms);
+
+        return controller.signal;
+    });
+
+    const query = new URLSearchParams({ slot: '1', format: 'csv', bundle: 'true' });
+    const depsWith = (fetcher: typeof fetch): SlotDeps => ({
+        shares: { base: APIS, fetch: fetcher, nameCaller: () => {} },
+    });
+    const signals: AbortSignal[] = [];
+    let body: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const streaming = depsWith(async (_input, init) => {
+        signals.push(init?.signal as AbortSignal);
+
+        return new Response(new ReadableStream<Uint8Array>({ start: (c) => void (body = c) }), {
+            headers: { 'content-type': 'application/zip' },
+        });
+    });
+
+    const response = await slotDataResponse(streaming, 'Ab3dEf7h', query, checkPin);
+
+    t.mock.timers.tick(10 * 60_000);
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0]!.aborted, false);
+    body!.enqueue(new TextEncoder().encode('PK'));
+    body!.close();
+    assert.equal(await response.text(), 'PK');
+
+    // Headers that do not come by the deadline time out.
+    const stalled = depsWith(
+        (_input, init) =>
+            new Promise((_resolve, reject) =>
+                init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)),
+            ),
+    );
+    const late = slotDataResponse(stalled, 'Ab3dEf7h', query, checkPin);
+
+    t.mock.timers.tick(36_000);
+
+    const timedOut = await late;
+
+    assert.deepEqual([timedOut.status, (await timedOut.json()).code], [502, 'backend_timeout']);
 });
 
 test('a data file read whole answers 502 for a body cut off before its end', async () => {

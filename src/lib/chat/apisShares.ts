@@ -39,7 +39,9 @@ import type { CardRef, FrameRef } from './widgets.ts';
  * (`SharesBackend.nameCaller`), which counts the share allowance by it.
  *
  * Every call has 35 seconds (`CALL_DEADLINE_MS`), within any deadline the
- * backend's own `signal` sets. Every failure is a `SharesError` whose `code`
+ * backend's own `signal` sets. The deadline covers the whole answer, except
+ * for a data file (`readSlotFile`), whose body streams for as long as it
+ * takes once its headers arrive. Every failure is a `SharesError` whose `code`
  * is machine-readable: the code of dfo-apis' refusal, or one of
  * `backend_unreachable`, `backend_timeout`, `backend_refused`,
  * `backend_invalid`. No free text of a refusal leaves this module.
@@ -180,7 +182,15 @@ const refusalOf = async (res: Response): Promise<SharesError> => {
 const send = async (
     backend: SharesBackend,
     path: string,
-    init: { method?: string; body?: unknown; token?: string; ifNoneMatch?: string | null } = {},
+    init: {
+        method?: string;
+        body?: unknown;
+        token?: string;
+        ifNoneMatch?: string | null;
+        // The deadline ends once a served answer's headers arrive, so its
+        // body streams on. A refusal's body is read within it.
+        streamed?: boolean;
+    } = {},
 ): Promise<Response> => {
     const headers = new Headers({ accept: 'application/json' });
 
@@ -198,28 +208,42 @@ const send = async (
         headers.set(WRITE_TOKEN_HEADER, init.token);
     }
 
+    // A deadline per call, so a create's second try starts afresh. A streamed
+    // call's deadline is a timer cleared once the answer is in hand.
+    const streamDeadline = init.streamed ? new AbortController() : null;
+    const timer =
+        streamDeadline &&
+        setTimeout(
+            () => streamDeadline.abort(new DOMException('The call timed out.', 'TimeoutError')),
+            CALL_DEADLINE_MS,
+        );
     let res: Response;
 
     try {
-        res = await backend.fetch(`${backend.base}${path}`, {
-            method: init.method ?? 'GET',
-            headers,
-            body: init.body === undefined ? undefined : JSON.stringify(init.body),
-            cache: 'no-store',
-            redirect: 'manual',
-            // A deadline per call, so a create's second try starts afresh.
-            signal: AbortSignal.any([
-                AbortSignal.timeout(CALL_DEADLINE_MS),
-                ...(backend.signal ? [backend.signal] : []),
-            ]),
-        });
-    } catch (error) {
-        throw new SharesError(timedOut(error) ? 'backend_timeout' : 'backend_unreachable');
-    }
+        try {
+            res = await backend.fetch(`${backend.base}${path}`, {
+                method: init.method ?? 'GET',
+                headers,
+                body: init.body === undefined ? undefined : JSON.stringify(init.body),
+                cache: 'no-store',
+                redirect: 'manual',
+                signal: AbortSignal.any([
+                    streamDeadline?.signal ?? AbortSignal.timeout(CALL_DEADLINE_MS),
+                    ...(backend.signal ? [backend.signal] : []),
+                ]),
+            });
+        } catch (error) {
+            throw new SharesError(timedOut(error) ? 'backend_timeout' : 'backend_unreachable');
+        }
 
-    // A 304 answers a request that sent `If-None-Match`.
-    if (!res.ok && !(init.ifNoneMatch && res.status === 304)) {
-        throw await refusalOf(res);
+        // A 304 answers a request that sent `If-None-Match`.
+        if (!res.ok && !(init.ifNoneMatch && res.status === 304)) {
+            throw await refusalOf(res);
+        }
+    } finally {
+        if (timer) {
+            clearTimeout(timer);
+        }
     }
 
     return res;
@@ -501,7 +525,9 @@ export const readSlotCard = async (
  *  `pin` as `readSlotCard` names one, as a file. dfo-apis' slot data route
  *  takes the same `format` and `bundle` as the component export (a bundle is
  *  refused for JSON) and refuses a value it cannot write with 400, so both
- *  go through as given. */
+ *  go through as given. The call's deadline ends with the headers, so the
+ *  body streams on; a caller that reads it whole bounds it with the
+ *  backend's `signal`. */
 export const readSlotFile = async (
     backend: SharesBackend,
     id: string,
@@ -511,6 +537,7 @@ export const readSlotFile = async (
     send(
         backend,
         `${sharePath(id)}/slots/${slot}/data?${new URLSearchParams({ format, bundle, ...pinQuery(pin) })}`,
+        { streamed: true },
     );
 
 /** Take down the share `id` with its write token. */

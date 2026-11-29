@@ -180,7 +180,9 @@ const extensionOf = ({ format, bundle }: CardDataOptions): string => (bundle ? '
  * `shared` names the card on a share, the rows its slot serves. The file is
  * read whole, since a card is capped at 24 series of 500 points or 2,000
  * table rows. Any answer but a served file throws `CardDownloadError`, so a
- * refusal's body cannot be saved as the file.
+ * refusal's body cannot be saved as the file. A body that stops before its
+ * end, as a streamed share file does when the connection drops, throws one
+ * with no code, the failure a retry can outlive.
  */
 export const fetchCardData = async (
     ref: CardRef,
@@ -202,8 +204,20 @@ export const fetchCardData = async (
         });
     }
 
+    let blob: Blob;
+
+    try {
+        blob = await res.blob();
+    } catch (error) {
+        if (signal?.aborted) {
+            throw error;
+        }
+
+        throw new CardDownloadError(null, { live: shared?.live ?? false });
+    }
+
     return {
-        blob: await res.blob(),
+        blob,
         fileName: attachmentName(
             res.headers.get('content-disposition'),
             `${ref.component_id}.r${ref.revision}.${extensionOf(options)}`,
