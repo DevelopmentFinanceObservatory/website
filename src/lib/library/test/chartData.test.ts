@@ -3,13 +3,26 @@ import test, { beforeEach } from 'node:test';
 
 // Before chartData.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
-import { ownerShareWrite, type SharesBackend } from '../../chat/apisShares.ts';
+import { ownerShareWrite, readShareRecord, type SharesBackend } from '../../chat/apisShares.ts';
 import type { ShareTokenDb } from '../../chat/shareTokens.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from '../../studio/test/fixtures/component-read.ts';
 import describedChart from '../../studio/test/fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 import computedCredited from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
 import computedOlder from '../../studio/test/fixtures/descriptions/description-computed-quotient.json' with { type: 'json' };
 import { recentRows, withRowBudget } from '../../share/cardFacts.ts';
+import {
+    embedPinsOf,
+    embedPinsOfQuery,
+    hostEmbedPath,
+    withEmbedPins,
+} from '../../studio/embedHost.ts';
+import { refreshLiveCards, type LiveCardOutcome } from '../../studio/liveCards.ts';
+import {
+    sharedViewOfRecord,
+    slotOfQuery,
+    slotPinOfQuery,
+    slotRefreshResponse,
+} from '../../studio/slotCards.ts';
 import type { LibraryCardCite } from '../artifact.ts';
 import {
     chartDataOf,
@@ -623,6 +636,75 @@ test('the pinned CSV serves the frame the page showed from any server after the 
     const current = await csv(CSV);
 
     assert.equal(await current.text(), 'slot 2 on none\r\n');
+});
+
+test("the page's embed draws the frame its download serves after the slot moves on", async () => {
+    let moved = false;
+    const shares = backend('live', (frame) =>
+        Response.json(
+            frame
+                ? slotBody('2023', 'unknown', barChart('2023'), frame)
+                : moved
+                  ? slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME)
+                  : slotBody('2023', 'unknown'),
+        ),
+    );
+    const [page] = await libraryChartData(shares, artifact, ORIGIN);
+    const pin = page?.download?.shared.pin;
+
+    assert.deepEqual(pin, { card: CARD, frame: DATASET_FRAME });
+
+    // The slot moves on before the browser loads the page's embed.
+    moved = true;
+
+    const src = new URL(hostEmbedPath(artifact.shareId, embedPinsOf([page])), ORIGIN);
+    const view = withEmbedPins(
+        await sharedViewOfRecord({ shares }, await readShareRecord(shares, artifact.shareId)),
+        embedPinsOfQuery(src.searchParams.getAll('pin')),
+    );
+    // The embed's browser, whose refresh route reads dfo-apis.
+    const asked: URLSearchParams[] = [];
+    const outcomes: LiveCardOutcome[] = [];
+
+    await refreshLiveCards(
+        {
+            fetch: async (input) => {
+                const query = new URL(String(input), ORIGIN).searchParams;
+
+                asked.push(query);
+
+                return slotRefreshResponse(
+                    { shares },
+                    artifact.shareId,
+                    slotOfQuery(query.get('slot')),
+                    null,
+                    slotPinOfQuery(query)?.pin ?? null,
+                );
+            },
+        },
+        {
+            shareId: view.id,
+            cardIds: ['health'],
+            slots: view.slots,
+            pins: view.pins,
+            signal: new AbortController().signal,
+            onSettled: (_cardId, outcome) => outcomes.push(outcome),
+        },
+    );
+
+    assert.deepEqual(
+        asked.map((query) => slotPinOfQuery(query)?.pin),
+        [pin],
+    );
+
+    const [outcome] = outcomes;
+
+    assert.ok(outcome?.status === 'ready' && 'card' in outcome, JSON.stringify(outcome));
+    assert.equal(
+        (outcome.card.payload['component'] as { category_axis: { period: string } }).category_axis
+            .period,
+        '2023',
+    );
 });
 
 for (const [label, refusal, expected] of [

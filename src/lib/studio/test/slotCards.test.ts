@@ -629,18 +629,31 @@ test('a card route with no slot, or a slot dfo-apis does not have, is 404', asyn
     assert.ok(calls.every(({ path }) => path.includes('/slots/')));
 });
 
-test("a snapshot card's refresh refuses a slot that answers another frame or card than the pin its page names", async () => {
+test("a pinned card's refresh names its pin to dfo-apis and refuses a reply of another frame or card", async () => {
     const pin = { card: { component_id: 'cmp_a', revision: 2 }, frame: DATASET_FRAME };
+    const pinned = `/api/presentation/shares/Ab3dEf7h/slots/1?${new URLSearchParams({
+        component_id: 'cmp_a',
+        revision: '2',
+        spec_id: DATASET_FRAME.spec_id,
+        content_version: DATASET_FRAME.content_version,
+    })}`;
 
     // dfo-apis' record of the share is live, as a record read before the
     // share was made a snapshot is, so the page's pin decides.
-    for (const [label, served, revision, expected] of [
-        ['the pinned card on the pinned frame', DATASET_FRAME, 2, 'current'],
-        ['another frame', MOVED_FRAME, 2, 'error'],
-        ['another revision', DATASET_FRAME, 3, 'error'],
+    for (const [label, reply, expected] of [
+        ['the pinned card on the pinned frame', () => slotCard(DATASET_FRAME), 'current'],
+        // A live slot that moved on to another frame: dfo-apis draws the
+        // pinned frame only for a read that names it.
+        [
+            'a live slot that moved on',
+            (path: string) => slotCard(path.includes('spec_id=') ? DATASET_FRAME : MOVED_FRAME),
+            'current',
+        ],
+        ['another frame', () => slotCard(MOVED_FRAME), 'error'],
+        ['another revision', () => ({ ...slotCard(DATASET_FRAME), revision: 3 }), 'error'],
     ] as const) {
-        const { deps, calls } = depsOf(recordOf('live'), DATASET_FRAME, () =>
-            Response.json({ ...slotCard(served), revision }),
+        const { deps, calls } = depsOf(recordOf('live'), DATASET_FRAME, ({ path }) =>
+            Response.json(reply(path)),
         );
         const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, null, pin);
         const answer = await response.json();
@@ -648,13 +661,15 @@ test("a snapshot card's refresh refuses a slot that answers another frame or car
         assert.equal(answer.status, expected, label);
         assert.deepEqual(
             calls.map(({ path }) => path),
-            ['/api/presentation/shares/Ab3dEf7h/slots/1'],
+            [pinned],
             label,
         );
 
         if (expected === 'error') {
             assert.deepEqual(answer, { status: 'error', code: 'backend_invalid' }, label);
             assert.equal(response.headers.get('cache-control'), 'no-store', label);
+        } else {
+            assert.deepEqual(answer.card.payload.provenance.inputs, [DATASET_FRAME], label);
         }
     }
 });

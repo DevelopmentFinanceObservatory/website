@@ -30,6 +30,7 @@ import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
 import { libraryEmbedText, libraryEmbedTextPath } from '@/lib/library/embedCode';
 import { parseProse } from '@/lib/library/prose';
 import { dataThroughText } from '@/lib/studio/dataThrough';
+import { embedPinsOf } from '@/lib/studio/embedHost';
 
 const pad = (index: number) => String(index + 1).padStart(2, '0');
 
@@ -195,6 +196,7 @@ const LibraryArtifact = ({
                             shareId={artifact.shareId}
                             title={artifact.title}
                             canvas={artifact.kind === 'canvas'}
+                            pins={embedPinsOf(chartData)}
                             download={rowDownload}
                             fallback={libraryEmbedText(artifact, chartData, {
                                 complete: chartsComplete,

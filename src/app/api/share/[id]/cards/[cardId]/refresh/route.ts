@@ -8,8 +8,10 @@ type Context = { params: Promise<{ id: string; cardId: string }> };
 // GET /api/share/<id>/cards/<cardId>/refresh?slot=<n>[&component_id=&revision=&spec_id=&content_version=]
 //   → { status, card?, code?, retryable? }
 // One data card of a live canvas or card share, drawn on the frame slot n
-// of the share in dfo-apis serves now, or of a snapshot share, the card and
-// frame its page rendered into the URL, which the slot's answer must match.
+// of the share in dfo-apis serves now, or, with a pin, the card and frame
+// the page rendered into the URL, which the read names to dfo-apis and the
+// slot's answer must match. A snapshot page pins its undrawn cards, and the
+// Library's artifact page pins each live card to the frame it served.
 // Public, like the link itself. The share page names each card's slot, so
 // the route reads that slot alone; without a slot, or with a pin of fewer
 // than all four values, it answers 404. dfo-apis' ETag goes back with it and
