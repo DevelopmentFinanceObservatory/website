@@ -16,7 +16,6 @@ import {
     EMBED_FOOT_PARAM,
     EMBED_PIN_PARAM,
     embedPinsOfQuery,
-    pinnedRecordSlots,
     withEmbedPins,
 } from '@/lib/studio/embedHost';
 import { sharedViewOfRecord } from '@/lib/studio/slotCards';
@@ -87,16 +86,18 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
         await track('embed.view', props, { ...who, headers: incoming });
 
         // One data.view per embed served, of the frames dfo-apis last recorded
-        // for the share, or, for a card the embed is pinned to, the pin's
-        // frame, so the count rests on the site's own render and on
-        // nothing a browser reports. It uses the same anonymous `who` and
+        // for the share, so the count rests on the site's own render and on
+        // nothing a browser reports. The record names them because `?pin=` is
+        // the caller's to choose: a Library preview pinned to an earlier
+        // frame within the page's cache window is counted on the slot's
+        // recorded frame. It uses the same anonymous `who` and
         // carries no share id, which beside the caller digest would tie an
         // owner's address to their account.
         const shown = await sharedView.catch(() => null);
         const dataView =
             shown &&
             embedDataView({
-                slots: pinnedRecordSlots(row.slots, shown),
+                slots: row.slots,
                 shownSlots: Object.values(shown.slots),
                 host,
                 caller,

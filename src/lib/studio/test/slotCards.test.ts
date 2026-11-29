@@ -629,7 +629,7 @@ test('a card route with no slot, or a slot dfo-apis does not have, is 404', asyn
     assert.ok(calls.every(({ path }) => path.includes('/slots/')));
 });
 
-test("a pinned card's refresh reads the slot, names the pin to dfo-apis when the slot has moved on, and refuses another frame or card", async () => {
+test("a pinned card's refresh reads a snapshot pin's slot once without naming it, and a live pin's slot on the pin, falling back to the live card", async () => {
     const pin = { card: { component_id: 'cmp_a', revision: 2 }, frame: DATASET_FRAME };
     const unpinned = '/api/presentation/shares/Ab3dEf7h/slots/1';
     const pinned = `${unpinned}?${new URLSearchParams({
@@ -645,75 +645,68 @@ test("a pinned card's refresh reads the slot, names the pin to dfo-apis when the
         (named: () => Response) =>
         ({ path }: Call): Response =>
             path.includes('spec_id=') ? named() : Response.json(slotCard(MOVED_FRAME));
+    const failing = refusal(503, 'service_unavailable');
 
-    // dfo-apis' record of the share is live, as a record read before the
-    // share was made a snapshot is, so the page's pin decides. Each row: the
-    // slot's replies, whether the URL names the live fallback, the reads
-    // made, and the answer's status, with its code for an error.
+    // Each row: the slot's replies, whether the URL names the live fallback,
+    // the reads made, and the answer's status, with its code for an error.
     for (const [label, reply, liveFallback, reads, expected] of [
+        // A snapshot's record pin, read once and never named to dfo-apis.
         [
-            'a slot that serves the pin',
+            'a snapshot slot that serves the pin',
             () => Response.json(slotCard(DATASET_FRAME)),
             false,
             [unpinned],
             'current',
         ],
         [
-            'a live slot that moved on',
+            'a snapshot slot that serves another frame',
             movedOn(() => Response.json(slotCard(DATASET_FRAME))),
             false,
-            [unpinned, pinned],
+            [unpinned],
+            'backend_invalid',
+        ],
+        [
+            'a snapshot slot that serves another revision',
+            () => Response.json({ ...slotCard(DATASET_FRAME), revision: 3 }),
+            false,
+            [unpinned],
+            'backend_invalid',
+        ],
+        // A Library live pin, read on the pin.
+        [
+            'a live pin the slot serves',
+            movedOn(() => Response.json(slotCard(DATASET_FRAME))),
+            true,
+            [pinned],
             'current',
         ],
-        [
-            'another frame',
-            () => Response.json(slotCard(MOVED_FRAME)),
-            false,
-            [unpinned, pinned],
-            'backend_invalid',
-        ],
-        [
-            'another revision',
-            () => Response.json({ ...slotCard(DATASET_FRAME), revision: 3 }),
-            true,
-            [unpinned, pinned],
-            'backend_invalid',
-        ],
-        // A snapshot's record pin is strict.
-        [
-            'a pin the slot never served',
-            movedOn(refusal(404, 'frame_not_served')),
-            false,
-            [unpinned, pinned],
-            'frame_not_served',
-        ],
-        [
-            'an expired pin',
-            movedOn(refusal(410, 'frame_expired')),
-            false,
-            [unpinned, pinned],
-            'frame_expired',
-        ],
-        // A live card's Library pin draws the slot's current card instead.
         [
             'a live pin the slot never served',
             movedOn(refusal(404, 'frame_not_served')),
             true,
-            [unpinned, pinned],
+            [pinned, unpinned],
             'redrawn',
         ],
         [
             'an expired live pin',
             movedOn(refusal(410, 'frame_expired')),
             true,
-            [unpinned, pinned],
+            [pinned, unpinned],
+            'redrawn',
+        ],
+        ['a live pin read that fails', movedOn(failing), true, [pinned, unpinned], 'redrawn'],
+        [
+            'a live pin answered with another frame',
+            () => Response.json(slotCard(MOVED_FRAME)),
+            true,
+            [pinned, unpinned],
             'redrawn',
         ],
         [
-            'a live pin read that fails',
-            movedOn(refusal(503, 'service_unavailable')),
+            'a live pin whose fallback read fails too',
+            failing,
             true,
-            [unpinned, pinned],
+            [pinned, unpinned],
             'service_unavailable',
         ],
     ] as const) {
@@ -956,7 +949,7 @@ test("a share's data file streams dfo-apis' body, unread until the response is",
     }
 });
 
-test("a streamed data file's deadline covers dfo-apis' headers alone, and the body streams past it", async (t) => {
+test("a streamed data file's deadline covers dfo-apis' headers, and then each wait for the body's next chunk", async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     // `AbortSignal.timeout` on the mocked clock, so every deadline ticks.
     t.mock.method(AbortSignal, 'timeout', (ms: number) => {
@@ -967,37 +960,74 @@ test("a streamed data file's deadline covers dfo-apis' headers alone, and the bo
         return controller.signal;
     });
 
+    // Lets the piped body move its chunks between ticks of the mocked clock.
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
     const query = new URLSearchParams({ slot: '1', format: 'csv', bundle: 'true' });
-    const depsWith = (fetcher: typeof fetch): SlotDeps => ({
-        shares: { base: APIS, fetch: fetcher, nameCaller: () => {} },
-    });
     const signals: AbortSignal[] = [];
     let body: ReadableStreamDefaultController<Uint8Array> | undefined;
-    const streaming = depsWith(async (_input, init) => {
-        signals.push(init?.signal as AbortSignal);
+    const streaming: SlotDeps = {
+        shares: {
+            base: APIS,
+            fetch: async (_input, init) => {
+                signals.push(init?.signal as AbortSignal);
 
-        return new Response(new ReadableStream<Uint8Array>({ start: (c) => void (body = c) }), {
-            headers: { 'content-type': 'application/zip' },
-        });
-    });
+                return new Response(
+                    new ReadableStream<Uint8Array>({ start: (c) => void (body = c) }),
+                    { headers: { 'content-type': 'application/zip' } },
+                );
+            },
+            nameCaller: () => {},
+        },
+    };
 
-    const response = await slotDataResponse(streaming, 'Ab3dEf7h', query, checkPin);
+    // A body that sends a chunk every 30 seconds for 10 minutes completes.
+    const steady = await slotDataResponse(streaming, 'Ab3dEf7h', query, checkPin);
+    const steadyText = steady.text();
 
-    t.mock.timers.tick(10 * 60_000);
-    assert.equal(signals.length, 1);
-    assert.equal(signals[0]!.aborted, false);
-    body!.enqueue(new TextEncoder().encode('PK'));
+    for (let minute = 0; minute < 20; minute += 1) {
+        body!.enqueue(new TextEncoder().encode('P'));
+        await settle();
+        t.mock.timers.tick(30_000);
+    }
+
     body!.close();
-    assert.equal(await response.text(), 'PK');
+    assert.equal(await steadyText, 'P'.repeat(20));
+    assert.equal(signals[0]!.aborted, false);
+
+    // A body that stalls after its headers errors once the wait runs out,
+    // and its read upstream is aborted.
+    const stalled = await slotDataResponse(streaming, 'Ab3dEf7h', query, checkPin);
+    let failed: unknown;
+
+    void stalled.text().catch((error: unknown) => {
+        failed = error;
+    });
+    body!.enqueue(new TextEncoder().encode('P'));
+    await settle();
+    t.mock.timers.tick(34_000);
+    await settle();
+    assert.deepEqual([failed, signals[1]!.aborted], [undefined, false]);
+    t.mock.timers.tick(2_000);
+    await settle();
+    assert.equal((failed as DOMException | undefined)?.name, 'TimeoutError');
+    assert.equal(signals[1]!.aborted, true);
 
     // Headers that do not come by the deadline time out.
-    const stalled = depsWith(
-        (_input, init) =>
-            new Promise((_resolve, reject) =>
-                init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)),
-            ),
+    const late = slotDataResponse(
+        {
+            shares: {
+                base: APIS,
+                fetch: (_input, init) =>
+                    new Promise((_resolve, reject) =>
+                        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)),
+                    ),
+                nameCaller: () => {},
+            },
+        },
+        'Ab3dEf7h',
+        query,
+        checkPin,
     );
-    const late = slotDataResponse(stalled, 'Ab3dEf7h', query, checkPin);
 
     t.mock.timers.tick(36_000);
 

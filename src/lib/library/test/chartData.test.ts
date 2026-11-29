@@ -16,7 +16,12 @@ import {
     hostEmbedPath,
     withEmbedPins,
 } from '../../studio/embedHost.ts';
-import { refreshLiveCards, type LiveCardOutcome } from '../../studio/liveCards.ts';
+import {
+    LIVE_FALLBACK_PARAM,
+    LIVE_FALLBACK_VALUE,
+    refreshLiveCards,
+    type LiveCardOutcome,
+} from '../../studio/liveCards.ts';
 import {
     sharedViewOfRecord,
     slotOfQuery,
@@ -679,6 +684,7 @@ test("the page's embed draws the frame its download serves after the slot moves 
                     slotOfQuery(query.get('slot')),
                     null,
                     slotPinOfQuery(query)?.pin ?? null,
+                    { liveFallback: query.get(LIVE_FALLBACK_PARAM) === LIVE_FALLBACK_VALUE },
                 );
             },
         },
@@ -687,6 +693,7 @@ test("the page's embed draws the frame its download serves after the slot moves 
             cardIds: ['health'],
             slots: view.slots,
             pins: view.pins,
+            live: view.live,
             signal: new AbortController().signal,
             onSettled: (_cardId, outcome) => outcomes.push(outcome),
         },
