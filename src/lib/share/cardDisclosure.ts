@@ -108,19 +108,45 @@ export type CardDisclosure = Omit<ChartTable, 'window'> & {
 export const pinnedCsvHref = (path: string, query: Record<string, string>, pin: SlotPin): string =>
     `${path}?${new URLSearchParams({ ...query, ...pinQuery(pin) })}`;
 
-// A year, or a span of years written "2015 to 2024", "2015–2024" or
-// "2015-2024", standing on its own: a year beside another digit, a slash or
-// a dash ("2015-16", "2018/2022") is no match.
-const YEAR_SPAN = /(?<![\d/–-])(\d{4})(?:\s*(?:–|-|\bto\b)\s*(\d{4}))?(?![\d/–-])/g;
+// Every four-digit run in a heading, a decade's ("2010s") and a fiscal
+// year's ("2024-25") included.
+const YEARS = /(?<!\d)\d{4}(?!\d)/g;
 const YEAR = /^\d{4}$/;
+
+// A year beside a price base ("constant 2024 prices", "2024 US$", "base
+// 2015") names the prices, not the period.
+const PRICE_BASE_WORD = String.raw`(?:\b(?:constant|prices|usd|dollars|base)\b|\bus\$)`;
+const PRICE_BASE = new RegExp(
+    String.raw`${PRICE_BASE_WORD}\W{0,3}\d{4}(?!\d)|(?<!\d)\d{4}\W{0,3}${PRICE_BASE_WORD}`,
+    'i',
+);
+
+// Before a named period: no digit, nor a digit and a dash or slash.
+const BEFORE = String.raw`(?<!\d\s*[-–—/]\s*)(?<!\d)`;
+// After it: no digit, no decade's "s", nor a dash or slash and a digit, so
+// "2015 to 2024-25" and "FY 2015 - 16" name no plain period.
+const AFTER = String.raw`(?!\d|s\b|\s*[-–—/]\s*\d)`;
+
+// The pattern of a heading that names exactly `start` to `end`, or `start`
+// alone when they are the same year. Both are four digits.
+const namedPeriod = (start: string, end: string): RegExp =>
+    new RegExp(
+        start === end
+            ? `${BEFORE}${start}${AFTER}`
+            : String.raw`${BEFORE}(?:between\s+${start}\s+and\s+|${start}(?:\s+(?:to|through|until)\s+|\s*[-–—]\s*))${end}${AFTER}`,
+        'i',
+    );
 
 /**
  * The summary line of a card's data disclosure: `heading`, then the periods
- * the table spans in brackets, left out when the card has none or when
- * `heading` already names the same years, as a single year when the window
- * starts and ends on it or as a span from its first year to its last. The
- * check reads the heading's text, since a title is free text the share or
- * the card wrote, with no period field behind it.
+ * the table spans in brackets. The brackets are left out when the card has
+ * none, or when the years in `heading`, all of them, are the window's:
+ * its one year, or its first and last joined as a span ("2015 to 2024",
+ * "2015–2024", "between 2015 and 2024"). Any other year, a decade, a fiscal
+ * year or a price base keeps them, since a repeat costs the reader little
+ * and a dropped period costs the only one. The check reads the heading's
+ * text, since a title is free text the share or the card wrote, with no
+ * period field behind it.
  */
 export const cardDataSummary = (
     heading: string,
@@ -130,12 +156,14 @@ export const cardDataSummary = (
         return heading;
     }
 
+    const { start, end } = window;
+    const years = heading.match(YEARS) ?? [];
     const named =
-        YEAR.test(window.start) &&
-        YEAR.test(window.end) &&
-        [...heading.matchAll(YEAR_SPAN)].some(
-            ([, start, end = start]) => start === window.start && end === window.end,
-        );
+        YEAR.test(start) &&
+        YEAR.test(end) &&
+        years.join(' ') === (start === end ? start : `${start} ${end}`) &&
+        !PRICE_BASE.test(heading) &&
+        namedPeriod(start, end).test(heading);
 
     return named ? heading : `${heading} (${formatWindow(window)})`;
 };
