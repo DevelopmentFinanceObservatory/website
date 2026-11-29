@@ -255,20 +255,28 @@
 $prompt-arrive: 240ms;
 
 // A card the running turn has announced stands as a dashed outline with no
-// fill, at the place and size its card will take, so the card lands with
-// nothing moving. Its radius is the card's own. The border is the scrollbar
-// grey, 3.6:1 against the canvas.
+// fill, a member of the rows at the size its card will take, so the card
+// lands in its place. It is placed by its inline `translate` as a slot is,
+// on the slot's curve, so it moves with the cards around it. Its radius is
+// the card's own. The border is the scrollbar grey, 3.6:1 against the
+// canvas. Under its neighbours (z-index 0), as a leaving card is.
 .coming {
     position: absolute;
+    top: 0;
+    left: 0;
     z-index: 0;
     box-sizing: border-box;
     pointer-events: none;
     border: 1px dashed var(--color-scrollbar);
     border-radius: rem(6);
 
-    // A transition, so an outline that leaves while it fades in turns back
-    // from the opacity it has reached.
-    transition: opacity 200ms $ease-out;
+    // The opacity is a transition, so an outline that leaves while it fades
+    // in turns back from the opacity it has reached.
+    transition:
+        translate 240ms cubic-bezier(0.23, 1, 0.32, 1),
+        width 0.2s $ease-out,
+        height 0.2s $ease-out,
+        opacity 200ms $ease-out;
 
     @starting-style {
         opacity: 0;

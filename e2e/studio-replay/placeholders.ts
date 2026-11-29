@@ -16,23 +16,59 @@ import { loadScenario } from './scenario.ts';
 
 const SHOW_MS = 10_000;
 
-// The placeholders on the page: id, label and place in the canvas.
-const ghosts = (page: Page) =>
-    page.evaluate(() =>
-        [...document.querySelectorAll<HTMLElement>('[data-coming]')].map((ghost) => ({
-            id: ghost.dataset.coming!,
-            label: ghost.querySelector('[class*="comingKind"]')?.textContent ?? '',
-            left: ghost.offsetLeft,
-            top: ghost.offsetTop,
-        })),
+// Waits until nothing on the board moves: no transition or animation of a
+// finite length runs on it or inside it (getAnimations()). Cards and
+// placeholders are placed by `translate` on a transition, so a place read
+// before then is a place on the way.
+const still = (page: Page) =>
+    page.waitForFunction(
+        () => {
+            const board = document.querySelector('[data-board-foot]')?.parentElement;
+
+            return (
+                !!board &&
+                board
+                    .getAnimations({ subtree: true })
+                    .every(
+                        (one) =>
+                            one.playState !== 'running' ||
+                            one.effect?.getComputedTiming().iterations === Infinity,
+                    )
+            );
+        },
+        null,
+        { timeout: 5000, polling: 50 },
     );
 
-// Where card `id` stands in the canvas.
+// The placeholders on the page: id, label and place on the board. A slot's
+// offsetLeft and offsetTop are 0 on this board, so the place is its bounding
+// rectangle less the board's.
+const ghosts = (page: Page) =>
+    page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('[data-coming]')].map((ghost) => {
+            const box = ghost.getBoundingClientRect();
+            const board = ghost.parentElement!.getBoundingClientRect();
+
+            return {
+                id: ghost.dataset.coming!,
+                label: ghost.querySelector('[class*="comingKind"]')?.textContent ?? '',
+                left: Math.round(box.left - board.left),
+                top: Math.round(box.top - board.top),
+            };
+        }),
+    );
+
+// Where card `id` stands on the board, measured as `ghosts` measures.
 const placeOf = (page: Page, id: string) =>
     page.evaluate((card) => {
         const element = document.querySelector<HTMLElement>(`[data-card-id="${card}"]`);
 
-        return element ? { left: element.offsetLeft, top: element.offsetTop } : null;
+        if (!element?.parentElement) return null;
+
+        const box = element.getBoundingClientRect();
+        const board = element.parentElement.getBoundingClientRect();
+
+        return { left: Math.round(box.left - board.left), top: Math.round(box.top - board.top) };
     }, id);
 
 // Counts every placeholder the page ever draws, from now on.
@@ -156,12 +192,14 @@ export const PLACEHOLDERS: Regression[] = [
             let stood: Awaited<ReturnType<typeof ghosts>> = [];
 
             await heldAtFirstCard(session, async () => {
+                await still(page);
                 stood = await ghosts(page);
             });
             assert.deepEqual(
                 stood.map((ghost) => ghost.id),
                 ['s13.0', 's13.1', 's13.2'],
             );
+            await still(page);
 
             for (const [index, ghost] of stood.entries()) {
                 assert.deepEqual(await placeOf(page, FIVE[index]!), {

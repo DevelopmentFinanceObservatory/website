@@ -382,6 +382,24 @@ export const useCardDrag = ({
         liftRef.current = lift;
     });
 
+    // The rows the target's indices count in. A drag changes the rows only
+    // at its drop, so rows that change while a card is held changed under
+    // it (a card or a placeholder arriving, landing or leaving), and a held
+    // target may name another place now. It is resolved afresh, with no
+    // hysteresis, against the new rows.
+    const rowList = rows.rows;
+
+    useEffect(() => {
+        const start = startRef.current;
+
+        if (!start?.lifted) {
+            return;
+        }
+
+        targetRef.current = null;
+        targetRef.current = aim(start);
+    }, [rowList]);
+
     const moveDrag = (event: React.PointerEvent<HTMLElement>) => {
         const start = startRef.current;
 

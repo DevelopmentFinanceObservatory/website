@@ -2,6 +2,7 @@
 
 import { type RefObject, useEffect, useRef } from 'react';
 
+import { arrivalToShow } from './blocks';
 import { scrollerOf } from './board';
 import type { Rect, Slots } from './layout';
 
@@ -13,10 +14,15 @@ type UseArrivalsArgs = {
     spawnWave: (centerCol: number, centerRow: number, exclude?: Rect) => void;
     // The user is mid-drag / mid-pan: the view must not jump under them.
     busy: () => boolean;
+    // A card that took its placeholder's place (useSlots' `claimed`). The
+    // placeholder marked the place, so neither the wave nor the view moves
+    // for it.
+    quiet?: (id: string) => boolean;
 };
 
 /**
- * Every freshly placed card announces itself: the surrounding grid cells
+ * Every freshly placed card, except one that took its placeholder's place
+ * (`quiet`), announces itself: the surrounding grid cells
  * flare in a sweep, and the view scrolls (smoothly, minimally) until the
  * card sits comfortably inside — unless the user is busy dragging or
  * panning right now. Runs post-commit, so the sheet has already grown and
@@ -29,6 +35,7 @@ export const useArrivals = ({
     CELL,
     spawnWave,
     busy,
+    quiet,
 }: UseArrivalsArgs) => {
     const seenRef = useRef<Set<string>>(new Set());
 
@@ -41,7 +48,7 @@ export const useArrivals = ({
             seenRef.current.add(id);
         }
 
-        const newest = fresh[fresh.length - 1]?.[1];
+        const newest = arrivalToShow(fresh, ([id]) => !!quiet?.(id))?.[1];
 
         if (!newest) {
             return;
@@ -69,7 +76,7 @@ export const useArrivals = ({
         if (top !== scroller.scrollTop) {
             scroller.scrollTo({ top, behavior: 'smooth' });
         }
-        // spawnWave/busy only touch refs; slots (and the origin) are the real trigger.
+        // spawnWave/busy/quiet only touch refs; slots (and the origin) are the real trigger.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [slots, origin]);
 };

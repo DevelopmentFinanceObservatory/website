@@ -19,7 +19,7 @@ import { scrollerOf, scrollView } from './board';
 import { DRAG_THRESHOLD, selectionAfter, type SelectTarget, selectTarget } from './cardPress';
 import CardBody from './cards/CardBody';
 import type { CardExtras } from './cards/types';
-import type { Coming } from './comingGhosts';
+import { type Coming, comingNotice, ghostLabel, titledGhosts } from './comingGhosts';
 import {
     type CardView,
     effectiveKind,
@@ -67,6 +67,10 @@ export type BoardActions = {
     canGather: (ids: string[]) => boolean;
 };
 
+// The pause between emptying the placeholders' status and filling it, so a
+// batch that reads like the last is heard again.
+const NOTICE_GAP_MS = 60;
+
 const scrollBehavior = (): ScrollBehavior =>
     window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 
@@ -101,8 +105,8 @@ export type PromptCanvas = {
     // A question's turn is running. When it ends, the view brings the
     // highest row its cards landed in to one cell under the top.
     replying: boolean;
-    // The cards the running turn has announced (comingGhosts.ts). The canvas
-    // draws no placeholder for them.
+    // The cards the running turn has announced (comingGhosts.ts). Each
+    // stands in the rows as a dashed outline until its card takes its place.
     coming: readonly Coming[];
 };
 
@@ -259,6 +263,7 @@ const Whiteboard = ({
     const viewPlanIds = prompt?.viewPlanIds;
     const onViewPlan = prompt?.onViewPlan;
     const replying = prompt?.replying;
+    const coming = prompt?.coming;
     // The Prompt sheet's grid starts at its own frame's corner, and its rows
     // wrap to the width the session panel leaves.
     const inset = prompt ? BLOCK_INSET : 0;
@@ -274,20 +279,22 @@ const Whiteboard = ({
             inset ? { x: gridOrigin.x + inset * CELL, y: gridOrigin.y + inset * CELL } : gridOrigin,
         [inset, gridOrigin, CELL],
     );
-    const { slots, rows, height, canUndo, fitCard, update, raise, actions } = useSlots({
-        widgets,
-        views,
-        notes,
-        turns,
-        initialLayout,
-        initialOrder,
-        initialPads,
-        viewCols,
-        onLayoutChange,
-        replacedIds,
-        shapes: { ratios, pitches: pitches ?? {} },
-        onShapesRestore,
-    });
+    const { slots, ghosts, claimed, rows, height, canUndo, fitCard, update, raise, actions } =
+        useSlots({
+            widgets,
+            views,
+            notes,
+            turns,
+            initialLayout,
+            initialOrder,
+            initialPads,
+            viewCols,
+            onLayoutChange,
+            replacedIds,
+            shapes: { ratios, pitches: pitches ?? {} },
+            onShapesRestore,
+            coming,
+        });
     const widgetIds = useMemo(() => new Set(widgets.map((widget) => widget.id)), [widgets]);
     // Download Image. The card is found in the document rather than held in
     // a ref: the button that asks for it is rendered inside the very card
@@ -431,7 +438,35 @@ const Whiteboard = ({
         CELL,
         spawnWave,
         busy: () => dragging.isDragging() || pan.isPanning(),
+        quiet: (id) => claimed.has(id),
     });
+
+    // Each batch of placeholders that appears is announced once.
+    const seenGhosts = useRef<Set<string>>(new Set());
+    const noticeTimer = useRef(0);
+    const [notice, setNotice] = useState('');
+
+    useEffect(() => {
+        const fresh = ghosts.filter((ghost) => !ghost.leaving && !seenGhosts.current.has(ghost.id));
+
+        if (fresh.length === 0) {
+            return;
+        }
+
+        for (const ghost of fresh) {
+            seenGhosts.current.add(ghost.id);
+        }
+
+        const words = comingNotice(fresh);
+
+        window.clearTimeout(noticeTimer.current);
+        noticeTimer.current = window.setTimeout(() => {
+            setNotice('');
+            noticeTimer.current = window.setTimeout(() => setNotice(words), NOTICE_GAP_MS);
+        });
+    }, [ghosts]);
+
+    useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
 
     // The scroll that shows a card whole above the prompt, or its top, one
     // cell in, when it is taller than the room. Null when it shows already.
@@ -678,6 +713,8 @@ const Whiteboard = ({
     const dimKind = filter ? FILTER_KIND[filter] : undefined;
     const beacons = computeBeacons({ slots, view, origin, CELL, f, dimKind, views, titleOf });
     const liveCount = Object.values(slots).filter((other) => !other.leaving).length;
+    const standingGhosts = ghosts.filter((ghost) => !ghost.leaving);
+    const titledIds = titledGhosts(standingGhosts);
     const sheetHeight =
         origin.y + (Math.max(height, preview?.height ?? 0, resizing.floor ?? 0) + GAP) * CELL;
 
@@ -821,6 +858,42 @@ const Whiteboard = ({
                         height: marker.h * CELL,
                     }}
                 />
+            )}
+
+            {/* The cards a running turn announced stand as dashed outlines in
+                the rows, moving with them, at the size their cards will take.
+                They take no pointer, focus or menu, and the status below
+                announces each batch once. One whose card landed fades under
+                it. */}
+            {ghosts.map((ghost) => {
+                // A standing outline parts around a held card as the cards do.
+                const at = (!ghost.leaving && preview?.rects[ghost.key]) || ghost;
+
+                return (
+                    <div
+                        key={ghost.key}
+                        className={classNames(styles.coming, ghost.leaving && styles.comingLeaving)}
+                        style={{
+                            translate: `${origin.x + at.col * CELL}px ${origin.y + at.row * CELL}px`,
+                            width: at.w * CELL,
+                            height: at.h * CELL,
+                        }}
+                        aria-hidden="true"
+                        data-coming={ghost.id}
+                    >
+                        <p className={styles.comingLabel}>
+                            <span className={styles.comingKind}>{ghostLabel(ghost.type)}</span>
+                            {ghost.title && titledIds.has(ghost.id) && (
+                                <span className={styles.comingTitle}>{ghost.title}</span>
+                            )}
+                        </p>
+                    </div>
+                );
+            })}
+            {prompt && (
+                <span role="status" className={styles.comingStatus}>
+                    {standingGhosts.length > 0 ? notice : ''}
+                </span>
             )}
 
             {/* Slot-driven (not props-driven) so a removed card keeps its DOM

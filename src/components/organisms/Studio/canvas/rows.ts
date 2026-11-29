@@ -588,15 +588,21 @@ export const remove = (state: RowsState, id: string): RowsState => {
     return { ...next, rows: detach(state.rows, id).rows };
 };
 
-/** Puts `to` in the place of `from`, at its width. */
-export const rename = (state: RowsState, from: string, to: string): RowsState => {
-    const size = state.size[from];
-    if (!size || from === to) return state;
+/** Puts `to` in the place of `from`, at its width and height, or at `size`. */
+export const rename = (
+    state: RowsState,
+    from: string,
+    to: string,
+    size: { w: number; h: number } | null = null,
+): RowsState => {
+    const was = state.size[from];
+    if (!was || from === to) return state;
     if (state.size[to]) return remove(state, from);
     const gone = remove(state, from);
+    const { w, h } = size ?? was;
     return {
         rows: state.rows.map((row) => row.map((cell) => cell.map((id) => (id === from ? to : id)))),
-        size: { ...gone.size, [to]: { w: size.w, h: size.h } },
+        size: { ...gone.size, [to]: { w, h } },
         drawn: gone.drawn,
     };
 };
