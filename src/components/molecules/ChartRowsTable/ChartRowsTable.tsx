@@ -37,11 +37,7 @@ export const ChartRowsTable = ({
 }): React.JSX.Element => {
     const { shown, shared } = tableColumnsOf(table.rows);
     const sharedPeriod = shared.period === undefined ? [] : [formatPeriod(shared.period)];
-    // A shared value the caption already names ("Kenya" under "Life
-    // expectancy in Kenya") is left out of it.
-    const context = [shared.series ?? [], sharedPeriod, shared.unit ?? []]
-        .flat()
-        .filter((part) => !caption.toLowerCase().includes(part.toLowerCase()));
+    const context = [shared.series ?? [], sharedPeriod, shared.unit ?? []].flat();
     const headings: Record<TableColumn, string> = {
         series: table.seriesHeading,
         period: table.periodHeading,
