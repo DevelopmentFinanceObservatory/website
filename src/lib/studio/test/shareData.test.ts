@@ -304,7 +304,13 @@ const conversation = (): SavedConversation =>
     }) as unknown as SavedConversation;
 
 test('a stored conversation share discloses each data card from its payload, with no slot read', async () => {
-    const body = studioShareBody({ saved: conversation(), kind: 'conversation', mode: 'snapshot' });
+    const body = studioShareBody({
+        saved: conversation(),
+        kind: 'conversation',
+        mode: 'snapshot',
+        // Every card stored, as a conversation share made before they held slots.
+        maxSlots: 0,
+    });
 
     assert.ok('payload' in body);
     assert.deepEqual(body.cards, []);
@@ -327,7 +333,13 @@ test('a stored conversation share discloses each data card from its payload, wit
 });
 
 const storedConversationRecord = () => {
-    const body = studioShareBody({ saved: conversation(), kind: 'conversation', mode: 'snapshot' });
+    const body = studioShareBody({
+        saved: conversation(),
+        kind: 'conversation',
+        mode: 'snapshot',
+        // Every card stored, as a conversation share made before they held slots.
+        maxSlots: 0,
+    });
 
     assert.ok('payload' in body);
 
