@@ -48,8 +48,27 @@ const main = async (): Promise<0 | 1> => {
     }
 };
 
+// How long the command waits for its log lines to reach the reader before
+// it exits. RUN_DEADLINE_MS leaves three minutes of the Job's task timeout,
+// and the pool's close takes at most CLOSE_MS of them.
+const DRAIN_MS = 60_000;
+
+// Resolves once every line written to `stream` so far has been handed to
+// the reader: a write's callback runs after the writes queued before it.
+const drained = (stream: NodeJS.WriteStream): Promise<void> =>
+    new Promise((resolve) => {
+        stream.write('', () => resolve());
+    });
+
 // A run that cannot run logs its failure line on stderr. The command exits
-// once the run ends, so a connection or connector left open cannot hold the
-// task to its timeout. Cloud Run's stdout and stderr are pipes, which Node
-// writes synchronously on Linux, so every line is out before the exit.
-void guardCheck(main, (line) => console.error(line)).then((code) => process.exit(code));
+// once the run ends and its lines are out, so a connection or connector
+// left open cannot hold the task to its timeout. A pipe's writes can be
+// asynchronous (on macOS, or a slow reader), so the exit waits for both
+// streams to drain, for at most DRAIN_MS.
+void guardCheck(main, (line) => console.error(line)).then(async (code) => {
+    await Promise.race([
+        Promise.all([drained(process.stdout), drained(process.stderr)]),
+        sleep(DRAIN_MS),
+    ]);
+    process.exit(code);
+});
