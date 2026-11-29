@@ -319,6 +319,10 @@ for (const [label, served, revision] of [
         const [chart] = view.saved.widgets;
 
         assert.deepEqual(view.undrawn, ['c1']);
+        // Its refresh names the card and frame the record pins.
+        assert.deepEqual(view.pins, {
+            c1: { card: { component_id: 'cmp_a', revision: 2 }, frame: DATASET_FRAME },
+        });
         assert.ok(chart?.kind === 'chart');
         assert.deepEqual(chart.series, []);
         assert.deepEqual((await readRecordView(deps, record)).frames, {});
@@ -528,12 +532,6 @@ test("a live card is its slot's card from dfo-apis, under the slot's ETag and ca
         [MOVED_FRAME, 'redrawn'],
     ] as const) {
         const { deps, calls } = depsOf(recordOf('live'), served);
-
-        // A cold cache reads the share's record once.
-        nextCache.clear();
-        await slotRefreshResponse(deps, 'Ab3dEf7h', 1);
-        calls.length = 0;
-
         const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1);
         const answer = await response.json();
 
@@ -597,21 +595,28 @@ test('a card route with no slot, or a slot dfo-apis does not have, is 404', asyn
     assert.ok(calls.every(({ path }) => path.includes('/slots/')));
 });
 
-test("a snapshot card's refresh refuses a slot that answers another frame or card than its record pins", async () => {
-    const record = recordOf('snapshot');
+test("a snapshot card's refresh refuses a slot that answers another frame or card than the pin its page names", async () => {
+    const pin = { card: { component_id: 'cmp_a', revision: 2 }, frame: DATASET_FRAME };
 
+    // dfo-apis' record of the share is live, as a record read before the
+    // share was made a snapshot is, so the page's pin decides.
     for (const [label, served, revision, expected] of [
         ['the pinned card on the pinned frame', DATASET_FRAME, 2, 'current'],
         ['another frame', MOVED_FRAME, 2, 'error'],
         ['another revision', DATASET_FRAME, 3, 'error'],
     ] as const) {
-        const { deps } = depsOf(record, DATASET_FRAME, () =>
+        const { deps, calls } = depsOf(recordOf('live'), DATASET_FRAME, () =>
             Response.json({ ...slotCard(served), revision }),
         );
-        const response = await slotRefreshResponse(deps, record.id, 1);
+        const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, null, pin);
         const answer = await response.json();
 
         assert.equal(answer.status, expected, label);
+        assert.deepEqual(
+            calls.map(({ path }) => path),
+            ['/api/presentation/shares/Ab3dEf7h/slots/1'],
+            label,
+        );
 
         if (expected === 'error') {
             assert.deepEqual(answer, { status: 'error', code: 'backend_invalid' }, label);

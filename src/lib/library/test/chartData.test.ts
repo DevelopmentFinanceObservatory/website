@@ -3,7 +3,8 @@ import test, { beforeEach } from 'node:test';
 
 // Before chartData.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
-import { SharesError, type SharesBackend } from '../../chat/apisShares.ts';
+import { ownerShareWrite, SharesError, type SharesBackend } from '../../chat/apisShares.ts';
+import type { ShareTokenDb } from '../../chat/shareTokens.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from '../../studio/test/fixtures/component-read.ts';
 import describedChart from '../../studio/test/fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 import computedCredited from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
@@ -14,6 +15,7 @@ import {
     libraryChartData,
     libraryCsvQuery,
     libraryCsvResponse,
+    libraryShareTag,
     readFailureResponse,
 } from '../chartData.ts';
 
@@ -652,9 +654,15 @@ for (const [label, refusal, expected] of [
     });
 }
 
-test('a share made a snapshot draws on the frame its record pins, never a live entry', async () => {
-    let record: 'live' | 'snapshot' = 'live';
-    let reply: Frame = DATASET_FRAME;
+// A share that holds slot 2 for one card, live until it is made a snapshot
+// pinning `MOVED_FRAME`, whose slot answers `reply`, and gone once taken
+// down. The site's owner writes reach dfo-apis through `shares`.
+const switchingShare = () => {
+    const state = {
+        mode: 'live' as 'live' | 'snapshot',
+        reply: DATASET_FRAME as Frame,
+        gone: false,
+    };
     const shape = (mode: 'live' | 'snapshot') =>
         shareBackend(
             mode,
@@ -666,42 +674,96 @@ test('a share made a snapshot draws on the frame its record pins, never a live e
             },
             () =>
                 Response.json(
-                    reply === MOVED_FRAME
+                    state.reply === MOVED_FRAME
                         ? slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME)
                         : slotBody('2023', 'unknown'),
                 ),
         );
     const shares: SharesBackend = {
         ...shape('live'),
-        fetch: (input, init) => shape(record).fetch(input, init),
+        fetch: async (input, init) => {
+            if (init?.method === 'POST' && String(input).endsWith('/snapshot')) {
+                state.mode = 'snapshot';
+                state.reply = MOVED_FRAME;
+
+                return Response.json({ id: artifact.shareId, mode: 'snapshot' });
+            }
+
+            if (init?.method === 'DELETE' && !state.gone) {
+                state.gone = true;
+
+                return new Response(null, { status: 204 });
+            }
+
+            return state.gone
+                ? Response.json({ code: 'not_found', retryable: false }, { status: 404 })
+                : shape(state.mode).fetch(input, init);
+        },
     };
     const shown = async () =>
         (await libraryChartData(shares, artifact, ORIGIN)).map(({ rows, csvHref }) => [
             rows.map(({ period }) => period),
             csvHref,
         ]);
-    // The share's record is read afresh; card entries stay.
-    const freshRecord = () => {
-        for (const key of nextCache.stored.keys()) {
-            if (key.includes('library-share-cards')) {
-                nextCache.stored.delete(key);
-            }
-        }
-    };
 
-    // Control: the live share fills a live entry on the frame its slot serves.
+    return { state, shares, shown };
+};
+
+// The owner's write token row, as `share_token` holds it.
+const tokenDb = {
+    select: () => ({
+        from: () => ({ where: () => ({ limit: async () => [{ writeToken: 'tok' }] }) }),
+    }),
+    delete: () => ({ where: async () => undefined }),
+} as unknown as ShareTokenDb;
+
+for (const [label, action, takenDown, answer, after] of [
+    ['snapshot', 'snapshot', false, 'done', [[['2024', '2024', '2024'], pinned(MOVED_FRAME)]]],
+    ['delete', 'delete', false, 'done', []],
+    ['delete of a share dfo-apis already took down', 'delete', true, 'not_found', []],
+] as const) {
+    test(`an owner's ${label} through the site shows on the Library's next view`, async () => {
+        const { state, shares, shown } = switchingShare();
+
+        // Control: the live share fills its entries on the frame its slot serves.
+        assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
+
+        state.gone = takenDown;
+
+        const done = await ownerShareWrite(
+            {
+                db: tokenDb,
+                backend: shares,
+                expire: (id) => nextCache.revalidateTag(libraryShareTag(id)),
+            },
+            { shareId: artifact.shareId, userId: 'u1', action },
+        );
+
+        assert.equal(done, answer);
+        assert.deepEqual(await shown(), after);
+    });
+}
+
+test('a share made a snapshot directly through dfo-apis draws on its pinned frame once its record entry expires, never a live entry', async () => {
+    const { state, shown } = switchingShare();
+
     assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
 
-    // Made a snapshot pinning the newer frame, which its slot serves.
-    record = 'snapshot';
-    reply = MOVED_FRAME;
-    freshRecord();
+    // Made a snapshot pinning the newer frame, which its slot serves. Until
+    // the share's entry expires the page shows what it showed.
+    state.mode = 'snapshot';
+    state.reply = MOVED_FRAME;
+    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
+
+    // The share's entry, stored before its card's, expires first. The live
+    // card entry is still fresh, and the snapshot does not read it.
+    nextCache.expire('library-share-cards');
     assert.deepEqual(await shown(), [[['2024', '2024', '2024'], pinned(MOVED_FRAME)]]);
 
     // A slot that answers the old frame under the snapshot draws nothing and
     // stores nothing.
     nextCache.clear();
-    reply = DATASET_FRAME;
+    state.reply = DATASET_FRAME;
     assert.deepEqual(await shown(), []);
     assert.ok(![...nextCache.stored.keys()].some(isCardEntry));
 });

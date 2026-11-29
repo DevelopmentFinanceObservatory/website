@@ -7,6 +7,7 @@ import {
     type ServedEntry,
     type ShareRecord,
     type SharesBackend,
+    type SlotPin,
 } from '../chat/apisShares.ts';
 import { type CanvasCard, type CanvasState, savedCanvasWidgetsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
@@ -16,7 +17,6 @@ import { asRecord } from '../asRecord.ts';
 import { dropEncodedLength, pick } from '../proxy/headers.ts';
 import { problem, type ProblemStatus } from '../proxy/problem.ts';
 import {
-    cachedShareRecord,
     type CardLoad,
     loadCards,
     readSlotTarget,
@@ -330,8 +330,10 @@ const drawnWidget = (load: CardLoad): Widget | null =>
  * The reads share `deadlineMs`, and a queued read that has not started by
  * then makes no request. A card whose read fails or is not done by then
  * stays held and is named in `undrawn`, so the browser asks the refresh
- * route for it, and the failure is logged. A live share's cards stay held
- * for the browser.
+ * route for it, and the failure is logged. `pins` names the card and frame
+ * the record pins for each undrawn card, which its refresh URL carries for
+ * the route to check the slot's answer against. A live share's cards stay
+ * held for the browser.
  */
 export const readRecordView = async (
     deps: SlotDeps,
@@ -340,6 +342,7 @@ export const readRecordView = async (
 ): Promise<RecordView> => {
     const live = record.mode === 'live';
     const undrawn: string[] = [];
+    const pins: Record<string, SlotPin> = {};
     const slots: Record<string, number> = {};
     const frames: Record<string, FrameRef> = {};
     const reads: { id: string; held: Widget; slot: number }[] = [];
@@ -404,6 +407,12 @@ export const readRecordView = async (
         }
 
         undrawn.push(id);
+
+        const target = slotTargetOf(record, slot);
+
+        if (target?.frame) {
+            pins[id] = { card: target.card, frame: target.frame };
+        }
     });
 
     const widgets = placed.map((widget) => drawnById.get(widget.id) ?? widget);
@@ -424,6 +433,7 @@ export const readRecordView = async (
             saved: savedOf(record, widgets as SavedConversation['widgets']),
             live,
             undrawn,
+            ...(Object.keys(pins).length ? { pins } : {}),
             slots,
             servedAt,
             createdAt: record.createdAt,
@@ -470,6 +480,32 @@ const notFound = (): Response =>
 export const slotOfQuery = (value: string | null): number | null =>
     value && /^[1-9][0-9]{0,8}$/.test(value) ? Number(value) : null;
 
+/** The pin a query names: `component_id`, `revision`, `spec_id` and
+ *  `content_version`, all four (`{pin}`) or none (`{pin: null}`). Null for
+ *  any other set, or a revision that is not a whole number from 1. */
+export const slotPinOfQuery = (query: URLSearchParams): { pin: SlotPin | null } | null => {
+    const values = ['component_id', 'revision', 'spec_id', 'content_version'].map(
+        (name) => query.get(name) || null,
+    );
+
+    if (values.every((value) => value === null)) {
+        return { pin: null };
+    }
+
+    const [componentId, revision, specId, contentVersion] = values;
+
+    if (!componentId || !specId || !contentVersion || slotOfQuery(revision) === null) {
+        return null;
+    }
+
+    return {
+        pin: {
+            card: { component_id: componentId, revision: Number(revision) },
+            frame: { spec_id: specId, content_version: contentVersion },
+        },
+    };
+};
+
 // dfo-apis' answer for a share id or slot it does not have, an empty slot,
 // or a note's slot.
 const isNoSlot = (error: unknown): boolean =>
@@ -483,18 +519,20 @@ const isNoSlot = (error: unknown): boolean =>
  * and `redrawn` when dfo-apis drew it on another, under dfo-apis' `ETag`
  * and `Cache-Control`; 304 when `ifNoneMatch` names that ETag; or 200 with
  * `{status: 'error', code, retryable?}`, so one failing card leaves the rest
- * of the page standing. A slot that answers a card is checked against the
- * share's cached record (`cachedShareRecord`): a snapshot's slot must answer
- * the card and frame its record pins (`servesTarget`, as the page's own
- * reads check), and any other reply is `{status: 'error', code:
- * 'backend_invalid'}`. The card id names the card to its reader only, so the
- * record is not read to match it.
+ * of the page standing. With `pin`, the card and frame the page rendered
+ * into a snapshot card's URL (`SharedView.pins`), the slot must answer that
+ * card on that frame (`servesTarget`, as the page's own reads check), and
+ * any other reply is `{status: 'error', code: 'backend_invalid'}`. The card
+ * id names the card to its reader only, and the share record is not read.
+ * Without `pin` the slot's answer is served as it comes, which for a
+ * snapshot slot is the frame dfo-apis pinned.
  */
 export const slotRefreshResponse = async (
     deps: SlotDeps,
     shareId: string,
     slot: number | null,
     ifNoneMatch: string | null = null,
+    pin: SlotPin | null = null,
 ): Promise<Response> => {
     const shares = { ...deps.shares, signal: AbortSignal.timeout(REFRESH_DEADLINE_MS) };
 
@@ -515,10 +553,8 @@ export const slotRefreshResponse = async (
         }
 
         const { card, frame } = componentReadOf(served.body);
-        const record = await cachedShareRecord(shares, shareId);
-        const target = record?.mode === 'snapshot' ? slotTargetOf(record, slot) : null;
 
-        if (target && !servesTarget(target, served, card)) {
+        if (pin && !servesTarget({ slot, ...pin }, served, card)) {
             return Response.json({ status: 'error', code: 'backend_invalid' } satisfies CardError, {
                 headers: NO_STORE,
             });

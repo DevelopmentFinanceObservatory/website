@@ -607,10 +607,16 @@ const SWITCHABLE_KINDS: readonly ShareKind[] = ['canvas', 'card'];
  * refuses (`not_found`, `write_token_*`), so the answer does not reveal
  * which ids are taken. The stored token is dropped only in those cases.
  * `unsupported_kind` answers a switch of a search or conversation share.
- * Any other refusal throws with its code, and the token stays.
+ * Any other refusal throws with its code, and the token stays. A write that
+ * is `done` calls `expire` with the share's id, so the site's caches of the
+ * share read dfo-apis again.
  */
 export const ownerShareWrite = async (
-    { db, backend }: { db: ShareTokenDb; backend: SharesBackend },
+    {
+        db,
+        backend,
+        expire,
+    }: { db: ShareTokenDb; backend: SharesBackend; expire: (shareId: string) => void },
     { shareId, userId, action }: { shareId: string; userId: string; action: 'snapshot' | 'delete' },
 ): Promise<'done' | 'not_found' | 'unsupported_kind'> => {
     if (!SHARE_ID.test(shareId)) {
@@ -647,6 +653,7 @@ export const ownerShareWrite = async (
         }
 
         await deleteShareToken(db, { shareId, userId });
+        expire(shareId);
 
         return 'not_found';
     }
@@ -654,6 +661,8 @@ export const ownerShareWrite = async (
     if (action === 'delete') {
         await deleteShareToken(db, { shareId, userId });
     }
+
+    expire(shareId);
 
     return 'done';
 };

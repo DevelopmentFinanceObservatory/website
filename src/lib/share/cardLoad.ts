@@ -23,7 +23,6 @@
 import { unstable_cache } from 'next/cache.js';
 
 import {
-    readShare,
     readSlotCard,
     SharesError,
     type ShareRecord,
@@ -56,11 +55,14 @@ export type SlotTarget = { slot: number; card: CardRef; frame: FrameRef | null }
 /**
  * What one slot read gives. `drawn` holds the card's facts on the frame the
  * reply names (null only for a live slot whose reply names none), and the
- * drawn widget outside the cache. `absent` is a card with nothing to
- * disclose, and keeps its drawn widget when it has one. `refused` is a
- * refusal a later read will not change. `unavailable` asks again: a
- * transient failure, a read past its deadline, or a reply of another card
- * or frame than the target's.
+ * drawn widget outside the cache. `absent` is a read that succeeded with
+ * nothing to disclose, a note or a card that resolves no rows, and keeps
+ * its drawn widget when it has one. `refused` is a refusal a later read will
+ * not change (`PERMANENT_STATUSES`, or a reply outside dfo-apis' shape). The
+ * card's facts are unknown, so a reader that sums what every card discloses
+ * cannot treat it as `absent`. `unavailable` asks again: a transient
+ * failure, a read past its deadline, or a reply of another card or frame
+ * than the target's.
  */
 export type CardLoad =
     | {
@@ -80,7 +82,8 @@ export type CardLoad =
           retryAfterS?: number;
       };
 
-/** The cache tag of a share's entries, which a take-down revalidates. */
+/** The cache tag of a share's entries, which a take-down or a switch to
+ *  snapshot made through the site expires. */
 export const libraryShareTag = (shareId: string): string => `library-share:${shareId}`;
 
 /** Whether `error` is a failed dfo-apis read, which `code` names. */
@@ -274,23 +277,6 @@ export const cachedCardLoad = async (
         throw error;
     }
 };
-
-/**
- * `readShare`, cached per share under `libraryShareTag` for
- * `REVALIDATE_SECONDS`, null for a share dfo-apis does not have. A
- * snapshot's pins never change, so a check against them can read an old
- * entry. A share switched from live that the entry still lists as live goes
- * unchecked, and dfo-apis serves its slots at their pins regardless. A
- * failed read throws and stores nothing.
- */
-export const cachedShareRecord = (
-    backend: SharesBackend,
-    shareId: string,
-): Promise<ShareRecord | null> =>
-    unstable_cache((id: string) => readShare(backend, id), ['share-record'], {
-        revalidate: REVALIDATE_SECONDS,
-        tags: [libraryShareTag(shareId)],
-    })(shareId);
 
 /**
  * Runs `read` for each item, `READ_CONCURRENCY` at a time, under one signal

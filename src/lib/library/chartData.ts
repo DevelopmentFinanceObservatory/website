@@ -5,7 +5,8 @@
  * one) and its CSV route (`/library/<slug>/data.csv`).
  *
  * Two kinds of cache entry hold what dfo-apis serves, both under the share's
- * tag (`libraryShareTag`), which a take-down revalidates:
+ * tag (`libraryShareTag`), which a take-down or a switch to snapshot made
+ * through the site expires:
  *
  * - the share's cards (`cachedShareCards`), per share, for
  *   `REVALIDATE_SECONDS`;
@@ -60,7 +61,7 @@ import {
 } from '../share/cardLoad.ts';
 import { formatPeriod } from '../studio/period.ts';
 import { problem, type ProblemStatus } from '../proxy/problem.ts';
-import { REQUEST_REFUSALS, shownPageCards } from '../studio/slotCards.ts';
+import { REQUEST_REFUSALS, shownPageCards, slotPinOfQuery } from '../studio/slotCards.ts';
 import { DFO_ORGANIZATION, SITE_NAME, SITE_ORIGIN } from '../site.ts';
 import {
     clip,
@@ -321,10 +322,16 @@ const filling = (backend: SharesBackend): SharesBackend => ({
 /**
  * `readShareCards`, cached per share under `libraryShareTag` for
  * `REVALIDATE_SECONDS`, the lifetime of the link-preview image. The cache is
- * stale-while-revalidate: the first request after an entry expires is
- * served the old entry and starts a read, and later requests get that
- * read's answer, so a change shows after five minutes and one more view. A
- * failed read throws, stores nothing and leaves the old entry in place.
+ * stale-while-revalidate: the first request after an entry expires is served
+ * the old entry and starts a read, and later requests get that read's answer.
+ * A switch to snapshot or a take-down made through the site (`PATCH` and
+ * `DELETE /api/share/<id>`, and a Library withdrawal) expires every entry
+ * under the share's tag at once on the instance that served the write. Other
+ * instances, and a change made directly through dfo-apis, show it after
+ * `REVALIDATE_SECONDS` and one more view, as any other change does, since the
+ * cache is each instance's own. A read that started before the write and ends
+ * after it stores what it read, which shows until that entry expires in turn.
+ * A failed read throws, stores nothing and leaves the old entry in place.
  * The reads name the caller of the request that fills the entry, as the
  * card entries' do.
  */
@@ -761,34 +768,9 @@ const requestedCard = async (
 export const libraryCsvQuery = (
     query: URLSearchParams,
 ): { card: string | null; pin: SlotPin | null } | null => {
-    const values = ['component_id', 'revision', 'spec_id', 'content_version'].map(
-        (name) => query.get(name) || null,
-    );
-    const card = query.get('card');
+    const named = slotPinOfQuery(query);
 
-    if (values.every((value) => value === null)) {
-        return { card, pin: null };
-    }
-
-    const [componentId, revision, specId, contentVersion] = values;
-
-    if (
-        !componentId ||
-        !specId ||
-        !contentVersion ||
-        !revision ||
-        !/^[1-9]\d{0,8}$/.test(revision)
-    ) {
-        return null;
-    }
-
-    return {
-        card,
-        pin: {
-            card: { component_id: componentId, revision: Number(revision) },
-            frame: { spec_id: specId, content_version: contentVersion },
-        },
-    };
+    return named ? { card: query.get('card'), pin: named.pin } : null;
 };
 
 /**
