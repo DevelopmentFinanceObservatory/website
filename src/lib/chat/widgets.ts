@@ -301,6 +301,24 @@ export const firstCreditName = (info: CardInfo): string | null => {
     return info.sourceName;
 };
 
+/** The Source row of a card's download details, read from the sources it
+ *  credits (`creditedSources`), each name once: one credited source by its
+ *  name, several by their count, and none as `firstCreditName` names it.
+ *  Null when it credits none. */
+export const sourceDetail = (
+    info: CardInfo,
+): { label: 'Source' | 'Sources'; value: string } | null => {
+    const names = new Set(creditedSources(info).map(({ name }) => name));
+
+    if (names.size > 1) {
+        return { label: 'Sources', value: `${names.size} sources` };
+    }
+
+    const name = firstCreditName(info);
+
+    return name ? { label: 'Source', value: name } : null;
+};
+
 /** The card's source credit, or null when the card names no source and DFO
  *  did not compute it. Each source counts once, named as More Info names it
  *  (`creditedSources`), and a computed card that credits none credits DFO's

@@ -573,23 +573,18 @@ export const chartDataOf = (
 // publish (`publishedCite`), which are those its drawn copy credits
 // (`cardCreditsOf`), with "DFO calculation" for a computed card that credits
 // none, as `chartDataOf` gives it. A card with no citation, in an artifact
-// published before `cardCites`, credits none, so the line names the other
-// cards' sources: the refusal is permanent, and holding the whole line back
-// for it would leave the canvas with no source line. Null for a citation
-// stored before `credits`, whose sources cannot be named as the drawn cards
-// name theirs.
+// published before `cardCites`, and a citation stored before `credits`
+// credit none, so the line names the other cards' sources: holding the
+// whole line back for such a card would leave the canvas with no source
+// line.
 const storedCreditsOf = (
     { cardCites }: ChartArtifact,
     place: number,
-): LibraryChartData['credits'] | null => {
+): LibraryChartData['credits'] => {
     const cite = cardCites[place];
 
-    if (!cite) {
+    if (!cite?.credits) {
         return [];
-    }
-
-    if (!cite.credits) {
-        return null;
     }
 
     if (cite.credits.length === 0) {
@@ -614,11 +609,11 @@ const storedCreditsOf = (
  * at `fillMs` makes no request. `complete` is false when the share's read or any card's failed or
  * was late, so what the page shows may leave a card out and a later read may give more. `credits`
  * are the sources every data card the page shows credits, in page order (`shownDataCardIds`): a
- * drawn card's from its read, and a stored card, which draws from no slot, or a canvas card whose
- * read is refused for good, which shows no values, by the credits the artifact stored for it at
- * publish (`storedCreditsOf`), so the embed's source line credits it. A permanent refusal leaves
- * `complete` true, unless such a card's citation was stored before its credits were, since the
- * line could then credit only some of the sources.
+ * drawn card's from its read, and on a canvas a card that yields no chart (a stored card, which
+ * draws from no slot, or a card whose read was refused, absent or late) by the credits the
+ * artifact stored for it at publish (`storedCreditsOf`), so the embed's source line credits every
+ * card the embed draws. A card share's are its one chart's. A permanent refusal leaves `complete`
+ * true.
  */
 export const libraryChartRead = async (
     backend: SharesBackend,
@@ -714,21 +709,18 @@ export const libraryChartRead = async (
                 .filter(({ rows, lead, sourceLine }) => rows.length || lead || sourceLine),
         );
         const drawnCredits = new Map(charts.map(({ id, credits }) => [id, credits]));
-        const slotted = new Map(share.cards.map(({ id }, index) => [id, index]));
-        const credited = share.dataIds.map((id, place) => {
-            const index = slotted.get(id);
-
-            return index === undefined || (!single && loads[index]?.state === 'refused')
-                ? storedCreditsOf(artifact, place)
-                : (drawnCredits.get(id) ?? []);
-        });
+        // A card share's page reads its one chart's line alone, so only a
+        // canvas reads stored credits.
+        const credits = single
+            ? charts.flatMap((chart) => chart.credits)
+            : share.dataIds.flatMap(
+                  (id, place) => drawnCredits.get(id) ?? storedCreditsOf(artifact, place),
+              );
 
         return {
             charts,
-            complete:
-                loads.every(({ state }) => state !== 'unavailable') &&
-                credited.every((credits) => credits !== null),
-            credits: credited.flatMap((credits) => credits ?? []),
+            complete: loads.every(({ state }) => state !== 'unavailable'),
+            credits,
         };
     } catch (error) {
         if (!isReadFailure(error)) {

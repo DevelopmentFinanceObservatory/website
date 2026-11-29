@@ -105,6 +105,30 @@ for (const [name, description, expected] of [
         ],
     ],
     [
+        'two specs documented under one source page credit it once, and an escaped page links escaped',
+        {
+            ...computed.input,
+            sources: [
+                { ...oecd, documentation: '/api/graph/documentation/dc/d/CRS%23v2' },
+                {
+                    ...wdi,
+                    label: 'CRS flows',
+                    documentation: '/api/graph/documentation/dc/d/CRS%23v2',
+                },
+                oda,
+                gni,
+            ],
+        },
+        [
+            {
+                key: 'dc/d/CRS#v2',
+                name: 'OECD Creditor Reporting System (CRS)',
+                url: '/data/sources/dc/d/CRS%23v2',
+                licence: 'OECD Terms and Conditions',
+            },
+        ],
+    ],
+    [
         'a computed card whose description is refused credits its stored sources but not its inputs',
         { ...computed.input, about: null },
         [

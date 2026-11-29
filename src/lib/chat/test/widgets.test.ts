@@ -14,6 +14,7 @@ import {
     type CardInfo,
     formatAxis,
     type SourceCredit,
+    sourceDetail,
     sourceLine,
     tableFromChart,
     type TableWidget,
@@ -211,6 +212,8 @@ const stored = (kind: string, citeId: string, sources: string[], inputs: string[
     ],
 });
 
+type Detail = ReturnType<typeof sourceDetail>;
+
 test('sourceLine credits the first source, counts the rest once each, and DFO when it computed the card from none', () => {
     const computed = (sources: string[], inputs: string[], kind = 'computed_version') => ({
         ...info(inputs),
@@ -232,23 +235,34 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
         ...info(['Gross ODA disbursements', 'Gross national income']),
         description: credited.input,
     };
-    const cases: [CardInfo, SourceCredit | null][] = [
-        [info(['World Bank IDS']), { lead: 'Source:', first: 'World Bank IDS', more: 0 }],
+    const cases: [CardInfo, SourceCredit | null, Detail][] = [
+        [
+            info(['World Bank IDS']),
+            { lead: 'Source:', first: 'World Bank IDS', more: 0 },
+            { label: 'Source', value: 'World Bank IDS' },
+        ],
         [
             info(['World Bank IDS', 'World Bank IDS']),
             { lead: 'Source:', first: 'World Bank IDS', more: 0 },
+            { label: 'Source', value: 'World Bank IDS' },
         ],
         [
             info(['World Bank IDS', 'World Development Indicators']),
             { lead: 'Sources:', first: 'World Bank IDS', more: 1 },
+            { label: 'Sources', value: '2 sources' },
         ],
         [
             info(['OECD CRS', 'World Bank IDS', 'World Development Indicators', 'IMF WEO']),
             { lead: 'Sources:', first: 'OECD CRS', more: 3 },
+            { label: 'Sources', value: '4 sources' },
         ],
         // A described card credits its description's sources, named as its
         // More Info panel names them.
-        [described, { lead: 'Source:', first: 'World Bank World Development Indicators', more: 0 }],
+        [
+            described,
+            { lead: 'Source:', first: 'World Bank World Development Indicators', more: 0 },
+            { label: 'Source', value: 'World Bank World Development Indicators' },
+        ],
         // A card whose description the reader refuses credits the stored
         // sources the description names.
         [
@@ -257,44 +271,52 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
                 description: stored('card_revision', 'spec_1', ['OECD CRS']),
             },
             { lead: 'Source:', first: 'OECD CRS', more: 0 },
+            { label: 'Source', value: 'OECD CRS' },
         ],
         // A refused description whose names no stored source carries
         // credits the names it gives.
         [
             { ...info(['Old name']), description: stored('card_revision', 'spec_1', ['OECD CRS']) },
             { lead: 'Source:', first: 'OECD CRS', more: 0 },
+            { label: 'Source', value: 'OECD CRS' },
         ],
-        [{ ...info([]), description: stored('card_revision', 'spec_1', []) }, null],
+        [{ ...info([]), description: stored('card_revision', 'spec_1', []) }, null, null],
         // A computed card credits its inputs' sources as any card credits its
         // own, else DFO's calculation, and never the inputs, which a card saved
         // before computed versions credited sources holds as its sources.
         [
             computedCredited,
             { lead: 'Sources:', first: 'OECD Creditor Reporting System (CRS)', more: 1 },
+            { label: 'Sources', value: '2 sources' },
         ],
         [
             computed([], ['Gross ODA disbursements', 'GNI']),
             { lead: 'Source: DFO calculation', first: null, more: 0 },
+            { label: 'Source', value: 'DFO calculation' },
         ],
         // A card drawn from a computed version is computed too.
         [
             computed([], ['GNI'], 'card_revision'),
             { lead: 'Source: DFO calculation', first: null, more: 0 },
+            { label: 'Source', value: 'DFO calculation' },
         ],
         // A card saved before its sources were kept names the one it held.
         [
             { ...info([], 'World Bank IDS'), sources: undefined },
             { lead: 'Source:', first: 'World Bank IDS', more: 0 },
+            { label: 'Source', value: 'World Bank IDS' },
         ],
         // A card saved with neither names what its attribution label names,
         // the count dropped.
         [
             { ...info([], null), sources: undefined },
             { lead: 'Source:', first: 'IDS; WDI', more: 0 },
+            null,
         ],
         [
             { ...info([], null), sources: undefined, label: 'OECD DAC1 · 1 indicator' },
             { lead: 'Source:', first: 'OECD DAC1', more: 0 },
+            null,
         ],
         [
             {
@@ -303,12 +325,20 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
                 label: 'WorldDevelopmentIndicators · 3000 indicator(s)',
             },
             { lead: 'Source:', first: 'WorldDevelopmentIndicators', more: 0 },
+            null,
         ],
-        [{ ...info([], null), label: 'Unknown source · 1 indicator(s)' }, null],
+        [{ ...info([], null), label: 'Unknown source · 1 indicator(s)' }, null, null],
     ];
 
     assert.deepEqual(
         cases.map(([card]) => sourceLine(card)),
         cases.map(([, credit]) => credit),
+    );
+    // The download's Source row reads the same credited sources: a name, a
+    // count of names, or DFO's calculation, and a card with none and no
+    // description its stored source name.
+    assert.deepEqual(
+        cases.map(([card]) => sourceDetail(card)),
+        cases.map(([, , detail]) => detail),
     );
 });

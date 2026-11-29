@@ -12,7 +12,7 @@
  * the slot's current file once the pinned frame has gone. A canvas gets one
  * source line for all its cards and the page link alone, since one sentence
  * cannot stand for a canvas. The line names the sources of every data card in
- * page order (`credits`), a stored card and a card whose read was refused by
+ * page order (`credits`), a stored card and a card whose read drew no chart by
  * the credits stored for it at publish, since the embed shows that card, and
  * each source once, matched by its key and then by its name (`merged`), with
  * its licence where any card states one. A card with no rows has no CSV

@@ -18,6 +18,7 @@ import { cardDataDates } from '../studio/dataThrough.ts';
 import type { Description } from '../studio/description.ts';
 import { isInputSource } from '../studio/descriptionBlocks.ts';
 import { cardDescription } from '../studio/infoPanel.ts';
+import { sourcePath } from '../sources/url.ts';
 import { clip, type Licence } from '../structuredData.ts';
 
 export type Row = { series: string; period: string; value: number; unit: string | null };
@@ -136,23 +137,22 @@ const dataDateOf = (
         description?.freshness.computed,
     ].find(isoDate) ?? null;
 
-// The sources `info` credits (`creditedSources`). A described card's source
+// The sources `info` credits (`creditedSources`), each once by key under
+// its first entry, as `publishedCite` keeps them: two credited specs
+// documented under one source page share a key. A described card's source
 // links to its page on this site, else to the outside page of its stored
 // entry (`info.sources`, matched by id or name), and takes that entry's
 // licence where the description states none. `cardSources` lists the
 // description's sources in order with its inputs left out, so `credited`
 // lines up with it.
 const sourcesOf = (info: CardInfo, description: Description | undefined): CardFacts['sources'] => {
-    const entries = creditedSources(info);
-
-    if (!description) {
-        return entries.map(({ key, name, url, licence }) => ({ key, name, url, licence }));
-    }
-
-    const credited = description.sources.filter((source) => !isInputSource(source));
+    const credited = description?.sources.filter((source) => !isInputSource(source)) ?? [];
     const stored = info.sources ?? [];
+    const facts = creditedSources(info).map(({ key, name, page, url, licence }, index) => {
+        if (!description) {
+            return { key, name, url, licence };
+        }
 
-    return entries.map(({ key, name, page, licence }, index) => {
         const source = credited[index];
         const entry = stored.find(
             ({ id, name: storedName }) =>
@@ -162,10 +162,12 @@ const sourcesOf = (info: CardInfo, description: Description | undefined): CardFa
         return {
             key,
             name,
-            url: page ? `/data/sources/${page}` : (entry?.url ?? null),
+            url: page ? sourcePath(page) : (entry?.url ?? null),
             licence: licence ?? entry?.licence ?? null,
         };
     });
+
+    return facts.filter(({ key }, index) => facts.findIndex((fact) => fact.key === key) === index);
 };
 
 /** The sources `info` credits and whether DFO computed it, as a drawn card's

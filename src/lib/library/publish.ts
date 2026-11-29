@@ -19,6 +19,7 @@ import { savedCanvasWidgetsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import type { ShareMode, StudioShareRequest } from '../chat/shareMode.ts';
 import { pruneForShare } from '../chat/sharePrune.ts';
+import { sourcePath } from '../sources/url.ts';
 import type { PanelView } from '../studio/descriptionBlocks.ts';
 
 export const LIMITS = {
@@ -437,7 +438,8 @@ export const sourceName = (name: string): string =>
  * sources it credits as its drawn copy credits them (`credited`, from
  * `cardCreditsOf`), each once by key, for the embed's source line when the
  * card cannot be drawn. `computed` marks a card DFO computed. Each value is
- * cut to the Library's limits, a name as `sourceName` cuts it.
+ * cut to the Library's limits, a name as `sourceName` cuts it. The credits
+ * keep every source, as the drawn card's line credits every source.
  */
 export const publishedCite = (
     title: string,
@@ -459,7 +461,7 @@ export const publishedCite = (
         const kept = sourceName(name);
         const stated = licence ? clip(licence, LIMITS.line) : '';
 
-        if (key && kept && !credits.has(key) && credits.size < LIMITS.sources) {
+        if (key && kept && !credits.has(key)) {
             credits.set(key, stated ? { key, name: kept, licence: stated } : { key, name: kept });
         }
     }
@@ -495,9 +497,7 @@ export const publishedFacts = (
             const name = sourceName(source.name);
 
             if (name && !sources.has(name)) {
-                const url = sourceUrl(
-                    source.url ?? (source.page ? `/data/sources/${source.page}` : null),
-                );
+                const url = sourceUrl(source.url ?? (source.page ? sourcePath(source.page) : null));
 
                 sources.set(name, { name, url: url || null });
             }

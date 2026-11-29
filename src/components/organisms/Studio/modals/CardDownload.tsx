@@ -4,17 +4,13 @@ import styles from './CardDownload.module.scss';
 import { useCardDownload } from '../hooks/useCardDownload';
 
 import DatasetDownload from '@/components/organisms/DataSearch/DatasetDownload';
-import { type CardInfo, type CardRef, firstCreditName, type Widget } from '@/lib/chat/widgets';
+import { type CardInfo, type CardRef, sourceDetail, type Widget } from '@/lib/chat/widgets';
 import { cardRefOf, type SharedCardAddress } from '@/lib/studio/cardDownload';
 import { formatWindow } from '@/lib/studio/period';
 
 type DetailRow = { label: string; value: string };
 
 const detailRows = (info: CardInfo): DetailRow[] => {
-    const source =
-        info.sourceCount > 1
-            ? { label: 'Sources', value: `${info.sourceCount} sources` }
-            : { label: 'Source', value: firstCreditName(info) };
     const rows: (DetailRow | null)[] = [
         info.years
             ? {
@@ -24,7 +20,7 @@ const detailRows = (info: CardInfo): DetailRow[] => {
             : null,
         { label: 'Indicators', value: String(info.indicatorCount) },
         info.unit ? { label: 'Unit', value: info.unit } : null,
-        source.value ? { label: source.label, value: source.value } : null,
+        sourceDetail(info),
     ];
 
     return rows.filter((row) => row !== null);

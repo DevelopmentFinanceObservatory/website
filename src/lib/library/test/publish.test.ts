@@ -6,6 +6,7 @@ import { cardCreditsOf } from '../../share/cardFacts.ts';
 import type { PanelView } from '../../studio/descriptionBlocks.ts';
 import {
     freeSlug,
+    LIMITS,
     publishKeySlot,
     publishedCite,
     publishedFacts,
@@ -247,6 +248,18 @@ test("a card is cited as its source asks, or by its own sources and title, withi
             { sources: [], computed: true },
         ),
         { sources: [], title: 'Notes', credits: [], computed: true },
+    );
+    // The credits keep every source the card credits, past the citation's
+    // cap on its listed names.
+    const many = Array.from({ length: LIMITS.sources + 1 }, (_, index) => ({
+        key: `source/${index}`,
+        name: `Source ${index}`,
+        licence: null,
+    }));
+
+    assert.equal(
+        publishedCite('Chart', null, null, { sources: many, computed: false }).credits?.length,
+        many.length,
     );
 });
 

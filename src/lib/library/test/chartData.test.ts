@@ -14,6 +14,7 @@ import type { LibraryCardCite } from '../artifact.ts';
 import {
     chartDataOf,
     libraryChartData,
+    libraryChartRead,
     libraryCsvQuery,
     libraryCsvResponse,
     libraryEmbedTextResponse,
@@ -1748,8 +1749,10 @@ const documented = (body: ReturnType<typeof slotBody>) => ({
     },
 });
 
-test("a canvas's embed text credits a refused card by its stored credits, in page order", async () => {
-    const shares = shareBackend(
+// A canvas whose first card's slot answers `first` and whose second card
+// draws `documented` rows.
+const undrawnFirst = (first: () => Response) =>
+    shareBackend(
         'live',
         {
             kind: 'canvas',
@@ -1761,12 +1764,18 @@ test("a canvas's embed text credits a refused card by its stored credits, in pag
         },
         (n) =>
             n === 1
-                ? Response.json({ code: 'frame_unavailable', retryable: false }, { status: 404 })
+                ? first()
                 : Response.json(documented(slotBody('2023', 'CC BY 4.0', countryTable('2022')))),
     );
+
+// A slot read refused for good, and one whose card draws nothing (`absent`).
+const undrawn = [
+    () => Response.json({ code: 'frame_unavailable', retryable: false }, { status: 404 }),
+    () => Response.json(slotBody('2023', 'CC BY 4.0', { type: 'bar_chart' })),
+];
+
+test("a canvas's embed text credits a card it cannot draw by its stored credits, in page order", async () => {
     const canvas = { ...artifact, kind: 'canvas', mode: 'live' } as const;
-    const embedText = async (cardCites: LibraryCardCite[]) =>
-        (await libraryEmbedTextResponse(shares, { ...canvas, cardCites }, ORIGIN)).json();
     const rows = {
         sources: ['World Development Indicators'],
         title: 'Spending by country',
@@ -1778,11 +1787,6 @@ test("a canvas's embed text credits a refused card by its stored credits, in pag
         links: [{ label: 'Latest data', href: '/library/health-expenditure' }],
         complete: true,
     });
-    const incomplete = {
-        lines: [],
-        links: [{ label: 'Latest data', href: '/library/health-expenditure' }],
-        complete: false,
-    };
 
     for (const [cardCites, text] of [
         // The refused card comes first, and the source both cards credit, by
@@ -1839,12 +1843,51 @@ test("a canvas's embed text credits a refused card by its stored credits, in pag
             lines('Source: World Development Indicators (CC BY 4.0).'),
         ],
         [[], lines('Source: World Development Indicators (CC BY 4.0).')],
-        // A citation stored before its credits were names no source, so the
-        // text is the page link alone, with no sentence as a source name.
-        [[{ text: 'OECD (2026), Creditor Reporting System.', title }, rows], incomplete],
-        [[{ sources: ['OECD CRS'], title }, rows], incomplete],
+        // A citation stored before its credits were credits none, as a
+        // missing citation does, so no sentence stands as a source name.
+        [
+            [{ text: 'OECD (2026), Creditor Reporting System.', title }, rows],
+            lines('Source: World Development Indicators (CC BY 4.0).'),
+        ],
+        [
+            [{ sources: ['OECD CRS'], title }, rows],
+            lines('Source: World Development Indicators (CC BY 4.0).'),
+        ],
     ] satisfies [LibraryCardCite[], unknown][]) {
-        assert.deepEqual(await embedText(cardCites), text);
+        for (const first of undrawn) {
+            nextCache.clear();
+
+            const response = await libraryEmbedTextResponse(
+                undrawnFirst(first),
+                { ...canvas, cardCites },
+                ORIGIN,
+            );
+
+            assert.deepEqual(await response.json(), text);
+        }
+    }
+});
+
+test("a card share's read credits its one chart alone, whatever its citation stores", async () => {
+    const cardCites = [
+        {
+            sources: ['OECD CRS'],
+            title: 'Health ODA',
+            credits: [{ key: 'OECD CRS', name: 'OECD CRS' }],
+        },
+    ];
+    const stored = shareBackend(
+        'snapshot',
+        { kind: 'card', slots: [], widgets: [{ id: 'stored', kind: 'chart', turn: 1 }] },
+        () => assert.fail('a stored card reads no slot'),
+    );
+
+    for (const shares of [stored, ...undrawn.map((first) => backend('live', first))]) {
+        nextCache.clear();
+
+        const read = await libraryChartRead(shares, { ...artifact, cardCites }, ORIGIN);
+
+        assert.deepEqual([read.credits, read.complete], [[], true]);
     }
 });
 
