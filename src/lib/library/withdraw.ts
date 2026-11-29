@@ -1,3 +1,4 @@
+import { type SharesBackend, SharesError, takeDown } from '../chat/apisShares.ts';
 import type { ArtifactShare } from './store.ts';
 
 /**
@@ -9,9 +10,30 @@ import type { ArtifactShare } from './store.ts';
 /** A share the Library made, with its owner token. */
 export type TokenShare = { shareId: string; writeToken: string };
 
+/** Takes down a share with its write token. Answers `done` once dfo-apis
+ *  holds no such share, one it had already lost included, and otherwise the
+ *  code of the failure (`SharesError`), so the caller can keep the token for
+ *  another try or for an operator. */
+export const takeDownShare = async (
+    backend: SharesBackend,
+    { shareId, writeToken }: TokenShare,
+): Promise<string> => {
+    try {
+        await takeDown(backend, shareId, writeToken);
+
+        return 'done';
+    } catch (error) {
+        if (error instanceof SharesError) {
+            return error.code === 'not_found' ? 'done' : error.code;
+        }
+
+        return String(error);
+    }
+};
+
 export type ShareSettling = {
     /** Answers `done` once dfo-apis holds no such share, else the failure's
-     *  code (`takeDownTokenShare`). */
+     *  code (`takeDownShare`). */
     takeDown: (share: TokenShare) => Promise<string>;
     /** Records the share in `share_cleanup` for an operator, and throws when
      *  the record does not commit (`keepShareForCleanup`). */

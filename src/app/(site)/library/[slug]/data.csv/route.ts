@@ -1,8 +1,8 @@
 import type { NextRequest } from 'next/server';
 
 import { sharesBackendFor } from '@/lib/chat/shareStore';
-import { libraryView } from '@/lib/library/admin';
 import { citableAddress } from '@/lib/library/citableAddress';
+import { libraryView } from '@/lib/library/server';
 import { libraryCsvResponse } from '@/lib/library/chartData';
 import { artifactBySlug } from '@/lib/library/store';
 import { missingProblem } from '@/lib/proxy/problem';

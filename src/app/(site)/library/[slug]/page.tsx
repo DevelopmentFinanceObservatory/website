@@ -6,7 +6,7 @@ import { after } from 'next/server';
 import LibraryArtifact from '@/components/organisms/Library/LibraryArtifact';
 import WithdrawnArtifact from '@/components/organisms/Library/WithdrawnArtifact';
 import { sharesBackendFor } from '@/lib/chat/shareStore';
-import { libraryAdmin, libraryView } from '@/lib/library/admin';
+import { libraryAdmin, libraryView } from '@/lib/library/server';
 import { artifactPath } from '@/lib/library/artifact';
 import { libraryChartRead } from '@/lib/library/chartData';
 import { SHARE_REVISION_PARAM, shareRevisionOfQuery } from '@/lib/studio/embedHost';
