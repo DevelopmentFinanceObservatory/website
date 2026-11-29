@@ -815,19 +815,6 @@ for (const [label, file, expected] of [
         () => Response.json({ code: 'frame_expired' }, { status: 410 }),
         { status: 410, code: 'frame_expired', retryAfter: null },
     ],
-    [
-        'an export cut off before its end answers 502',
-        () =>
-            new Response(
-                new ReadableStream({
-                    start: (controller) => {
-                        controller.enqueue(new TextEncoder().encode('Country,Year\r\n'));
-                        controller.error(new Error('connection reset'));
-                    },
-                }),
-            ),
-        { status: 502, code: 'backend_unreachable', retryAfter: null },
-    ],
 ] as const) {
     test(`a card's data file: ${label}`, async () => {
         const response = await slotDataResponse(
@@ -848,6 +835,70 @@ for (const [label, file, expected] of [
         assert.equal(response.headers.get('cache-control'), 'no-store');
     });
 }
+
+// An export body that records each pull and ends after `chunks`, or with
+// a reset when `cut`. A high-water mark of 0 keeps it from pulling before
+// anything reads it.
+const recordedBody = (cut: boolean) => {
+    const pulls = { count: 0 };
+    const chunks = ['Country,Year\r\n', 'Ghana,2024\r\n'];
+    const body = new ReadableStream<Uint8Array>(
+        {
+            pull: (controller) => {
+                pulls.count += 1;
+                const chunk = chunks.shift();
+
+                if (chunk !== undefined) {
+                    controller.enqueue(new TextEncoder().encode(chunk));
+                } else if (cut) {
+                    controller.error(new Error('connection reset'));
+                } else {
+                    controller.close();
+                }
+            },
+        },
+        { highWaterMark: 0 },
+    );
+
+    return { pulls, file: () => new Response(body, { headers: { 'content-type': 'text/csv' } }) };
+};
+
+test("a share's data file streams dfo-apis' body, unread until the response is", async () => {
+    for (const cut of [false, true]) {
+        const { pulls, file } = recordedBody(cut);
+        const response = await slotDataResponse(
+            fileDeps(file),
+            'Ab3dEf7h',
+            new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false' }),
+            checkPin,
+        );
+
+        assert.equal(response.status, 200, String(cut));
+        assert.equal(response.headers.get('content-type'), 'text/csv', String(cut));
+        assert.equal(pulls.count, 0, String(cut));
+
+        if (cut) {
+            await assert.rejects(response.text());
+        } else {
+            assert.equal(await response.text(), 'Country,Year\r\nGhana,2024\r\n');
+        }
+
+        assert.ok(pulls.count > 0, String(cut));
+    }
+});
+
+test('a data file read whole answers 502 for a body cut off before its end', async () => {
+    const response = await slotDataResponse(
+        fileDeps(recordedBody(true).file),
+        'Ab3dEf7h',
+        new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false' }),
+        checkPin,
+        { whole: true },
+    );
+
+    assert.deepEqual([response.status, (await response.json()).code], [502, 'backend_unreachable']);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+});
 
 test("a card's data file names a pin of all four values to dfo-apis, reads the card on it once, and refuses any other set", async () => {
     const pin = {

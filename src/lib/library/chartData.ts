@@ -65,12 +65,14 @@ import { problem } from '../proxy/problem.ts';
 import {
     PASSED_REFUSALS,
     type PinCheck,
+    pinInvalidResponse,
     pinLoadFailure,
     readFailureResponse,
     shownDataCardIds,
     shownPageCards,
     slotDataResponse,
     slotPinCheck,
+    slotPinOfQuery,
 } from '../studio/slotCards.ts';
 import { DFO_ORGANIZATION, SITE_NAME, SITE_ORIGIN } from '../site.ts';
 import {
@@ -931,7 +933,8 @@ const PIN_NAMES = ['component_id', 'revision', 'spec_id', 'content_version'];
  * `backend_invalid`. The check reads through the card's cached load on the pin, so a repeat
  * download of a card and frame reads only the file. A request without them first loads its card from the cache
  * and is 404 when the card draws no rows, then serves the file on the frame the slot serves.
- * Some of the four without the others is 400 `request_invalid`. A refusal the cache holds, the
+ * Some of the four without the others is 400 `request_invalid`, answered before any read. A
+ * refusal the cache holds, the
  * share's or a card load's, answers as `storedRefusalResponse` maps it, and every other refusal
  * and failed read as `readFailureResponse` maps it. A card the share does not show is 404. A
  * served file is named after the artifact, and its `Link` header names the artifact's page as
@@ -945,6 +948,12 @@ export const libraryCsvResponse = async (
     { open }: { open: boolean },
 ): Promise<Response> => {
     const { shareId } = artifact;
+    const pinned = slotPinOfQuery(query);
+
+    if (!pinned) {
+        return pinInvalidResponse();
+    }
+
     const reads = filling(backend);
     let share: ShareCards;
 
@@ -973,11 +982,10 @@ export const libraryCsvResponse = async (
     }
 
     const { shown } = requested;
-    const pinned = PIN_NAMES.some((name) => query.has(name));
 
     // A pinned request is held to its pin by the data route's check
     // (`cachedPinCheck`). The page links a pin only for a card with rows.
-    if (!pinned) {
+    if (pinned.pin === null) {
         const refusal = loadResponse(
             requested.load ?? (await cachedCardLoad(reads, shareId, shown.target, shown.held)),
         );
@@ -1006,6 +1014,7 @@ export const libraryCsvResponse = async (
         shareId,
         fileQuery,
         cachedPinCheck(shareId),
+        { whole: true },
     );
 
     if (!file.ok) {

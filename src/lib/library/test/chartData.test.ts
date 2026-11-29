@@ -971,13 +971,16 @@ test('a pinned CSV of another card is refused before any slot read for a snapsho
     }
 });
 
-test('the CSV route takes a pin of all four values or none, and reads no file otherwise', async () => {
+test('the CSV route takes a pin of all four values or none, and makes no read otherwise', async () => {
+    const reads: string[] = [];
     const files: string[] = [];
     const served = backend('snapshot', () => Response.json(slotBody('2023', 'unknown')));
     const shares: SharesBackend = {
         ...served,
         fetch: (input, init) => {
             const url = new URL(String(input));
+
+            reads.push(url.pathname);
 
             if (url.pathname.endsWith('/data')) {
                 files.push(url.search);
@@ -994,6 +997,9 @@ test('the CSV route takes a pin of all four values or none, and reads no file ot
         { ...pin, revision: '0' },
         { ...pin, revision: '2.5' },
         { component_id: pin.component_id, revision: pin.revision },
+        // A card the share does not show, which a whole pin would answer 404.
+        { card: 'cmp_none', component_id: pin.component_id },
+        { card: 'cmp_none', ...pin, revision: 'x' },
     ] as Record<string, string>[]) {
         const response = await csvOf(shares, `${CSV}?${new URLSearchParams(query)}`);
 
@@ -1004,13 +1010,35 @@ test('the CSV route takes a pin of all four values or none, and reads no file ot
         );
     }
 
-    assert.deepEqual(files, []);
+    assert.deepEqual(reads, []);
     assert.equal((await csvOf(shares, `${CSV}?${new URLSearchParams(pin)}`)).status, 200);
     assert.equal((await csvOf(shares, CSV)).status, 200);
     assert.deepEqual(files, [
         `?format=csv&bundle=false&${new URLSearchParams(pin)}`,
         '?format=csv&bundle=false',
     ]);
+});
+
+test('the CSV route answers 502 for a file cut off before its end, since it may be cached', async () => {
+    const cut = () =>
+        new Response(
+            new ReadableStream({
+                start: (controller) => {
+                    controller.enqueue(new TextEncoder().encode('Country,Year\r\n'));
+                    controller.error(new Error('connection reset'));
+                },
+            }),
+        );
+    const shares = backend(
+        'snapshot',
+        () => Response.json(slotBody('2023', 'unknown')),
+        undefined,
+        cut,
+    );
+    const response = await csvOf(shares, pinned(DATASET_FRAME));
+
+    assert.deepEqual([response.status, (await response.json()).code], [502, 'backend_unreachable']);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
 });
 
 // The bar chart with every value missing: a card that draws no rows.
