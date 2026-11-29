@@ -207,6 +207,18 @@ export const chartTableOf = ({
     };
 };
 
+/**
+ * A table cell's value, grouped as en-GB writes it with every stored digit
+ * kept, since the default cap of three fraction digits would round a value
+ * the CSV holds whole. A value too small for twenty fraction digits, which
+ * would read as 0, keeps the exponent JavaScript writes it with (1e-21).
+ */
+export const formatTableValue = (value: number): string => {
+    const grouped = value.toLocaleString('en-GB', { maximumFractionDigits: 20 });
+
+    return value !== 0 && /^-?0$/.test(grouped) ? String(value) : grouped;
+};
+
 export type TableColumn = 'series' | 'period' | 'unit';
 
 export type TableColumns = {

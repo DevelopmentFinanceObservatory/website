@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { cardFactsOf, type Row, tableColumnsOf } from '../cardFacts.ts';
+import { cardFactsOf, formatTableValue, type Row, tableColumnsOf } from '../cardFacts.ts';
 
 test('a key number saved with its change as text gives its stored row, and a file holding more', () => {
     // As a share's payload stores a card saved before `stat`: its one
@@ -62,3 +62,19 @@ for (const [name, rows, expected] of [
         assert.deepEqual(tableColumnsOf(rows), expected);
     });
 }
+
+test('a table cell keeps every stored digit, and an exponent where digits would read as 0', () => {
+    const cases: [number, string][] = [
+        [1357452310, '1,357,452,310'],
+        [48.477, '48.477'],
+        [0, '0'],
+        [-2.5, '-2.5'],
+        [1e-21, '1e-21'],
+        [-3e-25, '-3e-25'],
+        [0.000001, '0.000001'],
+    ];
+
+    for (const [value, shown] of cases) {
+        assert.equal(formatTableValue(value), shown, String(value));
+    }
+});

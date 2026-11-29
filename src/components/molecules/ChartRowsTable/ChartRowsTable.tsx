@@ -1,14 +1,15 @@
 import styles from './ChartRowsTable.module.scss';
 
-import { type ChartTable, type Row, type TableColumn, tableColumnsOf } from '@/lib/share/cardFacts';
+import {
+    type ChartTable,
+    formatTableValue,
+    type Row,
+    type TableColumn,
+    tableColumnsOf,
+} from '@/lib/share/cardFacts';
 import { formatPeriod, formatWindow } from '@/lib/studio/period';
 
 const count = (n: number): string => n.toLocaleString('en-GB');
-
-// Grouped as en-GB writes it, every stored digit kept: the default cap of
-// three fraction digits would round a value the CSV holds whole.
-const formatValue = (value: number): string =>
-    value.toLocaleString('en-GB', { maximumFractionDigits: 20 });
 
 const cellOf = (row: Row, column: TableColumn): string =>
     column === 'period' ? formatPeriod(row.period) : (row[column] ?? '');
@@ -79,7 +80,7 @@ export const ChartRowsTable = ({
                                     </td>
                                 ),
                             )}
-                            <td className={styles.value}>{formatValue(row.value)}</td>
+                            <td className={styles.value}>{formatTableValue(row.value)}</td>
                         </tr>
                     ))}
                 </tbody>
