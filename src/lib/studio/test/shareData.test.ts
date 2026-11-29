@@ -1021,6 +1021,24 @@ const cases: Case[] = [
         replies: { card: refusal(404, 'not_found') },
         answer: [404, 'not_found', null],
     },
+    // A canvas slotted under an older rule keeps serving a card it no longer
+    // shows, which the Library does not show.
+    {
+        label: 'a slotted card a canvas no longer shows',
+        record: recordOf({
+            slots: [1, 2],
+            payload: {
+                title: 'Health spending',
+                pinnedIds: [],
+                removedIds: ['c2'],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            },
+        }),
+        share: `slot=2&${pinQuery()}`,
+        library: `card=c2&${pinQuery()}`,
+        replies: { file: csvFile },
+        byRoute: { share: [200, null], library: [404, 'not_found'] },
+    },
     {
         label: 'a malformed pin',
         record: recordOf(),

@@ -15,6 +15,7 @@ import {
 import type { SavedConversation } from '../../chat/history.ts';
 import { studioShareBody } from '../../chat/sharePayload.ts';
 import { cachedSlotCheck } from '../../share/cachedReads.ts';
+import { shareCacheTag } from '../../share/cardLoad.ts';
 import { type ServedCard, servedPin } from '../../share/servedCard.ts';
 import { sharedCardAddress } from '../cardDownload.ts';
 import { cardsToFill } from '../liveCards.ts';
@@ -560,23 +561,24 @@ test("a share's page draws the cards the share shows: a card share's first alone
         ...(recordOf('snapshot').payload as object),
         widgets: [chart('c1', 0), chart('c2', 1), NOTE],
     };
+    // Slotted under an older rule: a card the canvas no longer shows holds a
+    // slot.
+    const hidden = { ...saved, removedIds: ['c2'] };
     const rows = [
         // What the SDK makes: one card per filled slot, and no payload.
-        ['card', null, { 'slot-1': 1 }, ['slot-1']],
-        ['canvas', null, { 'slot-1': 1, 'slot-2': 2 }, ['slot-1', 'slot-2']],
-        ['canvas', saved, { c1: 1, c2: 2 }, ['c1', 'c2', 'n1']],
-        ['conversation', saved, { c1: 1, c2: 2 }, ['c1', 'c2', 'n1']],
+        ['card SDK', 'card', null, { 'slot-1': 1 }, ['slot-1']],
+        ['canvas SDK', 'canvas', null, { 'slot-1': 1, 'slot-2': 2 }, ['slot-1', 'slot-2']],
+        ['canvas', 'canvas', saved, { c1: 1, c2: 2 }, ['c1', 'c2', 'n1']],
+        ['conversation', 'conversation', saved, { c1: 1, c2: 2 }, ['c1', 'c2', 'n1']],
+        ['canvas, hidden card', 'canvas', hidden, { c1: 1, c2: 2 }, ['c1', 'c2', 'n1']],
+        ['conversation, hidden card', 'conversation', hidden, { c1: 1, c2: 2 }, ['c1', 'c2', 'n1']],
     ] as const;
 
-    for (const [kind, payload, drawn, ids] of rows) {
+    for (const [label, kind, payload, drawn, ids] of rows) {
         const record: ShareRecord = { ...recordOf('snapshot', { kind }), slots, payload };
-        const { view } = await readRecordView(depsOf(record).deps, record, { read: false });
+        const view = await readRecordView(depsOf(record).deps, record, { read: false });
 
-        assert.deepEqual(
-            [view.slots, view.saved.widgets.map(({ id }) => id)],
-            [drawn, ids],
-            `${kind} ${payload ? 'website' : 'SDK'}`,
-        );
+        assert.deepEqual([view.slots, view.saved.widgets.map(({ id }) => id)], [drawn, ids], label);
     }
 });
 
@@ -1110,6 +1112,114 @@ test("a card share's later slot is served by neither card route, pinned or not",
     const shown = await slotRefreshResponse(twoSlots, record.id, 1, check);
 
     assert.equal(shown.status, 200);
+});
+
+test('a slot the cached share lacks is checked against a fresh read of the share', async () => {
+    const record: ShareRecord = {
+        ...sdkRecordOf('live'),
+        kind: 'canvas',
+        slots: [1, 2].map((slot) => ({
+            slot,
+            card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+        })),
+    };
+    const { deps, calls } = depsOf(record);
+    const shares: SharesBackend = {
+        ...deps.shares,
+        fetch: async (input, init) => {
+            const url = new URL(String(input));
+
+            if (url.pathname === `/api/presentation/shares/${record.id}/slots/3`) {
+                calls.push({ method: 'GET', path: url.pathname, headers: new Headers() });
+
+                return Response.json(slotCard(DATASET_FRAME));
+            }
+
+            return deps.shares.fetch(input, init);
+        },
+    };
+    const expired: string[] = [];
+    const check = cachedSlotCheck(record.id, (id) => {
+        expired.push(id);
+        nextCache.revalidateTag(shareCacheTag(id));
+    });
+
+    // The cache holds the share with slots 1 and 2.
+    assert.equal(await check(shares, 1, null), null);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    // dfo-apis' share gains slot 3 after the cache read it.
+    record.slots.push({
+        slot: 3,
+        card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+    });
+
+    const response = await slotRefreshResponse({ shares }, record.id, 3, check);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+        slotReads(calls).map(({ path }) => path),
+        [`/api/presentation/shares/${record.id}/slots/3`],
+    );
+    // The fresh read found the slot, so the share's entries expire once.
+    assert.deepEqual(expired, [record.id]);
+});
+
+test("a card share's later slot, and a slot past the most a share holds, make no share read", async () => {
+    const record: ShareRecord = {
+        ...sdkRecordOf('live'),
+        slots: [1, 2].map((slot) => ({
+            slot,
+            card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+        })),
+    };
+    const { deps, calls } = depsOf(record);
+    const check = cachedSlotCheck(record.id, () => assert.fail('nothing expires'));
+
+    // A slot past 24 reads nothing, cached or not.
+    assert.deepEqual(await check(deps.shares, 999, null), { code: 'not_found', status: 404 });
+    assert.deepEqual(calls, []);
+
+    // The cache holds the card share; its slot 2 answers from the cache.
+    assert.equal(await check(deps.shares, 1, null), null);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    calls.length = 0;
+
+    assert.deepEqual(await check(deps.shares, 2, null), { code: 'not_found', status: 404 });
+    assert.deepEqual(calls, []);
+});
+
+test('a share read that fails passes an unpinned slot read and refuses a pinned one', async (t) => {
+    const warned = t.mock.method(console, 'warn', () => {});
+    const record = recordOf('live');
+    const { deps, calls } = depsOf(record);
+    const shares: SharesBackend = {
+        ...deps.shares,
+        fetch: async (input, init) =>
+            new URL(String(input)).pathname === `/api/presentation/shares/${record.id}`
+                ? Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 })
+                : deps.shares.fetch(input, init),
+    };
+    const failing = { shares };
+    const pin = new URLSearchParams({ component_id: 'cmp_a', revision: '2', ...DATASET_FRAME });
+    const query = new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false' });
+    const refreshed = await slotRefreshResponse(failing, record.id, 1, checkSlot);
+    const file = await slotDataResponse(failing, record.id, query, checkSlot);
+
+    assert.deepEqual([refreshed.status, file.status], [200, 200]);
+    assert.equal(warned.mock.callCount(), 2);
+    assert.equal(slotReads(calls).length, 2);
+
+    const pinned = await slotDataResponse(
+        failing,
+        record.id,
+        new URLSearchParams(`${query}&${pin}`),
+        checkSlot,
+    );
+
+    assert.deepEqual(
+        [pinned.status, (await pinned.json()).code, slotReads(calls).length],
+        [502, 'service_unavailable', 2],
+    );
 });
 
 test("a pinned card's refresh reads a snapshot pin's slot once without naming it, and a live pin's slot on the pin, falling back to the live card", async () => {

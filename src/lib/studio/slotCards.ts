@@ -210,22 +210,28 @@ const shownWidgets = (record: ShareRecord) =>
         ),
     });
 
-/** The cards a share's page draws from its slots, in the order its canvas
- *  shows them (`shownCardsOf`): every card a conversation or canvas share
- *  shows, and the first card a card share's canvas shows, none when that
- *  card is a note. The share page, the embed, the Library page and every
- *  data route read a share's slots through these cards alone. */
-export const shownPageCards = (record: ShareRecord): PageCard[] => {
-    const held = new Map(
-        pageWidgets(record).flatMap((widget) => {
-            const page = pageCardOf(record, widget);
+// Every card a share's payload holds for a slot, in page order.
+const heldPageCards = (record: ShareRecord): PageCard[] =>
+    pageWidgets(record).flatMap((widget) => pageCardOf(record, widget) ?? []);
 
-            return page ? [[page.id, page] as const] : [];
-        }),
-    );
+/** The cards of `heldPageCards` the share shows, in the order its canvas
+ *  shows them (`shownCardsOf`). A card share shows the first card its canvas
+ *  shows, and none when that card is a note. The Library page and the
+ *  Library share check read a share's cards here. */
+export const shownPageCards = (record: ShareRecord): PageCard[] => {
+    const held = new Map(heldPageCards(record).map((card) => [card.id, card]));
 
     return shownWidgets(record).flatMap(({ id }) => held.get(id) ?? []);
 };
+
+/** The cards a share's page draws from its slots, in page order: a card
+ *  share's one card (`shownPageCards`), so its later slots are drawn and
+ *  served nowhere, and every card a conversation or canvas share holds for a
+ *  slot, a share slotted under an older rule included. The share page, the
+ *  embed and every route that serves a slot read a share's slots through
+ *  these cards alone (`sharedViewOfRecord`, `cachedSlotCheck`). */
+export const pageCards = (record: ShareRecord): PageCard[] =>
+    record.kind === 'card' ? shownPageCards(record) : heldPageCards(record);
 
 /** The ids of the data cards the share's page shows, held or stored, in the
  *  order of `shownPageCards`. A Library artifact stores one citation per
@@ -418,8 +424,8 @@ const drawnWidget = (load: CardLoad): Widget | null =>
  * A Studio share from dfo-apis, as its page passes it to the client. Every
  * held card has its slot's revision as `ref`, and `slots` names each one's
  * slot. A share whose payload holds no widgets shows one card per filled
- * slot. The view holds only the slotted cards the share shows
- * (`shownPageCards`), so a card share's page draws its first card alone.
+ * slot. The view holds only the slotted cards of `pageCards`, so a card
+ * share's page draws its first card alone.
  * `served` names the card each slot read drew (`ServedCard`): the
  * component, revision and frame the slot served, which the card's download
  * and data link name, so the file holds the values the card shows.
@@ -504,7 +510,7 @@ export const readRecordView = async (
     const refusedPins = new Set<string>();
     // The live cards a pin asks for that the record holds (`holdsPin`).
     const honoured: Record<string, SlotPin> = {};
-    const shown = new Set(shownPageCards(record).map(({ id }) => id));
+    const paged = new Set(pageCards(record).map(({ id }) => id));
     const placed = pageWidgets(record).flatMap((widget) => {
         const page = pageCardOf(record, widget);
 
@@ -514,7 +520,7 @@ export const readRecordView = async (
 
         // A card share shows its first card alone, so the page draws no
         // other slot's card.
-        if (page.slot !== null && !shown.has(page.id)) {
+        if (page.slot !== null && !paged.has(page.id)) {
             return [];
         }
 

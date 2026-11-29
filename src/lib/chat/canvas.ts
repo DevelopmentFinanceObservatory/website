@@ -122,10 +122,10 @@ export const savedCanvasWidgetsOf = <Card extends CanvasCard>(
 
 /** The cards a share of `kind` over `saved` shows, in its canvas's order: the
  *  first card its canvas shows for a card share, and every card it shows
- *  (`savedCanvasWidgetsOf`) for any other. The share page's view, the embed,
- *  the Library page, a publish and the Library share check read a share's
- *  cards here; the Studio a share page draws shows its whole canvas
- *  (`dataCardsOf`). */
+ *  (`savedCanvasWidgetsOf`) for any other. The embed, the Library page, a
+ *  publish, the Library share check and the share page's view of a card
+ *  share read a share's cards here; the Studio a share page draws shows its
+ *  whole canvas (`dataCardsOf`). */
 export const shownCardsOf = <Card extends CanvasCard>({
     kind,
     saved,
