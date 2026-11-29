@@ -40,8 +40,8 @@ import type { CardRef, FrameRef } from './widgets.ts';
  *
  * Every call has 35 seconds (`CALL_DEADLINE_MS`), within any deadline the
  * backend's own `signal` sets. The deadline covers the whole answer, except
- * for a data file (`readSlotFile`), whose body streams for as long as it
- * takes once its headers arrive. Every failure is a `SharesError` whose `code`
+ * for a data file (`readSlotFile`), whose body streams on once its headers
+ * arrive, within the backend's `signal`. Every failure is a `SharesError` whose `code`
  * is machine-readable: the code of dfo-apis' refusal, or one of
  * `backend_unreachable`, `backend_timeout`, `backend_refused`,
  * `backend_invalid`. No free text of a refusal leaves this module.
@@ -526,8 +526,9 @@ export const readSlotCard = async (
  *  takes the same `format` and `bundle` as the component export (a bundle is
  *  refused for JSON) and refuses a value it cannot write with 400, so both
  *  go through as given. The call's deadline ends with the headers, so the
- *  body streams on; a caller that reads it whole bounds it with the
- *  backend's `signal`. */
+ *  body streams on, bounded by the backend's `signal`: a caller that reads
+ *  it whole aborts it at a deadline, and one that streams it aborts it once
+ *  it stalls (`slotDataResponse`). */
 export const readSlotFile = async (
     backend: SharesBackend,
     id: string,

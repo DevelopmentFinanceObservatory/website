@@ -1,4 +1,4 @@
-import type { RecordSlot, SlotPin } from '../chat/apisShares.ts';
+import type { SlotPin } from '../chat/apisShares.ts';
 import type { SharedView } from './liveCards.ts';
 
 /*
@@ -126,25 +126,6 @@ export const withEmbedPins = (view: SharedView, pins: Record<string, SlotPin>): 
     return view.live && named.length
         ? { ...view, pins: { ...view.pins, ...Object.fromEntries(named) } }
         : view;
-};
-
-/** `slots`, a share record's slots, with each slot that draws a card `view`
- *  pins (`SharedView.pins`) holding the pin's card and frame, so a count of
- *  what the embed shows names the frames it draws. */
-export const pinnedRecordSlots = (slots: readonly RecordSlot[], view: SharedView): RecordSlot[] => {
-    const pinBySlot = new Map(
-        Object.entries(view.pins ?? {}).flatMap(([cardId, pin]) => {
-            const slot = view.slots[cardId];
-
-            return slot === undefined ? [] : [[slot, pin] as const];
-        }),
-    );
-
-    return slots.map((entry) => {
-        const pin = pinBySlot.get(entry.slot);
-
-        return pin ? { slot: entry.slot, card: { ...pin.card, frame: pin.frame } } : entry;
-    });
 };
 
 export const EMBED_FOOT_MESSAGE = 'dfo:embed-foot';

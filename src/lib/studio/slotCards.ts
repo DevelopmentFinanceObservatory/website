@@ -707,14 +707,6 @@ export const pinInvalidResponse = (): Response =>
 const isNoSlot = (error: unknown): boolean =>
     error instanceof SharesError && error.status === 404 && error.code === 'not_found';
 
-/** The pin refusals a live card's refresh with `liveFallback` answers with
- *  the slot's current card: a frame the slot never served, or one DFO no
- *  longer holds. */
-const STALE_PIN_CODES = new Set(['frame_not_served', 'frame_expired']);
-
-const isStalePin = (error: unknown): boolean =>
-    error instanceof SharesError && STALE_PIN_CODES.has(error.code);
-
 /**
  * `GET /api/share/[id]/cards/[cardId]/refresh?slot=`. The card slot `slot`
  * of the share draws: 404 without a slot, or when dfo-apis has no such
@@ -726,22 +718,21 @@ const isStalePin = (error: unknown): boolean =>
  * of the page standing. The card id names the card to its reader only, and
  * the share record is not read.
  *
- * The slot is read as it serves, which for a snapshot slot is the frame
- * dfo-apis pinned, and without `pin` that answer is served as it comes.
  * `pin` is the card and frame the page rendered into the card's URL
- * (`SharedView.pins`), and the answer must be that card on that frame
- * (`servesTarget`, as the page's own reads check). A snapshot slot that
- * serves its pin answers from the one read. When the slot's answer is
- * another frame or card, as a live slot's is once it moves on, a second read
- * names the pin (`readSlotCard`), so dfo-apis draws that card on that frame,
- * and that answer is served when it serves the pin; any other reply is
- * `{status: 'error', code: 'backend_invalid'}`. dfo-apis refuses a pin it
- * does not serve (`frame_not_served`, `frame_expired`), and the refusal is
- * the card's error, as a snapshot's record pin calls for. With
- * `liveFallback`, which a live card's URL carries for a pin the Library's
- * artifact page names, that refusal answers with the slot's current card
- * from the first read instead, since the page's own download of the frame
- * is refused too and asks the reader to reload.
+ * (`SharedView.pins`). Without `liveFallback`, as for a snapshot's record
+ * pin or no pin, the route makes one read of the slot as it serves, which
+ * for a snapshot slot is the frame dfo-apis pinned, and names no pin to
+ * dfo-apis. With a pin, that answer must be the pin's card on the pin's
+ * frame (`servesTarget`, as the page's own reads check), and any other is
+ * `{status: 'error', code: 'backend_invalid'}`.
+ *
+ * With `liveFallback` and a pin, which a live card's URL carries for a pin
+ * the Library's artifact page names (`withEmbedPins`), the first read names
+ * the pin (`readSlotCard`), and an answer that serves it is the card. When
+ * that read fails for any reason, or answers another card or frame, the
+ * route reads the slot once more without the pin and answers that reply as
+ * the live card, current or redrawn, so the card draws live data. Only a
+ * failure of that second read is the card's error.
  */
 export const slotRefreshResponse = async (
     deps: SlotDeps,
@@ -779,26 +770,24 @@ export const slotRefreshResponse = async (
         servesTarget({ slot, ...pin }, served, componentReadOf(served.body).card);
 
     try {
-        const current = await readSlotCard(shares, shareId, slot, { ifNoneMatch });
+        if (pin && liveFallback) {
+            try {
+                const named = await readSlotCard(shares, shareId, slot, { ifNoneMatch, pin });
 
-        if (serves(current)) {
-            return answer(current);
-        }
-
-        let named: SlotCard;
-
-        try {
-            named = await readSlotCard(shares, shareId, slot, { ifNoneMatch, pin });
-        } catch (error) {
-            if (liveFallback && isStalePin(error)) {
-                return answer(current);
+                if (serves(named)) {
+                    return answer(named);
+                }
+            } catch {
+                // Any failure of the pinned read falls back to the live card.
             }
 
-            throw error;
+            return answer(await readSlotCard(shares, shareId, slot, { ifNoneMatch }));
         }
 
-        return serves(named)
-            ? answer(named)
+        const served = await readSlotCard(shares, shareId, slot, { ifNoneMatch });
+
+        return serves(served)
+            ? answer(served)
             : Response.json({ status: 'error', code: 'backend_invalid' } satisfies CardError, {
                   headers: NO_STORE,
               });
@@ -886,6 +875,52 @@ export const slotPinCheck =
             : { code: 'backend_invalid' };
     };
 
+/** `body` as it streams, read from upstream only as its reader asks, and
+ *  erroring with a `TimeoutError` when a read waits `idleMs` for the next
+ *  chunk, which also calls `abort` to stop the read upstream. Each chunk
+ *  starts the wait afresh, and a reader that reads slowly never trips it. */
+const idleBounded = (
+    body: ReadableStream<Uint8Array>,
+    idleMs: number,
+    abort: (reason: unknown) => void,
+): ReadableStream<Uint8Array> => {
+    const reader = body.getReader();
+
+    return new ReadableStream<Uint8Array>(
+        {
+            pull: async (controller) => {
+                const stall = new DOMException('The export stalled.', 'TimeoutError');
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                const stalled = new Promise<never>((_resolve, reject) => {
+                    timer = setTimeout(() => reject(stall), idleMs);
+                });
+
+                try {
+                    const next = await Promise.race([reader.read(), stalled]);
+
+                    if (next.done) {
+                        controller.close();
+                    } else {
+                        controller.enqueue(next.value);
+                    }
+                } catch (error) {
+                    controller.error(error);
+
+                    if (error === stall) {
+                        abort(stall);
+                        reader.cancel(stall).catch(() => {});
+                    }
+                } finally {
+                    clearTimeout(timer);
+                }
+            },
+            cancel: (reason) => reader.cancel(reason),
+        },
+        // Nothing is read from dfo-apis before the reader asks for it.
+        { highWaterMark: 0 },
+    );
+};
+
 /**
  * `GET /api/share/[id]/cards/[cardId]/data?slot=&format=&bundle=[&component_id=&revision=&spec_id=&content_version=]`.
  * 404 without a slot. The rows of the card slot `slot` draws, in every
@@ -905,10 +940,12 @@ export const slotPinCheck =
  * unknown format) with 400, and any refusal answers as `readFailureResponse`
  * maps it. The file streams through as dfo-apis sends it, since a bundle can
  * hold 250,000 rows: `EXPORT_DEADLINE_MS` covers the pin check and the wait
- * for dfo-apis' headers, and the body takes as long as it takes. With
- * `whole`, the deadline covers the whole file, read before it is served, and
- * one cut off answers an error: /library/<slug>/data.csv serves through
- * this so, since its file may be cached publicly.
+ * for dfo-apis' headers, and then bounds each wait for the body's next chunk
+ * (`idleBounded`), so a body that keeps coming streams for as long as it
+ * takes and one that stalls errors and its read is aborted. With `whole`,
+ * the deadline covers the whole file, read before it is served, and one cut
+ * off answers an error: /library/<slug>/data.csv serves through this so,
+ * since its file may be cached publicly.
  */
 export const slotDataResponse = async (
     deps: SlotDeps,
@@ -929,17 +966,18 @@ export const slotDataResponse = async (
     }
 
     const { pin } = pinned;
-    // A streamed file's deadline is a timer cleared once its headers arrive.
-    const headersDeadline = whole ? null : new AbortController();
+    // A streamed file's deadline is a timer cleared once its headers arrive,
+    // and its controller stops the body's read once the body stalls.
+    const streamed = whole ? null : new AbortController();
     const timer =
-        headersDeadline &&
+        streamed &&
         setTimeout(
-            () => headersDeadline.abort(new DOMException('The export timed out.', 'TimeoutError')),
+            () => streamed.abort(new DOMException('The export timed out.', 'TimeoutError')),
             EXPORT_DEADLINE_MS,
         );
     const shares = {
         ...deps.shares,
-        signal: headersDeadline?.signal ?? AbortSignal.timeout(EXPORT_DEADLINE_MS),
+        signal: streamed?.signal ?? AbortSignal.timeout(EXPORT_DEADLINE_MS),
     };
 
     try {
@@ -959,7 +997,15 @@ export const slotDataResponse = async (
         pick(upstream.headers, EXPORT_HEADERS, headers);
         dropEncodedLength(upstream.headers, headers);
 
-        return new Response(whole ? await bodyBytes(upstream) : upstream.body, { headers });
+        if (!streamed) {
+            return new Response(await bodyBytes(upstream), { headers });
+        }
+
+        return new Response(
+            upstream.body &&
+                idleBounded(upstream.body, EXPORT_DEADLINE_MS, (reason) => streamed.abort(reason)),
+            { headers },
+        );
     } catch (error) {
         if (!(error instanceof BackendError || error instanceof SharesError)) {
             throw error;
@@ -967,7 +1013,8 @@ export const slotDataResponse = async (
 
         return readFailureResponse(error);
     } finally {
-        // The headers are in hand, or the read failed: the body streams on.
+        // The headers are in hand, or the read failed: the body streams on,
+        // bounded by `idleBounded`.
         if (timer) {
             clearTimeout(timer);
         }

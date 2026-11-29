@@ -11,7 +11,6 @@ import {
     hostEmbedPath,
     isEmbedFootAck,
     isEmbedImageRequest,
-    pinnedRecordSlots,
     readEmbedFoot,
     readEmbedImageResult,
     withEmbedPins,
@@ -119,20 +118,4 @@ test('the embed draws each live card on the pin its path names, and a malformed 
     ] as const) {
         assert.equal(withEmbedPins(view, pins), view);
     }
-});
-
-test("the embed's count names the pinned frame for a pinned card's slot, and the record's for the rest", () => {
-    const recorded = { spec_id: 'spec_new', content_version: 'v3' };
-    const slots = [
-        { slot: 1, card: { component_id: 'cmp_a', revision: 3, frame: recorded } },
-        { slot: 2, card: { component_id: 'cmp_b', revision: 1, frame: recorded } },
-        { slot: 3, card: null },
-    ];
-
-    assert.deepEqual(pinnedRecordSlots(slots, withEmbedPins(liveView, { c1: PIN })), [
-        { slot: 1, card: { ...PIN.card, frame: PIN.frame } },
-        slots[1],
-        slots[2],
-    ]);
-    assert.deepEqual(pinnedRecordSlots(slots, liveView), slots);
 });
