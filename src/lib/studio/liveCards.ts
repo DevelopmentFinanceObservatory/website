@@ -44,8 +44,10 @@ import type { FactSummary } from './wire.ts';
  *  download names its pin, so the file holds the values the card shows. A
  *  live card's refused pin draws the slot's current card, and a snapshot's
  *  shows its error. `drawn` names the live cards the server drew, each from
- *  the card cache on a frame up to the cache's period old, which the
- *  browser leaves as they are and does not refresh. `unreadable` names
+ *  the card cache, which is stale-while-revalidate and keeps a stale entry
+ *  while its revalidation fails, so a card's frame can be older than the
+ *  slot's. The browser leaves these cards as they are and does not refresh
+ *  them. `unreadable` names
  *  the live cards the server read whose slot's card draws nothing, which
  *  the canvas shows as failed (`card_unreadable`) with no read of its own.
  *  The browser fills every other data card of a live share, each from the

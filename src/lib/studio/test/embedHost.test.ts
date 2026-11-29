@@ -124,11 +124,16 @@ test('the embed draws each live card on the pin its path names, and a malformed 
 
     assert.deepEqual(pinsOfPath(hostEmbedPath('abc123', { 'c,1': odd })), { 'c,1': odd });
 
-    // A pin of a card no slot draws, or of a snapshot, changes nothing.
-    for (const [view, pins] of [
+    // A pin of a card no slot draws, the server drew or found unreadable,
+    // or of a snapshot, changes nothing.
+    const unchanged: [SharedView, Record<string, typeof PIN>][] = [
         [liveView, { c3: PIN, toString: PIN }],
+        [{ ...liveView, drawn: ['c1'] }, { c1: PIN }],
+        [{ ...liveView, unreadable: ['c1'] }, { c1: PIN }],
         [{ ...liveView, live: false }, { c1: PIN }],
-    ] as const) {
+    ];
+
+    for (const [view, pins] of unchanged) {
         assert.equal(withEmbedPins(view, pins), view);
     }
 });

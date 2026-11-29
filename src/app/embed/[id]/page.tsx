@@ -44,10 +44,10 @@ export const generateMetadata = async ({ params }: EmbedPageProps): Promise<Meta
 // embed, which takes it over with a handshake (src/lib/studio/embedHost). `?pin=` names, card by card, the frame a live
 // card is drawn on: the Library's artifact page names the frame its data
 // table and download serve, and the server reads a pinned card on that
-// frame. A pin the slot refuses draws the card live, and the refusal is
-// cached under the pin's key, so a repeated stale or bogus pin makes one
-// slot read per cache period. A value that is not a whole pin is ignored,
-// and its card is drawn live.
+// frame. A pin is honoured only when it names the component the share's
+// record holds in the card's slot, at any revision, and a pin the slot
+// refuses draws the card live. A value that is not a whole pin, or names
+// another component, is ignored, and its card is drawn live.
 const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const { id } = await params;
     const row = await getShare(id);

@@ -33,7 +33,6 @@ import {
     isReadFailure,
     loadCards,
     servesTarget,
-    type SlotTarget,
     slotTargetOf,
 } from '../share/cardLoad.ts';
 import { EXPORT_DEADLINE_MS, READ_CONCURRENCY, STREAM_CEILING_MS } from '../share/readBudgets.ts';
@@ -442,12 +441,15 @@ const drawnWidget = (load: CardLoad): Widget | null =>
  * drawn widget, so a second view within the cache's period makes no read
  * and the canvas and the data section come from one entry. A card `pins`
  * names, by payload id, as an embed's `?pin=` does, is read on its pin
- * instead (`named`, keyed by the pin's frame), and a refusal of that read,
- * which is permanent, is stored under the same key. A pin the slot refuses,
- * or answers with another card or frame, draws the slot's live card, as the
- * refresh route's `liveFallback` does, and is logged as a warning. A pinned
- * card the reads cannot draw stays held with its pin (`withEmbedPins`), and
- * the browser asks for it on its pin, falling back to the live card. A drawn
+ * instead (`named`, keyed by the pin's frame) when the pin names the
+ * component the record holds in the card's slot, at any revision, since a
+ * live slot can serve a newer revision than its record names; any other pin
+ * is ignored and its card read live. A refusal of the named read is stored nowhere. A pin the
+ * slot refuses, or answers with another card or frame, draws the slot's live
+ * card, as the refresh route's `liveFallback` does, is logged as a warning,
+ * and leaves the card no refused pin. A pinned card whose named read fails
+ * for now stays held with its pin (`withEmbedPins`), and the browser asks
+ * for it on its pin, falling back to the live card. A drawn
  * card is named in `drawn`, and `pins` names the card and frame it was
  * drawn on, so its download serves the values the chart shows even after
  * the slot moves on. A card whose slot's card draws
@@ -487,12 +489,8 @@ export const readRecordView = async (
     const slots: Record<string, number> = {};
     const served: Record<string, SlotPin> = {};
     const reads: { id: string; held: Widget; slot: number }[] = [];
-    // A pinned live card's target: the pin's card and frame, read by name.
-    const pinnedTarget = (id: string, slot: number): SlotTarget | null => {
-        const pin = live && Object.hasOwn(embedPins, id) ? embedPins[id] : undefined;
-
-        return pin ? { slot, card: pin.card, frame: pin.frame } : null;
-    };
+    // The cards whose pin the slot refused, drawn on the live read instead.
+    const fellBack = new Set<string>();
     const placed = pageWidgets(record).map((widget) => {
         const page = pageCardOf(record, widget);
 
@@ -512,6 +510,21 @@ export const readRecordView = async (
 
         return page.held;
     });
+    // The pins come from the URL, so a live card's pin is honoured only when
+    // it names the component the record holds in the card's slot. Its
+    // revision may be newer than the record's, since a live slot moves on to
+    // newer revisions and the Library page pins the card it served. Any other
+    // pin is ignored, and its card is drawn live with no named read.
+    const honoured: Record<string, SlotPin> = live
+        ? Object.fromEntries(
+              Object.entries(slots).flatMap(([id, slot]) => {
+                  const pin = Object.hasOwn(embedPins, id) ? embedPins[id] : undefined;
+                  const held = slotTargetOf(record, slot)?.card;
+
+                  return pin && held?.component_id === pin.card.component_id ? [[id, pin]] : [];
+              }),
+          )
+        : {};
 
     // Read beside the cards, within the same deadline.
     const firstServed =
@@ -539,25 +552,28 @@ export const readRecordView = async (
         reads,
         async ({ id, held, slot }, signal): Promise<CardLoad> => {
             const backend = { ...deps.shares, signal };
-            const pinned = pinnedTarget(id, slot);
+            const pin = Object.hasOwn(honoured, id) ? honoured[id] : undefined;
             const target = slotTargetOf(record, slot);
 
-            if (pinned) {
-                // The pin comes from the URL, so its refusal is stored under
-                // the pin's own key, and a repeated bogus or stale pin makes
-                // one read per cache period.
-                const load = await cachedCardLoad(backend, record.id, pinned, held, {
-                    named: true,
-                    storeRefusal: true,
-                });
+            if (pin && target) {
+                // A refusal of the named read is stored nowhere
+                // (`cachedCardLoad`), so a renewed frame serves at once.
+                const load = await cachedCardLoad(
+                    backend,
+                    record.id,
+                    { slot, card: pin.card, frame: pin.frame },
+                    held,
+                    { named: true },
+                );
 
-                if (!pinRefused(load) || !target) {
+                if (!pinRefused(load)) {
                     return load;
                 }
 
                 // As the refresh route's `liveFallback` does, a refused pin
-                // draws the slot's current card. The embed still shows the
+                // draws the slot's current card. The embed shows the live
                 // card, so this is a warning.
+                fellBack.add(id);
                 console.warn('share: a pinned card fell back to its live card', {
                     share: record.id,
                     slot,
@@ -600,10 +616,11 @@ export const readRecordView = async (
             if (load.state === 'drawn' && load.frame) {
                 served[id] = { card: load.target.card, frame: load.frame };
 
-                // A live card is drawn from a cache entry up to the cache's
-                // period old, which the slot may have moved on from, so it
-                // names the card and frame it was drawn on, and its download
-                // serves the values the chart shows.
+                // A live card is drawn from a stale-while-revalidate cache
+                // entry, which is kept while its revalidation fails, so the
+                // slot may have moved on from its frame. The card names the
+                // card and frame it was drawn on, and its download serves the
+                // values the chart shows.
                 if (live) {
                     pins[id] = served[id];
                 }
@@ -621,7 +638,8 @@ export const readRecordView = async (
         // The browser fills every live data card outside `drawn` and
         // `unreadable` from the slot's current card, so a live card left
         // undrawn here needs no name, and no pin from the record. A card
-        // `embedPins` names keeps that pin (`withEmbedPins` below).
+        // whose honoured pin the slot did not refuse keeps that pin
+        // (`withEmbedPins` below).
         if (live) {
             if (load.state === 'absent') {
                 unreadable.push(id);
@@ -664,7 +682,9 @@ export const readRecordView = async (
         createdAt: record.createdAt,
     };
 
-    return { view: withEmbedPins(view, embedPins), served };
+    const kept = Object.entries(honoured).filter(([id]) => !fellBack.has(id));
+
+    return { view: withEmbedPins(view, Object.fromEntries(kept)), served };
 };
 
 // Whether a pinned read says the slot does not serve the pin: a refusal, or

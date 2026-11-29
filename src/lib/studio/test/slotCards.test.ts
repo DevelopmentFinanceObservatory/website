@@ -104,10 +104,10 @@ const sdkRecordOf = (mode: 'live' | 'snapshot'): ShareRecord => ({
 
 const ETAG = '"slot-card-1"';
 
-// dfo-apis' slot card: the revision's component read, drawn on `served`,
-// which the top-level `frame` names as the share's history lists it.
-const slotCard = (served: typeof DATASET_FRAME) => {
-    const body = componentRead('cmp_a', 2, DATASET_FRAME);
+// dfo-apis' slot card: revision `revision`'s component read, drawn on
+// `served`, which the top-level `frame` names as the share's history lists it.
+const slotCard = (served: typeof DATASET_FRAME, revision = 2) => {
+    const body = componentRead('cmp_a', revision, DATASET_FRAME);
 
     body['resolved_payload'].provenance.inputs = [served];
 
@@ -578,9 +578,13 @@ const C1_MOVED = { ...C1_PIN, frame: MOVED_FRAME };
 
 // A live slot that serves MOVED_FRAME, whose read on a pin answers `named`.
 const movedSlot =
-    (named: () => Response) =>
-    ({ path }: Call): Response =>
-        path.includes('spec_id=') ? named() : Response.json(slotCard(MOVED_FRAME));
+    (named: (call: Call) => Response) =>
+    (call: Call): Response =>
+        call.path.includes('spec_id=') ? named(call) : Response.json(slotCard(MOVED_FRAME));
+
+// Card c1 at revision 3, a revision its live slot moved on to after the
+// record named revision 2, pinned to DATASET_FRAME.
+const C1_NEWER = { ...C1_PIN, card: { component_id: 'cmp_a', revision: 3 } };
 
 test('an embed draws its cards on the server, a pinned live card on its pin after the slot moves on, and draws them again with no read', async () => {
     // Each row: the share, the pins, the frame c1 is drawn on, the view's
@@ -593,6 +597,26 @@ test('an embed draws its cards on the server, a pinned live card on its pin afte
             { c1: C1_PIN },
             DATASET_FRAME,
             { c1: C1_PIN },
+            true,
+        ],
+        // A pin of another card than the record holds in the slot is
+        // ignored, so the card is read live with no named read.
+        [
+            'a pin of another component',
+            recordOf('live'),
+            { c1: { ...C1_PIN, card: { component_id: 'cmp_b', revision: 2 } } },
+            MOVED_FRAME,
+            { c1: C1_MOVED },
+            false,
+        ],
+        // A live slot can serve a newer revision than the record names, so
+        // a pin of the record's component at a newer revision is honoured.
+        [
+            'a pin of a newer revision',
+            recordOf('live'),
+            { c1: C1_NEWER },
+            DATASET_FRAME,
+            { c1: C1_NEWER },
             true,
         ],
         [
@@ -609,7 +633,15 @@ test('an embed draws its cards on the server, a pinned live card on its pin afte
         const { deps, calls } = depsOf(
             record,
             MOVED_FRAME,
-            movedSlot(() => Response.json(slotCard(DATASET_FRAME))),
+            // The pinned read answers the card at the revision it names.
+            movedSlot(({ path }) =>
+                Response.json(
+                    slotCard(
+                        DATASET_FRAME,
+                        Number(new URL(path, APIS).searchParams.get('revision')),
+                    ),
+                ),
+            ),
         );
         const view = await readEmbedView(deps, record, { pins });
         const [chart] = view.saved.widgets;
@@ -679,14 +711,12 @@ test("an embed's pinned card whose read fails for now stays held with its pin, a
     assert.equal(slotReads(calls).length, 2);
 });
 
-for (const [label, named, readsAgain] of [
+for (const [label, named] of [
     [
         'is refused',
         () => Response.json({ code: 'frame_not_served', retryable: false }, { status: 404 }),
-        0,
     ],
-    // A reply of another frame is no refusal, so it is read again.
-    ['answers another frame', () => Response.json(slotCard(MOVED_FRAME)), 1],
+    ['answers another frame', () => Response.json(slotCard(MOVED_FRAME))],
 ] as const) {
     test(`an embed's pinned card whose read ${label} is drawn live with a warning, and names the live frame`, async (t) => {
         const errors = t.mock.method(console, 'error', () => {});
@@ -709,12 +739,53 @@ for (const [label, named, readsAgain] of [
             [true, false],
         );
 
-        // A second view with the same pin reads the stored refusal and the
-        // live entry.
+        // Neither a refusal nor a reply of another frame is stored, so a
+        // second view with the same pin reads the pin again, and the live
+        // card from the cache.
         const again = await readEmbedView(deps, record, { pins: { c1: C1_PIN } });
 
         assert.deepEqual(again.saved.widgets, view.saved.widgets);
-        assert.equal(slotReads(calls).length, 2 + readsAgain);
+        assert.deepEqual(
+            slotReads(calls).map(({ path }) => path.includes('spec_id=')),
+            [true, false, true],
+        );
+    });
+}
+
+// The slot's card on MOVED_FRAME with no series, so it draws nothing.
+const seriesless = () => {
+    const body = slotCard(MOVED_FRAME) as ReturnType<typeof slotCard> & {
+        resolved_payload: { component: { series: unknown[] } };
+    };
+
+    body.resolved_payload.component.series = [];
+
+    return Response.json(body);
+};
+
+for (const [label, live, unreadable] of [
+    ['draws nothing', seriesless, ['c1']],
+    ['fails for now', () => Response.json({ code: 'service_unavailable' }, { status: 503 }), []],
+] as const) {
+    test(`an embed's refused pin whose live card ${label} leaves the card no refused pin`, async (t) => {
+        t.mock.method(console, 'error', () => {});
+        t.mock.method(console, 'warn', () => {});
+
+        const record = recordOf('live');
+        const { deps, calls } = depsOf(record, MOVED_FRAME, (call) =>
+            call.path.includes('spec_id=')
+                ? Response.json({ code: 'frame_not_served', retryable: false }, { status: 404 })
+                : live(),
+        );
+        const view = await readEmbedView(deps, record, { pins: { c1: C1_PIN } });
+
+        assert.deepEqual(view.drawn, []);
+        assert.deepEqual(view.unreadable, unreadable);
+        assert.equal(view.pins, undefined);
+        assert.deepEqual(
+            slotReads(calls).map(({ path }) => path.includes('spec_id=')),
+            [true, false],
+        );
     });
 }
 

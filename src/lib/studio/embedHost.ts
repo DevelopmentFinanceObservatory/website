@@ -121,11 +121,14 @@ export const embedPinsOfQuery = (values: string | string[] | undefined): Record<
  *  slot draws and the server left held (`SharedView.pins`), so the browser
  *  asks the refresh route for the card on its pin. A card the server drew
  *  (`drawn`) keeps the pin of the frame it was drawn on, which may be the
- *  live frame a refused pin fell back to. A snapshot keeps the pins its
- *  record names. */
+ *  live frame a refused pin fell back to, and a card it found unreadable
+ *  (`unreadable`) takes no pin. A snapshot keeps the pins its record names. */
 export const withEmbedPins = (view: ReadView, pins: Record<string, SlotPin>): ReadView => {
     const named = Object.entries(pins).filter(
-        ([cardId]) => Object.hasOwn(view.slots, cardId) && !view.drawn.includes(cardId),
+        ([cardId]) =>
+            Object.hasOwn(view.slots, cardId) &&
+            !view.drawn.includes(cardId) &&
+            !view.unreadable.includes(cardId),
     );
 
     return view.live && named.length
