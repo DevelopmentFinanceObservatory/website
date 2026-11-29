@@ -16,14 +16,16 @@ export const LibraryChartData = ({ data }: { data: ChartData }): React.JSX.Eleme
     // the full data, since a cut table can run to thousands of pixels.
     const cut = data.rows.length < data.totalRows;
     const note = cut ? shownRowsNote(data) : data.fileNote;
-    const download = data.download ? (
-        <LibraryCardDownload
-            kind={data.download.kind}
-            cardRef={data.download.ref}
-            shared={data.download.shared}
-            label={data.label}
-        />
-    ) : null;
+    const download =
+        data.download && data.csvHref ? (
+            <LibraryCardDownload
+                href={data.csvHref}
+                kind={data.download.kind}
+                cardRef={data.download.ref}
+                shared={data.download.shared}
+                label={data.label}
+            />
+        ) : null;
     const name = data.label ? `Data for ${data.label}` : 'Data';
 
     return (
