@@ -38,10 +38,9 @@ import { type CardFacts, cardFactsOf } from './cardFacts.ts';
 import { READ_CONCURRENCY, REVALIDATE_SECONDS } from './readBudgets.ts';
 
 // dfo-apis statuses that say the share or its slot is gone or cannot be
-// drawn, for a slot load here and a share read in chartData.ts. A refusal
-// under one of them is permanent unless dfo-apis marks it `retryable`, as it
-// marks a frame that is pending.
-export const PERMANENT_STATUSES: ReadonlySet<number> = new Set([404, 410, 422]);
+// drawn. A refusal under one of them is permanent unless dfo-apis marks it
+// `retryable`, as it marks a frame that is pending.
+const PERMANENT_STATUSES: ReadonlySet<number> = new Set([404, 410, 422]);
 
 /** One slot read's target: the slot (from 1), the card the share record
  *  says it holds, and, for a snapshot or a pinned link, the frame the card
@@ -77,6 +76,9 @@ export type CardLoad =
           retryable?: boolean;
           retryAfterS?: number;
       };
+
+/** A load of a read that failed. */
+export type FailedLoad = Extract<CardLoad, { state: 'refused' | 'unavailable' }>;
 
 /** The cache tag of a share's entries, which a take-down or a switch to
  *  snapshot made through the site expires. */
@@ -123,8 +125,11 @@ export const snapshotHoldsPin = (target: SlotTarget | null, pin: SlotPin): boole
         (target.card.component_id === pin.card.component_id &&
             target.card.revision === pin.card.revision));
 
-// The load a failed read gives: a permanent refusal, else `unavailable`.
-const failedLoad = (error: SharesError | BackendError): CardLoad =>
+/** The load a failed read gives: `refused` when a later read will not
+ *  change it (`PERMANENT_STATUSES` or a reply outside dfo-apis' shape, and
+ *  not marked `retryable`), else `unavailable`. Every reader of a share's
+ *  cards classifies a failed read here. */
+export const failedLoad = (error: SharesError | BackendError): FailedLoad =>
     !error.retryable &&
     (error.code === 'backend_invalid' ||
         (error.status !== undefined && PERMANENT_STATUSES.has(error.status)))
@@ -222,7 +227,7 @@ const frameKey = ({ spec_id, content_version }: FrameRef): string =>
     `${spec_id}@${content_version}`;
 
 // The part of a held card its facts depend on beside the slot's reply: its
-// kind and chart shape (`heldWidget` keeps no more).
+// kind and chart shape (`heldDataCard` keeps no more).
 const heldKey = (held: Widget): string =>
     held.kind === 'chart'
         ? `chart:${held.chartType}${held.horizontal ? ':horizontal' : ''}`

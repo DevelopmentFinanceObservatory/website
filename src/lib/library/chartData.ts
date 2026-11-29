@@ -52,9 +52,9 @@ import {
 import {
     cachedCardLoad,
     type CardLoad,
+    failedLoad,
     isReadFailure,
     loadCards,
-    PERMANENT_STATUSES,
     type SlotTarget,
     shareCacheTag,
     slotTargetOf,
@@ -259,15 +259,13 @@ const savedTitle = (payload: unknown, id: string): string | undefined => {
 
 export { isReadFailure };
 
-// The refusal of the share `error` is when a later read will not change it,
-// else null.
-const permanentRefusal = (error: unknown, card: string | null): SlotRefusal | null =>
-    isReadFailure(error) &&
-    !error.retryable &&
-    (error.code === 'backend_invalid' ||
-        (error.status !== undefined && PERMANENT_STATUSES.has(error.status)))
-        ? { card, status: error.status, code: error.code }
-        : null;
+// The refusal of the share `error` is when a later read will not change it
+// (`failedLoad`), else null.
+const permanentRefusal = (error: unknown): SlotRefusal | null => {
+    const load = isReadFailure(error) ? failedLoad(error) : null;
+
+    return load?.state === 'refused' ? { card: null, status: load.status, code: load.code } : null;
+};
 
 // A card's date, else, for a snapshot, whose slots keep their frames, the
 // day the share was made. A live slot's own date would take a read of the
@@ -311,7 +309,7 @@ export const readShareCards = async (
     try {
         share = await readShare(shares, shareId);
     } catch (error) {
-        const refusal = permanentRefusal(error, null);
+        const refusal = permanentRefusal(error);
 
         if (refusal) {
             return { cards: [], dataIds: [], refused: refusal, single: true, snapshotAt: null };
