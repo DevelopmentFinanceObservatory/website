@@ -29,7 +29,6 @@ import { cardImageName, cardNode, downloadCardImage } from '@/lib/studio/cardIma
 import {
     type ChangeOffer,
     changeOffers,
-    changeQueued,
     type ChangeRowKey,
     changeStatuses,
     type ChangeStatus,
@@ -41,6 +40,7 @@ import {
     yearsChange,
     yearsText,
 } from '@/lib/studio/cardChange';
+import { latestTurn, mayTakeFocus, sentArrived } from '@/lib/studio/cardPageChange';
 import { cardPageView, type CardPageView, type MeasureRow } from '@/lib/studio/cardPageView';
 import { standingFor } from '@/lib/studio/cardIdentity';
 import { replacedChain } from '@/lib/studio/cardReplace';
@@ -63,11 +63,12 @@ type Pick =
 // belongs to, and the selection.
 type OpenPicker = { card: string; revision: number | undefined; offer: string; pick: Pick };
 
-// A change sent from this page, kept by offer until the card standing in its
-// card's place is replaced by it, or it is refused, so the page can say
-// which.
+// A change sent from this page, kept by offer until its own edit turn draws
+// the card standing in its card's place (sentArrived), or it is refused, so
+// the page can say which. `since` is the latest turn when it went.
 type Applied = {
     card: string;
+    since: number;
     offer: string;
     key: ChangeRowKey;
     role?: string;
@@ -322,34 +323,38 @@ const CardPage = ({ id }: { id: string }) => {
         }
     }, [current, id, dispatch]);
 
+    // Focus goes to the offer's Change once the frame has drawn, unless the
+    // reader has moved on outside the page (mayTakeFocus).
     const focusChange = (offerId: string) =>
-        requestAnimationFrame(() =>
-            pageRef.current
-                ?.querySelector<HTMLElement>(`[data-sp-change="${CSS.escape(offerId)}"]`)
-                ?.focus({ preventScroll: true }),
-        );
+        requestAnimationFrame(() => {
+            const page = pageRef.current;
 
-    // A replacement of the card: the change this page sent arrived, or the
-    // card changed underneath an open picker, which closes (it reads the old
-    // card) and says why.
+            if (!mayTakeFocus(document.activeElement, document.body, page)) return;
+
+            page?.querySelector<HTMLElement>(`[data-sp-change="${CSS.escape(offerId)}"]`)?.focus({
+                preventScroll: true,
+            });
+        });
+
+    // A change this page sent arrived once its own edit turn drew the
+    // standing card (sentArrived). A replacement by any other turn, such as
+    // a change of another row running when this one was queued, leaves it
+    // waiting, so its refusal is still announced below. A replacement of
+    // the card under an open picker closes it (it reads the old card) and
+    // says why, unless a change of this page arrived with it.
     const seen = useRef(current);
+    const changedIn = widget?.changedIn;
 
     useEffect(() => {
         const was = seen.current;
 
         seen.current = current;
 
-        if (!was || !current || was === current) return;
+        if (!current) return;
 
         const chain = replacedChain(current, replacedIds);
-
-        if (!chain.includes(was)) return;
-
-        // A change still queued was not what replaced the card: the queue
-        // sends it to the replacement.
-        const arrived = [...applied.current.values()].filter(
-            (sent) =>
-                chain.includes(sent.card) && !changeQueued(chat.queued, chain, sent.key, sent.role),
+        const arrived = [...applied.current.values()].filter((sent) =>
+            sentArrived(sent, chain, chat.messages, changedIn),
         );
 
         for (const sent of arrived) {
@@ -358,11 +363,13 @@ const CardPage = ({ id }: { id: string }) => {
             focusChange(sent.offer);
         }
 
+        if (!was || was === current || !chain.includes(was)) return;
+
         if (arrived.length === 0 && picker?.card === was) {
             announce('The card was replaced, so its change picker closed.');
             focusChange(picker.offer);
         }
-    }, [current, replacedIds, announce, picker, chat.queued]);
+    }, [current, replacedIds, announce, picker, chat.messages, changedIn]);
 
     // A revision of the card under an open picker, which closes (it reads
     // the old revision) and says why. A replacement says its own, and a
@@ -470,6 +477,7 @@ const CardPage = ({ id }: { id: string }) => {
             report('studio.change', { step: 'apply', kind: changeKind(offer.key) });
             applied.current.set(offer.id, {
                 card: current,
+                since: latestTurn(chat.messages),
                 offer: offer.id,
                 key: offer.key,
                 ...(offer.key === 'shows' && { role: offer.role }),
