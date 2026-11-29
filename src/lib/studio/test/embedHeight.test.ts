@@ -20,6 +20,22 @@ test("an embed's natural height adds what sits outside its scroll container", ()
         { contentBottom: 700.4, boxHeight: 620, viewportHeight: 620, natural: 701 },
         // A card that fills a container of fractional height asks for the frame it has.
         { contentBottom: 472.297, boxHeight: 472.297, viewportHeight: 500, natural: 500 },
+        // A chart that fills a container shorter than its chrome and flattest plot asks for both.
+        {
+            contentBottom: 272.3,
+            boxHeight: 272.3,
+            viewportHeight: 300,
+            contentMin: 410.5,
+            natural: 439,
+        },
+        // A chart whose container already holds its least height asks for the frame it has.
+        {
+            contentBottom: 600,
+            boxHeight: 600,
+            viewportHeight: 628,
+            contentMin: 410.5,
+            natural: 628,
+        },
     ];
 
     for (const { natural, ...sizes } of cases) {

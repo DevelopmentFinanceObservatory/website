@@ -11,7 +11,7 @@ import {
 
 const ORIGIN = 'https://developmentfinance.org';
 const FRAME_START = `<iframe src="${ORIGIN}/embed/Ab3dEf7h" width="100%" height="640" style="border:0" title=`;
-const SCRIPT = `<script async src="${ORIGIN}/embed.js"></script>`;
+const SCRIPT = `<script async src="${ORIGIN}/embed.js" data-origin="${ORIGIN}"></script>`;
 
 test('the bare code is the frame, with every special character in the title escaped once, then the host script', () => {
     assert.equal(
@@ -48,7 +48,7 @@ test('the full code puts each line and the links, escaped and on the production 
         '<p>Aid was US$1 &lt;billion&gt; &amp; rising in 2023.</p>',
         '<p>Source: &quot;OECD&quot; CRS (CC BY 4.0).</p>',
         `<p><a href="${ORIGIN}/s/Ab3dEf7h">Data and sources</a> &middot; <a href="${ORIGIN}/s/Ab3dEf7h/data.csv?slot=2&amp;x=%221%22">CSV</a></p>`,
-        `<script async src="${PREVIEW}/embed.js"></script>`,
+        `<script async src="${PREVIEW}/embed.js" data-origin="${PREVIEW}"></script>`,
     ]);
 });
 
