@@ -9,9 +9,11 @@ import { sharesBackendFor } from '@/lib/chat/shareStore';
 import { libraryAdmin, libraryView } from '@/lib/library/server';
 import { artifactPath } from '@/lib/library/artifact';
 import { libraryChartData } from '@/lib/library/chartData';
-import { SHARE_REVISION_PARAM, shareRevisionOfQuery } from '@/lib/studio/embedHost';
+import { citableAddress } from '@/lib/library/citableAddress';
 import { artifactBySlug, replacementChoices } from '@/lib/library/store';
 import { NOT_FOUND_METADATA, pageOpenGraph, SITE_ORIGIN } from '@/lib/site';
+import { SHARE_REVISION_PARAM, shareRevisionOfQuery } from '@/lib/studio/embedHost';
+import { embedPageFallback } from '@/lib/studio/embedSnippet';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,7 +62,9 @@ export const generateMetadata = async ({ params }: LibraryArtifactPageProps): Pr
 };
 
 const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPageProps) => {
-    if ((await libraryView()) === null) {
+    const view = await libraryView();
+
+    if (view === null) {
         notFound();
     }
 
@@ -111,6 +115,17 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
             <LibraryArtifact
                 artifact={found.artifact}
                 chartData={chartData}
+                // The share's citable address, as the embed text route
+                // answers it: the artifact's page while the Library is open.
+                pageFallback={embedPageFallback(
+                    found.artifact.mode,
+                    new URL(
+                        citableAddress(
+                            found.artifact.shareId,
+                            view === 'open' ? found.artifact.slug : null,
+                        ),
+                    ).pathname,
+                )}
                 origin={SITE_ORIGIN}
                 accessed={new Date()}
                 replacements={replacements}

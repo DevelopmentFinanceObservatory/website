@@ -28,7 +28,7 @@ import {
     cardDownloadMessage,
     fetchCardData,
 } from '@/lib/studio/cardDownload';
-import { embedFallbackPath, embedSnippet } from '@/lib/studio/embedSnippet';
+import { embedFallbackPath, embedPageFallback, embedSnippet } from '@/lib/studio/embedSnippet';
 import {
     openShareLink,
     type ShareLink,
@@ -52,10 +52,10 @@ import {
  * offers each card's stored rows as a file from the export route
  * (src/lib/studio/cardDownload).
  *
- * The embed code is the frame alone at first. Once the share is made, the
- * dialog asks GET /api/share/<id>/embed-fallback for the text that follows
- * the frame (src/lib/studio/embedSnippet) and shows the full code when it
- * answers. A failed ask, or an answer that is not `complete` because a card
+ * The embed code is the frame and the link to the share's page at first
+ * (`embedPageFallback`). Once the share is made, the dialog asks GET
+ * /api/share/<id>/embed-fallback for the text that follows the frame
+ * (src/lib/studio/embedSnippet) and shows the full code when it answers. A failed ask, or an answer that is not `complete` because a card
  * could not be read, is asked again on the next visit to the embed code and
  * after a few seconds (`useEmbedFallback`). A live share made a snapshot is
  * asked afresh.
@@ -521,7 +521,12 @@ const ShareModal = ({
                                                   origin: origin(),
                                                   id,
                                                   title: embedTitle,
-                                                  fallback,
+                                                  fallback:
+                                                      fallback ??
+                                                      embedPageFallback(
+                                                          shownMode,
+                                                          `/s/${encodeURIComponent(id)}`,
+                                                      ),
                                               })
                                             : ''
                                     }

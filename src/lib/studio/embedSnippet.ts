@@ -9,6 +9,8 @@
  * Pure, with no React or `@/` imports, so `node --test` loads it.
  */
 
+import type { ShareMode } from '../chat/shareMode.ts';
+
 /** The text after the frame: each line a paragraph, then one paragraph of
  *  links. A link's `href` is a path on the site, starting with one `/`.
  *  `complete` is false while a card the embed draws could not be read, so a
@@ -18,6 +20,23 @@ export type EmbedFallback = {
     links: { label: string; href: string }[];
     complete: boolean;
 };
+
+/** The link to the page a share is cited by, at `path`: "Data and sources"
+ *  for a snapshot, "Latest data" for a live share. */
+export const embedPageLink = (mode: ShareMode, path: string): EmbedFallback['links'][number] => ({
+    label: mode === 'snapshot' ? 'Data and sources' : 'Latest data',
+    href: path,
+});
+
+/** The text after the frame while the cards it states are unread: the link
+ *  to the page at `path` alone, not complete. The Share dialog and a
+ *  Library artifact's Embed show it until the route answers and when the
+ *  route fails, so the code always links to its page. */
+export const embedPageFallback = (mode: ShareMode, path: string): EmbedFallback => ({
+    lines: [],
+    links: [embedPageLink(mode, path)],
+    complete: false,
+});
 
 /** The route that answers the text after share `id`'s embed frame. */
 export const embedFallbackPath = (id: string): string =>

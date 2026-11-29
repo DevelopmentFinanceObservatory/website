@@ -18,7 +18,8 @@
  * discloses nothing, such as a note, gets the page link alone, so an embed
  * always links to its page. While a card the embed draws is unread
  * (`complete` false) the text is the page link alone, since the cards read so
- * far would credit only some of the sources.
+ * far would credit only some of the sources, with a card share's CSV link
+ * beside it where the caller gives one.
  *
  * Pure, so `node --test` can load it.
  */
@@ -26,7 +27,7 @@
 import type { ShareKind } from '../chat/sharePrune.ts';
 import type { ShareMode } from '../chat/shareMode.ts';
 import { sourceName } from '../library/publish.ts';
-import type { EmbedFallback } from '../studio/embedSnippet.ts';
+import { type EmbedFallback, embedPageLink } from '../studio/embedSnippet.ts';
 import { sourceLineOf } from './cardFacts.ts';
 import type { CardDisclosure } from './cardDisclosure.ts';
 import type { EmbedCredit } from './storedCredits.ts';
@@ -86,13 +87,12 @@ export const embedTextOf = (
     },
 ): EmbedFallback => {
     const snapshot = mode === 'snapshot';
-    const page = {
-        label: snapshot ? 'Data and sources' : 'Latest data',
-        href: new URL(citeAs).pathname,
-    };
+    const page = embedPageLink(mode, new URL(citeAs).pathname);
+    const [card] = cards;
+    const csv = card?.csvHref ? [{ label: 'CSV', href: card.csvHref }] : [];
 
     if (!complete) {
-        return { lines: [], links: [page], complete };
+        return { lines: [], links: kind === 'card' ? [page, ...csv] : [page], complete };
     }
 
     if (kind !== 'card') {
@@ -101,15 +101,13 @@ export const embedTextOf = (
         return { lines: line ? [line] : [], links: [page], complete };
     }
 
-    const [card] = cards;
-
     if (!card) {
         return { lines: [], links: [page], complete };
     }
 
     return {
         lines: [snapshot ? card.lead : null, card.sourceLine].filter(isText),
-        links: [page, ...(card.csvHref ? [{ label: 'CSV', href: card.csvHref }] : [])],
+        links: [page, ...csv],
         complete,
     };
 };

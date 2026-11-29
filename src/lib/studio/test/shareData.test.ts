@@ -1250,11 +1250,15 @@ for (const [label, mode, slug, reply, body] of [
         },
     ],
     [
-        'a card share whose read fails gives the page link alone and is not complete',
+        'a card share whose read fails gives the links alone and is not complete',
         'live',
         null,
         () => Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
-        { lines: [], links: [LATEST_LINK], complete: false },
+        {
+            lines: [],
+            links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+            complete: false,
+        },
     ],
     [
         'a snapshot card share whose frame dfo-apis dropped gives the page link alone and is not complete',
@@ -1433,7 +1437,7 @@ test("the embed text of a card at the size cap makes no values table, from a rea
     assert.equal(tables.mock.callCount(), 1);
 });
 
-test('a live card whose read throws a fault of its own is logged and gives the page link alone, not complete', async (t) => {
+test('a live card whose read throws a fault of its own is logged and gives the links alone, not complete', async (t) => {
     const error = t.mock.method(console, 'error', () => {});
     t.mock.method(console, 'warn', () => {});
 
@@ -1451,7 +1455,11 @@ test('a live card whose read throws a fault of its own is logged and gives the p
     assert.deepEqual(await fallbackOf(recordOf({ kind: 'card', mode: 'live' }), () => broken), {
         status: 200,
         headers: FALLBACK_HEADERS,
-        body: { lines: [], links: [LATEST_LINK], complete: false },
+        body: {
+            lines: [],
+            links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+            complete: false,
+        },
     });
     assert.deepEqual(
         error.mock.calls.map(({ arguments: [event, fields] }) => [event, fields?.share]),
@@ -1509,7 +1517,9 @@ test("a canvas's embed text credits a card it cannot draw by its stored credits,
     };
     const title = 'Health ODA';
 
-    for (const [cardCites, line] of [
+    // `credited` says whether the first card's citation credits a source,
+    // without which a refused first card leaves the answer incomplete.
+    for (const [cardCites, line, credited] of [
         // The refused card comes first, and the source both cards credit
         // keeps the first name and the drawn card's licence.
         [
@@ -1525,6 +1535,7 @@ test("a canvas's embed text credits a card it cannot draw by its stored credits,
                 rows,
             ],
             'Sources: OECD CRS and World Development Indicators (CC BY 4.0).',
+            true,
         ],
         // A citation in the source's words credits its stored credits.
         [
@@ -1538,6 +1549,7 @@ test("a canvas's embed text credits a card it cannot draw by its stored credits,
                 rows,
             ],
             'Sources: OECD CRS (CC BY 4.0) and World Development Indicators (CC BY 4.0).',
+            true,
         ],
         // One name under two keys is printed once.
         [
@@ -1550,23 +1562,27 @@ test("a canvas's embed text credits a card it cannot draw by its stored credits,
                 rows,
             ],
             SOURCE_LINE,
+            true,
         ],
         // A computed card that credits no source credits DFO's calculation,
         // as its drawn copy does, and its inputs nowhere.
         [
             [{ sources: ['Gross ODA', 'GNI'], title, credits: [], computed: true }, rows],
             'Sources: DFO calculation and World Development Indicators (CC BY 4.0).',
+            true,
         ],
         // A citation that credits no source, and an artifact that holds none,
         // leave the line to the drawn card.
-        [[{ sources: [], title, credits: [] }, rows], SOURCE_LINE],
-        [[], SOURCE_LINE],
+        [[{ sources: [], title, credits: [] }, rows], SOURCE_LINE, false],
+        [[], SOURCE_LINE, false],
         // A citation stored before its credits were credits none, as a
         // missing citation does, so no sentence stands as a source name.
-        [[{ text: 'OECD (2026), Creditor Reporting System.', title }, rows], SOURCE_LINE],
-        [[{ sources: ['OECD CRS'], title }, rows], SOURCE_LINE],
-    ] satisfies [LibraryCardCite[], string][]) {
-        for (const first of undrawn) {
+        [[{ text: 'OECD (2026), Creditor Reporting System.', title }, rows], SOURCE_LINE, false],
+        [[{ sources: ['OECD CRS'], title }, rows], SOURCE_LINE, false],
+    ] satisfies [LibraryCardCite[], string, boolean][]) {
+        for (const [first, refused] of undrawn.map(
+            (reply, index) => [reply, index === 0] as const,
+        )) {
             nextCache.clear();
 
             const reply = (slot: number) =>
@@ -1577,7 +1593,10 @@ test("a canvas's embed text credits a card it cannot draw by its stored credits,
                 {
                     status: 200,
                     headers: FALLBACK_HEADERS,
-                    body: { lines: [line], links: [LIBRARY_LATEST], complete: true },
+                    body:
+                        refused && !credited
+                            ? { lines: [], links: [LIBRARY_LATEST], complete: false }
+                            : { lines: [line], links: [LIBRARY_LATEST], complete: true },
                 },
             );
         }
@@ -1634,38 +1653,67 @@ test("a canvas's embed text credits a stored card by its stored credits, by card
     }
 });
 
-test("a card share's embed text credits its one card alone, whatever its citation stores", async (t) => {
+test("a card share's embed text credits a refused card by its stored citation, and its own card otherwise", async (t) => {
     t.mock.method(console, 'warn', () => {});
 
-    const cited = citedBy('library-page', [
-        {
-            sources: ['OECD CRS'],
-            title: 'Health ODA',
-            credits: [{ key: 'OECD CRS', name: 'OECD CRS' }],
-        },
-    ]);
+    const oecd = {
+        sources: ['OECD CRS'],
+        title: 'Health ODA',
+        credits: [{ key: 'OECD CRS', name: 'OECD CRS' }],
+    };
     const storedOnly = recordOf({
         kind: 'card',
         slots: [],
         widgets: [{ id: 'stored', kind: 'chart', turn: 1 }],
     });
+    const live = recordOf({ kind: 'card', mode: 'live' });
+    const [refused, absent] = undrawn;
+    const pageOnly = (page: object, complete: boolean) => ({ lines: [], links: [page], complete });
 
-    for (const [record, reply, page] of [
+    for (const [label, record, reply, cardCites, body] of [
         [
+            'a stored card that states nothing',
             storedOnly,
             () => assert.fail('a stored card reads no slot'),
-            { ...PAGE_LINK, href: LIBRARY_PAGE },
+            [oecd],
+            pageOnly({ ...PAGE_LINK, href: LIBRARY_PAGE }, true),
         ],
-        ...undrawn.map(
-            (first) => [recordOf({ kind: 'card', mode: 'live' }), first, LIBRARY_LATEST] as const,
-        ),
-    ] as const) {
+        ['a card that draws nothing', live, absent, [oecd], pageOnly(LIBRARY_LATEST, true)],
+        [
+            'a refused card whose citation credits a source',
+            live,
+            refused,
+            [oecd],
+            { lines: ['Source: OECD CRS.'], links: [LIBRARY_LATEST], complete: true },
+        ],
+        [
+            'a refused card by the citation naming it',
+            live,
+            refused,
+            [{ ...oecd, card: 'c1' }],
+            { lines: ['Source: OECD CRS.'], links: [LIBRARY_LATEST], complete: true },
+        ],
+        [
+            'a refused card in an artifact with no citations',
+            live,
+            refused,
+            [],
+            pageOnly(LIBRARY_LATEST, false),
+        ],
+        [
+            'a refused card whose citation names another card',
+            live,
+            refused,
+            [{ ...oecd, card: 'gone' }],
+            pageOnly(LIBRARY_LATEST, false),
+        ],
+    ] satisfies [string, ShareRecord, () => Response, LibraryCardCite[], object][]) {
         nextCache.clear();
 
-        assert.deepEqual((await fallbackOf(record, reply, { cited })).body, {
-            lines: [],
-            links: [page],
-            complete: true,
-        });
+        assert.deepEqual(
+            (await fallbackOf(record, reply, { cited: citedBy('library-page', cardCites) })).body,
+            body,
+            label,
+        );
     }
 });

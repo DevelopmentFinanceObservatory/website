@@ -28,7 +28,7 @@ export const citableAddress = (shareId: string, slug: string | null): string =>
 /** How share `shareId` is cited: its address (`citableAddress`), and the
  *  citations the artifact holding it stored for its cards (`cardCites`), or
  *  null when no artifact stands for it. */
-export type CitedShare = { citeAs: string; cardCites: LibraryCardCite[] | null };
+export type CitedShare = { citeAs: string; cardCites: readonly LibraryCardCite[] | null };
 
 /**
  * How share `shareId` is cited, read from the Library's table: its Library

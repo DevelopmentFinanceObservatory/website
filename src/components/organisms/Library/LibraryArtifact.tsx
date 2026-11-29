@@ -30,6 +30,7 @@ import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
 import { parseProse } from '@/lib/library/prose';
 import { dataThroughText } from '@/lib/studio/dataThrough';
 import { embedPinsOf } from '@/lib/studio/embedHost';
+import type { EmbedFallback } from '@/lib/studio/embedSnippet';
 
 const pad = (index: number) => String(index + 1).padStart(2, '0');
 
@@ -109,7 +110,9 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
  * when published, one period for a card and the earliest and latest for a
  * canvas.
  *
- * `origin` is the site's own, for the citation.
+ * `pageFallback` is the embed code's text until its route answers: the link
+ * to the page the share is cited by alone (`embedPageFallback`). `origin` is
+ * the site's own, for the citation.
  * `accessed` is the day the page was rendered, which the citation names. `replacements` gives an admin
  * the Edit button under the two actions, with the artifacts on show its
  * Delete can name as the replacement.
@@ -117,12 +120,14 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
 const LibraryArtifact = ({
     artifact,
     chartData,
+    pageFallback,
     origin,
     accessed,
     replacements,
 }: {
     artifact: Artifact;
     chartData: readonly ChartData[];
+    pageFallback: EmbedFallback;
     origin: string;
     accessed: Date;
     replacements?: readonly ReplacementChoice[];
@@ -188,6 +193,7 @@ const LibraryArtifact = ({
                             canvas={artifact.kind === 'canvas'}
                             pins={embedPinsOf(chartData)}
                             download={rowDownload}
+                            pageFallback={pageFallback}
                         />
                     )}
                     {chartData.map((data) => (

@@ -21,7 +21,7 @@ import {
     withShareRevision,
 } from '@/lib/studio/embedHost';
 import { clampEmbedHeight } from '@/lib/studio/embedHeight';
-import { embedFallbackPath, embedSnippet } from '@/lib/studio/embedSnippet';
+import { type EmbedFallback, embedFallbackPath, embedSnippet } from '@/lib/studio/embedSnippet';
 
 type ImageState = 'idle' | 'writing' | 'written' | 'failed';
 
@@ -70,9 +70,11 @@ const useFrameHeight = (frameRef: React.RefObject<HTMLIFrameElement | null>) => 
  * that puts the share on another page, at its content's natural height plus
  * the embed's live strip. Opening Embed asks the share's embed text route
  * (`embedFallbackPath`, lib/studio/embedFallback) for the text and links a
- * host page keeps in its own HTML, shows the frame alone meanwhile, and adds
- * the answer when it lands. A failed or incomplete answer is asked again on
- * the next opening and after a few seconds (`useEmbedFallback`).
+ * host page keeps in its own HTML, shows `pageFallback` (the link to the
+ * artifact's page alone, `embedPageFallback`) meanwhile and when the route
+ * fails, and swaps in the answer when it lands. A failed or incomplete
+ * answer is asked again on the next opening and after a few seconds
+ * (`useEmbedFallback`).
  */
 const ArtifactEmbed = ({
     shareId,
@@ -80,6 +82,7 @@ const ArtifactEmbed = ({
     canvas,
     pins,
     download,
+    pageFallback,
     className,
 }: {
     shareId: string;
@@ -91,6 +94,7 @@ const ArtifactEmbed = ({
         href: string;
         name: string;
     } | null;
+    pageFallback: EmbedFallback;
     className: string;
 }) => {
     const frameRef = useRef<HTMLIFrameElement>(null);
@@ -229,7 +233,7 @@ const ArtifactEmbed = ({
                             origin,
                             id: shareId,
                             title,
-                            fallback: asked.fallback,
+                            fallback: asked.fallback ?? pageFallback,
                             height: snippetHeight,
                         })}
                     />

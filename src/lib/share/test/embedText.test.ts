@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { embedPageFallback } from '../../studio/embedSnippet.ts';
 import { type EmbedTextCard, embedTextOf } from '../embedText.ts';
 import type { EmbedCredit } from '../storedCredits.ts';
 
@@ -58,6 +59,12 @@ for (const [name, cards, given, expected] of [
         [],
         { kind: 'card', mode: 'snapshot', complete: false },
         { lines: [], links: [SNAPSHOT_PAGE] },
+    ],
+    [
+        "an unread card share keeps its card's CSV link beside the page link",
+        [card({ lead: null, sourceLine: null, credits: [] })],
+        { kind: 'card', mode: 'live', complete: false },
+        { lines: [], links: [LIVE_PAGE, { label: 'CSV', href: CSV }] },
     ],
     [
         'an unread canvas gets the page link alone, whatever its read cards credit',
@@ -136,3 +143,14 @@ for (const [name, cards, given, expected] of [
         });
     });
 }
+
+test("the page-link floor the embed code shows until the route answers is an unread share's text", () => {
+    for (const kind of ['card', 'canvas', 'conversation'] as const) {
+        for (const mode of ['snapshot', 'live'] as const) {
+            assert.deepEqual(
+                embedPageFallback(mode, PAGE),
+                embedTextOf([], { kind, mode, citeAs: LIBRARY, complete: false }),
+            );
+        }
+    }
+});
