@@ -3,7 +3,7 @@
 @use "breakpoints" as *;
 
 // Under the frame, on the page colour, the live line sits on the left and
-// the two actions on the right.
+// the actions on the right.
 .bar {
     @include flex(row, space-between, center);
 
@@ -36,8 +36,17 @@
 .actions {
     @include flex(row, flex-end, center);
 
+    flex-wrap: wrap;
     gap: rem(8);
     margin-left: auto;
+
+    // The data download's refusal line takes a line of its own under the
+    // buttons.
+    > [role="alert"] {
+        flex-basis: 100%;
+        margin-top: 0;
+        text-align: right;
+    }
 }
 
 // The Button atom draws no focus ring of its own.
@@ -74,8 +83,21 @@
 }
 
 // Tap targets of 44 px. The padding grows each button's box, and the
-// negative margin keeps the layout.
+// negative margin keeps the layout. The actions start a line of their own
+// under the live line and wrap from the left, the split button's two halves
+// together, with a row gap that keeps wrapped lines' targets apart.
 @include breakpoint(phone) {
+    .actions {
+        justify-content: flex-start;
+        row-gap: rem(24);
+        width: 100%;
+        margin-left: 0;
+
+        > [role="alert"] {
+            text-align: left;
+        }
+    }
+
     .action {
         padding-block: rem(12);
         margin-block: rem(-12);

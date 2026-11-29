@@ -63,6 +63,7 @@ const chart = ({
     lead: LEAD,
     dataDate: null,
     dateModified: null,
+    live: true,
     rows,
     seriesHeading: 'Country' as const,
     sources: sources.map((source) => ({ key: source.name, ...source })),
