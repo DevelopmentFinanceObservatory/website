@@ -8,8 +8,8 @@ type Context = { params: Promise<{ id: string; cardId: string }> };
 
 // GET /api/share/<id>/cards/<cardId>/data?slot=<n>&format=&bundle=
 //     [&component_id=&revision=&spec_id=&content_version=] → a file
-// The rows behind the card slot n of a share draws, from dfo-apis, read whole
-// before they are served: on the frame the slot serves now, or, with all four
+// The rows behind the card slot n of a share draws, streamed from dfo-apis as
+// they arrive: on the frame the slot serves now, or, with all four
 // pin values, on that card and frame, checked through the share's cached
 // card loads (`cachedPinCheck` in src/lib/library/chartData). Public, like
 // the link itself; 404 without a slot. See `slotDataResponse` in

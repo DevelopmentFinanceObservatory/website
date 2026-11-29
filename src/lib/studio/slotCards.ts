@@ -691,6 +691,15 @@ export const slotPinOfQuery = (query: URLSearchParams): { pin: SlotPin | null } 
     };
 };
 
+/** The 400 `request_invalid` of a query that names some of the pin values
+ *  and not the others (`slotPinOfQuery` null). */
+export const pinInvalidResponse = (): Response =>
+    requestInvalidProblem(
+        'Pin the file with component_id, revision, spec_id and content_version, or with none.',
+        undefined,
+        NO_STORE,
+    );
+
 // dfo-apis' answer for a share id or slot it does not have, an empty slot,
 // or a note's slot.
 const isNoSlot = (error: unknown): boolean =>
@@ -848,20 +857,23 @@ export const slotPinCheck =
  * gives, and a refusal answers as `readFailureResponse` maps it, with no file
  * read: 502 `backend_invalid` for a slot that serves another card or frame.
  * Some of the four without the others, or a revision that
- * is not a whole number from 1, is 400 `request_invalid`. The route's
+ * is not a whole number from 1, is 400 `request_invalid` (`pinInvalidResponse`). The route's
  * defaults are the component export's (a CSV bundle), and the request names
  * both explicitly, so the file is the one the browser asked for. dfo-apis
  * refuses a format or bundle it cannot write (JSON as a bundle, or an
- * unknown format) with 400. The file is read whole before it is served, so
- * one cut off at the call's deadline answers an error, and any refusal
- * answers as `readFailureResponse` maps it. /library/<slug>/data.csv serves
- * through this too.
+ * unknown format) with 400, and any refusal answers as `readFailureResponse`
+ * maps it. The file streams through as dfo-apis sends it, since a bundle can
+ * hold 250,000 rows, so a body cut off at the call's deadline ends the
+ * download early. With `whole`, the file is read whole before it is served,
+ * and one cut off answers an error: /library/<slug>/data.csv serves through
+ * this so, since its file may be cached publicly.
  */
 export const slotDataResponse = async (
     deps: SlotDeps,
     shareId: string,
     query: URLSearchParams,
     checkPin: PinCheck,
+    { whole = false }: { whole?: boolean } = {},
 ): Promise<Response> => {
     const shares = { ...deps.shares, signal: AbortSignal.timeout(EXPORT_DEADLINE_MS) };
     const slot = slotOfQuery(query.get('slot'));
@@ -872,11 +884,7 @@ export const slotDataResponse = async (
     }
 
     if (!pinned) {
-        return requestInvalidProblem(
-            'Pin the file with component_id, revision, spec_id and content_version, or with none.',
-            undefined,
-            NO_STORE,
-        );
+        return pinInvalidResponse();
     }
 
     const { pin } = pinned;
@@ -898,7 +906,7 @@ export const slotDataResponse = async (
         pick(upstream.headers, EXPORT_HEADERS, headers);
         dropEncodedLength(upstream.headers, headers);
 
-        return new Response(await bodyBytes(upstream), { headers });
+        return new Response(whole ? await bodyBytes(upstream) : upstream.body, { headers });
     } catch (error) {
         if (!(error instanceof BackendError || error instanceof SharesError)) {
             throw error;

@@ -1683,6 +1683,14 @@ span.slotMarked {
     [data-open="true"] svg {
         rotate: 180deg;
     }
+
+    // The global `*:focus { outline: none }` (styles/main.scss) hides the
+    // ring, and the Button atom draws none. The ring takes the text colour
+    // the row inherits, light on Search's dark page and charcoal elsewhere.
+    > :focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 2px;
+    }
 }
 
 .downloadError {
