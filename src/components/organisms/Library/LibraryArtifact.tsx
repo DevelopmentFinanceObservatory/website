@@ -27,7 +27,7 @@ import {
     textUpdated,
 } from '@/lib/library/artifact';
 import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
-import { libraryEmbedText } from '@/lib/library/embedCode';
+import { libraryEmbedText, libraryEmbedTextPath } from '@/lib/library/embedCode';
 import { parseProse } from '@/lib/library/prose';
 import { dataThroughText } from '@/lib/studio/dataThrough';
 
@@ -185,6 +185,7 @@ const LibraryArtifact = ({
                             fallback={libraryEmbedText(artifact, chartData, {
                                 complete: chartsComplete,
                             })}
+                            fallbackPath={libraryEmbedTextPath(artifact.slug)}
                         />
                     )}
                     {chartData.map((data) => (

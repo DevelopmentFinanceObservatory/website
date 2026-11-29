@@ -72,6 +72,7 @@ import {
     licenceOf,
 } from '../structuredData.ts';
 import { artifactPath, type LibraryArtifact } from './artifact.ts';
+import { libraryEmbedText } from './embedCode.ts';
 
 const REVALIDATE_SECONDS = 300;
 
@@ -669,6 +670,42 @@ export const libraryChartRead = async (
 export const libraryChartData = async (
     ...args: Parameters<typeof libraryChartRead>
 ): Promise<LibraryChartData[]> => (await libraryChartRead(...args)).charts;
+
+/**
+ * The answer of `GET /library/<slug>/embed-text`: `libraryEmbedText` for
+ * `artifact` from `libraryChartRead`, which waits `FILL_DEADLINE_MS` for the
+ * cards, since the page's Embed shows its own text meanwhile. An answer is
+ * not stored, so an incomplete one is read afresh when asked again. No
+ * artifact (an unknown or withdrawn one, or one the page would not show) and
+ * a data artifact, which has no embed, are 404.
+ */
+export const libraryEmbedTextResponse = async (
+    backend: SharesBackend,
+    artifact: (ChartArtifact & Pick<LibraryArtifact, 'kind' | 'mode'>) | null,
+    origin: string,
+    { waitUntil }: { waitUntil?: (pending: Promise<unknown>) => void } = {},
+): Promise<Response> => {
+    if (artifact === null || artifact.kind === 'data') {
+        return problem({
+            status: 404,
+            code: 'not_found',
+            detail: 'There is no Library artifact with an embed at this address.',
+            retryable: false,
+            headers: { 'Cache-Control': 'no-store' },
+        });
+    }
+
+    const { charts, complete } = await libraryChartRead(backend, artifact, origin, {
+        deadlineMs: FILL_DEADLINE_MS,
+        fillMs: FILL_DEADLINE_MS,
+        waitUntil,
+    });
+
+    // Only the page's Embed asks it, so search engines leave it unindexed.
+    return Response.json(libraryEmbedText(artifact, charts, { complete }), {
+        headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
+    });
+};
 
 type Failure = { code: string; retryable?: boolean; status?: number; retryAfterS?: number };
 

@@ -45,6 +45,11 @@ const unpinned = (href: string): string => {
 
 const isText = (line: string | null): line is string => !!line;
 
+/** The route that answers `libraryEmbedText` for the artifact at `slug`
+ *  with a longer wait for its cards than the page gives, which the page's
+ *  Embed asks while its own text is not `complete`. */
+export const libraryEmbedTextPath = (slug: string): string => `${artifactPath(slug)}/embed-text`;
+
 /** The text after `artifact`'s frame, from `charts`, the cards its page
  *  shows, and whether the page read every card (`complete`). */
 export const libraryEmbedText = (

@@ -7,6 +7,7 @@ import EmbedFrame from './EmbedFrame';
 
 import Button from '@/components/atoms/Button/Button';
 import CodeBox from '@/components/molecules/CodeBox/CodeBox';
+import { useEmbedFallback } from '@/hooks/useEmbedFallback';
 import {
     type EmbedFoot,
     embedFootAck,
@@ -57,19 +58,24 @@ const useFrameHeight = (frameRef: React.RefObject<HTMLIFrameElement | null>) => 
  * canvas has no one card to photograph and offers none. Embed shows the code
  * that puts the share on another page, at its content's natural height plus
  * the embed's live strip, followed by `fallback`: the text and links a host
- * page keeps in its own HTML (lib/library/embedCode).
+ * page keeps in its own HTML (lib/library/embedCode). While `fallback` is
+ * not `complete`, opening Embed asks `fallbackPath` for the full text, shows
+ * the code with `fallback` meanwhile, and swaps in a complete answer. A
+ * failed or incomplete answer is asked again on the next opening.
  */
 const ArtifactEmbed = ({
     shareId,
     title,
     canvas,
     fallback,
+    fallbackPath,
     className,
 }: {
     shareId: string;
     title: string;
     canvas: boolean;
     fallback: EmbedFallback;
+    fallbackPath: string;
     className: string;
 }) => {
     const frameRef = useRef<HTMLIFrameElement>(null);
@@ -80,6 +86,10 @@ const ArtifactEmbed = ({
     const [contentHeight, setContentHeight] = useState<number | null>(null);
     const frameHeight = useFrameHeight(frameRef);
     const embedId = useId();
+    const asked = useEmbedFallback(fallback.complete ? null : fallbackPath, embedOpen);
+    // An answer replaces the page's text only when it is complete, so the
+    // code never loses the page link to a failed read.
+    const shownFallback = asked.fallback?.complete ? asked.fallback : fallback;
 
     useEffect(() => {
         if (image !== 'writing' && image !== 'written') {
@@ -187,10 +197,13 @@ const ArtifactEmbed = ({
                             origin,
                             id: shareId,
                             title,
-                            fallback,
+                            fallback: shownFallback,
                             height: snippetHeight,
                         })}
                     />
+                )}
+                {embedOpen && asked.asking && (
+                    <p className={styles.embedText}>Adding the source and links…</p>
                 )}
             </div>
         </>
