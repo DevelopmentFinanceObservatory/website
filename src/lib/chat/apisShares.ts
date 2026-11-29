@@ -441,28 +441,37 @@ export const readShareHistory = async (
     return { served: body['served'].map(servedOf), next };
 };
 
-// A slot route's query naming `frame`, which dfo-apis takes as `spec_id`
-// and `content_version` together.
-const frameQuery = (frame: FrameRef | null): Record<string, string> =>
-    frame ? { spec_id: frame.spec_id, content_version: frame.content_version } : {};
+/** A named read of a slot: the card the reader drew and the frame it was
+ *  drawn on, which dfo-apis checks together. One value holds both, so no
+ *  read names a frame without its card. */
+export type SlotPin = { card: CardRef; frame: FrameRef };
+
+// A slot route's query naming `pin`: `component_id` and `revision` beside
+// `spec_id` and `content_version`, as dfo-apis takes them together.
+const pinQuery = (pin: SlotPin | null): Record<string, string> =>
+    pin
+        ? {
+              component_id: pin.card.component_id,
+              revision: String(pin.card.revision),
+              spec_id: pin.frame.spec_id,
+              content_version: pin.frame.content_version,
+          }
+        : {};
 
 /** Slot `slot` (from 1) of a share: its card drawn on the frame the slot
  *  serves. Reading it is what has dfo-apis check a live slot for newer data,
  *  at most once per 15 minutes, and record the frame in the share's history.
- *  With `frame`, dfo-apis draws the card on that frame without the check,
- *  when the slot served its card on it. A frame it never served is 404
- *  `frame_not_served`, and one DFO no longer holds is 410 `frame_expired`.
- *  `ifNoneMatch` goes to dfo-apis as it came. */
+ *  With `pin`, dfo-apis draws the card on the pinned frame without the
+ *  check, when the slot holds the pinned card and served it on that frame.
+ *  Any other pin is 404 `frame_not_served`, and a frame DFO no longer holds
+ *  is 410 `frame_expired`. `ifNoneMatch` goes to dfo-apis as it came. */
 export const readSlotCard = async (
     backend: SharesBackend,
     id: string,
     slot: number,
-    {
-        ifNoneMatch = null,
-        frame = null,
-    }: { ifNoneMatch?: string | null; frame?: FrameRef | null } = {},
+    { ifNoneMatch = null, pin = null }: { ifNoneMatch?: string | null; pin?: SlotPin | null } = {},
 ): Promise<SlotCard> => {
-    const query = new URLSearchParams(frameQuery(frame));
+    const query = new URLSearchParams(pinQuery(pin));
     const res = await send(
         backend,
         `${sharePath(id)}/slots/${slot}${query.size ? `?${query}` : ''}`,
@@ -483,7 +492,7 @@ export const readSlotCard = async (
 };
 
 /** The rows behind slot `slot`'s card on the frame the slot serves, or on
- *  `frame` as `readSlotCard` names one, as a file. dfo-apis' slot data route
+ *  `pin` as `readSlotCard` names one, as a file. dfo-apis' slot data route
  *  takes the same `format` and `bundle` as the component export (a bundle is
  *  refused for JSON) and refuses a value it cannot write with 400, so both
  *  go through as given. */
@@ -491,11 +500,11 @@ export const readSlotFile = async (
     backend: SharesBackend,
     id: string,
     slot: number,
-    { format, bundle, frame = null }: { format: string; bundle: string; frame?: FrameRef | null },
+    { format, bundle, pin = null }: { format: string; bundle: string; pin?: SlotPin | null },
 ): Promise<Response> =>
     send(
         backend,
-        `${sharePath(id)}/slots/${slot}/data?${new URLSearchParams({ format, bundle, ...frameQuery(frame) })}`,
+        `${sharePath(id)}/slots/${slot}/data?${new URLSearchParams({ format, bundle, ...pinQuery(pin) })}`,
     );
 
 /** Take down the share `id` with its write token. */
@@ -598,10 +607,16 @@ const SWITCHABLE_KINDS: readonly ShareKind[] = ['canvas', 'card'];
  * refuses (`not_found`, `write_token_*`), so the answer does not reveal
  * which ids are taken. The stored token is dropped only in those cases.
  * `unsupported_kind` answers a switch of a search or conversation share.
- * Any other refusal throws with its code, and the token stays.
+ * Any other refusal throws with its code, and the token stays. A write that
+ * is `done` calls `expire` with the share's id, so the site's caches of the
+ * share read dfo-apis again.
  */
 export const ownerShareWrite = async (
-    { db, backend }: { db: ShareTokenDb; backend: SharesBackend },
+    {
+        db,
+        backend,
+        expire,
+    }: { db: ShareTokenDb; backend: SharesBackend; expire: (shareId: string) => void },
     { shareId, userId, action }: { shareId: string; userId: string; action: 'snapshot' | 'delete' },
 ): Promise<'done' | 'not_found' | 'unsupported_kind'> => {
     if (!SHARE_ID.test(shareId)) {
@@ -638,6 +653,7 @@ export const ownerShareWrite = async (
         }
 
         await deleteShareToken(db, { shareId, userId });
+        expire(shareId);
 
         return 'not_found';
     }
@@ -645,6 +661,8 @@ export const ownerShareWrite = async (
     if (action === 'delete') {
         await deleteShareToken(db, { shareId, userId });
     }
+
+    expire(shareId);
 
     return 'done';
 };

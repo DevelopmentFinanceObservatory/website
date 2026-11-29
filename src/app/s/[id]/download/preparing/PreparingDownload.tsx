@@ -121,8 +121,10 @@ const PreparingDownload = ({
                 <>
                     <h1 className={styles.title}>The download could not be prepared</h1>
                     <p className={styles.lead}>
-                        <Link href={`/s/${encodeURIComponent(shareId)}`}>Open the share</Link> to
-                        download the data from the page.
+                        <Link href={`/s/${encodeURIComponent(shareId)}`} prefetch={false}>
+                            Open the share
+                        </Link>{' '}
+                        to download the data from the page.
                     </p>
                 </>
             )}
