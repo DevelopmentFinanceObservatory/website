@@ -5,6 +5,7 @@ import {
     type BoundEntity,
     choicesNeedOptions,
     DEFAULT_DOWNLOAD_CHOICES,
+    downloadButtonLabel,
     enrichmentGroups,
     inFileNote,
     mintColumns,
@@ -463,5 +464,47 @@ test.describe('totalsNote says where the totals of the roles in long_layout_tota
                 assert.equal(note, null);
             }
         });
+    }
+});
+
+test('downloadButtonLabel names the file that arrives', () => {
+    const base = {
+        downloading: false,
+        progress: null,
+        formatLabel: 'CSV',
+        bundleOffered: true,
+        bundle: true,
+    };
+    const rows = [
+        { name: 'bundle on', args: base, label: 'Download CSV (zip)' },
+        { name: 'bundle off', args: { ...base, bundle: false }, label: 'Download CSV' },
+        {
+            name: 'bundle not offered',
+            args: { ...base, bundleOffered: false },
+            label: 'Download CSV',
+        },
+        {
+            name: 'another format',
+            args: { ...base, formatLabel: 'Parquet' },
+            label: 'Download Parquet (zip)',
+        },
+        {
+            name: 'downloading without progress',
+            args: { ...base, downloading: true },
+            label: 'Preparing…',
+        },
+        {
+            name: 'downloading with progress',
+            args: {
+                ...base,
+                downloading: true,
+                progress: { rows_written: 1234, estimate_rows: 2500000 },
+            },
+            label: '1,234 of 2,500,000 rows written',
+        },
+    ];
+
+    for (const row of rows) {
+        assert.equal(downloadButtonLabel(row.args as never), row.label, row.name);
     }
 });

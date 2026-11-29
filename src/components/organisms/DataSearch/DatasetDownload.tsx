@@ -6,7 +6,7 @@ import type { DatasetDownloadState } from './useDatasetDownload';
 
 import Button from '@/components/atoms/Button/Button';
 import { followsNatively } from '@/lib/download';
-import { operationProgressText } from '@/lib/search/view';
+import { downloadButtonLabel } from '@/lib/search/downloadOptions';
 
 /** What the sheet and its dialog read: Search's useDatasetDownload and a
  *  Studio card's useCardDownload both return it. */
@@ -68,13 +68,14 @@ const DatasetDownload = ({
     hydrated?: boolean;
     name?: string | null;
 }) => {
-    const label = state.downloading
-        ? state.progress
-            ? operationProgressText(state.progress)
-            : 'Preparing…'
-        : `Download ${
-              state.formatChoices.find((entry) => entry.id === state.format)?.label ?? state.format
-          }`;
+    const label = downloadButtonLabel({
+        downloading: state.downloading,
+        progress: state.progress,
+        formatLabel:
+            state.formatChoices.find((entry) => entry.id === state.format)?.label ?? state.format,
+        bundleOffered: state.bundleOffered,
+        bundle: state.bundle,
+    });
     const look = bordered
         ? ({ variant: 'bordered', small: true } as const)
         : ({ full: true } as const);

@@ -16,6 +16,8 @@ import {
     type DatasetFormat,
     type DatasetOutputOptions,
 } from './searchClient.ts';
+import type { OperationProgress } from './operationPoll.ts';
+import { operationProgressText } from './view.ts';
 
 export type DownloadChoices = {
     format: DatasetFormat;
@@ -150,6 +152,31 @@ export const formatChoicesFor = (options: DatasetOutputOptions | null | undefine
     return live.length
         ? DATASET_FORMATS.filter((entry) => live.includes(entry.id))
         : DATASET_FORMATS;
+};
+
+/**
+ * The Download button's label: the progress or "Preparing…" while a download
+ * runs, otherwise "Download <format label>", with " (zip)" while the bundle
+ * is offered and on, since the file that arrives is a zip.
+ */
+export const downloadButtonLabel = ({
+    downloading,
+    progress,
+    formatLabel,
+    bundleOffered,
+    bundle,
+}: {
+    downloading: boolean;
+    progress: OperationProgress | null;
+    formatLabel: string;
+    bundleOffered: boolean;
+    bundle: boolean;
+}): string => {
+    if (downloading) {
+        return progress ? operationProgressText(progress) : 'Preparing…';
+    }
+
+    return `Download ${formatLabel}${bundleOffered && bundle ? ' (zip)' : ''}`;
 };
 
 /**
