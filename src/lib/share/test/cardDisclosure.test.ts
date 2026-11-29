@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { CardFacts, Row } from '../cardFacts.ts';
-import { cardDisclosureOf, type DisclosedCard } from '../cardDisclosure.ts';
+import { cardDataSummary, cardDisclosureOf, type DisclosedCard } from '../cardDisclosure.ts';
 
 const PIN = {
     card: { component_id: 'cmp_test', revision: 2 },
@@ -105,5 +105,51 @@ for (const [label, input, expected] of [
             ),
             expected,
         );
+    });
+}
+
+// Each row: what the heading names, the heading, the window and the summary.
+for (const [label, heading, window, expected] of [
+    [
+        'the same years as a span',
+        'Aid to Kenya, 2015 to 2024',
+        { start: '2015', end: '2024' },
+        'Aid to Kenya, 2015 to 2024',
+    ],
+    [
+        'the same years with a dash',
+        'Aid to Kenya (2015–2024)',
+        { start: '2015', end: '2024' },
+        'Aid to Kenya (2015–2024)',
+    ],
+    [
+        'the single year of a one-year window',
+        'Aid to Kenya in 2024',
+        { start: '2024', end: '2024' },
+        'Aid to Kenya in 2024',
+    ],
+    [
+        'other years',
+        'Aid to Kenya, 2010 to 2024',
+        { start: '2015', end: '2024' },
+        'Aid to Kenya, 2010 to 2024 (2015–2024)',
+    ],
+    [
+        'a span holding the one year of the window',
+        'Aid to Kenya, 2010 to 2024',
+        { start: '2024', end: '2024' },
+        'Aid to Kenya, 2010 to 2024 (2024)',
+    ],
+    [
+        'a fiscal year starting on the year of the window',
+        'Aid to Kenya, 2024-25',
+        { start: '2024', end: '2024' },
+        'Aid to Kenya, 2024-25 (2024)',
+    ],
+    ['no years', 'Aid to Kenya', { start: '2015', end: '2024' }, 'Aid to Kenya (2015–2024)'],
+    ['nothing, with no window', 'Aid to Kenya', null, 'Aid to Kenya'],
+] as const) {
+    test(`a card data summary under a heading naming ${label}`, () => {
+        assert.equal(cardDataSummary(heading, window), expected);
     });
 }

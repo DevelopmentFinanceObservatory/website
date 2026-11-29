@@ -14,6 +14,7 @@ import { pinQuery, type SlotPin } from '../chat/apisShares.ts';
 import type { CardRef, Widget } from '../chat/widgets.ts';
 import { licenceOf, type Licence } from '../structuredData.ts';
 import type { SharedCardAddress } from '../studio/cardDownload.ts';
+import { formatWindow } from '../studio/period.ts';
 import {
     type CardFacts,
     type ChartTable,
@@ -106,6 +107,38 @@ export type CardDisclosure = Omit<ChartTable, 'window'> & {
  *  frame. */
 export const pinnedCsvHref = (path: string, query: Record<string, string>, pin: SlotPin): string =>
     `${path}?${new URLSearchParams({ ...query, ...pinQuery(pin) })}`;
+
+// A year, or a span of years written "2015 to 2024", "2015–2024" or
+// "2015-2024", standing on its own: a year beside another digit, a slash or
+// a dash ("2015-16", "2018/2022") is no match.
+const YEAR_SPAN = /(?<![\d/–-])(\d{4})(?:\s*(?:–|-|\bto\b)\s*(\d{4}))?(?![\d/–-])/g;
+const YEAR = /^\d{4}$/;
+
+/**
+ * The summary line of a card's data disclosure: `heading`, then the periods
+ * the table spans in brackets, left out when the card has none or when
+ * `heading` already names the same years, as a single year when the window
+ * starts and ends on it or as a span from its first year to its last. The
+ * check reads the heading's text, since a title is free text the share or
+ * the card wrote, with no period field behind it.
+ */
+export const cardDataSummary = (
+    heading: string,
+    window: { start: string; end: string } | null,
+): string => {
+    if (!window) {
+        return heading;
+    }
+
+    const named =
+        YEAR.test(window.start) &&
+        YEAR.test(window.end) &&
+        [...heading.matchAll(YEAR_SPAN)].some(
+            ([, start, end = start]) => start === window.start && end === window.end,
+        );
+
+    return named ? heading : `${heading} (${formatWindow(window)})`;
+};
 
 const creditsOf = (sources: readonly CardCredit[], computed: boolean): CardCredit[] =>
     sources.length
