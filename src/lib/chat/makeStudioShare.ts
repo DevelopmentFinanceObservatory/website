@@ -4,12 +4,14 @@ import { studioShareBody, type StudioShareBody } from './sharePayload.ts';
 
 /**
  * Make the Studio share `share` through `create`. dfo-apis pins each slot's
- * frame on create and refuses `frame_unavailable` when one has aged out of
- * retention, so a slotted snapshot canvas or conversation share refused so
- * is made once more with every card stored, as `share_frames_unavailable`
- * logs. A retryable `frame_unavailable`, a derived frame whose recipe is
- * still being written, passes through, since asking again can pin it. A card share takes at least one card and a live share a slot for
- * each, so neither has a stored form.
+ * frame on create and refuses `frame_unavailable` with cause `expired` when
+ * one has aged out of retention, so a slotted snapshot canvas or conversation
+ * share refused so is made once more with every card stored, as
+ * `share_frames_unavailable` logs. Every other refusal passes through: a
+ * revoked or quarantined frame must not publish its saved values, and a
+ * derived frame whose recipe is still being written may pin on a later ask. A
+ * card share takes at least one card and a live share a slot for each, so
+ * neither has a stored form.
  */
 export const makeStudioShare = async <T>(
     request: StudioShareRequest,
@@ -25,7 +27,7 @@ export const makeStudioShare = async <T>(
             !storable ||
             !(error instanceof SharesError) ||
             error.code !== 'frame_unavailable' ||
-            error.retryable
+            error.causeCode !== 'expired'
         ) {
             throw error;
         }

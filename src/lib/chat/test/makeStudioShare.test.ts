@@ -55,13 +55,18 @@ const backendOf = (refusal: Response) => {
     };
 };
 
-test('a snapshot whose frames cannot be pinned is made again with every card stored', async () => {
+/** A `frame_unavailable` problem body as dfo-apis answers it for `cause`. */
+const frameUnavailable = (cause: string, retryable: boolean) =>
+    Response.json(
+        { code: 'frame_unavailable', retryable, cause: { code: cause } },
+        { status: 404 },
+    );
+
+test('a snapshot whose frames expired is made again with every card stored', async () => {
     for (const kind of ['conversation', 'canvas'] as const) {
         const request = { saved, kind, mode: 'snapshot' as const };
         const share = studioShareBody(request);
-        const { backend, bodies } = backendOf(
-            Response.json({ code: 'frame_unavailable', retryable: false }, { status: 404 }),
-        );
+        const { backend, bodies } = backendOf(frameUnavailable('expired', true));
 
         assert.ok(!('unslotted' in share));
 
@@ -75,14 +80,23 @@ test('a snapshot whose frames cannot be pinned is made again with every card sto
     }
 });
 
-test('a share refused for another reason, or for a frame still being made, is not made again', async () => {
-    for (const [code, status] of [
-        ['allowance_exhausted', 429],
-        ['frame_unavailable', 404],
-    ] as const) {
+test('a share refused for any reason but an expired frame is not made again', async () => {
+    const refusals: [string, Response, string | undefined][] = [
+        ['revoked', frameUnavailable('revoked', false), 'revoked'],
+        ['quarantined', frameUnavailable('quarantined', false), 'quarantined'],
+        ['recipe_pending', frameUnavailable('recipe_pending', true), 'recipe_pending'],
+        ['unknown', frameUnavailable('unknown', false), 'unknown'],
+        [
+            'allowance_exhausted',
+            Response.json({ code: 'allowance_exhausted', retryable: true }, { status: 429 }),
+            undefined,
+        ],
+    ];
+
+    for (const [name, refusal, cause] of refusals) {
         const request = { saved, kind: 'conversation' as const, mode: 'snapshot' as const };
         const share = studioShareBody(request);
-        const { backend, bodies } = backendOf(Response.json({ code, retryable: true }, { status }));
+        const { backend, bodies } = backendOf(refusal);
 
         assert.ok(!('unslotted' in share));
 
@@ -90,8 +104,9 @@ test('a share refused for another reason, or for a frame still being made, is no
             createShare(backend, body),
         ).catch((error: unknown) => error);
 
-        assert.ok(refused instanceof SharesError, code);
-        assert.equal(refused.code, code);
-        assert.equal(bodies.length, 1, code);
+        assert.ok(refused instanceof SharesError, name);
+        assert.equal(refused.code, cause ? 'frame_unavailable' : 'allowance_exhausted', name);
+        assert.equal(refused.causeCode, cause, name);
+        assert.equal(bodies.length, 1, name);
     }
 });

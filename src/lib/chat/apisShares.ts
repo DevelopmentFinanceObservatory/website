@@ -61,6 +61,8 @@ export class SharesError extends Error {
     readonly status?: number;
     readonly retryable: boolean;
     readonly retryAfterS?: number;
+    /** The problem body's `cause.code`, such as `expired` on a `frame_unavailable`. */
+    readonly causeCode?: string;
 
     constructor(
         code: string,
@@ -68,7 +70,8 @@ export class SharesError extends Error {
             status,
             retryable = false,
             retryAfterS,
-        }: { status?: number; retryable?: boolean; retryAfterS?: number } = {},
+            causeCode,
+        }: { status?: number; retryable?: boolean; retryAfterS?: number; causeCode?: string } = {},
     ) {
         super(`dfo-apis shares: ${code}`);
         this.name = 'SharesError';
@@ -76,6 +79,7 @@ export class SharesError extends Error {
         this.status = status;
         this.retryable = retryable;
         this.retryAfterS = retryAfterS;
+        this.causeCode = causeCode;
     }
 }
 
@@ -163,10 +167,12 @@ const refusalOf = async (res: Response): Promise<SharesError> => {
     const body = asRecord(await res.json().catch(() => null));
     const code = body?.['code'];
     const wait = Number(res.headers.get('retry-after'));
+    const cause = asRecord(body?.['cause'])?.['code'];
 
     return new SharesError(typeof code === 'string' && CODE.test(code) ? code : 'backend_refused', {
         status: res.status,
         retryable: body?.['retryable'] === true,
+        ...(typeof cause === 'string' && CODE.test(cause) ? { causeCode: cause } : {}),
         ...(Number.isFinite(wait) && wait > 0 ? { retryAfterS: wait } : {}),
     });
 };
