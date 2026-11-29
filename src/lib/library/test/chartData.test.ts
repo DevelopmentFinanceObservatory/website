@@ -34,10 +34,10 @@ import {
     slotPinOfQuery,
     slotRefreshResponse,
 } from '../../studio/slotCards.ts';
+import { cachedPinCheck } from '../../share/cachedReads.ts';
 import { shareCacheTag } from '../../share/cardLoad.ts';
 import type { LibraryCardCite } from '../artifact.ts';
 import {
-    cachedPinCheck,
     libraryChartsOf,
     libraryChartData,
     libraryChartRead,

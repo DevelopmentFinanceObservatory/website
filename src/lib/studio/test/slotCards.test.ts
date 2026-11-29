@@ -14,7 +14,7 @@ import {
 } from '../../chat/apisShares.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import { studioShareBody } from '../../chat/sharePayload.ts';
-import { cachedPinCheck } from '../../library/chartData.ts';
+import { cachedPinCheck } from '../../share/cachedReads.ts';
 import { publishedCards } from '../../library/publish.ts';
 import {
     createdDataCardIds,
