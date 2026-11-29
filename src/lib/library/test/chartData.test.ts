@@ -31,7 +31,7 @@ import {
 import { shareCacheTag } from '../../share/cardLoad.ts';
 import type { LibraryCardCite } from '../artifact.ts';
 import {
-    chartDataOf,
+    libraryChartsOf,
     libraryChartData,
     libraryChartRead,
     libraryCsvResponse,
@@ -404,7 +404,7 @@ test('a card with no sources has no source line', async () => {
     assert.equal((await leadAndSources(undefined, [], { ...artifact, sources: [] }))[1], null);
 });
 
-// A chart as `chartDataOf` takes it, with `sources` of its own.
+// A chart as `libraryChartsOf` takes it, with `sources` of its own.
 const shownChart = (sources: { name: string; url: string | null; licence: string | null }[]) => ({
     id: 'a',
     position: 1,
@@ -435,8 +435,10 @@ const shownChart = (sources: { name: string; url: string | null; licence: string
 test("the artifact's sources stand in for a single chart, and for no chart of a canvas", () => {
     const bare = shownChart([]);
     const line = (single: boolean) =>
-        chartDataOf(bare, artifact, ORIGIN, { single })?.sourceLine ?? null;
-    const second = chartDataOf({ ...bare, position: 2 }, artifact, ORIGIN, { single: false });
+        libraryChartsOf([bare], artifact, ORIGIN, { single })[0]?.sourceLine ?? null;
+    const [second] = libraryChartsOf([{ ...bare, position: 2 }], artifact, ORIGIN, {
+        single: false,
+    });
 
     assert.equal(line(true), 'Source: World Development Indicators.');
     assert.equal(line(false), null);
@@ -445,9 +447,12 @@ test("the artifact's sources stand in for a single chart, and for no chart of a 
     assert.equal(second.dataset.license, undefined);
     assert.doesNotMatch(second.dataset.description, /Source:|World Development Indicators/);
     assert.equal(
-        chartDataOf(shownChart([{ name: 'OECD', url: null, licence: null }]), artifact, ORIGIN, {
-            single: false,
-        })?.sourceLine,
+        libraryChartsOf(
+            [shownChart([{ name: 'OECD', url: null, licence: null }])],
+            artifact,
+            ORIGIN,
+            { single: false },
+        )[0]?.sourceLine,
         'Source: OECD.',
     );
 });
