@@ -175,7 +175,8 @@ export const readSlotTarget = async (
         const read = await readSlotCard(backend, shareId, target.slot, { pin });
 
         if (!read.body) {
-            throw new SharesError('backend_invalid');
+            // `readSlotCard` returns no body only for a 304.
+            throw new SharesError('backend_invalid', { status: 304 });
         }
 
         const { card } = componentReadOf(read.body);

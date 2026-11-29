@@ -204,6 +204,42 @@ test('each read is classified by what dfo-apis answers', async (t) => {
             ],
         },
         {
+            name: 'a snapshot slot that answers another card on its pinned frame',
+            mode: 'snapshot',
+            answers: {
+                share: () => Response.json(record({ mode: 'snapshot' })),
+                card: () =>
+                    Response.json({ ...slotRead('cmp_other', 2, DATASET_FRAME), retention: null }),
+            },
+            failures: [
+                {
+                    ...cardRead,
+                    class: 'refused',
+                    status: null,
+                    code: 'backend_invalid',
+                    retryable: false,
+                },
+            ],
+        },
+        {
+            name: 'a snapshot slot that answers another revision on its pinned frame',
+            mode: 'snapshot',
+            answers: {
+                share: () => Response.json(record({ mode: 'snapshot' })),
+                card: () =>
+                    Response.json({ ...slotRead('cmp_a', 3, DATASET_FRAME), retention: null }),
+            },
+            failures: [
+                {
+                    ...cardRead,
+                    class: 'refused',
+                    status: null,
+                    code: 'backend_invalid',
+                    retryable: false,
+                },
+            ],
+        },
+        {
             name: "a share in another mode than the artifact's",
             answers: { share: () => Response.json(record({ mode: 'snapshot' })) },
             failures: [
