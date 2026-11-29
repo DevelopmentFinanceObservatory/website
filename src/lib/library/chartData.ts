@@ -58,11 +58,11 @@ import type { SharedCardAddress } from '../studio/cardDownload.ts';
 import { formatPeriod } from '../studio/period.ts';
 import { problem } from '../proxy/problem.ts';
 import {
-    PASSED_REFUSALS,
     type PinCheck,
     pinInvalidResponse,
     pinLoadFailure,
     readFailureResponse,
+    refusalFailure,
     shownDataCardIds,
     shownPageCards,
     slotDataResponse,
@@ -832,29 +832,16 @@ const noData = (): Response =>
         headers: { 'Cache-Control': 'no-store' },
     });
 
-// The CSV route's answer to a refusal the cache holds: its own status when
-// it is one of `PASSED_REFUSALS`, and 404 `not_found` for any other,
-// `backend_invalid` (an answer outside dfo-apis' shape, with no status)
-// included, since the card has no data to serve and asking again will not
-// change that.
+// The CSV route's answer to a refusal the cache holds (`refusalFailure`).
 const storedRefusalResponse = (refusal: { status: number | undefined; code: string }): Response =>
-    PASSED_REFUSALS.some((status) => status === refusal.status)
-        ? readFailureResponse({ ...refusal, retryable: false })
-        : noData();
+    readFailureResponse(refusalFailure(refusal));
 
-// A card load's answer as the CSV route gives it, or null for one that
-// draws rows, whose file the route serves.
+// A card load's answer as the CSV route gives it (`pinLoadFailure`), or null
+// for one that draws rows, whose file the route serves.
 const loadResponse = (load: CardLoad): Response | null => {
-    switch (load.state) {
-        case 'refused':
-            return storedRefusalResponse(load);
-        case 'unavailable':
-            return readFailureResponse(load);
-        case 'absent':
-            return noData();
-        case 'drawn':
-            return load.facts.rows.length ? null : noData();
-    }
+    const failure = pinLoadFailure(load);
+
+    return failure && readFailureResponse(failure);
 };
 
 // The card a request names, with its load when finding it took one: card

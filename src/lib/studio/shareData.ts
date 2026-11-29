@@ -22,14 +22,7 @@
  */
 
 import { requestHost } from '../apiKeys/sameOrigin.ts';
-import {
-    bodyBytes,
-    readShare,
-    readSlotFile,
-    type ShareRecord,
-    type SharesBackend,
-    type SlotPin,
-} from '../chat/apisShares.ts';
+import type { ShareRecord, SlotPin } from '../chat/apisShares.ts';
 import type { Widget } from '../chat/widgets.ts';
 import { type CardFacts, cardFactsOf } from '../share/cardFacts.ts';
 import {
@@ -38,24 +31,9 @@ import {
     type DisclosedCard,
     pinnedCsvHref,
 } from '../share/cardDisclosure.ts';
-import {
-    cachedCardLoad,
-    type CardLoad,
-    isReadFailure,
-    slotTargetOf,
-    snapshotHoldsPin,
-} from '../share/cardLoad.ts';
-import { EXPORT_DEADLINE_MS } from '../share/readBudgets.ts';
-import { problem, requestInvalidProblem } from '../proxy/problem.ts';
+import { cachedPinCheck } from '../library/chartData.ts';
 import { dataCardsOf, type SharedView } from './liveCards.ts';
-import {
-    pageCards,
-    PASSED_REFUSALS,
-    readFailureResponse,
-    slotOfQuery,
-    slotPinOfQuery,
-    type SlotDeps,
-} from './slotCards.ts';
+import { slotDataResponse, type SlotDeps } from './slotCards.ts';
 
 /** One data card of a share's page as `cardDisclosureOf` shows it. */
 export type ShareChartData = CardDisclosure;
@@ -165,135 +143,48 @@ const citeOrigin = (request: Request): string => {
     return `${protocol ? `${protocol}:` : url.protocol}//${host}`;
 };
 
-const NO_STORE = { 'Cache-Control': 'no-store' };
-
-const notFound = (code: string, detail: string): Response =>
-    problem({ status: 404, code, detail, retryable: false, headers: NO_STORE });
-
-// A pinned card's load as the CSV route answers it, or null for one that
-// draws rows, whose file the route serves.
-const pinnedLoadResponse = (load: CardLoad): Response | null => {
-    switch (load.state) {
-        case 'refused':
-            return PASSED_REFUSALS.some((status) => status === load.status)
-                ? readFailureResponse(load)
-                : notFound('not_found', 'The card has no data file to serve.');
-        case 'unavailable':
-            return readFailureResponse(load);
-        case 'absent':
-            return notFound('not_found', 'The card has no data file to serve.');
-        case 'drawn':
-            return load.facts.rows.length
-                ? null
-                : notFound('not_found', 'The card has no data file to serve.');
-    }
-};
-
-// What a pinned request is refused with before its file is read, or null:
-// 404 `not_found` for a share dfo-apis does not have or a slot its page does
-// not draw, 404 `frame_not_served` for a snapshot whose slot holds another
-// card, and the answer `pinnedLoadResponse` gives the card's load on the pin.
-const pinRefusal = async (
-    shares: SharesBackend,
-    shareId: string,
-    slot: number,
-    pin: SlotPin,
-): Promise<Response | null> => {
-    const record = await readShare(shares, shareId);
-
-    if (!record) {
-        return notFound('not_found', 'There is no such shared card.');
-    }
-
-    if (record.mode === 'snapshot' && !snapshotHoldsPin(slotTargetOf(record, slot), pin)) {
-        return notFound('frame_not_served', 'The share does not serve this card on this frame.');
-    }
-
-    const held = pageCards(record).find((card) => card.slot === slot)?.held;
-
-    if (!held) {
-        return notFound('not_found', 'There is no such shared card.');
-    }
-
-    return pinnedLoadResponse(
-        await cachedCardLoad(shares, shareId, { slot, card: pin.card, frame: pin.frame }, held, {
-            named: true,
-        }),
-    );
-};
-
 /**
  * `GET /s/<id>/data.csv?slot=<n>[&component_id=&revision=&spec_id=&content_version=]`:
- * the data file of slot `n` of share `id`, dfo-apis' unbundled CSV export of
- * the slot. With all four pin values, as the page's link names them, the
- * file is that card's on that frame, so it holds the table's rows. A
- * pinned request first reads the share record (`readShare`) and loads the
- * card on its pin (`cachedCardLoad` with a read that names the pin): 404 `not_found` for a share dfo-apis does not
- * have, a slot the page does not draw, or a card that draws no rows on the
- * pin, and 404 `frame_not_served` for a snapshot whose slot holds another
- * card than the pin's. Without a pin the file is on the frame the slot serves
- * (the newest for a live share, the pinned one for a snapshot). A failed read
- * answers as `readFailureResponse` maps it: dfo-apis'
- * 400, 404, 410 and 422 under their own status, 429 with its `Retry-After`,
- * and 502 for any other fault. A missing or malformed `slot`, or a partial
- * or malformed pin, is 400 `request_invalid`. The file's `Link` header names
- * the share's page as the address to cite, on the origin `request` was sent
- * to (`citeOrigin`).
+ * the share's data route (`slotDataResponse`) for slot `n` of share `id`, as an
+ * unbundled CSV read whole before it is served, so a file cut off at the
+ * call's deadline answers an error. The four pin values, as the page's link
+ * names them, are checked through the share's cached card loads
+ * (`cachedPinCheck`), as `/library/<slug>/data.csv` checks them. Every
+ * refusal answers as `slotDataResponse` gives it, 404 `not_found` for a
+ * missing or malformed `slot` among them. A served file keeps dfo-apis'
+ * name, is not stored, since an unpinned file follows what the slot serves,
+ * and its `Link` header names the share's page as the address to cite, on
+ * the origin `request` was sent to (`citeOrigin`).
  */
-export const shareCsvResponse = async (
+export const shareCsvAlias = async (
     deps: SlotDeps,
     shareId: string,
     request: Request,
 ): Promise<Response> => {
     const query = new URL(request.url).searchParams;
-    const slot = slotOfQuery(query.get('slot'));
-    const pinned = slotPinOfQuery(query);
+    const fileQuery = new URLSearchParams(query);
 
-    if (slot === null) {
-        return requestInvalidProblem('Name the card with slot, a whole number from 1.');
+    fileQuery.set('format', 'csv');
+    fileQuery.set('bundle', 'false');
+
+    const file = await slotDataResponse(deps, shareId, fileQuery, cachedPinCheck(shareId), {
+        whole: true,
+    });
+
+    if (!file.ok) {
+        return file;
     }
 
-    if (!pinned) {
-        return requestInvalidProblem(
-            'Pin the file with component_id, revision, spec_id and content_version, or with none.',
-        );
+    const headers = new Headers(file.headers);
+
+    if (!headers.has('content-type')) {
+        headers.set('Content-Type', 'text/csv; charset=utf-8');
     }
 
-    const { pin } = pinned;
-    const shares = { ...deps.shares, signal: AbortSignal.timeout(EXPORT_DEADLINE_MS) };
+    headers.set(
+        'Link',
+        `<${new URL(sharePath(shareId), citeOrigin(request)).href}>; rel="cite-as"`,
+    );
 
-    try {
-        const refusal = pin ? await pinRefusal(shares, shareId, slot, pin) : null;
-
-        if (refusal) {
-            return refusal;
-        }
-
-        const upstream = await readSlotFile(shares, shareId, slot, {
-            format: 'csv',
-            bundle: 'false',
-            pin,
-        });
-        // Read whole first, so a file cut off at the call's deadline answers
-        // an error, not a short file.
-        const file = await bodyBytes(upstream);
-        const headers = new Headers({
-            'Content-Type': upstream.headers.get('content-type') ?? 'text/csv; charset=utf-8',
-            'Cache-Control': 'no-store',
-            Link: `<${new URL(sharePath(shareId), citeOrigin(request)).href}>; rel="cite-as"`,
-        });
-        const disposition = upstream.headers.get('content-disposition');
-
-        if (disposition) {
-            headers.set('Content-Disposition', disposition);
-        }
-
-        return new Response(file, { headers });
-    } catch (error) {
-        if (!isReadFailure(error)) {
-            throw error;
-        }
-
-        return readFailureResponse(error);
-    }
+    return new Response(file.body, { headers });
 };

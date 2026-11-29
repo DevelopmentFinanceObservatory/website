@@ -15,7 +15,8 @@ import { readRecordView } from '../slotCards.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from './fixtures/component-read.ts';
 import describedChart from './fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 
-const { disclosureOfView, shareCsvResponse } = await import('../shareData.ts');
+const { disclosureOfView, shareCsvAlias } = await import('../shareData.ts');
+const { libraryCsvResponse } = await import('../../library/chartData.ts');
 const { embedFallbackResponse } = await import('../embedFallback.ts');
 
 type Frame = { spec_id: string; content_version: string };
@@ -658,8 +659,8 @@ const pinnedCard = (query: URLSearchParams) =>
         ),
     );
 
-// The CSV route on a dfo-apis holding `record`, whose slot card route
-// answers `card` and slot data route `file`, and the slot reads it was sent.
+// A dfo-apis holding `record` (none for null), whose slot card route answers
+// `card` and slot data route `file`, and the slot reads it was sent.
 const csvApis = (
     record: ShareRecord | null,
     {
@@ -673,10 +674,11 @@ const csvApis = (
         nameCaller: () => {},
         fetch: async (input) => {
             const url = new URL(String(input));
+            const gone = () => Response.json({ code: 'not_found' }, { status: 404 });
 
             if (url.pathname === SHARE_PATH) {
                 if (!record) {
-                    return Response.json({ code: 'not_found' }, { status: 404 });
+                    return gone();
                 }
 
                 const { createdAt, ...rest } = record;
@@ -686,13 +688,15 @@ const csvApis = (
 
             reads.push(`${url.pathname.replace(SHARE_PATH, '')}${url.search}`);
 
-            if (url.pathname === `${SHARE_PATH}/slots/1`) {
-                return card(url.searchParams);
+            const data = /^\/slots\/\d+(\/data)?$/.exec(url.pathname.replace(SHARE_PATH, ''));
+
+            assert.ok(data, url.pathname);
+
+            if (!record) {
+                return gone();
             }
 
-            assert.equal(url.pathname, `${SHARE_PATH}/slots/1/data`);
-
-            return file();
+            return data[1] ? file() : card(url.searchParams);
         },
     };
 
@@ -746,7 +750,7 @@ for (const [label, mode, query, reads] of [
 ] as const) {
     test(`the CSV alias serves the unbundled CSV on ${label} and cites the share page`, async () => {
         const apis = csvApis(recordOf({ mode }));
-        const response = await shareCsvResponse(apis.deps, SHARE, csvRequest(query));
+        const response = await shareCsvAlias(apis.deps, SHARE, csvRequest(query));
 
         assert.equal(response.status, 200);
         assert.deepEqual(
@@ -767,7 +771,7 @@ for (const [label, mode, query, reads] of [
 
 test('the CSV alias cites the share page on the host Cloudflare forwarded', async () => {
     const { deps } = csvApis(recordOf());
-    const response = await shareCsvResponse(
+    const response = await shareCsvAlias(
         deps,
         SHARE,
         new Request(`http://10.0.0.7:8080/s/${SHARE}/data.csv?slot=1`, {
@@ -784,24 +788,6 @@ test('the CSV alias cites the share page on the host Cloudflare forwarded', asyn
         `<https://developmentfinance.org/s/${SHARE}>; rel="cite-as"`,
     );
 });
-
-for (const query of [
-    '',
-    'slot=0',
-    'slot=two',
-    `slot=1&spec_id=${DATASET_FRAME.spec_id}&content_version=${DATASET_FRAME.content_version}`,
-    `slot=1&${pinQuery().replace('revision=2', 'revision=0')}`,
-]) {
-    test(`the CSV alias refuses "${query}" with 400 and reads nothing`, async () => {
-        const { deps, reads } = csvApis(recordOf());
-        const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
-
-        assert.deepEqual(
-            [response.status, (await response.json()).code, reads],
-            [400, 'request_invalid', []],
-        );
-    });
-}
 
 const refusal =
     (status: number, code: string, headers: Record<string, string> = {}) =>
@@ -821,97 +807,160 @@ const rowless = () =>
         }),
     );
 
-for (const [label, record, query, replies, status, code, retryAfter] of [
-    [
-        "a snapshot pin of another card than its slot's",
-        recordOf(),
-        `slot=1&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
-        {},
-        404,
-        'frame_not_served',
-        null,
-    ],
-    [
-        'a pin on a share dfo-apis does not have',
-        null,
-        `slot=1&${pinQuery()}`,
-        {},
-        404,
-        'not_found',
-        null,
-    ],
-    [
-        'a pinned card that draws no rows',
-        recordOf(),
-        `slot=1&${pinQuery()}`,
-        { card: rowless },
-        404,
-        'not_found',
-        null,
-    ],
-    [
-        "dfo-apis' 404 for an empty slot",
-        recordOf(),
-        'slot=1',
-        { file: refusal(404, 'not_found') },
-        404,
-        'not_found',
-        null,
-    ],
-    [
-        "dfo-apis' 404 for a pin it never served",
-        recordOf({ mode: 'live' }),
-        `slot=1&${pinQuery()}`,
-        { card: refusal(404, 'frame_not_served') },
-        404,
-        'frame_not_served',
-        null,
-    ],
-    [
-        "dfo-apis' 410 for a pinned frame it has dropped",
-        recordOf(),
-        `slot=1&${pinQuery()}`,
-        { card: refusal(410, 'frame_expired') },
-        410,
-        'frame_expired',
-        null,
-    ],
-    [
-        "dfo-apis' 410 for an unpinned slot's file",
-        recordOf(),
-        'slot=1',
-        { file: refusal(410, 'frame_expired') },
-        410,
-        'frame_expired',
-        null,
-    ],
-    [
-        "dfo-apis' 429 for the file",
-        recordOf(),
-        'slot=1',
-        { file: refusal(429, 'rate_limited', { 'retry-after': '30' }) },
-        429,
-        'rate_limited',
-        '30',
-    ],
-] as const) {
-    test(`the CSV alias answers ${label} with ${status} ${code} and no Link header`, async () => {
-        const { deps } = csvApis(record, {
-            card: () => assert.fail('no card is read'),
-            file: () => assert.fail('no file is read'),
-            ...replies,
-        });
-        const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
+const LIBRARY = { slug: 'health-spending', shareId: SHARE };
 
-        assert.deepEqual(
-            [
-                response.status,
-                (await response.json()).code,
-                response.headers.get('link'),
-                response.headers.get('retry-after'),
-            ],
-            [status, code, null, retryAfter],
+// Slot 1's card, and slot 2's, which a card share does not show.
+const twoSlotCard = () =>
+    recordOf({ kind: 'card', slots: [1, 2], widgets: [slotted('c1', 1), slotted('c2', 2)] });
+
+// Both CSV routes over the same requests, each a request to the share's
+// route (`share`, its query) and the Library's (`library`), on a dfo-apis
+// holding `record`. A case answers the same status, code and Retry-After on
+// both, or `byRoute` names each route's status and code where they differ.
+// No case reads a file unless it gives one.
+for (const { label, record, share, library, replies = {}, answer, byRoute } of [
+    {
+        label: 'a request naming no slotted card',
+        record: recordOf({ widgets: [stored('s1', 1), slotted('c1', 1)] }),
+        share: '',
+        library: 'card=s1',
+        answer: [404, 'not_found', null],
+    },
+    // The share's page draws every filled slot of a card share, and the
+    // Library the first; the share route serves a slot dfo-apis serves on the pin.
+    {
+        label: 'a card the share does not show',
+        record: twoSlotCard(),
+        share: `slot=2&${pinQuery()}`,
+        library: `card=c2&${pinQuery()}`,
+        replies: { file: csvFile },
+        byRoute: { share: [200, null], library: [404, 'not_found'] },
+    },
+    {
+        label: 'a malformed pin',
+        record: recordOf(),
+        share: `slot=1&${pinQuery().replace('revision=2', 'revision=0')}`,
+        library: `card=c1&${pinQuery().replace('revision=2', 'revision=0')}`,
+        answer: [400, 'request_invalid', null],
+    },
+    {
+        label: 'a part pin',
+        record: recordOf(),
+        share: `slot=1&${new URLSearchParams(DATASET_FRAME)}`,
+        library: `card=c1&${new URLSearchParams(DATASET_FRAME)}`,
+        answer: [400, 'request_invalid', null],
+    },
+    {
+        label: 'a pin on a share dfo-apis does not have',
+        record: null,
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        answer: [404, 'not_found', null],
+    },
+    {
+        label: "a snapshot pin of another card than its slot's",
+        record: recordOf(),
+        share: `slot=1&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
+        library: `card=c1&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
+        replies: { card: () => assert.fail('no card is read') },
+        answer: [404, 'frame_not_served', null],
+    },
+    {
+        label: 'a live pin dfo-apis no longer serves',
+        record: recordOf({ mode: 'live' }),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { card: refusal(404, 'frame_not_served') },
+        answer: [404, 'frame_not_served', null],
+    },
+    {
+        label: 'a pinned card that draws no rows',
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { card: rowless },
+        answer: [404, 'not_found', null],
+    },
+    {
+        label: 'a pinned load refused under a passed status',
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { card: refusal(410, 'frame_expired') },
+        answer: [410, 'frame_expired', null],
+    },
+    {
+        label: "a pinned load refused outside dfo-apis' shape",
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { card: () => new Response('<html>Bad gateway</html>') },
+        answer: [404, 'not_found', null],
+    },
+    {
+        label: "dfo-apis' 404 for the file",
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { file: refusal(404, 'not_found') },
+        answer: [404, 'not_found', null],
+    },
+    {
+        label: "dfo-apis' 429 for the file",
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { file: refusal(429, 'rate_limited', { 'retry-after': '30' }) },
+        answer: [429, 'rate_limited', '30'],
+    },
+    {
+        label: 'a served file',
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { file: csvFile },
+        answer: [200, null, null],
+    },
+] as {
+    label: string;
+    record: ShareRecord | null;
+    share: string;
+    library: string;
+    replies?: Parameters<typeof csvApis>[1];
+    answer?: [number, string | null, string | null];
+    byRoute?: { share: [number, string | null]; library: [number, string | null] };
+}[]) {
+    test(`both CSV routes answer ${label} alike, or as their difference names`, async () => {
+        const answerOf = async (response: Response) => [
+            response.status,
+            response.ok ? null : (await response.json()).code,
+            response.headers.get('retry-after'),
+        ];
+        const apis = () =>
+            csvApis(record, { file: () => assert.fail('no file is read'), ...replies });
+
+        const shared = await shareCsvAlias(apis().deps, SHARE, csvRequest(share));
+
+        nextCache.clear();
+
+        const published = await libraryCsvResponse(
+            apis().deps.shares,
+            LIBRARY,
+            new URLSearchParams(library),
+            { open: true },
         );
+
+        if (byRoute) {
+            assert.deepEqual(
+                {
+                    share: (await answerOf(shared)).slice(0, 2),
+                    library: (await answerOf(published)).slice(0, 2),
+                },
+                byRoute,
+            );
+        } else {
+            assert.deepEqual([await answerOf(shared), await answerOf(published)], [answer, answer]);
+        }
     });
 }
 
