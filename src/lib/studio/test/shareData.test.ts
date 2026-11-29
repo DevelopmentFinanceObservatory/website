@@ -19,6 +19,7 @@ const { disclosureOfView, shareCsvAlias } = await import('../shareData.ts');
 const { libraryCsvResponse } = await import('../../library/chartData.ts');
 const { embedFallbackResponse } = await import('../embedFallback.ts');
 const { citableAddress } = await import('../../library/citableAddress.ts');
+const { SITE_ORIGIN } = await import('../../site.ts');
 
 type Frame = { spec_id: string; content_version: string };
 
@@ -764,10 +765,7 @@ for (const [label, mode, query, reads] of [
 ] as const) {
     test(`the CSV alias serves the unbundled CSV on ${label}`, async () => {
         const apis = csvApis(recordOf({ mode }));
-        const response = await shareCsvAlias(
-            apis.deps,
-            SHARE,
-            csvRequest(query),
+        const response = await shareCsvAlias(apis.deps, SHARE, csvRequest(query), async () =>
             citableAddress(SHARE, null),
         );
 
@@ -793,23 +791,23 @@ for (const { route, slug, link } of [
     {
         route: 'share',
         slug: null,
-        link: `<https://developmentfinance.org/s/${SHARE}>; rel="cite-as"`,
+        link: `<${new URL(`/s/${SHARE}`, SITE_ORIGIN).href}>; rel="cite-as"`,
     },
     {
         route: 'share',
         slug: 'health-spending',
-        link: '<https://developmentfinance.org/library/health-spending>; rel="cite-as"',
+        link: `<${new URL('/library/health-spending', SITE_ORIGIN).href}>; rel="cite-as"`,
     },
     {
         route: 'library',
         slug: 'health-spending',
-        link: '<https://developmentfinance.org/library/health-spending>; rel="cite-as"',
+        link: `<${new URL('/library/health-spending', SITE_ORIGIN).href}>; rel="cite-as"`,
     },
     // An admin's preview of a closed Library cites the share's page.
     {
         route: 'library',
         slug: null,
-        link: `<https://developmentfinance.org/s/${SHARE}>; rel="cite-as"`,
+        link: `<${new URL(`/s/${SHARE}`, SITE_ORIGIN).href}>; rel="cite-as"`,
     },
 ] as const) {
     test(`the ${route} CSV route cites ${slug ? 'the Library page' : 'the share page'}`, async () => {
@@ -829,7 +827,7 @@ for (const { route, slug, link } of [
                               'x-forwarded-proto': 'https',
                           },
                       }),
-                      citeAs,
+                      async () => citeAs,
                   )
                 : await libraryCsvResponse(
                       deps.shares,
@@ -875,7 +873,9 @@ for (const [label, file, status, code] of [
             card: () => assert.fail('no card is read'),
             file,
         });
-        const response = await shareCsvAlias(deps, SHARE, csvRequest('slot=1'));
+        const response = await shareCsvAlias(deps, SHARE, csvRequest('slot=1'), () =>
+            assert.fail('a refusal reads no address'),
+        );
 
         assert.deepEqual(
             [response.status, (await response.json()).code, response.headers.get('link'), reads],
@@ -917,6 +917,7 @@ test('a pin on a missing or malformed share id stores no share entry', async () 
             { shares: counted },
             id,
             new Request(`${ORIGIN}/s/${id}/data.csv?slot=1&${pinQuery()}`),
+            () => assert.fail('a refusal reads no address'),
         );
 
         assert.equal(response.status, 404, id);
@@ -1078,7 +1079,12 @@ for (const { label, record, share, library, replies = {}, answer, byRoute } of c
             csvApis(record, { file: () => assert.fail('no file is read'), ...replies });
 
         const citeAs = citableAddress(SHARE, null);
-        const shared = await shareCsvAlias(apis().deps, SHARE, csvRequest(share), citeAs);
+        const shared = await shareCsvAlias(
+            apis().deps,
+            SHARE,
+            csvRequest(share),
+            async () => citeAs,
+        );
 
         nextCache.clear();
 

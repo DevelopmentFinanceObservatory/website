@@ -733,13 +733,15 @@ test('library store', async (t) => {
 
             assert.ok(typeof published === 'object');
 
-            const libraryPage = `https://developmentfinance.org/library/${published.slug}`;
-            const sharePage = `https://developmentfinance.org/s/${made.shareId}`;
+            const { SITE_ORIGIN } = await import('../../src/lib/site.ts');
+            const pageAt = (pathname: string) => new URL(pathname, SITE_ORIGIN).href;
+            const libraryPage = pageAt(`/library/${published.slug}`);
+            const sharePage = pageAt(`/s/${made.shareId}`);
             const cited = (shareId: string) => citableAddressOf(shareId);
 
             process.env.LIBRARY_ENABLED = 'true';
             assert.equal(await cited(made.shareId), libraryPage);
-            assert.equal(await cited('ShareNone'), 'https://developmentfinance.org/s/ShareNone');
+            assert.equal(await cited('ShareNone'), pageAt('/s/ShareNone'));
 
             // A closed Library's page answers 404 to a reader.
             process.env.LIBRARY_ENABLED = '';
@@ -750,6 +752,15 @@ test('library store', async (t) => {
                 typeof (await store.withdrawArtifact(await idOf(published.slug))) === 'object',
             );
             assert.equal(await cited(made.shareId), sharePage);
+
+            // A failed read of the table leaves the share's own page as the address.
+            const warn = sub.mock.method(console, 'warn', () => {});
+
+            assert.equal(
+                await citableAddressOf(made.shareId, () => Promise.reject(new Error('db down'))),
+                sharePage,
+            );
+            assert.equal(warn.mock.callCount(), 1);
         },
     );
 });

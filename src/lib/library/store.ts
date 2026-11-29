@@ -206,7 +206,7 @@ export const isArtifactPublished = async (id: string): Promise<boolean> =>
  *  none does: no artifact holds the share, or the one that does is
  *  withdrawn. A share backs at most one artifact
  *  (`library_artifact_share_id_idx`). One read per request, however many
- *  readers (a share page and its metadata). */
+ *  readers (a share page and its card citations). */
 export const publishedSlugOfShare = cache(async (shareId: string): Promise<string | null> => {
     const [row] = await db
         .select({ slug: libraryArtifact.slug })

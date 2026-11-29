@@ -155,14 +155,15 @@ export const disclosureOfView = (
  * refusal answers as `slotDataResponse` gives it, 404 `not_found` for a
  * missing or malformed `slot` among them. A served file keeps dfo-apis'
  * name, is not stored, since an unpinned file follows what the slot serves,
- * and its `Link` header names `citeAs` as the address to cite: the share's
- * one citable address (`citableAddressOf` in src/lib/library/citableAddress.ts).
+ * and its `Link` header names the address `citeAs` answers: the share's one
+ * citable address (`citableAddressOf` in src/lib/library/citableAddress.ts),
+ * read after the file has been read, so a refusal makes no read for it.
  */
 export const shareCsvAlias = async (
     deps: SlotDeps,
     shareId: string,
     request: Request,
-    citeAs: string,
+    citeAs: () => Promise<string>,
 ): Promise<Response> => {
     const query = new URL(request.url).searchParams;
     const fileQuery = new URLSearchParams(query);
@@ -184,7 +185,7 @@ export const shareCsvAlias = async (
         headers.set('Content-Type', 'text/csv; charset=utf-8');
     }
 
-    headers.set('Link', `<${citeAs}>; rel="cite-as"`);
+    headers.set('Link', `<${await citeAs()}>; rel="cite-as"`);
 
     return new Response(file.body, { headers });
 };
