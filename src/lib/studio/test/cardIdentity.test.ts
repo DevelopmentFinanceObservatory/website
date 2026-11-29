@@ -27,6 +27,10 @@ test('a card stands for every card of its chain while the canvas holds it, and n
     // outside any chain stands for itself.
     assert.equal(currentCard('c1', [{ id: 'x', turn: 2 }], replaced, null), null);
     assert.equal(currentCard('x', cards, replaced, null)?.id, 'x');
+
+    // A reader's note is on the canvas but not among the held cards, so it
+    // has no card page.
+    assert.equal(currentCard('note', cards, replaced, new Set(['c3', 'x', 'note'])), null);
 });
 
 test('the walk forward ends on a loop in the replacement map', () => {

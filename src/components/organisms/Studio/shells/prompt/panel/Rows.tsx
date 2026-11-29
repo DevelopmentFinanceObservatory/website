@@ -28,10 +28,17 @@ const copyCardImage = (node: HTMLElement): Promise<void> =>
  *  card into view on the canvas, then two actions. The chevron is the same
  *  press for a pointer, so the title is the row's one stop for it. */
 export const CardRowItem = ({ row, pointed = false }: { row: CardRow; pointed?: boolean }) => {
-    const { canvas, panels } = useStudioModel();
+    const { canvas, panels, chat } = useStudioModel();
+    const { focusCard } = usePromptShell();
     const { show } = usePanelNav();
     const widget = canvas.widgets.find((each) => each.id === row.id);
-    const open = () => show({ kind: 'card', id: row.id }, `more:${row.id}`);
+    // A reader's note is on the canvas but not among the chat's cards, so it
+    // has no page; its row moves focus to the note.
+    const hasPage = chat.widgets.some((each) => each.id === row.id);
+    const open = () => {
+        if (hasPage) show({ kind: 'card', id: row.id }, `more:${row.id}`);
+        else focusCard(row.id);
+    };
 
     return (
         <li className={styles.card} data-sp-out={row.id} data-pointed={pointed || undefined}>

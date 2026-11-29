@@ -12,7 +12,7 @@ import partStyles from './parts/parts.module.scss';
 import styles from './SessionPanel.module.scss';
 import { useSession } from './useSession';
 
-import { standingFor } from '@/lib/studio/cardIdentity';
+import { currentCard, standingFor } from '@/lib/studio/cardIdentity';
 import { ESCAPE_PANEL_PAGE, type PanelPage, samePage } from '@/lib/studio/promptShell';
 import {
     datasetsOf,
@@ -70,9 +70,10 @@ const PageView = ({
 };
 
 // A card page stands while its card, or a card that replaced it, is on the
-// canvas.
+// canvas and in the conversation's cards, which CardPage reads. A note the
+// reader added sits on the canvas only, so it has no page.
 const cardStands = (id: string, input: SessionInput) =>
-    standingFor(id, new Set(input.canvasIds), input.replaced ?? {}) !== null;
+    currentCard(id, input.widgets, input.replaced ?? {}, new Set(input.canvasIds)) !== null;
 
 /** A panel control's `data-sp-key`, or the card on the canvas a page was
  *  opened from with the control pressed on it (a menu's trigger for a menu
@@ -371,14 +372,25 @@ const SessionPanel = () => {
     // each new question as it arrives. Only the panel's own scroller moves:
     // scrollIntoView would also scroll the Studio section, which clips the
     // closed panel off-stage.
+    // Back from a page keeps the position the overview was restored to, unless
+    // a question arrived while the page was open.
     const groupCount = overview.groups.length;
+    const lastShown = useRef<string | null>(null);
+    const followed = useRef<string | null>(null);
 
     useLayoutEffect(() => {
         const box = scroller.current;
         const group = box?.querySelector<HTMLElement>(`[data-sp-group="${newestTurn}"]`);
+        const arrival = `${groupCount}:${newestTurn}`;
+        const back = lastShown.current !== null && shownKey === null;
+
+        lastShown.current = shownKey;
 
         if (!box || !group || !panelOpen || shownKey !== null) return;
 
+        if (back && followed.current === arrival) return;
+
+        followed.current = arrival;
         scrollTo(box, nearestTop(box, group));
         updateFades(box);
     }, [groupCount, newestTurn, shownKey, panelOpen, scroller]);
