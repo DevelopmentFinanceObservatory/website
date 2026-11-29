@@ -108,7 +108,7 @@ const useReportHeight = (rootRef: React.RefObject<HTMLDivElement | null>, liftHe
             const height = embedHeightToSend({
                 natural: naturalEmbedHeight({
                     contentBottom: contentBottom(root, liftHeight),
-                    clientHeight: root.clientHeight,
+                    boxHeight: parseFloat(getComputedStyle(root).height),
                     viewportHeight: window.innerHeight,
                 }),
                 viewportHeight: window.innerHeight,
