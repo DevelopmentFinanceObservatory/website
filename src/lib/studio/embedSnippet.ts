@@ -1,6 +1,7 @@
 /**
- * The embed code the Share dialog copies: the share's `/embed/<id>` frame,
- * then plain lines of text after `</iframe>` that a host page keeps in its
+ * The embed code the Share dialog and a Library artifact's Embed copy: the
+ * share's `/embed/<id>` frame, then, in the Share dialog's, plain lines of
+ * text after `</iframe>` that a host page keeps in its
  * own HTML, so a crawler or text reader of that page reads what the frame
  * shows (`/embed` is noindex). `GET /api/share/<id>/embed-fallback` gives
  * the lines (src/lib/studio/embedFallback.ts).
@@ -33,21 +34,29 @@ export const escapeHtml = (text: string): string =>
 /**
  * The code for share `id`, framed from `origin` and titled `title`, with
  * `fallback`'s lines and links after the frame when given. Every value is
- * escaped once, and each link is made absolute on `origin`.
+ * escaped once, and each link is made absolute on `origin`. The frame is
+ * full width and `height` CSS pixels tall, rounded. The embed fills
+ * whatever height it is given, so `height` is the one the content needs:
+ * 640 by default, as Studio's Share dialog gives. The Library gives the
+ * content's natural height, which the embed last posted
+ * (lib/studio/embedHeight), plus the live strip the embed draws on another
+ * page.
  */
 export const embedSnippet = ({
     origin,
     id,
     title,
     fallback,
+    height = 640,
 }: {
     origin: string;
     id: string;
     title: string;
     fallback?: EmbedFallback | null;
+    height?: number;
 }): string => {
     const src = `${origin}/embed/${encodeURIComponent(id)}`;
-    const frame = `<iframe src="${escapeHtml(src)}" width="100%" height="640" style="border:0" title="${escapeHtml(title)}"></iframe>`;
+    const frame = `<iframe src="${escapeHtml(src)}" width="100%" height="${Math.round(height)}" style="border:0" title="${escapeHtml(title)}"></iframe>`;
 
     if (!fallback) {
         return frame;

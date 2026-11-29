@@ -17,6 +17,7 @@ import { useGridCell } from '@/hooks/useGridCell';
 import type { SavedConversation } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 import { sharedCardAddress } from '@/lib/studio/cardDownload';
+import { cardImageName, downloadCardImage } from '@/lib/studio/cardImage';
 import { liveDataThrough } from '@/lib/studio/dataThrough';
 import {
     embedHeightMessage,
@@ -24,12 +25,20 @@ import {
     isEmbedHeightRequest,
     naturalEmbedHeight,
 } from '@/lib/studio/embedHeight';
+import {
+    type EmbedFoot,
+    embedFootMessage,
+    embedImageResult,
+    isEmbedFootAck,
+    isEmbedImageRequest,
+} from '@/lib/studio/embedHost';
 import { logRefusedDescriptions } from '@/lib/studio/infoPanel';
 import {
     cardLiveOf,
     embedCardsOf,
     isLiveCanvas,
     type LiveCanvas,
+    liveNote,
     type SharedView,
 } from '@/lib/studio/liveCards';
 import { deriveTheme, DEFAULT_THEME, type ThemeDerived, themeVars } from '@/lib/studio/theme';
@@ -222,6 +231,85 @@ const useNoteStripReserve = (
     }, [rootRef, noted]);
 };
 
+// On a page of the site that draws the embed's foot (lib/studio/embedHost),
+// the handshake that hands the foot over. The embed tells the page the foot
+// whenever the foot changes and when the page asks for the height, and
+// returns true once the page acknowledges it, so the embed hides its strip.
+// The strip's height is measured while it is drawn and sent with each foot.
+// The embed writes the card's PNG when the page asks for the picture. The
+// card is the root's one `article`. Messages go to, and come only from, a
+// parent on the site's own origin, so any other framer gets no foot and the
+// strip stays.
+const useHostFoot = ({
+    enabled,
+    rootRef,
+    foot,
+    title,
+}: {
+    enabled: boolean;
+    rootRef: React.RefObject<HTMLDivElement | null>;
+    foot: Omit<EmbedFoot, 'strip'>;
+    title: string;
+}): boolean => {
+    const { note, image } = foot;
+    const [drawn, setDrawn] = useState(false);
+    const stripRef = useRef(0);
+
+    useEffect(() => {
+        if (!enabled || window.parent === window) {
+            return undefined;
+        }
+
+        const strip = rootRef.current?.querySelector(`.${CSS.escape(styles.noteStrip)}`);
+
+        if (strip) {
+            stripRef.current = strip.getBoundingClientRect().height;
+        }
+
+        const origin = window.location.origin;
+        const post = (message: unknown) => window.parent.postMessage(message, origin);
+        const postFoot = () =>
+            post(embedFootMessage({ note, strip: note ? stripRef.current : 0, image }));
+        const photograph = async () => {
+            const node = rootRef.current?.querySelector('article');
+
+            if (!image || !node) {
+                return false;
+            }
+
+            try {
+                await downloadCardImage(node, cardImageName(title));
+
+                return true;
+            } catch (error) {
+                console.error('embed: the card image could not be written', error);
+
+                return false;
+            }
+        };
+        const onMessage = (event: MessageEvent) => {
+            if (event.source !== window.parent || event.origin !== origin) {
+                return;
+            }
+
+            if (isEmbedFootAck(event.data)) {
+                setDrawn(true);
+            } else if (isEmbedHeightRequest(event.data)) {
+                postFoot();
+            } else if (isEmbedImageRequest(event.data)) {
+                void photograph().then((ok) => post(embedImageResult(ok)));
+            }
+        };
+
+        window.addEventListener('message', onMessage);
+        postFoot();
+
+        return () => window.removeEventListener('message', onMessage);
+    }, [enabled, rootRef, note, image, title]);
+
+    return enabled && drawn;
+};
+
 // A one-card share: the card alone, filling the iframe. Read-only — no pin,
 // no menu; the legend, tooltips and the source line still work.
 const SingleCard = ({
@@ -296,8 +384,12 @@ const SingleCard = ({
  * share, or the earliest and latest for a canvas whose cards differ
  * (`liveDataThrough`). Until then, and when a card names none or fails, it
  * reads "Live data".
+ *
+ * With `footHost` the embed offers its foot to the page framing it, and
+ * leaves out the strip once a page of the site answers that it draws the
+ * line itself, beside Download image for a one-card share (useHostFoot).
  */
-const EmbedView = ({ shared }: { shared: SharedView }) => {
+const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?: boolean }) => {
     const { kind, saved } = shared;
 
     useEffect(() => {
@@ -312,15 +404,55 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
         () => Object.fromEntries(saved.widgets.map((widget) => [widget.id, widget.turn])),
         [saved],
     );
+    const rootRef = useRef<HTMLDivElement>(null);
     const infoWidget = widgets.find((widget) => widget.id === infoCardId) ?? null;
+    // The card whose panel was last opened. On a canvas the card is drawn
+    // over the dim while its panel is open and back on the board after, so
+    // the source line that opened the panel is a new element by then.
+    const lastInfoIdRef = useRef<string | null>(null);
+    const openInfo = (id: string) => {
+        lastInfoIdRef.current = id;
+        setInfoCardId(id);
+    };
+    // A one-card share draws its card with no `data-card-id`, so the root's
+    // one source line stands in.
+    const sourceLineOf = () => {
+        const id = lastInfoIdRef.current;
+        const root = rootRef.current;
+
+        if (!id || !root) {
+            return null;
+        }
+
+        const lines = root.querySelectorAll<HTMLElement>('button[title="More Info"]');
+
+        return (
+            root.querySelector<HTMLElement>(
+                `[data-card-id="${CSS.escape(id)}"] button[title="More Info"]`,
+            ) ?? (lines.length === 1 ? lines[0] : null)
+        );
+    };
     const single = kind === 'card' ? widgets[0] : undefined;
     const noted = isLiveCanvas(live);
     const dataThrough = noted ? liveDataThrough(widgets, live) : null;
-    const rootRef = useRef<HTMLDivElement>(null);
-
-    useNoteStripReserve(rootRef, noted);
+    const singleState = single && cardLiveOf(live, single.id)?.state;
 
     useReportHeight(rootRef, single?.kind === 'table');
+
+    const hostDraws = useHostFoot({
+        enabled: footHost,
+        rootRef,
+        foot: {
+            note: noted ? liveNote(live.createdAt, dataThrough) : null,
+            // A live card is photographed once it has stopped loading, its
+            // error face included.
+            image: single !== undefined && singleState?.status !== 'loading',
+        },
+        title: single ? (saved.titles?.[single.id] ?? widgetTitle(single)) : '',
+    });
+    const strip = noted && !hostDraws;
+
+    useNoteStripReserve(rootRef, strip);
 
     return (
         <div
@@ -328,7 +460,7 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
             className={classNames(
                 kind === 'card' ? styles.single : styles.sheet,
                 kind === 'card' && single?.kind === 'text' && styles.singleText,
-                noted && styles.live,
+                strip && styles.live,
             )}
             style={themeVars(theme) as React.CSSProperties}
         >
@@ -338,7 +470,7 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
                         widget={single}
                         saved={saved}
                         theme={theme}
-                        onCardInfo={setInfoCardId}
+                        onCardInfo={openInfo}
                         live={live}
                     />
                 )
@@ -367,14 +499,14 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
                     onRatioChange={noop}
                     pitches={saved.pitches}
                     shownRows={saved.shownRows}
-                    onCardInfo={setInfoCardId}
+                    onCardInfo={openInfo}
                     focusedId={infoCardId}
                     readOnly
                     live={live}
                 />
             )}
 
-            {noted && (
+            {strip && (
                 <LiveNote live={live} dataThrough={dataThrough} className={styles.noteStrip} />
             )}
 
@@ -382,6 +514,8 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
                 info={infoWidget?.info ?? null}
                 widget={infoWidget}
                 open={infoCardId !== null}
+                autoFocus
+                returnFocus={sourceLineOf}
                 onOpenChange={(next) => !next && setInfoCardId(null)}
                 shared={infoWidget && sharedCardAddress(shared, infoWidget.id)}
                 snapshot={

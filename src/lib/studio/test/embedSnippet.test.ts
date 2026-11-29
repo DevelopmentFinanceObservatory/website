@@ -11,6 +11,10 @@ test('the bare code is the frame, with every special character in the title esca
         embedSnippet({ origin: ORIGIN, id: 'Ab3dEf7h', title: 'Aid & "debt" <2023> it\'s' }),
         `${FRAME_START}"Aid &amp; &quot;debt&quot; &lt;2023&gt; it&#39;s"></iframe>`,
     );
+    assert.equal(
+        embedSnippet({ origin: ORIGIN, id: 'Ab3dEf7h', title: 'Aid', height: 467.6 }),
+        `<iframe src="${ORIGIN}/embed/Ab3dEf7h" width="100%" height="468" style="border:0" title="Aid"></iframe>`,
+    );
 });
 
 test('the full code puts each line and the links, escaped, after the frame', () => {
