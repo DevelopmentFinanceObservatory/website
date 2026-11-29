@@ -1,4 +1,5 @@
 import { asRecord } from '../asRecord.ts';
+import type { SlotPin } from '../chat/apisShares.ts';
 import { savedCanvasWidgetsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import { isLiveStudioShare, type StudioShareKind } from '../chat/shareMode.ts';
@@ -34,7 +35,9 @@ import type { FactSummary } from './wire.ts';
 /** What a share page hands `Studio` or `EmbedView`. `undrawn` names the
  *  snapshot cards the server could not draw, which the browser asks the
  *  refresh route for. It is empty for a live share, whose cards the browser
- *  fills all. `slots` maps each card a slot draws to that slot (from 1),
+ *  fills all. `pins` names the card and frame the share's record pins for
+ *  each undrawn card, which its refresh URL carries, so the route checks
+ *  the slot's answer against what the page rendered. `slots` maps each card a slot draws to that slot (from 1),
  *  which its refresh and data URLs carry; a card with none, such as every
  *  card of a conversation share, exports its own revision. `servedAt` maps
  *  each card of a snapshot to the ISO moment its slot began to show the
@@ -46,6 +49,7 @@ export type SharedView = {
     saved: SavedConversation;
     live: boolean;
     undrawn: string[];
+    pins?: Record<string, SlotPin>;
     slots: Record<string, number>;
     servedAt: Record<string, string>;
     createdAt: string;
@@ -329,9 +333,28 @@ const readAnswer = (ok: boolean, answer: unknown): LiveCardOutcome => {
 };
 
 /** The refresh route for one card, with the slot that draws it when the
- *  page knows one. The route answers 404 without it. */
-export const refreshUrl = (shareId: string, cardId: string, slot?: number): string =>
-    `/api/share/${encodeURIComponent(shareId)}/cards/${encodeURIComponent(cardId)}/refresh${slot === undefined ? '' : `?slot=${slot}`}`;
+ *  page knows one, and the card and frame a snapshot card must be drawn on
+ *  (`pin`). The route answers 404 without a slot. */
+export const refreshUrl = (
+    shareId: string,
+    cardId: string,
+    slot?: number,
+    pin?: SlotPin,
+): string => {
+    const query = new URLSearchParams({
+        ...(slot === undefined ? {} : { slot: String(slot) }),
+        ...(pin
+            ? {
+                  component_id: pin.card.component_id,
+                  revision: String(pin.card.revision),
+                  spec_id: pin.frame.spec_id,
+                  content_version: pin.frame.content_version,
+              }
+            : {}),
+    }).toString();
+
+    return `/api/share/${encodeURIComponent(shareId)}/cards/${encodeURIComponent(cardId)}/refresh${query ? `?${query}` : ''}`;
+};
 
 const askOnce = async (
     { fetch: fetcher }: LiveDeps,
@@ -354,7 +377,7 @@ const askOnce = async (
 
 /**
  * Refresh the named cards of a live share, each from the slot `slots` names
- * for it, `LIVE_REFRESH_CONCURRENCY` requests at a time, and report each card through `onSettled` as soon as
+ * for it and on the pin `pins` names for it, if any, `LIVE_REFRESH_CONCURRENCY` requests at a time, and report each card through `onSettled` as soon as
  * its own answer arrives. Every failure, and any answer outside the route's
  * contract, is that card's `error` outcome. After `signal` aborts nothing
  * more is reported. Resolves when every card has settled.
@@ -365,12 +388,14 @@ export const refreshLiveCards = async (
         shareId,
         cardIds,
         slots = {},
+        pins = {},
         signal,
         onSettled,
     }: {
         shareId: string;
         cardIds: string[];
         slots?: Record<string, number>;
+        pins?: Record<string, SlotPin>;
         signal: AbortSignal;
         onSettled: (cardId: string, outcome: LiveCardOutcome) => void;
     },
@@ -380,7 +405,7 @@ export const refreshLiveCards = async (
     await Promise.all(
         cardIds.map(async (cardId) => {
             const outcome = await gate(() =>
-                askOnce(deps, refreshUrl(shareId, cardId, slots[cardId]), signal),
+                askOnce(deps, refreshUrl(shareId, cardId, slots[cardId], pins[cardId]), signal),
             );
 
             if (!signal.aborted) {

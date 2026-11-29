@@ -34,6 +34,7 @@ import { useGridCell } from '@/hooks/useGridCell';
 import { useGridFills } from '@/hooks/useGridFills';
 import { useIsPhone } from '@/hooks/useMediaQuery';
 import { useReveal } from '@/hooks/useReveal';
+import type { SlotPin } from '@/lib/chat/apisShares';
 import { isHarnessCard, withUnheldShownCards } from '@/lib/chat/canvas';
 import { openedSave } from '@/lib/chat/fork';
 import type { SavedConversation } from '@/lib/chat/history';
@@ -90,8 +91,9 @@ export type StudioProps = {
     // conversation, read-only — no input, no card actions, no saving, no
     // way back and no account: logo, title, filters and the sheet. A `live`
     // share's data cards arrive held and are filled from the refresh route
-    // (see useLiveCards), and so are a snapshot's `undrawn` cards. `slots`
-    // names the slot that draws each card, whose rows a download serves.
+    // (see useLiveCards), and so are a snapshot's `undrawn` cards, each on
+    // the card and frame `pins` names. `slots` names the slot that draws
+    // each card, whose rows a download serves.
     // `servedAt` is when each snapshot card's slot began to show its data,
     // and `createdAt` when the share was made.
     shared?: {
@@ -100,6 +102,7 @@ export type StudioProps = {
         saved: SavedConversation;
         live?: boolean;
         undrawn?: string[];
+        pins?: Record<string, SlotPin>;
         slots?: Record<string, number>;
         servedAt?: Record<string, string>;
         createdAt?: string;

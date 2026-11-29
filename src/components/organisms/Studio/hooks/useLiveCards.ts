@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
+import type { SlotPin } from '@/lib/chat/apisShares';
 import type { Widget } from '@/lib/chat/widgets';
 import {
     cardsToFill,
@@ -44,7 +45,8 @@ const settledOf = (held: Widget | undefined, outcome: LiveCardOutcome): Settled 
  * (`undrawn`). `widgets` is the canvas as the share page sent it, whose
  * cards to fill are held (see `sharedViewOfRecord`). Each one is asked for
  * through `GET /api/share/[id]/cards/[cardId]/refresh?slot=`, from the slot
- * `share.slots` names for it, and drawn as soon as its own answer arrives.
+ * `share.slots` names for it, with the pin `share.pins` names for an
+ * undrawn snapshot card, and drawn as soon as its own answer arrives.
  *
  * Returns the widgets to render, with every filled card drawn in place of
  * its held one, and the canvas's state for the card components, whose
@@ -58,6 +60,7 @@ export const useLiveCards = (
               id: string;
               live?: boolean;
               undrawn?: string[];
+              pins?: Record<string, SlotPin>;
               slots?: Record<string, number>;
               createdAt?: string;
           }
@@ -68,6 +71,7 @@ export const useLiveCards = (
     const shareId = fill?.shareId ?? null;
     const cardIds = fill?.cardIds ?? [];
     const slots = share?.slots;
+    const pins = share?.pins;
     const [settled, setSettled] = useState<Record<string, Settled>>({});
     // The effect follows which cards are on the canvas, not the array's
     // identity, which changes on every render.
@@ -94,12 +98,13 @@ export const useLiveCards = (
             shareId,
             cardIds: JSON.parse(cardKey) as string[],
             slots,
+            pins,
             signal: controller.signal,
             onSettled: settle,
         });
 
         return () => controller.abort();
-    }, [shareId, cardKey, slots]);
+    }, [shareId, cardKey, slots, pins]);
 
     if (!shareId) {
         return { widgets, live: undefined };
@@ -121,6 +126,7 @@ export const useLiveCards = (
             shareId,
             cardIds: [cardId],
             slots,
+            pins,
             signal,
             onSettled: (id, outcome) =>
                 setSettled((prev) => ({ ...prev, [id]: settledOf(held, outcome) })),

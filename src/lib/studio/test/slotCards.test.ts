@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
+
+// Before slotCards.ts, which loads next/cache.
+import { nextCache } from '../../test/nextCacheStub.ts';
 
 import {
     readShare,
@@ -10,6 +13,7 @@ import {
 import {
     liveCardsRefusal,
     LIVE_SHARE_MAX_DATA_CARDS,
+    readRecordView,
     sharedViewOfRecord,
     slotDataResponse,
     slotOfQuery,
@@ -19,6 +23,8 @@ import {
 import { APIS, componentRead, DATASET_FRAME, MOVED_FRAME } from './fixtures/component-read.ts';
 
 type Call = { method: string; path: string; headers: Headers; signal?: AbortSignal | null };
+
+beforeEach(nextCache.clear);
 
 const NOTE = { kind: 'text', id: 'n1', turn: 1, title: 'Mine', body: 'Words' };
 
@@ -81,14 +87,24 @@ const sdkRecordOf = (mode: 'live' | 'snapshot'): ShareRecord => ({
 
 const ETAG = '"slot-card-1"';
 
-// dfo-apis' slot card: the revision's component read, drawn on `served`.
+// dfo-apis' slot card: the revision's component read, drawn on `served`,
+// which the top-level `frame` names as the share's history lists it.
 const slotCard = (served: typeof DATASET_FRAME) => {
     const body = componentRead('cmp_a', 2, DATASET_FRAME);
 
     body['resolved_payload'].provenance.inputs = [served];
 
-    return { ...body, freshness: 'current', retention: null };
+    return { ...body, frame: served, freshness: 'current', retention: null };
 };
+
+// `record` with slot 1 pinned to `frame`, as a snapshot's record names the
+// frame its slot recorded.
+const pinnedTo = (record: ShareRecord, frame: typeof DATASET_FRAME): ShareRecord => ({
+    ...record,
+    slots: record.slots.map((entry) =>
+        entry.slot === 1 && entry.card ? { ...entry, card: { ...entry.card, frame } } : entry,
+    ),
+});
 
 /** A dfo-apis holding `record`, whose slot 1 serves `served`. `slotReply`
  *  replaces its slot card answer, and `historyReply` its history page for
@@ -151,8 +167,9 @@ const depsOf = (
 test("a snapshot's slotted cards are drawn on the server on the frame each slot recorded", async () => {
     // A live share made a snapshot after a data release: its slot recorded a
     // newer frame than the card's revision stands on.
-    const { deps, calls } = depsOf(recordOf('snapshot'), MOVED_FRAME);
-    const view = await sharedViewOfRecord(deps, recordOf('snapshot'));
+    const record = pinnedTo(recordOf('snapshot'), MOVED_FRAME);
+    const { deps, calls } = depsOf(record, MOVED_FRAME);
+    const view = await sharedViewOfRecord(deps, record);
     const [chart, table, note] = view.saved.widgets;
 
     assert.equal(view.live, false);
@@ -173,6 +190,8 @@ test("a snapshot's slotted cards are drawn on the server on the frame each slot 
         '/api/presentation/shares/Ab3dEf7h/slots/1',
     ]);
     assert.ok(calls.every(({ headers }) => headers.get('x-dfo-principal') === null));
+    // The frame the card's read served, for the server.
+    assert.deepEqual((await readRecordView(deps, record)).frames, { c1: MOVED_FRAME });
 });
 
 const servedEntry = (slot: number, frame: typeof DATASET_FRAME | null, at: string) => ({
@@ -276,6 +295,121 @@ test("a snapshot card's citation date is when its slot began to show the frame i
 
     assert.deepEqual((await sharedViewOfRecord(live.deps, recordOf('live'))).servedAt, {});
     assert.equal(live.calls.length, 0);
+});
+
+for (const [label, served, revision] of [
+    ['drawn on another frame than its record pins', MOVED_FRAME, 2],
+    ['of another revision than its record names', DATASET_FRAME, 3],
+] as const) {
+    test(`a snapshot card whose slot answers ${label} stays held for the browser`, async (t) => {
+        t.mock.method(console, 'error', () => {});
+
+        const record = recordOf('snapshot');
+        const { deps } = depsOf(record, DATASET_FRAME, () => {
+            const body = slotCard(served);
+
+            return Response.json({ ...body, revision });
+        });
+        // Control: the reply its record names is drawn.
+        const control = await sharedViewOfRecord(depsOf(record).deps, record);
+
+        assert.deepEqual(control.undrawn, []);
+
+        const view = await sharedViewOfRecord(deps, record);
+        const [chart] = view.saved.widgets;
+
+        assert.deepEqual(view.undrawn, ['c1']);
+        // Its refresh names the card and frame the record pins.
+        assert.deepEqual(view.pins, {
+            c1: { card: { component_id: 'cmp_a', revision: 2 }, frame: DATASET_FRAME },
+        });
+        assert.ok(chart?.kind === 'chart');
+        assert.deepEqual(chart.series, []);
+        assert.deepEqual((await readRecordView(deps, record)).frames, {});
+    });
+}
+
+// A snapshot canvas of 20 data cards, one per slot, each pinned to the
+// recorded frame, and a dfo-apis whose slot card reads `reply` answers. It
+// counts the slot card reads at the fetch: each URL asked, and the most in
+// flight at once.
+const twentyCards = (reply: (signal: AbortSignal | null | undefined) => Promise<Response>) => {
+    const ids = Array.from({ length: 20 }, (_, n) => n + 1);
+    const record: ShareRecord = {
+        ...recordOf('snapshot'),
+        slots: ids.map((slot) => ({
+            slot,
+            card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+        })),
+        payload: {
+            ...(recordOf('snapshot').payload as object),
+            widgets: ids.map((slot) => ({
+                kind: 'chart',
+                id: `c${slot}`,
+                turn: 1,
+                chartType: 'line',
+                slot: slot - 1,
+            })),
+        },
+    };
+    const asked: string[] = [];
+    let inFlight = 0;
+    let most = 0;
+    const fetcher: typeof fetch = async (input, init) => {
+        const url = new URL(String(input));
+
+        if (!/\/slots\/\d+$/.test(url.pathname)) {
+            return Response.json({ id: record.id, served: [] });
+        }
+
+        asked.push(url.pathname);
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+
+        try {
+            return await reply(init?.signal);
+        } finally {
+            inFlight -= 1;
+        }
+    };
+
+    return {
+        record,
+        deps: { shares: { base: APIS, fetch: fetcher, nameCaller: () => {} } },
+        reads: () => ({ asked: [...asked], most }),
+    };
+};
+
+test("a snapshot page reads each card's slot once, four at a time, and starts none after its deadline", async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    // Control: every slot answers, so each is read once.
+    const prompt = twentyCards(async () => Response.json(slotCard(DATASET_FRAME)));
+    const view = await sharedViewOfRecord(prompt.deps, prompt.record);
+    const { asked, most } = prompt.reads();
+
+    assert.deepEqual(view.undrawn, []);
+    assert.equal(asked.length, 20);
+    assert.equal(new Set(asked).size, 20);
+    assert.ok(most <= 4, `${most} in flight`);
+
+    // Every slot holds its answer until its request is given up.
+    const held = twentyCards(
+        (signal) =>
+            new Promise((_resolve, reject) => {
+                if (signal?.aborted) {
+                    reject(signal.reason);
+                }
+
+                signal?.addEventListener('abort', () => reject(signal.reason));
+            }),
+    );
+    const late = await sharedViewOfRecord(held.deps, held.record, { deadlineMs: 20 });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(late.undrawn.length, 20);
+    // The first four reads started; the queued ones never did.
+    assert.equal(held.reads().asked.length, 4);
 });
 
 test('a snapshot card the server cannot read stays held and is named for the browser to fill', async () => {
@@ -461,6 +595,36 @@ test('a card route with no slot, or a slot dfo-apis does not have, is 404', asyn
     assert.ok(calls.every(({ path }) => path.includes('/slots/')));
 });
 
+test("a snapshot card's refresh refuses a slot that answers another frame or card than the pin its page names", async () => {
+    const pin = { card: { component_id: 'cmp_a', revision: 2 }, frame: DATASET_FRAME };
+
+    // dfo-apis' record of the share is live, as a record read before the
+    // share was made a snapshot is, so the page's pin decides.
+    for (const [label, served, revision, expected] of [
+        ['the pinned card on the pinned frame', DATASET_FRAME, 2, 'current'],
+        ['another frame', MOVED_FRAME, 2, 'error'],
+        ['another revision', DATASET_FRAME, 3, 'error'],
+    ] as const) {
+        const { deps, calls } = depsOf(recordOf('live'), DATASET_FRAME, () =>
+            Response.json({ ...slotCard(served), revision }),
+        );
+        const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, null, pin);
+        const answer = await response.json();
+
+        assert.equal(answer.status, expected, label);
+        assert.deepEqual(
+            calls.map(({ path }) => path),
+            ['/api/presentation/shares/Ab3dEf7h/slots/1'],
+            label,
+        );
+
+        if (expected === 'error') {
+            assert.deepEqual(answer, { status: 'error', code: 'backend_invalid' }, label);
+            assert.equal(response.headers.get('cache-control'), 'no-store', label);
+        }
+    }
+});
+
 test('a slot query is a whole number from 1', () => {
     for (const [value, slot] of [
         ['1', 1],
@@ -479,7 +643,8 @@ test('a slot query is a whole number from 1', () => {
 });
 
 test("a snapshot card's refresh and rows come from its slot, on the frame the slot recorded", async () => {
-    const { deps, calls } = depsOf(recordOf('snapshot'), MOVED_FRAME);
+    const record = pinnedTo(recordOf('snapshot'), MOVED_FRAME);
+    const { deps, calls } = depsOf(record, MOVED_FRAME);
     const refreshed = await slotRefreshResponse(deps, 'Ab3dEf7h', 1);
 
     assert.equal(refreshed.status, 200);

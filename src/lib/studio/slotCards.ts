@@ -7,6 +7,7 @@ import {
     type ServedEntry,
     type ShareRecord,
     type SharesBackend,
+    type SlotPin,
 } from '../chat/apisShares.ts';
 import { type CanvasCard, type CanvasState, savedCanvasWidgetsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
@@ -15,6 +16,13 @@ import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
 import { asRecord } from '../asRecord.ts';
 import { dropEncodedLength, pick } from '../proxy/headers.ts';
 import { problem, type ProblemStatus } from '../proxy/problem.ts';
+import {
+    type CardLoad,
+    loadCards,
+    readSlotTarget,
+    servesTarget,
+    slotTargetOf,
+} from '../share/cardLoad.ts';
 import { gateOf } from './gate.ts';
 import {
     BackendError,
@@ -24,7 +32,7 @@ import {
     readComponent,
     type LiveBackend,
 } from './liveBackend.ts';
-import { widgetFromLiveCard, type SharedView } from './liveCards.ts';
+import { type SharedView } from './liveCards.ts';
 
 /**
  * The cards of a share held in dfo-apis, as the share pages draw them, and
@@ -220,11 +228,7 @@ export const shownPageCards = (record: ShareRecord): PageCard[] => {
     );
 };
 
-/** `held` drawn from a slot card read's body, as the page draws it, or null
- *  when the body's card resolves nothing to draw. A body outside dfo-apis'
- *  component read shape throws `backend_invalid`. */
-export const drawSlotCard = (held: Widget, body: Record<string, unknown>): Widget | null =>
-    widgetFromLiveCard(held, componentReadOf(body).card);
+export { drawSlotCard } from '../share/cardLoad.ts';
 
 // The canvas a share's payload holds, with `widgets`, cards of any shape the
 // canvas rules read, in place of its own. Fields a payload leaves out, as an
@@ -301,84 +305,117 @@ const servedSince = async (
     return since;
 };
 
+/** A Studio share as `readRecordView` reads it: the view its page passes to
+ *  the client, and, for the server alone, the frame each drawn card's read
+ *  served, by payload id. */
+export type RecordView = { view: SharedView; frames: Record<string, FrameRef> };
+
+// What a snapshot card's load leaves on the page: the drawn widget, or none.
+const drawnWidget = (load: CardLoad): Widget | null =>
+    load.state === 'drawn' || load.state === 'absent' ? (load.widget ?? null) : null;
+
 /**
- * A Studio share from dfo-apis as its page passes it to the client. Every
- * held card has its slot's revision as `ref`, and `slots` names each one's
+ * A Studio share from dfo-apis: the view its page passes to the client, and
+ * the frames its reads served (`RecordView`). Every held card has its slot's revision as `ref`, and `slots` names each one's
  * slot. A share whose payload holds no widgets shows one card per filled
- * slot. A snapshot's held cards are drawn here from their slots' cards, each
- * on the frame its slot recorded: the frame of the card's revision for a
- * share made as a snapshot, and the frame the slot served at the switch for
- * a live share made a snapshot. `servedAt` gives each held card of a
- * snapshot the moment its slot began to show that frame, from the share's
- * history read a page at a time; a card is left out when no entry matches
- * or a page it needs cannot be read. The reads share `deadlineMs`. A card whose
- * read fails or is not done by then stays held and is named in `undrawn`,
- * so the browser asks the refresh route for it, and the failure is logged.
- * A live share's cards stay held for the browser.
+ * slot. A snapshot's held cards are drawn here from their slots' cards
+ * (`loadCards` over `readSlotTarget`), each on the frame the record pins for
+ * its slot: the frame of the card's revision for a share made as a
+ * snapshot, and the frame the slot served at the switch for a live share
+ * made a snapshot. A reply on another frame, or of another card, draws
+ * nothing, and `frames` names the frame each drawn card's read served.
+ * `servedAt` gives each held card of a snapshot the moment its slot began
+ * to show that frame, from the share's history read a page at a time; a
+ * card is left out when no entry matches or a page it needs cannot be read.
+ * The reads share `deadlineMs`, and a queued read that has not started by
+ * then makes no request. A card whose read fails or is not done by then
+ * stays held and is named in `undrawn`, so the browser asks the refresh
+ * route for it, and the failure is logged. `pins` names the card and frame
+ * the record pins for each undrawn card, which its refresh URL carries for
+ * the route to check the slot's answer against. A live share's cards stay
+ * held for the browser.
  */
-export const sharedViewOfRecord = async (
+export const readRecordView = async (
     deps: SlotDeps,
     record: ShareRecord,
     { deadlineMs = PAGE_DEADLINE_MS }: { deadlineMs?: number } = {},
-): Promise<SharedView> => {
+): Promise<RecordView> => {
     const live = record.mode === 'live';
-    const shares = { ...deps.shares, signal: AbortSignal.timeout(deadlineMs) };
-    const gate = gateOf(READ_CONCURRENCY);
     const undrawn: string[] = [];
+    const pins: Record<string, SlotPin> = {};
     const slots: Record<string, number> = {};
+    const frames: Record<string, FrameRef> = {};
+    const reads: { id: string; held: Widget; slot: number }[] = [];
+    const placed = pageWidgets(record).map((widget) => {
+        const page = pageCardOf(record, widget);
+
+        if (!page) {
+            return widget as unknown as Widget;
+        }
+
+        const slot = page.ref ? page.slot : null;
+
+        if (slot !== null) {
+            slots[widget.id] = slot;
+
+            if (!live) {
+                reads.push({ id: widget.id, held: page.held, slot });
+            }
+        }
+
+        return page.held;
+    });
 
     // Read beside the cards, within the same deadline.
     const firstServed = live
         ? Promise.resolve(new Map<number, string>())
-        : servedSince(shares, record);
+        : servedSince({ ...deps.shares, signal: AbortSignal.timeout(deadlineMs) }, record);
+    const loads = await loadCards(
+        reads,
+        ({ held, slot }, signal) => {
+            const target = slotTargetOf(record, slot);
 
-    const drawn = async (held: Widget, slot: number): Promise<Widget | null> => {
-        const { body } = await gate(() => readSlotCard(shares, record.id, slot));
-
-        return body && drawSlotCard(held, body);
-    };
-
-    const widgets = await Promise.all(
-        pageWidgets(record).map(async (widget) => {
-            const page = pageCardOf(record, widget);
-
-            if (!page) {
-                return widget as unknown as Widget;
-            }
-
-            const { held } = page;
-            const slot = page.ref ? page.slot : null;
-
-            if (slot !== null) {
-                slots[widget.id] = slot;
-            }
-
-            if (live || slot === null) {
-                return held;
-            }
-
-            try {
-                const card = await drawn(held, slot);
-
-                if (card) {
-                    return card;
-                }
-            } catch (error) {
-                console.error('share: a snapshot card could not be read', {
-                    share: record.id,
-                    slot,
-                    error:
-                        error instanceof BackendError || error instanceof SharesError
-                            ? error.code
-                            : String(error),
-                });
-            }
-
-            undrawn.push(widget.id);
-
-            return held;
-        }),
+            return target
+                ? readSlotTarget({ ...deps.shares, signal }, record.id, target, held)
+                : // A snapshot slot with no recorded frame holds a note.
+                  Promise.resolve({ state: 'absent', reason: 'note' });
+        },
+        { deadlineMs },
     );
+    const drawnById = new Map<string, Widget>();
+
+    reads.forEach(({ id, slot }, index) => {
+        const load = loads[index] as CardLoad;
+        const widget = drawnWidget(load);
+
+        if (widget) {
+            drawnById.set(id, widget);
+
+            if (load.state === 'drawn' && load.frame) {
+                frames[id] = load.frame;
+            }
+
+            return;
+        }
+
+        if (load.state === 'refused' || load.state === 'unavailable') {
+            console.error('share: a snapshot card could not be read', {
+                share: record.id,
+                slot,
+                error: load.code,
+            });
+        }
+
+        undrawn.push(id);
+
+        const target = slotTargetOf(record, slot);
+
+        if (target?.frame) {
+            pins[id] = { card: target.card, frame: target.frame };
+        }
+    });
+
+    const widgets = placed.map((widget) => drawnById.get(widget.id) ?? widget);
     const servedBySlot = await firstServed;
     const servedAt = Object.fromEntries(
         Object.entries(slots).flatMap(([id, slot]) => {
@@ -389,17 +426,28 @@ export const sharedViewOfRecord = async (
     );
 
     return {
-        id: record.id,
-        kind: record.kind as StudioShareKind,
-        // Every widget keeps the turn its payload widget has.
-        saved: savedOf(record, widgets as SavedConversation['widgets']),
-        live,
-        undrawn,
-        slots,
-        servedAt,
-        createdAt: record.createdAt,
+        view: {
+            id: record.id,
+            kind: record.kind as StudioShareKind,
+            // Every widget keeps the turn its payload widget has.
+            saved: savedOf(record, widgets as SavedConversation['widgets']),
+            live,
+            undrawn,
+            ...(Object.keys(pins).length ? { pins } : {}),
+            slots,
+            servedAt,
+            createdAt: record.createdAt,
+        },
+        frames,
     };
 };
+
+/** The view `readRecordView` reads, as a share page passes it to the client. */
+export const sharedViewOfRecord = async (
+    deps: SlotDeps,
+    record: ShareRecord,
+    options: { deadlineMs?: number } = {},
+): Promise<SharedView> => (await readRecordView(deps, record, options)).view;
 
 type CardError = { status: 'error'; code: string; retryable?: true };
 
@@ -432,6 +480,32 @@ const notFound = (): Response =>
 export const slotOfQuery = (value: string | null): number | null =>
     value && /^[1-9][0-9]{0,8}$/.test(value) ? Number(value) : null;
 
+/** The pin a query names: `component_id`, `revision`, `spec_id` and
+ *  `content_version`, all four (`{pin}`) or none (`{pin: null}`). Null for
+ *  any other set, or a revision that is not a whole number from 1. */
+export const slotPinOfQuery = (query: URLSearchParams): { pin: SlotPin | null } | null => {
+    const values = ['component_id', 'revision', 'spec_id', 'content_version'].map(
+        (name) => query.get(name) || null,
+    );
+
+    if (values.every((value) => value === null)) {
+        return { pin: null };
+    }
+
+    const [componentId, revision, specId, contentVersion] = values;
+
+    if (!componentId || !specId || !contentVersion || slotOfQuery(revision) === null) {
+        return null;
+    }
+
+    return {
+        pin: {
+            card: { component_id: componentId, revision: Number(revision) },
+            frame: { spec_id: specId, content_version: contentVersion },
+        },
+    };
+};
+
 // dfo-apis' answer for a share id or slot it does not have, an empty slot,
 // or a note's slot.
 const isNoSlot = (error: unknown): boolean =>
@@ -445,14 +519,20 @@ const isNoSlot = (error: unknown): boolean =>
  * and `redrawn` when dfo-apis drew it on another, under dfo-apis' `ETag`
  * and `Cache-Control`; 304 when `ifNoneMatch` names that ETag; or 200 with
  * `{status: 'error', code, retryable?}`, so one failing card leaves the rest
- * of the page standing. The card id names the card to its reader only: the
- * slot routes are public, so the share record is not read to match it.
+ * of the page standing. With `pin`, the card and frame the page rendered
+ * into a snapshot card's URL (`SharedView.pins`), the slot must answer that
+ * card on that frame (`servesTarget`, as the page's own reads check), and
+ * any other reply is `{status: 'error', code: 'backend_invalid'}`. The card
+ * id names the card to its reader only, and the share record is not read.
+ * Without `pin` the slot's answer is served as it comes, which for a
+ * snapshot slot is the frame dfo-apis pinned.
  */
 export const slotRefreshResponse = async (
     deps: SlotDeps,
     shareId: string,
     slot: number | null,
     ifNoneMatch: string | null = null,
+    pin: SlotPin | null = null,
 ): Promise<Response> => {
     const shares = { ...deps.shares, signal: AbortSignal.timeout(REFRESH_DEADLINE_MS) };
 
@@ -473,6 +553,13 @@ export const slotRefreshResponse = async (
         }
 
         const { card, frame } = componentReadOf(served.body);
+
+        if (pin && !servesTarget({ slot, ...pin }, served, card)) {
+            return Response.json({ status: 'error', code: 'backend_invalid' } satisfies CardError, {
+                headers: NO_STORE,
+            });
+        }
+
         const status = sameFrame(frame, drawnFrame(card)) ? 'current' : 'redrawn';
 
         return Response.json({ status, card }, { headers });
