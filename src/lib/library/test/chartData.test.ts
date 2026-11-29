@@ -6,7 +6,10 @@ import { nextCache } from '../../test/nextCacheStub.ts';
 import { SharesError, type SharesBackend } from '../../chat/apisShares.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from '../../studio/test/fixtures/component-read.ts';
 import describedChart from '../../studio/test/fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
+import computedCredited from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
+import computedOlder from '../../studio/test/fixtures/descriptions/description-computed-quotient.json' with { type: 'json' };
 import {
+    chartDataOf,
     libraryChartData,
     libraryCsvResponse,
     readFailureResponse,
@@ -300,6 +303,186 @@ test('a live chart reports the served period and leaves an unknown licence out',
     );
     assert.equal(data.dataset.license, undefined);
     assert.equal(data.dataset.isBasedOn?.[0].license, undefined);
+});
+
+// The page's lead and source line for a description holding `lead` and `sources`.
+const leadAndSources = async (
+    lead: unknown,
+    sources: { label: string; licence?: string }[],
+    page = artifact,
+) => {
+    const body = slotBody('2023', 'unknown');
+    const description: Record<string, unknown> = body.resolved_payload.description;
+
+    description['sources'] = sources.map(({ label, licence }) => ({
+        ref: `provenance/${label}`,
+        label,
+        licence,
+    }));
+
+    if (lead !== undefined) {
+        description['lead'] = lead;
+    }
+
+    const [data] = await libraryChartData(
+        backend('live', () => Response.json(body)),
+        page,
+        ORIGIN,
+    );
+
+    assert.ok(data);
+
+    return [data.lead, data.sourceLine];
+};
+
+test('the lead is the description sentence trimmed, and null when absent or empty', async () => {
+    const wdi = [{ label: 'WDI' }];
+
+    assert.equal(
+        (await leadAndSources('  Health spending, 2023.  ', wdi))[0],
+        'Health spending, 2023.',
+    );
+    nextCache.clear();
+    assert.equal((await leadAndSources(undefined, wdi))[0], null);
+    nextCache.clear();
+    assert.equal((await leadAndSources('   ', wdi))[0], null);
+    nextCache.clear();
+    assert.equal((await leadAndSources(null, wdi))[0], null);
+});
+
+for (const [label, sources, line] of [
+    [
+        'one source with a licence',
+        [{ label: 'WDI', licence: 'CC BY 4.0' }],
+        'Source: WDI (CC BY 4.0).',
+    ],
+    [
+        'several sources, a licence on one',
+        [{ label: 'WDI', licence: 'CC BY 4.0' }, { label: 'OECD' }],
+        'Sources: WDI (CC BY 4.0) and OECD.',
+    ],
+    [
+        'a licence given as a URL',
+        [{ label: 'WDI', licence: 'https://creativecommons.org/licenses/by/4.0/' }],
+        'Source: WDI.',
+    ],
+    [
+        'three sources, one repeated',
+        [{ label: 'WDI' }, { label: 'OECD' }, { label: 'WDI' }, { label: 'IMF' }],
+        'Sources: WDI, OECD, and IMF.',
+    ],
+    ['a source name ending in a full stop', [{ label: 'Eurostat Inc.' }], 'Source: Eurostat Inc.'],
+    ['a licence that is not stated', [{ label: 'WDI', licence: 'Not stated' }], 'Source: WDI.'],
+] as const) {
+    test(`the source line for ${label}`, async () => {
+        assert.equal((await leadAndSources(undefined, [...sources]))[1], line);
+    });
+}
+
+test('a card with no sources has no source line', async () => {
+    assert.equal((await leadAndSources(undefined, [], { ...artifact, sources: [] }))[1], null);
+});
+
+// A chart as `chartDataOf` takes it, with `sources` of its own.
+const shownChart = (sources: { name: string; url: string | null; licence: string | null }[]) => ({
+    id: 'a',
+    position: 1,
+    slot: 1,
+    frame: DATASET_FRAME,
+    title: 'Chart',
+    measure: null,
+    lead: null,
+    dataDate: null,
+    dateModified: null,
+    rows: [{ series: 'Kenya', period: '2023', value: 1, unit: 'USD' }],
+    seriesHeading: 'Country' as const,
+    sources,
+    computed: false,
+});
+
+test("the artifact's sources stand in for a single chart, and for no chart of a canvas", () => {
+    const bare = shownChart([]);
+    const line = (single: boolean) =>
+        chartDataOf(bare, artifact, ORIGIN, { single })?.sourceLine ?? null;
+    const second = chartDataOf({ ...bare, position: 2 }, artifact, ORIGIN, { single: false });
+
+    assert.equal(line(true), 'Source: World Development Indicators.');
+    assert.equal(line(false), null);
+    assert.equal(second?.dataset.isBasedOn, undefined);
+    assert.equal(second?.dataset.license, undefined);
+    assert.doesNotMatch(second?.dataset.description ?? '', /Source:|World Development Indicators/);
+    assert.equal(
+        chartDataOf(shownChart([{ name: 'OECD', url: null, licence: null }]), artifact, ORIGIN, {
+            single: false,
+        })?.sourceLine,
+        'Source: OECD.',
+    );
+});
+
+test("a computed card credits its inputs' sources, else DFO, and never its inputs", async () => {
+    const inputs = new Set(['Gross ODA disbursements', 'Gross national income']);
+    const read = async (description: unknown) => {
+        const body = slotBody('2023', 'unknown');
+
+        nextCache.clear();
+        body.resolved_payload.description = description as typeof body.resolved_payload.description;
+
+        const [data] = await libraryChartData(
+            backend('live', () => Response.json(body)),
+            artifact,
+            ORIGIN,
+        );
+
+        assert.ok(data);
+
+        return data;
+    };
+    const [current, older] = [await read(computedCredited.input), await read(computedOlder.input)];
+
+    assert.deepEqual(
+        [current.sourceLine, older.sourceLine],
+        [
+            'Sources: OECD Creditor Reporting System (CRS) (OECD Terms and Conditions) and World Development Indicators (CC BY 4.0).',
+            'Source: DFO calculation.',
+        ],
+    );
+    assert.deepEqual(
+        current.dataset.isBasedOn?.map(({ name }) => name),
+        ['OECD Creditor Reporting System (CRS)', 'World Development Indicators'],
+    );
+    assert.equal(older.dataset.isBasedOn, undefined);
+    for (const { dataset } of [current, older]) {
+        assert.ok(!(dataset.isBasedOn ?? []).some(({ name }) => inputs.has(name)));
+    }
+});
+
+test('a lead is cut at the schema cap', async () => {
+    const long = `${'word '.repeat(80)}end`;
+    const [lead] = await leadAndSources(long, [{ label: 'WDI' }]);
+
+    assert.ok(typeof lead === 'string' && lead.length <= 300 && lead.endsWith('…'));
+});
+
+test('the lead follows the current read, not an earlier one', async () => {
+    let lead = 'First wording.';
+    const shares = backend('live', () => {
+        const body = slotBody('2023', 'unknown');
+
+        Object.assign(body.resolved_payload.description, { lead });
+
+        return Response.json(body);
+    });
+
+    assert.equal((await libraryChartData(shares, artifact, ORIGIN))[0]?.lead, 'First wording.');
+
+    for (const key of nextCache.stored.keys()) {
+        if (key.includes('library-slot-current')) {
+            nextCache.stored.delete(key);
+        }
+    }
+
+    lead = 'Second wording.';
+    assert.equal((await libraryChartData(shares, artifact, ORIGIN))[0]?.lead, 'Second wording.');
 });
 
 for (const [label, answer, retryable, readsAfterTwo] of [

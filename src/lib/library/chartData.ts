@@ -44,7 +44,7 @@ import {
     type ShareRecord,
     type SharesBackend,
 } from '../chat/apisShares.ts';
-import type { CardData, FrameRef, Widget } from '../chat/widgets.ts';
+import { type CardData, describedCredit, type FrameRef, type Widget } from '../chat/widgets.ts';
 import { cardDataDates } from '../studio/dataThrough.ts';
 import { gateOf } from '../studio/gate.ts';
 import { cardDescription } from '../studio/infoPanel.ts';
@@ -89,6 +89,9 @@ const OPEN_CACHE = 'public, max-age=300, must-revalidate';
 
 // Names a built description lists before it counts the rest.
 const NAMES_LISTED = 8;
+
+// The schema's cap on a description's lead.
+const LEAD_MAX = 300;
 
 const CARD_VIEWS: readonly CardView[] = ['chart-bar', 'chart-line', 'chart-table'];
 
@@ -166,12 +169,20 @@ export type SlotChart = {
     frame: FrameRef;
     title: string;
     measure: string | null;
+    // The sentence the card's description opens with, trimmed; null when it
+    // has none.
+    lead: string | null;
     // When the card's data last changed by the card's own account, as an ISO
     // 8601 date or time, or null when it says nothing.
     dataDate: string | null;
     rows: Row[];
     seriesHeading: 'Country' | 'Series';
+    // The sources the card credits, a computed card's inputs left out
+    // (`describedCredit`, as the Studio card face reads them).
     sources: { name: string; url: string | null; licence: string | null }[];
+    // Whether DFO computed the card, whose line credits DFO's calculation
+    // when it credits no source.
+    computed: boolean;
 };
 
 /** A card's current read: the chart it draws on the frame its slot serves,
@@ -201,6 +212,12 @@ export type LibraryChartData = {
     // frame the rows are drawn on.
     csvHref: string;
     dataset: Dataset;
+    // The card's lead sentence, null when it has none.
+    lead: string | null;
+    // "Source: <name> (<licence>)." or "Sources: <a> (<licence>), <b>.", with
+    // a licence only where one is stated; "Source: DFO calculation." for a
+    // computed card that credits none; null otherwise.
+    sourceLine: string | null;
 };
 
 // Compare the ends independently so an interval can overlap shorter periods.
@@ -433,6 +450,7 @@ const chartOf = (
     }
 
     const description = widget.info && cardDescription(widget.info);
+    const credit = describedCredit(widget.info?.description);
     const countries = new Set(
         (description?.about.drawn?.dimensions ?? [])
             .flatMap(({ values }) => values ?? [])
@@ -446,16 +464,16 @@ const chartOf = (
         slot: card.slot,
         title: card.title ?? widgetTitle(widget),
         measure: description?.about.measure?.label ?? null,
+        lead: clip(description?.lead?.trim() ?? '', LEAD_MAX) || null,
         dataDate: dataDateOf(widget.info, description),
         rows,
         seriesHeading: rows.every(({ series }) => countries.has(series.toLowerCase()))
             ? 'Country'
             : 'Series',
-        sources: (widget.info?.sources ?? []).map(({ name, url, licence }) => ({
-            name,
-            url,
-            licence,
-        })),
+        sources: (widget.info?.sources ?? [])
+            .filter(({ name }) => !credit || credit.names.includes(name))
+            .map(({ name, url, licence }) => ({ name, url, licence })),
+        computed: credit?.computed ?? false,
     };
 };
 
@@ -750,11 +768,16 @@ export const chartDataOf = (
     const end = monthBound(window.end, true);
     const csvHref = csvHrefOf(artifact.slug, chart, { single });
     const storedSources = new Map(artifact.sources.map(({ name, url }) => [name, url]));
-    const sources: Source[] = (
-        chart.sources.length
-            ? chart.sources
-            : artifact.sources.map((source) => ({ ...source, licence: null }))
-    ).map(({ name, url, licence }) => {
+    // The chart's own sources; else the artifact's, when the artifact is that
+    // one chart and DFO did not compute it, since a computed artifact's
+    // stored sources can name its inputs; else none. The line, the
+    // description, `isBasedOn` and the licence all read this one list.
+    const chartSources = chart.sources.length
+        ? chart.sources
+        : single && !chart.computed
+          ? artifact.sources.map((source) => ({ ...source, licence: null }))
+          : [];
+    const sources: Source[] = chartSources.map(({ name, url, licence }) => {
         const sourceUrl = url ?? storedSources.get(name);
 
         return {
@@ -767,6 +790,13 @@ export const chartDataOf = (
         };
     });
     const [source] = sources;
+    const named = [
+        ...new Set(
+            sources.map(({ name, license }) =>
+                typeof license === 'object' ? `${name} (${license.name})` : name,
+            ),
+        ),
+    ];
     const title =
         chart.title.trim() ||
         (single ? artifact.title : `${artifact.title}, chart ${chart.position}`);
@@ -783,6 +813,12 @@ export const chartDataOf = (
         periodHeading,
         window,
         csvHref,
+        lead: chart.lead,
+        sourceLine: named.length
+            ? `${named.length === 1 ? 'Source' : 'Sources'}: ${listOf(named).replace(/\.$/, '')}.`
+            : chart.computed
+              ? 'Source: DFO calculation.'
+              : null,
         dataset: {
             '@context': 'https://schema.org',
             '@type': 'Dataset',

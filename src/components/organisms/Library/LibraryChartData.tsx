@@ -33,6 +33,8 @@ export const LibraryChartData = ({ data }: { data: ChartData }): React.JSX.Eleme
                 <summary>
                     {data.label ? `Data for ${data.label}` : 'Data'} ({formatWindow(data.window)})
                 </summary>
+                {data.lead ? <p>{data.lead}</p> : null}
+                {data.sourceLine ? <p>{data.sourceLine}</p> : null}
                 {cut ? (
                     <p>
                         {shownNote(data)} {download}
