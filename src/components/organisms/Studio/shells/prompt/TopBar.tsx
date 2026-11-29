@@ -1,6 +1,7 @@
 import classNames from 'classnames';
 import { useRef, useState } from 'react';
 
+import MoreMenu, { type MoreMenuItem } from '../../workspace/MoreMenu';
 import { useStudioModel } from '../../hooks/studioContext';
 import { usePromptShell } from './shellContext';
 import styles from './TopBar.module.scss';
@@ -94,8 +95,11 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
     );
 };
 
-/** `Focus canvas` and `Session panel`, then the rule before `New Session`. */
-export const TopBarTools = () => {
+/**
+ * `Focus canvas` and `Session panel`, then the `More actions` menu when
+ * `items` is given (a phone), then the rule before `New Session`.
+ */
+export const TopBarTools = ({ items }: { items?: MoreMenuItem[] }) => {
     const { state, dispatch, panelOpen, overlay, report } = usePromptShell();
     const focusName = state.focus ? 'Exit focus' : 'Focus canvas';
 
@@ -134,6 +138,7 @@ export const TopBarTools = () => {
             >
                 <Icon name="session-panel" />
             </button>
+            {items && items.length > 0 && <MoreMenu items={items} />}
             <span className={styles.rule} aria-hidden="true" />
         </>
     );

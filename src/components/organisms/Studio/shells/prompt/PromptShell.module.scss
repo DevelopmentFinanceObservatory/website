@@ -236,13 +236,19 @@
 // Under the desktop width the overlay would lie over the prompt, so its
 // foot stops 10 above the dock. The root font scales with the width inside
 // each band, so from 1024 px the two never meet and the panel keeps its
-// full height.
+// full height. While the panel is open the dock's ceiling drops by the
+// panel's floor, so a reply that fills the view leaves the panel its header
+// and a few rows; the dock's open sheet scrolls inside the shorter frame.
 
 @media (max-width: $size-desktop - 1px) {
     .shell[data-overlay] .panel {
         bottom: calc(
             var(--pr-bottom) + var(--dock-foot) + var(--dock-current, #{rem(52)}) + #{rem(10)}
         );
+    }
+
+    .shell[data-overlay][data-panel="open"] .dockFrame {
+        max-height: calc(100% - var(--dock-foot) - var(--dock-gap) - #{rem(160)});
     }
 }
 
