@@ -1,5 +1,10 @@
 import { problem } from '@/lib/proxy/problem';
 
+/** The host a request was sent to: the first `X-Forwarded-Host` entry
+ *  behind a proxy, else `Host`. */
+export const requestHost = (headers: Headers): string | null =>
+    headers.get('x-forwarded-host')?.split(',')[0]?.trim() || headers.get('host');
+
 /**
  * Whether a request came from a page of this site. The `Origin` header must
  * be present and name the host the request was sent to: the first
@@ -10,7 +15,7 @@ import { problem } from '@/lib/proxy/problem';
  */
 export const isSameOrigin = (headers: Headers): boolean => {
     const origin = headers.get('origin');
-    const host = headers.get('x-forwarded-host')?.split(',')[0]?.trim() || headers.get('host');
+    const host = requestHost(headers);
 
     if (!origin || !host || !URL.canParse(origin)) {
         return false;

@@ -90,10 +90,11 @@ export type StudioProps = {
     // A public share (/s/<id>): the Studio opens straight on the stored
     // conversation, read-only — no input, no card actions, no saving, no
     // way back and no account: logo, title, filters and the sheet. A `live`
-    // share's data cards arrive held and are filled from the refresh route
-    // (see useLiveCards), and so are a snapshot's `undrawn` cards, each on
-    // the card and frame `pins` names. `slots` names the slot that draws
-    // each card, whose rows a download serves.
+    // share's data cards arrive drawn on current data (`drawn`), settled as
+    // drawing nothing (`unreadable`) or held, and a held card is filled from
+    // the refresh route (see useLiveCards), as a snapshot's `undrawn` cards
+    // are, each on the card and frame `pins` names. `slots` names the slot
+    // that draws each card, whose rows a download serves.
     // `servedAt` is when each snapshot card's slot began to show its data,
     // and `createdAt` when the share was made.
     shared?: {
@@ -103,6 +104,8 @@ export type StudioProps = {
         live?: boolean;
         undrawn?: string[];
         pins?: Record<string, SlotPin>;
+        drawn?: string[];
+        unreadable?: string[];
         slots?: Record<string, number>;
         servedAt?: Record<string, string>;
         createdAt?: string;

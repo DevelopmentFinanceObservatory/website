@@ -732,7 +732,7 @@ test('a card of a live canvas retries itself, and a card off it has no live stat
     assert.equal(cardLiveOf(undefined, 'cmp_chart'), undefined);
 });
 
-test('the browser fills every data card of a live share, and only the undrawn cards of a snapshot', () => {
+test('the browser fills the data cards of a live share its page did not draw, and only the undrawn cards of a snapshot', () => {
     const widgets = [
         {
             kind: 'chart',
@@ -751,11 +751,33 @@ test('the browser fills every data card of a live share, and only the undrawn ca
         shareId: 'Ab3dEf7h',
         snapshot: false,
         cardIds: ['c1', 't1'],
+        drawnIds: [],
+        unreadableIds: [],
     });
+    assert.deepEqual(cardsToFill({ id: 'Ab3dEf7h', live: true, drawn: ['c1'] }, widgets), {
+        shareId: 'Ab3dEf7h',
+        snapshot: false,
+        cardIds: ['t1'],
+        drawnIds: ['c1'],
+        unreadableIds: [],
+    });
+    // A card the page read with nothing to draw is settled, not read again.
+    assert.deepEqual(
+        cardsToFill({ id: 'Ab3dEf7h', live: true, drawn: ['c1'], unreadable: ['t1'] }, widgets),
+        {
+            shareId: 'Ab3dEf7h',
+            snapshot: false,
+            cardIds: [],
+            drawnIds: ['c1'],
+            unreadableIds: ['t1'],
+        },
+    );
     assert.deepEqual(cardsToFill({ id: 'Ab3dEf7h', live: false, undrawn: ['t1'] }, widgets), {
         shareId: 'Ab3dEf7h',
         snapshot: true,
         cardIds: ['t1'],
+        drawnIds: [],
+        unreadableIds: [],
     });
     // A snapshot whose page drew every card, and no share.
     assert.equal(cardsToFill({ id: 'Ab3dEf7h', live: false, undrawn: [] }, widgets), null);

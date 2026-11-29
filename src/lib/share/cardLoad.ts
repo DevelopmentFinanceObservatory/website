@@ -55,7 +55,7 @@ export type SlotTarget = { slot: number; card: CardRef; frame: FrameRef | null }
 /**
  * What one slot read gives. `drawn` holds the card's facts on the frame the
  * reply names (null only for a live slot whose reply names none), and the
- * drawn widget outside the cache. `absent` is a read that succeeded with
+ * drawn widget its facts come from. `absent` is a read that succeeded with
  * nothing to disclose, a note or a card that resolves no rows, and keeps
  * its drawn widget when it has one. `refused` is a refusal a later read will
  * not change (`PERMANENT_STATUSES`, or a reply outside dfo-apis' shape). The
@@ -228,7 +228,9 @@ const heldKey = (held: Widget): string =>
  * `readSlotTarget`, cached for `REVALIDATE_SECONDS` under `libraryShareTag`,
  * keyed by share, slot, card, the target's frame (`live` for none), and the
  * page card `held` stands for: its payload id and shape (`heldKey`). The
- * entry holds the load without its widget. An `unavailable` load is stored
+ * entry holds the whole load, its drawn widget included, so a page draws its
+ * canvas and its data section from one entry. A widget is plain JSON, as a
+ * saved conversation stores it. An `unavailable` load is stored
  * nowhere and leaves the last good entry in place, and so is a refusal of a
  * `named` read, whose pin comes from a link, so a link's values fill no entry
  * and a renewed frame serves at once. The cache is stale-while-revalidate, as
@@ -261,10 +263,7 @@ export const cachedCardLoad = async (
                     throw new Unstored(load);
                 }
 
-                // The entry is plain JSON: the drawn widget stays out.
-                return load.state === 'drawn' || load.state === 'absent'
-                    ? { ...load, widget: undefined }
-                    : load;
+                return load;
             },
             key,
             { revalidate: REVALIDATE_SECONDS, tags: [libraryShareTag(shareId)] },

@@ -190,8 +190,10 @@ test("a snapshot's slotted cards are drawn on the server on the frame each slot 
         '/api/presentation/shares/Ab3dEf7h/slots/1',
     ]);
     assert.ok(calls.every(({ headers }) => headers.get('x-dfo-principal') === null));
-    // The frame the card's read served, for the server.
-    assert.deepEqual((await readRecordView(deps, record)).frames, { c1: MOVED_FRAME });
+    // The card and frame the card's read served, for the server.
+    assert.deepEqual((await readRecordView(deps, record)).served, {
+        c1: { card: { component_id: 'cmp_a', revision: 2 }, frame: MOVED_FRAME },
+    });
 });
 
 const servedEntry = (slot: number, frame: typeof DATASET_FRAME | null, at: string) => ({
@@ -325,7 +327,7 @@ for (const [label, served, revision] of [
         });
         assert.ok(chart?.kind === 'chart');
         assert.deepEqual(chart.series, []);
-        assert.deepEqual((await readRecordView(deps, record)).frames, {});
+        assert.deepEqual((await readRecordView(deps, record)).served, {});
     });
 }
 

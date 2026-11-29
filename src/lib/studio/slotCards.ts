@@ -17,6 +17,7 @@ import { asRecord } from '../asRecord.ts';
 import { dropEncodedLength, pick } from '../proxy/headers.ts';
 import { problem, type ProblemStatus } from '../proxy/problem.ts';
 import {
+    cachedCardLoad,
     type CardLoad,
     loadCards,
     readSlotTarget,
@@ -45,13 +46,14 @@ import { type SharedView } from './liveCards.ts';
  * puts in each card's refresh and data URLs. Every card, live or snapshot,
  * comes from dfo-apis' public slot card route, which draws the slot's card
  * on the frame the slot serves. A snapshot's slots serve the frames dfo-apis
- * pinned, so its cards are drawn here on the server, within a few seconds. A
- * live share's cards leave the server held, and the browser fills each one
+ * pinned, so its cards are drawn here on the server, within a few seconds.
+ * The share page draws a live share's cards here too, on the frames their
+ * slots serve, through the loader's cache (`readLive`); the embed leaves
+ * them held. The browser fills each card the server did not draw
  * (`refreshLiveCards`) from `GET /api/share/[id]/cards/[cardId]/refresh?slot=`,
- * whose body is `slotRefreshResponse`. A snapshot card the server did not
- * read in time is filled the same way. A snapshot's page also reads the
- * share's history, which says since when each slot has shown its
- * frame (`servedAt`), the date a card's citation gives.
+ * whose body is `slotRefreshResponse`. A snapshot's page also reads the
+ * share's history, which says since when each slot has shown its frame
+ * (`servedAt`), the date a card's citation gives.
  *
  * A live slot serves the newest frame. dfo-apis checks for newer data at
  * most once per 15 minutes and records what it served in the share's
@@ -76,6 +78,15 @@ const REFRESH_DEADLINE_MS = 75_000;
 // A card not read by then is left for the browser to fill, so a slow slot
 // holds the page back by this much at most.
 const PAGE_DEADLINE_MS = 4_000;
+
+// A live share page draws its cards on current data, which the browser can
+// fill as well, so the page waits less for them than for a snapshot.
+const LIVE_PAGE_DEADLINE_MS = 1_500;
+
+// How long after a live share page's reads start a read that missed the
+// page runs on to fill the cache for the next view, as a Library page's
+// does.
+const LIVE_FILL_DEADLINE_MS = 10_000;
 
 // One export call: dfo-apis stops a component route at 30 seconds.
 const EXPORT_DEADLINE_MS = 35_000;
@@ -306,45 +317,71 @@ const servedSince = async (
 };
 
 /** A Studio share as `readRecordView` reads it: the view its page passes to
- *  the client, and, for the server alone, the frame each drawn card's read
- *  served, by payload id. */
-export type RecordView = { view: SharedView; frames: Record<string, FrameRef> };
+ *  the client, and, for the server alone, the card and frame each drawn
+ *  card's read served, by payload id, which its CSV link names. */
+export type RecordView = { view: SharedView; served: Record<string, SlotPin> };
 
-// What a snapshot card's load leaves on the page: the drawn widget, or none.
+// What a card's load leaves on the page: the drawn widget, or none.
 const drawnWidget = (load: CardLoad): Widget | null =>
     load.state === 'drawn' || load.state === 'absent' ? (load.widget ?? null) : null;
 
 /**
  * A Studio share from dfo-apis: the view its page passes to the client, and
- * the frames its reads served (`RecordView`). Every held card has its slot's revision as `ref`, and `slots` names each one's
- * slot. A share whose payload holds no widgets shows one card per filled
- * slot. A snapshot's held cards are drawn here from their slots' cards
- * (`loadCards` over `readSlotTarget`), each on the frame the record pins for
- * its slot: the frame of the card's revision for a share made as a
- * snapshot, and the frame the slot served at the switch for a live share
- * made a snapshot. A reply on another frame, or of another card, draws
- * nothing, and `frames` names the frame each drawn card's read served.
- * `servedAt` gives each held card of a snapshot the moment its slot began
- * to show that frame, from the share's history read a page at a time; a
- * card is left out when no entry matches or a page it needs cannot be read.
- * The reads share `deadlineMs`, and a queued read that has not started by
- * then makes no request. A card whose read fails or is not done by then
- * stays held and is named in `undrawn`, so the browser asks the refresh
- * route for it, and the failure is logged. `pins` names the card and frame
- * the record pins for each undrawn card, which its refresh URL carries for
- * the route to check the slot's answer against. A live share's cards stay
- * held for the browser.
+ * the card and frame each of its reads served (`RecordView`). Every held
+ * card has its slot's revision as `ref`, and `slots` names each one's slot.
+ * A share whose payload holds no widgets shows one card per filled slot. A
+ * snapshot's held cards are drawn here from their slots' cards (`loadCards`
+ * over `readSlotTarget`), each on the frame the record pins for its slot:
+ * the frame of the card's revision for a share made as a snapshot, and the
+ * frame the slot served at the switch for a live share made a snapshot. A
+ * reply on another frame, or of another card, draws nothing, and `served`
+ * names the card and frame each drawn card's read served. `servedAt` gives
+ * each held card of a snapshot the moment its slot began to show that
+ * frame, from the share's history read a page at a time; a card is left out
+ * when no entry matches or a page it needs cannot be read. A snapshot's
+ * reads share `deadlineMs`, and a read not done by then is stopped, so a
+ * queued read that has not started makes no request. A snapshot card whose
+ * read fails or is not done by then stays held and is named in `undrawn`,
+ * so the browser asks the refresh route for it, and the failure is logged.
+ * `pins` names the card and frame the record pins for each undrawn card,
+ * which its refresh URL carries for the route to check the slot's answer
+ * against.
+ *
+ * A live share's cards stay held for the browser, unless `readLive` is set:
+ * then each slotted card is drawn here on the frame its slot serves, through
+ * the loader's cache (`cachedCardLoad`, keyed `live`), whose entry holds the
+ * drawn widget, so a second view within the cache's period makes no read
+ * and the canvas and the data section come from one entry. A drawn card is
+ * named in `drawn`. A card whose slot's card draws nothing is named in
+ * `unreadable`, which the canvas shows as the browser would after its own
+ * read. The browser reads only the other data cards, each from the slot's
+ * current card with no pin. A live read not done by `deadlineMs` runs on
+ * under `waitUntil` to fill the cache until `fillMs` after the reads
+ * started, and is stopped then.
  */
 export const readRecordView = async (
     deps: SlotDeps,
     record: ShareRecord,
-    { deadlineMs = PAGE_DEADLINE_MS }: { deadlineMs?: number } = {},
+    {
+        deadlineMs: wait,
+        fillMs = LIVE_FILL_DEADLINE_MS,
+        readLive = false,
+        waitUntil,
+    }: {
+        deadlineMs?: number;
+        fillMs?: number;
+        readLive?: boolean;
+        waitUntil?: (pending: Promise<unknown>) => void;
+    } = {},
 ): Promise<RecordView> => {
     const live = record.mode === 'live';
+    const deadlineMs = wait ?? (live ? LIVE_PAGE_DEADLINE_MS : PAGE_DEADLINE_MS);
     const undrawn: string[] = [];
     const pins: Record<string, SlotPin> = {};
+    const drawn: string[] = [];
+    const unreadable: string[] = [];
     const slots: Record<string, number> = {};
-    const frames: Record<string, FrameRef> = {};
+    const served: Record<string, SlotPin> = {};
     const reads: { id: string; held: Widget; slot: number }[] = [];
     const placed = pageWidgets(record).map((widget) => {
         const page = pageCardOf(record, widget);
@@ -358,7 +395,7 @@ export const readRecordView = async (
         if (slot !== null) {
             slots[widget.id] = slot;
 
-            if (!live) {
+            if (!live || readLive) {
                 reads.push({ id: widget.id, held: page.held, slot });
             }
         }
@@ -370,17 +407,46 @@ export const readRecordView = async (
     const firstServed = live
         ? Promise.resolve(new Map<number, string>())
         : servedSince({ ...deps.shares, signal: AbortSignal.timeout(deadlineMs) }, record);
+    // A live card the page missed is filled in the browser, so its lateness
+    // is a warning.
+    const logged = (slot: number, load: CardLoad) => {
+        if (load.state !== 'refused' && load.state !== 'unavailable') {
+            return;
+        }
+
+        const late = live && (load.code === 'page_deadline' || load.code === 'fill_deadline');
+
+        (late ? console.warn : console.error)('share: a card could not be read', {
+            share: record.id,
+            mode: record.mode,
+            slot,
+            error: load.code,
+            status: load.status,
+        });
+    };
     const loads = await loadCards(
         reads,
         ({ held, slot }, signal) => {
             const target = slotTargetOf(record, slot);
+            const backend = { ...deps.shares, signal };
 
-            return target
-                ? readSlotTarget({ ...deps.shares, signal }, record.id, target, held)
-                : // A snapshot slot with no recorded frame holds a note.
-                  Promise.resolve({ state: 'absent', reason: 'note' });
+            if (!target) {
+                // A snapshot slot with no recorded frame holds a note.
+                return Promise.resolve({ state: 'absent', reason: 'note' });
+            }
+
+            return live
+                ? cachedCardLoad(backend, record.id, target, held)
+                : readSlotTarget(backend, record.id, target, held);
         },
-        { deadlineMs },
+        live
+            ? {
+                  deadlineMs,
+                  fillMs: Math.max(deadlineMs, fillMs),
+                  waitUntil,
+                  lateLoad: ({ slot }, load) => logged(slot, load),
+              }
+            : { deadlineMs },
     );
     const drawnById = new Map<string, Widget>();
 
@@ -392,18 +458,27 @@ export const readRecordView = async (
             drawnById.set(id, widget);
 
             if (load.state === 'drawn' && load.frame) {
-                frames[id] = load.frame;
+                served[id] = { card: load.target.card, frame: load.frame };
+            }
+
+            if (live) {
+                drawn.push(id);
             }
 
             return;
         }
 
-        if (load.state === 'refused' || load.state === 'unavailable') {
-            console.error('share: a snapshot card could not be read', {
-                share: record.id,
-                slot,
-                error: load.code,
-            });
+        logged(slot, load);
+
+        // The browser fills every live data card outside `drawn` and
+        // `unreadable` from the slot's current card, so a live card left
+        // undrawn here needs no name or pin.
+        if (live) {
+            if (load.state === 'absent') {
+                unreadable.push(id);
+            }
+
+            return;
         }
 
         undrawn.push(id);
@@ -434,11 +509,13 @@ export const readRecordView = async (
             live,
             undrawn,
             ...(Object.keys(pins).length ? { pins } : {}),
+            drawn,
+            unreadable,
             slots,
             servedAt,
             createdAt: record.createdAt,
         },
-        frames,
+        served,
     };
 };
 
