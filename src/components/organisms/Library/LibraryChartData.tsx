@@ -36,9 +36,9 @@ export const LibraryChartData = ({ data }: { data: ChartData }): React.JSX.Eleme
                     <p>
                         {note} {download}
                     </p>
-                ) : (
-                    download
-                )}
+                ) : download ? (
+                    <p>{download}</p>
+                ) : null}
                 {data.rows.length ? <ChartRowsTable caption={data.measure} table={data} /> : null}
             </details>
         </>

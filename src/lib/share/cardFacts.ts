@@ -207,6 +207,55 @@ export const chartTableOf = ({
     };
 };
 
+export type TableColumn = 'series' | 'period' | 'unit';
+
+export type TableColumns = {
+    // The columns the table draws before its values, in order.
+    shown: TableColumn[];
+    // The one value every row holds in each column the table leaves out,
+    // which its caption states once.
+    shared: Partial<Record<TableColumn, string>>;
+};
+
+/**
+ * Which label columns a table of `rows` draws. A column holding one value on
+ * every row moves into the caption. The period column stays when the series
+ * column moves, so every row keeps a header that tells it apart, and a unit
+ * column empty on every row drops with nothing to state.
+ */
+export const tableColumnsOf = (rows: readonly Row[]): TableColumns => {
+    const [first, ...rest] = rows;
+
+    if (!first) {
+        return { shown: ['series', 'period', 'unit'], shared: {} };
+    }
+
+    const constant = (column: TableColumn) => rest.every((row) => row[column] === first[column]);
+    const shown: TableColumn[] = [];
+    const shared: TableColumns['shared'] = {};
+    const seriesShared = constant('series');
+
+    if (seriesShared) {
+        shared.series = first.series;
+    } else {
+        shown.push('series');
+    }
+
+    if (!seriesShared && constant('period')) {
+        shared.period = first.period;
+    } else {
+        shown.push('period');
+    }
+
+    if (!constant('unit')) {
+        shown.push('unit');
+    } else if (first.unit !== null) {
+        shared.unit = first.unit;
+    }
+
+    return { shown, shared };
+};
+
 /**
  * The rows of `rows` a table of at most `limit` rows shows: the most recent
  * periods that fit whole, newest first by their end and then their start, in
