@@ -2,9 +2,9 @@ import classNames from 'classnames';
 import Link from 'next/link';
 import { Fragment } from 'react';
 
+import ArtifactEmbed from './ArtifactEmbed';
 import ArtifactToc from './ArtifactToc';
 import EditArtifact from './EditArtifact';
-import EmbedFrame from './EmbedFrame';
 import styles from './LibraryArtifact.module.scss';
 import { LibraryChartData } from './LibraryChartData';
 import { KIND_ICONS, StatusBadge, TopicTags } from './parts';
@@ -27,6 +27,7 @@ import {
     textUpdated,
 } from '@/lib/library/artifact';
 import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
+import { libraryEmbedText, libraryEmbedTextPath } from '@/lib/library/embedCode';
 import { parseProse } from '@/lib/library/prose';
 import { dataThroughText } from '@/lib/studio/dataThrough';
 
@@ -95,19 +96,22 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
 
 /**
  * One Library artifact's page: the dark hero (back to the Library, title,
- * description), then the artifact drawn by its share's embed, the
- * publisher's text, its sources with the full citation, and the method, the
- * steps it was built by. Beside them, on the right, Share and Open in Studio and the
+ * description), then the artifact drawn by its share's embed with the bar
+ * under it (ArtifactEmbed), the publisher's text, its sources with the full
+ * citation, and the method, the steps it was built by. Beside them, on the
+ * right, Share and Open in Studio and the
  * artifact's type, status, publication and topics; on the left, the page's
  * sections. A phone stacks the artifact, the details, then the sections.
  *
- * A live artifact's data follows its source. The embed of a live chart,
+ * A live artifact's data follows its source. The bar under a live chart,
  * table, key number or canvas says how recent it is, and a data artifact's
  * page names no period. A snapshot's details say how recent its data was
  * when published, one period for a card and the earliest and latest for a
  * canvas.
  *
- * `origin` is the site's own, for the citation. `accessed` is the day the
+ * `chartsComplete` is false when a card's read failed or was late, so the
+ * embed code leaves out the source line. `origin` is the site's own, for
+ * the citation. `accessed` is the day the
  * page was rendered, which the citation names. `replacements` gives an admin
  * the Edit button under the two actions, with the artifacts on show its
  * Delete can name as the replacement.
@@ -115,12 +119,14 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
 const LibraryArtifact = ({
     artifact,
     chartData,
+    chartsComplete,
     origin,
     accessed,
     replacements,
 }: {
     artifact: Artifact;
     chartData: readonly ChartData[];
+    chartsComplete: boolean;
     origin: string;
     accessed: Date;
     replacements?: readonly ReplacementChoice[];
@@ -168,13 +174,18 @@ const LibraryArtifact = ({
                             </Button>
                         </div>
                     ) : (
-                        <EmbedFrame
+                        <ArtifactEmbed
                             className={classNames(
                                 styles.frame,
                                 artifact.kind === 'canvas' && styles.frameCanvas,
                             )}
-                            src={`/embed/${artifact.shareId}`}
+                            shareId={artifact.shareId}
                             title={artifact.title}
+                            canvas={artifact.kind === 'canvas'}
+                            fallback={libraryEmbedText(artifact, chartData, {
+                                complete: chartsComplete,
+                            })}
+                            fallbackPath={libraryEmbedTextPath(artifact.slug)}
                         />
                     )}
                     {chartData.map((data) => (

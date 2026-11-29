@@ -63,8 +63,11 @@ const TABLE_ROWS_MIN = tableRows({
 // sits beside the source.
 // At the default 20 cells (400 px) the longest source name we carry ("World
 // Bank International Debt Statistics (IDS)") fits on one line beside the
-// mark, a title up to rem(280) stays on one line (.cardStat .cardTitle),
-// and the card comes to the nine rows SPAN_DEFAULT gives it.
+// mark, and a title up to rem(280), about 38 characters at 14 px / 500,
+// stays on one line (.cardStat .cardTitle). With a one-line caption the card
+// comes to eight rows, and each further title line adds most of a row. A
+// placeholder holds the rows statFit.ts's keyNumberRows estimates from the
+// announced title, by the same arithmetic and rounding.
 export const SPAN_DEFAULT: Record<Widget['kind'], { w: number; h: number }> = {
     key_number: { w: 20, h: 9 },
     chart: { w: 22, h: 14 },

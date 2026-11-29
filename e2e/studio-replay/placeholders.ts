@@ -54,6 +54,7 @@ const ghosts = (page: Page) =>
                 label: ghost.querySelector('[class*="comingKind"]')?.textContent ?? '',
                 left: Math.round(box.left - board.left),
                 top: Math.round(box.top - board.top),
+                height: Math.round(box.height),
             };
         }),
     );
@@ -68,7 +69,11 @@ const placeOf = (page: Page, id: string) =>
         const box = element.getBoundingClientRect();
         const board = element.parentElement.getBoundingClientRect();
 
-        return { left: Math.round(box.left - board.left), top: Math.round(box.top - board.top) };
+        return {
+            left: Math.round(box.left - board.left),
+            top: Math.round(box.top - board.top),
+            height: Math.round(box.height),
+        };
     }, id);
 
 // Counts every placeholder the page ever draws, from now on.
@@ -183,7 +188,10 @@ export const PLACEHOLDERS: Regression[] = [
     },
     {
         // The running line's placeholders show, each card lands where its
-        // placeholder stood, and none is left once the turn ends.
+        // placeholder stood, and none is left once the turn ends. A key
+        // number's placeholder holds the rows its title needs and the card
+        // lands no taller, since both of five's key numbers have a one-line
+        // caption and source (src/lib/studio/statFit.ts states the rule).
         name: 'each card lands in its placeholder and none is left',
         layout: 'prompt',
         scenario: () => withComing(loadScenario('five')),
@@ -201,11 +209,31 @@ export const PLACEHOLDERS: Regression[] = [
             );
             await still(page);
 
+            // Each placeholder's announced type, from the running lines.
+            const kinds = new Map(
+                session.player.scenario.turns
+                    .flatMap((turn) => turn.segments.flatMap((segment) => segment.frames))
+                    .flatMap((frame) => (Array.isArray(frame.coming) ? frame.coming : []))
+                    .map((one: { placeholder_id: string; type: string }) => [
+                        one.placeholder_id,
+                        one.type,
+                    ]),
+            );
+
             for (const [index, ghost] of stood.entries()) {
-                assert.deepEqual(await placeOf(page, FIVE[index]!), {
-                    left: ghost.left,
-                    top: ghost.top,
-                });
+                const place = await placeOf(page, FIVE[index]!);
+
+                assert.deepEqual(
+                    { left: place?.left, top: place?.top },
+                    { left: ghost.left, top: ghost.top },
+                );
+
+                if (kinds.get(ghost.id) === 'stat_card') {
+                    assert.ok(
+                        place && place.height <= ghost.height,
+                        `${ghost.id} held ${ghost.height} px and its card took ${place?.height}`,
+                    );
+                }
             }
 
             await noGhosts(page);

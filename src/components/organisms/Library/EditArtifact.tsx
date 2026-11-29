@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import ArtifactFields, { evergreenOutcome, isComplete, type Refusals } from './ArtifactFields';
 import styles from './EditArtifact.module.scss';
@@ -13,11 +13,17 @@ import Modal from '@/components/molecules/Modal/Modal';
 import { artifactPath, type LibraryArtifact, type ReplacementChoice } from '@/lib/library/artifact';
 import {
     deleteArtifact,
+    differingFields,
     editArtifact,
+    type EvergreenField,
     type EvergreenWarning,
     isArtifactChangedRefusal,
+    loadStored,
+    mergeEdit,
     readEvergreenWarnings,
+    readLatest,
     readRevision,
+    type StoredText,
     withdrawnWithoutReplacement,
 } from '@/lib/library/client';
 import type { ArtifactText } from '@/lib/library/publish';
@@ -30,7 +36,37 @@ import type { ArtifactText } from '@/lib/library/publish';
  * the artifact on show (`replacements`) the withdrawn address then links
  * to. The artifact's share,
  * type and status stay as published, and the Studio publishes a different one.
+ *
+ * An edit someone else's save overtook is merged with it field by field
+ * against the text the draft started from: a field one editor changed keeps
+ * that change. A field both changed to different values shows both, and the
+ * editor picks one for each before the merge is saved from the latest
+ * revision, or takes the latest version whole. A merge with no such field
+ * goes into the draft, and the dialog says which of their changes it took.
+ * Closing the dialog keeps an unsaved draft for the next opening, and Cancel
+ * discards it. A save that answers after the dialog was closed leaves the
+ * dialog shut and says how it went under the Edit button.
  */
+
+const FIELD_LABEL: Record<keyof ArtifactText, string> = {
+    title: 'Title',
+    description: 'Description',
+    topics: 'Topics',
+    contentTitle: 'Content title',
+    content: 'Content',
+};
+
+const NAMES = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' });
+
+// A field's value as the conflict shows it.
+const display = (value: string | null): string => (value?.trim() ? value : '(empty)');
+
+const put = <F extends EvergreenField>(text: ArtifactText, field: F, value: ArtifactText[F]) => {
+    text[field] = value;
+};
+
+// What a save that answered after the dialog was closed did.
+type Notice = { saved: true; warnings: EvergreenWarning[] } | { saved: false; changed: boolean };
 
 const textOf = (artifact: LibraryArtifact): ArtifactText => ({
     title: artifact.title,
@@ -50,55 +86,138 @@ const EditArtifact = ({
     const router = useRouter();
     const [open, setOpen] = useState(false);
     const deleteRef = useRef<HTMLElement>(null);
+    const formRef = useRef<HTMLFormElement>(null);
+    // Whether the dialog is open, read when a save answers.
+    const openRef = useRef(false);
     const [text, setText] = useState(() => textOf(artifact));
+    // The draft as the form holds it, read when a save answers, so what was
+    // typed while the save was out goes into a merge.
+    const textRef = useRef(text);
+
+    useEffect(() => {
+        textRef.current = text;
+    }, [text]);
     // The revision the next save is made from. A save moves the row on, and
     // the page's own copy follows only once its refresh lands.
     const [revision, setRevision] = useState(artifact.revision);
-    // The text of the latest save, for a reopening before that refresh lands.
-    const [saved, setSaved] = useState<{ text: ArtifactText; revision: number } | null>(null);
-    const [busy, setBusy] = useState<'save' | 'delete' | null>(null);
+    // The latest stored text this dialog knows of, from its own save or a
+    // refusal of one, for a reopening before the page's refresh lands.
+    const [saved, setSaved] = useState<StoredText | null>(null);
+    // The stored text the draft started from, which tells an unsaved draft.
+    const [draftFrom, setDraftFrom] = useState(() => textOf(artifact));
+    const [busy, setBusy] = useState<'save' | 'load' | 'delete' | null>(null);
     const [confirming, setConfirming] = useState(false);
     const [replacedBy, setReplacedBy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [refusals, setRefusals] = useState<Refusals | null>(null);
-    // The edit answered that someone else saved the artifact first.
-    const [changed, setChanged] = useState(false);
+    // The latest version and the fields both editors changed to different
+    // values, when the edit answered that someone else saved the artifact
+    // first, or `unknown` when the answer carried no version that reads.
+    const [conflict, setConflict] = useState<
+        { latest: StoredText; fields: EvergreenField[] } | 'unknown' | null
+    >(null);
+    // The value the editor picked for each conflicting field.
+    const [choices, setChoices] = useState<Partial<Record<EvergreenField, 'mine' | 'theirs'>>>({});
+    // After a merge with no conflicting field: the fields it took from the
+    // latest version, and whether the draft matches that version.
+    const [merged, setMerged] = useState<{
+        taken: (keyof ArtifactText)[];
+        matches: boolean;
+    } | null>(null);
     // The sentences a saved edit flagged, shown until the dialog is closed.
     const [warnings, setWarnings] = useState<EvergreenWarning[] | null>(null);
+    const [notice, setNotice] = useState<Notice | null>(null);
 
-    const show = (next: boolean) => {
-        if (next) {
-            const base =
-                saved && saved.revision > artifact.revision
-                    ? saved
-                    : { text: textOf(artifact), revision: artifact.revision };
-
-            setText(base.text);
-            setRevision(base.revision);
-            setConfirming(false);
-            setReplacedBy(null);
-            setError(null);
-            setRefusals(null);
-            setChanged(false);
-            setWarnings(null);
-        }
-
+    const place = (next: boolean) => {
+        openRef.current = next;
         setOpen(next);
     };
 
-    const save = async (event: React.FormEvent) => {
-        event.preventDefault();
+    // The newest stored text known: this dialog's own, or the page's once
+    // its refresh lands.
+    const newest = (): StoredText =>
+        saved && saved.revision > artifact.revision
+            ? saved
+            : { text: textOf(artifact), revision: artifact.revision };
 
-        if (busy || !isComplete(text)) {
+    const startFrom = (base: StoredText) => {
+        setText(base.text);
+        setDraftFrom(base.text);
+        setRevision(base.revision);
+        setError(null);
+        setRefusals(null);
+        setConflict(null);
+        setMerged(null);
+    };
+
+    const show = (next: boolean) => {
+        if (next) {
+            const unsaved =
+                busy === 'save' ||
+                conflict !== null ||
+                error !== null ||
+                refusals !== null ||
+                differingFields(text, draftFrom).length > 0;
+
+            // An unsaved draft, a save in flight and their messages stay.
+            if (!unsaved) {
+                startFrom(newest());
+            }
+
+            setNotice(null);
+            setConfirming(false);
+            setReplacedBy(null);
+            setWarnings(null);
+        }
+
+        place(next);
+    };
+
+    // Cancel: the draft goes, and the next opening starts from the stored text.
+    const discard = () => {
+        startFrom(newest());
+        setConfirming(false);
+        setReplacedBy(null);
+        place(false);
+    };
+
+    // Merges `draft`, an edit of `base`, with the latest version, and keeps
+    // the merge as the draft from that version's revision.
+    const meet = (latest: StoredText, draft: ArtifactText, base: ArtifactText) => {
+        const merge = mergeEdit(base, draft, latest.text);
+
+        learn(latest);
+        setText(merge.text);
+        setDraftFrom(latest.text);
+        setRevision(latest.revision);
+        setChoices({});
+
+        if (merge.conflicts.length > 0) {
+            setConflict({ latest, fields: merge.conflicts });
+            setMerged(null);
+        } else {
+            setConflict(null);
+            setMerged({
+                taken: differingFields(draft, merge.text),
+                matches: differingFields(merge.text, latest.text).length === 0,
+            });
+        }
+    };
+
+    const submit = async (draft: ArtifactText, from: number, base: ArtifactText) => {
+        if (busy || !isComplete(draft)) {
             return;
         }
 
+        // A conflict stays on show while its draft is saved, so the button
+        // pressed stays where focus is.
         setBusy('save');
         setError(null);
         setRefusals(null);
-        setChanged(false);
+        setMerged(null);
 
-        const answer = await editArtifact(artifact.id, text, revision);
+        const answer = await editArtifact(artifact.id, draft, from);
+        const shown = openRef.current;
 
         setBusy(null);
 
@@ -106,28 +225,114 @@ const EditArtifact = ({
             const flagged = readEvergreenWarnings(answer.value);
             const next = readRevision(answer.value);
 
+            setConflict(null);
+            setDraftFrom(draft);
+
             if (next !== null) {
                 setRevision(next);
-                setSaved({ text, revision: next });
+                setSaved({ text: draft, revision: next });
             }
 
             // The page behind shows the saved text; flagged sentences keep
             // the dialog open so they are read.
             router.refresh();
-            setOpen(flagged.length > 0);
-            setWarnings(flagged.length > 0 ? flagged : null);
-        } else {
-            if (isArtifactChangedRefusal(answer.problem)) {
-                setChanged(true);
 
-                return;
+            if (shown) {
+                place(flagged.length > 0);
+                setWarnings(flagged.length > 0 ? flagged : null);
+            } else {
+                setNotice({ saved: true, warnings: flagged });
             }
 
-            const outcome = evergreenOutcome(answer.problem, answer.detail, text);
+            return;
+        }
+
+        const changed = isArtifactChangedRefusal(answer.problem);
+        const latest = readLatest(answer.problem);
+
+        if (changed) {
+            // Save stays shut until the draft is merged with the latest
+            // version, so a stale revision is never sent again.
+            router.refresh();
+
+            if (latest) {
+                meet(latest, textRef.current, base);
+            } else {
+                setConflict('unknown');
+            }
+        } else {
+            const outcome = evergreenOutcome(answer.problem, answer.detail, draft);
 
             setRefusals(outcome.refusals);
             setError(outcome.error);
         }
+
+        if (!shown) {
+            setNotice({ saved: false, changed });
+        }
+    };
+
+    const learn = (latest: StoredText) =>
+        setSaved((known) => (known && known.revision >= latest.revision ? known : latest));
+
+    // The latest version, for a conflict whose answer carried none.
+    const loadLatest = async () => {
+        setBusy('load');
+        setError(null);
+
+        const answer = await loadStored(artifact.id);
+
+        setBusy(null);
+
+        if (answer.ok) {
+            meet(answer.value, text, draftFrom);
+        } else {
+            setError(answer.detail);
+        }
+    };
+
+    const save = (event: React.FormEvent) => {
+        event.preventDefault();
+        void submit(text, revision, draftFrom);
+    };
+
+    // The merge with the picked value in each conflicting field, or null
+    // while a field has none picked.
+    const resolved = (): ArtifactText | null => {
+        if (!conflict || conflict === 'unknown') {
+            return null;
+        }
+
+        const next = { ...text };
+
+        for (const field of conflict.fields) {
+            const choice = choices[field];
+
+            if (!choice) {
+                return null;
+            }
+
+            if (choice === 'theirs') {
+                put(next, field, conflict.latest.text[field]);
+            }
+        }
+
+        return next;
+    };
+
+    const resolution = resolved();
+
+    // The merge goes over the latest version, saved from its revision, so the
+    // server refuses it again if a third save overtook it.
+    const saveResolution = (latest: StoredText, next: ArtifactText) => {
+        setText(next);
+        void submit(next, latest.revision, latest.text);
+    };
+
+    // The draft gives way to the latest version, which the next save starts from.
+    const takeLatest = (latest: StoredText) => {
+        startFrom(latest);
+        queueMicrotask(() => formRef.current?.querySelector('input')?.focus());
     };
 
     const remove = async () => {
@@ -152,9 +357,30 @@ const EditArtifact = ({
 
     return (
         <>
-            <Button variant="bordered" full icon="edit" onClick={() => show(true)}>
-                Edit
-            </Button>
+            <div className={styles.edit}>
+                <Button variant="bordered" full icon="edit" onClick={() => show(true)}>
+                    Edit
+                </Button>
+                {/* In the page from the start, so a save that answers after the
+                    dialog was closed is announced. */}
+                <div className={styles.notice} role="status">
+                    {notice?.saved && (
+                        <>
+                            <p>The changes were saved.</p>
+                            {notice.warnings.length > 0 && (
+                                <EvergreenWarnings warnings={notice.warnings} />
+                            )}
+                        </>
+                    )}
+                    {notice && !notice.saved && (
+                        <p className={styles.error}>
+                            {notice.changed
+                                ? 'The changes were not saved: someone else changed this artifact. Open Edit to compare your draft with their version.'
+                                : 'The changes were not saved. Open Edit to see why.'}
+                        </p>
+                    )}
+                </div>
+            </div>
             <Modal open={open} onOpenChange={show} title="Edit" fit initialFocus="form input">
                 {/* Mounted in both views, so the saved message is announced as
                     it appears. */}
@@ -169,35 +395,108 @@ const EditArtifact = ({
                 {warnings ? (
                     <div className={styles.form}>
                         {/* The form that held focus is replaced, so focus moves here. */}
-                        <Button variant="dark" full autoFocus onClick={() => setOpen(false)}>
+                        <Button variant="dark" full autoFocus onClick={() => show(false)}>
                             Done
                         </Button>
                     </div>
                 ) : (
-                    <form className={styles.form} onSubmit={save}>
+                    <form ref={formRef} className={styles.form} onSubmit={save}>
                         <ArtifactFields
                             value={text}
                             onChange={setText}
                             refusals={refusals}
                             mode={artifact.mode}
                         />
-                        {changed && (
-                            <div className={styles.error} role="alert">
+                        {conflict === 'unknown' && (
+                            <div className={styles.conflict} role="alert">
                                 <p>
-                                    Someone else changed this artifact. Reload to see their changes.
+                                    Someone else saved this artifact while you were editing it. Load
+                                    their version to compare it with your draft.
                                 </p>
                                 <Button
                                     variant="bordered"
-                                    small
-                                    onClick={() => {
-                                        // Reopening shows the fresh text.
-                                        setOpen(false);
-                                        router.refresh();
-                                    }}
+                                    full
+                                    onClick={() => void loadLatest()}
+                                    disabled={busy !== null}
                                 >
-                                    Reload
+                                    {busy === 'load' ? 'Loading…' : 'Load Their Version'}
                                 </Button>
                             </div>
+                        )}
+                        {conflict && conflict !== 'unknown' && (
+                            <div className={styles.conflict} role="alert">
+                                <p>
+                                    Someone else saved this artifact while you were editing it.
+                                    Their other changes are in your draft. You both changed{' '}
+                                    {NAMES.format(
+                                        conflict.fields.map((field) => FIELD_LABEL[field]),
+                                    )}
+                                    , so pick the version of each to keep.
+                                </p>
+                                {conflict.fields.map((field) => (
+                                    <fieldset key={field} className={styles.choice}>
+                                        <legend>{FIELD_LABEL[field]}</legend>
+                                        {(['mine', 'theirs'] as const).map((side) => (
+                                            <label key={side}>
+                                                <input
+                                                    type="radio"
+                                                    name={`conflict-${field}`}
+                                                    checked={choices[field] === side}
+                                                    onChange={() =>
+                                                        setChoices((picked) => ({
+                                                            ...picked,
+                                                            [field]: side,
+                                                        }))
+                                                    }
+                                                    disabled={busy !== null}
+                                                />
+                                                <span>
+                                                    {side === 'mine' ? 'Yours' : 'Theirs'}
+                                                    <span className={styles.value}>
+                                                        {display(
+                                                            side === 'mine'
+                                                                ? text[field]
+                                                                : conflict.latest.text[field],
+                                                        )}
+                                                    </span>
+                                                </span>
+                                            </label>
+                                        ))}
+                                    </fieldset>
+                                ))}
+                                <Button
+                                    variant="bordered"
+                                    full
+                                    onClick={() =>
+                                        resolution && saveResolution(conflict.latest, resolution)
+                                    }
+                                    disabled={
+                                        busy !== null ||
+                                        resolution === null ||
+                                        !isComplete(resolution)
+                                    }
+                                >
+                                    {busy === 'save' ? 'Saving…' : 'Save With These Choices'}
+                                </Button>
+                                <Button
+                                    variant="bordered"
+                                    full
+                                    onClick={() => takeLatest(conflict.latest)}
+                                    disabled={busy !== null}
+                                >
+                                    Use Their Version
+                                </Button>
+                            </div>
+                        )}
+                        {merged && (
+                            <p className={styles.conflict} role="status">
+                                Someone else saved this artifact while you were editing it.{' '}
+                                {merged.taken.length > 0 &&
+                                    `Their changes to ${NAMES.format(merged.taken.map((field) => FIELD_LABEL[field]))} are now in your draft. `}
+                                {merged.matches
+                                    ? 'Your draft matches their version, so there is nothing more to save.'
+                                    : 'Save Changes to save your changes with theirs.'}
+                            </p>
                         )}
                         {error && (
                             <p className={styles.error} role="alert">
@@ -210,9 +509,17 @@ const EditArtifact = ({
                                 full
                                 icon="arrow"
                                 type="submit"
-                                disabled={busy !== null || !isComplete(text)}
+                                disabled={busy !== null || conflict !== null || !isComplete(text)}
                             >
                                 {busy === 'save' ? 'Saving…' : 'Save Changes'}
+                            </Button>
+                            <Button
+                                variant="bordered"
+                                full
+                                onClick={discard}
+                                disabled={busy !== null}
+                            >
+                                Cancel
                             </Button>
                             {confirming ? (
                                 <>

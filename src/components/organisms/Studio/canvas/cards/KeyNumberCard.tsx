@@ -13,6 +13,7 @@ import { SPAN_MAX } from '../layout';
 import type { KeyNumberWidget } from '@/lib/chat/widgets';
 import { CARD_BORDERS } from '@/lib/studio/chartFit';
 import { keyNumberFace } from '@/lib/studio/statFace';
+import { contentRows } from '@/lib/studio/statFit';
 
 // The stat card: one big number (a per cent sign lighter after it), one
 // muted caption close under it (unit, price basis, period, change), then
@@ -54,9 +55,8 @@ const KeyNumberCard = ({
                 px += parseFloat(getComputedStyle(child).height) || 0;
             }
 
-            // A fifth of a cell of slack, as in TableCard and TextCard, falls
-            // inside the card's bottom padding.
-            const rows = Math.max(1, Math.ceil(px / cell - 0.2));
+            // A placeholder's estimate rounds with the same rule (statFit.ts).
+            const rows = contentRows(px, cell);
 
             return contentFit(rows, Math.max(SPAN_MAX.key_number.h, rows));
         },

@@ -28,19 +28,26 @@ export const EMBED_HEIGHT_RANGE = { min: 240, max: 1600 };
 /**
  * The frame height the embed's content takes. `contentBottom` is the bottom
  * edge of the content, measured from the top of the scroll container's
- * content with nothing stretching it; `clientHeight` is that container's
- * height. `viewportHeight` is the frame's, which also holds what sits outside
- * the container (the live strip, a horizontal scrollbar).
+ * content with nothing stretching it; `boxHeight` is that container's used
+ * height, read in the same fractional units. `viewportHeight` is the
+ * frame's, which also holds what sits outside the container (the live
+ * strip). The result depends on the frame's height only through the content
+ * and what sits outside the container: content that fills its container
+ * (`contentBottom` equal to `boxHeight`) gives the frame's own height, and
+ * content with a height of its own gives the same height in any frame. The
+ * container's rounded `clientHeight` would add up to a pixel of phantom
+ * overflow to a container of fractional height, and its scrollbars, which a
+ * frame too short for the content shows, would add their width.
  */
 export const naturalEmbedHeight = ({
     contentBottom,
-    clientHeight,
+    boxHeight,
     viewportHeight,
 }: {
     contentBottom: number;
-    clientHeight: number;
+    boxHeight: number;
     viewportHeight: number;
-}): number => Math.ceil(contentBottom + viewportHeight - clientHeight);
+}): number => Math.ceil(viewportHeight + (contentBottom - boxHeight));
 
 /** How far, in CSS pixels, the content must fall below the height last
  *  posted before the embed posts a smaller one. A table card's natural

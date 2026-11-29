@@ -528,7 +528,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         if (heir >= 0) {
             const [old] = departed.splice(heir, 1);
 
-            rows = rename(rows, old, key, ghostSpan(ghost.type));
+            rows = rename(rows, old, key, ghostSpan(ghost));
             leave(old);
             continue;
         }
@@ -537,7 +537,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
             id: key,
             turn: ghost.turn,
             small: ghostSmall(ghost),
-            ...ghostSpan(ghost.type),
+            ...ghostSpan(ghost),
         });
     }
 

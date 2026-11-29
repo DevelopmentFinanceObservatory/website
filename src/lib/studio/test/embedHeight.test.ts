@@ -15,13 +15,69 @@ import {
 test("an embed's natural height adds what sits outside its scroll container", () => {
     const cases = [
         // A canvas whose board ends at 900px, with a 28px live strip under the scroller.
-        { contentBottom: 900, clientHeight: 592, viewportHeight: 620, natural: 928 },
+        { contentBottom: 900, boxHeight: 592, viewportHeight: 620, natural: 928 },
         // Fractional layout rounds up, so the frame at that height fits the content.
-        { contentBottom: 700.4, clientHeight: 620, viewportHeight: 620, natural: 701 },
+        { contentBottom: 700.4, boxHeight: 620, viewportHeight: 620, natural: 701 },
+        // A card that fills a container of fractional height asks for the frame it has.
+        { contentBottom: 472.297, boxHeight: 472.297, viewportHeight: 500, natural: 500 },
     ];
 
     for (const { natural, ...sizes } of cases) {
         assert.equal(naturalEmbedHeight(sizes), natural, JSON.stringify(sizes));
+    }
+});
+
+test('a frame that follows the posted height settles at a height its start does not change', () => {
+    // A live embed's container ends above a 27.7083px strip (rem(28) at a
+    // fluid root font-size), laid out in 1/64px and read to three decimals.
+    const boxOf = (viewportHeight: number) => Number((viewportHeight - 1773 / 64).toFixed(3));
+    const contents = {
+        fills: (box: number) => box,
+        short: () => 316.656,
+        tall: () => 900.4,
+    };
+
+    for (const [kind, contentOf] of Object.entries(contents)) {
+        const settled = new Set<number>();
+
+        for (let start = 300; start <= 1000; start += 7) {
+            let viewportHeight = start;
+            let sent: number | null = null;
+            let posts = 0;
+
+            for (;;) {
+                const box = boxOf(viewportHeight);
+                const height = embedHeightToSend({
+                    natural: naturalEmbedHeight({
+                        contentBottom: contentOf(box),
+                        boxHeight: box,
+                        viewportHeight,
+                    }),
+                    viewportHeight,
+                    sent,
+                });
+
+                if (height === null) {
+                    break;
+                }
+
+                posts += 1;
+                assert.ok(posts <= 1, `${kind} from ${start} posts again at ${height}`);
+                sent = height;
+                viewportHeight = height;
+            }
+
+            if (posts > 0) {
+                settled.add(viewportHeight);
+            }
+        }
+
+        // Filling content never asks; content of its own height asks for one height.
+        assert.deepEqual(
+            [...settled],
+            kind === 'fills' ? [] : kind === 'tall' ? [929] : [345],
+            kind,
+        );
     }
 });
 

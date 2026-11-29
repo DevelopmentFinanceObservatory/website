@@ -46,12 +46,14 @@ export const HEADER_LABEL_MAX = 84;
 export const ROW_LABEL_MAX = 160;
 
 // Type: 10 px Outfit in the table at line height 1.3, and the caption at 1.35.
-// The title and the source line are weight 300 at 12 px.
+// The title is weight 500 at 14 px, line height 1.2, and the source line
+// weight 300 at 12 px.
 const TABLE_TYPE = 10;
 const TABLE_LINE = 13;
 const CAPTION_LINE = 13.5;
-const TITLE_TYPE = 12;
-const TITLE_LINE = 13.2;
+const TITLE_WEIGHT = 500;
+const TITLE_TYPE = 14;
+const TITLE_LINE = 16.8;
 const FOOT_TYPE = 12;
 const FOOT_LINE = 15.6;
 
@@ -201,7 +203,22 @@ const tableWidthPx = (view: TableView): number =>
         return sum + Math.max(body, headerBox(label).width) + 2 * CELL_PAD_X;
     }, 0);
 
-const CARD_INSET = 2 * (CARD_BORDER + CARD_PADDING);
+/** A card's border and padding on both sides, in px. */
+export const CARD_INSET = 2 * (CARD_BORDER + CARD_PADDING);
+
+/** The px a card's head takes: the title wrapped beside the pin and kebab,
+ *  no wider than `titleMax`, or the actions' own height when that is taller.
+ *  `inner` is the card's width inside its border and padding. */
+export const headPx = (title: string, inner: number, titleMax = Infinity): number =>
+    Math.max(
+        HEAD_MIN,
+        wrappedLines(
+            title,
+            Math.min(titleMax, inner - ACTIONS_WIDTH - TITLE_GAP),
+            TITLE_WEIGHT,
+            TITLE_TYPE,
+        ) * TITLE_LINE,
+    );
 
 /** What a table card shows: the display table, and whether it runs the
  *  widget's cells transposed (series down the side, periods across). */
@@ -473,13 +490,7 @@ export const tableRows = ({
 }): number => {
     const { view } = display;
     const inner = widthCells * CELL_PX - CARD_INSET;
-    const titleLines = wrappedLines(
-        widget.title,
-        inner - ACTIONS_WIDTH - TITLE_GAP,
-        300,
-        TITLE_TYPE,
-    );
-    const head = Math.max(HEAD_MIN, titleLines * TITLE_LINE);
+    const head = headPx(widget.title, inner);
 
     const captionLines = view.caption
         ? (view.caption.lead ? wrappedLines(view.caption.lead, inner, 700, TABLE_TYPE) : 0) +
