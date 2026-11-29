@@ -859,58 +859,77 @@ test('a card role’s places are read once per conversation and card revision, a
     page.unmount();
 });
 
-test('a page reloaded while a card change runs rebuilds its prompt with the edit mark', async (t) => {
-    const fetch = async (input: RequestInfo | URL): Promise<Response> => {
-        const url = String(input);
+test('a page reloaded while a card change runs rebuilds its prompt with the edit mark, or keys the prompt it saved by the change', async (t) => {
+    const change = { card: 'cmp_1', row: 'shows', role: 'destination' } as const;
+    const held: ChatSnapshot['messages'] = [
+        { role: 'user', text: 'Aid to Kenya', harnessTurn: 1, turn: 1 },
+        { role: 'bot', text: 'Here.' },
+    ];
 
-        if (url.startsWith('/api/studio/state')) {
-            return Response.json({
-                conversation_id: 'conv_1',
-                turn: {
-                    index: 2,
-                    status: 'running',
-                    trace_id: 'tr_2',
-                    user_message: 'Uganda',
-                    card_change: {
-                        component_id: 'cmp_1',
-                        kind: 'places',
-                        role: 'destination',
-                    },
-                    lease_live: false,
-                },
-                closed_since: [],
-                closed_total: 1,
-            });
-        }
-
-        if (url === '/api/studio/resume') {
-            return new Response('data: {"event":"done","seq":1,"trace_id":"tr_2"}\n\n', {
-                headers: { 'x-dfo-turn-index': '2' },
-            });
-        }
-
-        return new Response('{}', { status: 404 });
-    };
-    const page = await reopen(
-        t,
-        {
-            sessionId: 'conv_1',
-            messages: [
-                { role: 'user', text: 'Aid to Kenya', harnessTurn: 1, turn: 1 },
-                { role: 'bot', text: 'Here.' },
+    // The page saved its prompt before the stream named the turn, and the
+    // harness words the turn as a sentence of its own.
+    for (const [name, saved, recorded] of [
+        ['a prompt the page lacks', held, 'Uganda'],
+        [
+            'a prompt the page saved',
+            [
+                ...held,
+                { role: 'user', text: 'Uganda', turn: 2, edit: change },
+                { role: 'bot', text: '' },
             ],
-            widgets: [],
-            turnCount: 1,
-        },
-        fetch,
-    );
-    const prompt = page.result().messages[2];
+            'Change Aid to Kenya to Uganda.',
+        ],
+    ] as const) {
+        await t.test(name, async (t) => {
+            const fetch = async (input: RequestInfo | URL): Promise<Response> => {
+                const url = String(input);
 
-    assert.deepEqual(prompt?.role === 'user' && [prompt.text, prompt.edit], [
-        'Uganda',
-        { card: 'cmp_1', row: 'shows', role: 'destination' },
-    ]);
-    page.unmount();
+                if (url.startsWith('/api/studio/state')) {
+                    return Response.json({
+                        conversation_id: 'conv_1',
+                        turn: {
+                            index: 2,
+                            status: 'running',
+                            trace_id: 'tr_2',
+                            user_message: recorded,
+                            card_change: {
+                                component_id: 'cmp_1',
+                                kind: 'places',
+                                role: 'destination',
+                            },
+                            lease_live: false,
+                        },
+                        closed_since: [],
+                        closed_total: 1,
+                    });
+                }
+
+                if (url === '/api/studio/resume') {
+                    return new Response('data: {"event":"done","seq":1,"trace_id":"tr_2"}\n\n', {
+                        headers: { 'x-dfo-turn-index': '2' },
+                    });
+                }
+
+                return new Response('{}', { status: 404 });
+            };
+            const page = await reopen(
+                t,
+                { sessionId: 'conv_1', messages: [...saved], widgets: [], turnCount: 1 },
+                fetch,
+            );
+            const prompts = page
+                .result()
+                .messages.slice(2)
+                .flatMap((message) =>
+                    message.role === 'user'
+                        ? [[message.text, message.edit, message.harnessTurn, !!message.unkeyed]]
+                        : [],
+                );
+
+            assert.deepEqual(prompts, [['Uganda', change, 2, false]]);
+            page.unmount();
+        });
+    }
 });
 
 test('an answer to a clarifying question keeps the question it answered', async (t) => {
@@ -1956,6 +1975,82 @@ test('a page opened on a saved conversation follows a card’s replacements from
 
     assert.deepEqual(changes, ['cmp_3']);
     page.unmount();
+});
+
+test('a reopened card that lacks its offers takes them from its stored card on one read from turn 0, which a later reattach does not repeat', async (t) => {
+    const stored = {
+        component_id: 'cmp_1',
+        type: 'line_chart',
+        title: 'Aid',
+        revision: 1,
+        card_changes: cardFrame('cmp_1').card_changes,
+    };
+    const card = yearsCard('cmp_1', 1);
+
+    assert.ok(card.kind !== 'text');
+
+    const closed = [
+        {
+            turn_index: 1,
+            user_message: 'Aid to Kenya',
+            reply: 'Here.',
+            component_ids: ['cmp_1'],
+            cards: [stored],
+        },
+        { turn_index: 2, user_message: 'By donor', reply: 'The US.', component_ids: [] },
+    ];
+
+    for (const [name, saved, since] of [
+        ['a card saved without offers', { ...card, cardChanges: undefined }, [0, 1]],
+        ['a card saved with its offers', card, [1, 1]],
+    ] as const) {
+        await t.test(name, async (t) => {
+            const reads: number[] = [];
+            const fetch = async (input: RequestInfo | URL): Promise<Response> => {
+                const url = new URL(String(input), 'http://site');
+
+                if (url.pathname !== '/api/studio/state') {
+                    return new Response('{}', { status: 404 });
+                }
+
+                const from = Number(url.searchParams.get('since'));
+
+                reads.push(from);
+
+                return Response.json({
+                    conversation_id: 'conv_1',
+                    turn: { index: 2, status: 'done', trace_id: 'tr_2', lease_live: false },
+                    closed_since: closed.filter((turn) => turn.turn_index > from),
+                    closed_total: 2,
+                    manifest: { ...manifestOf(['cmp_1']), revision: 1 },
+                });
+            };
+            const page = await reopen(
+                t,
+                {
+                    ...drawn(),
+                    messages: [
+                        ...drawn().messages,
+                        { role: 'user', text: 'By donor', turn: 2, harnessTurn: 2 },
+                        { role: 'bot', text: 'The US.' },
+                    ],
+                    widgets: [saved],
+                    turnCount: 2,
+                },
+                fetch,
+            );
+
+            page.result().reattach();
+            await page.settle(60);
+
+            const [widget] = page.result().widgets;
+
+            assert.deepEqual(reads, since);
+            assert.ok(widget?.kind !== 'text' && widget?.cardChanges?.window);
+            assert.equal(page.result().widgets.length, 1);
+            page.unmount();
+        });
+    }
 });
 
 test('a card change refused while a plan waits leaves the card on the canvas once the plan runs', async (t) => {

@@ -721,6 +721,10 @@ export const useChat = (
     // The cards drawn from a read before their turn closed, which wait for
     // the stored card a later read brings (reconcileCards).
     const awaitingStoredRef = useRef(new Set<string>());
+    // Whether the save hydrate() opened has had the state read that brings
+    // its cards' offers (reattach's readHarness). Set by hydrate, spent by
+    // the first read after it, so a later reattach reads from readSince.
+    const offersReadRef = useRef(true);
     // How many times this page load sent each owed removal again
     // (resendsOf), and whether a reopened page still waits for the harness's
     // state before it sends any (set by hydrate, cleared by reattach's read
@@ -3390,6 +3394,27 @@ export const useChat = (
                 awaitingStoredRef.current.clear();
             }
 
+            // A held card that waits for nothing but lacks the offers its
+            // stored card carries (one reopened from a save, see reattach)
+            // takes them. Every held card counts as on the canvas, so no
+            // replacement moves a card the page placed. A card that lacks
+            // nothing comes back as it was, and so do the widgets.
+            setWidgets(
+                (held) =>
+                    reconcileStoredCards(
+                        held,
+                        stored,
+                        held.flatMap((widget) =>
+                            widget.kind !== 'text' &&
+                            stored.has(widget.id) &&
+                            !ids.includes(widget.id)
+                                ? [widget.id]
+                                : [],
+                        ),
+                        new Set(held.map((widget) => widget.id)),
+                    ).widgets,
+            );
+
             if (ids.length === 0) {
                 return;
             }
@@ -3897,13 +3922,24 @@ export const useChat = (
             // A legacy canvas waits for the cards every turn of the session
             // drew, so its read starts at turn 0.
             const produced = producedRef.current;
+            // A reopened card's offers come only from its frame or its
+            // stored card, and a save written before cards carried offers
+            // holds none. The first read after hydrate() then starts at turn
+            // 0 when a held card lacks them, so every stored card comes back
+            // (reconcileCards). A card an older harness stored carries none
+            // either, so that card stays without. Later reads start at
+            // readSince, so the larger read runs once per opened save.
+            const offers =
+                !offersReadRef.current &&
+                widgetsRef.current.some((widget) => widget.kind !== 'text' && !widget.cardChanges);
             let read: ConversationRead | null = null;
 
             producedRef.current = null;
+            offersReadRef.current = true;
 
             return readConversation(
                 conversation,
-                unkeyed || produced ? 0 : readSince(messagesRef.current),
+                unkeyed || produced || offers ? 0 : readSince(messagesRef.current),
             )
                 .then((answer) => {
                     if (generationRef.current !== generation) {
@@ -3929,7 +3965,13 @@ export const useChat = (
                         ...(open &&
                         open.user_message !== undefined &&
                         !answer.closed_since.some((turn) => turn.turn_index === open.index)
-                            ? [{ turn_index: open.index, user_message: open.user_message }]
+                            ? [
+                                  {
+                                      turn_index: open.index,
+                                      user_message: open.user_message,
+                                      card_change: open.card_change,
+                                  },
+                              ]
                             : []),
                     ];
 
@@ -4059,6 +4101,7 @@ export const useChat = (
             inFlightRef.current = 0;
             queueRef.current = [];
             replacedRef.current = replacementsOf(saved.widgets);
+            offersReadRef.current = false;
             takeComing(NO_COMING);
             unadmittedRef.current = null;
             pendingInterruptRef.current = null;

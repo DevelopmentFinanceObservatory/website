@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import type { ChatMessage } from '../../../components/organisms/Studio/hooks/useChat.ts';
 import type { ShareMark } from '../../chat/history.ts';
+import type { ChangeEdit } from '../cardChange.ts';
 import { mergeClosedTurns } from '../conversationState.ts';
 import {
     isPrompt,
     isRefundedPrompt,
+    keyUnkeyedSave,
     shareMarkAfter,
     NEW_QUESTION_NOTE,
     UNSENT_NOTE,
@@ -15,6 +19,7 @@ import {
     withReadPrompts,
     withRefundedPrompt,
 } from '../transcript.ts';
+import type { ConversationRead } from '../wire.ts';
 
 const paused: ChatMessage[] = [
     { role: 'user', text: 'Show me aid to Kenya' },
@@ -228,6 +233,75 @@ test("a read keys each of the page's unconfirmed prompts, in order, to the turn 
             assert.deepEqual(
                 mergeClosedTurns(read, turns, 10).appended.map((turn) => turn.turn_index),
                 inserted,
+            );
+        });
+    }
+});
+
+test('a read keys a saved card change prompt to the turn that records the same change, and a typed prompt by its text', async (t) => {
+    // Turn 2 of the recorded read is a change of places on cmp_01j9zc3aqw,
+    // which the harness words as a sentence of its own.
+    const read = JSON.parse(
+        readFileSync(
+            join(import.meta.dirname, 'fixtures/response-02-state-card-change.json'),
+            'utf8',
+        ),
+    ) as ConversationRead;
+    const first: ChatMessage = { role: 'user', text: 'Aid to Kenya', turn: 1 };
+    const change: ChangeEdit = { card: 'cmp_01j9zc3aqw', row: 'shows', role: 'destination' };
+    const turns = [
+        { turn_index: 1, user_message: 'Aid to Kenya', reply: 'Here.', component_ids: [] },
+        ...read.closed_since,
+    ];
+
+    for (const [name, prompt, keyed] of [
+        ['the edit prompt of that change', { text: 'Uganda', edit: change }, 2],
+        [
+            'the edit prompt of a change to another role',
+            { text: 'Uganda', edit: { ...change, role: 'donor' } },
+            undefined,
+        ],
+        ['a typed prompt with the pick as its text', { text: 'Uganda' }, undefined],
+        [
+            "a typed prompt with the harness's words as its text",
+            { text: 'Change Aid to Kenya to Uganda.' },
+            2,
+        ],
+    ] as const) {
+        await t.test(name, () => {
+            const page: ChatMessage[] = [
+                { ...first, harnessTurn: 1 },
+                { role: 'bot', text: 'Here.' },
+                { role: 'user', turn: 2, ...prompt },
+                { role: 'bot', text: '' },
+            ];
+            const merged = mergeClosedTurns(withReadPrompts(page, turns), turns, 3).messages;
+            const users = merged.filter((message) => message.role === 'user');
+
+            // The page's prompt keeps its words, and turn 2 is listed once.
+            assert.deepEqual(
+                users.map((message) => [message.text, message.harnessTurn, !!message.unkeyed]),
+                keyed === undefined
+                    ? [
+                          ['Aid to Kenya', 1, false],
+                          ['Uganda', undefined, true],
+                          ['Change Aid to Kenya to Uganda.', 2, false],
+                      ]
+                    : [
+                          ['Aid to Kenya', 1, false],
+                          [prompt.text, 2, false],
+                      ],
+            );
+            assert.equal(
+                merged.some((message) => message.text === UNSENT_NOTE),
+                keyed === undefined,
+            );
+            // A save from before prompts carried their turn keys the same way.
+            assert.deepEqual(
+                keyUnkeyedSave([first, page[1]!, page[2]!, page[3]!], turns)
+                    .filter((message) => message.role === 'user')
+                    .map((message) => message.harnessTurn),
+                [1, keyed],
             );
         });
     }
