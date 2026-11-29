@@ -1,3 +1,5 @@
+import 'server-only';
+
 import { refuseCrossOrigin } from '../apiKeys/sameOrigin.ts';
 import { type AdminCandidate, adminFrom } from '../apiKeys/settings.ts';
 import { problem } from '../proxy/problem.ts';

@@ -3,7 +3,6 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { drizzle } from 'drizzle-orm/node-postgres';
-import type { Pool } from 'pg';
 
 import { applyMigrations } from '../../../../db/apply-migrations.ts';
 import { user } from '../../../../db/schema.ts';
@@ -156,12 +155,11 @@ const answerOf = async (response: Response) => {
 test('library admin handlers', async (t) => {
     const database = await createTestDatabase();
 
-    // src/lib/db caches its pools on globalThis. They end before the
-    // database goes.
+    // src/lib/db's pools end before the database goes.
     t.after(async () => {
-        const pools = globalThis as unknown as { pool?: Pool; counterPool?: Pool; keyPool?: Pool };
+        const { closePools } = await import('../../db/index.ts');
 
-        await Promise.all([pools.pool?.end(), pools.counterPool?.end(), pools.keyPool?.end()]);
+        await closePools();
         await database.teardown();
     });
 
@@ -457,6 +455,41 @@ test('library admin handlers', async (t) => {
         );
     });
 
+    await t.test(
+        'a failed cleanup is logged and the publish fails with its own error',
+        async (st) => {
+            const quiet = st.mock.method(console, 'error', () => {});
+            const { deps } = depsFor({
+                insertArtifact: async () => {
+                    throw new Error('connection refused');
+                },
+            });
+
+            // The take-down throws once its request is made.
+            deps.expireTag = () => {
+                throw new Error('cache unavailable');
+            };
+
+            await assert.rejects(
+                admin.publish(
+                    call('POST', '/api/library/artifacts', publishBody({ key: nextKey() })),
+                    deps,
+                ),
+                /connection refused/,
+            );
+            assert.equal(
+                quiet.mock.calls.some(
+                    (one) =>
+                        one.arguments[0] === 'share_cleanup_failed' &&
+                        String((one.arguments[1] as { error: string }).error).includes(
+                            'cache unavailable',
+                        ),
+                ),
+                true,
+            );
+        },
+    );
+
     await t.test('an edit from an older revision answers 409 with the latest text', async () => {
         const { deps } = depsFor();
 
@@ -641,6 +674,7 @@ test('library admin handlers', async (t) => {
         for (const [key, slug] of [
             [nextKey(), 'replaced'],
             [nextKey(), 'successor'],
+            [nextKey(), 'retired'],
         ]) {
             await admin.publish(
                 call('POST', '/api/library/artifacts', publishBody({ key, title: slug, slug })),
@@ -650,10 +684,11 @@ test('library admin handlers', async (t) => {
 
         const replaced = await rowOf('replaced');
         const successor = await rowOf('successor');
-        const removed = await rowOf('removed');
+        const removed = await rowOf('retired');
 
         assert.ok(replaced && successor && removed);
         assert.notEqual(await store.withdrawArtifact(replaced.id, null), 'not_found');
+        assert.notEqual(await store.withdrawArtifact(removed.id, null), 'not_found');
 
         const cases: {
             name: string;

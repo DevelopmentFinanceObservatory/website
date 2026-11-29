@@ -63,4 +63,9 @@ export const keyDb = drizzle(keyPool, { schema });
  *  `publishedSlugOfShare`). */
 export const libraryLookupDb = drizzle(libraryLookupPool, { schema });
 
+/** Ends every pool this module caches. For a test's teardown. */
+export const closePools = async (): Promise<void> => {
+    await Promise.all([pool.end(), counterPool.end(), keyPool.end(), libraryLookupPool.end()]);
+};
+
 export type Db = typeof db;

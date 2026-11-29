@@ -223,7 +223,9 @@ type Stored<Row> = { row: Row } | { answer: Response };
 // `answer` they return, or an error they throw. The row-less share has no
 // token anywhere else, so a share neither taken down nor recorded is known
 // only by its `share_cleanup_not_recorded` line, and the publish's own
-// answer stands.
+// answer stands. A cleanup that
+// throws on the error path is logged (`share_cleanup_failed`) and the steps'
+// error is the one rethrown.
 const withShareCleanup = async <Row>(
     settle: ShareSettling,
     share: TokenShare,
@@ -235,7 +237,14 @@ const withShareCleanup = async <Row>(
     try {
         stored = await steps();
     } catch (error) {
-        await settleShare(settle, share, adminId);
+        try {
+            await settleShare(settle, share, adminId);
+        } catch (cleanupError) {
+            console.error('share_cleanup_failed', {
+                share: share.shareId,
+                error: String(cleanupError),
+            });
+        }
 
         throw error;
     }
