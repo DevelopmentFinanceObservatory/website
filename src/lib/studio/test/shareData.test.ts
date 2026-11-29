@@ -963,6 +963,12 @@ for (const [label, mode, reply, body] of [
             complete: false,
         },
     ],
+    [
+        'a snapshot card share whose frame dfo-apis dropped gives the page link alone and is not complete',
+        'snapshot',
+        refusal(410, 'frame_expired'),
+        { lines: [], links: [PAGE_LINK], complete: false },
+    ],
 ] as const) {
     test(label, async (t) => {
         t.mock.method(console, 'warn', () => {});
@@ -1028,6 +1034,21 @@ for (const [mode, page] of [
         });
     });
 }
+
+test('a snapshot canvas with a card whose frame dfo-apis dropped names no publisher and is not complete', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+
+    const record = recordOf({ slots: [1, 2], widgets: [slotted('c1', 1), slotted('c2', 2)] });
+    const reply = (slot: number) =>
+        slot === 2
+            ? refusal(410, 'frame_expired')()
+            : Response.json(creditedTo(slotBody(slot, DATASET_FRAME), 'OECD CRS'));
+
+    assert.deepEqual(await fallbackOf(record, reply), {
+        status: 200,
+        body: { lines: [], links: [PAGE_LINK], complete: false },
+    });
+});
 
 test('a snapshot two-slot card share reads the one slot its embed draws, and no history', async () => {
     const record = recordOf({ kind: 'card', slots: [1, 2], payload: null });

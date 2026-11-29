@@ -18,9 +18,12 @@
  * of another frame states nothing, and a live share's under `live`. The
  * reads share one deadline, longer than a page's, since the dialog shows
  * the bare frame meanwhile. A card whose drawing throws is logged as
- * `embed_fallback_failed` and counts as unavailable. A source line names every publisher or none: while a card the
- * embed draws is unavailable, the answer has no source line and `complete`
- * is false, and the dialog asks again.
+ * `embed_fallback_failed` and counts as unavailable, as does a card whose
+ * read is refused for good (`refused`, such as dfo-apis' 410 for a frame it
+ * does not hold), whose facts are unknown. A note or a card with no rows
+ * has nothing to state and counts as settled. A source line names every
+ * publisher or none: while a card the embed draws is unavailable, the answer
+ * has no source line and `complete` is false, and the dialog asks again.
  *
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
@@ -50,12 +53,13 @@ const FALLBACK_DEADLINE_MS = 8_000;
 const FILL_DEADLINE_MS = 15_000;
 
 /** What the fallback knows of one card the embed draws: its facts, with the
- *  slot it reads (null for a stored card); nothing to state, as for a note,
- *  a card with no data or a refused read; or a read to make again. */
+ *  slot it reads (null for a stored card); nothing to state, as for a note
+ *  or a card with no data; or facts it does not have, from a read that
+ *  failed, ran late or was refused. */
 export type EmbedCard =
     | { state: 'drawn'; facts: CardFacts; target: SlotTarget | null }
     | { state: 'settled' }
-    | { state: 'unavailable'; target: SlotTarget | null };
+    | { state: 'unavailable'; target: SlotTarget | null; refused?: true };
 
 const SETTLED: EmbedCard = { state: 'settled' };
 
@@ -174,10 +178,12 @@ const embedCards = async (
         switch (load.state) {
             case 'drawn':
                 return { state: 'drawn', facts: load.facts, target };
+            case 'absent':
+                return SETTLED;
+            case 'refused':
+                return { state: 'unavailable', target, refused: true };
             case 'unavailable':
                 return { state: 'unavailable', target };
-            default:
-                return SETTLED;
         }
     });
 };
@@ -198,6 +204,11 @@ const isText = (line: string | null): line is string => !!line;
 // that draws no rows.
 const csvLinksOf = (record: ShareRecord, card: EmbedCard): EmbedFallback['links'] => {
     if (card.state === 'settled' || !card.target) {
+        return [];
+    }
+
+    // A refused read answers the same for the file, so its link would fail.
+    if (card.state === 'unavailable' && card.refused) {
         return [];
     }
 
