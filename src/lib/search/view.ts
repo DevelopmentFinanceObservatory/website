@@ -10,7 +10,6 @@ import { groupSourceCodes, type SourceCodeGroups } from '../sourceCodes.ts';
 import { spaceCamel } from '../spaceCamel.ts';
 import type { MemberRef, MembersRead } from './definitionMembers.ts';
 import { coverageRichness, coverageState, partitionOptions } from './optionCoverage.ts';
-import type { OperationProgress } from './operationPoll';
 import { entityChoiceGroups } from './parsedEdit.ts';
 import type { EntityChoiceGroup } from './parsedEdit.ts';
 import { entityOptionDcid } from './pickerState.ts';
@@ -2867,11 +2866,4 @@ export const detailRows = (spec: SpecReading, fileBytes: number | null = null): 
     return rows;
 };
 
-// ---------------------------------------------------------------------------
-// Operation progress (the async worker's 202 poll — see operationPoll.ts)
-// ---------------------------------------------------------------------------
-
-/** "1,234 of 2,500,000 rows written" for the download button's in-progress
- *  label while an over-budget mint runs as a polled operation. */
-export const operationProgressText = (progress: OperationProgress): string =>
-    `${formatCount(progress.rows_written)} of ${formatCount(progress.estimate_rows)} rows written`;
+export { operationProgressText } from './operationPoll.ts';

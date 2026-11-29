@@ -6,7 +6,7 @@ import type { DatasetDownloadState } from './useDatasetDownload';
 
 import Button from '@/components/atoms/Button/Button';
 import { followsNatively } from '@/lib/download';
-import { downloadButtonLabel } from '@/lib/search/downloadOptions';
+import { downloadAriaLabel, downloadButtonLabel } from '@/lib/search/downloadOptions';
 
 /** What the sheet and its dialog read: Search's useDatasetDownload and a
  *  Studio card's useCardDownload both return it. */
@@ -68,13 +68,16 @@ const DatasetDownload = ({
     hydrated?: boolean;
     name?: string | null;
 }) => {
-    const label = downloadButtonLabel({
-        downloading: state.downloading,
-        progress: state.progress,
+    const choices = {
         formatLabel:
             state.formatChoices.find((entry) => entry.id === state.format)?.label ?? state.format,
         bundleOffered: state.bundleOffered,
         bundle: state.bundle,
+    };
+    const label = downloadButtonLabel({
+        ...choices,
+        downloading: state.downloading,
+        progress: state.progress,
     });
     const look = bordered
         ? ({ variant: 'bordered', small: true } as const)
@@ -82,7 +85,8 @@ const DatasetDownload = ({
     const main = {
         ...look,
         className: buttonClassName,
-        'aria-label': name && !state.downloading ? `${label} of ${name}` : undefined,
+        'aria-label':
+            name && !state.downloading ? downloadAriaLabel({ ...choices, name }) : undefined,
     };
 
     return (

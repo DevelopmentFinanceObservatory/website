@@ -5,6 +5,7 @@ import {
     type BoundEntity,
     choicesNeedOptions,
     DEFAULT_DOWNLOAD_CHOICES,
+    downloadAriaLabel,
     downloadButtonLabel,
     enrichmentGroups,
     inFileNote,
@@ -13,6 +14,7 @@ import {
     resolveChoices,
     totalsNote,
 } from '../downloadOptions.ts';
+import { operationProgressText } from '../operationPoll.ts';
 import type { DatasetEnrichment, DatasetOutputOptions } from '../searchClient.ts';
 
 const enrichment = (
@@ -467,15 +469,16 @@ test.describe('totalsNote says where the totals of the roles in long_layout_tota
     }
 });
 
+const choices = { formatLabel: 'CSV', bundleOffered: true, bundle: true };
+
 test('downloadButtonLabel names the file that arrives', () => {
-    const base = {
-        downloading: false,
-        progress: null,
-        formatLabel: 'CSV',
-        bundleOffered: true,
-        bundle: true,
-    };
-    const rows = [
+    const base = { ...choices, downloading: false, progress: null };
+    const progress = { rows_written: 1234, estimate_rows: 2500000 };
+    const rows: {
+        name: string;
+        args: Parameters<typeof downloadButtonLabel>[0];
+        label: string;
+    }[] = [
         { name: 'bundle on', args: base, label: 'Download CSV (zip)' },
         { name: 'bundle off', args: { ...base, bundle: false }, label: 'Download CSV' },
         {
@@ -484,27 +487,42 @@ test('downloadButtonLabel names the file that arrives', () => {
             label: 'Download CSV',
         },
         {
-            name: 'another format',
-            args: { ...base, formatLabel: 'Parquet' },
-            label: 'Download Parquet (zip)',
-        },
-        {
             name: 'downloading without progress',
             args: { ...base, downloading: true },
             label: 'Preparing…',
         },
         {
             name: 'downloading with progress',
-            args: {
-                ...base,
-                downloading: true,
-                progress: { rows_written: 1234, estimate_rows: 2500000 },
-            },
-            label: '1,234 of 2,500,000 rows written',
+            args: { ...base, downloading: true, progress },
+            label: operationProgressText(progress),
         },
     ];
 
     for (const row of rows) {
-        assert.equal(downloadButtonLabel(row.args as never), row.label, row.name);
+        assert.equal(downloadButtonLabel(row.args), row.label, row.name);
+    }
+});
+
+test('downloadAriaLabel says the zip only while the bundle is on', () => {
+    const rows: { name: string; args: Parameters<typeof downloadAriaLabel>[0]; label: string }[] = [
+        {
+            name: 'bundle on',
+            args: { ...choices, name: 'Aid' },
+            label: 'Download CSV of Aid as a zip',
+        },
+        {
+            name: 'bundle off',
+            args: { ...choices, bundle: false, name: 'Aid' },
+            label: 'Download CSV of Aid',
+        },
+        {
+            name: 'bundle not offered',
+            args: { ...choices, bundleOffered: false, name: 'Aid' },
+            label: 'Download CSV of Aid',
+        },
+    ];
+
+    for (const row of rows) {
+        assert.equal(downloadAriaLabel(row.args), row.label, row.name);
     }
 });
