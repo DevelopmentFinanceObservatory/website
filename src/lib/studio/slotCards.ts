@@ -155,7 +155,7 @@ const isHeld = (record: ShareRecord, widget: PayloadWidget): boolean =>
     widget.kind !== 'text' && (Number.isSafeInteger(widget['slot']) || record.mode === 'live');
 
 // A share made through the Presentation API (the SDK) holds no widgets of
-// the website's own: its payload is null. It shows one card per filled
+// the website's own: its payload is null. It has one card per filled
 // slot, held as a table until its slot's card says what it draws
 // (`widgetFromLiveCard`).
 const slotWidgets = (record: ShareRecord): PayloadWidget[] =>
@@ -195,11 +195,6 @@ const pageCardOf = (record: ShareRecord, widget: PayloadWidget): PageCard | null
     };
 };
 
-/** The cards a share's page draws from its slots, in page order
- *  (`readRecordView`). */
-export const pageCards = (record: ShareRecord): PageCard[] =>
-    pageWidgets(record).flatMap((widget) => pageCardOf(record, widget) ?? []);
-
 // The widgets the share's page shows, in the order its canvas shows them
 // (`shownCardsOf`), each with its payload kind.
 const shownWidgets = (record: ShareRecord) =>
@@ -215,11 +210,19 @@ const shownWidgets = (record: ShareRecord) =>
         ),
     });
 
-/** The cards of `pageCards` the share's page shows, in the order its canvas
- *  shows them (`shownCardsOf`). A card share shows the first card its canvas
- *  shows, and none when that card is a note. */
+/** The cards a share's page draws from its slots, in the order its canvas
+ *  shows them (`shownCardsOf`): every card a conversation or canvas share
+ *  shows, and the first card a card share's canvas shows, none when that
+ *  card is a note. The share page, the embed, the Library page and every
+ *  data route read a share's slots through these cards alone. */
 export const shownPageCards = (record: ShareRecord): PageCard[] => {
-    const held = new Map(pageCards(record).map((card) => [card.id, card]));
+    const held = new Map(
+        pageWidgets(record).flatMap((widget) => {
+            const page = pageCardOf(record, widget);
+
+            return page ? [[page.id, page] as const] : [];
+        }),
+    );
 
     return shownWidgets(record).flatMap(({ id }) => held.get(id) ?? []);
 };
@@ -415,7 +418,9 @@ const drawnWidget = (load: CardLoad): Widget | null =>
  * A Studio share from dfo-apis, as its page passes it to the client. Every
  * held card has its slot's revision as `ref`, and `slots` names each one's
  * slot. A share whose payload holds no widgets shows one card per filled
- * slot. `served` names the card each slot read drew (`ServedCard`): the
+ * slot. The view holds only the slotted cards the share shows
+ * (`shownPageCards`), so a card share's page draws its first card alone.
+ * `served` names the card each slot read drew (`ServedCard`): the
  * component, revision and frame the slot served, which the card's download
  * and data link name, so the file holds the values the card shows.
  *
@@ -499,11 +504,18 @@ export const readRecordView = async (
     const refusedPins = new Set<string>();
     // The live cards a pin asks for that the record holds (`holdsPin`).
     const honoured: Record<string, SlotPin> = {};
-    const placed = pageWidgets(record).map((widget) => {
+    const shown = new Set(shownPageCards(record).map(({ id }) => id));
+    const placed = pageWidgets(record).flatMap((widget) => {
         const page = pageCardOf(record, widget);
 
         if (!page) {
-            return widget as unknown as Widget;
+            return [widget as unknown as Widget];
+        }
+
+        // A card share shows its first card alone, so the page draws no
+        // other slot's card.
+        if (page.slot !== null && !shown.has(page.id)) {
+            return [];
         }
 
         const slot = page.ref ? page.slot : null;
@@ -538,7 +550,7 @@ export const readRecordView = async (
             reads.push({ id: widget.id, held: page.held, slot });
         }
 
-        return page.held;
+        return [page.held];
     });
 
     // Read beside the cards, within the same deadline.
@@ -824,20 +836,22 @@ const isNoSlot = (error: unknown): boolean =>
 
 /**
  * `GET /api/share/[id]/cards/[cardId]/refresh?slot=`. The card slot `slot`
- * of the share draws: 404 without a slot, or when dfo-apis has no such
- * share or card-holding slot. Otherwise 200 with `{status, card, frame,
- * freshness}`, where `status` is `current` when the card stands on its
- * revision's own frame and `redrawn` when dfo-apis drew it on another,
- * `frame` is the frame the slot drew it on (null for a note) and
- * `freshness` dfo-apis' word on that frame, under dfo-apis' `ETag` and
- * `Cache-Control`; 304 when `ifNoneMatch` names that ETag; or 200 with
- * `{status: 'error', code, retryable?}`, so one failing card leaves the rest
- * of the page standing. The card id names the card to its reader only, and
- * the share record is not read. The browser makes the card's reference
- * (`ServedCard`) from `card` and `frame`. Without a pin, a live read of the
- * slot in flight on this instance, such as one a page left running past its
- * deadline, is joined (`liveReadInFlight`) and answered with no `ETag`, so
- * the slot is read once.
+ * of the share draws: 404 without a slot, for a slot the share does not show
+ * (`checkSlot`, which the route gives, run before any slot read), such as a
+ * card share's later slots, or when dfo-apis has no such share or
+ * card-holding slot. Another failure of the check answers as a read's does.
+ * Otherwise 200 with `{status, card, frame, freshness}`, where `status` is
+ * `current` when the card stands on its revision's own frame and `redrawn`
+ * when dfo-apis drew it on another, `frame` is the frame the slot drew it on
+ * (null for a note) and `freshness` dfo-apis' word on that frame, under
+ * dfo-apis' `ETag` and `Cache-Control`; 304 when `ifNoneMatch` names that
+ * ETag; or 200 with `{status: 'error', code, retryable?}`, so one failing
+ * card leaves the rest of the page standing. The card id names the card to
+ * its reader only. The browser makes the card's reference (`ServedCard`)
+ * from `card` and `frame`. Without a pin, a live read of the slot in flight
+ * on this instance, such as one a page left running past its deadline, is
+ * joined (`liveReadInFlight`) and answered with no `ETag`, so the slot is
+ * read once.
  *
  * `pin` is the card and frame the page rendered into the card's URL
  * (`SharedView.pins`). Without `pinPolicy`, as for a snapshot's record pin
@@ -861,6 +875,7 @@ export const slotRefreshResponse = async (
     deps: SlotDeps,
     shareId: string,
     slot: number | null,
+    checkSlot: SlotCheck,
     ifNoneMatch: string | null = null,
     pin: SlotPin | null = null,
     { pinPolicy = null }: { pinPolicy?: PinPolicy | null } = {},
@@ -900,6 +915,23 @@ export const slotRefreshResponse = async (
         });
 
     try {
+        // The route makes its own reads of a pin, so the check asks only
+        // whether the share shows the slot.
+        const refused = await checkSlot(shares, slot, null);
+
+        if (refused) {
+            return refused.status === 404 && refused.code === 'not_found'
+                ? notFound()
+                : Response.json(
+                      {
+                          status: 'error',
+                          code: refused.code,
+                          ...(refused.retryable ? { retryable: true as const } : {}),
+                      } satisfies CardError,
+                      { headers: NO_STORE },
+                  );
+        }
+
         if (pin && pinPolicy) {
             try {
                 const named = await readSlotCard(shares, shareId, slot, { ifNoneMatch, pin });
@@ -994,17 +1026,18 @@ export const readFailureResponse = ({
 };
 
 /**
- * A pinned data file's check, run before the file is read: null when slot
- * `slot` of the share serves `pin`'s card on the pin's frame, else the
- * failure the data route answers (`readFailureResponse`). A failed read may
- * throw its `SharesError` or `BackendError` instead. The data route's file
- * carries no frame of its own, so this check is what holds dfo-apis to the
- * pin.
+ * A card route's check of slot `slot`, run before the slot's card or file is
+ * read: null when the share shows a card from the slot and, given `pin`, the
+ * slot serves the pin's card on the pin's frame, else the failure the route
+ * answers (`readFailureResponse`), 404 `not_found` for a slot the share does
+ * not show. A failed read may throw its `SharesError` or `BackendError`
+ * instead. The data route's file carries no frame of its own, so this check
+ * is what holds dfo-apis to the pin.
  */
-export type PinCheck = (
+export type SlotCheck = (
     shares: SharesBackend,
     slot: number,
-    pin: SlotPin,
+    pin: SlotPin | null,
 ) => Promise<Failure | null>;
 
 /** A refusal as a data file route answers it: under its own status when it
@@ -1016,7 +1049,7 @@ export const refusalFailure = ({ code, status }: { code: string; status?: number
         ? { code, status, retryable: false }
         : { code: 'not_found', status: 404 };
 
-/** The `PinCheck` a card's load on the pin gives: null for a load that
+/** The `SlotCheck` a card's load on the pin gives: null for a load that
  *  draws rows, 404 `not_found` for one that draws none (a note, or no
  *  values on the pin's frame), and the failure otherwise, a refusal as
  *  `refusalFailure` maps it. A reply of another card or frame is
@@ -1128,9 +1161,11 @@ const timeBounded = (
  * the one pinned), or, with all four pin values, on that card and frame,
  * which dfo-apis serves only when the slot served the card on it (404
  * `frame_not_served` otherwise, 410 `frame_expired` for a frame DFO no
- * longer holds). A pinned request first runs `checkPin`, which the route
+ * longer holds). Every request first runs `checkSlot`, which the route
  * gives, and a refusal answers as `readFailureResponse` maps it, with no file
- * read: 502 `backend_invalid` for a slot that serves another card or frame.
+ * read: 404 `not_found` for a slot the share does not show, such as a card
+ * share's later slots, and 502 `backend_invalid` for a pin the slot serves
+ * as another card or frame.
  * Some of the four without the others, or a revision that
  * is not a whole number from 1, is 400 `request_invalid` (`pinInvalidResponse`). The route's
  * defaults are the component export's (a CSV bundle), and the request names
@@ -1164,7 +1199,7 @@ export const slotDataResponse = async (
     deps: SlotDeps,
     shareId: string,
     query: URLSearchParams,
-    checkPin: PinCheck,
+    checkSlot: SlotCheck,
     { whole = false, onAccepted }: { whole?: boolean; onAccepted?: () => void } = {},
 ): Promise<Response> => {
     const slot = slotOfQuery(query.get('slot'));
@@ -1213,7 +1248,7 @@ export const slotDataResponse = async (
     onAccepted?.();
 
     try {
-        const refused = pin && (await checkPin(shares, slot, pin));
+        const refused = await checkSlot(shares, slot, pin);
 
         if (refused) {
             return readFailureResponse(refused);

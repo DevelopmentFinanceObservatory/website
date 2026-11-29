@@ -15,7 +15,7 @@ import describedChart from '../../studio/test/fixtures/descriptions/envelope-lin
 import computedCredited from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
 import computedOlder from '../../studio/test/fixtures/descriptions/description-computed-quotient.json' with { type: 'json' };
 import { recentRows, withRowBudget } from '../../share/cardFacts.ts';
-import { cachedPinCheck } from '../../share/cachedReads.ts';
+import { cachedSlotCheck } from '../../share/cachedReads.ts';
 import { SHARE_CARDS_MAX_AGE_MS } from '../../share/readBudgets.ts';
 import { sharedCardAddress } from '../../studio/cardDownload.ts';
 import { embedPinsOf, embedPinsOfQuery, hostEmbedPath } from '../../studio/embedHost.ts';
@@ -984,7 +984,7 @@ for (const [label, held, entry] of [
                 return base.fetch(input, init);
             },
         };
-        const settled = cachedPinCheck(artifact.shareId, 'shown')(shares, 2, {
+        const settled = cachedSlotCheck(artifact.shareId)(shares, 2, {
             card: CARD,
             frame: DATASET_FRAME,
         }).catch((error: unknown) => error);

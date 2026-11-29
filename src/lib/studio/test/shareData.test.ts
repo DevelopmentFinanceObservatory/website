@@ -369,10 +369,11 @@ for (const [label, record, ids] of [
         ['c1', 'c2'],
     ],
     ['a card share', recordOf({ kind: 'card' }), ['c1']],
+    // A card share shows its first card alone.
     [
         'a two-slot SDK card share',
         recordOf({ kind: 'card', slots: [1, 2], payload: null }),
-        ['slot-1', 'slot-2'],
+        ['slot-1'],
     ],
     [
         'a canvas with a removed card',
@@ -984,33 +985,41 @@ const cases: Case[] = [
         library: 'card=s1',
         answer: [404, 'not_found', null],
     },
-    // The share's page draws every filled slot of a card share, and the
-    // Library the first; the share route serves a slot dfo-apis serves on the pin.
+    // A card share shows its first card alone, so neither route serves a
+    // later slot, and neither reads its card.
     {
-        label: 'a card the Library hides and the share page shows',
+        label: "a card share's second slot",
         record: twoSlotCard(),
         share: `slot=2&${pinQuery()}`,
         library: `card=c2&${pinQuery()}`,
-        replies: { file: csvFile },
-        byRoute: { share: [200, null], library: [404, 'not_found'] },
-    },
-    // The share route checks every card its page draws as the Library checks
-    // the cards it shows.
-    {
-        label: "a card share's second slot pinned to a card with no rows",
-        record: twoSlotCard(),
-        share: `slot=2&${pinQuery()}`,
-        library: `card=c2&${pinQuery()}`,
-        replies: { card: rowless },
+        replies: { card: () => assert.fail('no card is read') },
         answer: [404, 'not_found', null],
     },
     {
-        label: "a snapshot pin of another card than a card share's second slot holds",
+        label: "an unpinned request for a card share's second slot",
         record: twoSlotCard(),
-        share: `slot=2&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
-        library: `card=c2&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
+        share: 'slot=2',
+        library: 'card=c2',
+        replies: { card: () => assert.fail('no card is read') },
+        answer: [404, 'not_found', null],
+    },
+    // The Library serves the cards it can draw, and the share routes check
+    // every card the share shows from a slot.
+    {
+        label: 'a pin on a snapshot card share whose slot recorded no frame',
+        record: recordOf({ kind: 'card', frame: null as unknown as Frame }),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
         replies: { card: () => assert.fail('no card is read') },
         byRoute: { share: [404, 'frame_not_served'], library: [404, 'not_found'] },
+    },
+    {
+        label: 'a pin on a live card share whose slot is empty',
+        record: { ...recordOf({ kind: 'card', mode: 'live' }), slots: [{ slot: 1, card: null }] },
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { card: refusal(404, 'not_found') },
+        answer: [404, 'not_found', null],
     },
     {
         label: 'a malformed pin',

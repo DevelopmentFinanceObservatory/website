@@ -1,9 +1,8 @@
 /**
  * The cache entries that hold what dfo-apis serves for a share, under the
  * share's tag (`shareCacheTag`): the share's cards (`cachedShareCards`), per
- * share, for `REVALIDATE_SECONDS`, and the pinned data file check
- * (`cachedPinCheck`) that the share's data route and the Library's CSV route
- * run through them and through each card's load (`cachedCardLoad`).
+ * share, for `REVALIDATE_SECONDS`, and the slot check (`cachedSlotCheck`)
+ * that the share's card routes and the Library's CSV route run through them and through each card's load (`cachedCardLoad`).
  *
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
@@ -20,8 +19,7 @@ import {
 } from '../chat/apisShares.ts';
 import type { Widget } from '../chat/widgets.ts';
 import {
-    pageCards,
-    type PinCheck,
+    type SlotCheck,
     pinLoadFailure,
     readRecordView,
     refusalFailure,
@@ -61,7 +59,7 @@ export type ShareCard = {
 };
 
 /**
- * A card of a share's page that draws from slot `slot` (`pageCards`), as a
+ * A card a share shows that draws from slot `slot` (`shownPageCards`), as a
  * pin check reads it: the target of its slot (`slotTargetOf`, null for an
  * empty slot and a snapshot slot with no recorded frame) and the card the
  * page holds until the slot fills it. Plain JSON, so the cache can hold it.
@@ -78,18 +76,19 @@ type SlotRefusal = { card: string | null; status: number | undefined; code: stri
  * the ids of every data card the page shows, held or stored, in page order
  * (`shownDataCardIds`), which find each card's citation in the artifact's `cardCites`, whether the share is a card share (`single`), whose
  * one chart stands for the whole artifact, and, for a snapshot, whose slots
- * keep their frames, the time it was made. `pageCards` are every card the
- * share's page draws from a slot, of any kind of share, and `snapshot` says
- * whether the share is a snapshot. `embed` is the plan of the text after the
- * share's embed frame (`embedPlanOf`), null for a share the Library does not
- * publish. `revision` is the revision of the share record read (0 for no
- * share), and `readAt` when it was read, in milliseconds since the epoch.
- * Plain JSON, so the cache can hold it.
+ * keep their frames, the time it was made. `slotCards` are the cards the
+ * share shows that draw from a slot, of any kind of share, which the data
+ * routes serve, and `snapshot` says whether the share is a snapshot.
+ * `embed` is the plan of the text after the share's embed frame
+ * (`embedPlanOf`), null for a share the Library does not publish.
+ * `revision` is the revision of the share record read (0 for no share), and
+ * `readAt` when it was read, in milliseconds since the epoch. Plain JSON, so
+ * the cache can hold it.
  */
 export type ShareCards = {
     cards: ShareCard[];
     embed: EmbedPlan | null;
-    pageCards: SlotPageCard[];
+    slotCards: SlotPageCard[];
     snapshot: boolean;
     dataIds: string[];
     refused: SlotRefusal | null;
@@ -122,8 +121,9 @@ const permanentRefusal = (error: unknown): SlotRefusal | null =>
  * The cards of share `shareId` its page shows that draw from a slot
  * (`shownPageCards`): a card share's one card, and every card a canvas
  * shows, each with the target its read checks (`slotTargetOf`). A snapshot
- * card whose slot recorded no frame is left out. `pageCards` holds every card
- * the page draws from a slot (`pageCards`), of any kind of share. A share
+ * card whose slot recorded no frame is left out. `slotCards` holds every card
+ * the share shows that names a slot (`shownPageCards`), of any kind of share,
+ * a snapshot card with no recorded frame included. A share
  * dfo-apis refuses in a way a later read will not change is kept in
  * `refused`. Null for a share dfo-apis does not have. Any other failed read
  * throws its `SharesError`.
@@ -152,7 +152,7 @@ const readShareCards = async (
 
     const record = share;
     const slotted = {
-        pageCards: pageCards(record).flatMap(({ slot, held }) =>
+        slotCards: shownPageCards(record).flatMap(({ slot, held }) =>
             slot === null ? [] : [{ slot, target: slotTargetOf(record, slot), held }],
         ),
         snapshot: record.mode === 'snapshot',
@@ -199,7 +199,7 @@ const readShareCards = async (
 const noCards = (): ShareCards => ({
     cards: [],
     embed: null,
-    pageCards: [],
+    slotCards: [],
     snapshot: false,
     dataIds: [],
     refused: null,
@@ -273,7 +273,7 @@ export const cachedShareCards = async (
     };
 
     try {
-        const cached = await unstable_cache(read, ['library-share-cards-v7'], {
+        const cached = await unstable_cache(read, ['library-share-cards-v8'], {
             revalidate: REVALIDATE_SECONDS,
             tags: [shareCacheTag(shareId)],
         })(shareId);
@@ -305,16 +305,6 @@ export const cachedShareCards = async (
     }
 };
 
-/** The cards a pinned data file route serves: the share's routes every card
- *  the share's page draws from a slot (`page`, `ShareCards.pageCards`), and
- *  the Library's the cards the share shows (`shown`, `ShareCards.cards`). */
-type ServedCards = 'page' | 'shown';
-
-const servedCardsOf = (share: ShareCards, served: ServedCards): SlotPageCard[] =>
-    served === 'page'
-        ? share.pageCards
-        : share.cards.map(({ target, held }) => ({ slot: target.slot, target, held }));
-
 // `pending`, or a `backend_timeout` once `signal` aborts, while `pending`
 // runs on under its own deadline to fill its cache entry.
 const untilAborted = <T>(pending: Promise<T>, signal: AbortSignal | undefined): Promise<T> =>
@@ -335,27 +325,29 @@ const untilAborted = <T>(pending: Promise<T>, signal: AbortSignal | undefined): 
         : pending;
 
 /**
- * The pinned data file check (`PinCheck`) of share `shareId` for a route that
- * serves the cards `served` names, through the share's cache entries. The
- * share's cards (`cachedShareCards`) give the served card that draws the
- * slot: 404 `not_found` for a slot none draws, or a share dfo-apis does not
- * have, and a refusal the entry holds as `refusalFailure` maps it. The
- * card's load on the pin, read with the pin named, answers as
- * `pinLoadFailure` maps it, 404 `not_found` for a card that draws no rows
- * among them. The load comes from the cache (`cachedCardLoad`) only when the
- * share's entry holds the pin's card, component and revision (`holdsPin`),
- * so a repeat download of a card and frame reads no card and a cached frame
- * of a card the slot no longer holds serves nothing. A snapshot's slots keep
- * their cards, so a snapshot pin of another card, or on a slot that recorded
- * no frame, is 404 `frame_not_served`, with no read. A live slot's card can
- * be newer than the share's entry, so a live pin of another card is read
- * from dfo-apis uncached (`readSlotTarget`), which serves it only when the
- * slot holds it. Both entries fill under `FILL_DEADLINE_MS` (`filling`),
- * and the check stops waiting for any read once `shares`' signal aborts, as
- * a `backend_timeout`, so a stalled streamed body cannot abort a fill.
+ * The slot check (`SlotCheck`) of share `shareId`, through the share's cache
+ * entries, which the share's data and refresh routes and the Library's run
+ * alike. The share's cards (`cachedShareCards`, `slotCards`) give the card
+ * the share shows that draws the slot: 404 `not_found` for a slot none
+ * draws, such as a card share's later slots, or a share dfo-apis does not
+ * have, and a refusal the entry holds as `refusalFailure` maps it. With no
+ * pin, a slot the share shows passes. A pinned request's card load on the
+ * pin, read with the pin named, answers as `pinLoadFailure` maps it, 404
+ * `not_found` for a card that draws no rows among them. The load comes from
+ * the cache (`cachedCardLoad`) only when the share's entry holds the pin's
+ * card, component and revision (`holdsPin`), so a repeat download of a card
+ * and frame reads no card and a cached frame of a card the slot no longer
+ * holds serves nothing. A snapshot's slots keep their cards, so a snapshot
+ * pin of another card, or on a slot that recorded no frame, is 404
+ * `frame_not_served`, with no read. A live slot's card can be newer than the
+ * share's entry, so a live pin of another card is read from dfo-apis
+ * uncached (`readSlotTarget`), which serves it only when the slot holds it.
+ * Both entries fill under `FILL_DEADLINE_MS` (`filling`), and the check
+ * stops waiting for any read once `shares`' signal aborts, as a
+ * `backend_timeout`, so a stalled streamed body cannot abort a fill.
  */
-export const cachedPinCheck =
-    (shareId: string, served: ServedCards): PinCheck =>
+export const cachedSlotCheck =
+    (shareId: string): SlotCheck =>
     async (shares, slot, pin) => {
         const share = await untilAborted(cachedShareCards(shares, shareId), shares.signal);
 
@@ -363,10 +355,14 @@ export const cachedPinCheck =
             return refusalFailure(share.refused);
         }
 
-        const card = servedCardsOf(share, served).find((page) => page.slot === slot);
+        const card = share.slotCards.find((page) => page.slot === slot);
 
         if (!card) {
             return { code: 'not_found', status: 404 };
+        }
+
+        if (!pin) {
+            return null;
         }
 
         const held = holdsPin(card.target, pin);
