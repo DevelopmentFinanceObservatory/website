@@ -1,10 +1,12 @@
 /**
  * How tall a chart card is. The height follows the chart's shape: a ranking
- * of horizontal bars gives every category one grid cell, and every other
- * chart holds its plot box at a ratio against its own width: 16:9 until the
- * user drags the card's height, which sets the card's own ratio (plotRatio),
- * kept with the conversation. The card adds its own chrome (title, legend,
- * source line) and takes the sum in whole cells.
+ * of horizontal bars gives every category one row pitch, and every other
+ * chart holds its plot box at a ratio against its own width. The card's own
+ * ratio or pitch, kept with the conversation, sits inside a band, and a
+ * height asked of the card turns into the shape that gives it
+ * (shapeForRows). A one-series line chart narrower than its readable width
+ * is a sparkline, whose plot is a fixed number of cells. The card adds its
+ * own chrome (title, legend, source line) and takes the sum in whole cells.
  *
  * Every length here is either a count of cells or a px figure that scales
  * with the cell, so a card's height in cells is the same at every window
@@ -14,8 +16,13 @@
 
 import type { ChartWidget } from '../chat/widgets';
 
-/** Cells of plot height one category takes in a ranking. */
+/** Cells of plot height one category takes in a ranking, by default. */
 export const ROW_PITCH = 1;
+
+/** The band of a ranking's row pitch in cells, 16 to 28 px at the design
+ *  cell. */
+export const PITCH_MIN = 0.8;
+export const PITCH_MAX = 1.4;
 
 /** A ranking bar's thickness in px at scale 1. */
 export const BAR_THICKNESS = 12;
@@ -27,9 +34,12 @@ export const GUTTER_SHARE = 0.34;
  *  the user sets the card's own. */
 export const PLOT_RATIO = 16 / 9;
 
-/** The least plot height, in cells, a dragged height may leave: below it the
- *  height is not a ratio the plot can hold, and the drag sets none. */
-export const PLOT_ROWS_MIN = 2;
+/** The band of a plot's ratio, from the tallest plot to the flattest. */
+export const RATIO_MIN = 5 / 4;
+export const RATIO_MAX = 21 / 9;
+
+/** A sparkline's plot height in cells. */
+export const SPARK_PLOT_ROWS = 3;
 
 /** The tallest a fitted card may be, in cells. */
 export const FITTED_ROWS_MAX = 60;
@@ -60,49 +70,69 @@ export const LABEL_LINE_HEIGHT = 1.2;
 /** The axis label type in px. Left unrounded, so it scales with the cell. */
 export const labelFontSize = (scale: number): number => 8 * scale;
 
-export type PlotShape = { kind: 'rows'; rows: number } | { kind: 'ratio'; ratio: number };
+/** The design cell in px, which `scale` is measured against. */
+const DESIGN_CELL = 20;
+
+/** The least pitch, in cells, of a ranking any of whose names wraps. It is
+ *  two label lines, so autoSkip keeps every name. */
+export const PITCH_WRAPPED = (LABEL_LINES * LABEL_LINE_HEIGHT * labelFontSize(1)) / DESIGN_CELL;
+
+/** The least pitch a ranking may take, by whether any of its names wraps. */
+export const pitchFloor = (wrapped: boolean): number =>
+    wrapped ? Math.max(PITCH_MIN, PITCH_WRAPPED) : PITCH_MIN;
+
+const clampTo = (value: number, min: number, max: number): number =>
+    Math.min(Math.max(value, min), max);
+
+/** A ratio inside the band. A stored ratio is clamped when read and before
+ *  it is stored, so a stored ratio flatter than the band grows on open. */
+export const clampRatio = (ratio: number): number => clampTo(ratio, RATIO_MIN, RATIO_MAX);
+
+/** A row pitch inside the band, floored at `floor` (pitchFloor). */
+export const clampPitch = (pitch: number, floor = PITCH_MIN): number =>
+    clampTo(pitch, Math.max(PITCH_MIN, floor), PITCH_MAX);
+
+export type PlotShape =
+    | { kind: 'rows'; rows: number; pitch: number }
+    | { kind: 'ratio'; ratio: number }
+    | { kind: 'spark' };
+
+/** A sparkline's plot is SPARK_PLOT_ROWS cells whatever the width. */
+export const SPARK_SHAPE: PlotShape = { kind: 'spark' };
 
 type Shaped = Pick<ChartWidget, 'categories' | 'horizontal'>;
 
 /** The plot's shape for a chart and its view. The bar view of a horizontal
- *  chart is rows, and a line or vertical bars take a ratio: the card's own
- *  when the user has set one, else the default. */
-export const plotShape = (chart: Shaped, line: boolean, ratio = PLOT_RATIO): PlotShape =>
+ *  chart is rows at the card's own pitch, and a line or vertical bars take
+ *  the card's own ratio. Each defaults when unset and is clamped to its
+ *  band. */
+export const plotShape = (
+    chart: Shaped,
+    line: boolean,
+    ratio = PLOT_RATIO,
+    pitch = ROW_PITCH,
+): PlotShape =>
     chart.horizontal && !line
-        ? { kind: 'rows', rows: chart.categories.length }
-        : { kind: 'ratio', ratio };
-
-/** The plot ratio a card's dragged height stands for: the plot's width over
- *  what the height leaves it under the chrome, in px that scale with the
- *  cell, so the ratio is the same at every window width. Null when the
- *  height leaves the plot under PLOT_ROWS_MIN cells. */
-export const plotRatio = ({
-    heightCells,
-    chrome,
-    plotWidth,
-    cell,
-}: {
-    heightCells: number;
-    chrome: number;
-    plotWidth: number;
-    cell: number;
-}): number | null => {
-    const plot = heightCells * cell - chrome;
-
-    return plot >= PLOT_ROWS_MIN * cell && plotWidth > 0 ? plotWidth / plot : null;
-};
+        ? { kind: 'rows', rows: chart.categories.length, pitch: clampPitch(pitch) }
+        : { kind: 'ratio', ratio: clampRatio(ratio) };
 
 /** The plot box's height in px. `band` is the height Chart.js gives the
- *  value axis under the bars of a ranking. A ratio plot ignores it. */
+ *  value axis under the bars of a ranking. A ratio plot and a sparkline
+ *  ignore it. */
 export const plotHeight = (
     shape: PlotShape,
     { plotWidth, band, cell }: { plotWidth: number; band: number; cell: number },
-): number =>
-    shape.kind === 'rows' ? shape.rows * ROW_PITCH * cell + band : plotWidth / shape.ratio;
+): number => {
+    if (shape.kind === 'rows') {
+        return shape.rows * shape.pitch * cell + band;
+    }
+
+    return shape.kind === 'ratio' ? plotWidth / shape.ratio : SPARK_PLOT_ROWS * cell;
+};
 
 /** The card's height in whole cells, from its chrome and plot heights in px.
- *  A ranking rounds up, less the slack, so no row falls below its pitch. A
- *  ratio plot rounds to the nearest cell. `current` is the height the card
+ *  A ranking and a sparkline round up, less the slack, so no row falls below
+ *  its pitch. A ratio plot rounds to the nearest cell. `current` is the height the card
  *  has now: one that already fits is kept, so a card whose need sits on a
  *  rounding boundary holds its saved height wherever it is opened. */
 export const fittedRows = ({
@@ -120,7 +150,7 @@ export const fittedRows = ({
 }): number => {
     const need = (chrome + plot) / cell;
 
-    if (shape.kind === 'rows') {
+    if (shape.kind !== 'ratio') {
         const fits = current != null && need - KEEP_SHORTFALL <= current && current < need + 1;
 
         return fits ? current : Math.ceil(need - FIT_SLACK);
@@ -129,6 +159,85 @@ export const fittedRows = ({
     return current != null && Math.abs(current - need) <= KEEP_DISTANCE
         ? current
         : Math.round(need);
+};
+
+/** What a card measured besides its shape, in px: its chrome, the plot's
+ *  width, the value-axis band under a ranking's rows, and the cell. */
+export type PlotMetrics = { chrome: number; plotWidth: number; band: number; cell: number };
+
+const fitOf = (shape: PlotShape, metrics: PlotMetrics): number =>
+    fittedRows({
+        chrome: metrics.chrome,
+        plot: plotHeight(shape, metrics),
+        cell: metrics.cell,
+        shape,
+    });
+
+/** The heights in cells a shape's card can take at its width, from the
+ *  flattest ratio or the least pitch to the tallest ratio or the greatest
+ *  pitch, and the height at the default shape. They come from the band ends
+ *  with fittedRows' rounding and do not depend on the height the card has, so
+ *  levelling a row cannot feed back into it. A sparkline has one height.
+ *  `floor` is the ranking's least pitch (pitchFloor). */
+export const flexRows = (
+    shape: PlotShape,
+    metrics: PlotMetrics,
+    floor = PITCH_MIN,
+): { min: number; max: number; ideal: number } => {
+    if (shape.kind === 'ratio') {
+        return {
+            min: fitOf({ kind: 'ratio', ratio: RATIO_MAX }, metrics),
+            max: fitOf({ kind: 'ratio', ratio: RATIO_MIN }, metrics),
+            ideal: fitOf({ kind: 'ratio', ratio: PLOT_RATIO }, metrics),
+        };
+    }
+
+    if (shape.kind === 'rows') {
+        const at = (pitch: number) => fitOf({ ...shape, pitch: clampPitch(pitch, floor) }, metrics);
+
+        return { min: at(floor), max: at(PITCH_MAX), ideal: at(ROW_PITCH) };
+    }
+
+    const rows = fitOf(shape, metrics);
+
+    return { min: rows, max: rows, ideal: rows };
+};
+
+/** The shape that makes the card `rows` cells tall, clamped to its band. It
+ *  is a ratio whose plot fills what the chrome leaves, or the pitch that puts
+ *  the need in the middle of the ranking's rounding step. For every `rows` in
+ *  flexRows' range, the fit of the shape returned is `rows`. A height past
+ *  either end gives that end's shape. A sparkline has no other shape. */
+export const shapeForRows = (
+    shape: PlotShape,
+    rows: number,
+    metrics: PlotMetrics,
+    floor = PITCH_MIN,
+): PlotShape => {
+    const { chrome, plotWidth, band, cell } = metrics;
+
+    if (shape.kind === 'ratio') {
+        const plot = rows * cell - chrome;
+
+        return { kind: 'ratio', ratio: plot > 0 ? clampRatio(plotWidth / plot) : RATIO_MAX };
+    }
+
+    if (shape.kind === 'rows') {
+        if (shape.rows === 0) {
+            return shape;
+        }
+
+        // fittedRows takes ceil(need - FIT_SLACK), so the need for `rows`
+        // runs over (rows - 1 - FIT_SLACK, rows - FIT_SLACK]. Aim at its middle.
+        const need = rows - FIT_SLACK - 0.5;
+
+        return {
+            ...shape,
+            pitch: clampPitch((need * cell - chrome - band) / (shape.rows * cell), floor),
+        };
+    }
+
+    return shape;
 };
 
 // Budgets in cells for what a card measures once it mounts: the title, the

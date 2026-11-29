@@ -17,8 +17,20 @@ import { cardsSummary, removableIds, type TurnCardRow } from '@/lib/studio/turnC
  * Several collapse to one row ("6 cards") that opens into a one-line row per
  * card. A row's title flies the canvas to the card. Remove comes up on
  * hovering or focusing the row, and a removed card's row offers Add (puts it
- * back, unpinned). The collapsed row's menu removes them all.
+ * back, unpinned). The collapsed row's menu gathers them on the canvas and
+ * removes them all.
  */
+
+// The Gather on the canvas action pulls a turn's cards back together. While
+// the board can still restore its layout from before, `undoable` is true and
+// the menu row offers `undo` in its place.
+export type GatherAction = {
+    can: (ids: string[]) => boolean;
+    run: (ids: string[]) => void;
+    undoable: (ids: string[]) => boolean;
+    undo: () => void;
+};
+
 type WidgetChipsProps = {
     widgets: TurnWidget[];
     // Renamed titles and switched visualisations, by widget id.
@@ -31,6 +43,7 @@ type WidgetChipsProps = {
     // A shared (read-only) transcript: the rows name the cards and fly to
     // them, with no Add / Remove.
     readOnly?: boolean;
+    gather?: GatherAction;
 };
 
 export type CardIcon = 'chart-bar' | 'chart-line' | 'chart-table';
@@ -95,7 +108,33 @@ const CardRow = ({ row, onGo, onAdd, onRemove, readOnly }: { row: TurnCardRow } 
     </>
 );
 
-const GroupMenu = ({ ids, onRemove }: { ids: string[]; onRemove: (id: string) => void }) => (
+// Mounted with the open menu, so `can` reads the board as it is then.
+const GatherItem = ({ ids, gather }: { ids: string[]; gather: GatherAction }) => {
+    const undo = gather.undoable(ids);
+
+    return (
+        <DropdownMenu.Item
+            asChild
+            disabled={!undo && !gather.can(ids)}
+            onSelect={() => (undo ? gather.undo() : gather.run(ids))}
+        >
+            <button type="button" className={classNames(styles.menuRow, styles.menuRowPlain)}>
+                <Icon name="canvas" className={styles.menuIcon} />
+                <span className={styles.menuLabel}>{undo ? 'Undo' : 'Gather on the canvas'}</span>
+            </button>
+        </DropdownMenu.Item>
+    );
+};
+
+const GroupMenu = ({
+    ids,
+    onRemove,
+    gather,
+}: {
+    ids: string[];
+    onRemove: (id: string) => void;
+    gather?: GatherAction;
+}) => (
     <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger asChild>
             <button
@@ -115,6 +154,7 @@ const GroupMenu = ({ ids, onRemove }: { ids: string[]; onRemove: (id: string) =>
                 collisionPadding={10}
                 onCloseAutoFocus={(event) => event.preventDefault()}
             >
+                {gather && ids.length > 1 && <GatherItem ids={ids} gather={gather} />}
                 <DropdownMenu.Item asChild onSelect={() => ids.forEach(onRemove)}>
                     <button type="button" className={styles.menuRow}>
                         <Icon name="remove" className={styles.menuIcon} />
@@ -131,8 +171,9 @@ const GroupMenu = ({ ids, onRemove }: { ids: string[]; onRemove: (id: string) =>
 const CardGroup = ({
     rows,
     icon,
+    gather,
     ...actions
-}: { rows: TurnCardRow[]; icon: GroupIcon } & RowActions) => {
+}: { rows: TurnCardRow[]; icon: GroupIcon; gather?: GatherAction } & RowActions) => {
     const [open, setOpen] = useState(false);
     const listId = useId();
     const removable = removableIds(rows);
@@ -151,7 +192,7 @@ const CardGroup = ({
                     {cardsSummary(rows)}
                 </button>
                 {!actions.readOnly && removable.length > 0 && (
-                    <GroupMenu ids={removable} onRemove={actions.onRemove} />
+                    <GroupMenu ids={removable} onRemove={actions.onRemove} gather={gather} />
                 )}
                 {/* The summary is the keyboard's way in, and the chevron is
                     its picture for the mouse. */}
@@ -181,7 +222,14 @@ const CardGroup = ({
     );
 };
 
-const WidgetChips = ({ widgets, titles, views, onCanvas, ...actions }: WidgetChipsProps) => {
+const WidgetChips = ({
+    widgets,
+    titles,
+    views,
+    onCanvas,
+    gather,
+    ...actions
+}: WidgetChipsProps) => {
     const rows = widgets.map((widget) => ({
         id: widget.id,
         title: titles[widget.id] ?? widgetTitle(widget),
@@ -199,7 +247,7 @@ const WidgetChips = ({ widgets, titles, views, onCanvas, ...actions }: WidgetChi
     const icon: GroupIcon = kinds.size > 1 ? 'menu' : iconOf(first, views[first.id]);
 
     if (rest.length > 0) {
-        return <CardGroup rows={rows} icon={icon} {...actions} />;
+        return <CardGroup rows={rows} icon={icon} gather={gather} {...actions} />;
     }
 
     return (

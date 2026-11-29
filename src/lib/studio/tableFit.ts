@@ -35,9 +35,9 @@ export const TABLE_ROWS_COLLAPSED = 10;
 export const HEADER_LABEL_MAX = 84;
 
 /** The widest a body row's label runs in the held first column, in px,
- *  before it ends in an ellipsis: 39% of the narrowest table card's table
- *  (SPAN_MIN.table.w, 406 px inside the card), so the value columns keep
- *  most of every card. */
+ *  before it ends in an ellipsis. It is 56% of the narrowest table card's table
+ *  (SPAN_MIN.table.w, 286 px inside the card), so the value columns keep
+ *  the rest of every card. */
 export const ROW_LABEL_MAX = 160;
 
 // Type: 10 px Outfit in the table at line height 1.3, and the caption at 1.35.

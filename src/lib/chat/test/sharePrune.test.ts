@@ -82,6 +82,41 @@ test('pruneForShare: a card share keeps only that card', () => {
     assert.equal(pruned.turnCount, 1);
 });
 
+test('pruneForShare: a whole share keeps the rows, pads and pitches, a card share only its own', () => {
+    const board: SavedConversation = {
+        ...saved,
+        layout: {
+            'note-1': { col: 0, row: 0, w: 14, h: 4 },
+            cmp_rank: { col: 15, row: 0, w: 22, h: 12 },
+        },
+        order: [[['note-1'], ['cmp_rank']]],
+        pitches: { cmp_rank: 1.2 },
+        pads: { 'note-1': 2 },
+    };
+
+    for (const kind of ['conversation', 'canvas'] as const) {
+        const pruned = pruneForShare(board, kind);
+
+        assert.deepEqual(pruned.order, board.order);
+        assert.deepEqual(pruned.pitches, board.pitches);
+        assert.deepEqual(pruned.pads, board.pads);
+    }
+
+    const ranking = pruneForShare(board, 'card', 'cmp_rank');
+
+    assert.deepEqual(ranking.order, [[['cmp_rank']]]);
+    assert.deepEqual(ranking.pitches, { cmp_rank: 1.2 });
+    assert.deepEqual(ranking.pads, {});
+
+    const note = pruneForShare(board, 'card', 'note-1');
+
+    assert.deepEqual(note.order, [[['note-1']]]);
+    assert.deepEqual(note.pitches, {});
+    assert.deepEqual(note.pads, { 'note-1': 2 });
+    assert.equal('order' in pruneForShare(saved, 'card', 'note-1'), false);
+    assert.equal('pads' in pruneForShare(saved, 'card', 'note-1'), false);
+});
+
 test('shareForViewer: a stored conversation, canvas or card share reaches a viewer without its sessionId', () => {
     for (const kind of ['conversation', 'canvas', 'card'] as const) {
         const row = {

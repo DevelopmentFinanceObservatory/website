@@ -23,7 +23,6 @@ import { seriesVars } from '@/components/organisms/Studio/canvas/chart/chartSetu
 import {
     effectiveKind,
     GAP,
-    heightIsDerived,
     resolveCardView,
     spawnSpan,
     widgetTitle,
@@ -221,7 +220,8 @@ const Slot = ({ placed }: { placed: Placed }) => {
                     <span
                         className={classNames(
                             boardStyles.resizeGrip,
-                            heightIsDerived(widget, view) && boardStyles.resizeGripWidth,
+                            effectiveKind(widget, view ?? undefined) === 'table' &&
+                                boardStyles.resizeGripWidth,
                         )}
                         data-nowave=""
                     >
@@ -399,6 +399,7 @@ const Workspace = ({ spec, placed }: { spec: DemoSpec; placed: Placed[] }) => {
                     onNewChat={noop}
                     onCustomize={noop}
                     onShare={noop}
+                    canUndo={false}
                 />
                 <ChatPanel
                     draft=""

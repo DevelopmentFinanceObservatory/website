@@ -4,6 +4,8 @@ import { type RefObject, useEffect, useState } from 'react';
 
 import { type BoardView, scrollerOf } from './board';
 
+const COLS_SETTLE_MS = 100;
+
 const sameView = (a: BoardView, b: BoardView): boolean =>
     a.left === b.left &&
     a.top === b.top &&
@@ -12,18 +14,25 @@ const sameView = (a: BoardView, b: BoardView): boolean =>
     a.overhang === b.overhang;
 
 /**
+ * A sheet whose grid starts at its own frame's corner (the Prompt layout):
+ * no page pattern beneath it to line up with, so the origin stays at 0, 0.
+ * The cards stand `inset` cells in from the left and the top, with as much
+ * air on the right, and the rows wrap to the width left once `reserveRight`
+ * px are taken off the view.
+ */
+export type SheetFrame = { inset: number; reserveRight: number };
+
+/**
  * The board's frame of reference: the live view rectangle (rAF-throttled
- * scroll position + size — anchors the off-screen beacons and sizes
- * newcomer auto-placement) and the origin offset that lands this sheet's
+ * scroll position + size, which anchors the off-screen beacons), the width
+ * in cells the rows wrap at, and the origin offset that lands this sheet's
  * grid on the same screen lines as the static pattern it covers, so the
  * mount swap is pixel-invisible.
  */
 export const useBoardView = (
     boardRef: RefObject<HTMLDivElement | null>,
     CELL: number,
-    // False when the sheet's grid starts at its own frame's corner (no
-    // pattern beneath it to line up with): the origin stays at 0, 0.
-    alignToPage = true,
+    frame?: SheetFrame,
 ) => {
     const [view, setView] = useState<BoardView>({
         left: 0,
@@ -81,12 +90,14 @@ export const useBoardView = (
     // Re-measured whenever the fluid cell changes (a resize rescales both
     // patterns); adding the scroll offset back keeps the measurement
     // scroll-independent.
+    const alignToPage = !frame;
+
     useEffect(() => {
         if (!alignToPage) {
             return undefined;
         }
 
-        const frame = requestAnimationFrame(() => {
+        const raf = requestAnimationFrame(() => {
             const el = boardRef.current;
 
             if (el) {
@@ -102,12 +113,32 @@ export const useBoardView = (
             }
         });
 
-        return () => cancelAnimationFrame(frame);
+        return () => cancelAnimationFrame(raf);
     }, [CELL, boardRef, alignToPage]);
 
-    // View width in cells — keeps AUTO-placed newcomers inside the visible
-    // window; it never reflows what's already placed.
-    const viewCols = view.width ? Math.max(10, Math.floor(view.width / CELL) - 1) : 0;
+    // View width in cells, the width the rows wrap at. A new width is
+    // committed once it has held for COLS_SETTLE_MS, so a sliding panel
+    // rewraps the board once rather than on every frame. The first width
+    // commits at once. A frame's reserve is taken off before the wait, so
+    // width and reserve commit as a pair: a reserve that falls to 0 as the
+    // panel starts to open waits with the width the panel is narrowing, and
+    // the columns change only once both have held.
+    const liveCols = !view.width
+        ? 0
+        : frame
+          ? Math.max(10, Math.floor((view.width - frame.reserveRight) / CELL) - 2 * frame.inset)
+          : Math.max(10, Math.floor(view.width / CELL) - 1);
+    const [viewCols, setViewCols] = useState(0);
+
+    useEffect(() => {
+        if (liveCols === viewCols) {
+            return undefined;
+        }
+
+        const timer = window.setTimeout(() => setViewCols(liveCols), viewCols ? COLS_SETTLE_MS : 0);
+
+        return () => window.clearTimeout(timer);
+    }, [liveCols, viewCols]);
 
     return { view, origin, viewCols };
 };

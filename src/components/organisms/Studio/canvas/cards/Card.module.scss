@@ -45,6 +45,18 @@
         box-shadow 0.3s $ease-out;
 }
 
+// A table's body and a note's text select with a mouse on a card the reader
+// can move (cardPress.ts), so they show the text cursor over the grab hand
+// that Whiteboard.module.scss sets on the article. Mid-drag the grabbing
+// cursor holds.
+[data-draggable] .card [data-selectable] {
+    cursor: text;
+}
+
+[data-dragging] .card [data-selectable] {
+    cursor: grabbing;
+}
+
 [data-dimmed] .card {
     pointer-events: none;
 }

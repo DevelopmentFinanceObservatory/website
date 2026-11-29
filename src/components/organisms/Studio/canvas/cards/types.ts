@@ -3,6 +3,24 @@ import type { CardView } from '../layout';
 import type { CardLive } from '@/lib/studio/liveCards';
 import type { UnitChoice, UnitOffer } from '@/lib/studio/wire';
 
+// What a card reports of its own height each time it measures, in cells.
+export type FitReport = {
+    // The height the card needs at `width`.
+    rows: number;
+    // The width the card was measured at.
+    width: number;
+    // False for a first pass that a later one corrects (a ranking before
+    // Chart.js lays out).
+    settled: boolean;
+    // True when the height follows a stored shape (a ratio or a row pitch);
+    // false for a table, key number, note or sparkline.
+    shaped: boolean;
+    // The heights the card can take at `width`.
+    flex: { min: number; max: number; ideal: number };
+    // The `ask` this report answers, echoed.
+    asked?: number;
+};
+
 // Everything a card renders besides its widget: its on-canvas state and the
 // actions the pin + kebab expose. Assembled per slot by the Whiteboard.
 export type CardExtras = {
@@ -54,6 +72,11 @@ export type CardExtras = {
     onMenuOpenChange?: (open: boolean) => void;
     // The menu takes its longest row's width, so no row wraps.
     menuFit?: boolean;
+    // The menu's Move earlier and Move later: each steps the card one place
+    // in reading order, null at that end of the board (the row is disabled).
+    // Absent on a read-only sheet and on a fading card, and the rows are
+    // hidden.
+    move?: { earlier: (() => void) | null; later: (() => void) | null };
     // A shared/embedded sheet: no pin, no menu, no drag or resize.
     readOnly?: boolean;
     // A data card of a live share: the share's id and creation time, and

@@ -29,9 +29,12 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     graceIds: true,
     graceTurn: true,
     layout: true,
+    order: true,
+    pads: true,
     theme: true,
     views: true,
     ratios: true,
+    pitches: true,
     textCards: true,
     titles: true,
     notes: true,
@@ -91,10 +94,15 @@ export const pruneForShare = (
         graceIds: [],
         graceTurn: 0,
         layout: cardId ? pick(saved.layout, cardId) : {},
+        ...(saved.order && {
+            order: cardId && saved.order.flat(2).includes(cardId) ? [[[cardId]]] : [],
+        }),
+        ...(saved.pads && { pads: cardId ? pick(saved.pads, cardId) : {} }),
         titles: cardId ? pick(saved.titles, cardId) : {},
         notes: cardId ? pick(saved.notes, cardId) : {},
         views: cardId ? pick(saved.views, cardId) : {},
         ratios: cardId ? pick(saved.ratios, cardId) : {},
+        pitches: cardId ? pick(saved.pitches, cardId) : {},
         turnCount: 1,
     };
 };

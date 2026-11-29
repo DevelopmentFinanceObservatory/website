@@ -1,7 +1,7 @@
 'use client';
 
 import classNames from 'classnames';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import styles from './EmbedView.module.scss';
 
@@ -30,6 +30,11 @@ import { cardLiveOf, isLiveCanvas, type LiveCanvas, type SharedView } from '@/li
 import { deriveTheme, DEFAULT_THEME, type ThemeDerived, themeVars } from '@/lib/studio/theme';
 
 const noop = () => undefined;
+
+// One object for every render, since the board lays out again when its notes
+// or views prop changes identity.
+const NO_NOTES: Record<string, string> = {};
+const NO_VIEWS: NonNullable<SavedConversation['views']> = {};
 
 // The bottom edge of the root's content, read with nothing stretching it to
 // the frame. Each child's min-height is lifted (the whiteboard and a text
@@ -227,6 +232,7 @@ const SingleCard = ({
             widthCells={saved.layout?.[widget.id]?.w ?? 0}
             onFit={noop}
             ratio={saved.ratios?.[widget.id]}
+            pitch={saved.pitches?.[widget.id]}
             extras={extras}
         />
     );
@@ -256,6 +262,10 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
     const flyToCardRef = useRef<((id: string) => void) | null>(null);
     const [infoCardId, setInfoCardId] = useState<string | null>(null);
     const { widgets, live } = useLiveCards(shared, savedCanvasWidgetsOf(saved));
+    const turns = useMemo(
+        () => Object.fromEntries(saved.widgets.map((widget) => [widget.id, widget.turn])),
+        [saved],
+    );
     const infoWidget = widgets.find((widget) => widget.id === infoCardId) ?? null;
     const single = kind === 'card' ? widgets[0] : undefined;
     const noted = isLiveCanvas(live);
@@ -294,16 +304,20 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
                     onEditText={noop}
                     onEditTitle={noop}
                     titles={saved.titles ?? {}}
-                    notes={saved.notes ?? {}}
+                    notes={saved.notes ?? NO_NOTES}
                     onEditNote={noop}
                     onRemoveNote={noop}
                     initialLayout={saved.layout}
+                    initialOrder={saved.order}
+                    initialPads={saved.pads}
+                    turns={turns}
                     flyToCardRef={flyToCardRef}
                     theme={theme}
-                    views={saved.views ?? {}}
+                    views={saved.views ?? NO_VIEWS}
                     onViewChange={noop}
                     ratios={saved.ratios ?? {}}
                     onRatioChange={noop}
+                    pitches={saved.pitches}
                     onCardInfo={setInfoCardId}
                     focusedId={infoCardId}
                     readOnly

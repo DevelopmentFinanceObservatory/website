@@ -154,11 +154,71 @@
     margin-left: rem(6);
 }
 
-// The card-type pills at the far right of the row.
+// The card-type pills at the far right of the row, Tidy canvas before them.
 .cardTabs {
+    @include flex(row, flex-end, center);
+
     flex-shrink: 0;
+    gap: rem(10);
     margin-left: rem(10);
     animation: ws-rise 0.5s $ease-out 0.55s both;
+}
+
+// The quietest control in the row, with the pills' type and height, no fill
+// and no border. The labels share one grid cell, so the widest sets the width.
+.tidy {
+    @include font-size(11px, 1);
+
+    display: grid;
+    align-items: center;
+    height: rem(20);
+    padding: 0 rem(8);
+    font-family: var(--font-dm-mono);
+    color: var(--color-charcoal);
+    letter-spacing: -0.02em;
+    cursor: pointer;
+    background: none;
+    border: 0;
+    border-radius: rem(24);
+    outline: none;
+    transition: transform 160ms $ease-out;
+
+    &:hover,
+    &:focus-visible {
+        background-color: var(--color-sage-light);
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 1px var(--color-sage-dark);
+    }
+
+    &:active:not([aria-disabled]) {
+        transform: scale(0.97);
+    }
+
+    &[aria-disabled] {
+        cursor: default;
+    }
+}
+
+.tidyLabel {
+    grid-area: 1 / 1;
+    text-align: center;
+    white-space: nowrap;
+
+    &[data-shown="false"] {
+        visibility: hidden;
+    }
+}
+
+// The live region for Tidy's outcome, read by screen readers only.
+.tidyStatus {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+    clip-path: inset(50%);
 }
 
 .chatCollapse {
