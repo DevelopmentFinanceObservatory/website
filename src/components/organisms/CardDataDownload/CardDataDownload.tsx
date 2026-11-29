@@ -3,10 +3,9 @@
 import { useSyncExternalStore } from 'react';
 
 import DatasetDownload from '@/components/organisms/DataSearch/DatasetDownload';
-import { useStudioVariant } from '@/components/organisms/Studio/hooks/studioContext';
 import { useCardDownload } from '@/components/organisms/Studio/hooks/useCardDownload';
 import { track } from '@/lib/events/client';
-import type { StudioDownloadProps } from '@/lib/events/studioDownload';
+import type { PageDownloadSource, StudioDownloadProps } from '@/lib/events/studioDownload';
 import type { CardDownload } from '@/lib/share/cardDisclosure';
 import { pinnedDownloadHref } from '@/lib/studio/cardDownload';
 
@@ -26,9 +25,9 @@ const subscribeNever = () => () => {};
  *  `studio.download` once the file arrives. With `fileBase`, each file
  *  saves under the CSV's name with its format's extension. Each record
  *  carries `source`, naming the page: `library` for a Library artifact,
- *  `card` for a share. The chevron waits for hydration. `name` names the
- *  card in the button's accessible name. `bordered` and `buttonClassName`
- *  style it for a row of actions. */
+ *  `share` for a share page. The chevron waits for hydration. `name` names
+ *  the card in the button's accessible name. `bordered` and
+ *  `buttonClassName` style it for a row of actions. */
 export const CardDataDownload = ({
     download: { kind, ref, shared, fileBase },
     href,
@@ -40,12 +39,11 @@ export const CardDataDownload = ({
     download: CardDownload;
     href: string;
     name: string;
-    source: 'card' | 'library';
+    source: PageDownloadSource;
     bordered?: boolean;
     buttonClassName?: string;
 }) => {
     const state = useCardDownload(ref, kind, shared, { source, fileBase });
-    const variant = useStudioVariant();
     const hydrated = useSyncExternalStore(
         subscribeNever,
         () => true,
@@ -53,16 +51,14 @@ export const CardDataDownload = ({
     );
     const options = { format: state.format, bundle: state.bundle };
 
-    const recordFollow = () => {
-        const props = { ...options, kind, cardId: ref.component_id, shared: true };
-
-        track(
-            'studio.download',
-            (source === 'library'
-                ? { ...props, source }
-                : { ...props, source, variant }) satisfies StudioDownloadProps,
-        );
-    };
+    const recordFollow = () =>
+        track('studio.download', {
+            ...options,
+            kind,
+            cardId: ref.component_id,
+            shared: true,
+            source,
+        } satisfies StudioDownloadProps);
 
     return (
         <DatasetDownload

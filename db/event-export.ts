@@ -167,7 +167,12 @@ const DATASET_FORMATS = every<DatasetFormat>()(['csv', 'xlsx', 'parquet']);
 const DATA_VIEW_VIA = every<DataViewVia>()(['share']);
 const SHARE_VIEWERS = every<ShareViewer>()(['owner', 'other', 'signed_out', 'unknown']);
 const SHARE_COPIED = every<ShareCopied>()(['link', 'embed_code', 'download_link', 'query_link']);
-const DOWNLOAD_SOURCES = every<StudioDownloadSource>()(['card', 'share_dialog', 'library']);
+const DOWNLOAD_SOURCES = every<StudioDownloadSource>()([
+    'card',
+    'share_dialog',
+    'library',
+    'share',
+]);
 // The Studio layout the event came from; absent on rows recorded before the prop.
 const STUDIO_VARIANTS = every<StudioVariant>()(['classic', 'prompt']);
 const HANDOFF_TRIGGERS = every<HandoffTrigger>()(['auto', 'offer', 'out_of_prompts', 'button']);

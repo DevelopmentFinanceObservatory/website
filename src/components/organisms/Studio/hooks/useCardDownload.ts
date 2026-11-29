@@ -8,7 +8,7 @@ import type { DownloadSheetState } from '@/components/organisms/DataSearch/Datas
 import type { CardRef, Widget } from '@/lib/chat/widgets';
 import { downloadBlob } from '@/lib/download';
 import { track } from '@/lib/events/client';
-import type { StudioDownloadProps } from '@/lib/events/studioDownload';
+import type { PageDownloadSource, StudioDownloadProps } from '@/lib/events/studioDownload';
 import { DATASET_FORMATS, type DatasetFormat } from '@/lib/search/searchClient';
 import {
     CardDownloadError,
@@ -28,14 +28,13 @@ import {
  * or Library page (`CardDataDownload`): it starts on a bare CSV
  * (`PINNED_FIRST_CHOICE`), the file the link names before any choice, saves
  * every file under `fileBase` with its format's extension when one is
- * given, and records the page's `source`, with no Studio layout for
- * `library`.
+ * given, and records the page's `source`, with no Studio layout.
  */
 export const useCardDownload = (
     ref: CardRef,
     kind: Widget['kind'],
     shared: SharedCardAddress | null = null,
-    page: { source: 'card' | 'library'; fileBase?: string } | null = null,
+    page: { source: PageDownloadSource; fileBase?: string } | null = null,
 ): DownloadSheetState => {
     const [format, setFormat] = useState<DatasetFormat>(page ? PINNED_FIRST_CHOICE.format : 'csv');
     const [bundle, setBundle] = useState(page ? PINNED_FIRST_CHOICE.bundle : true);
@@ -66,8 +65,8 @@ export const useCardDownload = (
 
             track(
                 'studio.download',
-                (page?.source === 'library'
-                    ? { ...props, source: 'library' }
+                (page
+                    ? { ...props, source: page.source }
                     : { ...props, source: 'card', variant }) satisfies StudioDownloadProps,
             );
         } catch (caught) {

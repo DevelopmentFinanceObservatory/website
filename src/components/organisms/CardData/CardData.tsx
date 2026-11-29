@@ -5,6 +5,7 @@ import {
     shownRowsNote,
 } from '@/components/molecules/ChartRowsTable/ChartRowsTable';
 import { CardDataDownload } from '@/components/organisms/CardDataDownload/CardDataDownload';
+import type { PageDownloadSource } from '@/lib/events/studioDownload';
 import type { CardDisclosure, CardDownload } from '@/lib/share/cardDisclosure';
 import { formatWindow } from '@/lib/studio/period';
 
@@ -29,7 +30,7 @@ export const CardData = ({
     data: CardDisclosure & { download: CardDownload | null };
     heading: string;
     downloadName: string;
-    source: 'card' | 'library';
+    source: PageDownloadSource;
     downloadInRow?: boolean;
 }): React.JSX.Element => {
     const { download, csvHref } = data;

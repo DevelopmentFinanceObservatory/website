@@ -28,7 +28,7 @@ export const ShareData = ({
                     data={data}
                     heading={data.title}
                     downloadName={data.title}
-                    source="card"
+                    source="share"
                 />
             ))}
         </section>

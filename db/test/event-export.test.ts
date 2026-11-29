@@ -368,6 +368,26 @@ test('exportRow keeps the props of a copied share and a share dialog download', 
                 source: 'library',
             },
         ],
+        [
+            'a file saved from a share page, which has no Studio layout',
+            'studio.download',
+            {
+                format: 'csv',
+                bundle: true,
+                kind: 'table',
+                cardId: 'c-3',
+                shared: true,
+                source: 'share',
+            } satisfies StudioDownloadProps,
+            {
+                format: 'csv',
+                bundle: true,
+                kind: 'table',
+                cardId: 'c-3',
+                shared: true,
+                source: 'share',
+            },
+        ],
     ];
 
     for (const [label, name, props, kept] of cases) {
