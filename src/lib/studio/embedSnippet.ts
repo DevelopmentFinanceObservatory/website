@@ -1,0 +1,122 @@
+/**
+ * The embed code the Share dialog copies: the share's `/embed/<id>` frame,
+ * then plain lines of text after `</iframe>` that a host page keeps in its
+ * own HTML, so a crawler or text reader of that page reads what the frame
+ * shows (`/embed` is noindex). `GET /api/share/<id>/embed-fallback` gives
+ * the lines (src/lib/studio/embedFallback.ts).
+ *
+ * Pure, with no React or `@/` imports, so `node --test` loads it.
+ */
+
+/** The text after the frame: each line a paragraph, then one paragraph of
+ *  links. A link's `href` is a path on the site, starting with one `/`.
+ *  `complete` is false while a card the embed draws could not be read, so a
+ *  later answer can hold more. */
+export type EmbedFallback = {
+    lines: string[];
+    links: { label: string; href: string }[];
+    complete: boolean;
+};
+
+const ENTITIES: Record<string, string> = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+};
+
+/** `text` safe in HTML text and in a double-quoted attribute. */
+export const escapeHtml = (text: string): string =>
+    text.replace(/[&<>"']/g, (char) => ENTITIES[char] ?? char);
+
+/**
+ * The code for share `id`, framed from `origin` and titled `title`, with
+ * `fallback`'s lines and links after the frame when given. Every value is
+ * escaped once, and each link is made absolute on `origin`.
+ */
+export const embedSnippet = ({
+    origin,
+    id,
+    title,
+    fallback,
+}: {
+    origin: string;
+    id: string;
+    title: string;
+    fallback?: EmbedFallback | null;
+}): string => {
+    const src = `${origin}/embed/${encodeURIComponent(id)}`;
+    const frame = `<iframe src="${escapeHtml(src)}" width="100%" height="640" style="border:0" title="${escapeHtml(title)}"></iframe>`;
+
+    if (!fallback) {
+        return frame;
+    }
+
+    const lines = fallback.lines.map((line) => `<p>${escapeHtml(line)}</p>`);
+    const links = fallback.links.map(
+        ({ label, href }) =>
+            `<a href="${escapeHtml(new URL(href, origin).href)}">${escapeHtml(label)}</a>`,
+    );
+
+    return [frame, ...lines, ...(links.length ? [`<p>${links.join(' &middot; ')}</p>`] : [])].join(
+        '\n',
+    );
+};
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+// Any origin serves to resolve a path against: a path that stays on one
+// stays on every other.
+const SITE = 'https://site.invalid';
+
+// A path on the site: it starts with `/` and resolves on the origin it is
+// read against. The URL parser drops tabs and newlines and reads `\` as
+// `/`, so `/\host` and `/<tab>/host` name another host and are refused.
+const isSitePath = (value: unknown): value is string => {
+    if (!isText(value) || !value.startsWith('/')) {
+        return false;
+    }
+
+    try {
+        return new URL(value, SITE).origin === SITE;
+    } catch {
+        return false;
+    }
+};
+
+/** The fallback in `body`, a parsed answer of the fallback route, or null
+ *  when it is not one or a link's `href` is not a path on the site. */
+export const embedFallbackOf = (body: unknown): EmbedFallback | null => {
+    if (typeof body !== 'object' || body === null) {
+        return null;
+    }
+
+    const { lines, links, complete } = body as Record<string, unknown>;
+
+    if (
+        !Array.isArray(lines) ||
+        !Array.isArray(links) ||
+        !lines.every(isText) ||
+        typeof complete !== 'boolean'
+    ) {
+        return null;
+    }
+
+    const named = links.flatMap((link: unknown) => {
+        if (typeof link !== 'object' || link === null) {
+            return [];
+        }
+
+        const { label, href } = link as Record<string, unknown>;
+
+        return isText(label) && isSitePath(href) ? [{ label, href }] : [];
+    });
+
+    return named.length === links.length ? { lines, links: named, complete } : null;
+};
+
+/** Whether the dialog asks the fallback route again after `fallback`, its
+ *  last answer: after a failed ask (null) and an answer that is not
+ *  `complete`. */
+export const asksAgain = (fallback: EmbedFallback | null): boolean => !fallback?.complete;

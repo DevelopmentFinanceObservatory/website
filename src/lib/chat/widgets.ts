@@ -222,7 +222,9 @@ const labelSources = (label: string): string | null => {
 // without a full read: whether DFO computed the card, and the names of the
 // sources it credits. A computed version's inputs record what it read and
 // credit no one. Null for a card that carries no description.
-const describedCredit = (description: unknown): { computed: boolean; names: string[] } | null => {
+export const describedCredit = (
+    description: unknown,
+): { computed: boolean; names: string[] } | null => {
     const stored = asRecord(description);
 
     if (!stored) {

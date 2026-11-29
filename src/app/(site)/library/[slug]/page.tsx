@@ -90,8 +90,9 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
         );
     }
 
-    // The cards whose saved view draws rows (`readCurrentSlot`), each with
-    // its table, Dataset block and ./data.csv address.
+    // Each data card the artifact shows (`cachedCardLoad`), with its lead,
+    // source line and, where its values make rows, its table, Dataset block
+    // and ./data.csv address.
     const chartData = await libraryChartData(
         sharesBackendFor(await headers()),
         found.artifact,

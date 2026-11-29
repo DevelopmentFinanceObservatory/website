@@ -1,0 +1,38 @@
+@use "variables" as *;
+@use "mixins" as *;
+
+.section {
+    @include page-band(rem(10));
+
+    padding-block: rem(40);
+    color: var(--color-charcoal);
+    background-color: var(--color-bg);
+}
+
+.heading {
+    @include font-size(22px, 1.1);
+
+    margin-bottom: rem(18);
+    font-family: var(--font-outfit);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+}
+
+.card {
+    margin-top: rem(12);
+    padding: rem(12) rem(16);
+    overflow-wrap: anywhere;
+    background-color: var(--color-white);
+    border: 1px solid var(--color-net-light);
+    border-radius: rem(6);
+
+    summary {
+        min-height: rem(24);
+        font-weight: 500;
+        cursor: pointer;
+    }
+
+    a {
+        text-decoration: underline;
+    }
+}

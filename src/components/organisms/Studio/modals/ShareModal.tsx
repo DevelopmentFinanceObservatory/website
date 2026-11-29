@@ -28,6 +28,12 @@ import {
     fetchCardData,
 } from '@/lib/studio/cardDownload';
 import {
+    asksAgain,
+    type EmbedFallback,
+    embedFallbackOf,
+    embedSnippet,
+} from '@/lib/studio/embedSnippet';
+import {
     openShareLink,
     type ShareLink,
     type ShareLinkDeps,
@@ -49,6 +55,14 @@ import {
  * share, and a link whose cards cannot show live data is withdrawn. Data
  * offers each card's stored rows as a file from the export route
  * (src/lib/studio/cardDownload).
+ *
+ * The embed code is the frame alone at first. Once the share is made, the
+ * dialog asks GET /api/share/<id>/embed-fallback for the text that follows
+ * the frame (src/lib/studio/embedSnippet) and shows the full code when it
+ * answers. A failed ask, or an answer that is not `complete` because a card
+ * could not be read, is asked again on the next visit to the embed code and
+ * after each of `FALLBACK_RETRY_MS`. A live share made a snapshot is asked
+ * afresh.
  *
  * The server records `share.create` when it makes a link. Copying a link or
  * an embed code records `share.copy`, and a Data file saved to the device
@@ -143,8 +157,13 @@ const origin = () => (typeof window === 'undefined' ? '' : window.location.origi
 
 const shareUrl = (id: string) => `${origin()}/s/${id}`;
 
-const embedSnippet = (id: string, title: string) =>
-    `<iframe src="${origin()}/embed/${id}" width="100%" height="640" style="border:0" title="${title.replace(/"/g, '&quot;')}"></iframe>`;
+// How long after an ask that is not answered in full the dialog asks again,
+// once per entry.
+const FALLBACK_RETRY_MS = [4_000, 12_000];
+
+// `record` without the entry under `key`.
+const without = <T,>(record: Record<string, T>, key: string): Record<string, T> =>
+    Object.fromEntries(Object.entries(record).filter(([other]) => other !== key));
 
 // One card on the Data tab: its title and its file from the export route, in
 // the format and bundle chosen above the list.
@@ -260,6 +279,20 @@ const ShareModal = ({
     // The Data tab's file choice, shared by every card's Download.
     const [format, setFormat] = useState<DatasetFormat>('csv');
     const [bundle, setBundle] = useState(true);
+    // The text after each share's embed frame, by share id, as its route
+    // last answered.
+    const [fallbacks, setFallbacks] = useState<Record<string, EmbedFallback>>({});
+    // Share ids whose first ask for the fallback has ended, either way.
+    const [fallbackSettled, setFallbackSettled] = useState<Record<string, true>>({});
+    // Bumped by a timed retry, so the ask runs again.
+    const [fallbackTick, setFallbackTick] = useState(0);
+    // The ask in flight or answered in full for each share id. An id without
+    // one is asked on the next visit, and an answer to an ask the map does
+    // not hold is dropped.
+    const fallbackAskedRef = useRef<Map<string, object>>(new Map());
+    // The timed retries made so far, by share id, and the timers pending.
+    const fallbackRetriesRef = useRef<Map<string, number>>(new Map());
+    const fallbackTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
     // Which share kind the current tab needs. Data needs none, and Publish
     // makes its own share when its form is sent.
@@ -326,6 +359,11 @@ const ShareModal = ({
         setSwitching((prev) => ({ ...prev, [key]: 'busy' }));
 
         if (await snapshotShare(browserLiveDeps.fetch, id)) {
+            // The snapshot's fallback is asked for afresh.
+            fallbackAskedRef.current.delete(id);
+            fallbackRetriesRef.current.delete(id);
+            setFallbacks((prev) => without(prev, id));
+            setFallbackSettled((prev) => without(prev, id));
             setLinks((prev) => ({
                 ...prev,
                 [key]: { status: 'ready', id, mode: 'snapshot' },
@@ -335,12 +373,81 @@ const ShareModal = ({
         }
     };
 
+    const showEmbed = scope.kind === 'whole' ? tab === 'canvas' : tab === 'embed';
+    const idMode = link?.status === 'ready' ? link.mode : null;
+
+    useEffect(() => {
+        const timers = fallbackTimersRef.current;
+
+        return () => {
+            timers.forEach(clearTimeout);
+            timers.clear();
+        };
+    }, []);
+
+    // Ask for the text after the embed frame once a share is shown there.
+    useEffect(() => {
+        if (!open || !showEmbed || !id || fallbackAskedRef.current.has(id)) {
+            return;
+        }
+
+        const ask = {};
+        const asked = fallbackAskedRef.current;
+
+        asked.set(id, ask);
+        void (async () => {
+            let fallback: EmbedFallback | null = null;
+
+            try {
+                const response = await fetch(`/api/share/${encodeURIComponent(id)}/embed-fallback`);
+
+                fallback = response.ok ? embedFallbackOf(await response.json()) : null;
+
+                if (!fallback) {
+                    console.warn('embed_fallback_failed', { share: id, status: response.status });
+                }
+            } catch (error) {
+                console.warn('embed_fallback_failed', { share: id, error: String(error) });
+            }
+
+            if (asked.get(id) !== ask) {
+                return;
+            }
+
+            if (asksAgain(fallback)) {
+                asked.delete(id);
+
+                const retries = fallbackRetriesRef.current;
+                const made = retries.get(id) ?? 0;
+                const wait = FALLBACK_RETRY_MS[made];
+
+                if (wait !== undefined) {
+                    retries.set(id, made + 1);
+
+                    const timer = setTimeout(() => {
+                        fallbackTimersRef.current.delete(timer);
+                        setFallbackTick((tick) => tick + 1);
+                    }, wait);
+
+                    fallbackTimersRef.current.add(timer);
+                }
+            }
+
+            if (fallback) {
+                setFallbacks((prev) => ({ ...prev, [id]: fallback }));
+            }
+
+            setFallbackSettled((prev) => ({ ...prev, [id]: true }));
+        })();
+        // `idMode` asks again once a live share is made a snapshot, and
+        // `fallbackTick` on a timed retry.
+    }, [open, showEmbed, id, idMode, fallbackTick]);
+
     const scopeTabs = scope.kind === 'whole' ? WHOLE_TABS : CARD_TABS;
     const tabs = publish ? [...scopeTabs, PUBLISH_TAB] : scopeTabs;
     const embedTitle = scope.kind === 'card' ? scope.title : title;
     const pending = !!key && !link;
     const showLink = scope.kind === 'whole' ? tab !== 'data' : tab === 'link';
-    const showEmbed = scope.kind === 'whole' ? tab === 'canvas' : tab === 'embed';
     // A live link made a snapshot keeps its tab and reads as a snapshot.
     const shownMode: ShareMode = link?.status === 'ready' ? link.mode : linkMode;
     const canSwitch = hasMode && !guest && link?.status === 'ready' && link.mode === 'live';
@@ -499,12 +606,24 @@ const ShareModal = ({
                                     </>
                                 )}
                                 <CopyBox
-                                    value={id ? embedSnippet(id, embedTitle) : ''}
+                                    value={
+                                        id
+                                            ? embedSnippet({
+                                                  origin: origin(),
+                                                  id,
+                                                  title: embedTitle,
+                                                  fallback: fallbacks[id],
+                                              })
+                                            : ''
+                                    }
                                     code
                                     pending={pending && !failed}
                                     pendingText={pendingText}
                                     onCopied={() => trackCopy('embed_code')}
                                 />
+                                {id && !fallbacks[id] && !fallbackSettled[id] && (
+                                    <p className={styles.note}>Adding the source and links…</p>
+                                )}
                             </>
                         )}
                         {canSwitch && (

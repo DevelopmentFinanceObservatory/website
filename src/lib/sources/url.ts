@@ -4,3 +4,6 @@ export const httpOnly = (value: string | null | undefined): string | undefined =
 
 // Chart coordinates carry a `dcid:` prefix the path can't take (a colon).
 export const cleanDcid = (dcid: string): string => dcid.replace(/^dcid:/, '');
+
+// A source page's path, the form the sitemap lists and the page's canonical link takes.
+export const sourcePath = (dcid: string): string => `/data/sources/${cleanDcid(dcid)}`;

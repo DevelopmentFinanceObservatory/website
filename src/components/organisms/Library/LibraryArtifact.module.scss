@@ -163,24 +163,6 @@
         cursor: pointer;
     }
 
-    table {
-        width: 100%;
-        margin-block: rem(12);
-        border-collapse: collapse;
-    }
-
-    caption,
-    th,
-    td {
-        padding: rem(6);
-        text-align: left;
-    }
-
-    th,
-    td {
-        border-bottom: 1px solid var(--color-net-light);
-    }
-
     a {
         text-decoration: underline;
     }
