@@ -813,12 +813,69 @@ const LIBRARY = { slug: 'health-spending', shareId: SHARE };
 const twoSlotCard = () =>
     recordOf({ kind: 'card', slots: [1, 2], widgets: [slotted('c1', 1), slotted('c2', 2)] });
 
+// The share route's answer when dfo-apis refuses an unpinned slot's file.
+for (const [label, file, status, code] of [
+    ["dfo-apis' 410 for a dropped frame", refusal(410, 'frame_expired'), 410, 'frame_expired'],
+    ["dfo-apis' 404 for an empty slot", refusal(404, 'not_found'), 404, 'not_found'],
+] as const) {
+    test(`the CSV alias answers ${label} on an unpinned slot with ${status} ${code}`, async () => {
+        const { deps, reads } = csvApis(recordOf(), {
+            card: () => assert.fail('no card is read'),
+            file,
+        });
+        const response = await shareCsvAlias(deps, SHARE, csvRequest('slot=1'));
+
+        assert.deepEqual(
+            [response.status, (await response.json()).code, response.headers.get('link'), reads],
+            [status, code, null, ['/slots/1/data?format=csv&bundle=false']],
+        );
+    });
+}
+
+test('a pin on a missing or malformed share id stores no share entry', async () => {
+    for (const id of [SHARE, 'not-an-id']) {
+        const fetched: string[] = [];
+        const { deps } = csvApis(null);
+        const counted: SharesBackend = {
+            ...deps.shares,
+            fetch: (input, init) => {
+                fetched.push(new URL(String(input)).pathname);
+
+                return deps.shares.fetch(input, init);
+            },
+        };
+        const response = await shareCsvAlias(
+            { shares: counted },
+            id,
+            new Request(`${ORIGIN}/s/${id}/data.csv?slot=1&${pinQuery()}`),
+        );
+
+        assert.equal(response.status, 404, id);
+        assert.deepEqual(
+            [...nextCache.stored.keys()].filter((key) => key.includes('library-share-cards')),
+            [],
+            id,
+        );
+        assert.deepEqual(fetched, id === SHARE ? [SHARE_PATH] : [], id);
+    }
+});
+
+type Case = {
+    label: string;
+    record: ShareRecord | null;
+    share: string;
+    library: string;
+    replies?: Parameters<typeof csvApis>[1];
+    answer?: [number, string | null, string | null];
+    byRoute?: { share: [number, string | null]; library: [number, string | null] };
+};
+
 // Both CSV routes over the same requests, each a request to the share's
 // route (`share`, its query) and the Library's (`library`), on a dfo-apis
 // holding `record`. A case answers the same status, code and Retry-After on
 // both, or `byRoute` names each route's status and code where they differ.
 // No case reads a file unless it gives one.
-for (const { label, record, share, library, replies = {}, answer, byRoute } of [
+const cases: Case[] = [
     {
         label: 'a request naming no slotted card',
         record: recordOf({ widgets: [stored('s1', 1), slotted('c1', 1)] }),
@@ -829,12 +886,30 @@ for (const { label, record, share, library, replies = {}, answer, byRoute } of [
     // The share's page draws every filled slot of a card share, and the
     // Library the first; the share route serves a slot dfo-apis serves on the pin.
     {
-        label: 'a card the share does not show',
+        label: 'a card the Library hides and the share page shows',
         record: twoSlotCard(),
         share: `slot=2&${pinQuery()}`,
         library: `card=c2&${pinQuery()}`,
         replies: { file: csvFile },
         byRoute: { share: [200, null], library: [404, 'not_found'] },
+    },
+    // The share route checks every card its page draws as the Library checks
+    // the cards it shows.
+    {
+        label: "a card share's second slot pinned to a card with no rows",
+        record: twoSlotCard(),
+        share: `slot=2&${pinQuery()}`,
+        library: `card=c2&${pinQuery()}`,
+        replies: { card: rowless },
+        answer: [404, 'not_found', null],
+    },
+    {
+        label: "a snapshot pin of another card than a card share's second slot holds",
+        record: twoSlotCard(),
+        share: `slot=2&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
+        library: `card=c2&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
+        replies: { card: () => assert.fail('no card is read') },
+        byRoute: { share: [404, 'frame_not_served'], library: [404, 'not_found'] },
     },
     {
         label: 'a malformed pin',
@@ -921,15 +996,9 @@ for (const { label, record, share, library, replies = {}, answer, byRoute } of [
         replies: { file: csvFile },
         answer: [200, null, null],
     },
-] as {
-    label: string;
-    record: ShareRecord | null;
-    share: string;
-    library: string;
-    replies?: Parameters<typeof csvApis>[1];
-    answer?: [number, string | null, string | null];
-    byRoute?: { share: [number, string | null]; library: [number, string | null] };
-}[]) {
+];
+
+for (const { label, record, share, library, replies = {}, answer, byRoute } of cases) {
     test(`both CSV routes answer ${label} alike, or as their difference names`, async () => {
         const answerOf = async (response: Response) => [
             response.status,

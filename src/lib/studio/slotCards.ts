@@ -879,20 +879,6 @@ export const pinLoadFailure = (load: CardLoad): Failure | null => {
     }
 };
 
-/** The `PinCheck` of share `shareId` by an uncached read of the slot's card
- *  on the pin: 502 `backend_invalid` for a reply of another card or frame
- *  (`servesTarget`). */
-export const slotPinCheck =
-    (shareId: string): PinCheck =>
-    async (shares, slot, pin) => {
-        const read = await readSlotCard(shares, shareId, slot, { pin });
-
-        return read.body !== null &&
-            servesTarget({ slot, ...pin }, read, componentReadOf(read.body).card)
-            ? null
-            : { code: 'backend_invalid' };
-    };
-
 /** `body` as it streams, read from upstream only as its reader asks, and
  *  erroring with a `TimeoutError` when a read waits `idleMs` for the next
  *  chunk or the stream runs `ceilingMs` from its first read, either of
@@ -1001,14 +987,18 @@ const timeBounded = (
  * with the format's extension, or `.zip` for a bundle, so a Library page's
  * link saves every format under its CSV's name; a `name` outside
  * lower-case letters, digits and hyphens is 400 `request_invalid`. The file
- * streams through as dfo-apis sends it, since a bundle can hold 250,000 rows: `EXPORT_DEADLINE_MS` covers the pin check and the wait
+ * streams through as dfo-apis sends it, since a bundle can hold 250,000 rows:
+ * `EXPORT_DEADLINE_MS` covers the pin check, whose reads, the share's
+ * included, run under the signal on the `shares` it is given, and the wait
  * for dfo-apis' headers, and then bounds each wait for the body's next chunk
  * (`timeBounded`), so a body that stalls errors and its read is aborted. A
  * body that keeps coming streams for up to `STREAM_CEILING_MS`, ten
  * minutes from its first read, and then errors and its read is aborted. With `whole`,
  * the deadline covers the whole file, read before it is served, and one cut
- * off answers an error: /library/<slug>/data.csv serves through this so,
- * since its file may be cached publicly.
+ * off answers an error. Two routes serve through `whole`:
+ * /library/<slug>/data.csv, since its file may be cached publicly, and
+ * /s/<id>/data.csv (`shareCsvAlias`), whose file a reader saves as the
+ * share's data.
  */
 export const slotDataResponse = async (
     deps: SlotDeps,

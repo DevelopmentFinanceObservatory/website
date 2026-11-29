@@ -36,7 +36,7 @@ type Call = { method: string; path: string; headers: Headers; signal?: AbortSign
 beforeEach(nextCache.clear);
 
 // The data route's pin check, as the share's card-data route gives it.
-const checkPin = cachedPinCheck('Ab3dEf7h');
+const checkPin = cachedPinCheck('Ab3dEf7h', 'page');
 
 const NOTE = { kind: 'text', id: 'n1', turn: 1, title: 'Mine', body: 'Words' };
 

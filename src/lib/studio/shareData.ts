@@ -148,8 +148,9 @@ const citeOrigin = (request: Request): string => {
  * the share's data route (`slotDataResponse`) for slot `n` of share `id`, as an
  * unbundled CSV read whole before it is served, so a file cut off at the
  * call's deadline answers an error. The four pin values, as the page's link
- * names them, are checked through the share's cached card loads
- * (`cachedPinCheck`), as `/library/<slug>/data.csv` checks them. Every
+ * names them, are checked against every card the share's page draws from a
+ * slot, through the share's cache entries (`cachedPinCheck` over `page`),
+ * under the call's export deadline. Every
  * refusal answers as `slotDataResponse` gives it, 404 `not_found` for a
  * missing or malformed `slot` among them. A served file keeps dfo-apis'
  * name, is not stored, since an unpinned file follows what the slot serves,
@@ -167,7 +168,7 @@ export const shareCsvAlias = async (
     fileQuery.set('format', 'csv');
     fileQuery.set('bundle', 'false');
 
-    const file = await slotDataResponse(deps, shareId, fileQuery, cachedPinCheck(shareId), {
+    const file = await slotDataResponse(deps, shareId, fileQuery, cachedPinCheck(shareId, 'page'), {
         whole: true,
     });
 
