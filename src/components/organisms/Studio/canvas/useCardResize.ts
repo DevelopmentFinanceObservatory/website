@@ -137,11 +137,17 @@ export const useCardResize = ({
             }
 
             const { widget, view, noted } = card;
-            const cap = Math.max(cols, widthRange(widget, view).min);
-            const w = Math.min(
-                snapWidth(widget, view, start.w + Math.round(dx / CELL), size.w, noted),
-                cap,
-            );
+            // On a view narrower than the card's minimum width the card is
+            // drawn at the view's width, which the press adopted, and keeps
+            // it. A wider width would be drawn clamped, and a card answers a
+            // height ask only at the width it is drawn at.
+            const w =
+                cols < widthRange(widget, view).min
+                    ? start.w
+                    : Math.min(
+                          snapWidth(widget, view, start.w + Math.round(dx / CELL), size.w, noted),
+                          cols,
+                      );
             const from: Form = isSparkline(widget, view, size.w, noted) ? 'spark' : 'readable';
             const form: Form = isSparkline(widget, view, w, noted) ? 'spark' : 'readable';
             let next = w === size.w ? prev : setWidth(prev, id, w);

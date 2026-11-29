@@ -69,9 +69,7 @@
     animation: marker-in 0.15s ease-out;
 
     @media (prefers-reduced-motion: reduce) {
-        transition:
-            width 0.2s $ease-out,
-            height 0.2s $ease-out;
+        transition: none;
     }
 }
 
@@ -97,11 +95,11 @@
         height 0.2s $ease-out,
         opacity 0.3s ease;
 
+    // Under reduced motion a card jumps to its place and its size, and
+    // keeps the fade it enters and leaves by.
+
     @media (prefers-reduced-motion: reduce) {
-        transition:
-            width 0.2s $ease-out,
-            height 0.2s $ease-out,
-            opacity 0.3s ease;
+        transition: opacity 0.3s ease;
     }
 }
 
@@ -145,6 +143,10 @@
         rotate: var(--tilt, 0deg);
         scale: 0.9;
         transition: scale 0.3s $ease-out;
+
+        @media (prefers-reduced-motion: reduce) {
+            transition: none;
+        }
     }
 
     // (The lifted card's sage tint lives in Card.module.scss, off the
@@ -209,9 +211,14 @@
 
     // The release settle: angle and scale ease back on the same
     // curve/duration as the slot's position, so the drop is one motion.
+    // Under reduced motion they snap back.
     transition:
         rotate 0.5s cubic-bezier(0.22, 1, 0.36, 1),
         scale 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+
+    @media (prefers-reduced-motion: reduce) {
+        transition: none;
+    }
 }
 
 // An editable card moves by a press anywhere but its controls, which keep
