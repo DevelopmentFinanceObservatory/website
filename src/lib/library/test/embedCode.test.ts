@@ -57,7 +57,7 @@ const chart = ({
     dateModified: null,
     rows,
     seriesHeading: 'Country' as const,
-    sources,
+    sources: sources.map((source) => ({ key: source.name, ...source })),
     computed: false,
     rowsCoverFile: true,
 });

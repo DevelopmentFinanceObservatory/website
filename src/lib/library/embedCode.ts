@@ -13,9 +13,9 @@
  * source line for all its cards and the page link alone, since one sentence
  * cannot stand for a canvas. The line names the sources of every data card in
  * page order (`credits`), a stored card and a card whose read was refused by
- * those its citation kept, since the embed shows that card, and each
- * source once, with its
- * licence where any card states one. A card with no rows has no CSV link. When the
+ * those its citation kept, since the embed shows that card, and each source
+ * once, matched by its key where both credits have one, with its licence
+ * where any card states one. A card with no rows has no CSV link. When the
  * page's read of a card failed or was late (`complete` false) the text is
  * the page link alone, since the cards it has would credit only some of the
  * sources.
@@ -51,20 +51,35 @@ const isText = (line: string | null): line is string => !!line;
 
 type Credits = LibraryChartData['credits'];
 
-// `credits` with each source once by name, where it first appears, holding
-// the licence of the first entry that states one.
-const byName = (credits: Credits): Credits => {
-    const merged = new Map<string, Credits[number]>();
+// Whether two credits name one source: by key where both have one, since
+// a stored citation and a drawn card can name it differently, else by name,
+// as a citation stored without keys does.
+const sameSource = (a: Credits[number], b: Credits[number]): boolean =>
+    a.key !== undefined && b.key !== undefined ? a.key === b.key : a.name === b.name;
+
+// `credits` with each source once (`sameSource`), under the name and key of
+// its first entry, holding the licence of the first entry that states one.
+const merged = (credits: Credits): Credits => {
+    const kept: Credits = [];
 
     for (const credit of credits) {
-        const kept = merged.get(credit.name);
+        const index = kept.findIndex((entry) => sameSource(entry, credit));
+        const entry = kept[index];
 
-        if (!kept || (kept.license === undefined && credit.license !== undefined)) {
-            merged.set(credit.name, credit);
+        if (!entry) {
+            kept.push(credit);
+        } else {
+            kept[index] = {
+                ...entry,
+                ...(entry.key === undefined && credit.key !== undefined ? { key: credit.key } : {}),
+                ...(entry.license === undefined && credit.license !== undefined
+                    ? { license: credit.license }
+                    : {}),
+            };
         }
     }
 
-    return [...merged.values()];
+    return kept;
 };
 
 /** The route that answers `libraryEmbedText` for the artifact at `slug`
@@ -92,7 +107,7 @@ export const libraryEmbedText = (
     const [chart] = charts;
 
     if (complete && artifact.kind === 'canvas') {
-        const line = sourceLineOf(byName(credits));
+        const line = sourceLineOf(merged(credits));
 
         return { lines: line ? [line] : [], links: [page], complete };
     }

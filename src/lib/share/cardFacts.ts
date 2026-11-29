@@ -9,7 +9,7 @@
 import { widgetTitle } from '../../components/organisms/Studio/canvas/layout.ts';
 import { type CardData, describedCredit, type Widget } from '../chat/widgets.ts';
 import { cardDataDates } from '../studio/dataThrough.ts';
-import { cardDescription } from '../studio/infoPanel.ts';
+import { cardDescription, cardSources } from '../studio/infoPanel.ts';
 import { clip, type Licence } from '../structuredData.ts';
 
 export type Row = { series: string; period: string; value: number; unit: string | null };
@@ -21,9 +21,11 @@ export type CardFacts = {
     // The sentence the card's description opens with, trimmed; null when it
     // has none.
     lead: string | null;
-    // The sources the card credits, a computed card's inputs left out
-    // (`describedCredit`, as the Studio card face reads them).
-    sources: { name: string; url: string | null; licence: string | null }[];
+    // The sources the card credits as its More Info panel names them
+    // (`cardSources`), a computed card's inputs left out, each with the key
+    // a Library artifact's stored citation knows it by (`sourceKey`) and its
+    // page on this site where it has one.
+    sources: { key: string; name: string; url: string | null; licence: string | null }[];
     // Whether DFO computed the card, whose line credits DFO's calculation
     // when it credits no source.
     computed: boolean;
@@ -152,9 +154,14 @@ export const cardFactsOf = (widget: Widget): CardFacts | null => {
         title: widgetTitle(widget),
         measure: description?.about.measure?.label ?? null,
         lead: clip(description?.lead?.trim() ?? '', LEAD_MAX) || null,
-        sources: (widget.info?.sources ?? [])
-            .filter(({ name }) => !credit || credit.names.includes(name))
-            .map(({ name, url, licence }) => ({ name, url, licence })),
+        sources: (widget.info ? cardSources(widget.info) : []).map(
+            ({ key, name, page, url, licence }) => ({
+                key,
+                name,
+                url: url ?? (page ? `/data/sources/${page}` : null),
+                licence,
+            }),
+        ),
         computed: credit?.computed ?? false,
         dataDate: dataDateOf(widget.info, description),
         rows,

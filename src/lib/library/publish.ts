@@ -14,6 +14,7 @@ import type { SavedConversation } from '../chat/history.ts';
 import type { ShareMode, StudioShareRequest } from '../chat/shareMode.ts';
 import { pruneForShare } from '../chat/sharePrune.ts';
 import type { PanelView } from '../studio/descriptionBlocks.ts';
+import { sourceKey } from '../studio/infoPanel.ts';
 
 export const LIMITS = {
     title: 140,
@@ -422,9 +423,12 @@ const sourceName = (name: string): string => clip(name.replaceAll(SEPARATOR, '/'
 
 /**
  * How the Library cites one published card titled `title`. Every card keeps
- * the names of the sources its panel view credits, each once. A card whose
- * description gives a citation (`cite`) keeps it beside them, and any other
- * card keeps its own title. Each value is cut to the Library's limits.
+ * the sources its panel view credits, each once by its `sourceKey`: their
+ * names in `sources` and their keys in `sourceKeys`, in the same order, so a
+ * drawn card that credits one of them (`cardSources`) is matched to it. A
+ * card whose description gives a citation (`cite`) keeps it beside them, and
+ * any other card keeps its own title. Each value is cut to the Library's
+ * limits.
  */
 export const publishedCite = (
     title: string,
@@ -433,15 +437,26 @@ export const publishedCite = (
 ): LibraryCardCite => {
     const text = cite ? clip(cite.text, LIMITS.line) : '';
     const dataset = cite ? clip(cite.title, LIMITS.line) : '';
-    const sources = [...new Set((view?.sources ?? []).map((source) => sourceName(source.name)))]
-        .filter(Boolean)
-        .slice(0, LIMITS.sources);
+    const credited = new Map<string, string>();
 
-    if (text && dataset) {
-        return { text, title: dataset, sources };
+    for (const source of view?.sources ?? []) {
+        // The key as a drawn card's read gives it, uncut, so the two match.
+        const key = sourceKey(source);
+        const name = sourceName(source.name);
+
+        if (key && name && !credited.has(key) && credited.size < LIMITS.sources) {
+            credited.set(key, name);
+        }
     }
 
-    return { sources, title: clip(title, LIMITS.line) };
+    const sources = [...credited.values()];
+    const sourceKeys = [...credited.keys()];
+
+    if (text && dataset) {
+        return { text, title: dataset, sources, sourceKeys };
+    }
+
+    return { sources, sourceKeys, title: clip(title, LIMITS.line) };
 };
 
 /**

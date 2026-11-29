@@ -203,24 +203,35 @@ test("a card's facts are cut to the Library's limits", () => {
 });
 
 test("a card is cited as its source asks, or by its own sources and title, within the Library's limits", () => {
+    // Each source is kept once by its key: its documentation page, else its
+    // name, so two entries for one documented source keep the first name.
     const sources = view([
         { name: 'OECD | CRS', url: null, page: null },
         { name: 'OECD | CRS', url: null, page: null },
-        { name: 'World Bank', url: null, page: null },
+        { name: 'World Bank WDI', url: null, page: 'dc/base/WDI' },
+        { name: 'World Development Indicators', url: null, page: 'dc/base/WDI' },
     ]);
     const long = { text: `${'t'.repeat(400)}  x`, title: 'd'.repeat(400) };
     const clipped = publishedCite('Chart', sources, long);
 
     assert.ok('text' in clipped);
     assert.deepEqual([clipped.text.length, clipped.title.length], [300, 300]);
-    assert.deepEqual(clipped.sources, ['OECD / CRS', 'World Bank']);
+    assert.deepEqual(
+        [clipped.sources, clipped.sourceKeys],
+        [
+            ['OECD / CRS', 'World Bank WDI'],
+            ['OECD | CRS', 'dc/base/WDI'],
+        ],
+    );
     assert.deepEqual(publishedCite('Health   ODA', sources, null), {
-        sources: ['OECD / CRS', 'World Bank'],
+        sources: ['OECD / CRS', 'World Bank WDI'],
+        sourceKeys: ['OECD | CRS', 'dc/base/WDI'],
         title: 'Health ODA',
     });
     // A citation with no text cites the card by its sources instead.
     assert.deepEqual(publishedCite('Notes', null, { text: ' ', title: 'Dataset' }), {
         sources: [],
+        sourceKeys: [],
         title: 'Notes',
     });
 });

@@ -211,8 +211,9 @@ export type LibraryChartData = Omit<ChartTable, 'window'> & {
     sourceLine: string | null;
     // The sources the source line names, with "DFO calculation" for a
     // computed card that credits none, so the lines of several cards merge
-    // into one (`sourceLineOf`).
-    credits: { name: string; license?: Licence }[];
+    // into one (`sourceLineOf`). `key` is the source's `sourceKey`, where the
+    // card or its stored citation knows it.
+    credits: { name: string; key?: string; license?: Licence }[];
 };
 
 // Quarter and half-year labels become ISO 8601 month bounds in the metadata.
@@ -451,7 +452,12 @@ export const chartDataOf = (
     // one chart and DFO did not compute it, since a computed artifact's
     // stored sources can name its inputs; else none. The line, the
     // description, `isBasedOn` and the licence all read this one list.
-    const chartSources = chart.sources.length
+    const chartSources: {
+        key?: string;
+        name: string;
+        url: string | null;
+        licence: string | null;
+    }[] = chart.sources.length
         ? chart.sources
         : single && !chart.computed
           ? artifact.sources.map((source) => ({ ...source, licence: null }))
@@ -480,7 +486,11 @@ export const chartDataOf = (
         lead: chart.lead,
         sourceLine: sourceLineOf(sources, { computed: chart.computed }),
         credits: sources.length
-            ? sources.map(({ name, license }) => ({ name, license }))
+            ? sources.map(({ name, license }, index) => {
+                  const { key } = chartSources[index];
+
+                  return key ? { name, key, license } : { name, license };
+              })
             : chart.computed
               ? [{ name: 'DFO calculation' }]
               : [],
@@ -561,8 +571,9 @@ export const chartDataOf = (
 // The sources the data card at place `cite` among those the page shows
 // (`shownDataCardIds`) credits by its citation as the artifact kept it at
 // publish (`publishedCite`). A citation in the source's own words (`text`)
-// credits the sources stored beside it by name, so a source a drawn card also
-// names is credited once. One stored without source names, or whose card's
+// credits the sources stored beside it, each by name and by the key it was
+// stored with (`sourceKeys`), so a source a drawn card also credits is
+// credited once. One stored without source names, or whose card's
 // view named none, credits its text as the card's one credit, with its
 // closing full stop left to the source line. A citation that names no
 // source credits none, as the card's own read did at publish. A card with no
@@ -579,9 +590,16 @@ const storedCreditsOf = (
         return [];
     }
 
+    const named = (sources: readonly string[]) =>
+        sources.map((name, index) => {
+            const key = cite.sourceKeys?.[index];
+
+            return key ? { name, key } : { name };
+        });
+
     if ('text' in cite) {
         if (cite.sources && cite.sources.length > 0) {
-            return cite.sources.map((name) => ({ name }));
+            return named(cite.sources);
         }
 
         const text = cite.text.trim().replace(/\.+$/, '').trim();
@@ -589,7 +607,7 @@ const storedCreditsOf = (
         return text ? [{ name: text }] : [];
     }
 
-    return cite.sources.map((name) => ({ name }));
+    return named(cite.sources);
 };
 
 /**

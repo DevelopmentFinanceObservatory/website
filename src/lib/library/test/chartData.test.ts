@@ -409,7 +409,7 @@ const shownChart = (sources: { name: string; url: string | null; licence: string
     dateModified: null,
     rows: [{ series: 'Kenya', period: '2023', value: 1, unit: 'USD' }],
     seriesHeading: 'Country' as const,
-    sources,
+    sources: sources.map((source) => ({ key: source.name, ...source })),
     computed: false,
     rowsCoverFile: true,
 });
@@ -457,13 +457,13 @@ test("a computed card credits its inputs' sources, else DFO, and never its input
     assert.deepEqual(
         [current.sourceLine, older.sourceLine],
         [
-            'Sources: OECD Creditor Reporting System (CRS) (OECD Terms and Conditions) and World Development Indicators (CC BY 4.0).',
+            'Sources: OECD Creditor Reporting System (CRS) (OECD Terms and Conditions) and World Bank World Development Indicators (CC BY 4.0).',
             'Source: DFO calculation.',
         ],
     );
     assert.deepEqual(
         current.dataset.isBasedOn?.map(({ name }) => name),
-        ['OECD Creditor Reporting System (CRS)', 'World Development Indicators'],
+        ['OECD Creditor Reporting System (CRS)', 'World Bank World Development Indicators'],
     );
     assert.equal(older.dataset.isBasedOn, undefined);
     for (const { dataset } of [current, older]) {
@@ -1731,6 +1731,23 @@ test("the embed text route answers a snapshot chart's full text, and 404 without
     }
 });
 
+// `body` with its one source documented at the source page `WDI`, the key
+// the drawn card and a stored citation know it by (`sourceKey`).
+const WDI = 'dc/base/WorldDevelopmentIndicators';
+const documented = (body: ReturnType<typeof slotBody>) => ({
+    ...body,
+    resolved_payload: {
+        ...body.resolved_payload,
+        description: {
+            ...body.resolved_payload.description,
+            sources: body.resolved_payload.description.sources.map((source: object) => ({
+                ...source,
+                documentation: `/api/graph/documentation/${WDI}`,
+            })),
+        },
+    },
+});
+
 test("a canvas's embed text credits a refused card by its stored citation, in page order", async () => {
     const shares = shareBackend(
         'live',
@@ -1745,7 +1762,7 @@ test("a canvas's embed text credits a refused card by its stored citation, in pa
         (n) =>
             n === 1
                 ? Response.json({ code: 'frame_unavailable', retryable: false }, { status: 404 })
-                : Response.json(slotBody('2023', 'CC BY 4.0', countryTable('2022'))),
+                : Response.json(documented(slotBody('2023', 'CC BY 4.0', countryTable('2022')))),
     );
     const canvas = { ...artifact, kind: 'canvas', mode: 'live' } as const;
     const embedText = async (cardCites: LibraryCardCite[]) =>
@@ -1777,6 +1794,19 @@ test("a canvas's embed text credits a refused card by its stored citation, in pa
                 rows,
             ],
             'Source: World Development Indicators (CC BY 4.0).',
+        ],
+        // One stored with their keys credits a source the drawn card also
+        // credits once, by key, under the first name, whatever each calls it.
+        [
+            [
+                {
+                    sources: ['OECD CRS', 'World Bank World Development Indicators'],
+                    sourceKeys: ['OECD CRS', WDI],
+                    title,
+                },
+                rows,
+            ],
+            'Sources: OECD CRS and World Bank World Development Indicators (CC BY 4.0).',
         ],
         // A citation that names no source, and an artifact that holds none,
         // leave the line to the drawn card.
