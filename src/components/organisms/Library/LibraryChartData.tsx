@@ -1,4 +1,5 @@
 import styles from './LibraryArtifact.module.scss';
+import { LibraryCardDownload } from './LibraryCardDownload';
 
 import JsonLd from '@/components/atoms/JsonLd/JsonLd';
 import {
@@ -9,19 +10,18 @@ import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
 import { formatWindow } from '@/lib/studio/period';
 
 // A card with no rows shows its lead and source line alone: no table, no
-// CSV link and no window in its summary.
+// download and no window in its summary.
 export const LibraryChartData = ({ data }: { data: ChartData }): React.JSX.Element => {
-    // A table cut to fit the page says so above it, beside the link to the
-    // full data, since a cut table can run to thousands of pixels.
+    // A table cut to fit the page says so above it, beside the download of
+    // the full data, since a cut table can run to thousands of pixels.
     const cut = data.rows.length < data.totalRows;
     const note = cut ? shownRowsNote(data) : data.fileNote;
-    const download = data.csvHref ? (
-        <a
-            href={data.csvHref}
-            aria-label={data.label ? `Download CSV of ${data.label}` : undefined}
-        >
-            Download CSV
-        </a>
+    const download = data.download ? (
+        <LibraryCardDownload
+            widget={data.download.widget}
+            shared={data.download.shared}
+            label={data.label}
+        />
     ) : null;
     const name = data.label ? `Data for ${data.label}` : 'Data';
 

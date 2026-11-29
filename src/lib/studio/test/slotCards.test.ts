@@ -7,6 +7,7 @@ import { nextCache } from '../../test/nextCacheStub.ts';
 import {
     readShare,
     readShareRecord,
+    SharesError,
     type CreateShareBody,
     type ShareRecord,
     type SharesBackend,
@@ -17,6 +18,7 @@ import { publishedCards } from '../../library/publish.ts';
 import {
     liveCardsRefusal,
     LIVE_SHARE_MAX_DATA_CARDS,
+    readFailureResponse,
     readRecordView,
     shownDataCardIds,
     sharedViewOfRecord,
@@ -747,6 +749,145 @@ test("dfo-apis' refusal of a live card's format or bundle comes back as a proble
     assert.equal(response.status, 400);
     assert.equal((await response.json()).code, 'request_invalid');
     assert.equal(response.headers.get('cache-control'), 'no-store');
+});
+
+// A share whose slot data route answers `file`.
+const fileDeps = (file: () => Response): SlotDeps => {
+    const { deps } = depsOf(recordOf('live'));
+
+    return {
+        shares: {
+            ...deps.shares,
+            fetch: async (input, init) =>
+                new URL(String(input)).pathname.endsWith('/data')
+                    ? file()
+                    : deps.shares.fetch(input, init),
+        },
+    };
+};
+
+for (const [label, file, expected] of [
+    [
+        'a rate-limited export answers 429 with its wait',
+        () =>
+            new Response(JSON.stringify({ code: 'rate_limited', retryable: true }), {
+                status: 429,
+                headers: { 'retry-after': '12' },
+            }),
+        { status: 429, code: 'rate_limited', retryAfter: '12' },
+    ],
+    [
+        'an export dfo-apis cannot draw answers 422',
+        () => Response.json({ code: 'constraint_violation' }, { status: 422 }),
+        { status: 422, code: 'constraint_violation', retryAfter: null },
+    ],
+    [
+        'a frame DFO no longer holds answers 410',
+        () => Response.json({ code: 'frame_expired' }, { status: 410 }),
+        { status: 410, code: 'frame_expired', retryAfter: null },
+    ],
+    [
+        'an export cut off before its end answers 502',
+        () =>
+            new Response(
+                new ReadableStream({
+                    start: (controller) => {
+                        controller.enqueue(new TextEncoder().encode('Country,Year\r\n'));
+                        controller.error(new Error('connection reset'));
+                    },
+                }),
+            ),
+        { status: 502, code: 'backend_unreachable', retryAfter: null },
+    ],
+] as const) {
+    test(`a card's data file: ${label}`, async () => {
+        const response = await slotDataResponse(
+            fileDeps(file),
+            'Ab3dEf7h',
+            new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false' }),
+        );
+
+        assert.deepEqual(
+            {
+                status: response.status,
+                code: (await response.json()).code,
+                retryAfter: response.headers.get('retry-after'),
+            },
+            expected,
+        );
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+    });
+}
+
+test("a card's data file names a pin of all four values to dfo-apis, and refuses any other set", async () => {
+    const pin = {
+        component_id: 'cmp_a',
+        revision: '2',
+        spec_id: DATASET_FRAME.spec_id,
+        content_version: DATASET_FRAME.content_version,
+    };
+    const { deps, calls } = depsOf(recordOf('snapshot'));
+    const file = await slotDataResponse(
+        deps,
+        'Ab3dEf7h',
+        new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false', ...pin }),
+    );
+
+    assert.equal(file.status, 200);
+    assert.deepEqual(
+        calls.map(({ path }) => path),
+        [
+            `/api/presentation/shares/Ab3dEf7h/slots/1/data?format=csv&bundle=false&${new URLSearchParams(pin)}`,
+        ],
+    );
+
+    for (const query of [
+        { spec_id: pin.spec_id, content_version: pin.content_version },
+        { ...pin, revision: '' },
+        { ...pin, revision: '0' },
+        { ...pin, revision: '2.5' },
+        { component_id: pin.component_id, revision: pin.revision },
+    ] as Record<string, string>[]) {
+        const refused = await slotDataResponse(
+            deps,
+            'Ab3dEf7h',
+            new URLSearchParams({ slot: '1', ...query }),
+        );
+
+        assert.deepEqual(
+            [refused.status, (await refused.json()).code],
+            [400, 'request_invalid'],
+            JSON.stringify(query),
+        );
+    }
+
+    assert.equal(calls.length, 1);
+});
+
+test('a failed data file read answers under the status it calls for', () => {
+    const answers = [
+        new SharesError('not_found', { status: 404 }),
+        new SharesError('request_invalid', { status: 400 }),
+        new SharesError('unprocessable', { status: 422 }),
+        new SharesError('frame_expired', { status: 410 }),
+        new SharesError('rate_limited', { status: 429, retryable: true, retryAfterS: 30 }),
+        new SharesError('upstream_error', { status: 500 }),
+        new SharesError('backend_unreachable', { retryable: true }),
+    ].map((error) => {
+        const response = readFailureResponse(error);
+
+        return [response.status, response.headers.get('retry-after')];
+    });
+
+    assert.deepEqual(answers, [
+        [404, null],
+        [400, null],
+        [422, null],
+        [410, null],
+        [429, '30'],
+        [502, null],
+        [502, null],
+    ]);
 });
 
 // A live share's create body: chart c1 in slot 0 and table c2 in slot 1.

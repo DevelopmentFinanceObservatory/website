@@ -1,9 +1,9 @@
 'use client';
 
 import styles from './CardDownload.module.scss';
-import { useCardDownload } from '../hooks/useCardDownload';
 
 import DatasetDownload from '@/components/organisms/DataSearch/DatasetDownload';
+import { useCardDownload } from '@/components/organisms/Studio/hooks/useCardDownload';
 import { type CardInfo, type CardRef, sourceDetail, type Widget } from '@/lib/chat/widgets';
 import { cardRefOf, type SharedCardAddress } from '@/lib/studio/cardDownload';
 import { formatWindow } from '@/lib/studio/period';

@@ -165,7 +165,7 @@
         cursor: pointer;
     }
 
-    // The lead, source line and CSV link, a step under the summary.
+    // The lead, source line and download, a step under the summary.
     p {
         @include font-size(13px, 1.45);
 
@@ -173,7 +173,8 @@
         color: var(--color-stone);
     }
 
-    a {
+    a,
+    .download {
         color: var(--color-charcoal);
         text-decoration: underline;
     }
