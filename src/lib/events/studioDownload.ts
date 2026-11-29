@@ -16,9 +16,10 @@ export const STUDIO_DOWNLOAD_SOURCES = ['card', 'share_dialog', 'library'] as co
 export type StudioDownloadSource = (typeof STUDIO_DOWNLOAD_SOURCES)[number];
 
 /** The props of `studio.download`, sent once the file is received. A
- *  modifier-click or middle-click on a Library page's Download link sends
- *  it on the click, since the browser fetches that file itself. A
- *  Library page has no Studio layout, so its downloads carry no `variant`. */
+ *  modifier-click or middle-click on the Download link of a share page's
+ *  data section or a Library page sends it on the click, since the browser
+ *  fetches that file itself. A Library page has no Studio layout, so its
+ *  downloads carry no `variant`. */
 export type StudioDownloadProps = {
     format: DatasetFormat;
     bundle: boolean;

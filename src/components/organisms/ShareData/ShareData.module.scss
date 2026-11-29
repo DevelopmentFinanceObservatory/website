@@ -17,33 +17,3 @@
     font-weight: 700;
     letter-spacing: -0.03em;
 }
-
-.card {
-    margin-top: rem(12);
-    padding: rem(12) rem(16);
-    overflow-wrap: anywhere;
-    background-color: var(--color-white);
-    border: 1px solid var(--color-net-light);
-    border-radius: rem(6);
-
-    summary {
-        @include font-size(14px, 1.4);
-
-        min-height: rem(24);
-        font-weight: 500;
-        cursor: pointer;
-    }
-
-    // The lead, source line and CSV link, a step under the summary.
-    p {
-        @include font-size(13px, 1.45);
-
-        margin-top: rem(6);
-        color: var(--color-stone);
-    }
-
-    a {
-        color: var(--color-charcoal);
-        text-decoration: underline;
-    }
-}

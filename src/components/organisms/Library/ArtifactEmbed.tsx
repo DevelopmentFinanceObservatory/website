@@ -4,13 +4,13 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import styles from './ArtifactEmbed.module.scss';
 import EmbedFrame from './EmbedFrame';
-import { LibraryCardDownload } from './LibraryCardDownload';
 
 import Button from '@/components/atoms/Button/Button';
+import { CardDataDownload } from '@/components/molecules/CardDataDownload/CardDataDownload';
 import CodeBox from '@/components/molecules/CodeBox/CodeBox';
 import { useEmbedFallback } from '@/hooks/useEmbedFallback';
 import type { SlotPin } from '@/lib/chat/apisShares';
-import type { LibraryChartData } from '@/lib/library/chartData';
+import type { CardDownload } from '@/lib/share/cardDisclosure';
 import {
     type EmbedFoot,
     embedFootAck,
@@ -85,7 +85,7 @@ const ArtifactEmbed = ({
     canvas: boolean;
     pins: Record<string, SlotPin>;
     download: {
-        data: NonNullable<LibraryChartData['download']>;
+        data: CardDownload;
         href: string;
         name: string;
     } | null;
@@ -173,10 +173,11 @@ const ArtifactEmbed = ({
                 </p>
                 <div className={styles.actions}>
                     {download && (
-                        <LibraryCardDownload
+                        <CardDataDownload
                             download={download.data}
                             href={download.href}
                             name={download.name}
+                            source="library"
                             bordered
                             buttonClassName={styles.action}
                         />

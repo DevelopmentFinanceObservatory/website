@@ -11,6 +11,7 @@
  */
 
 import { pinQuery, type SlotPin } from '../chat/apisShares.ts';
+import type { CardRef, Widget } from '../chat/widgets.ts';
 import { licenceOf, type Licence } from '../structuredData.ts';
 import type { SharedCardAddress } from '../studio/cardDownload.ts';
 import {
@@ -32,6 +33,19 @@ export type CardCredit = { name: string; key?: string; license?: Licence };
 /** A card's address on its share's slot, pinned to the card and frame its
  *  read served. */
 export type PinnedCardAddress = SharedCardAddress & { pin: SlotPin };
+
+/** What a page's download split button for one card reads: the card's kind,
+ *  which its download event records, its revision, and its address on the
+ *  share, pinned to the card and frame the page drew. With `fileBase`,
+ *  every format saves under that name, the one the page's CSV route gives
+ *  the card's file; without it, each file keeps the name the share's data
+ *  route gives it. */
+export type CardDownload = {
+    kind: Widget['kind'];
+    ref: CardRef;
+    shared: SharedCardAddress;
+    fileBase?: string;
+};
 
 /**
  * One card a page discloses: its payload id, its facts (`cardFactsOf`), the
