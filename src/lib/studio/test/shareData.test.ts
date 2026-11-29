@@ -895,7 +895,9 @@ for (const [label, query] of [
             nameCaller: () => {},
             fetch: async (input) => assert.fail(`no read: ${String(input)}`),
         };
-        const response = await shareCsvAlias({ shares }, SHARE, csvRequest(query));
+        const response = await shareCsvAlias({ shares }, SHARE, csvRequest(query), () =>
+            assert.fail('a refused request reads no address'),
+        );
 
         assert.deepEqual([response.status, (await response.json()).code], [404, 'not_found']);
     });
