@@ -261,7 +261,7 @@ export const tableColumnsOf = (rows: readonly Row[]): TableColumns => {
 
     if (!constant('unit')) {
         shown.push('unit');
-    } else if (first.unit !== null) {
+    } else if (first.unit) {
         shared.unit = first.unit;
     }
 

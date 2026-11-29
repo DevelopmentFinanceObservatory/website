@@ -53,6 +53,11 @@ for (const [name, rows, expected] of [
         { shown: ['period'], shared: { series: 'Kenya' } },
     ],
     [
+        'an empty unit on every row drops with nothing to state',
+        [row('Kenya', '2023', ''), row('Kenya', '2024', '')],
+        { shown: ['period'], shared: { series: 'Kenya' } },
+    ],
+    [
         'units that differ keep the unit column',
         [row('Kenya', '2022', 'USD'), row('Ghana', '2023', null)],
         { shown: ['series', 'period', 'unit'], shared: {} },
