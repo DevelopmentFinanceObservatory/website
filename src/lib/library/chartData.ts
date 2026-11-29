@@ -11,7 +11,7 @@
  * - the share's cards (`cachedShareCards`), per share, for
  *   `REVALIDATE_SECONDS`;
  * - each card's load (`cachedCardLoad`), per share, slot, card and frame,
- *   for five minutes. A snapshot's card is keyed by the frame its record
+ *   for `REVALIDATE_SECONDS`. A snapshot's card is keyed by the frame its record
  *   pins and a live card by `live`, so a snapshot never reads a live entry.
  *
  * The page draws each table from its card's load. Its data download
@@ -99,7 +99,7 @@ const PAGE_DEADLINE_MS = 1_500;
 // deadline may run on to fill the cache.
 const FILL_DEADLINE_MS = 10_000;
 
-// Five minutes, as the page's link-preview image and its rows.
+// As long as the page's link-preview image and its rows.
 const OPEN_CACHE = `public, max-age=${REVALIDATE_SECONDS}, must-revalidate`;
 
 type ChartArtifact = Pick<
@@ -948,7 +948,7 @@ const PIN_NAMES = ['component_id', 'revision', 'spec_id', 'content_version'];
  * share's or a card load's, answers as `storedRefusalResponse` maps it, and every other refusal
  * and failed read as `readFailureResponse` maps it. A card the share does not show is 404. A
  * served file is named after the artifact, and its `Link` header names the artifact's page as
- * the address to cite. An open Library's file is cached publicly for five minutes. An admin's
+ * the address to cite. An open Library's file is cached publicly for `REVALIDATE_SECONDS`. An admin's
  * preview is not stored.
  */
 export const libraryCsvResponse = async (

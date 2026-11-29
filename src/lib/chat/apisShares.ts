@@ -1,5 +1,5 @@
 import { asRecord } from '../asRecord.ts';
-import { EXPORT_DEADLINE_MS } from '../share/readBudgets.ts';
+import { SHARE_CALL_DEADLINE_MS } from '../share/readBudgets.ts';
 import type { ShareMode } from './shareMode.ts';
 import type { ShareKind } from './sharePrune.ts';
 import {
@@ -39,7 +39,7 @@ import type { CardRef, FrameRef } from './widgets.ts';
  * it stays as made. Every call names the browser's caller to dfo-apis
  * (`SharesBackend.nameCaller`), which counts the share allowance by it.
  *
- * Every call has 35 seconds (`EXPORT_DEADLINE_MS`), within any deadline the
+ * Every call has 35 seconds (`SHARE_CALL_DEADLINE_MS`), within any deadline the
  * backend's own `signal` sets. The deadline covers the whole answer, except
  * for a data file read with `stream` (`readSlotFile`), whose body streams on
  * once its headers arrive, within the backend's `signal`. Every failure is a `SharesError` whose `code`
@@ -211,7 +211,7 @@ const send = async (
         streamDeadline &&
         setTimeout(
             () => streamDeadline.abort(new DOMException('The call timed out.', 'TimeoutError')),
-            EXPORT_DEADLINE_MS,
+            SHARE_CALL_DEADLINE_MS,
         );
     let res: Response;
 
@@ -224,7 +224,7 @@ const send = async (
                 cache: 'no-store',
                 redirect: 'manual',
                 signal: AbortSignal.any([
-                    streamDeadline?.signal ?? AbortSignal.timeout(EXPORT_DEADLINE_MS),
+                    streamDeadline?.signal ?? AbortSignal.timeout(SHARE_CALL_DEADLINE_MS),
                     ...(backend.signal ? [backend.signal] : []),
                 ]),
             });
