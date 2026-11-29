@@ -11,6 +11,7 @@ import {
     SPAN_MIN,
     spawnSpan,
     tableOf,
+    tidyFloor,
     widthRange,
     type CardView,
 } from '../../../components/organisms/Studio/canvas/layout.ts';
@@ -119,13 +120,27 @@ const WIDTHS: [name: string, widget: Widget, view: CardView | null, min: number,
     ['a ranking of 40 categories', { ...bars(40), horizontal: true }, 'chart-bar', 16, 34],
     ['a chart as a table', chart, 'chart-table', 16, 34],
     ['a table that cannot chart', table(['Country'], [['Kenya']]), null, 16, 34],
-    ['a key number', stat, null, 18, 26],
+    ['a key number', stat, null, 12, 26],
     ['a note', note, null, 10, 24],
 ];
 
 for (const [name, widget, view, min, max] of WIDTHS) {
     test(`${name} reads from ${min} to ${max} cells wide`, () => {
         assert.deepEqual(widthRange(widget, view), { min, max });
+    });
+}
+
+// Tidy stops a key number where its foot still sits on one line, above the
+// grip's minimum. Every other card's floor is its minimum.
+const FLOORS: [name: string, widget: Widget, view: CardView | null, floor: number][] = [
+    ['a key number', stat, null, 18],
+    ['a line chart', chart, 'chart-line', 16],
+    ['a note', note, null, 10],
+];
+
+for (const [name, widget, view, floor] of FLOORS) {
+    test(`Tidy narrows ${name} to ${floor} cells at most`, () => {
+        assert.equal(tidyFloor(widget, view), floor);
     });
 }
 

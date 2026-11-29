@@ -938,6 +938,8 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
                         onRatioChange={doc.setRatio}
                         pitches={doc.pitches}
                         onPitchChange={doc.setPitch}
+                        shownRows={doc.shownRows}
+                        onShownRowsChange={doc.setShownRows}
                         onShapesRestore={doc.restoreShapes}
                         onShare={
                             readOnly

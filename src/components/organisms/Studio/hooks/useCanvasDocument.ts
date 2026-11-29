@@ -20,8 +20,13 @@ import type { OwedRemoval } from '@/lib/studio/owedRemovals';
 import { DEFAULT_THEME, type StudioTheme } from '@/lib/studio/theme';
 import { uuid } from '@/lib/uuid';
 
-// The stored chart shapes: plot ratios and ranking row pitches, by card id.
-export type CardShapes = { ratios: Record<string, number>; pitches: Record<string, number> };
+// The stored card shapes, by card id: plot ratios, ranking row pitches and
+// the body rows a table shows.
+export type CardShapes = {
+    ratios: Record<string, number>;
+    pitches: Record<string, number>;
+    shownRows: Record<string, number>;
+};
 
 /**
  * Everything on the canvas that ISN'T the chat: which cards are pinned or
@@ -56,6 +61,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     // A ranking's row pitch, set the same way, by widget id, and saved the
     // same way.
     const [pitches, setPitches] = useState<Record<string, number>>(initial?.pitches ?? {});
+    // The body rows a table card shows, by widget id, saved the same way.
+    const [shownRows, setShownRowsMap] = useState<Record<string, number>>(initial?.shownRows ?? {});
     // User-authored text cards (Add Text Card) — local, turn-independent,
     // they stay on the canvas until removed.
     const [textCards, setTextCards] = useState<TextWidget[]>(initial?.textCards ?? []);
@@ -83,6 +90,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setViews({});
         setRatios({});
         setPitches({});
+        setShownRowsMap({});
         setTextCards([]);
         setTitles({});
         setNotes({});
@@ -103,6 +111,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setViews(saved.views ?? {});
         setRatios(saved.ratios ?? {});
         setPitches(saved.pitches ?? {});
+        setShownRowsMap(saved.shownRows ?? {});
         setTextCards(saved.textCards ?? []);
         setTitles(saved.titles ?? {});
         setNotes(saved.notes ?? {});
@@ -165,7 +174,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     );
 
     // A card the harness redrew under a new id (see cardReplace): its pin,
-    // grace, removal, view, ratio, pitch, title and note move to the new id.
+    // grace, removal, view, ratio, pitch, rows shown, title and note move to
+    // the new id.
     const renameWidget = useCallback(
         (from: string, to: string) => {
             setPinnedIds((prev) => renameId(prev, from, to));
@@ -178,6 +188,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
             setViews((prev) => renameKey(prev, from, to));
             setRatios((prev) => renameKey(prev, from, to));
             setPitches((prev) => renameKey(prev, from, to));
+            setShownRowsMap((prev) => renameKey(prev, from, to));
             setTitles((prev) => renameKey(prev, from, to));
             setNotes((prev) => renameKey(prev, from, to));
             setReplacedIds((prev) => ({ ...prev, [to]: from }));
@@ -227,10 +238,19 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [],
     );
 
+    // A whole number of rows, at least one; the card clamps it to its own
+    // row count.
+    const setShownRows = useCallback(
+        (id: string, rows: number) =>
+            setShownRowsMap((prev) => ({ ...prev, [id]: Math.max(1, Math.round(rows)) })),
+        [],
+    );
+
     // Tidy's Undo: the shapes from before the press, put back whole.
     const restoreShapes = useCallback((shapes: CardShapes) => {
         setRatios(shapes.ratios);
         setPitches(shapes.pitches);
+        setShownRowsMap(shapes.shownRows);
     }, []);
 
     const setTitle = useCallback(
@@ -292,6 +312,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         views,
         ratios,
         pitches,
+        shownRows,
         textCards,
         titles,
         notes,
@@ -314,6 +335,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setView,
         setRatio,
         setPitch,
+        setShownRows,
         restoreShapes,
         setTitle,
         setNote,

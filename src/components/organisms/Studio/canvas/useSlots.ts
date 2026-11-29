@@ -12,6 +12,7 @@ import {
     type Slots,
     SPARK_W,
     spawnSpan,
+    tidyFloor,
     widthRange,
 } from './layout';
 import {
@@ -74,7 +75,7 @@ type UseSlotsArgs = {
     // Cards that replaced another, new id → old id. Each takes the old
     // card's place and width.
     replacedIds?: Record<string, string>;
-    // The stored chart shapes, kept with the board before a Tidy or Gather
+    // The stored card shapes, kept with the board before a Tidy or Gather
     // press, and the way to put them back on Undo.
     shapes: CardShapes;
     onShapesRestore?: (shapes: CardShapes) => void;
@@ -143,6 +144,11 @@ const tidyContext = (
         return widget
             ? widthRange(widget, viewIn(widget, views))
             : { min: state.size[id].w, max: state.size[id].w };
+    },
+    floor: (id) => {
+        const widget = widgets[id];
+
+        return widget ? tidyFloor(widget, viewIn(widget, views)) : state.size[id].w;
     },
     small: (id) => isSmall(widgets[id]),
     sparkline: (id) => {

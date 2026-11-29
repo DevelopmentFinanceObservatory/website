@@ -25,6 +25,8 @@ import {
 export type TidyContext = {
     cols: number;
     widthRange: (id: string) => { min: number; max: number };
+    // The narrowest width a merge may squeeze the card to (layout's tidyFloor).
+    floor: (id: string) => number;
     // A key number or a note.
     small: (id: string) => boolean;
     // A card drawn in its sparkline form at its present width.
@@ -135,12 +137,13 @@ const shareOut = (amount: number, widths: number[], room: number[]): number[] | 
 };
 
 // The narrowest a merge may make a card: 85% of its width at the start of
-// the round and its minimum, whichever is wider. A sparkline is not narrowed.
+// the round and its floor, whichever is wider, and never wider than it is.
+// A sparkline is not narrowed.
 const squeezeFloor = (draft: Draft, id: string) => {
     const { w } = draft.state.size[id];
     if (draft.ctx.sparkline(id)) return w;
     const before = draft.before[id] ?? w;
-    const floor = Math.max(Math.ceil((1 - SQUEEZE) * before), draft.ctx.widthRange(id).min);
+    const floor = Math.max(Math.ceil((1 - SQUEEZE) * before), draft.ctx.floor(id));
     return Math.min(w, floor);
 };
 

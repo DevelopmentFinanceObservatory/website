@@ -233,6 +233,7 @@ const SingleCard = ({
             onFit={noop}
             ratio={saved.ratios?.[widget.id]}
             pitch={saved.pitches?.[widget.id]}
+            shown={saved.shownRows?.[widget.id]}
             extras={extras}
         />
     );
@@ -318,6 +319,7 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
                     ratios={saved.ratios ?? {}}
                     onRatioChange={noop}
                     pitches={saved.pitches}
+                    shownRows={saved.shownRows}
                     onCardInfo={setInfoCardId}
                     focusedId={infoCardId}
                     readOnly
