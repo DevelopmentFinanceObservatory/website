@@ -6,7 +6,7 @@ import ArtifactEmbed from './ArtifactEmbed';
 import ArtifactToc from './ArtifactToc';
 import EditArtifact from './EditArtifact';
 import styles from './LibraryArtifact.module.scss';
-import { LibraryChartData } from './LibraryChartData';
+import { downloadName, LibraryChartData } from './LibraryChartData';
 import { KIND_ICONS, StatusBadge, TopicTags } from './parts';
 import ShareButton from './ShareButton';
 
@@ -142,6 +142,14 @@ const LibraryArtifact = ({
             : null;
     const studioHref =
         artifact.kind === 'data' ? `/data?share=${artifact.shareId}` : `/s/${artifact.shareId}`;
+    // A chart, table or key number shows its one card's data download in the
+    // bar under it; a canvas shows each card's in its data section.
+    const single = artifact.kind !== 'canvas' && artifact.kind !== 'data';
+    const [first] = chartData;
+    const rowDownload =
+        single && first?.download && first.csvHref
+            ? { data: first.download, href: first.csvHref, name: downloadName(first) }
+            : null;
     const sections = [
         { id: 'artifact', label: 'Artifact' },
         ...(artifact.content
@@ -187,6 +195,7 @@ const LibraryArtifact = ({
                             shareId={artifact.shareId}
                             title={artifact.title}
                             canvas={artifact.kind === 'canvas'}
+                            download={rowDownload}
                             fallback={libraryEmbedText(artifact, chartData, {
                                 complete: chartsComplete,
                                 credits: chartCredits,
@@ -195,7 +204,7 @@ const LibraryArtifact = ({
                         />
                     )}
                     {chartData.map((data) => (
-                        <LibraryChartData key={data.id} data={data} />
+                        <LibraryChartData key={data.id} data={data} downloadInRow={single} />
                     ))}
                 </div>
 

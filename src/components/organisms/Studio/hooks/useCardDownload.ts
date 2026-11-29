@@ -33,7 +33,9 @@ export const useCardDownload = (
     source: 'card' | 'library' = 'card',
 ): DownloadSheetState => {
     const [format, setFormat] = useState<DatasetFormat>('csv');
-    const [bundle, setBundle] = useState(true);
+    // A Library page's first download is the bare CSV its server-rendered
+    // link serves under the same label, so the bundle starts off there.
+    const [bundle, setBundle] = useState(source !== 'library');
     const [optionsOpen, setOptionsOpen] = useState(false);
     const [downloading, setDownloading] = useState(false);
     const [error, setError] = useState<string | null>(null);

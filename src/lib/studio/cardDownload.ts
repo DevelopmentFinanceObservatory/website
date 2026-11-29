@@ -59,23 +59,28 @@ const componentDataPath = (componentId: string, revision: string | number): stri
 /** A card of a share, as its data route names it: the share, the card, the
  *  slot that draws it (from 1), and, where a page drew the card on a known
  *  frame, that card and frame (`pin`), so the file holds the page's values
- *  whatever the slot serves by then. */
+ *  whatever the slot serves by then. `live` is the share's mode, which picks
+ *  the sentence a refused pin shows (`cardDownloadMessage`). */
 export type SharedCardAddress = {
     shareId: string;
     cardId: string;
     slot: number;
+    live: boolean;
     pin?: { card: CardRef; frame: FrameRef };
 };
 
 /** The address of a card on `share`, or null when no slot of the share
- *  draws it, or there is no share: the card then exports its own revision. */
+ *  draws it, or there is no share: the card then exports its own revision.
+ *  A share is live unless its `live` is false, as Studio reads it. */
 export const sharedCardAddress = (
-    share: { id: string; slots?: Record<string, number> } | undefined,
+    share: { id: string; live?: boolean; slots?: Record<string, number> } | undefined,
     cardId: string,
 ): SharedCardAddress | null => {
     const slot = share?.slots?.[cardId];
 
-    return share && slot !== undefined ? { shareId: share.id, cardId, slot } : null;
+    return share && slot !== undefined
+        ? { shareId: share.id, cardId, slot, live: share.live !== false }
+        : null;
 };
 
 const dataQuery = (
@@ -105,10 +110,10 @@ export const cardDataUrl = (ref: CardRef, options: CardDataOptions): string =>
 /** The share route for the rows a shared card's slot serves, on the card
  *  and frame of `pin` when the address names one. */
 export const sharedCardDataUrl = (
-    { shareId, cardId, ...shared }: SharedCardAddress,
+    { shareId, cardId, slot, pin }: SharedCardAddress,
     options: CardDataOptions,
 ): string =>
-    `/api/share/${encodeURIComponent(shareId)}/cards/${encodeURIComponent(cardId)}/data?${dataQuery(options, shared)}`;
+    `/api/share/${encodeURIComponent(shareId)}/cards/${encodeURIComponent(cardId)}/data?${dataQuery(options, { slot, pin })}`;
 
 /** The export route the proxy forwards to; `search` is the caller's query
  *  string, passed as it came. */
@@ -124,33 +129,45 @@ export const componentDataTarget = (
 export const attachmentName = (header: string | null, fallback: string): string =>
     header?.match(/filename="([^"]+)"/)?.[1] ?? fallback;
 
-// A pinned frame the slot no longer serves: a live page has newer data after
-// a reload, and a snapshot does not, so the sentence offers the check.
-const STALE =
-    "This version of the card's data is no longer available. Reload the page to check for a newer one.";
+const UNAVAILABLE = 'The data behind this card is no longer available.';
 
 // The export route's refusals, in the user's terms.
 const REFUSALS: Record<string, string> = {
     not_found: 'This card has no rows to download.',
-    frame_unavailable: 'The data behind this card is no longer available.',
-    frame_expired: STALE,
-    frame_not_served: STALE,
+    frame_unavailable: UNAVAILABLE,
     request_invalid:
         "This card's data cannot be written as Excel. Download it as CSV or Parquet instead.",
     internal_error: 'The file did not match the card, so it was not served. Try again later.',
     backend_timeout: 'The data took too long to prepare. Try again.',
 };
 
-/** The sentence shown when a card's download fails, by refusal code. */
-export const cardDownloadMessage = (code: string | null): string =>
-    (code && REFUSALS[code]) || 'Download unavailable right now. Try again.';
+// A pinned frame the slot has stopped serving. A live share's page draws
+// the slot's newest frame after a reload, so its sentence offers one. A
+// snapshot's frame, and the frame a Studio card's own export names, have no
+// newer version to reload into.
+const STALE_CODES = new Set(['frame_expired', 'frame_not_served']);
+const STALE_LIVE =
+    "This version of the card's data is no longer available. Reload the page for the newest data.";
+
+/** The sentence shown when a card's download fails, by refusal code. `live`
+ *  is true for a card of a live share. */
+export const cardDownloadMessage = (
+    code: string | null,
+    { live = false }: { live?: boolean } = {},
+): string => {
+    if (code && STALE_CODES.has(code)) {
+        return live ? STALE_LIVE : UNAVAILABLE;
+    }
+
+    return (code && REFUSALS[code]) || 'Download unavailable right now. Try again.';
+};
 
 /** A refused download, with the route's machine-readable code. */
 export class CardDownloadError extends Error {
     readonly code: string | null;
 
-    constructor(code: string | null) {
-        super(cardDownloadMessage(code));
+    constructor(code: string | null, { live = false }: { live?: boolean } = {}) {
+        super(cardDownloadMessage(code, { live }));
         this.name = 'CardDownloadError';
         this.code = code;
     }
@@ -180,7 +197,9 @@ export const fetchCardData = async (
     if (!res.ok) {
         const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
 
-        throw new CardDownloadError(typeof body?.['code'] === 'string' ? body['code'] : null);
+        throw new CardDownloadError(typeof body?.['code'] === 'string' ? body['code'] : null, {
+            live: shared?.live ?? false,
+        });
     }
 
     return {

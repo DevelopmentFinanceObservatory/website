@@ -182,7 +182,7 @@ test('fetchCardData: a refusal without a JSON body throws with no code', async (
     );
 });
 
-const SHARED = { shareId: 'shr 1', cardId: 'cmp_9f8e', slot: 2 };
+const SHARED = { shareId: 'shr 1', cardId: 'cmp_9f8e', slot: 2, live: true };
 
 test('fetchCardData: a card a slot draws asks that slot for the rows, any other card the export route', async (t) => {
     const asked: string[] = [];
@@ -195,9 +195,9 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
 
     const options = { format: 'parquet', bundle: false } as const;
     // A canvas share whose slot 2 draws the card.
-    const canvas = { id: 'shr 1', slots: { cmp_9f8e: 2 } };
+    const canvas = { id: 'shr 1', live: true, slots: { cmp_9f8e: 2 } };
     // A conversation share: no slot draws any card.
-    const conversation = { id: 'shr 1', slots: {} };
+    const conversation = { id: 'shr 1', live: true, slots: {} };
 
     assert.deepEqual(sharedCardAddress(canvas, 'cmp_9f8e'), SHARED);
     assert.equal(sharedCardAddress(conversation, 'cmp_9f8e'), null);
@@ -261,6 +261,37 @@ for (const [name, response, code] of [
         );
     });
 }
+
+test('cardDownloadMessage: a stale pin asks a live share to reload, and reads as gone anywhere else', async (t) => {
+    for (const code of ['frame_expired', 'frame_not_served']) {
+        const live = cardDownloadMessage(code, { live: true });
+        const snapshot = cardDownloadMessage(code, { live: false });
+
+        assert.notEqual(live, snapshot);
+        assert.notEqual(live, cardDownloadMessage(null));
+        assert.equal(snapshot, cardDownloadMessage('frame_unavailable'));
+        // Studio's own export names no share.
+        assert.equal(cardDownloadMessage(code), snapshot);
+    }
+
+    t.mock.method(
+        globalThis,
+        'fetch',
+        async () =>
+            new Response(JSON.stringify({ code: 'frame_expired', retryable: false }), {
+                status: 410,
+            }),
+    );
+
+    for (const live of [true, false]) {
+        await assert.rejects(
+            fetchCardData(REF, { format: 'csv', bundle: true }, { shared: { ...SHARED, live } }),
+            (error: unknown) =>
+                error instanceof CardDownloadError &&
+                error.message === cardDownloadMessage('frame_expired', { live }),
+        );
+    }
+});
 
 test('cardDownloadMessage: a stalled export says what happened', () => {
     assert.match(cardDownloadMessage('backend_timeout'), /took too long/);

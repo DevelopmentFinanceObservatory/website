@@ -36,8 +36,26 @@ export type DownloadSheetState = Pick<
  * (format, the bundle's README and citations, the extra columns this
  * dataset offers), and the refusal line. State comes from useDatasetDownload
  * or, for a Studio card, useCardDownload.
+ *
+ * `bordered` draws both buttons small and bordered at their content width,
+ * as the buttons of a row of actions, each with `buttonClassName`. `href`
+ * makes the Download button a link to that file, for a page that has not
+ * hydrated, with the same text. `name` names the data the button downloads
+ * in its accessible name.
  */
-const DatasetDownload = ({ state }: { state: DownloadSheetState }) => {
+const DatasetDownload = ({
+    state,
+    bordered = false,
+    buttonClassName,
+    href,
+    name,
+}: {
+    state: DownloadSheetState;
+    bordered?: boolean;
+    buttonClassName?: string;
+    href?: string;
+    name?: string | null;
+}) => {
     const label = state.downloading
         ? state.progress
             ? operationProgressText(state.progress)
@@ -45,14 +63,30 @@ const DatasetDownload = ({ state }: { state: DownloadSheetState }) => {
         : `Download ${
               state.formatChoices.find((entry) => entry.id === state.format)?.label ?? state.format
           }`;
+    const look = bordered
+        ? ({ variant: 'bordered', small: true } as const)
+        : ({ full: true } as const);
+    const main = {
+        ...look,
+        className: buttonClassName,
+        'aria-label': name && !state.downloading ? `${label} of ${name}` : undefined,
+    };
 
     return (
         <>
             <div className={styles.downloadRow}>
-                <Button full onClick={() => state.download()} disabled={state.downloading}>
-                    {label}
-                </Button>
+                {href ? (
+                    <Button {...main} href={href} prefetch={false}>
+                        {label}
+                    </Button>
+                ) : (
+                    <Button {...main} onClick={() => state.download()} disabled={state.downloading}>
+                        {label}
+                    </Button>
+                )}
                 <Button
+                    {...(bordered ? look : {})}
+                    className={buttonClassName}
                     icon="chevron-down"
                     aria-label="Download options"
                     aria-haspopup="dialog"

@@ -14,7 +14,7 @@
  *   for five minutes. A snapshot's card is keyed by the frame its record
  *   pins and a live card by `live`, so a snapshot never reads a live entry.
  *
- * The page draws each table from its card's load. Its Download Data sheet
+ * The page draws each table from its card's load. Its data download
  * reads the share's data route (`slotDataResponse`) pinned to the card and
  * frame that load drew, and its Dataset block and embed code name the CSV
  * route on the same pin, which serves the file through that route. Both
@@ -182,8 +182,8 @@ export type SlotChart = CardFacts & {
 };
 
 /** A chart as the page shows it: `dateModified` falls back to a snapshot's
- *  making when the card names no date. */
-export type ShownChart = SlotChart & { dateModified: string | null };
+ *  making when the card names no date, and `live` is the share's mode. */
+export type ShownChart = SlotChart & { dateModified: string | null; live: boolean };
 
 /**
  * What the page shows of one data card. A card whose values make rows shows
@@ -208,8 +208,8 @@ export type LibraryChartData = Omit<ChartTable, 'window'> & {
     csvHref: string | null;
     // The card's kind and revision, and its address on the artifact's share
     // pinned to the card and frame the rows are drawn on, for the page's
-    // Download Data sheet (`CardRows`), which serves those rows in every
-    // format; null where `csvHref` is.
+    // data download (`LibraryCardDownload`), which serves those rows in
+    // every format; null where `csvHref` is.
     download: { kind: Widget['kind']; ref: CardRef; shared: SharedCardAddress } | null;
     // A sentence beside the download when the file holds more than the
     // table: a key number's change basis periods (`rowsCoverFile`).
@@ -270,6 +270,8 @@ const permanentRefusal = (error: unknown, card: string | null): SlotRefusal | nu
 const shownChart = (chart: SlotChart, share: ShareCards): ShownChart => ({
     ...chart,
     dateModified: chart.dataDate ?? (isoDate(share.snapshotAt) ? share.snapshotAt : null),
+    // A share that shows cards names `snapshotAt` exactly when it is a snapshot.
+    live: share.snapshotAt === null,
 });
 
 // The chart `card`'s load draws, under the title the share saved for it,
@@ -593,6 +595,7 @@ export const chartDataOf = (
                           shareId: artifact.shareId,
                           cardId: chart.id,
                           slot: chart.slot,
+                          live: chart.live,
                           pin: { card: chart.card, frame: chart.frame },
                       },
                   },

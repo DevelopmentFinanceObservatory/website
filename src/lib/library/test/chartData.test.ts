@@ -406,6 +406,7 @@ const shownChart = (sources: { name: string; url: string | null; licence: string
     lead: null,
     dataDate: null,
     dateModified: null,
+    live: true,
     rows: [{ series: 'Kenya', period: '2023', value: 1, unit: 'USD' }],
     seriesHeading: 'Country' as const,
     sources: sources.map((source) => ({ key: source.name, ...source })),
@@ -704,9 +705,10 @@ const switchingShare = () => {
         },
     };
     const shown = async () =>
-        (await libraryChartData(shares, artifact, ORIGIN)).map(({ rows, csvHref }) => [
+        (await libraryChartData(shares, artifact, ORIGIN)).map(({ rows, csvHref, download }) => [
             rows.map(({ period }) => period),
             csvHref,
+            download?.shared.live,
         ]);
 
     return { state, shares, shown };
@@ -721,7 +723,13 @@ const tokenDb = {
 } as unknown as ShareTokenDb;
 
 for (const [label, action, takenDown, answer, after] of [
-    ['snapshot', 'snapshot', false, 'done', [[['2024', '2024', '2024'], pinned(MOVED_FRAME)]]],
+    [
+        'snapshot',
+        'snapshot',
+        false,
+        'done',
+        [[['2024', '2024', '2024'], pinned(MOVED_FRAME), false]],
+    ],
     ['delete', 'delete', false, 'done', []],
     ['delete of a share dfo-apis already took down', 'delete', true, 'not_found', []],
 ] as const) {
@@ -729,7 +737,7 @@ for (const [label, action, takenDown, answer, after] of [
         const { state, shares, shown } = switchingShare();
 
         // Control: the live share fills its entries on the frame its slot serves.
-        assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
+        assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]]);
 
         state.gone = takenDown;
 
@@ -750,18 +758,18 @@ for (const [label, action, takenDown, answer, after] of [
 test('a share made a snapshot directly through dfo-apis draws on its pinned frame once its record entry expires, never a live entry', async () => {
     const { state, shown } = switchingShare();
 
-    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
+    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]]);
 
     // Made a snapshot pinning the newer frame, which its slot serves. Until
     // the share's entry expires the page shows what it showed.
     state.mode = 'snapshot';
     state.reply = MOVED_FRAME;
-    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
+    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]]);
 
     // The share's entry, stored before its card's, expires first. The live
     // card entry is still fresh, and the snapshot does not read it.
     nextCache.expire('library-share-cards');
-    assert.deepEqual(await shown(), [[['2024', '2024', '2024'], pinned(MOVED_FRAME)]]);
+    assert.deepEqual(await shown(), [[['2024', '2024', '2024'], pinned(MOVED_FRAME), false]]);
 
     // A slot that answers the old frame under the snapshot draws nothing and
     // stores nothing.
