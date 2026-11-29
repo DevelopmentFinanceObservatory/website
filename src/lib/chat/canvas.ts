@@ -120,6 +120,23 @@ export const savedCanvasWidgetsOf = <Card extends CanvasCard>(
     saved: CanvasState<Card>,
 ): (Card | TextWidget)[] => canvasWidgetsOf(withUnheldShownCards(saved));
 
+/** The cards a share of `kind` over `saved` shows, in its canvas's order: the
+ *  first card its canvas shows for a card share, and every card it shows
+ *  (`savedCanvasWidgetsOf`) for any other. The embed, the Library page, a
+ *  publish and the Library share check read a share's cards here; the
+ *  Studio a share page draws shows its whole canvas (`dataCardsOf`). */
+export const shownCardsOf = <Card extends CanvasCard>({
+    kind,
+    saved,
+}: {
+    kind: string;
+    saved: CanvasState<Card>;
+}): (Card | TextWidget)[] => {
+    const shown = savedCanvasWidgetsOf(saved);
+
+    return kind === 'card' ? shown.slice(0, 1) : shown;
+};
+
 /**
  * Whether the harness holds card `id`, so its canvas edits go to the
  * harness and its manifest decides whether it shows. A text card and a

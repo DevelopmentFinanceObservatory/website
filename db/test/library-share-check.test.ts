@@ -4,7 +4,11 @@ import test from 'node:test';
 import { drizzle } from 'drizzle-orm/node-postgres';
 
 import type { SharesBackend } from '../../src/lib/chat/apisShares.ts';
-import { componentRead, DATASET_FRAME } from '../../src/lib/studio/test/fixtures/component-read.ts';
+import {
+    DATASET_FRAME,
+    MOVED_FRAME,
+    slotRead,
+} from '../../src/lib/studio/test/fixtures/component-read.ts';
 import { applyMigrations } from '../apply-migrations.ts';
 import {
     beforeDeadline,
@@ -23,7 +27,7 @@ import { createTestDatabase } from './harness.ts';
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 const APIS = 'https://apis.example';
 const SHARE = 'Ab3dEf7h';
-const ARTIFACT: LiveArtifact = { id: 'art_1', slug: 'health-oda', shareId: SHARE };
+const ARTIFACT: LiveArtifact = { id: 'art_1', slug: 'health-oda', shareId: SHARE, mode: 'live' };
 
 type Slot = {
     slot: number;
@@ -59,16 +63,17 @@ const record = ({
     created_at: '2026-11-01T10:00:00Z',
 });
 
-// dfo-apis' slot card: the recorded component read of a dataset chart.
-// `undrawable` keeps the envelope and empties the component it resolves.
-const card = ({ undrawable = false } = {}) => {
-    const body = componentRead('cmp_a', 2, DATASET_FRAME);
+// dfo-apis' slot card: the recorded component read of a dataset chart,
+// drawn on `drawnOn`. `undrawable` keeps the envelope and empties the
+// component it resolves.
+const card = ({ undrawable = false, drawnOn = DATASET_FRAME } = {}) => {
+    const body = slotRead('cmp_a', 2, DATASET_FRAME, drawnOn);
 
     if (undrawable) {
         body['resolved_payload'].component = {};
     }
 
-    return Response.json({ ...body, freshness: 'current', retention: null });
+    return Response.json({ ...body, retention: null });
 };
 
 type Answer = Response | 'no answer' | 'hang';
@@ -165,15 +170,51 @@ const cardRead = { read: 'card', slot: 1, widget: 'c1' } as const;
 const dataRead = { read: 'data', slot: 1, widget: null } as const;
 
 test('each read is classified by what dfo-apis answers', async (t) => {
-    const cases: { name: string; answers: Answers; failures: Failure[] }[] = [
+    const cases: {
+        name: string;
+        mode?: 'live' | 'snapshot';
+        answers: Answers;
+        failures: Failure[];
+    }[] = [
         { name: 'a live slot with rows reads', answers: {}, failures: [] },
         {
             name: 'a snapshot slot with no rows reads',
+            mode: 'snapshot',
             answers: {
                 share: () => Response.json(record({ mode: 'snapshot' })),
                 data: () => rows(0),
             },
             failures: [],
+        },
+        {
+            name: 'a snapshot slot that answers another frame than its record pins',
+            mode: 'snapshot',
+            answers: {
+                share: () => Response.json(record({ mode: 'snapshot' })),
+                card: () => card({ drawnOn: MOVED_FRAME }),
+            },
+            failures: [
+                {
+                    ...cardRead,
+                    class: 'refused',
+                    status: null,
+                    code: 'backend_invalid',
+                    retryable: false,
+                },
+            ],
+        },
+        {
+            name: "a share in another mode than the artifact's",
+            answers: { share: () => Response.json(record({ mode: 'snapshot' })) },
+            failures: [
+                {
+                    ...shareRead,
+                    class: 'refused',
+                    status: 200,
+                    code: 'mode_mismatch',
+                    retryable: false,
+                },
+            ],
         },
         {
             name: 'a share dfo-apis does not hold is gone, with its code',
@@ -462,11 +503,14 @@ test('each read is classified by what dfo-apis answers', async (t) => {
         },
     ];
 
-    for (const { name, answers, failures } of cases) {
+    for (const { name, mode = 'live', answers, failures } of cases) {
         await t.test(name, async () => {
             const { backend } = backendOf(answers);
 
-            assert.deepEqual((await checkArtifact(backend, ARTIFACT)).failures, failures);
+            assert.deepEqual(
+                (await checkArtifact(backend, { ...ARTIFACT, mode })).failures,
+                failures,
+            );
         });
     }
 });
@@ -506,6 +550,7 @@ const artifact = (n: number): LiveArtifact => ({
     id: `art_${n}`,
     slug: `artifact-${n}`,
     shareId: `Share00${n}`,
+    mode: 'live',
 });
 
 // Runs the check over `artifacts` against `answers`, with a clock that
@@ -925,7 +970,7 @@ test('the runtime role lists every published artifact and no withdrawn one', asy
     );
 
     assert.deepEqual(await readLiveArtifacts(drizzle(database.runtimePool())), [
-        { id: 'art_a', slug: 'first', shareId: 'Share001' },
-        { id: 'art_b', slug: 'second', shareId: 'Share002' },
+        { id: 'art_a', slug: 'first', shareId: 'Share001', mode: 'snapshot' },
+        { id: 'art_b', slug: 'second', shareId: 'Share002', mode: 'live' },
     ]);
 });

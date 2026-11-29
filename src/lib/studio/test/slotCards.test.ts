@@ -544,7 +544,6 @@ test("a live share's data cards leave the server held, with their slot's ref", a
             id: 'c1',
             turn: 1,
             chartType: 'line',
-            horizontal: undefined,
             title: '',
             categories: [],
             series: [],

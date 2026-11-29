@@ -15,7 +15,7 @@ import type {
     LibrarySource,
     LibraryStep,
 } from './artifact.ts';
-import { savedCanvasWidgetsOf } from '../chat/canvas.ts';
+import { shownCardsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import type { ShareMode, StudioShareRequest } from '../chat/shareMode.ts';
 import { pruneForShare } from '../chat/sharePrune.ts';
@@ -357,7 +357,8 @@ export const readPublish = (body: unknown): Read<PublishRequest> => {
 };
 
 /**
- * The cards a publish of `request` shows, in its canvas's order. The share
+ * The cards a publish of `request` shows, in its canvas's order
+ * (`shownCardsOf`). The share
  * it makes holds the same widgets in the same order with the same canvas
  * fields (`studioShareBody`), so its page reads its data cards back in this
  * order (`shownDataCardIds`), the order of the artifact's `cardCites`.
@@ -367,7 +368,7 @@ export const publishedCards = ({
     kind,
     cardId,
 }: Pick<StudioShareRequest, 'saved' | 'kind' | 'cardId'>) =>
-    savedCanvasWidgetsOf(pruneForShare(saved, kind, cardId));
+    shownCardsOf({ kind, saved: pruneForShare(saved, kind, cardId) });
 
 /**
  * The artifact's kind: `canvas` for a canvas, and for one card the card's
