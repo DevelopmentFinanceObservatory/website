@@ -327,25 +327,25 @@ const drawnWidget = (load: CardLoad): Widget | null =>
 
 /**
  * A Studio share from dfo-apis: the view its page passes to the client, and
- * the card and frame each of its reads served (`RecordView`). Every held
- * card has its slot's revision as `ref`, and `slots` names each one's slot.
- * A share whose payload holds no widgets shows one card per filled slot. A
+ * the card and frame each of its reads served (`RecordView`). Every held card
+ * has its slot's revision as `ref`, and `slots` names each one's slot. A
+ * share whose payload holds no widgets shows one card per filled slot. A
  * snapshot's held cards are drawn here from their slots' cards (`loadCards`
- * over `readSlotTarget`), each on the frame the record pins for its slot:
- * the frame of the card's revision for a share made as a snapshot, and the
- * frame the slot served at the switch for a live share made a snapshot. A
- * reply on another frame, or of another card, draws nothing, and `served`
- * names the card and frame each drawn card's read served. `servedAt` gives
- * each held card of a snapshot the moment its slot began to show that
- * frame, from the share's history read a page at a time; a card is left out
- * when no entry matches or a page it needs cannot be read. A snapshot's
- * reads share `deadlineMs`, and a read not done by then is stopped, so a
- * queued read that has not started makes no request. A snapshot card whose
- * read fails or is not done by then stays held and is named in `undrawn`,
- * so the browser asks the refresh route for it, and the failure is logged.
- * `pins` names the card and frame the record pins for each undrawn card,
- * which its refresh URL carries for the route to check the slot's answer
- * against.
+ * over `readSlotTarget`), each on the frame the record pins for its slot: the
+ * frame of the card's revision for a share made as a snapshot, and the frame
+ * the slot served at the switch for a live share made a snapshot. A reply on
+ * another frame, or of another card, draws nothing, and `served` names the
+ * card and frame each drawn card's read served. `servedAt` gives each held
+ * card of a snapshot the moment its slot began to show that frame, from the
+ * share's history read a page at a time; a card is left out when no entry matches or a page it
+ * needs cannot be read. A snapshot's reads share `deadlineMs`, and a read not
+ * done by then is stopped, so a queued read that has not started makes no
+ * request. A snapshot card whose read fails or is not done by then stays held
+ * and is named in `undrawn`, so the browser asks the refresh route for it,
+ * and the failure is logged. `pins` names the card and frame the record pins
+ * for each undrawn card, which its refresh URL carries for the route to check
+ * the slot's answer against. With `read: false` a snapshot's cards stay
+ * held too and no history is read, for a caller that reads the slots itself.
  *
  * A live share's cards stay held for the browser, unless `readLive` is set:
  * then each slotted card is drawn here on the frame its slot serves, through
@@ -365,16 +365,19 @@ export const readRecordView = async (
     {
         deadlineMs: wait,
         fillMs = LIVE_FILL_DEADLINE_MS,
+        read = true,
         readLive = false,
         waitUntil,
     }: {
         deadlineMs?: number;
         fillMs?: number;
+        read?: boolean;
         readLive?: boolean;
         waitUntil?: (pending: Promise<unknown>) => void;
     } = {},
 ): Promise<RecordView> => {
     const live = record.mode === 'live';
+    const reading = live ? readLive : read;
     const deadlineMs = wait ?? (live ? LIVE_PAGE_DEADLINE_MS : PAGE_DEADLINE_MS);
     const undrawn: string[] = [];
     const pins: Record<string, SlotPin> = {};
@@ -395,7 +398,7 @@ export const readRecordView = async (
         if (slot !== null) {
             slots[widget.id] = slot;
 
-            if (!live || readLive) {
+            if (reading) {
                 reads.push({ id: widget.id, held: page.held, slot });
             }
         }
@@ -404,9 +407,10 @@ export const readRecordView = async (
     });
 
     // Read beside the cards, within the same deadline.
-    const firstServed = live
-        ? Promise.resolve(new Map<number, string>())
-        : servedSince({ ...deps.shares, signal: AbortSignal.timeout(deadlineMs) }, record);
+    const firstServed =
+        live || !reading
+            ? Promise.resolve(new Map<number, string>())
+            : servedSince({ ...deps.shares, signal: AbortSignal.timeout(deadlineMs) }, record);
     // A live card the page missed is filled in the browser, so its lateness
     // is a warning.
     const logged = (slot: number, load: CardLoad) => {
