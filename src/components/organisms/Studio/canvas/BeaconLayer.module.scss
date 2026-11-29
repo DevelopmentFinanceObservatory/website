@@ -1,9 +1,10 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// Off-screen card beacons: tiny pills pinned to the view's edges, an arrow
-// pointing at the card plus its title and distance. Positioned in board
-// coordinates recomputed from the live scroll, always above the cards.
+// Off-screen card beacons: tiny pills pinned to the view's top and bottom
+// edges, an arrow pointing up or down at the card plus its title and
+// distance. Positioned in board coordinates recomputed from the live scroll,
+// always above the cards.
 // Zero-size sticky anchor riding the scroller's visible corner — beacons
 // inside are laid out in view space and stay put through any pan/scroll.
 .beaconLayer {
@@ -112,21 +113,8 @@
         visibility 0s;
 }
 
-// Where the panel blooms from — the same corner the pill is pinned by.
-.beaconLeft .beaconPanel {
-    top: 50%;
-    left: 0;
-    transform-origin: left center;
-    translate: 0 -50%;
-}
-
-.beaconRight .beaconPanel {
-    top: 50%;
-    right: 0;
-    transform-origin: right center;
-    translate: 0 -50%;
-}
-
+// The panel blooms from the edge the pill is pinned to, centred on the
+// badge.
 .beaconTop .beaconPanel {
     top: 0;
     left: 50%;
@@ -141,10 +129,9 @@
     translate: -50% 0;
 }
 
-// Near a corner the panel grows inward from it instead of centred, so it
+// Near a side the panel grows inward from it instead of centred, so it
 // never clips outside the canvas.
-.beaconStart.beaconTop .beaconPanel,
-.beaconStart.beaconBottom .beaconPanel {
+.beaconStart .beaconPanel {
     right: auto;
     left: 0;
     translate: 0 0;
@@ -158,8 +145,7 @@
     transform-origin: left bottom;
 }
 
-.beaconEnd.beaconTop .beaconPanel,
-.beaconEnd.beaconBottom .beaconPanel {
+.beaconEnd .beaconPanel {
     right: 0;
     left: auto;
     translate: 0 0;
@@ -170,36 +156,6 @@
 }
 
 .beaconEnd.beaconBottom .beaconPanel {
-    transform-origin: right bottom;
-}
-
-.beaconStart.beaconLeft .beaconPanel,
-.beaconStart.beaconRight .beaconPanel {
-    top: 0;
-    bottom: auto;
-    translate: 0 0;
-}
-
-.beaconStart.beaconLeft .beaconPanel {
-    transform-origin: left top;
-}
-
-.beaconStart.beaconRight .beaconPanel {
-    transform-origin: right top;
-}
-
-.beaconEnd.beaconLeft .beaconPanel,
-.beaconEnd.beaconRight .beaconPanel {
-    top: auto;
-    bottom: 0;
-    translate: 0 0;
-}
-
-.beaconEnd.beaconLeft .beaconPanel {
-    transform-origin: left bottom;
-}
-
-.beaconEnd.beaconRight .beaconPanel {
     transform-origin: right bottom;
 }
 

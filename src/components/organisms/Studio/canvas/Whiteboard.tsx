@@ -1,10 +1,11 @@
 'use client';
 
 import classNames from 'classnames';
-import { type MutableRefObject, useEffect, useMemo, useRef } from 'react';
+import { type MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import BeaconLayer from './BeaconLayer';
+import { scrollerOf } from './board';
 import { computeBeacons } from './beacons';
 import CardBody from './cards/CardBody';
 import type { CardExtras } from './cards/types';
@@ -13,25 +14,28 @@ import {
     effectiveKind,
     FILTER_KIND,
     GAP,
-    heightIsDerived,
-    heightIsFree,
-    gripRange,
+    isSparkline,
     resolveCardView,
     widgetTitle,
 } from './layout';
+import ReadableImage, { type ReadableImageRequest } from './ReadableImage';
+import { moveTo, rectsOf, step } from './rows';
 import { useArrivals } from './useArrivals';
 import { useBoardView } from './useBoardView';
-import { DRAG_SLACK, useCardDrag } from './useCardDrag';
+import { useCardDrag } from './useCardDrag';
 import { useCardResize } from './useCardResize';
 import { useFilterFly } from './useFilterFly';
 import { usePan } from './usePan';
 import { useShockwave } from './useShockwave';
-import { useSlots } from './useSlots';
+import { type BoardChange, type SavedBoard, useSlots } from './useSlots';
 import styles from './Whiteboard.module.scss';
+
+import type { CardShapes } from '../hooks/useCanvasDocument';
 
 import GridPattern, { GRID_CELL } from '@/components/atoms/GridPattern/GridPattern';
 import { useGridCell } from '@/hooks/useGridCell';
 import { useIsPhone } from '@/hooks/useMediaQuery';
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import type { CardLayout } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 import { cardRefOf } from '@/lib/studio/cardDownload';
@@ -40,6 +44,14 @@ import { cardUnitOffer } from '@/lib/studio/cardUnit';
 import { cardLiveOf, type LiveCanvas } from '@/lib/studio/liveCards';
 import { type ThemeDerived, themeVars } from '@/lib/studio/theme';
 import type { UnitChoice } from '@/lib/studio/wire';
+
+// The board's own actions, for the workspace toolbar and the chat.
+export type BoardActions = {
+    tidy: () => BoardChange;
+    undo: () => BoardChange;
+    gather: (ids: string[]) => BoardChange;
+    canGather: (ids: string[]) => boolean;
+};
 
 export type WhiteboardProps = {
     widgets: Widget[];
@@ -66,17 +78,27 @@ export type WhiteboardProps = {
     notes: Record<string, string>;
     onEditNote: (id: string) => void;
     onRemoveNote: (id: string) => void;
-    // A restored conversation's saved card rects — newcomers found here mount
-    // straight into their old spot and size instead of auto-placing.
+    // A restored conversation's saved board. The cards it names take their
+    // saved places, by the saved rows when it has them and by the rects
+    // otherwise. Read once each time it changes.
     initialLayout?: CardLayout;
-    // Reports the live layout after every settle, for persistence.
-    onLayoutChange?: (layout: CardLayout) => void;
+    initialOrder?: string[][][];
+    initialPads?: Record<string, number>;
+    // Reports the board after every change, for persistence.
+    onLayoutChange?: (saved: SavedBoard) => void;
+    // The turn each harness card came in, so a turn's cards land together.
+    turns: Record<string, number>;
     // Cards that replaced another in its slot, new id → old id: each keeps
     // the old card's place and size.
     replacedIds?: Record<string, string>;
     // Filled with a fly-to-card function for the parent (Activity → View on
     // whiteboard, chat chips).
     flyToCardRef?: MutableRefObject<((id: string) => void) | null>;
+    // Filled with Tidy, Undo and Gather for the parent.
+    boardActionsRef?: MutableRefObject<BoardActions | null>;
+    // Called with true when the board gains a snapshot Undo can restore,
+    // and with false when it drops it.
+    onUndoChange?: (available: boolean) => void;
     // The resolved canvas theme (Customize) — Chart.js and the shockwave
     // need hex values, the SCSS reads the matching --th-* variables.
     theme: ThemeDerived;
@@ -88,6 +110,14 @@ export type WhiteboardProps = {
     // the parent, so it persists and a share holds it).
     ratios: Record<string, number>;
     onRatioChange: (id: string, ratio: number) => void;
+    // Per-card row pitch of a ranking, held the same way.
+    pitches?: Record<string, number>;
+    onPitchChange?: (id: string, pitch: number) => void;
+    // Per-card body rows a table shows, held the same way.
+    shownRows?: Record<string, number>;
+    onShownRowsChange?: (id: string, rows: number) => void;
+    // Undo after Tidy or Gather puts the shapes from before the press back.
+    onShapesRestore?: (shapes: CardShapes) => void;
     // Card menu → Share (link / embed of that one card).
     onShare?: (id: string) => void;
     // Card download button → Download Data (that card's rows).
@@ -100,8 +130,7 @@ export type WhiteboardProps = {
     // alone — a share has no conversation to save them to.
     resizable?: boolean;
     // A one-card share: the card sits in the middle of the view (re-centred
-    // as the view resizes) instead of at its saved spot, and the sheet is a
-    // still — no shockwaves.
+    // as the view resizes), and the sheet is a still with no shockwaves.
     centerSingle?: boolean;
     // A live share's canvas: each data card's refresh state, handed to the
     // card with the share's id and creation time. Absent for a snapshot and
@@ -110,11 +139,11 @@ export type WhiteboardProps = {
 };
 
 /**
- * The whiteboard sheet: cards pinned to exact pattern cells, its own grid
- * layer scrolling along, drag-to-rearrange by a card's head row and frame,
- * corner resize, background panning, off-screen beacons and the arrival
- * shockwave. The sheet hugs its content in both axes (plus slack while
- * dragging) — the viewport is just a window onto it.
+ * The whiteboard sheet: cards laid out in rows on exact pattern cells
+ * (useSlots), its own grid layer scrolling along, drag-to-rearrange by a
+ * card's head row and frame, corner resize, background panning, off-screen
+ * beacons and the arrival shockwave. The sheet is as wide as the view and as
+ * tall as its rows, and scrolls down only.
  */
 const Whiteboard = ({
     widgets,
@@ -133,14 +162,24 @@ const Whiteboard = ({
     onEditNote,
     onRemoveNote,
     initialLayout,
+    initialOrder,
+    initialPads,
     onLayoutChange,
+    turns,
     replacedIds,
     flyToCardRef,
+    boardActionsRef,
+    onUndoChange,
     theme,
     views,
     onViewChange,
     ratios,
     onRatioChange,
+    pitches,
+    onPitchChange,
+    shownRows,
+    onShownRowsChange,
+    onShapesRestore,
     onShare,
     onDownload,
     readOnly = false,
@@ -157,24 +196,37 @@ const Whiteboard = ({
     // On a phone the panel covers the sheet anyway, so the card stays put.
     const isPhone = useIsPhone();
     const { view, origin, viewCols } = useBoardView(boardRef, CELL);
-    // The layout is in cells, so it's the SAME arrangement on every screen —
-    // on a phone the cells are just smaller (useGridCell fits them to the
-    // width) and the sheet pans.
-    const { slots, setSlots, fitRows, raise } = useSlots({
+    const { slots, rows, height, canUndo, fitCard, update, endUndo, raise, actions } = useSlots({
         widgets,
-        pinnedIds,
         views,
+        notes,
+        turns,
         initialLayout,
+        initialOrder,
+        initialPads,
         viewCols,
         onLayoutChange,
         replacedIds,
+        shapes: { ratios, pitches: pitches ?? {}, shownRows: shownRows ?? {} },
+        onShapesRestore,
     });
     const widgetIds = useMemo(() => new Set(widgets.map((widget) => widget.id)), [widgets]);
     // Download Image. The card is found in the document rather than held in
     // a ref: the button that asks for it is rendered inside the very card
     // being photographed, and the sheet already labels each slot with its
     // widget id.
-    const saveCardImage = (id: string, title: string) => {
+    //
+    // A sparkline leaves out the source line, so its image is the readable
+    // card instead, drawn out of sight by ReadableImage. One is drawn at a
+    // time.
+    const [readableImage, setReadableImage] = useState<ReadableImageRequest | null>(null);
+    const saveCardImage = (id: string, title: string, readable: ReadableImageRequest | null) => {
+        if (readable) {
+            setReadableImage((pending) => pending ?? readable);
+
+            return;
+        }
+
         const node = cardNode(id);
 
         if (!node) {
@@ -183,7 +235,17 @@ const Whiteboard = ({
 
         void downloadCardImage(node, cardImageName(title));
     };
-    const dragging = useCardDrag({ boardRef, CELL, f, slots, setSlots, raise, widgetIds });
+    const dragging = useCardDrag({
+        boardRef,
+        CELL,
+        f,
+        slots,
+        rows,
+        cols: viewCols,
+        update,
+        raise,
+        widgetIds,
+    });
     const pan = usePan(boardRef);
     const { canvasRef: fxCanvasRef, spawnWave } = useShockwave({
         boardRef,
@@ -195,34 +257,80 @@ const Whiteboard = ({
         enabled: !centerSingle,
     });
 
-    const { drag, grab, dragged, swap, landing } = dragging;
+    const { drag, grab, held } = dragging;
+    // While a card is held, the board shows the rows as the drop would leave
+    // them. The others part around the previewed place, and the marker sits
+    // in it.
+    const dragId = drag?.id;
+    const dropTarget = drag?.target;
+    const preview = useMemo(
+        () =>
+            dragId && dropTarget && viewCols
+                ? rectsOf(moveTo(rows, dragId, dropTarget), viewCols)
+                : null,
+        [rows, dragId, dropTarget, viewCols],
+    );
+    const marker = drag && preview ? preview.rects[drag.id] : undefined;
 
-    // The sheet hugs its content in both axes: it reaches to the outermost
-    // card (and the live landing hint), plus slack cells while dragging so
-    // there's always room to keep going. min-width/height:100% cover the
-    // empty state — the view is never smaller than the window.
-    const swapPartner = swap ? slots[swap.id] : undefined;
-    const bottomRow = Math.max(
-        0,
-        ...Object.values(slots).map((slot) => slot.row + slot.h),
-        landing && dragged ? landing.row + dragged.h : 0,
-        swap && swapPartner ? swap.theirRow + swapPartner.h : 0,
-    );
-    const rightCol = Math.max(
-        0,
-        ...Object.values(slots).map((slot) => slot.col + slot.w),
-        landing && dragged ? landing.col + dragged.w : 0,
-        swap && swapPartner ? swap.theirCol + swapPartner.w : 0,
-    );
+    // The card menu offers Move earlier and Move later only while the step
+    // changes the rows.
+    const moves = useMemo(() => {
+        const next: Record<string, { earlier: boolean; later: boolean }> = {};
+
+        for (const id of Object.keys(rows.size)) {
+            next[id] = { earlier: step(rows, id, -1) !== rows, later: step(rows, id, 1) !== rows };
+        }
+
+        return next;
+    }, [rows]);
+    const reduceMotion = usePrefersReducedMotion();
+    // The card a menu move stepped, and the rows before the step. The card
+    // is scrolled into view once the rows have changed.
+    const followRef = useRef<{ id: string; from: typeof rows } | null>(null);
+    const moveCard = (id: string, dir: -1 | 1) => {
+        followRef.current = { id, from: rows };
+        update((prev) => step(prev, id, dir));
+    };
+    const { stopGlide } = pan;
+
+    useEffect(() => {
+        const follow = followRef.current;
+        const slot = follow && rows !== follow.from ? slots[follow.id] : undefined;
+        const scroller = scrollerOf(boardRef);
+
+        if (!slot || !scroller) {
+            return;
+        }
+
+        followRef.current = null;
+
+        const top = origin.y + slot.row * CELL;
+        const bottom = top + slot.h * CELL;
+        const visible = scroller.clientHeight - view.overhang;
+        const from = scroller.scrollTop;
+        // The least scroll that shows the whole card, with a cell of air. A
+        // card taller than the view shows its top.
+        const to =
+            top - CELL < from || bottom - top + 2 * CELL > visible
+                ? top - CELL
+                : bottom + CELL > from + visible
+                  ? bottom + CELL - visible
+                  : from;
+
+        if (to !== from) {
+            stopGlide();
+            scroller.scrollTo({ top: Math.max(0, to), behavior: reduceMotion ? 'auto' : 'smooth' });
+        }
+    }, [rows, slots, origin.y, CELL, view.overhang, reduceMotion, stopGlide]);
 
     const resizing = useCardResize({
         boardRef,
         CELL,
         f,
-        slots,
-        setSlots,
-        pinnedIds,
-        extent: { rightCol, bottomRow },
+        rows,
+        cols: viewCols,
+        update,
+        height,
     });
 
     useArrivals({
@@ -236,7 +344,7 @@ const Whiteboard = ({
 
     useFilterFly({ boardRef, filter, slots, views, origin, view, CELL, stopGlide: pan.stopGlide });
 
-    const flyTo = (cx: number, cy: number) => pan.flyTo(cx, cy, view.width, view.height);
+    const flyTo = (cy: number) => pan.flyTo(cy, view.height);
 
     // Fly to a card by id (Activity's "View on whiteboard", the chat chips),
     // published to the parent through the ref.
@@ -252,16 +360,36 @@ const Whiteboard = ({
                 return;
             }
 
-            flyTo(
-                origin.x + (slot.col + slot.w / 2) * CELL,
-                origin.y + (slot.row + slot.h / 2) * CELL,
-            );
+            flyTo(origin.y + (slot.row + slot.h / 2) * CELL);
         };
 
         return () => {
             flyToCardRef.current = null;
         };
     });
+
+    // Tidy, Undo and Gather, published to the parent through the ref.
+    useEffect(() => {
+        if (!boardActionsRef) {
+            return undefined;
+        }
+
+        boardActionsRef.current = actions;
+
+        return () => {
+            boardActionsRef.current = null;
+        };
+    });
+
+    useEffect(() => {
+        if (!onUndoChange) {
+            return undefined;
+        }
+
+        onUndoChange(canUndo);
+
+        return () => onUndoChange(false);
+    }, [canUndo, onUndoChange]);
 
     const titleOf = (widget: Widget) => titles[widget.id] ?? widgetTitle(widget);
     const dimKind = filter ? FILTER_KIND[filter] : undefined;
@@ -272,15 +400,12 @@ const Whiteboard = ({
         <div
             ref={boardRef}
             className={classNames(styles.board, pan.panning && styles.boardPanning)}
+            // As wide as the view, and as tall as the rows with a cell of air
+            // below. min-height covers the empty state.
             style={{
-                width:
-                    origin.x +
-                    Math.max(rightCol + GAP + (drag ? DRAG_SLACK : 0), resizing.floor?.cols ?? 0) *
-                        CELL,
                 height:
                     origin.y +
-                    Math.max(bottomRow + GAP + (drag ? DRAG_SLACK : 0), resizing.floor?.rows ?? 0) *
-                        CELL,
+                    (Math.max(height, preview?.height ?? 0, resizing.floor ?? 0) + GAP) * CELL,
             }}
             onPointerDown={pan.startPan}
             onPointerMove={pan.movePan}
@@ -296,7 +421,7 @@ const Whiteboard = ({
                     pan.panMoved() ||
                     pan.panFromCard() ||
                     target.closest(
-                        'article, button, a, input, textarea, select, [data-beacon], [data-nowave]',
+                        'article, button, a, input, textarea, select, [data-card-box], [data-beacon], [data-nowave]',
                     )
                 ) {
                     return;
@@ -330,46 +455,28 @@ const Whiteboard = ({
                 />
             </div>
 
-            {/* The vacated slot stays visible as a ghost outline until the
-                card is dropped (per the design). */}
-            {dragged && (
+            {/* Where the held card lands if it is let go now. */}
+            {marker && (
                 <span
-                    className={styles.ghost}
+                    className={styles.marker}
+                    aria-hidden="true"
                     style={{
-                        left: origin.x + dragged.col * CELL,
-                        top: origin.y + dragged.row * CELL,
-                        width: dragged.w * CELL,
-                        height: dragged.h * CELL,
+                        translate: `${origin.x + marker.col * CELL}px ${origin.y + marker.row * CELL}px`,
+                        width: marker.w * CELL,
+                        height: marker.h * CELL,
                     }}
                 />
             )}
 
-            {/* Where the card will land on release — always present, riding
-                the nearest spot that actually fits. */}
-            {dragged && landing && (
-                <span
-                    className={styles.ghostTarget}
-                    style={{
-                        left: origin.x + landing.col * CELL,
-                        top: origin.y + landing.row * CELL,
-                        width: dragged.w * CELL,
-                        height: dragged.h * CELL,
-                    }}
-                />
-            )}
-
-            {/* Slot-driven (not props-driven) so a replaced card keeps its DOM
-                node through the leaving fade — each slot carries its widget. */}
+            {/* Slot-driven (not props-driven) so a removed card keeps its DOM
+                node through the leaving fade, since each slot carries its
+                widget. */}
             {Object.values(slots).map((slot) => {
                 const { widget } = slot;
                 const isLeaving = !!slot.leaving;
                 const isDragged = drag?.id === widget.id;
-                // The swap partner previews the trade live: it rides over to
-                // its proposed landing (and back, if the drag moves on).
-                const isSwapPartner = swap?.id === widget.id;
-                // A one-card share shows the card in the middle of the view
-                // (its saved spot meant something on the sharer's canvas, not
-                // here) — a display position, the slot itself is untouched.
+                // A one-card share shows the card in the middle of the view,
+                // a display position, and the slot itself is untouched.
                 const centred =
                     centerSingle && liveCount === 1 && view.width && view.height
                         ? {
@@ -377,16 +484,15 @@ const Whiteboard = ({
                               row: Math.max(0, Math.floor((view.height / CELL - slot.h) / 2)),
                           }
                         : null;
-                const col = centred
-                    ? centred.col
-                    : isSwapPartner && swap
-                      ? swap.theirCol
-                      : slot.col;
-                const row = centred
-                    ? centred.row
-                    : isSwapPartner && swap
-                      ? swap.theirRow
-                      : slot.row;
+                // The dragged card rides from where it was lifted. The others
+                // take their place in the preview.
+                const at =
+                    (isDragged && held) ||
+                    centred ||
+                    (!isLeaving && preview?.rects[widget.id]) ||
+                    slot;
+                const x = origin.x + at.col * CELL + (isDragged && drag ? drag.dx : 0);
+                const y = origin.y + at.row * CELL + (isDragged && drag ? drag.dy : 0);
                 const title = titleOf(widget);
                 const {
                     view: cardView,
@@ -394,14 +500,21 @@ const Whiteboard = ({
                     chartSource,
                 } = resolveCardView(widget, views[widget.id]);
                 const isText = widget.kind === 'text';
-                // A card's derived height follows its content, so its grip
-                // changes the width alone — except a chart view at a ratio,
-                // whose height the grip sets (the card turns it into its
-                // ratio) within the view's range.
+                const size = rows.size[widget.id];
+                // A note's height follows its content, and so does a table's
+                // that shows every row at one height (it reports no shape),
+                // so their grip changes the width alone.
                 const widthOnly =
-                    heightIsDerived(widget, cardView) && !heightIsFree(cardView, chartSource);
-                const hRange = gripRange(widget, cardView, slot.h);
+                    isText ||
+                    (effectiveKind(widget, cardView ?? undefined) === 'table' &&
+                        size?.shaped !== true);
                 const dimmed = !!dimKind && effectiveKind(widget, views[widget.id]) !== dimKind;
+                const noted = !isText && !!notes[widget.id];
+                // The chart a sparkline card draws, for its image (ReadableImage).
+                const sparkSource =
+                    cardView && isSparkline(widget, cardView, size?.w ?? slot.w, noted)
+                        ? chartSource
+                        : null;
                 const unitOffer =
                     onChangeUnit && !readOnly && !isLeaving ? cardUnitOffer(widget) : null;
                 const extras: CardExtras = {
@@ -422,7 +535,23 @@ const Whiteboard = ({
                     // card included — it is the card's own face, not its
                     // data, so there is nothing to have or lack.
                     onDownloadImage:
-                        isLeaving || readOnly ? null : () => saveCardImage(widget.id, title),
+                        isLeaving || readOnly
+                            ? null
+                            : () =>
+                                  saveCardImage(
+                                      widget.id,
+                                      title,
+                                      sparkSource && cardView
+                                          ? {
+                                                widget,
+                                                view: cardView,
+                                                chartSource: sparkSource,
+                                                ratio: ratios[widget.id],
+                                                extras,
+                                                name: cardImageName(title),
+                                            }
+                                          : null,
+                                  ),
                     onEdit: isText ? () => onEditText(widget.id) : () => onEditTitle(widget.id),
                     editLabel: isText ? 'Edit Card' : 'Edit Title',
                     note: isText ? undefined : notes[widget.id],
@@ -430,6 +559,17 @@ const Whiteboard = ({
                     onRemoveNote: isText ? null : () => onRemoveNote(widget.id),
                     onView: (next) => onViewChange(widget.id, next),
                     onShare: onShare && !readOnly ? () => onShare(widget.id) : null,
+                    move:
+                        readOnly || isLeaving || !moves[widget.id]
+                            ? undefined
+                            : {
+                                  earlier: moves[widget.id].earlier
+                                      ? () => moveCard(widget.id, -1)
+                                      : null,
+                                  later: moves[widget.id].later
+                                      ? () => moveCard(widget.id, 1)
+                                      : null,
+                              },
                     readOnly,
                     live: cardLiveOf(live, widget.id),
                 };
@@ -441,12 +581,7 @@ const Whiteboard = ({
                 // canvas it also leaves the theme scope, so it carries it.
                 const place: Record<string, string | number> = focused
                     ? themeVars(theme)
-                    : {
-                          left: origin.x + col * CELL,
-                          top: origin.y + row * CELL,
-                          zIndex: slot.z,
-                          translate: isDragged && drag ? `${drag.dx}px ${drag.dy}px` : '0px 0px',
-                      };
+                    : { translate: `${x}px ${y}px`, zIndex: slot.z };
                 const slotNode = (
                     <div
                         key={widget.id}
@@ -479,8 +614,8 @@ const Whiteboard = ({
                             so the resize grip rides along with the card
                             instead of hanging off the static slot.
 
-                            The card moves by its head row and its frame
-                            (cardPress.ts); the content clicks and selects.
+                            A press anywhere but a control moves the card
+                            (cardPress.ts). A press that does not move clicks.
                             Only a fading card cannot be dragged. Pinned ones
                             still can, since the pin guards against INCOMING
                             widgets, not the user. */}
@@ -494,23 +629,26 @@ const Whiteboard = ({
                             {...(!isLeaving &&
                                 !readOnly && {
                                     onPointerDown: dragging.startDrag(widget.id),
+                                    onMouseDown: dragging.holdSelection,
                                     onPointerMove: dragging.moveDrag,
                                     onPointerUp: dragging.endDrag(true),
                                     onPointerCancel: dragging.endDrag(false),
                                 })}
                         >
-                            {!isLeaving && (!readOnly || resizable) && !isText && (
+                            {!isLeaving && (!readOnly || resizable) && (
                                 <span
                                     className={classNames(
                                         styles.resizeGrip,
                                         widthOnly && styles.resizeGripWidth,
                                     )}
                                     data-nowave=""
-                                    onPointerDown={resizing.startResize(
-                                        widget.id,
+                                    data-no-drag=""
+                                    onPointerDown={resizing.startResize(widget.id, {
+                                        widget,
+                                        view: cardView,
                                         widthOnly,
-                                        hRange,
-                                    )}
+                                        noted,
+                                    })}
                                     onPointerMove={resizing.moveResize}
                                     onPointerUp={resizing.endResize}
                                     onPointerCancel={resizing.endResize}
@@ -527,10 +665,37 @@ const Whiteboard = ({
                                 scale={f}
                                 theme={theme}
                                 widthCells={slot.w}
+                                ownWidth={size?.w}
                                 heightCells={slot.h}
-                                onFit={(rows) => fitRows(widget.id, rows)}
+                                // A loaded height is read at the card's own
+                                // width, as an ask is.
+                                loadedCells={size && slot.w === size.w ? size.saved : undefined}
+                                onFit={(report) => fitCard(widget.id, report)}
+                                // A card drawn narrower than its own width
+                                // would answer an ask at the drawn width, so
+                                // the ask is answered when the view widens.
+                                ask={size && slot.w === size.w ? size.ask : undefined}
                                 ratio={ratios[widget.id]}
                                 onRatio={(ratio) => onRatioChange(widget.id, ratio)}
+                                pitch={pitches?.[widget.id]}
+                                onPitch={
+                                    onPitchChange
+                                        ? (pitch) => onPitchChange(widget.id, pitch)
+                                        : undefined
+                                }
+                                shown={shownRows?.[widget.id]}
+                                onShown={
+                                    onShownRowsChange
+                                        ? (count, by) => {
+                                              // A press on the control is the
+                                              // reader's change, and the answer
+                                              // to an ask follows the grip or
+                                              // Tidy, which keep their own Undo.
+                                              if (by === 'press') endUndo();
+                                              onShownRowsChange(widget.id, count);
+                                          }
+                                        : undefined
+                                }
                                 extras={extras}
                             />
                         </div>
@@ -543,6 +708,16 @@ const Whiteboard = ({
                 // portal, and centres on the window like the dim does.
                 return focused ? createPortal(slotNode, document.body, widget.id) : slotNode;
             })}
+
+            {readableImage && (
+                <ReadableImage
+                    request={readableImage}
+                    scale={f}
+                    theme={theme}
+                    cell={CELL}
+                    onDone={() => setReadableImage(null)}
+                />
+            )}
         </div>
     );
 };

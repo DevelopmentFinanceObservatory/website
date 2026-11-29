@@ -10,6 +10,9 @@ import { readMetrics } from '../../../../motion-kit/fontMetrics.ts';
 import type { CardData, CardInfo, TableWidget } from '../../chat/widgets.ts';
 import { OUTFIT_ADVANCES, OUTFIT_CHARS } from '../outfitAdvances.ts';
 import {
+    rowsShown,
+    showControl,
+    shownFit,
     TABLE_ROWS_COLLAPSED,
     TABLE_WIDTH_DEFAULT,
     tableDisplay,
@@ -243,17 +246,136 @@ test('a row label past the cap adds no width, as its ellipsis adds none on the c
     assert.equal(labelled(`${long}, Department of State`), labelled(long));
 });
 
-test('the estimated height runs 28 px a row, and stops at the collapsed rows', () => {
-    const rows = (count: number, expanded = false) =>
-        tableRows({ widget: recipients(count), widthCells: 22, expanded });
+test('the estimated height runs 28 px a row, and follows the rows shown', () => {
+    const rows = (count: number, shown?: number) =>
+        tableRows({ widget: recipients(count), widthCells: 22, shown });
 
     // Five rows are 140 px, seven cells.
     assert.equal(rows(8) - rows(3), 7);
-    assert.equal(rows(40, true) - rows(35, true), 7);
+    assert.equal(rows(40, 40) - rows(35, 35), 7);
+    assert.equal(rows(40, 8) - rows(40, 3), 7);
     // Past the collapsed rows only the "Show all" control is added.
     assert.equal(rows(TABLE_ROWS_COLLAPSED + 1), rows(40));
     assert.ok(rows(TABLE_ROWS_COLLAPSED + 1) >= rows(TABLE_ROWS_COLLAPSED));
-    assert.ok(rows(40, true) > rows(40));
+    assert.ok(rows(40, 40) > rows(40));
+    // A short table shown in part carries the control it shows whole without.
+    assert.ok(rows(8, 5) > rows(5));
+    // The count is held between the floor and every row.
+    assert.equal(rows(40, 1), rows(40, 3));
+    assert.equal(rows(40, 99), rows(40, 40));
+});
+
+test('the rows shown and the control under them', () => {
+    const cases: [
+        total: number,
+        shown: number | undefined,
+        fewer: number | null,
+        count: number,
+        control: ReturnType<typeof showControl>,
+    ][] = [
+        // The default: TABLE_ROWS_COLLAPSED at most, "Show all" past it.
+        [20, undefined, null, 10, { label: 'all', to: 20 }],
+        [6, undefined, null, 6, null],
+        // The floor, and a table at or under it with no control.
+        [20, 1, null, 3, { label: 'all', to: 20 }],
+        [3, 1, null, 3, null],
+        [2, 1, null, 2, null],
+        [20, 7.4, null, 7, { label: 'all', to: 20 }],
+        // Every row shown goes back to the count "Show all" left, or the default.
+        [20, 99, null, 20, { label: 'fewer', to: 10 }],
+        [20, 20, 5, 20, { label: 'fewer', to: 5 }],
+        [6, 4, null, 4, { label: 'all', to: 6 }],
+        [6, 6, 4, 6, { label: 'fewer', to: 4 }],
+        [0, undefined, null, 0, null],
+    ];
+
+    for (const [total, shown, fewer, count, control] of cases) {
+        assert.equal(rowsShown(total, shown), count, `${total} rows at ${shown}`);
+        assert.deepEqual(showControl(total, count, fewer), control, `${total} rows at ${shown}`);
+    }
+});
+
+test('a height asked of a table takes the most whole rows that fit it', () => {
+    // 1.4 cells a row over 10 cells of everything else.
+    const band = {
+        floor: 3,
+        total: 12,
+        heightAt: (rows: number) => 10 + Math.ceil(rows * 1.4),
+        pad: 3,
+    };
+    const flex = (shown: number) => ({
+        min: 15,
+        max: 30,
+        ideal: band.heightAt(shown),
+        tidyMin: band.heightAt(shown),
+    });
+
+    // `ideal` and `tidyMin` are the height of the rows the card shows,
+    // whatever the ask and the count it arrived with.
+    const asked: [ask: number, rows: number, shown: number, spare: number][] = [
+        [20, 20, 7, 0],
+        // Short of the next row, the card takes the height with the spare at its foot.
+        [21, 21, 7, 1],
+        [22, 22, 8, 0],
+        // Clamped to the band: the floor, and every row with its pad.
+        [5, 15, 3, 0],
+        [99, 30, 12, 3],
+    ];
+
+    for (const [ask, rows, shown, spare] of asked) {
+        assert.deepEqual(
+            shownFit(band, 5, { ask, spare: 2 }),
+            { rows, shown, spare, flex: flex(shown) },
+            `ask ${ask}`,
+        );
+    }
+
+    const kept: [shown: number, held: number | undefined, spare: number, rows: number][] = [
+        [7, undefined, 0, 20],
+        // The card carries its spare under the rows it needs.
+        [7, undefined, 1, 21],
+        // A loaded height of the need plus 0 to the pad sets the spare.
+        [7, 22, 0, 22],
+        [7, 23, 0, 23],
+        [7, 24, 0, 20],
+        [7, 19, 2, 20],
+        [12, 30, 0, 30],
+        [12, 31, 0, 27],
+    ];
+
+    for (const [shown, held, spare, rows] of kept) {
+        assert.deepEqual(
+            shownFit(band, shown, { held, spare }),
+            {
+                rows,
+                shown,
+                spare: rows - band.heightAt(shown),
+                flex: flex(shown),
+            },
+            `${shown} rows holding ${held} with spare ${spare}`,
+        );
+    }
+});
+
+test('a table follows its need plus the spare it carries', () => {
+    const band = (extra: number) => ({
+        floor: 3,
+        total: 40,
+        heightAt: (rows: number) => extra + Math.ceil(rows * 1.4),
+        pad: 3,
+    });
+    const tall = band(12);
+    const short = band(10);
+
+    // A note two cells tall goes, and the card with no spare takes its new need.
+    assert.equal(shownFit(short, 8, { spare: 0 }).rows, short.heightAt(8));
+    // A loaded table of 40 rows at its collapsed count, two cells over its need,
+    // where the next row starts one cell over.
+    assert.equal(tall.heightAt(11) - tall.heightAt(10), 2);
+    const loaded = shownFit(tall, 10, { held: tall.heightAt(10) + 2 });
+    assert.deepEqual([loaded.rows, loaded.shown, loaded.spare], [tall.heightAt(10) + 2, 10, 2]);
+    // The spare holds as the need changes beneath it.
+    assert.equal(shownFit(short, 10, { spare: loaded.spare }).rows, short.heightAt(10) + 2);
 });
 
 test('a table wider than its card makes room for the scrollbar', () => {

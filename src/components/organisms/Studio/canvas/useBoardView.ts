@@ -4,10 +4,12 @@ import { type RefObject, useEffect, useState } from 'react';
 
 import { type BoardView, scrollerOf } from './board';
 
+const COLS_SETTLE_MS = 100;
+
 /**
  * The board's frame of reference: the live view rectangle (rAF-throttled
- * scroll position + size — anchors the off-screen beacons and sizes
- * newcomer auto-placement) and the origin offset that lands this sheet's
+ * scroll position + size, which anchors the off-screen beacons), the width
+ * in cells the rows wrap at, and the origin offset that lands this sheet's
  * grid on the same screen lines as the static pattern it covers, so the
  * mount swap is pixel-invisible.
  */
@@ -84,9 +86,22 @@ export const useBoardView = (boardRef: RefObject<HTMLDivElement | null>, CELL: n
         return () => cancelAnimationFrame(frame);
     }, [CELL, boardRef]);
 
-    // View width in cells — keeps AUTO-placed newcomers inside the visible
-    // window; it never reflows what's already placed.
-    const viewCols = view.width ? Math.max(10, Math.floor(view.width / CELL) - 1) : 0;
+    // View width in cells, the width the rows wrap at. A new width is
+    // committed once it has held for COLS_SETTLE_MS, so a sliding panel
+    // rewraps the board once rather than on every frame. The first width
+    // commits at once.
+    const liveCols = view.width ? Math.max(10, Math.floor(view.width / CELL) - 1) : 0;
+    const [viewCols, setViewCols] = useState(0);
+
+    useEffect(() => {
+        if (liveCols === viewCols) {
+            return undefined;
+        }
+
+        const timer = window.setTimeout(() => setViewCols(liveCols), viewCols ? COLS_SETTLE_MS : 0);
+
+        return () => window.clearTimeout(timer);
+    }, [liveCols, viewCols]);
 
     return { view, origin, viewCols };
 };

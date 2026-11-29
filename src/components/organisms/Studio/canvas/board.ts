@@ -14,40 +14,55 @@ const SCROLL_SPEED = 14;
 export const scrollerOf = (boardRef: RefObject<HTMLDivElement | null>): HTMLElement | null =>
     boardRef.current?.parentElement ?? null;
 
-// Edge auto-scroll speed for a pointer position: the deeper into the zone
-// along an edge, the faster the sheet slides that way. (The canvas overhangs
+// Edge auto-scroll speed for a pointer height. The deeper into the zone at
+// the top or bottom edge, the faster the sheet slides that way. The sheet
+// scrolls down only, so there is no sideways speed. (The canvas overhangs
 // the window bottom, so the visible edge is what counts.)
 export const edgeScrollSpeed = (
     scroller: HTMLElement | null,
-    clientX: number,
     clientY: number,
     f: number,
-): { x: number; y: number } => {
+): number => {
     if (!scroller) {
-        return { x: 0, y: 0 };
+        return 0;
     }
 
     const rect = scroller.getBoundingClientRect();
     const bottomEdge = Math.min(rect.bottom, window.innerHeight);
-    const rightEdge = Math.min(rect.right, window.innerWidth);
     const zone = SCROLL_ZONE * f;
     const speed = SCROLL_SPEED * f;
-    let speedY = 0;
-    let speedX = 0;
 
     if (clientY > bottomEdge - zone) {
-        speedY = Math.min(1, (clientY - (bottomEdge - zone)) / zone) * speed;
-    } else if (clientY < rect.top + zone) {
-        speedY = -Math.min(1, (rect.top + zone - clientY) / zone) * speed;
+        return Math.min(1, (clientY - (bottomEdge - zone)) / zone) * speed;
     }
 
-    if (clientX > rightEdge - zone) {
-        speedX = Math.min(1, (clientX - (rightEdge - zone)) / zone) * speed;
-    } else if (clientX < rect.left + zone) {
-        speedX = -Math.min(1, (rect.left + zone - clientX) / zone) * speed;
+    if (clientY < rect.top + zone) {
+        return -Math.min(1, (rect.top + zone - clientY) / zone) * speed;
     }
 
-    return { x: speedX, y: speedY };
+    return 0;
+};
+
+// How long a dragged card waits inside an edge zone before the sheet
+// scrolls (ms), so carrying a card past the edge on its way elsewhere does
+// not scroll the board.
+export const EDGE_DWELL_MS = 200;
+
+// The edge speed once the pointer has stayed inside the zone for
+// EDGE_DWELL_MS. `since` is when it entered (null while outside), and the
+// caller keeps it between frames.
+export const dwellScrollSpeed = (
+    speed: number,
+    since: number | null,
+    now: number,
+): { speed: number; since: number | null } => {
+    if (speed === 0) {
+        return { speed: 0, since: null };
+    }
+
+    const entered = since ?? now;
+
+    return { speed: now - entered >= EDGE_DWELL_MS ? speed : 0, since: entered };
 };
 
 // The live view rectangle: scroll position, size and how far the scroller

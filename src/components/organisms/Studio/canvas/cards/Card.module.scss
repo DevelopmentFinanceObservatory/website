@@ -45,6 +45,18 @@
         box-shadow 0.3s $ease-out;
 }
 
+// A table's body and a note's text select with a mouse on a card the reader
+// can move (cardPress.ts), so they show the text cursor over the grab hand
+// that Whiteboard.module.scss sets on the article. Mid-drag the grabbing
+// cursor holds.
+[data-draggable] .card [data-selectable] {
+    cursor: text;
+}
+
+[data-dragging] .card [data-selectable] {
+    cursor: grabbing;
+}
+
 [data-dimmed] .card {
     pointer-events: none;
 }
@@ -66,8 +78,10 @@
 }
 
 // The stat card: rem(20) between title and number (others keep the base
-// gap), and its text caps at rem(188) so it wraps clear of the pin.
+// gap). It is the `stat-card` container whose width decides how its foot
+// wraps (CardChrome.module.scss).
 .cardStat {
+    container: stat-card / inline-size;
     gap: rem(20);
 
     .cardTitle {

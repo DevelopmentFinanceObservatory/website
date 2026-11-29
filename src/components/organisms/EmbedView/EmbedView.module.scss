@@ -12,7 +12,11 @@
 
 // A one-card share: the card is the whole viewport, whatever box the host
 // page gives the iframe (the card face fills its parent in both axes).
+// The host fixes the frame's height, so a table scrolls the rows the frame
+// cannot show (TableCard.module.scss).
 .single {
+    --table-scroll-y: auto;
+
     position: fixed;
     inset: 0;
 }

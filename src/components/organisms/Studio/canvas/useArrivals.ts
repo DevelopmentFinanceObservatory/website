@@ -56,17 +56,9 @@ export const useArrivals = ({
         }
 
         const margin = 40;
-        const x = origin.x + newest.col * CELL;
         const y = origin.y + newest.row * CELL;
-        const cardRight = x + newest.w * CELL;
         const cardBottom = y + newest.h * CELL;
-        let { scrollLeft: left, scrollTop: top } = scroller;
-
-        if (x < left + margin) {
-            left = Math.max(0, x - margin);
-        } else if (cardRight > left + scroller.clientWidth - margin) {
-            left = cardRight + margin - scroller.clientWidth;
-        }
+        let top = scroller.scrollTop;
 
         if (y < top + margin) {
             top = Math.max(0, y - margin);
@@ -74,8 +66,8 @@ export const useArrivals = ({
             top = cardBottom + margin - scroller.clientHeight;
         }
 
-        if (left !== scroller.scrollLeft || top !== scroller.scrollTop) {
-            scroller.scrollTo({ left, top, behavior: 'smooth' });
+        if (top !== scroller.scrollTop) {
+            scroller.scrollTo({ top, behavior: 'smooth' });
         }
         // spawnWave/busy only touch refs; slots (and the origin) are the real trigger.
         // eslint-disable-next-line react-hooks/exhaustive-deps
