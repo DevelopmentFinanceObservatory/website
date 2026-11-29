@@ -69,7 +69,11 @@ const PlacesPick = ({
     const listId = `${id}-list`;
 
     // The read stops when the picker closes or its card changes; a read
-    // stopped that way ends in silence.
+    // stopped that way ends in silence. The store also stops the card's reads
+    // when the harness announces a new revision (`lists.drop` in useChat),
+    // and the card may keep its old revision when that revision's payload
+    // does not come, so the picker reads again, at the announced revision.
+    // Any other rejection shows as a failed read the reader can try again.
     useEffect(() => {
         const stop = new AbortController();
 
@@ -83,7 +87,18 @@ const PlacesPick = ({
 
                 if (next.state === 'failed') announce(next.detail ?? FAILED);
             },
-            () => {},
+            (error: unknown) => {
+                if (stop.signal.aborted) return;
+
+                if (error instanceof Error && error.name === 'AbortError') {
+                    setAttempt((value) => value + 1);
+
+                    return;
+                }
+
+                setList({ state: 'failed', detail: null, retry: true });
+                announce(FAILED);
+            },
         );
 
         return () => stop.abort();

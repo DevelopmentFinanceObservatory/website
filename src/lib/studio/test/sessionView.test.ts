@@ -26,6 +26,16 @@ const described = JSON.parse(
     ),
 ).input as unknown;
 
+const quotient = JSON.parse(
+    readFileSync(
+        new URL(
+            './fixtures/descriptions/description-computed-quotient-credited.json',
+            import.meta.url,
+        ),
+        'utf8',
+    ),
+).input as unknown;
+
 const info = (extra: Partial<CardInfo> = {}): CardInfo => ({
     label: 'Source',
     sourceId: null,
@@ -440,6 +450,80 @@ test('the plan line and page read an approved plan, and a live plan waits for th
     assert.deepEqual(overviewOf(waiting).keep, []);
 });
 
+test('a follow-up plan page takes the card that replaced an older one, on the step it named', () => {
+    const one = approved('One', {
+        plan_version_id: 'pv1',
+        steps: [
+            { id: 'a1', label: 'Fetch' },
+            { id: 'a2', label: 'Chart', gives_answer: true },
+        ],
+    });
+    const two = approved('Two', {
+        plan_version_id: 'pv2',
+        steps: [
+            { id: 'b1', label: 'Fetch' },
+            { id: 'b2', label: 'Chart', gives_answer: true },
+        ],
+    });
+    const replacement = {
+        ...chart('b', 2),
+        madeIn: 1,
+        planStep: { plan_version_id: 'pv2', plan_step_id: 'b1' },
+    };
+    const base = input({
+        messages: [
+            ask('Q1', 1),
+            reply('One.', { plan: one }),
+            ask('Q2', 2),
+            reply('Two.', { plan: two }),
+        ],
+        widgets: [replacement],
+        canvasIds: ['b'],
+    });
+    const cardsOf = (turn: number) =>
+        planPageOf(base, turn)?.steps.map((step) => step.cards.map((card) => card.id));
+
+    assert.deepEqual(cardsOf(1), [[], []]);
+    assert.deepEqual(cardsOf(2), [['b'], []]);
+});
+
+test('a plan page reads each step from the activity lines that name it', () => {
+    const plan = approved('Plan', {
+        plan_version_id: 'pv1',
+        steps: [
+            { id: 's1', label: 'Fetch' },
+            { id: 's2', label: 'Chart', gives_answer: true },
+        ],
+    });
+    const line = (step: string, state: ActivityTool['state'], version = 'pv1'): ActivityTool => ({
+        ...tool('fetch', state, step),
+        planStepId: step,
+        planVersionId: version,
+    });
+    const states = (tools: ActivityTool[], thinking = true) =>
+        planPageOf(
+            input({
+                messages: [ask('Q', 1), reply('', { plan })],
+                activity: [entry(1, tools)],
+                thinking,
+            }),
+            1,
+        )?.steps.map((step) => step.state);
+
+    assert.deepEqual(states([line('s1', 'complete'), line('s2', 'running')]), ['done', 'running']);
+    assert.deepEqual(states([line('s1', 'failed')]), ['failed', 'pending']);
+    // On a stopped turn skipped and open lines read skipped.
+    assert.deepEqual(states([line('s1', 'skipped')], false), ['skipped', 'skipped']);
+    assert.deepEqual(states([line('s1', 'complete'), line('s2', 'running')], false), [
+        'done',
+        'skipped',
+    ]);
+    // A settled step reads running until a later step has a line.
+    assert.deepEqual(states([line('s1', 'complete')]), ['running', 'pending']);
+    // A line of another plan version names no step of this plan.
+    assert.deepEqual(states([line('s1', 'complete', 'pv0')]), ['pending', 'pending']);
+});
+
 test('a plan page puts each card on the step that drew it, else on the answer step', () => {
     const plan = approved('Plan', {
         plan_version_id: 'pv1',
@@ -525,6 +609,18 @@ test('a described card gives the caveats, sources and dataset; a card without a 
         { measure: 'gross disbursements', source: 'OECD CRS', years: '2010 to 2024' },
         { measure: 'External debt stocks', source: 'World Bank IDS', years: '2010 to 2024' },
     ]);
+    // A computed figure lists every source it credits.
+    assert.deepEqual(
+        datasetsOf(
+            input({
+                messages: [ask('Q', 1), reply('One.')],
+                widgets: [chart('q', 1, { description: quotient })],
+                canvasIds: ['q'],
+            }),
+            1,
+        ).map((dataset) => dataset.source),
+        ['OECD CRS', 'World Bank World Development Indicators'],
+    );
     assert.equal(sourcePageOf(base, 'dcid:WorldBankIDS')?.licence, 'CC BY 4.0');
     assert.equal(pageTitleOf(base, { kind: 'source', id: 'gone' }), null);
 

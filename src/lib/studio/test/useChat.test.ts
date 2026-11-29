@@ -859,58 +859,77 @@ test('a card role’s places are read once per conversation and card revision, a
     page.unmount();
 });
 
-test('a page reloaded while a card change runs rebuilds its prompt with the edit mark', async (t) => {
-    const fetch = async (input: RequestInfo | URL): Promise<Response> => {
-        const url = String(input);
+test('a page reloaded while a card change runs rebuilds its prompt with the edit mark, or keys the prompt it saved by the change', async (t) => {
+    const change = { card: 'cmp_1', row: 'shows', role: 'destination' } as const;
+    const held: ChatSnapshot['messages'] = [
+        { role: 'user', text: 'Aid to Kenya', harnessTurn: 1, turn: 1 },
+        { role: 'bot', text: 'Here.' },
+    ];
 
-        if (url.startsWith('/api/studio/state')) {
-            return Response.json({
-                conversation_id: 'conv_1',
-                turn: {
-                    index: 2,
-                    status: 'running',
-                    trace_id: 'tr_2',
-                    user_message: 'Uganda',
-                    card_change: {
-                        component_id: 'cmp_1',
-                        kind: 'places',
-                        role: 'destination',
-                    },
-                    lease_live: false,
-                },
-                closed_since: [],
-                closed_total: 1,
-            });
-        }
-
-        if (url === '/api/studio/resume') {
-            return new Response('data: {"event":"done","seq":1,"trace_id":"tr_2"}\n\n', {
-                headers: { 'x-dfo-turn-index': '2' },
-            });
-        }
-
-        return new Response('{}', { status: 404 });
-    };
-    const page = await reopen(
-        t,
-        {
-            sessionId: 'conv_1',
-            messages: [
-                { role: 'user', text: 'Aid to Kenya', harnessTurn: 1, turn: 1 },
-                { role: 'bot', text: 'Here.' },
+    // The page saved its prompt before the stream named the turn, and the
+    // harness words the turn as a sentence of its own.
+    for (const [name, saved, recorded] of [
+        ['a prompt the page lacks', held, 'Uganda'],
+        [
+            'a prompt the page saved',
+            [
+                ...held,
+                { role: 'user', text: 'Uganda', turn: 2, edit: change },
+                { role: 'bot', text: '' },
             ],
-            widgets: [],
-            turnCount: 1,
-        },
-        fetch,
-    );
-    const prompt = page.result().messages[2];
+            'Change Aid to Kenya to Uganda.',
+        ],
+    ] as const) {
+        await t.test(name, async (t) => {
+            const fetch = async (input: RequestInfo | URL): Promise<Response> => {
+                const url = String(input);
 
-    assert.deepEqual(prompt?.role === 'user' && [prompt.text, prompt.edit], [
-        'Uganda',
-        { card: 'cmp_1', row: 'shows', role: 'destination' },
-    ]);
-    page.unmount();
+                if (url.startsWith('/api/studio/state')) {
+                    return Response.json({
+                        conversation_id: 'conv_1',
+                        turn: {
+                            index: 2,
+                            status: 'running',
+                            trace_id: 'tr_2',
+                            user_message: recorded,
+                            card_change: {
+                                component_id: 'cmp_1',
+                                kind: 'places',
+                                role: 'destination',
+                            },
+                            lease_live: false,
+                        },
+                        closed_since: [],
+                        closed_total: 1,
+                    });
+                }
+
+                if (url === '/api/studio/resume') {
+                    return new Response('data: {"event":"done","seq":1,"trace_id":"tr_2"}\n\n', {
+                        headers: { 'x-dfo-turn-index': '2' },
+                    });
+                }
+
+                return new Response('{}', { status: 404 });
+            };
+            const page = await reopen(
+                t,
+                { sessionId: 'conv_1', messages: [...saved], widgets: [], turnCount: 1 },
+                fetch,
+            );
+            const prompts = page
+                .result()
+                .messages.slice(2)
+                .flatMap((message) =>
+                    message.role === 'user'
+                        ? [[message.text, message.edit, message.harnessTurn, !!message.unkeyed]]
+                        : [],
+                );
+
+            assert.deepEqual(prompts, [['Uganda', change, 2, false]]);
+            page.unmount();
+        });
+    }
 });
 
 test('an answer to a clarifying question keeps the question it answered', async (t) => {

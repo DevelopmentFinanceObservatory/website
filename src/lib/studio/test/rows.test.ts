@@ -1043,20 +1043,26 @@ describe('drag', () => {
 describe('a drag on a board drawn in one column', () => {
     // Reading order a, b, c, d, e. At 21 columns `a`, `b` and `c` wrap to a
     // line each, and `d` and `e` are a stack.
-    const board = (): RowsState => ({
-        rows: [[['a'], ['b'], ['c']], [['d', 'e']]],
-        size: Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((id) => [id, { w: 20, h: 9 }])),
+    const sized = (rows: string[][][], h: (id: string) => number): RowsState => ({
+        rows,
+        size: Object.fromEntries(rows.flat(2).map((id) => [id, { w: 20, h: h(id) }])),
         drawn: {},
     });
+    const board = () => sized([[['a'], ['b'], ['c']], [['d', 'e']]], () => 9);
+    // A tall card and three short ones, each a row, and the tall card last.
+    const tallFirst = () =>
+        sized([[['tall']], [['p']], [['q']], [['r']]], (id) => (id === 'tall' ? 24 : 4));
+    const tallLast = () =>
+        sized([[['p']], [['q']], [['r']], [['tall']]], (id) => (id === 'tall' ? 24 : 4));
     const COLS = 21;
     const dropAt = (state: RowsState, id: string, col: number, row: number) => {
         const target = columnTarget(state, id, { col, row }, null, COLS);
         assert.ok(target, `${id} at ${row}`);
         return moveTo(state, id, target);
     };
-    // The gap under a card in the column drawn without the dragged card.
-    const under = (state: RowsState, id: string, above: string) => {
-        const rect = rectsOf(remove(state, id), COLS, { column: true }).rects[above];
+    // The gap under a card in the column as drawn when the card is lifted.
+    const under = (state: RowsState, above: string) => {
+        const rect = rectsOf(state, COLS, { column: true }).rects[above];
         return rect.row + rect.h + GAP / 2;
     };
 
@@ -1093,7 +1099,7 @@ describe('a drag on a board drawn in one column', () => {
         test(`a drop ${name}, wherever the pointer is across the card`, () => {
             const state = board();
             for (const col of [1, 10, 19]) {
-                assert.deepEqual(dropAt(state, id, col, under(state, id, above)).rows, rows);
+                assert.deepEqual(dropAt(state, id, col, under(state, above)).rows, rows);
             }
         });
     }
@@ -1102,30 +1108,53 @@ describe('a drag on a board drawn in one column', () => {
         const state = board();
         assert.deepEqual(dropAt(state, 'c', 10, 0).rows, [[['c'], ['a'], ['b']], [['d', 'e']]]);
         const own = rectsOf(state, COLS, { column: true }).rects.c;
-        assert.equal(dropAt(state, 'c', 10, own.row + 1), state);
-        assert.equal(dropAt(state, 'c', 10, own.row - GAP / 2), state);
+        for (const row of [own.row - GAP / 2, own.row, own.row + own.h - 0.5, own.row + own.h]) {
+            assert.equal(dropAt(state, 'c', 10, row), state, `row ${row}`);
+        }
     });
 
-    test('a lower point never lands a card earlier, and every place can be reached', () => {
-        const state = board();
-        const { height } = rectsOf(state, COLS, { column: true });
-        for (const id of readingOrder(state.rows)) {
-            const places: number[] = [];
-            for (let row = -1; row <= height + 1; row += 0.5) {
-                places.push(readingOrder(dropAt(state, id, 10, row).rows).indexOf(id));
+    for (const [name, make] of [
+        ['cards of one height', board],
+        ['a tall card first', tallFirst],
+        ['a tall card last', tallLast],
+    ] as const) {
+        test(`${name}: a lower point never lands a card earlier, and every place can be reached`, () => {
+            const state = make();
+            const order = readingOrder(state.rows);
+            const { height } = rectsOf(state, COLS, { column: true });
+            for (const id of order) {
+                const places: number[] = [];
+                for (let row = -1; row <= height + 1; row += 0.5) {
+                    places.push(readingOrder(dropAt(state, id, 10, row).rows).indexOf(id));
+                }
+                assert.deepEqual(
+                    places,
+                    places.toSorted((p, q) => p - q),
+                    id,
+                );
+                assert.deepEqual(
+                    [...new Set(places)],
+                    order.map((_, i) => i),
+                    id,
+                );
             }
-            assert.deepEqual(
-                places,
-                places.toSorted((p, q) => p - q),
-                id,
-            );
-            assert.deepEqual([...new Set(places)], [0, 1, 2, 3, 4], id);
+        });
+    }
+
+    test('a tall card dragged down lands after each short card in turn', () => {
+        const state = tallFirst();
+        for (const [above, rows] of [
+            ['p', [[['p'], ['tall']], [['q']], [['r']]]],
+            ['q', [[['p']], [['q'], ['tall']], [['r']]]],
+            ['r', [[['p']], [['q']], [['r'], ['tall']]]],
+        ] as const) {
+            assert.deepEqual(dropAt(state, 'tall', 10, under(state, above)).rows, rows, above);
         }
     });
 
     test('the target holds until the pointer is well past the middle of a card', () => {
         const state = board();
-        const first = rectsOf(remove(state, 'e'), COLS, { column: true }).rects.a;
+        const first = rectsOf(state, COLS, { column: true }).rects.a;
         const middle = first.row + first.h / 2;
         const before = columnTarget(state, 'e', { col: 10, row: middle - 0.25 }, null, COLS);
         assert.deepEqual(before, { type: 'cell', row: 0, index: 0 });
