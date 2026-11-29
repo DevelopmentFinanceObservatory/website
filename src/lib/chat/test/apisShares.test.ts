@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+    bodyText,
     createOwnedShare,
     createShare,
     readShare,
@@ -383,4 +384,47 @@ test("a slot file read asks dfo-apis' slot data route for the format and bundle 
             `${APIS}/api/presentation/shares/Ab3dEf7h/slots/2/data?format=csv&bundle=false&component_id=cmp_a&revision=3&spec_id=spec_aid&content_version=cv_1`,
         ],
     );
+});
+
+test("a slot file's call deadline covers its whole body unless the read streams it", async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    // `AbortSignal.timeout` on the mocked clock, so the call deadline ticks.
+    t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+        const controller = new AbortController();
+
+        setTimeout(() => controller.abort(new DOMException('late', 'TimeoutError')), ms);
+
+        return controller.signal;
+    });
+
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    // A body that sends its headers and then stalls, and errors when the
+    // call's signal aborts, as fetch's does.
+    const { backend, calls } = backendOf(
+        ({ signal }) =>
+            new Response(
+                new ReadableStream<Uint8Array>({
+                    start: (body) =>
+                        signal?.addEventListener('abort', () => body.error(signal.reason)),
+                }),
+            ),
+    );
+
+    for (const stream of [false, true]) {
+        const res = await readSlotFile(backend, 'Ab3dEf7h', 2, {
+            format: 'json',
+            bundle: 'false',
+            stream,
+        });
+        let failed: unknown;
+
+        void bodyText(res).catch((error: unknown) => {
+            failed = error;
+        });
+        t.mock.timers.tick(36_000);
+        await settle();
+
+        assert.equal(calls.at(-1)?.signal?.aborted, !stream, String(stream));
+        assert.equal(failed instanceof SharesError && failed.code, !stream && 'backend_timeout');
+    }
 });

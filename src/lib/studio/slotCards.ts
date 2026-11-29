@@ -866,11 +866,17 @@ export type PinCheck = (
 /** The `PinCheck` a card's load on the pin gives: null for a load that
  *  draws rows, 404 `not_found` for one that draws none (a note, or no
  *  values on the pin's frame), as the share's CSV route answers it, and the
- *  refusal or failure otherwise. A reply of another card or frame is
+ *  failure otherwise. A refusal keeps its status when it is one of
+ *  `PASSED_REFUSALS` and is 404 `not_found` otherwise, `backend_invalid`
+ *  with no status included, since the card has no data to serve and asking
+ *  again will not change that. A reply of another card or frame is
  *  `unavailable` with `backend_invalid` (`servesTarget`). */
 export const pinLoadFailure = (load: CardLoad): Failure | null => {
     switch (load.state) {
         case 'refused':
+            return PASSED_REFUSALS.some((status) => status === load.status)
+                ? { code: load.code, status: load.status, retryable: false }
+                : { code: 'not_found', status: 404 };
         case 'unavailable':
             return load;
         case 'absent':
@@ -1049,6 +1055,7 @@ export const slotDataResponse = async (
             format: query.get('format') ?? 'csv',
             bundle: query.get('bundle') ?? 'true',
             pin,
+            stream: streamed !== null,
         });
         const headers = new Headers(NO_STORE);
 

@@ -39,22 +39,28 @@ export type DownloadSheetState = Pick<
  *
  * `bordered` draws both buttons small and bordered at their content width,
  * as the buttons of a row of actions, each with `buttonClassName`. `href`
- * makes the Download button a link to that file, for a page that has not
- * hydrated, with the same text, and disables the chevron, whose dialog needs
- * the page hydrated. `name` names the data the button downloads
- * in its accessible name.
+ * makes the Download button a link to that file, the same element before
+ * and after hydration, so a focused control keeps its focus. Before
+ * hydration the link serves a reader without JavaScript; once hydrated, a
+ * plain primary click runs the download instead, and a click with a
+ * modifier key follows the link. While a download runs the link is
+ * `aria-disabled` and ignores clicks. `hydrated` false disables the
+ * chevron, whose dialog needs the page hydrated. `name` names the data the
+ * button downloads in its accessible name.
  */
 const DatasetDownload = ({
     state,
     bordered = false,
     buttonClassName,
     href,
+    hydrated = true,
     name,
 }: {
     state: DownloadSheetState;
     bordered?: boolean;
     buttonClassName?: string;
     href?: string;
+    hydrated?: boolean;
     name?: string | null;
 }) => {
     const label = state.downloading
@@ -77,7 +83,29 @@ const DatasetDownload = ({
         <>
             <div className={styles.downloadRow}>
                 {href ? (
-                    <Button {...main} href={href} prefetch={false}>
+                    <Button
+                        {...main}
+                        href={href}
+                        prefetch={false}
+                        aria-disabled={state.downloading || undefined}
+                        onClick={(event) => {
+                            if (
+                                event.button !== 0 ||
+                                event.metaKey ||
+                                event.ctrlKey ||
+                                event.shiftKey ||
+                                event.altKey
+                            ) {
+                                return;
+                            }
+
+                            event.preventDefault();
+
+                            if (!state.downloading) {
+                                state.download();
+                            }
+                        }}
+                    >
                         {label}
                     </Button>
                 ) : (
@@ -93,7 +121,7 @@ const DatasetDownload = ({
                     aria-haspopup="dialog"
                     aria-expanded={state.optionsOpen}
                     data-open={state.optionsOpen}
-                    disabled={href !== undefined}
+                    disabled={!hydrated}
                     onClick={() => state.openOptions(true)}
                 />
             </div>

@@ -215,6 +215,20 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
     // A conversation of the viewer's own, which is no share.
     assert.equal(sharedCardAddress(undefined, 'cmp_9f8e'), null);
 
+    // A live embed the Library pins draws the card on the pin, so its file
+    // names it; a snapshot's slot serves its own pinned frame.
+    const pin = {
+        card: { component_id: 'cmp_9f8e', revision: 4 },
+        frame: { spec_id: 'spec_aid', content_version: 'cv 2' },
+    };
+    const pinned = { ...canvas, pins: { cmp_9f8e: pin } };
+
+    assert.deepEqual(sharedCardAddress(pinned, 'cmp_9f8e'), { ...SHARED, pin });
+    assert.deepEqual(sharedCardAddress({ ...pinned, live: false }, 'cmp_9f8e'), {
+        ...SHARED,
+        live: false,
+    });
+
     for (const share of [canvas, conversation, undefined]) {
         await fetchCardData(REF, options, { shared: sharedCardAddress(share, 'cmp_9f8e') });
     }
