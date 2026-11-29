@@ -6,6 +6,7 @@ import {
     type ArriveContext,
     type ArrivingCard,
     arrive,
+    columnTarget,
     dragTarget,
     type DropTarget,
     emptyRows,
@@ -1036,6 +1037,103 @@ describe('drag', () => {
             }
         }
         assert.deepEqual([...kinds].toSorted(), ['cell', 'row', 'stack']);
+    });
+});
+
+describe('a drag on a board drawn in one column', () => {
+    // Reading order a, b, c, d, e. At 21 columns `a`, `b` and `c` wrap to a
+    // line each, and `d` and `e` are a stack.
+    const board = (): RowsState => ({
+        rows: [[['a'], ['b'], ['c']], [['d', 'e']]],
+        size: Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((id) => [id, { w: 20, h: 9 }])),
+        drawn: {},
+    });
+    const COLS = 21;
+    const dropAt = (state: RowsState, id: string, col: number, row: number) => {
+        const target = columnTarget(state, id, { col, row }, null, COLS);
+        assert.ok(target, `${id} at ${row}`);
+        return moveTo(state, id, target);
+    };
+    // The gap under a card in the column drawn without the dragged card.
+    const under = (state: RowsState, id: string, above: string) => {
+        const rect = rectsOf(remove(state, id), COLS, { column: true }).rects[above];
+        return rect.row + rect.h + GAP / 2;
+    };
+
+    const drops: { name: string; id: string; above: string; rows: string[][][] }[] = [
+        {
+            name: 'between two cells of a row lands between them',
+            id: 'e',
+            above: 'b',
+            rows: [[['a'], ['b'], ['e'], ['c']], [['d']]],
+        },
+        {
+            name: 'between two cards of a stack joins the stack',
+            id: 'a',
+            above: 'd',
+            rows: [[['b'], ['c']], [['d', 'a', 'e']]],
+        },
+        {
+            name: 'under the last card lands after its cell',
+            id: 'b',
+            above: 'e',
+            rows: [
+                [['a'], ['c']],
+                [['d', 'e'], ['b']],
+            ],
+        },
+        {
+            name: 'moving later lands after the card it follows, in that row',
+            id: 'a',
+            above: 'c',
+            rows: [[['b'], ['c'], ['a']], [['d', 'e']]],
+        },
+    ];
+    for (const { name, id, above, rows } of drops) {
+        test(`a drop ${name}, wherever the pointer is across the card`, () => {
+            const state = board();
+            for (const col of [1, 10, 19]) {
+                assert.deepEqual(dropAt(state, id, col, under(state, id, above)).rows, rows);
+            }
+        });
+    }
+
+    test('a drop over the first card lands first, and one on its own place moves nothing', () => {
+        const state = board();
+        assert.deepEqual(dropAt(state, 'c', 10, 0).rows, [[['c'], ['a'], ['b']], [['d', 'e']]]);
+        const own = rectsOf(state, COLS, { column: true }).rects.c;
+        assert.equal(dropAt(state, 'c', 10, own.row + 1), state);
+        assert.equal(dropAt(state, 'c', 10, own.row - GAP / 2), state);
+    });
+
+    test('a lower point never lands a card earlier, and every place can be reached', () => {
+        const state = board();
+        const { height } = rectsOf(state, COLS, { column: true });
+        for (const id of readingOrder(state.rows)) {
+            const places: number[] = [];
+            for (let row = -1; row <= height + 1; row += 0.5) {
+                places.push(readingOrder(dropAt(state, id, 10, row).rows).indexOf(id));
+            }
+            assert.deepEqual(
+                places,
+                places.toSorted((p, q) => p - q),
+                id,
+            );
+            assert.deepEqual([...new Set(places)], [0, 1, 2, 3, 4], id);
+        }
+    });
+
+    test('the target holds until the pointer is well past the middle of a card', () => {
+        const state = board();
+        const first = rectsOf(remove(state, 'e'), COLS, { column: true }).rects.a;
+        const middle = first.row + first.h / 2;
+        const before = columnTarget(state, 'e', { col: 10, row: middle - 0.25 }, null, COLS);
+        assert.deepEqual(before, { type: 'cell', row: 0, index: 0 });
+        const near = columnTarget(state, 'e', { col: 10, row: middle + 0.25 }, before, COLS);
+        assert.deepEqual(near, before, 'a quarter cell past the middle holds');
+        const past = columnTarget(state, 'e', { col: 10, row: middle + 1 }, before, COLS);
+        assert.deepEqual(past, { type: 'cell', row: 0, index: 1 });
+        assert.deepEqual(columnTarget(state, 'e', { col: 10, row: middle + 1 }, past, COLS), past);
     });
 });
 

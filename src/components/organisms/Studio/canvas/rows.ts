@@ -827,6 +827,60 @@ export const dragTarget = (
     return deep ? raw : prev;
 };
 
+// The target that puts a card at `index` of the reading order of the other
+// cards. Moving earlier it lands just before the card it comes to precede,
+// and moving later just after the card it comes to follow: inside that
+// card's stack when the place is between two of its cards, otherwise as a
+// cell beside it in its row, as `step` moves a card.
+const orderTarget = (state: RowsState, id: string, index: number): DropTarget | null => {
+    const own = readingOrder(state.rows).indexOf(id);
+    if (index === own) return originOf(state, id);
+    const { rows } = detach(state.rows, id);
+    const others = readingOrder(rows);
+    const earlier = index < own;
+    const at = locate(rows, others[earlier ? index : index - 1]);
+    if (!at) return null;
+    const { r, c, k } = at;
+    if (earlier) {
+        return k > 0
+            ? { type: 'stack', row: r, cell: c, index: k }
+            : { type: 'cell', row: r, index: c };
+    }
+    return k < rows[r][c].length - 1
+        ? { type: 'stack', row: r, cell: c, index: k + 1 }
+        : { type: 'cell', row: r, index: c + 1 };
+};
+
+/**
+ * Where a card dragged to `point` lands on a board drawn in one column
+ * (oneColumn). The height of the point alone picks the place in reading
+ * order, above or below the middle of each other card, and the target names
+ * that place in the rows as saved (orderTarget). Inside its own place the
+ * card stays there, and the target stays `prev` until the pointer is `DEEP`
+ * cells past the middle of a card, as in dragTarget.
+ */
+export const columnTarget = (
+    state: RowsState,
+    id: string,
+    point: Point,
+    prev: DropTarget | null,
+    cols: number,
+): DropTarget | null => {
+    if (!state.size[id]) return null;
+    const own = rectsOf(state, cols, { column: true }).rects[id];
+    if (own && point.row >= own.row && point.row < own.row + own.h) return originOf(state, id);
+    const without = withRows(state, detach(state.rows, id).rows);
+    const { rects } = rectsOf(without, cols, { column: true });
+    const others = readingOrder(without.rows);
+    const placeAt = (row: number) =>
+        others.filter((other) => rects[other].row + rects[other].h / 2 < row).length;
+    const raw = placeAt(point.row);
+    const held = prev ? readingOrder(moveTo(state, id, prev).rows).indexOf(id) : -1;
+    if (raw === held) return prev;
+    const deep = placeAt(point.row - DEEP) === raw && placeAt(point.row + DEEP) === raw;
+    return prev && !deep ? prev : orderTarget(state, id, raw);
+};
+
 const sameRows = (a: string[][][], b: string[][][]) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
