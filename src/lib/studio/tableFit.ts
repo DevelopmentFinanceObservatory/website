@@ -27,8 +27,8 @@ export const CELL_PX = 20;
  *  takes this value. */
 export const TABLE_WIDTH_DEFAULT = 22;
 
-/** Body rows a table shows until a reader picks another count; past it, a
- *  "Show all" control. */
+/** Body rows a table shows until a reader picks another count. A longer
+ *  table has a "Show all" control. */
 export const TABLE_ROWS_COLLAPSED = 10;
 
 /** The fewest body rows a table's grip shows. A table with no more rows
@@ -378,39 +378,57 @@ export const shownFor = (height: number, { floor, total, heightAt }: ShownBand):
     return best;
 };
 
+/** What a table card reports and shows: its height in cells, the body rows
+ *  it shows, the spare cells under the last row, and its band. */
+export type ShownFit = {
+    rows: number;
+    shown: number;
+    spare: number;
+    flex: { min: number; max: number; ideal: number; tidyMin: number };
+};
+
 /**
  * What a table card reports with `shown` body rows, and the rows it shows.
+ * The card's height is the height its rows need plus `spare` whole cells.
  *
  * - The band runs from the height at the floor to the height with every row
- *   and its pad.
+ *   and its pad. `tidyMin` is the height of the rows shown, so Tidy never
+ *   hides a row.
  * - An `ask` within the band takes the most rows that fit it, and the card
- *   takes the height asked. The space under the last row is less than one
- *   row's step, or at most `pad` rows with every row shown, and sits at the
- *   foot.
- * - Without an ask the card keeps the height it holds (`held`) while that
- *   height shows the same rows, and takes the height `shown` needs
- *   otherwise.
+ *   takes the height asked. The spare is the ask less the height those rows
+ *   need.
+ * - A `held` height, the one the card loaded with, sets the spare when it is
+ *   the need plus 0 to `pad` cells, and sets it to 0 otherwise.
+ * - Otherwise the card takes the need plus the `spare` it carries, so a
+ *   change in the need moves the card by that change.
  */
 export const shownFit = (
     band: ShownBand,
     shown: number,
-    ask?: number,
-    held?: number,
-): { rows: number; shown: number; flex: { min: number; max: number; ideal: number } } => {
+    { ask, held, spare = 0 }: { ask?: number; held?: number; spare?: number } = {},
+): ShownFit => {
     const { total, heightAt, pad } = band;
     const own = heightAt(shown);
-    const flex = { min: heightAt(band.floor), max: heightAt(total) + pad, ideal: own };
+    const min = heightAt(band.floor);
+    const max = heightAt(total) + pad;
+    const flex = (rows: number) => ({
+        min,
+        max,
+        ideal: heightAt(rows),
+        tidyMin: heightAt(rows),
+    });
 
     if (ask !== undefined) {
-        const rows = Math.min(Math.max(Math.round(ask), flex.min), flex.max);
+        const rows = Math.min(Math.max(Math.round(ask), min), max);
+        const picked = shownFor(rows, band);
 
-        return { rows, shown: shownFor(rows, band), flex };
+        return { rows, shown: picked, spare: rows - heightAt(picked), flex: flex(picked) };
     }
 
-    const top = shown < total ? heightAt(shown + 1) - 1 : own + pad;
-    const keeps = held !== undefined && held >= own && held <= top;
+    const kept =
+        held === undefined ? Math.max(0, spare) : held >= own && held <= own + pad ? held - own : 0;
 
-    return { rows: keeps ? held : own, shown, flex };
+    return { rows: own + kept, shown, spare: kept, flex: flex(shown) };
 };
 
 // The foot's height: the left-out line over a one-line source line, or the

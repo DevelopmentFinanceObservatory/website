@@ -239,7 +239,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [],
     );
 
-    // A whole number of rows, at least one; the card clamps it to its own
+    // A whole number of rows, at least one. The card clamps it to its own
     // row count.
     const setShownRows = useCallback(
         (id: string, rows: number) =>

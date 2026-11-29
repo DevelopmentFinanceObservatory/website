@@ -130,8 +130,8 @@ for (const [name, widget, view, min, max] of WIDTHS) {
     });
 }
 
-// Tidy stops a key number where its foot still sits on one line, above the
-// grip's minimum. Every other card's floor is its minimum.
+// Tidy stops a key number where its foot sits on one line, above the grip's
+// minimum. Every other card's floor is its minimum.
 const FLOORS: [name: string, widget: Widget, view: CardView | null, floor: number][] = [
     ['a key number', stat, null, 18],
     ['a line chart', chart, 'chart-line', 16],
@@ -139,7 +139,7 @@ const FLOORS: [name: string, widget: Widget, view: CardView | null, floor: numbe
 ];
 
 for (const [name, widget, view, floor] of FLOORS) {
-    test(`Tidy narrows ${name} to ${floor} cells at most`, () => {
+    test(`Tidy narrows ${name} to no fewer than ${floor} cells`, () => {
         assert.equal(tidyFloor(widget, view), floor);
     });
 }

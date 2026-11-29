@@ -88,7 +88,9 @@ export const SPAN_MAX: Record<Widget['kind'], { w: number; h: number }> = {
 
 // The width from which a key number's Built with mark sits beside its
 // source. Tidy narrows a key number no further than this of its own accord
-// (tidyFloor), so only the reader's grip puts it in the wrapping form.
+// (tidyFloor), so only the reader's grip puts it in the wrapping form. The
+// stylesheet states the same width as $stat-narrow-below in
+// CardChrome.module.scss. A change to one changes the other.
 export const KEY_NUMBER_ONE_LINE_W = 18;
 
 // Rows of empty space a table or a note may carry at its foot over what its

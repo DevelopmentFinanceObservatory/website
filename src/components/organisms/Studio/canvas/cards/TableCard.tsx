@@ -41,8 +41,8 @@ const blockHeight = (element: Element | null): number => {
     );
 };
 
-// A body row's height in px: the second row's, which has the plain padding
-// and its rule (the first has more padding on top, the last no rule).
+// A body row's height in px, read from the second row, which has the plain
+// padding and its rule (the first has more padding on top, the last no rule).
 const rowPitch = (table: HTMLTableElement): number => {
     const row = table.tBodies[0]?.rows[1];
 
@@ -55,14 +55,17 @@ const rowPitch = (table: HTMLTableElement): number => {
 //
 // The card shows the first `shown` body rows (tableFit's rowsShown), and a
 // control under them shows every row or goes back to fewer (showControl).
-// The count is the card's shape, as a ranking's row pitch is: a height
+// The count is the card's shape, as a ranking's row pitch is. A height
 // asked of the card (`ask`, in cells) becomes the most rows that fit it,
 // reported through `onShown` with a settled fit that echoes the ask
 // (shownFit). Without `onShown` (a read-only sheet) the count lives in the
-// card and starts at `shown`. A height the card holds (`heightCells`) is
-// kept while it shows the same rows. A table with no more rows than
-// TABLE_ROWS_FLOOR has one height, and may carry CONTENT_PAD rows at its
-// foot.
+// card and starts at `shown`. The card's height is its rows' need plus a
+// spare in whole cells. The spare is what an answered ask leaves under the
+// last row, or the cells the loaded height (`loadedCells`) holds over the
+// need at the first measurement with fonts ready, up to CONTENT_PAD. A new
+// width or a press on the control sets it to 0. A table with no more rows
+// than TABLE_ROWS_FLOOR has one height, and may carry CONTENT_PAD rows at
+// its foot.
 //
 // The card measures its blocks and asks the sheet for that many cells
 // through `onFit` (lib/studio/tableFit estimates it at spawn). Nothing
@@ -72,7 +75,7 @@ const rowPitch = (table: HTMLTableElement): number => {
 const TableCard = ({
     widget,
     widthCells,
-    heightCells,
+    loadedCells,
     onFit,
     shown,
     onShown,
@@ -81,10 +84,14 @@ const TableCard = ({
 }: {
     widget: TableWidget;
     widthCells: number;
-    heightCells?: number;
+    // The height the card holds from a save, absent on a card that has
+    // fitted (a change of view mounts the table with none).
+    loadedCells?: number;
     onFit: (report: FitReport) => void;
     shown?: number;
-    onShown?: (rows: number) => void;
+    // `by` names who set the count: a reader's press on the control, or the
+    // card's answer to an ask.
+    onShown?: (rows: number, by: 'press' | 'ask') => void;
     ask?: number;
 } & CardExtras) => {
     const { view } = useMemo(() => tableDisplay(widget), [widget]);
@@ -94,14 +101,23 @@ const TableCard = ({
     // save, an undo).
     const [picked, setPicked] = useState(shown);
     const [lastShown, setLastShown] = useState(shown);
+    // The count "Show all" was pressed at, which "Show fewer" goes back to.
+    const [fewer, setFewer] = useState<number | null>(null);
+    // The last count the card sent through `onShown`. A `shown` that differs
+    // from it comes from outside the card (an undo, a load), and clears the
+    // count "Show fewer" goes back to.
+    const [sent, setSent] = useState<number | null>(null);
 
     if (shown !== lastShown) {
         setLastShown(shown);
         setPicked(shown);
-    }
 
-    // The count "Show all" was pressed at, which "Show fewer" goes back to.
-    const [fewer, setFewer] = useState<number | null>(null);
+        if (shown === sent) {
+            setSent(null);
+        } else {
+            setFewer(null);
+        }
+    }
     const count = rowsShown(total, picked);
     const control = showControl(total, count, fewer);
     const order = useMemo(() => sortOrder(view.rows, view.numeric, sort), [view, sort]);
@@ -109,23 +125,26 @@ const TableCard = ({
     const repeated = useMemo(() => repeatedNames(view, visible), [view, visible]);
 
     const pick = useCallback(
-        (rows: number) => {
+        (rows: number, by: 'press' | 'ask') => {
             setPicked(rows);
-            onShown?.(rows);
+
+            if (onShown) {
+                setSent(rows);
+                onShown(rows, by);
+            }
         },
         [onShown],
     );
 
-    // The card's height in cells, read when it measures. It is the fit's own
-    // output, so it stays out of the measuring token.
-    const heightRef = useRef(heightCells);
+    // The cells the card carries under its last row (shownFit). It is the
+    // fit's own output, so it stays out of the measuring token.
+    const spareRef = useRef(0);
+    // The height the card loaded with, which sets the spare once, at the
+    // first measurement with fonts ready. Null once that has happened, or
+    // once an ask, a press or a new width has set the spare first.
+    const loadedRef = useRef<number | null>(loadedCells ?? null);
 
-    useEffect(() => {
-        heightRef.current = heightCells;
-    }, [heightCells]);
-
-    // The width of the last measurement. The held height is kept only at
-    // that width, or at the first measurement, where it is the restored one.
+    // The width of the last measurement. A new width sets the spare to 0.
     const measuredWidthRef = useRef<number | null>(null);
 
     const cardRef = useRef<HTMLElement>(null);
@@ -181,7 +200,7 @@ const TableCard = ({
                 return contentFit(rows, rows + CONTENT_PAD);
             }
 
-            // The height at another count: every body row past the floor has one
+            // The height at another count. Every body row past the floor has one
             // pitch, and the control's block comes and goes with showControl. An
             // absent control is taken at its design size.
             const more = moreRef.current;
@@ -197,26 +216,34 @@ const TableCard = ({
                             controlPx,
                 );
 
-            const sameWidth =
-                measuredWidthRef.current == null || measuredWidthRef.current === widthCells;
+            if (measuredWidthRef.current != null && measuredWidthRef.current !== widthCells) {
+                spareRef.current = 0;
+                loadedRef.current = null;
+            }
 
             measuredWidthRef.current = widthCells;
 
             const fit = shownFit(
                 { floor: Math.min(TABLE_ROWS_FLOOR, total), total, heightAt, pad: CONTENT_PAD },
                 count,
-                ask,
-                sameWidth ? heightRef.current : undefined,
+                { ask, held: loadedRef.current ?? undefined, spare: spareRef.current },
             );
+
+            // Until the fonts are ready the loaded height is held and the
+            // spare is not set, since the fallback face measures differently.
+            if (ask !== undefined || fontsReady) {
+                spareRef.current = fit.spare;
+                loadedRef.current = null;
+            }
 
             if (fit.shown !== count) {
                 setFewer(null);
-                pick(fit.shown);
+                pick(fit.shown, 'ask');
             }
 
             return { rows: fit.rows, settled: true, shaped: true, flex: fit.flex, asked: ask };
         },
-        [total, count, fewer, ask, widthCells, pick],
+        [total, count, fewer, ask, widthCells, fontsReady, pick],
     );
 
     // One value per set of measuring inputs. Sorting reorders rows of one
@@ -408,8 +435,10 @@ const TableCard = ({
                     aria-expanded={control.label === 'fewer'}
                     data-no-export=""
                     onClick={() => {
+                        spareRef.current = 0;
+                        loadedRef.current = null;
                         setFewer(control.label === 'all' ? count : null);
-                        pick(control.to);
+                        pick(control.to, 'press');
                     }}
                 >
                     {control.label === 'fewer' ? 'Show fewer' : `Show all ${total} rows`}

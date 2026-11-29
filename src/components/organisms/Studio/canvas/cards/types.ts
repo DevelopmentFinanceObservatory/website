@@ -12,11 +12,15 @@ export type FitReport = {
     // False for a first pass that a later one corrects (a ranking before
     // Chart.js lays out).
     settled: boolean;
-    // True when the height follows a stored shape (a ratio or a row pitch);
-    // false for a table, key number, note or sparkline.
+    // True when the height follows a stored shape: a chart's ratio, a
+    // ranking's row pitch, or the rows a table of more than three rows shows.
+    // False for a table of three rows or fewer, a key number, a note or a
+    // sparkline.
     shaped: boolean;
-    // The heights the card can take at `width`.
-    flex: { min: number; max: number; ideal: number };
+    // The heights the card can take at `width`. `tidyMin` is the least height
+    // Tidy gives the card, which a table sets at the height of the rows it
+    // shows, so Tidy never hides a row. Absent means `min`.
+    flex: { min: number; max: number; ideal: number; tidyMin?: number };
     // The `ask` this report answers, echoed.
     asked?: number;
 };

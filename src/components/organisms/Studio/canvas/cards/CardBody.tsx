@@ -23,9 +23,11 @@ type CardBodyProps = {
     // The card's own width when it is drawn narrower (a view narrower than
     // the card); its form follows this width.
     ownWidth?: number;
-    // The card's current height in cells. A chart keeps it while it fits, a
-    // table while it shows the same rows.
+    // The card's current height in cells, which a chart keeps while it fits.
     heightCells?: number;
+    // The height a card opened from a save holds until its first fit, which
+    // a table reads for the spare cells under its rows (TableCard).
+    loadedCells?: number;
     onFit: (report: FitReport) => void;
     // A chart's plot ratio or a ranking's row pitch when one is set, and
     // where a height asked of the card (`ask`, in cells) reports the shape
@@ -39,7 +41,7 @@ type CardBodyProps = {
     // count is reported (see TableCard). Absent on a read-only sheet, where
     // the count lives in the card.
     shown?: number;
-    onShown?: (rows: number) => void;
+    onShown?: (rows: number, by: 'press' | 'ask') => void;
     extras: CardExtras;
 };
 
@@ -58,6 +60,7 @@ const CardBody = ({
     widthCells,
     ownWidth,
     heightCells,
+    loadedCells,
     onFit,
     ratio,
     onRatio,
@@ -88,7 +91,7 @@ const CardBody = ({
                 key={view}
                 widget={tableOf(widget)}
                 widthCells={widthCells}
-                heightCells={heightCells}
+                loadedCells={loadedCells}
                 onFit={onFit}
                 shown={shown}
                 onShown={onShown}
@@ -125,7 +128,7 @@ const CardBody = ({
         <TableCard
             widget={widget}
             widthCells={widthCells}
-            heightCells={heightCells}
+            loadedCells={loadedCells}
             onFit={onFit}
             shown={shown}
             onShown={onShown}

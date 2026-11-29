@@ -303,43 +303,79 @@ test('a height asked of a table takes the most whole rows that fit it', () => {
         heightAt: (rows: number) => 10 + Math.ceil(rows * 1.4),
         pad: 3,
     };
-    const flex = (ideal: number) => ({ min: 15, max: 30, ideal });
+    const flex = (shown: number) => ({
+        min: 15,
+        max: 30,
+        ideal: band.heightAt(shown),
+        tidyMin: band.heightAt(shown),
+    });
 
-    const asked: [ask: number, rows: number, shown: number][] = [
-        [20, 20, 7],
-        // Short of the next row: the card takes the height, the spare at its foot.
-        [21, 21, 7],
-        [22, 22, 8],
+    // `ideal` and `tidyMin` are the height of the rows the card shows,
+    // whatever the ask and the count it arrived with.
+    const asked: [ask: number, rows: number, shown: number, spare: number][] = [
+        [20, 20, 7, 0],
+        // Short of the next row, the card takes the height with the spare at its foot.
+        [21, 21, 7, 1],
+        [22, 22, 8, 0],
         // Clamped to the band: the floor, and every row with its pad.
-        [5, 15, 3],
-        [99, 30, 12],
+        [5, 15, 3, 0],
+        [99, 30, 12, 3],
     ];
 
-    for (const [ask, rows, shown] of asked) {
+    for (const [ask, rows, shown, spare] of asked) {
         assert.deepEqual(
-            shownFit(band, 5, ask),
-            { rows, shown, flex: flex(band.heightAt(5)) },
+            shownFit(band, 5, { ask, spare: 2 }),
+            { rows, shown, spare, flex: flex(shown) },
             `ask ${ask}`,
         );
     }
 
-    const held: [shown: number, held: number | undefined, rows: number][] = [
-        [7, undefined, 20],
-        // A held height that shows the same rows stays.
-        [7, 21, 21],
-        [7, 22, 20],
-        [7, 19, 20],
-        [12, 30, 30],
-        [12, 31, 27],
+    const kept: [shown: number, held: number | undefined, spare: number, rows: number][] = [
+        [7, undefined, 0, 20],
+        // The card carries its spare under the rows it needs.
+        [7, undefined, 1, 21],
+        // A loaded height of the need plus 0 to the pad sets the spare.
+        [7, 22, 0, 22],
+        [7, 23, 0, 23],
+        [7, 24, 0, 20],
+        [7, 19, 2, 20],
+        [12, 30, 0, 30],
+        [12, 31, 0, 27],
     ];
 
-    for (const [shown, height, rows] of held) {
+    for (const [shown, held, spare, rows] of kept) {
         assert.deepEqual(
-            shownFit(band, shown, undefined, height),
-            { rows, shown, flex: flex(band.heightAt(shown)) },
-            `${shown} rows holding ${height}`,
+            shownFit(band, shown, { held, spare }),
+            {
+                rows,
+                shown,
+                spare: rows - band.heightAt(shown),
+                flex: flex(shown),
+            },
+            `${shown} rows holding ${held} with spare ${spare}`,
         );
     }
+});
+
+test('a table follows its need plus the spare it carries', () => {
+    const band = (extra: number) => ({
+        floor: 3,
+        total: 40,
+        heightAt: (rows: number) => extra + Math.ceil(rows * 1.4),
+        pad: 3,
+    });
+    const tall = band(12);
+    const short = band(10);
+
+    // A note two cells tall goes, and the card with no spare takes its new need.
+    assert.equal(shownFit(short, 8, { spare: 0 }).rows, short.heightAt(8));
+    // A loaded table of 40 rows at its collapsed count, two cells over its need,
+    // where the next row starts one cell over.
+    assert.equal(tall.heightAt(11) - tall.heightAt(10), 2);
+    const loaded = shownFit(tall, 10, { held: tall.heightAt(10) + 2 });
+    assert.deepEqual([loaded.rows, loaded.shown, loaded.spare], [tall.heightAt(10) + 2, 10, 2]);
+    // The spare holds as the need changes beneath it.
+    assert.equal(shownFit(short, 10, { spare: loaded.spare }).rows, short.heightAt(10) + 2);
 });
 
 test('a table wider than its card makes room for the scrollbar', () => {

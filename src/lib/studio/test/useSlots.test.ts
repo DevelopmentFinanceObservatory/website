@@ -622,3 +622,22 @@ test('an outline arriving after Tidy keeps Undo, which keeps the outline, and it
     hook.unmount();
     plain.unmount();
 });
+
+test("a reader's change that moves no row ends Undo and keeps the tidied rows", async () => {
+    // Key numbers of turns 1 and 2 on rows of their own, which Tidy merges.
+    const hook = ghostBoard({ widgets: [card('a', 1), card('b', 2)], coming: [], viewCols: 64 });
+
+    await hook.settle();
+    assert.equal(hook.result().slots.actions.tidy(), 'changed');
+    await hook.settle();
+    assert.equal(hook.result().slots.canUndo, true);
+
+    const tidied = hook.result().slots.rows;
+
+    hook.result().slots.endUndo();
+    await hook.settle();
+    assert.equal(hook.result().slots.canUndo, false);
+    assert.equal(hook.result().slots.rows, tidied);
+    assert.equal(hook.result().slots.actions.undo(), 'unchanged');
+    hook.unmount();
+});
