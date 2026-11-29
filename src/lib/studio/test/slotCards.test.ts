@@ -14,6 +14,7 @@ import {
 } from '../../chat/apisShares.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import { studioShareBody } from '../../chat/sharePayload.ts';
+import { cachedPinCheck } from '../../library/chartData.ts';
 import { publishedCards } from '../../library/publish.ts';
 import {
     liveCardsRefusal,
@@ -32,6 +33,9 @@ import { APIS, componentRead, DATASET_FRAME, MOVED_FRAME } from './fixtures/comp
 type Call = { method: string; path: string; headers: Headers; signal?: AbortSignal | null };
 
 beforeEach(nextCache.clear);
+
+// The data route's pin check, as the share's card-data route gives it.
+const checkPin = cachedPinCheck('Ab3dEf7h');
 
 const NOTE = { kind: 'text', id: 'n1', turn: 1, title: 'Mine', body: 'Words' };
 
@@ -605,8 +609,11 @@ test('a card route with no slot, or a slot dfo-apis does not have, is 404', asyn
     const { deps, calls } = depsOf(recordOf('live'));
     const cases: [string, Response][] = [
         ['no slot', await slotRefreshResponse(deps, 'Ab3dEf7h', null)],
-        ['no slot', await slotDataResponse(deps, 'Ab3dEf7h', new URLSearchParams())],
-        ['slot 0', await slotDataResponse(deps, 'Ab3dEf7h', new URLSearchParams({ slot: '0' }))],
+        ['no slot', await slotDataResponse(deps, 'Ab3dEf7h', new URLSearchParams(), checkPin)],
+        [
+            'slot 0',
+            await slotDataResponse(deps, 'Ab3dEf7h', new URLSearchParams({ slot: '0' }), checkPin),
+        ],
         // dfo-apis answers 404 not_found for a slot the share has not had.
         ['slot 2', await slotRefreshResponse(deps, 'Ab3dEf7h', 2)],
         ['no such share', await slotRefreshResponse(deps, 'Zz9yXx8w', 1)],
@@ -677,7 +684,12 @@ test("a snapshot card's refresh and rows come from its slot, on the frame the sl
     assert.equal(refreshed.status, 200);
     assert.deepEqual((await refreshed.json()).card.payload.provenance.inputs, [MOVED_FRAME]);
 
-    const file = await slotDataResponse(deps, 'Ab3dEf7h', new URLSearchParams({ slot: '1' }));
+    const file = await slotDataResponse(
+        deps,
+        'Ab3dEf7h',
+        new URLSearchParams({ slot: '1' }),
+        checkPin,
+    );
 
     assert.equal(file.status, 200);
     assert.equal(
@@ -705,6 +717,7 @@ test("a live card's rows come from the slot data route in the format and bundle 
                 deps,
                 'Ab3dEf7h',
                 new URLSearchParams({ slot: '1', ...query }),
+                checkPin,
             );
             const name = `${served.content_version} ${JSON.stringify(query)}`;
 
@@ -744,6 +757,7 @@ test("dfo-apis' refusal of a live card's format or bundle comes back as a proble
         refusing,
         'Ab3dEf7h',
         new URLSearchParams({ slot: '1', format: 'json', bundle: 'true' }),
+        checkPin,
     );
 
     assert.equal(response.status, 400);
@@ -805,6 +819,7 @@ for (const [label, file, expected] of [
             fileDeps(file),
             'Ab3dEf7h',
             new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false' }),
+            checkPin,
         );
 
         assert.deepEqual(
@@ -819,7 +834,7 @@ for (const [label, file, expected] of [
     });
 }
 
-test("a card's data file names a pin of all four values to dfo-apis, and refuses any other set", async () => {
+test("a card's data file names a pin of all four values to dfo-apis, reads the card on it once, and refuses any other set", async () => {
     const pin = {
         component_id: 'cmp_a',
         revision: '2',
@@ -827,20 +842,34 @@ test("a card's data file names a pin of all four values to dfo-apis, and refuses
         content_version: DATASET_FRAME.content_version,
     };
     const { deps, calls } = depsOf(recordOf('snapshot'));
-    const file = await slotDataResponse(
-        deps,
-        'Ab3dEf7h',
-        new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false', ...pin }),
-    );
+    const download = () =>
+        slotDataResponse(
+            deps,
+            'Ab3dEf7h',
+            new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false', ...pin }),
+            checkPin,
+        );
+    const fileRead = `/api/presentation/shares/Ab3dEf7h/slots/1/data?format=csv&bundle=false&${new URLSearchParams(pin)}`;
 
-    assert.equal(file.status, 200);
+    assert.equal((await download()).status, 200);
     assert.deepEqual(
         calls.map(({ path }) => path),
         [
+            '/api/presentation/shares/Ab3dEf7h',
             `/api/presentation/shares/Ab3dEf7h/slots/1?${new URLSearchParams(pin)}`,
-            `/api/presentation/shares/Ab3dEf7h/slots/1/data?format=csv&bundle=false&${new URLSearchParams(pin)}`,
+            fileRead,
         ],
     );
+
+    // A second download of the card on the same frame reads only the file.
+    calls.length = 0;
+    assert.equal((await download()).status, 200);
+    assert.deepEqual(
+        calls.map(({ path }) => path),
+        [fileRead],
+    );
+
+    calls.length = 0;
 
     for (const query of [
         { spec_id: pin.spec_id, content_version: pin.content_version },
@@ -853,6 +882,7 @@ test("a card's data file names a pin of all four values to dfo-apis, and refuses
             deps,
             'Ab3dEf7h',
             new URLSearchParams({ slot: '1', ...query }),
+            checkPin,
         );
 
         assert.deepEqual(
@@ -862,33 +892,53 @@ test("a card's data file names a pin of all four values to dfo-apis, and refuses
         );
     }
 
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 0);
 });
 
-test('a pinned data file dfo-apis answers on another frame is 502, with no file read and nothing stored', async () => {
-    const pin = {
-        component_id: 'cmp_a',
-        revision: '2',
-        spec_id: DATASET_FRAME.spec_id,
-        content_version: DATASET_FRAME.content_version,
-    };
-    const { deps, calls } = depsOf(recordOf('live'), MOVED_FRAME);
-    const response = await slotDataResponse(
-        deps,
-        'Ab3dEf7h',
-        new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false', ...pin }),
-    );
+for (const [label, mode, served, revision, expected] of [
+    [
+        'a live slot that answers another frame is 502',
+        'live',
+        MOVED_FRAME,
+        '2',
+        { status: 502, code: 'backend_invalid', cardReads: 1 },
+    ],
+    [
+        'a snapshot pin of another card than the slot holds is 404 before any slot read',
+        'snapshot',
+        DATASET_FRAME,
+        '3',
+        { status: 404, code: 'frame_not_served', cardReads: 0 },
+    ],
+] as const) {
+    test(`a pinned data file: ${label}, with no file read and nothing stored`, async () => {
+        const pin = {
+            component_id: 'cmp_a',
+            revision,
+            spec_id: DATASET_FRAME.spec_id,
+            content_version: DATASET_FRAME.content_version,
+        };
+        const { deps, calls } = depsOf(recordOf(mode), served);
+        const response = await slotDataResponse(
+            deps,
+            'Ab3dEf7h',
+            new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false', ...pin }),
+            checkPin,
+        );
 
-    assert.deepEqual(
-        [
-            response.status,
-            (await response.json()).code,
-            response.headers.get('cache-control'),
-            calls.filter(({ path }) => path.includes('/data?')).length,
-        ],
-        [502, 'backend_invalid', 'no-store', 0],
-    );
-});
+        assert.deepEqual(
+            {
+                status: response.status,
+                code: (await response.json()).code,
+                cardReads: calls.filter(({ path }) => path.includes('/slots/1?')).length,
+            },
+            expected,
+        );
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        assert.equal(calls.filter(({ path }) => path.includes('/data?')).length, 0);
+        assert.ok(![...nextCache.stored.keys()].some((key) => key.includes('share-card,')));
+    });
+}
 
 test('a failed data file read answers under the status it calls for', () => {
     const answers = [

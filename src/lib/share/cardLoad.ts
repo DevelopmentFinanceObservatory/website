@@ -116,6 +116,17 @@ export const slotTargetOf = (record: ShareRecord, slot: number): SlotTarget | nu
     return held.frame ? { slot, card, frame: held.frame } : null;
 };
 
+/** Whether a read of `target` can serve `pin`. A snapshot's slots keep their
+ *  cards, so a snapshot target, which names a frame, serves only pins of the
+ *  card it holds, and null, a slot that holds no card, serves none. A live
+ *  slot can move to a newer revision than its record names, so a live
+ *  target leaves the pin to dfo-apis. */
+export const snapshotHoldsPin = (target: SlotTarget | null, pin: SlotPin): boolean =>
+    target !== null &&
+    (target.frame === null ||
+        (target.card.component_id === pin.card.component_id &&
+            target.card.revision === pin.card.revision));
+
 const sameFrame = (a: FrameRef, b: FrameRef): boolean =>
     a.spec_id === b.spec_id && a.content_version === b.content_version;
 

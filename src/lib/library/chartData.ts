@@ -17,7 +17,9 @@
  * The page draws each table from its card's load. Its Download Data sheet
  * reads the share's data route (`slotDataResponse`) pinned to the card and
  * frame that load drew, and its Dataset block and embed code name the CSV
- * route on the same pin, which serves the file through that route. Either
+ * route on the same pin, which serves the file through that route. Both
+ * routes check the pin through these entries (`cachedPinCheck`), so a
+ * snapshot card's download reads only its file once the page has drawn it. Either
  * file holds the page's values from any server, whatever the slot serves by
  * then. Each card is read on its own, so a card that fails, or is slow, leaves the others'
  * tables standing. The page waits `PAGE_DEADLINE_MS` for the reads and
@@ -55,16 +57,20 @@ import {
     loadCards,
     type SlotTarget,
     slotTargetOf,
+    snapshotHoldsPin,
 } from '../share/cardLoad.ts';
 import type { SharedCardAddress } from '../studio/cardDownload.ts';
 import { formatPeriod } from '../studio/period.ts';
 import { problem } from '../proxy/problem.ts';
 import {
     PASSED_REFUSALS,
+    type PinCheck,
+    pinLoadFailure,
     readFailureResponse,
     shownDataCardIds,
     shownPageCards,
     slotDataResponse,
+    slotPinCheck,
 } from '../studio/slotCards.ts';
 import { DFO_ORGANIZATION, SITE_NAME, SITE_ORIGIN } from '../site.ts';
 import {
@@ -368,6 +374,42 @@ export const cachedShareCards = (backend: SharesBackend, shareId: string): Promi
             tags: [libraryShareTag(shareId)],
         },
     )(shareId);
+
+/**
+ * The pinned data file check (`PinCheck`) of share `shareId`, through its
+ * cache entries: the share's cards (`cachedShareCards`) give the page card
+ * that draws the slot, and the card's load on the pin (`cachedCardLoad`,
+ * with a read that names the pin) says whether the slot serves it, so a
+ * repeat download of a card and frame reads no card. A snapshot pin of
+ * another card than the slot holds (`snapshotHoldsPin`) is 404
+ * `frame_not_served`, with no read. A slot no page card the share shows
+ * draws from is checked by an uncached read (`slotPinCheck`).
+ */
+export const cachedPinCheck =
+    (shareId: string): PinCheck =>
+    async (shares, slot, pin) => {
+        const shown = (await cachedShareCards(shares, shareId)).cards.find(
+            ({ target }) => target.slot === slot,
+        );
+
+        if (!shown) {
+            return slotPinCheck(shareId)(shares, slot, pin);
+        }
+
+        if (!snapshotHoldsPin(shown.target, pin)) {
+            return { code: 'frame_not_served', status: 404 };
+        }
+
+        return pinLoadFailure(
+            await cachedCardLoad(
+                shares,
+                shareId,
+                { slot, card: pin.card, frame: pin.frame },
+                shown.held,
+                { named: true },
+            ),
+        );
+    };
 
 // Card `card`'s load, cached (`cachedCardLoad`), with every call bounded by
 // `signal`.
@@ -879,9 +921,12 @@ const PIN_NAMES = ['component_id', 'revision', 'spec_id', 'content_version'];
  * it (`slotDataResponse`, with `format=csv` and `bundle=false`) for the card's slot. Without
  * `card`, a card share serves its one chart and a canvas its first chart whose load
  * (`cachedCardLoad`) draws rows (`requestedCard`). The four pin values, which the page's link
- * names, go to that route as given, and it serves the file only when dfo-apis answers the slot
- * on that card and frame, so a link the page pinned serves the page's values from any server
- * however far the slot has moved on. A request without them first loads its card from the cache
+ * names, go to that route as given, and it serves the file only when the slot serves that card
+ * on that frame (`cachedPinCheck`), so a link the page pinned serves the page's values from any
+ * server however far the slot has moved on. A snapshot pin of another card than the card's slot
+ * holds is 404 `frame_not_served` with no read, and a reply of another card or frame is 502
+ * `backend_invalid`. The check reads through the card's cached load on the pin, so a repeat
+ * download of a card and frame reads only the file. A request without them first loads its card from the cache
  * and is 404 when the card draws no rows, then serves the file on the frame the slot serves.
  * Some of the four without the others is 400 `request_invalid`. A refusal the cache holds, the
  * share's or a card load's, answers as `storedRefusalResponse` maps it, and every other refusal
@@ -927,8 +972,8 @@ export const libraryCsvResponse = async (
     const { shown } = requested;
     const pinned = PIN_NAMES.some((name) => query.has(name));
 
-    // A pinned request is held to its pin by the data route, which reads the
-    // slot's card on it. The page links a pin only for a card with rows.
+    // A pinned request is held to its pin by the data route's check
+    // (`cachedPinCheck`). The page links a pin only for a card with rows.
     if (!pinned) {
         const refusal = loadResponse(
             requested.load ?? (await cachedCardLoad(reads, shareId, shown.target, shown.held)),
@@ -953,7 +998,12 @@ export const libraryCsvResponse = async (
         }
     }
 
-    const file = await slotDataResponse({ shares: backend }, shareId, fileQuery);
+    const file = await slotDataResponse(
+        { shares: backend },
+        shareId,
+        fileQuery,
+        cachedPinCheck(shareId),
+    );
 
     if (!file.ok) {
         return file;

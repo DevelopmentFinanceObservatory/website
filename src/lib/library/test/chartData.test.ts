@@ -613,6 +613,11 @@ test('the pinned CSV serves the frame the page showed from any server after the 
     assert.deepEqual(reads, [DATASET_FRAME]);
     assert.deepEqual(queries, [`2?${pin}`, `2/data?format=csv&bundle=false&${pin}`]);
 
+    // A second download of the card on the same frame reads only the file.
+    queries.length = 0;
+    assert.equal((await csv(page.csvHref)).status, 200);
+    assert.deepEqual(queries, [`2/data?format=csv&bundle=false&${pin}`]);
+
     // The unpinned address reads the file on the frame the slot serves now.
     const current = await csv(CSV);
 
@@ -834,8 +839,12 @@ test('two page cards of one slot each keep the facts their own kind draws', asyn
     ]);
 });
 
-test('a pinned CSV of another card is a question for dfo-apis, and stores nothing', async () => {
-    for (const mode of ['snapshot', 'live'] as const) {
+test('a pinned CSV of another card is refused before any slot read for a snapshot, and by dfo-apis for a live share, and stores nothing', async () => {
+    // A snapshot's slot keeps its card, so the route refuses the pin itself.
+    for (const [mode, expectedReads] of [
+        ['snapshot', []],
+        ['live', ['cmp_test@9']],
+    ] as const) {
         nextCache.clear();
 
         const reads: string[] = [];
@@ -865,7 +874,7 @@ test('a pinned CSV of another card is a question for dfo-apis, and stores nothin
 
         assert.deepEqual(
             [response.status, (await response.json()).code, reads],
-            [404, 'frame_not_served', ['cmp_test@9']],
+            [404, 'frame_not_served', expectedReads],
             mode,
         );
         assert.ok(![...nextCache.stored.keys()].some(isCardEntry), mode);
