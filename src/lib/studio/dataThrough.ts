@@ -79,15 +79,19 @@ export const dataThroughText = (periods: readonly (string | null)[]): string | n
 };
 
 /** What "Data through" reads for a live canvas's data cards (`dataThroughText`).
- *  Null while any card is loading or has failed, since its period is not
- *  known yet. */
+ *  A card the share holds names the period of its live read, and none while
+ *  that read is loading or has failed, since its period is not known yet. A
+ *  card with no live state, such as one the owner added in Studio, names its
+ *  own. */
 export const liveDataThrough = (widgets: readonly Widget[], live: LiveCanvas): string | null =>
     dataThroughText(
         widgets
             .filter((widget) => widget.kind !== 'text')
-            .map((widget) =>
-                live.states[widget.id]?.status === 'ready'
+            .map((widget) => {
+                const state = live.states[widget.id];
+
+                return state === undefined || state.status === 'ready'
                     ? cardDataDates(widget.info).dataThrough
-                    : null,
-            ),
+                    : null;
+            }),
     );

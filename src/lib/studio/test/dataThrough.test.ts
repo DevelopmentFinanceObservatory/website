@@ -104,7 +104,7 @@ const LOADING: LiveCardState = { status: 'loading' };
 const FAILED: LiveCardState = { status: 'error', code: 'backend_timeout' };
 
 test('a live canvas names a period only once every data card has filled and names one', () => {
-    const cases: [string, [string | null, LiveCardState][], string | null][] = [
+    const cases: [string, [string | null, LiveCardState | undefined][], string | null][] = [
         [
             'all match',
             [
@@ -145,6 +145,14 @@ test('a live canvas names a period only once every data card has filled and name
             ],
             null,
         ],
+        [
+            'one the owner added, with no live state',
+            [
+                ['2022', READY],
+                ['2024', undefined],
+            ],
+            '2022–2024',
+        ],
     ];
 
     for (const [name, cards, expected] of cases) {
@@ -153,7 +161,9 @@ test('a live canvas names a period only once every data card has filled and name
             shareId: 'Ab3dEf7h',
             snapshot: false,
             createdAt: undefined,
-            states: Object.fromEntries(cards.map(([, state], index) => [`c${index}`, state])),
+            states: Object.fromEntries(
+                cards.flatMap(([, state], index) => (state ? [[`c${index}`, state]] : [])),
+            ),
             retry: () => {},
         };
 
