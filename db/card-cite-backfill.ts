@@ -1,0 +1,249 @@
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+
+import { readShare, SharesError, type SharesBackend } from '../src/lib/chat/apisShares.ts';
+import { shownDataCardIds } from '../src/lib/studio/slotCards.ts';
+import { type LibraryCardCite, libraryArtifact } from './schema.ts';
+
+/**
+ * The card citation backfill (db/backfill-card-cites.ts): gives each stored
+ * citation of a published Library artifact the id of the card it cites
+ * (`LibraryCardCite.card`), so the page reads it by id
+ * (`storedCreditsOf` in src/lib/library/chartData.ts). A row published
+ * before citations named their cards holds them in the order of the data
+ * cards its share's page shows (`shownDataCardIds`), so the backfill reads
+ * the share from dfo-apis and names the citation at each place by the card
+ * at that place.
+ *
+ * A withdrawn row is never read, since its citations are erased and a write
+ * to it fires the erase trigger (migrations 0033 and 0035). A row is written
+ * only when its share shows as many data cards as it holds citations, and
+ * only while its citations are still the ones read. The write sets
+ * `card_cites` alone, so `updated_at`, the page's last text change, and
+ * `revision` stay as they are.
+ */
+
+/** The event name of each artifact's line. */
+export const ARTIFACT_EVENT = 'library_card_cites_backfill';
+/** The event name of the run's last line, its counts. */
+export const SUMMARY_EVENT = 'library_card_cites_backfill_summary';
+
+/** A published artifact's citations as stored. */
+export type CiteRow = {
+    id: string;
+    slug: string;
+    shareId: string;
+    cardCites: LibraryCardCite[];
+};
+
+/**
+ * What the backfill did with one artifact. `written`: its citations name
+ * their cards. `would_write`: a dry run that would write them. `keyed`:
+ * every citation names its card already. `empty`: it holds no citation.
+ * `mixed`: some citations name a card and some do not. `share_gone`:
+ * dfo-apis holds no share under its id. `unreadable`: its share or the cards
+ * its page shows could not be read. `count_mismatch`: its share shows a
+ * different number of data cards than it holds citations. `changed`: its
+ * citations changed, or it was withdrawn, after they were read.
+ */
+export type CiteOutcome =
+    | 'written'
+    | 'would_write'
+    | 'keyed'
+    | 'empty'
+    | 'mixed'
+    | 'share_gone'
+    | 'unreadable'
+    | 'count_mismatch'
+    | 'changed';
+
+const OUTCOMES: readonly CiteOutcome[] = [
+    'written',
+    'would_write',
+    'keyed',
+    'empty',
+    'mixed',
+    'share_gone',
+    'unreadable',
+    'count_mismatch',
+    'changed',
+];
+
+// Outcomes that leave a row's citations unnamed for a fault an operator
+// reads.
+const FAULTS = new Set<CiteOutcome>([
+    'mixed',
+    'share_gone',
+    'unreadable',
+    'count_mismatch',
+    'changed',
+]);
+
+/** Every published artifact's citations, oldest first. */
+export const readCiteRows = (db: Pick<NodePgDatabase, 'select'>): Promise<CiteRow[]> =>
+    db
+        .select({
+            id: libraryArtifact.id,
+            slug: libraryArtifact.slug,
+            shareId: libraryArtifact.shareId,
+            cardCites: libraryArtifact.cardCites,
+        })
+        .from(libraryArtifact)
+        .where(isNull(libraryArtifact.withdrawnAt))
+        .orderBy(asc(libraryArtifact.publishedAt), asc(libraryArtifact.id));
+
+/**
+ * Names `row`'s citations by the cards they cite, in one statement that
+ * applies only while the row is published and holds the citations read.
+ * True when it wrote.
+ */
+export const writeCiteCards = async (
+    db: Pick<NodePgDatabase, 'update'>,
+    row: CiteRow,
+    cardCites: LibraryCardCite[],
+): Promise<boolean> => {
+    const written = await db
+        .update(libraryArtifact)
+        .set({ cardCites })
+        .where(
+            and(
+                eq(libraryArtifact.id, row.id),
+                isNull(libraryArtifact.withdrawnAt),
+                sql`${libraryArtifact.cardCites} = ${JSON.stringify(row.cardCites)}::jsonb`,
+            ),
+        )
+        .returning({ id: libraryArtifact.id });
+
+    return written.length === 1;
+};
+
+type Planned =
+    | { outcome: Exclude<CiteOutcome, 'written' | 'would_write' | 'changed'>; detail?: object }
+    | { outcome: 'ready'; cardCites: LibraryCardCite[] };
+
+// What `row` needs: nothing, a write of its citations named by the cards
+// its share's page shows, or a skip for the reason it names.
+const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
+    const named = row.cardCites.filter(({ card }) => card !== undefined).length;
+
+    if (row.cardCites.length === 0) {
+        return { outcome: 'empty' };
+    }
+
+    if (named === row.cardCites.length) {
+        return { outcome: 'keyed' };
+    }
+
+    if (named > 0) {
+        return { outcome: 'mixed', detail: { cites: row.cardCites.length, named } };
+    }
+
+    let ids: string[];
+
+    try {
+        const share = await readShare(backend, row.shareId);
+
+        if (!share) {
+            return { outcome: 'share_gone' };
+        }
+
+        ids = shownDataCardIds(share);
+    } catch (error) {
+        return {
+            outcome: 'unreadable',
+            detail: {
+                code:
+                    error instanceof SharesError
+                        ? error.code
+                        : error instanceof Error
+                          ? error.name
+                          : 'unknown',
+            },
+        };
+    }
+
+    if (ids.length !== row.cardCites.length) {
+        return {
+            outcome: 'count_mismatch',
+            detail: { cites: row.cardCites.length, cards: ids.length },
+        };
+    }
+
+    return {
+        outcome: 'ready',
+        cardCites: row.cardCites.map((cite, place) => ({ ...cite, card: ids[place] })),
+    };
+};
+
+/**
+ * Backfill `rows`, one at a time: each row's share read from `backend`, and
+ * with `write`, its citations written (`writeCiteCards`). Logs one
+ * `ARTIFACT_EVENT` line per row, named by its id and slug with its
+ * `CiteOutcome`, then one `SUMMARY_EVENT` line counting the outcomes. 0
+ * when no row was left unnamed for a fault (`mixed`, `share_gone`,
+ * `unreadable`, `count_mismatch`, `changed`), else 1.
+ */
+export const backfillCardCites = async ({
+    db,
+    rows,
+    backend,
+    write,
+    log,
+}: {
+    db: Pick<NodePgDatabase, 'update'>;
+    rows: CiteRow[];
+    backend: SharesBackend;
+    write: boolean;
+    log: (line: string) => void;
+}): Promise<0 | 1> => {
+    const counts = Object.fromEntries(OUTCOMES.map((outcome) => [outcome, 0])) as Record<
+        CiteOutcome,
+        number
+    >;
+
+    for (const row of rows) {
+        const planned = await plan(backend, row);
+        let outcome: CiteOutcome;
+        let detail: object = {};
+
+        if (planned.outcome !== 'ready') {
+            outcome = planned.outcome;
+            detail = planned.detail ?? {};
+        } else if (!write) {
+            outcome = 'would_write';
+        } else {
+            outcome = (await writeCiteCards(db, row, planned.cardCites)) ? 'written' : 'changed';
+        }
+
+        counts[outcome] += 1;
+        log(
+            JSON.stringify({
+                severity: FAULTS.has(outcome) ? 'WARNING' : 'INFO',
+                event: ARTIFACT_EVENT,
+                message: `${ARTIFACT_EVENT}: ${row.slug} ${outcome}`,
+                artifact: row.id,
+                slug: row.slug,
+                outcome,
+                ...detail,
+            }),
+        );
+    }
+
+    const faults = OUTCOMES.filter((outcome) => FAULTS.has(outcome)).reduce(
+        (sum, outcome) => sum + counts[outcome],
+        0,
+    );
+
+    log(
+        JSON.stringify({
+            severity: faults > 0 ? 'WARNING' : 'INFO',
+            event: SUMMARY_EVENT,
+            message: `${SUMMARY_EVENT}: ${rows.length} artifacts, ${write ? 'written' : 'dry run'}`,
+            artifacts: rows.length,
+            write,
+            outcomes: counts,
+        }),
+    );
+
+    return faults > 0 ? 1 : 0;
+};

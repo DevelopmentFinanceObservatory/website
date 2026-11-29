@@ -1,0 +1,196 @@
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import type { Pool } from 'pg';
+
+import type { SharesBackend } from '../../src/lib/chat/apisShares.ts';
+import { applyMigrations } from '../apply-migrations.ts';
+import { backfillCardCites, readCiteRows } from '../card-cite-backfill.ts';
+import { createTestDatabase } from './harness.ts';
+
+const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
+
+const cite = (title: string) => ({ sources: [title], title, credits: [] });
+
+// A canvas share whose page shows the data cards `ids` in this order, with
+// a note between the first two.
+const shareOf = (id: string, ids: string[]) => ({
+    id,
+    kind: 'canvas',
+    mode: 'live',
+    title: 'Canvas',
+    revision: 1,
+    slots: ids.map((_, index) => ({
+        slot: index + 1,
+        card: { component_id: `cmp_${index}`, revision: 1, frame: null },
+    })),
+    payload: {
+        widgets: ids.flatMap((card, index) => [
+            { id: card, kind: 'chart', turn: 1, slot: index },
+            ...(index === 0 ? [{ id: 'note', kind: 'text', turn: 1, title: 'N', body: 'B' }] : []),
+        ]),
+    },
+    created_at: '2026-11-01T10:00:00Z',
+});
+
+// dfo-apis answering each share by `answers`, recording the shares read.
+const backendOf = (answers: Record<string, () => Promise<Response> | Response>) => {
+    const read: string[] = [];
+    const backend: SharesBackend = {
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        fetch: async (input) => {
+            const id = new URL(String(input)).pathname.split('/')[4] ?? '';
+
+            read.push(id);
+
+            return (await answers[id]?.()) ?? Response.json({ code: 'not_found' }, { status: 404 });
+        },
+    };
+
+    return { backend, read };
+};
+
+const setUp = async (t: test.TestContext) => {
+    const database = await createTestDatabase();
+
+    t.after(() => database.teardown());
+
+    await applyMigrations(database.migratorPool(), {
+        migrationsFolder: MIGRATIONS_FOLDER,
+        runtimeDbUser: database.runtimeUser,
+        migratorDbUser: database.migratorUser,
+    });
+
+    const admin = database.adminPool();
+    const insert = (
+        id: string,
+        cardCites: unknown[],
+        { withdrawn = false, published = '2026-11-01' } = {},
+    ) =>
+        admin.query(
+            `insert into library_artifact
+               (id, slug, publish_key, share_id, kind, mode, title, description,
+                card_cites, published_at, updated_at, revision, withdrawn_at)
+             values ($1, $1, $1, $2, 'canvas', 'live', 'T', 'd', $3::jsonb, $4, '2026-11-05', 3,
+                     ${withdrawn ? 'now()' : 'null'})`,
+            [id, `Sh${id}`.padEnd(8, '0').slice(0, 8), JSON.stringify(cardCites), published],
+        );
+
+    return { admin, runtime: database.runtimePool(), insert };
+};
+
+const stored = async (admin: Pool, id: string) =>
+    (
+        await admin.query<{ card_cites: unknown; updated_at: Date; revision: number }>(
+            'select card_cites, updated_at, revision from library_artifact where id = $1',
+            [id],
+        )
+    ).rows[0];
+
+const run = async (runtime: Pool, backend: SharesBackend, write: boolean) => {
+    const lines: Record<string, unknown>[] = [];
+    const db = drizzle(runtime);
+    const code = await backfillCardCites({
+        db,
+        rows: await readCiteRows(db),
+        backend,
+        write,
+        log: (line) => lines.push(JSON.parse(line)),
+    });
+    const outcomes = Object.fromEntries(
+        lines.flatMap((line) => (line.artifact ? [[line.artifact, line.outcome]] : [])),
+    );
+
+    return { code, outcomes, lines };
+};
+
+test("a write names each published row's citations by its share's cards, and skips the rest", async (t) => {
+    const { admin, runtime, insert } = await setUp(t);
+
+    const skipped = {
+        keyed: [{ ...cite('Debt'), card: 'c1' }],
+        empty: [],
+        mixed: [{ ...cite('Debt'), card: 'c1' }, cite('Spend')],
+        fewer: [cite('Debt')],
+        gone: [cite('Debt')],
+        broken: [cite('Debt')],
+    };
+
+    await insert('ok', [cite('Debt'), cite('Spend')]);
+    await insert('withdrawn', [], { withdrawn: true });
+
+    for (const [id, cites] of Object.entries(skipped)) {
+        await insert(id, cites);
+    }
+
+    const { backend, read } = backendOf({
+        Shok0000: () => Response.json(shareOf('Shok0000', ['c1', 'c2'])),
+        Shfewer0: () => Response.json(shareOf('Shfewer0', ['c1', 'c2'])),
+        Shbroken: () => Response.json({ code: 'internal' }, { status: 500 }),
+        Shwithdr: () => assert.fail('a withdrawn row is not read'),
+    });
+    const before = await stored(admin, 'ok');
+    const dry = await run(runtime, backend, false);
+
+    assert.equal(dry.outcomes.ok, 'would_write');
+    assert.deepEqual(await stored(admin, 'ok'), before);
+
+    read.length = 0;
+
+    const { code, outcomes } = await run(runtime, backend, true);
+
+    assert.deepEqual(outcomes, {
+        ok: 'written',
+        keyed: 'keyed',
+        empty: 'empty',
+        mixed: 'mixed',
+        fewer: 'count_mismatch',
+        gone: 'share_gone',
+        broken: 'unreadable',
+    });
+    assert.equal(code, 1);
+    assert.deepEqual(read.sort(), ['Shbroken', 'Shfewer0', 'Shgone00', 'Shok0000']);
+    assert.deepEqual(await stored(admin, 'ok'), {
+        card_cites: [
+            { ...cite('Debt'), card: 'c1' },
+            { ...cite('Spend'), card: 'c2' },
+        ],
+        updated_at: before?.updated_at,
+        revision: before?.revision,
+    });
+
+    for (const [id, cites] of Object.entries(skipped)) {
+        assert.deepEqual((await stored(admin, id))?.card_cites, cites);
+    }
+
+    // A second run finds every written row keyed, and reads no share for it.
+    read.length = 0;
+
+    assert.equal((await run(runtime, backend, true)).outcomes.ok, 'keyed');
+    assert.equal(read.includes('Shok0000'), false);
+});
+
+test('a row whose citations change after they are read is left as the other write made it', async (t) => {
+    const { admin, runtime, insert } = await setUp(t);
+    const theirs = [cite('Edited'), cite('Spend')];
+
+    await insert('raced', [cite('Debt'), cite('Spend')]);
+
+    const { backend } = backendOf({
+        // The row is written while its share is read.
+        Shraced0: async () => {
+            await admin.query('update library_artifact set card_cites = $1::jsonb where id = $2', [
+                JSON.stringify(theirs),
+                'raced',
+            ]);
+
+            return Response.json(shareOf('Shraced0', ['c1', 'c2']));
+        },
+    });
+    const { code, outcomes } = await run(runtime, backend, true);
+
+    assert.deepEqual([code, outcomes], [1, { raced: 'changed' }]);
+    assert.deepEqual((await stored(admin, 'raced'))?.card_cites, theirs);
+});
