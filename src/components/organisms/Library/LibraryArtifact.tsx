@@ -112,8 +112,8 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
  * `chartsComplete` is false when a card's read failed for a reason a later
  * read can change or was late, so the embed code leaves out the source line
  * and asks again; a card dfo-apis refused for good leaves it true.
- * `chartCredits` are the sources every card credits, in page order, a
- * refused canvas card's from its stored citation, which the embed code's
+ * `chartCredits` are the sources every data card credits, in page order, a
+ * stored card's and a refused canvas card's from its stored citation, which the embed code's
  * source line names. `origin` is the site's own, for the citation.
  * `accessed` is the day the page was rendered, which the citation names. `replacements` gives an admin
  * the Edit button under the two actions, with the artifacts on show its

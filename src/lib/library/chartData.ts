@@ -127,16 +127,13 @@ type Dataset = {
 /**
  * A card of a share's page that draws from a slot, as the share's entry
  * keeps it: its payload id, its place among the cards the page shows (from
- * 1), its place among every data card the page shows, held or stored (from
- * 0, `shownDataCardIds`), which indexes the artifact's `cardCites`, its
- * read's target (`slotTargetOf`), the card the page holds until the slot
+ * 1), its read's target (`slotTargetOf`), the card the page holds until the slot
  * fills it, and the title the share saved for it. Plain JSON, so the cache
  * can hold it.
  */
 export type ShareCard = {
     id: string;
     position: number;
-    cite: number;
     target: SlotTarget;
     held: Widget;
     title: string | null;
@@ -149,12 +146,15 @@ export type SlotRefusal = { card: string | null; status: number | undefined; cod
 /**
  * The cards a card or canvas share's page shows that draw from a slot, in
  * page order, the share's refusal when a later read will not change it,
- * whether the share is a card share (`single`), whose one chart stands for
- * the whole artifact, and, for a snapshot, whose slots keep their frames,
- * the time it was made. Plain JSON, so the cache can hold it.
+ * the ids of every data card the page shows, held or stored, in page order
+ * (`shownDataCardIds`), whose places index the artifact's `cardCites`, whether the share is a card share (`single`), whose
+ * one chart stands for the whole artifact, and, for a snapshot, whose slots
+ * keep their frames, the time it was made. Plain JSON, so the cache can hold
+ * it.
  */
 export type ShareCards = {
     cards: ShareCard[];
+    dataIds: string[];
     refused: SlotRefusal | null;
     single: boolean;
     snapshotAt: string | null;
@@ -291,18 +291,17 @@ export const readShareCards = async (
         const refusal = permanentRefusal(error, null);
 
         if (refusal) {
-            return { cards: [], refused: refusal, single: true, snapshotAt: null };
+            return { cards: [], dataIds: [], refused: refusal, single: true, snapshotAt: null };
         }
 
         throw error;
     }
 
     if (share?.kind !== 'card' && share?.kind !== 'canvas') {
-        return { cards: [], refused: null, single: true, snapshotAt: null };
+        return { cards: [], dataIds: [], refused: null, single: true, snapshotAt: null };
     }
 
     const { payload } = share;
-    const dataIds = shownDataCardIds(share);
 
     return {
         cards: shownPageCards(share).flatMap((page, index) => {
@@ -313,7 +312,6 @@ export const readShareCards = async (
                       {
                           id: page.id,
                           position: index + 1,
-                          cite: dataIds.indexOf(page.id),
                           target,
                           held: page.held,
                           title: savedTitle(payload, page.id) ?? null,
@@ -321,6 +319,7 @@ export const readShareCards = async (
                   ]
                 : [];
         }),
+        dataIds: shownDataCardIds(share),
         refused: null,
         single: share.kind === 'card',
         snapshotAt: share.mode === 'snapshot' ? share.createdAt : null,
@@ -353,7 +352,7 @@ const filling = (backend: SharesBackend): SharesBackend => ({
 export const cachedShareCards = (backend: SharesBackend, shareId: string): Promise<ShareCards> =>
     unstable_cache(
         (id: string) => readShareCards(filling(backend), id),
-        ['library-share-cards-v2'],
+        ['library-share-cards-v3'],
         {
             revalidate: REVALIDATE_SECONDS,
             tags: [libraryShareTag(shareId)],
@@ -559,7 +558,8 @@ export const chartDataOf = (
     };
 };
 
-// The sources `card` credits by its citation as the artifact kept it at
+// The sources the data card at place `cite` among those the page shows
+// (`shownDataCardIds`) credits by its citation as the artifact kept it at
 // publish (`publishedCite`). A citation in the source's own words (`text`)
 // is that source's attribution, so it stands as the card's one credit, with
 // its closing full stop left to the source line. A citation that names no
@@ -569,16 +569,16 @@ export const chartDataOf = (
 // the whole line back for it would leave the canvas with no source line.
 const storedCreditsOf = (
     { cardCites }: ChartArtifact,
-    card: ShareCard,
+    place: number,
 ): LibraryChartData['credits'] => {
-    const cite = cardCites[card.cite];
+    const cite = cardCites[place];
 
     if (!cite) {
         return [];
     }
 
     if ('text' in cite) {
-        const text = cite.text.replace(/\.+$/, '').trim();
+        const text = cite.text.trim().replace(/\.+$/, '').trim();
 
         return text ? [{ name: text }] : [];
     }
@@ -596,9 +596,10 @@ const storedCreditsOf = (
  * `waitUntil` receives it so the server keeps running it after the response. A read still queued
  * at `fillMs` makes no request. `complete` is false when the share's read or any card's failed or
  * was late, so what the page shows may leave a card out and a later read may give more. `credits`
- * are the sources every card the page shows credits, in page order: a drawn card's from its read,
- * and a canvas card whose read is refused for good, which shows no values, by its citation as
- * the artifact kept it at publish (`storedCreditsOf`), so the embed's source line still credits it.
+ * are the sources every data card the page shows credits, in page order (`shownDataCardIds`): a
+ * drawn card's from its read, and a stored card, which draws from no slot, or a canvas card whose
+ * read is refused for good, which shows no values, by its citation as the artifact kept it at
+ * publish (`storedCreditsOf`), so the embed's source line still credits it.
  * A permanent refusal leaves `complete` true.
  */
 export const libraryChartRead = async (
@@ -695,15 +696,18 @@ export const libraryChartRead = async (
                 .filter(({ rows, lead, sourceLine }) => rows.length || lead || sourceLine),
         );
         const drawnCredits = new Map(charts.map(({ id, credits }) => [id, credits]));
+        const slotted = new Map(share.cards.map(({ id }, index) => [id, index]));
 
         return {
             charts,
             complete: loads.every(({ state }) => state !== 'unavailable'),
-            credits: share.cards.flatMap((card, index) =>
-                !single && loads[index]?.state === 'refused'
-                    ? storedCreditsOf(artifact, card)
-                    : (drawnCredits.get(card.id) ?? []),
-            ),
+            credits: share.dataIds.flatMap((id, place) => {
+                const index = slotted.get(id);
+
+                return index === undefined || (!single && loads[index]?.state === 'refused')
+                    ? storedCreditsOf(artifact, place)
+                    : (drawnCredits.get(id) ?? []);
+            }),
         };
     } catch (error) {
         if (!isReadFailure(error)) {

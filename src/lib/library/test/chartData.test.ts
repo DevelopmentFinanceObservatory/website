@@ -1768,6 +1768,11 @@ test("a canvas's embed text credits a refused card by its stored citation, in pa
         // leave the line to the drawn card.
         [[{ sources: [], title }, rows], 'Source: World Development Indicators (CC BY 4.0).'],
         [[], 'Source: World Development Indicators (CC BY 4.0).'],
+        // Space after the closing full stop.
+        [
+            [{ text: 'World Bank IDS. ', title }, rows],
+            'Sources: World Bank IDS and World Development Indicators (CC BY 4.0).',
+        ],
     ] satisfies [LibraryCardCite[], string][]) {
         assert.deepEqual(await embedText(cardCites), {
             lines: [line],
@@ -1775,4 +1780,33 @@ test("a canvas's embed text credits a refused card by its stored citation, in pa
             complete: true,
         });
     }
+});
+
+test("a canvas's embed text credits a stored card by its citation, in page order", async () => {
+    const shares = shareBackend(
+        'snapshot',
+        {
+            kind: 'canvas',
+            slots: [1],
+            widgets: [
+                { id: 'stored', kind: 'chart', turn: 1, title: 'Debt service' },
+                { id: 'spend', kind: 'chart', turn: 1, slot: 0 },
+            ],
+        },
+        () => Response.json(slotBody('2023', 'CC BY 4.0')),
+    );
+    const canvas = {
+        ...artifact,
+        kind: 'canvas',
+        mode: 'snapshot',
+        cardCites: [
+            { sources: ['World Bank IDS'], title: 'Debt service' },
+            { sources: ['World Development Indicators'], title: 'Spending' },
+        ],
+    } as const satisfies Parameters<typeof libraryEmbedTextResponse>[1];
+    const response = await libraryEmbedTextResponse(shares, canvas, ORIGIN);
+
+    assert.deepEqual((await response.json()).lines, [
+        'Sources: World Bank IDS and World Development Indicators (CC BY 4.0).',
+    ]);
 });
