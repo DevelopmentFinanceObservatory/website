@@ -17,6 +17,13 @@
     overflow: visible;
 }
 
+// The floating prompt covers the view's foot: the bottom beacons rise above
+// it, by the gap under the prompt and its resting height (--prompt-gap from
+// .boardPrompt in Whiteboard.module.scss).
+.beaconLayerPrompt .beaconBottom {
+    margin-top: calc(-1 * (var(--prompt-gap, 0px) + var(--dock-rest, 0px)));
+}
+
 // A beacon anchors its edge (not centre) to the view boundary — the inline
 // `translate` picks which. Collapsed it's just the circle; hovering swaps in
 // the full panel.

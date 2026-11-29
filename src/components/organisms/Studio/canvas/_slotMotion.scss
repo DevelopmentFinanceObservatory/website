@@ -1,0 +1,6 @@
+// The canvas's one clock for placement. A card's slot, a placeholder outline
+// and the drop marker move on it, and a lifted card settles on it, so a drop
+// reads as one motion. Whiteboard.module.scss and cards/Card.module.scss both
+// read it.
+$slot-dur: 240ms;
+$slot-ease: cubic-bezier(0.23, 1, 0.32, 1);

@@ -28,7 +28,17 @@ const EDGE_CLASS = {
  * row per card. A finger has no hover: its first tap opens the list, a
  * row's tap flies (two taps, always), a tap anywhere else closes it.
  */
-const BeaconLayer = ({ beacons, onFly }: { beacons: Beacon[]; onFly: (cy: number) => void }) => {
+const BeaconLayer = ({
+    beacons,
+    onFly,
+    clearPrompt = false,
+}: {
+    beacons: Beacon[];
+    onFly: (cy: number) => void;
+    // The bottom edge's beacons stand above the floating prompt, by the
+    // resting height the dock writes as --dock-rest.
+    clearPrompt?: boolean;
+}) => {
     const [openKey, setOpenKey] = useState<string | null>(null);
 
     useEffect(() => {
@@ -50,7 +60,7 @@ const BeaconLayer = ({ beacons, onFly }: { beacons: Beacon[]; onFly: (cy: number
     }, [openKey]);
 
     return (
-        <div className={styles.beaconLayer}>
+        <div className={classNames(styles.beaconLayer, clearPrompt && styles.beaconLayerPrompt)}>
             {beacons.map((beacon) => (
                 <div
                     key={beacon.key}

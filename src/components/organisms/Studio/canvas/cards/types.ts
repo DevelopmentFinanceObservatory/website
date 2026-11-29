@@ -43,6 +43,9 @@ export type CardExtras = {
     // on a sheet where no turn can run, and the row is hidden.
     unitOffer?: UnitOffer | null;
     onChangeUnit?: ((unit: UnitChoice) => void) | null;
+    // Why the card's changes wait (changesHeld), or null when they can go.
+    // While set, the menu's Change unit row says why and opens nothing.
+    unitHeld?: string | null;
     // Opens the Download Data dialog; null when the card has no rows to
     // give (a text card), and the download menu offers the image alone.
     onDownload: (() => void) | null;
@@ -66,6 +69,13 @@ export type CardExtras = {
     // Opens the Share modal for this card (link / embed) — null on a
     // read-only sheet.
     onShare: (() => void) | null;
+    // Opens the research plan that made the card; the menu's first row.
+    // Absent on a card no plan made, and in the classic layout.
+    onViewPlan?: (() => void) | null;
+    // Hears the card menu and the download menu open and close.
+    onMenuOpenChange?: (open: boolean) => void;
+    // The menu takes its longest row's width, so no row wraps.
+    menuFit?: boolean;
     // The menu's Move earlier and Move later: each steps the card one place
     // in reading order, null at that end of the board (the row is disabled).
     // Absent on a read-only sheet and on a fading card, and the rows are

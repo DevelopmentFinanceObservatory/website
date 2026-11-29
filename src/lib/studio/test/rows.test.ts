@@ -6,6 +6,7 @@ import {
     type ArriveContext,
     type ArrivingCard,
     arrive,
+    columnTarget,
     dragTarget,
     type DropTarget,
     emptyRows,
@@ -445,6 +446,45 @@ describe('rectsOf', () => {
         assert.equal(rectsOf(mixed(), 54).height, 18 + 1 + 14 + 1 + 12);
         assert.equal(rectsOf(emptyRows(), 54).height, 0);
     });
+
+    test('one column puts each card on a line of its own in reading order and leaves the rows', () => {
+        // Two 10-cell sparklines and their gap fill 21 columns, then a chart
+        // with two key numbers stacked beside it.
+        const state = arrive(
+            emptyRows(),
+            [
+                { id: 'a', turn: 1, w: 10, h: 7, small: false },
+                { id: 'b', turn: 1, w: 10, h: 7, small: false },
+                { id: 'chart', turn: 2, w: 26, h: 18, small: false },
+                { id: 'k1', turn: 2, w: 17, h: 8, small: true },
+                { id: 'k2', turn: 2, w: 17, h: 8, small: true },
+            ],
+            ctxAt(46),
+        );
+        assert.deepEqual(state.rows, [
+            [['a'], ['b']],
+            [['chart'], ['k1', 'k2']],
+        ]);
+        const before = structuredClone(state);
+        const saved = saveOf(state, 21);
+        assert.equal(rectsOf(state, 21).rects.b.row, 0, 'wrapping by width shares the line');
+
+        const { rects, height } = rectsOf(state, 21, { column: true });
+        const lines = Object.entries(rects).toSorted(([, p], [, q]) => p.row - q.row);
+        assert.deepEqual(
+            lines.map(([id]) => id),
+            ['a', 'b', 'chart', 'k1', 'k2'],
+        );
+        lines.forEach(([id, rect], i) => {
+            assert.equal(rect.col, 0, id);
+            assert.equal(rect.w, Math.min(state.size[id].w, 21), id);
+            const above = lines[i - 1]?.[1];
+            if (above) assert.equal(rect.row, above.row + above.h + GAP, id);
+        });
+        assert.equal(height, 7 + 1 + 7 + 1 + 18 + 1 + 8 + 1 + 8);
+        assert.deepEqual(state, before);
+        assert.deepEqual(saveOf(state, 21), saved);
+    });
 });
 
 describe('arrive', () => {
@@ -481,6 +521,91 @@ describe('arrive', () => {
             assertSpaced(rectsOf(state, 54).rects, name);
         });
     }
+});
+
+describe('arrive with an anchor', () => {
+    // A third turn asked about `bars`, the first card of the second row.
+    const ASKED: ArrivingCard[] = [
+        { id: 'a3', turn: 3, w: 26, h: 12, small: false },
+        { id: 'b3', turn: 3, w: 26, h: 12, small: false },
+    ];
+    const rowOf = (state: RowsState, id: string) =>
+        state.rows.findIndex((row) => row.some((cell) => cell.includes(id)));
+    const after = (state: RowsState, id: string) =>
+        state.rows.toSpliced(rowOf(state, id) + 1, 0, [['a3'], ['b3']]);
+
+    const boards: { name: string; board: () => RowsState; rows: (s: RowsState) => string[][][] }[] =
+        [
+            {
+                name: 'a turn with no card on the board starts after its anchor row',
+                board: mixed,
+                rows: (s) => after(s, 'bars'),
+            },
+            {
+                name: 'a moved anchor is followed to its new row',
+                board: () => moveTo(mixed(), 'bars', { type: 'row', index: 0 }),
+                rows: (s) => after(s, 'bars'),
+            },
+            {
+                name: 'an anchor gone from the board gives the end',
+                board: () => remove(mixed(), 'bars'),
+                rows: (s) => [...s.rows, [['a3'], ['b3']]],
+            },
+        ];
+    for (const { name, board, rows } of boards) {
+        test(name, () => {
+            const state = board();
+            const landed = arrive(state, ASKED, ctx, { 3: 'bars' });
+            assert.deepEqual(landed.rows, rows(state));
+            assertSpaced(rectsOf(landed, 54).rects, name);
+        });
+    }
+
+    test('no anchor gives the end', () => {
+        assert.deepEqual(arrive(mixed(), ASKED, ctx).rows, [...MIXED_ROWS, [['a3'], ['b3']]]);
+        assert.deepEqual(arrive(mixed(), ASKED, ctx, { 2: 'bars' }).rows, [
+            ...MIXED_ROWS,
+            [['a3'], ['b3']],
+        ]);
+    });
+
+    test('a turn with a card on the board ignores its anchor', () => {
+        const card: ArrivingCard = { id: 'x2', turn: 2, w: 10, h: 6, small: false };
+        assert.deepEqual(
+            arrive(mixed(), [card], ctx, { 2: 'chart' }).rows,
+            arrive(mixed(), [card], ctx).rows,
+        );
+        assert.equal(rowOf(arrive(mixed(), [card], ctx, { 2: 'chart' }), 'x2'), 3);
+    });
+
+    test('a placeholder as the first member takes the anchor place, and so does the next one after it leaves', () => {
+        const turnOf = (id: string) => (id.startsWith('coming:') ? 3 : TURNS[id]);
+        const local: ArriveContext = { ...ctx, turnOf };
+        const anchors = { 3: 'bars' };
+        const outline: ArrivingCard = { id: 'coming:p', turn: 3, w: 22, h: 10, small: false };
+        const waiting = arrive(mixed(), [outline], local, anchors);
+        assert.equal(rowOf(waiting, 'coming:p'), rowOf(waiting, 'bars') + 1);
+
+        // The card that follows the outline joins its row, so the anchor
+        // gives nothing more.
+        const joined = arrive(waiting, [{ ...ASKED[0] }], local, anchors);
+        assert.equal(rowOf(joined, 'a3'), rowOf(joined, 'coming:p'));
+
+        // A waiting outline leaves before the running one arrives. The turn has
+        // no member for that moment and starts after its anchor again.
+        const running = arrive(
+            remove(waiting, 'coming:p'),
+            [{ ...outline, id: 'coming:q' }],
+            local,
+            anchors,
+        );
+        assert.deepEqual(
+            running.rows,
+            waiting.rows.map((row) =>
+                row.map((cell) => cell.map((id) => (id === 'coming:p' ? 'coming:q' : id))),
+            ),
+        );
+    });
 });
 
 describe('fit and heights', () => {
@@ -912,6 +1037,103 @@ describe('drag', () => {
             }
         }
         assert.deepEqual([...kinds].toSorted(), ['cell', 'row', 'stack']);
+    });
+});
+
+describe('a drag on a board drawn in one column', () => {
+    // Reading order a, b, c, d, e. At 21 columns `a`, `b` and `c` wrap to a
+    // line each, and `d` and `e` are a stack.
+    const board = (): RowsState => ({
+        rows: [[['a'], ['b'], ['c']], [['d', 'e']]],
+        size: Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((id) => [id, { w: 20, h: 9 }])),
+        drawn: {},
+    });
+    const COLS = 21;
+    const dropAt = (state: RowsState, id: string, col: number, row: number) => {
+        const target = columnTarget(state, id, { col, row }, null, COLS);
+        assert.ok(target, `${id} at ${row}`);
+        return moveTo(state, id, target);
+    };
+    // The gap under a card in the column drawn without the dragged card.
+    const under = (state: RowsState, id: string, above: string) => {
+        const rect = rectsOf(remove(state, id), COLS, { column: true }).rects[above];
+        return rect.row + rect.h + GAP / 2;
+    };
+
+    const drops: { name: string; id: string; above: string; rows: string[][][] }[] = [
+        {
+            name: 'between two cells of a row lands between them',
+            id: 'e',
+            above: 'b',
+            rows: [[['a'], ['b'], ['e'], ['c']], [['d']]],
+        },
+        {
+            name: 'between two cards of a stack joins the stack',
+            id: 'a',
+            above: 'd',
+            rows: [[['b'], ['c']], [['d', 'a', 'e']]],
+        },
+        {
+            name: 'under the last card lands after its cell',
+            id: 'b',
+            above: 'e',
+            rows: [
+                [['a'], ['c']],
+                [['d', 'e'], ['b']],
+            ],
+        },
+        {
+            name: 'moving later lands after the card it follows, in that row',
+            id: 'a',
+            above: 'c',
+            rows: [[['b'], ['c'], ['a']], [['d', 'e']]],
+        },
+    ];
+    for (const { name, id, above, rows } of drops) {
+        test(`a drop ${name}, wherever the pointer is across the card`, () => {
+            const state = board();
+            for (const col of [1, 10, 19]) {
+                assert.deepEqual(dropAt(state, id, col, under(state, id, above)).rows, rows);
+            }
+        });
+    }
+
+    test('a drop over the first card lands first, and one on its own place moves nothing', () => {
+        const state = board();
+        assert.deepEqual(dropAt(state, 'c', 10, 0).rows, [[['c'], ['a'], ['b']], [['d', 'e']]]);
+        const own = rectsOf(state, COLS, { column: true }).rects.c;
+        assert.equal(dropAt(state, 'c', 10, own.row + 1), state);
+        assert.equal(dropAt(state, 'c', 10, own.row - GAP / 2), state);
+    });
+
+    test('a lower point never lands a card earlier, and every place can be reached', () => {
+        const state = board();
+        const { height } = rectsOf(state, COLS, { column: true });
+        for (const id of readingOrder(state.rows)) {
+            const places: number[] = [];
+            for (let row = -1; row <= height + 1; row += 0.5) {
+                places.push(readingOrder(dropAt(state, id, 10, row).rows).indexOf(id));
+            }
+            assert.deepEqual(
+                places,
+                places.toSorted((p, q) => p - q),
+                id,
+            );
+            assert.deepEqual([...new Set(places)], [0, 1, 2, 3, 4], id);
+        }
+    });
+
+    test('the target holds until the pointer is well past the middle of a card', () => {
+        const state = board();
+        const first = rectsOf(remove(state, 'e'), COLS, { column: true }).rects.a;
+        const middle = first.row + first.h / 2;
+        const before = columnTarget(state, 'e', { col: 10, row: middle - 0.25 }, null, COLS);
+        assert.deepEqual(before, { type: 'cell', row: 0, index: 0 });
+        const near = columnTarget(state, 'e', { col: 10, row: middle + 0.25 }, before, COLS);
+        assert.deepEqual(near, before, 'a quarter cell past the middle holds');
+        const past = columnTarget(state, 'e', { col: 10, row: middle + 1 }, before, COLS);
+        assert.deepEqual(past, { type: 'cell', row: 0, index: 1 });
+        assert.deepEqual(columnTarget(state, 'e', { col: 10, row: middle + 1 }, past, COLS), past);
     });
 });
 

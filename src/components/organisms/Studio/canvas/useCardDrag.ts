@@ -5,7 +5,14 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { dwellScrollSpeed, edgeScrollSpeed, scrollerOf } from './board';
 import { cardPressAction, dragLifts } from './cardPress';
 import { clamp, type Rect, type Slots } from './layout';
-import { type DropTarget, dragTarget, moveTo, originOf, type RowsState } from './rows';
+import {
+    columnTarget,
+    type DropTarget,
+    dragTarget,
+    moveTo,
+    originOf,
+    type RowsState,
+} from './rows';
 
 /**
  * Drag-to-rearrange (see cardPress.ts for which presses drag). A press lifts
@@ -18,9 +25,10 @@ import { type DropTarget, dragTarget, moveTo, originOf, type RowsState } from '.
  * auto-scrolls. The scrolled distance counts toward the drag.
  *
  * The target is the rows' place under the grab point as the card is drawn
- * (`dragTarget`, from the card's own place), so the marker the board shows
- * at the previewed place agrees with the card, and the drop is the last
- * previewed target. Escape puts the card back.
+ * (`dragTarget`, from the card's own place, or `columnTarget` on a board
+ * drawn in one column), so the marker the board shows at the previewed place
+ * agrees with the card, and the drop is the last previewed target. Escape
+ * puts the card back.
  */
 const FOLLOW = 0.18;
 const TILT_PER_VELOCITY = 0.75;
@@ -49,6 +57,10 @@ type UseCardDragArgs = {
     // The ids currently on the sheet: a card can't stay grabbed while it's
     // being replaced.
     widgetIds: Set<string>;
+    // The board is drawn in one column. A touch scrolls the canvas and never
+    // drags a card (cardPress.ts), and a mouse or pen drop is read from the
+    // column (columnTarget).
+    column?: boolean;
 };
 
 const sameTarget = (a: DropTarget | null, b: DropTarget | null) =>
@@ -64,6 +76,7 @@ export const useCardDrag = ({
     update,
     raise,
     widgetIds,
+    column = false,
 }: UseCardDragArgs) => {
     const [drag, setDrag] = useState<Drag | null>(null);
     // Where the card is held, relative to its slot — the rotation/scale pivot.
@@ -103,7 +116,7 @@ export const useCardDrag = ({
     // The drop target the drawn card last resolved to.
     const targetRef = useRef<DropTarget | null>(null);
     // The frame loop and the release read the latest board.
-    const boardStateRef = useRef({ rows, cols, CELL });
+    const boardStateRef = useRef({ rows, cols, CELL, column });
     // Removes the window listeners that follow a press until it lifts.
     const unwatchRef = useRef<(() => void) | null>(null);
     // The window listeners lift through this render's `lift`, which reads
@@ -112,7 +125,7 @@ export const useCardDrag = ({
 
     // A layout effect, so the re-aim below reads this render's rows.
     useLayoutEffect(() => {
-        boardStateRef.current = { rows, cols, CELL };
+        boardStateRef.current = { rows, cols, CELL, column };
     });
 
     const unwatch = useCallback(() => {
@@ -182,7 +195,10 @@ export const useCardDrag = ({
             col: from.col + (posRef.current.x + start.grabX) / now.CELL,
             row: from.row + (posRef.current.y + start.grabY) / now.CELL,
         };
-        const next = dragTarget(now.rows, start.id, point, targetRef.current, now.cols);
+        // One column is drawn from the rows without changing them, so its
+        // target is read from the column and named in the rows.
+        const resolve = now.column ? columnTarget : dragTarget;
+        const next = resolve(now.rows, start.id, point, targetRef.current, now.cols);
 
         if (!sameTarget(next, targetRef.current)) {
             targetRef.current = next;
@@ -272,7 +288,7 @@ export const useCardDrag = ({
         // The board's pan handler reads the same decision, so a drag press
         // needs no stopPropagation. The press is left uncaptured and
         // unprevented until it lifts, so the content under it gets its click.
-        if (event.button !== 0 || cardPressAction(event) !== 'drag') {
+        if (event.button !== 0 || cardPressAction(event, column) !== 'drag') {
             return;
         }
 
