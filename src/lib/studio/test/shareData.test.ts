@@ -248,18 +248,17 @@ test("a share switched to a snapshot discloses its pinned frame's values, never 
         [[rowAt(2), pinnedCsv(1, MOVED_FRAME)]],
     );
 
-    // A slot still answering F1 under the snapshot record draws nothing.
+    // A slot still answering F1 under the snapshot record draws nothing,
+    // read past the F2 entry the view above stored.
+    nextCache.clear();
     state.reply = () => Response.json(slotBody(1, DATASET_FRAME));
 
     assert.deepEqual(await pageSection(deps, state.record), []);
 });
 
-// A live page reads its slots through the cache, so a second view within
-// the cache's period reads none; a snapshot's reads are its own each view.
-for (const [mode, again] of [
-    ['snapshot', 20],
-    ['live', 0],
-] as const) {
+// A page reads its slots through the cache, so a second view within the
+// cache's period makes no slot request, live or snapshot.
+for (const mode of ['snapshot', 'live'] as const) {
     test(`a cold 20-card ${mode} page reads each slot once on the server and none in the browser`, async () => {
         const ids = Array.from({ length: 20 }, (_, n) => n + 1);
         const record = recordOf({
@@ -281,7 +280,7 @@ for (const [mode, again] of [
 
         const second = await pageOf(deps, record);
 
-        assert.equal(asked.length, 20 + again);
+        assert.equal(asked.length, 20);
         assert.deepEqual(second.section, section);
         assert.deepEqual(second.view.saved.widgets, view.saved.widgets);
         assert.deepEqual(await browserReads(second.view), []);

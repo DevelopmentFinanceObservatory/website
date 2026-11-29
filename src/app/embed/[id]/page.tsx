@@ -17,9 +17,8 @@ import {
     EMBED_FOOT_PARAM,
     EMBED_PIN_PARAM,
     embedPinsOfQuery,
-    withEmbedPins,
 } from '@/lib/studio/embedHost';
-import { sharedViewOfRecord } from '@/lib/studio/slotCards';
+import { readEmbedView } from '@/lib/studio/slotCards';
 
 type EmbedPageProps = {
     params: Promise<{ id: string }>;
@@ -38,14 +37,15 @@ export const generateMetadata = async ({ params }: EmbedPageProps): Promise<Meta
 };
 
 // The iframe view of a share: just the read-only sheet, or the one card,
-// edge to edge. A search share has no sheet to embed. A live share's data
-// cards leave the server held and are filled in the browser
-// (src/lib/studio/slotCards). `?foot=host` offers the live strip to the
-// site's own page framing the embed, which takes it over with a handshake
-// (src/lib/studio/embedHost). `?pin=` names, card by card, the frame a live
+// edge to edge. A search share has no sheet to embed. Its data cards are
+// drawn here from their slots through the card cache, as on /s/<id>, and a
+// card not drawn in time is filled in the browser (src/lib/studio/slotCards).
+// `?foot=host` offers the live strip to the site's own page framing the
+// embed, which takes it over with a handshake (src/lib/studio/embedHost). `?pin=` names, card by card, the frame a live
 // card is drawn on: the Library's artifact page names the frame its data
-// table and download serve. A value that is not a whole pin is ignored, and
-// its card is drawn live.
+// table and download serve, and the server reads a pinned card on that
+// frame. A value that is not a whole pin is ignored, and its card is drawn
+// live.
 const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const { id } = await params;
     const row = await getShare(id);
@@ -69,9 +69,9 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const query = await searchParams;
     const footHost = query?.[EMBED_FOOT_PARAM] === EMBED_FOOT_HOST;
     const pins = embedPinsOfQuery(query?.[EMBED_PIN_PARAM]);
-    const sharedView = sharedViewOfRecord(slotDepsFor(incoming), row).then((view) =>
-        withEmbedPins(view, pins),
-    );
+    // A live card read that misses the page runs on after the response to
+    // fill the cache the next view reads.
+    const sharedView = readEmbedView(slotDepsFor(incoming), row, { pins, waitUntil: after });
 
     after(async () => {
         // The session is read here, after the response, so the render does not wait on it.
