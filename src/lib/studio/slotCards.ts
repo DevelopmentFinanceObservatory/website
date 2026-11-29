@@ -1,4 +1,5 @@
 import {
+    bodyBytes,
     readShareHistory,
     readSlotCard,
     readSlotFile,
@@ -17,7 +18,7 @@ import type { CanvasBaseline } from './composition.ts';
 import type { OwedRemoval } from './owedRemovals.ts';
 import { asRecord } from '../asRecord.ts';
 import { dropEncodedLength, pick } from '../proxy/headers.ts';
-import { problem, type ProblemStatus } from '../proxy/problem.ts';
+import { problem, type ProblemStatus, requestInvalidProblem } from '../proxy/problem.ts';
 import {
     cachedCardLoad,
     type CardLoad,
@@ -758,30 +759,59 @@ const EXPORT_HEADERS = ['content-type', 'content-disposition', 'content-length']
 // format it cannot write, or rows that are gone.
 export const REQUEST_REFUSALS = [400, 404, 422] as const satisfies readonly ProblemStatus[];
 
-const noFile = (
-    { code, retryable }: { code: string; retryable?: boolean },
-    status: ProblemStatus = 502,
-): Response =>
-    problem({
-        status,
+// The statuses a data file's refusal answers under as dfo-apis gave them:
+// the request refusals, and 410, a slot or frame gone for good.
+const PASSED_REFUSALS = [...REQUEST_REFUSALS, 410] as const satisfies readonly ProblemStatus[];
+
+type Failure = { code: string; retryable?: boolean; status?: number; retryAfterS?: number };
+
+/**
+ * A data file route's answer to a failed read: a refusal dfo-apis made of
+ * the request itself (`PASSED_REFUSALS`), `frame_not_served` (404) and
+ * `frame_expired` (410) among them, under its own status, a 429 with its
+ * `Retry-After`, and 502 for any other fault. Never stored, so a browser
+ * does not save it as the file.
+ */
+export const readFailureResponse = ({
+    code,
+    status,
+    retryable,
+    retryAfterS,
+}: Failure): Response => {
+    const answer =
+        status === 429 ? 429 : (PASSED_REFUSALS.find((refusal) => refusal === status) ?? 502);
+
+    return problem({
+        status: answer,
         code,
         detail: 'The card has no data file to serve.',
         retryable: retryable === true,
-        headers: NO_STORE,
+        headers: {
+            ...NO_STORE,
+            ...(answer === 429 && retryAfterS !== undefined
+                ? { 'Retry-After': String(retryAfterS) }
+                : {}),
+        },
     });
+};
 
 /**
- * `GET /api/share/[id]/cards/[cardId]/data?slot=&format=&bundle=`. 404
- * without a slot. The rows of the card slot `slot` draws, on the frame the
- * slot serves (for a live share, the newest; for a snapshot, the one
- * pinned), in every format and as a bundle or a bare file, from dfo-apis'
- * slot data route. The route's
+ * `GET /api/share/[id]/cards/[cardId]/data?slot=&format=&bundle=[&component_id=&revision=&spec_id=&content_version=]`.
+ * 404 without a slot. The rows of the card slot `slot` draws, in every
+ * format and as a bundle or a bare file, from dfo-apis' slot data route: on
+ * the frame the slot serves (for a live share, the newest; for a snapshot,
+ * the one pinned), or, with all four pin values, on that card and frame,
+ * which dfo-apis serves only when the slot served the card on it (404
+ * `frame_not_served` otherwise, 410 `frame_expired` for a frame DFO no
+ * longer holds). Some of the four without the others, or a revision that
+ * is not a whole number from 1, is 400 `request_invalid`. The route's
  * defaults are the component export's (a CSV bundle), and the request names
  * both explicitly, so the file is the one the browser asked for. dfo-apis
  * refuses a format or bundle it cannot write (JSON as a bundle, or an
- * unknown format) with 400. A download that cannot be served answers a
- * problem document under an error status, so a browser does not save it as
- * the file.
+ * unknown format) with 400. The file is read whole before it is served, so
+ * one cut off at the call's deadline answers an error, and any refusal
+ * answers as `readFailureResponse` maps it. /library/<slug>/data.csv serves
+ * through this too.
  */
 export const slotDataResponse = async (
     deps: SlotDeps,
@@ -790,30 +820,38 @@ export const slotDataResponse = async (
 ): Promise<Response> => {
     const shares = { ...deps.shares, signal: AbortSignal.timeout(EXPORT_DEADLINE_MS) };
     const slot = slotOfQuery(query.get('slot'));
+    const pinned = slotPinOfQuery(query);
 
     if (slot === null) {
         return notFound();
+    }
+
+    if (!pinned) {
+        return requestInvalidProblem(
+            'Pin the file with component_id, revision, spec_id and content_version, or with none.',
+            undefined,
+            NO_STORE,
+        );
     }
 
     try {
         const upstream = await readSlotFile(shares, shareId, slot, {
             format: query.get('format') ?? 'csv',
             bundle: query.get('bundle') ?? 'true',
+            pin: pinned.pin,
         });
         const headers = new Headers(NO_STORE);
 
         pick(upstream.headers, EXPORT_HEADERS, headers);
         dropEncodedLength(upstream.headers, headers);
 
-        return new Response(upstream.body, { headers });
+        return new Response(await bodyBytes(upstream), { headers });
     } catch (error) {
         if (!(error instanceof BackendError || error instanceof SharesError)) {
             throw error;
         }
 
-        const status = REQUEST_REFUSALS.find((refusal) => refusal === error.status) ?? 502;
-
-        return noFile(error, status);
+        return readFailureResponse(error);
     }
 };
 

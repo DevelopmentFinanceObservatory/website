@@ -4,7 +4,7 @@ import classNames from 'classnames';
 import { type ReactNode, useEffect, useState } from 'react';
 
 import { useCopied } from '../hooks/useCopied';
-import CardDownload from './CardDownload';
+import CardDownload from '@/components/organisms/CardDownload/CardDownload';
 import styles from './CardInfoPanel.module.scss';
 
 import Icon from '@/components/atoms/Icon/Icon';

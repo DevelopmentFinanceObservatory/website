@@ -1,5 +1,5 @@
 import { useStudioModel } from '../hooks/studioContext';
-import CardDownload from '../modals/CardDownload';
+import CardDownload from '@/components/organisms/CardDownload/CardDownload';
 
 import Modal from '@/components/molecules/Modal/Modal';
 import { sharedCardAddress } from '@/lib/studio/cardDownload';

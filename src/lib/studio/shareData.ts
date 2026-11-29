@@ -39,13 +39,13 @@ import {
     sourceLineOf,
     withRowBudget,
 } from '../share/cardFacts.ts';
-import { readFailureResponse } from '../library/chartData.ts';
 import { cachedCardLoad, type CardLoad, isReadFailure, slotTargetOf } from '../share/cardLoad.ts';
 import { problem, type ProblemStatus, requestInvalidProblem } from '../proxy/problem.ts';
 import { licenceOf } from '../structuredData.ts';
 import { dataCardsOf, type SharedView } from './liveCards.ts';
 import {
     pageCards,
+    readFailureResponse,
     REQUEST_REFUSALS,
     slotOfQuery,
     slotPinOfQuery,
@@ -236,8 +236,8 @@ const snapshotHoldsPin = (record: ShareRecord, slot: number, pin: SlotPin): bool
     );
 };
 
-// The refusals the CSV route answers under dfo-apis' own status, as the
-// Library's does: the share download's, and 410.
+// The refusals the CSV route answers under dfo-apis' own status, as
+// `readFailureResponse` does: the share download's, and 410.
 const PASSED_REFUSALS: readonly ProblemStatus[] = [...REQUEST_REFUSALS, 410];
 
 // A pinned card's load as the CSV route answers it, or null for one that
@@ -298,13 +298,12 @@ const pinRefusal = async (
  * the slot. With all four pin values, as the page's link names them, the
  * file is that card's on that frame, so it holds the table's rows. A
  * pinned request first reads the share record (`readShare`) and loads the
- * card on its pin (`cachedCardLoad` with a read that names the pin), as the
- * Library's CSV route does: 404 `not_found` for a share dfo-apis does not
+ * card on its pin (`cachedCardLoad` with a read that names the pin): 404 `not_found` for a share dfo-apis does not
  * have, a slot the page does not draw, or a card that draws no rows on the
  * pin, and 404 `frame_not_served` for a snapshot whose slot holds another
  * card than the pin's. Without a pin the file is on the frame the slot serves
  * (the newest for a live share, the pinned one for a snapshot). A failed read
- * answers as the Library's route does (`readFailureResponse`): dfo-apis'
+ * answers as `readFailureResponse` maps it: dfo-apis'
  * 400, 404, 410 and 422 under their own status, 429 with its `Retry-After`,
  * and 502 for any other fault. A missing or malformed `slot`, or a partial
  * or malformed pin, is 400 `request_invalid`. The file's `Link` header names
