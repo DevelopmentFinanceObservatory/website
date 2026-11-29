@@ -29,15 +29,14 @@ const copyCardImage = (node: HTMLElement): Promise<void> =>
  *  press for a pointer, so the title is the row's one stop for it. */
 export const CardRowItem = ({ row, pointed = false }: { row: CardRow; pointed?: boolean }) => {
     const { canvas, panels, chat } = useStudioModel();
-    const { focusCard } = usePromptShell();
-    const { show } = usePanelNav();
+    const { show, fly } = usePanelNav();
     const widget = canvas.widgets.find((each) => each.id === row.id);
     // A reader's note is on the canvas but not among the chat's cards, so it
-    // has no page; its row moves focus to the note.
+    // has no page; its row flies to the note.
     const hasPage = chat.widgets.some((each) => each.id === row.id);
     const open = () => {
         if (hasPage) show({ kind: 'card', id: row.id }, `more:${row.id}`);
-        else focusCard(row.id);
+        else fly(row.id);
     };
 
     return (
@@ -46,7 +45,7 @@ export const CardRowItem = ({ row, pointed = false }: { row: CardRow; pointed?: 
                 type="button"
                 className={styles.cardMain}
                 title={row.title}
-                aria-label={`About ${row.title}, ${row.tag.toLowerCase()}`}
+                aria-label={`${hasPage ? 'About' : 'Go to'} ${row.title}, ${row.tag.toLowerCase()}`}
                 data-sp-card={row.id}
                 data-sp-key={`more:${row.id}`}
                 onClick={open}
@@ -56,16 +55,18 @@ export const CardRowItem = ({ row, pointed = false }: { row: CardRow; pointed?: 
                 </span>
                 <span className={styles.cardTitle}>{row.title}</span>
             </button>
-            <button
-                type="button"
-                className={styles.more}
-                tabIndex={-1}
-                aria-hidden="true"
-                data-sp-more=""
-                onClick={open}
-            >
-                <Chevron direction="right" />
-            </button>
+            {hasPage && (
+                <button
+                    type="button"
+                    className={styles.more}
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    data-sp-more=""
+                    onClick={open}
+                >
+                    <Chevron direction="right" />
+                </button>
+            )}
             <span className={styles.acts}>
                 {row.text ? (
                     <IconAction

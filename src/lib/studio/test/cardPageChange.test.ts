@@ -41,7 +41,7 @@ test('latestTurn reads the latest prompt turn, 0 for none', () => {
 test('a queued change waits while another turn replaces its card and the queue sends it', () => {
     // The unit change drew B: the years change waits in the queue.
     assert.equal(sentArrived(years, ['B', 'A'], unitTurn, [3]), false);
-    // The queue sent it in the same render: B is still the unit change's card.
+    // The queue sent it in the same render, and B is the unit change's card.
     const drained = [...unitTurn, yearsTurn, { role: 'bot' as const, text: '' }];
 
     assert.equal(sentTurn(years, ['B', 'A'], drained), 4);

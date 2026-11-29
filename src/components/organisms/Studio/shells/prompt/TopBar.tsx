@@ -138,7 +138,9 @@ export const TopBarTools = ({ items }: { items?: MoreMenuItem[] }) => {
             >
                 <Icon name="session-panel" />
             </button>
-            {items && items.length > 0 && <MoreMenu items={items} />}
+            {items && items.length > 0 && (
+                <MoreMenu items={items} triggerClassName={classNames(styles.icon, styles.more)} />
+            )}
             <span className={styles.rule} aria-hidden="true" />
         </>
     );

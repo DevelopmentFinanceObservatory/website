@@ -43,7 +43,7 @@ export const sentTurn = (
     )?.turn;
 
 /**
- * Whether `sent` arrived: its edit turn drew the card standing now, whose
+ * Whether `sent` arrived: its edit turn drew the standing card, whose
  * `changedIn` (placeCard) records that turn. A replacement drawn by another
  * turn, such as a change of another row the page sent first, leaves `sent`
  * waiting, so its refusal stays reportable (sentRefusal).

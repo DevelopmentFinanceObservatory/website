@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { changeTurns, currentCard, standingFor, successorsOf } from '../cardIdentity.ts';
+import {
+    cardPageStands,
+    changeTurns,
+    currentCard,
+    standingFor,
+    successorsOf,
+} from '../cardIdentity.ts';
 
 // c1 was replaced by c2, and c2 by c3.
 const replaced = { c2: 'c1', c3: 'c2' };
@@ -27,10 +33,6 @@ test('a card stands for every card of its chain while the canvas holds it, and n
     // outside any chain stands for itself.
     assert.equal(currentCard('c1', [{ id: 'x', turn: 2 }], replaced, null), null);
     assert.equal(currentCard('x', cards, replaced, null)?.id, 'x');
-
-    // A reader's note is on the canvas but not among the held cards, so it
-    // has no card page.
-    assert.equal(currentCard('note', cards, replaced, new Set(['c3', 'x', 'note'])), null);
 });
 
 test('the walk forward ends on a loop in the replacement map', () => {
@@ -67,4 +69,13 @@ test('the turns of card changes are the turns whose prompt is marked edit', () =
         ],
         [2],
     );
+});
+
+test('a card page stands for a chat card on the canvas, and not for a reader note', () => {
+    const canvasIds = ['c3', 'x', 'note'];
+
+    assert.equal(cardPageStands('c3', cards, canvasIds, replaced), true);
+    assert.equal(cardPageStands('c1', cards, canvasIds, replaced), true);
+    assert.equal(cardPageStands('note', cards, canvasIds, replaced), false);
+    assert.equal(cardPageStands('c3', cards, ['x'], replaced), false);
 });

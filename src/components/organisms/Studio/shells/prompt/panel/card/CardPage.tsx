@@ -339,7 +339,7 @@ const CardPage = ({ id }: { id: string }) => {
     // A change this page sent arrived once its own edit turn drew the
     // standing card (sentArrived). A replacement by any other turn, such as
     // a change of another row running when this one was queued, leaves it
-    // waiting, so its refusal is still announced below. A replacement of
+    // waiting, so its refusal is announced below. A replacement of
     // the card under an open picker closes it (it reads the old card) and
     // says why, unless a change of this page arrived with it.
     const seen = useRef(current);

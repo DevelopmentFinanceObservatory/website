@@ -12,7 +12,7 @@ import partStyles from './parts/parts.module.scss';
 import styles from './SessionPanel.module.scss';
 import { useSession } from './useSession';
 
-import { currentCard, standingFor } from '@/lib/studio/cardIdentity';
+import { cardPageStands, standingFor } from '@/lib/studio/cardIdentity';
 import { ESCAPE_PANEL_PAGE, type PanelPage, samePage } from '@/lib/studio/promptShell';
 import {
     datasetsOf,
@@ -65,15 +65,13 @@ const PageView = ({
         // Unkeyed: the card page stays mounted while it follows its card to
         // the card that replaced it.
         case 'card':
-            return cardStands(page.id, input) && <CardPage id={page.id} />;
+            return (
+                cardPageStands(page.id, input.widgets, input.canvasIds, input.replaced ?? {}) && (
+                    <CardPage id={page.id} />
+                )
+            );
     }
 };
-
-// A card page stands while its card, or a card that replaced it, is on the
-// canvas and in the conversation's cards, which CardPage reads. A note the
-// reader added sits on the canvas only, so it has no page.
-const cardStands = (id: string, input: SessionInput) =>
-    currentCard(id, input.widgets, input.replaced ?? {}, new Set(input.canvasIds)) !== null;
 
 /** A panel control's `data-sp-key`, or the card on the canvas a page was
  *  opened from with the control pressed on it (a menu's trigger for a menu
@@ -107,7 +105,7 @@ const resolves = (page: PanelPage, input: SessionInput): boolean => {
         case 'source':
             return sourcePageOf(input, page.id) !== null;
         case 'card':
-            return cardStands(page.id, input);
+            return cardPageStands(page.id, input.widgets, input.canvasIds, input.replaced ?? {});
     }
 };
 

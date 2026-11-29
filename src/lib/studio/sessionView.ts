@@ -929,14 +929,11 @@ export const planPageOf = (input: SessionInput, turn: number): PlanPage | null =
           : stopped
             ? 'skipped'
             : 'pending';
-    // A step reads from the lines that name it (and this plan's version);
-    // a step no line names reads as the turn does.
-    const stateOf = (index: number): RowState => {
-        if (found.planLive || replied) return fallbackState;
-
+    const version = found.approved?.plan_version_id;
+    const linesOf = (index: number): ActivityTool[] => {
         const stepId = approvedSteps[index]?.id;
-        const version = found.approved?.plan_version_id;
-        const lines = withoutFixed(
+
+        return withoutFixed(
             (found.entry?.tools ?? []).filter(
                 (line) =>
                     stepId !== undefined &&
@@ -944,13 +941,35 @@ export const planPageOf = (input: SessionInput, turn: number): PlanPage | null =
                     (line.planVersionId === undefined || line.planVersionId === version),
             ),
         );
+    };
+    // A step reads from the lines that name it (and this plan's version);
+    // a step no line names reads as the turn does. On a stopped turn an open
+    // line reads as skipped. While the turn runs, a step whose lines have all
+    // settled reads running until a later step has a line, since the step may
+    // start another tool.
+    const stateOf = (index: number): RowState => {
+        if (found.planLive || replied) return fallbackState;
+
+        const lines = linesOf(index).map((line) =>
+            stopped && (line.state === 'running' || line.state === 'pending')
+                ? { ...line, state: 'skipped' as const }
+                : line,
+        );
 
         if (lines.length === 0) return fallbackState;
         if (lines.some((line) => line.state === 'running' || line.state === 'pending')) {
             return 'running';
         }
 
-        return lines.some((line) => line.state === 'failed') ? 'failed' : 'done';
+        if (lines.some((line) => line.state === 'failed')) return 'failed';
+
+        if (lines.every((line) => line.state === 'skipped')) return 'skipped';
+
+        const reached = approvedSteps
+            .slice(index + 1)
+            .some((_, at) => linesOf(index + 1 + at).length > 0);
+
+        return running(found, input) && !reached ? 'running' : 'done';
     };
     let meta = 'Done';
 

@@ -512,6 +512,14 @@ test('a plan page reads each step from the activity lines that name it', () => {
 
     assert.deepEqual(states([line('s1', 'complete'), line('s2', 'running')]), ['done', 'running']);
     assert.deepEqual(states([line('s1', 'failed')]), ['failed', 'pending']);
+    // On a stopped turn skipped and open lines read skipped.
+    assert.deepEqual(states([line('s1', 'skipped')], false), ['skipped', 'skipped']);
+    assert.deepEqual(states([line('s1', 'complete'), line('s2', 'running')], false), [
+        'done',
+        'skipped',
+    ]);
+    // A settled step reads running until a later step has a line.
+    assert.deepEqual(states([line('s1', 'complete')]), ['running', 'pending']);
     // A line of another plan version names no step of this plan.
     assert.deepEqual(states([line('s1', 'complete', 'pv0')]), ['pending', 'pending']);
 });
