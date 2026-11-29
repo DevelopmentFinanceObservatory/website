@@ -11,7 +11,7 @@ import type { ReadView } from './liveCards.ts';
  * frame and answers `dfo:embed-foot-ack`, and only then does the embed hide
  * the strip. The page also names, in `?pin=`, the frame it served for each
  * live card, so the embed draws the card its data table and download show
- * (`withEmbedPins`). The page asks for the picture with `dfo:embed-image-request`,
+ * (`readEmbedView` in slotCards). The page asks for the picture with `dfo:embed-image-request`,
  * and the embed writes the PNG (lib/studio/cardImage) and answers
  * `dfo:embed-image-result`. Both sides post only to the site's own origin
  * and read only messages from it. A third-party page that frames an embed,
@@ -117,11 +117,16 @@ export const embedPinsOfQuery = (values: string | string[] | undefined): Record<
         }),
     );
 
-/** `view` with each card `pins` names drawn on its pin by the refresh route
- *  (`SharedView.pins`), for a live share's cards that a slot draws. A
- *  snapshot keeps the pins its record names. */
+/** `view` with the pin `pins` names for each of a live share's cards that a
+ *  slot draws and the server left held (`SharedView.pins`), so the browser
+ *  asks the refresh route for the card on its pin. A card the server drew
+ *  (`drawn`) keeps the pin of the frame it was drawn on, which may be the
+ *  live frame a refused pin fell back to. A snapshot keeps the pins its
+ *  record names. */
 export const withEmbedPins = (view: ReadView, pins: Record<string, SlotPin>): ReadView => {
-    const named = Object.entries(pins).filter(([cardId]) => Object.hasOwn(view.slots, cardId));
+    const named = Object.entries(pins).filter(
+        ([cardId]) => Object.hasOwn(view.slots, cardId) && !view.drawn.includes(cardId),
+    );
 
     return view.live && named.length
         ? { ...view, pins: { ...view.pins, ...Object.fromEntries(named) } }

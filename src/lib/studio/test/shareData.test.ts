@@ -467,8 +467,10 @@ test('a live card read that misses the page fills the cache, so the next view dr
         ['quick'],
     );
     assert.deepEqual(first.view.drawn, ['quick']);
-    // The late card reads the slot's current card, with no pin.
-    assert.equal(first.view.pins, undefined);
+    // The drawn card names the frame it was drawn on, so its download
+    // serves that frame; the late card reads the slot's current card, with
+    // no pin.
+    assert.deepEqual(first.view.pins, { quick: { card: CARD, frame: DATASET_FRAME } });
     assert.deepEqual(
         warn.mock.calls.map(({ arguments: [, fields] }) => [fields?.slot, fields?.error]),
         [[2, 'page_deadline']],

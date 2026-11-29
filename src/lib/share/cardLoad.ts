@@ -249,7 +249,10 @@ const CARD_LOAD_VERSION = 'v2';
  * saved conversation stores it. An `unavailable` load is stored
  * nowhere and leaves the last good entry in place, and so is a refusal of a
  * `named` read, whose pin comes from a link, so a link's values fill no entry
- * and a renewed frame serves at once. The cache is stale-while-revalidate, as
+ * and a renewed frame serves at once. With `storeRefusal`, a `named` read's
+ * refusal is stored under the pin's own key, so a repeated bogus or stale
+ * pin makes one read per cache period; a retryable refusal is `unavailable`
+ * and stays unstored. The cache is stale-while-revalidate, as
  * `unstable_cache` is.
  */
 export const cachedCardLoad = async (
@@ -257,7 +260,7 @@ export const cachedCardLoad = async (
     shareId: string,
     target: SlotTarget,
     held: Widget,
-    options: { named?: boolean } = {},
+    { named = false, storeRefusal = false }: { named?: boolean; storeRefusal?: boolean } = {},
 ): Promise<CardLoad> => {
     const key = [
         'share-card',
@@ -274,9 +277,12 @@ export const cachedCardLoad = async (
     try {
         return await unstable_cache(
             async (): Promise<CardLoad> => {
-                const load = await readSlotTarget(backend, shareId, target, held, options);
+                const load = await readSlotTarget(backend, shareId, target, held, { named });
 
-                if (load.state === 'unavailable' || (options.named && load.state === 'refused')) {
+                if (
+                    load.state === 'unavailable' ||
+                    (named && !storeRefusal && load.state === 'refused')
+                ) {
                     throw new Unstored(load);
                 }
 

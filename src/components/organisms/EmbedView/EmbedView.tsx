@@ -394,7 +394,9 @@ const SingleCard = ({
  * (`embedCardsOf`) laid out as saved (panning and card
  * tooltips work; nothing can be changed). Either way a card's
  * source line opens its More Info panel. A live share's data cards arrive
- * held and are filled here from the refresh route (see useLiveCards), and
+ * drawn by the server, each with the card and frame it was drawn on as its
+ * pin, and a card the server did not draw in time arrives held and is filled
+ * here from the refresh route (see useLiveCards), and
  * the frame says once that its data is live and when its text was written,
  * on a strip under the sheet or the one card. Once every data card has
  * filled and named a period, the strip names it too: the one period they

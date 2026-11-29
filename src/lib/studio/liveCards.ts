@@ -21,7 +21,7 @@ import type { FactSummary } from './wire.ts';
  * A live share's stored copy holds the numbers its cards showed when it was
  * made. `sharedViewOf` withholds them on the server, so neither the HTML nor
  * the props of `/s/[id]` and `/embed/[id]` carry them. A data card arrives
- * either drawn on current data by the page's own slot read (`drawn`) or as a
+ * either drawn by the page's own slot read through the card cache (`drawn`) or as a
  * held card, which keeps its id, kind, turn, and `ref` and nothing it
  * showed. `refreshLiveCards` then asks the refresh route for each held
  * card, and `widgetFromLiveCard` draws the answer onto it. Text
@@ -35,14 +35,17 @@ import type { FactSummary } from './wire.ts';
 /** What a share page hands `Studio` or `EmbedView`. `undrawn` names the
  *  snapshot cards the server could not draw, which the browser asks the
  *  refresh route for. It is empty for a live share. `pins` names the card
- *  and frame each pinned card is drawn on, which its refresh URL carries,
- *  so the route checks the slot's answer against what the page rendered:
- *  for a snapshot, the frame the share's record pins for each undrawn card,
- *  and for a live share's embed, the frame the Library's artifact page
- *  served for each live card it names (`withEmbedPins` in embedHost). A
+ *  and frame each pinned card is drawn on: for a snapshot, the frame the
+ *  share's record pins for each undrawn card; for a live card the server
+ *  drew, the frame it was drawn on; and for a live card of an embed the
+ *  server left held, the frame the Library's artifact page served for it
+ *  (`withEmbedPins` in embedHost). A held card's refresh URL carries its
+ *  pin, so the route checks the slot's answer against it, and a card's
+ *  download names its pin, so the file holds the values the card shows. A
  *  live card's refused pin draws the slot's current card, and a snapshot's
- *  shows its error. `drawn` names the live cards the server drew on
- *  current data, which the browser leaves as they are. `unreadable` names
+ *  shows its error. `drawn` names the live cards the server drew, each from
+ *  the card cache on a frame up to the cache's period old, which the
+ *  browser leaves as they are and does not refresh. `unreadable` names
  *  the live cards the server read whose slot's card draws nothing, which
  *  the canvas shows as failed (`card_unreadable`) with no read of its own.
  *  The browser fills every other data card of a live share, each from the
