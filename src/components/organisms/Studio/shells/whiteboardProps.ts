@@ -16,6 +16,7 @@ export const whiteboardProps = ({
     canvas,
     panels,
     chat,
+    board,
 }: StudioModel): SharedWhiteboardProps => ({
     widgets: canvas.widgets,
     filter: view.cardsTab,
@@ -32,21 +33,29 @@ export const whiteboardProps = ({
     onEditNote: modals.note.show,
     onRemoveNote: doc.removeNote,
     initialLayout: save.openedLayout,
+    initialOrder: save.openedOrder,
+    initialPads: save.openedPads,
     onLayoutChange: save.handleLayoutChange,
+    turns: canvas.turns,
     replacedIds: doc.replacedIds,
     flyToCardRef: canvas.flyToCardRef,
+    boardActionsRef: board.actionsRef,
+    onUndoChange: board.onUndoChange,
     theme: stage.theme,
     views: doc.views,
     onViewChange: doc.setView,
     ratios: doc.ratios,
     onRatioChange: doc.setRatio,
+    pitches: doc.pitches,
+    onPitchChange: doc.setPitch,
+    onShapesRestore: doc.restoreShapes,
     onShare: readOnly
         ? undefined
         : (id) => modals.share.show({ kind: 'card', id, title: canvas.titleOf(id) }),
     onDownload: panels.setDownloadCardId,
     readOnly,
-    // A viewer may resize a share's cards for themselves: the layout and
-    // ratios stay in the page (a share has no conversation id, so
+    // A viewer may resize a share's cards for themselves. The sizes and
+    // shapes stay in the page (a share has no conversation id, so
     // useConversationSave saves nothing).
     resizable: readOnly,
     centerSingle: shared?.kind === 'card',

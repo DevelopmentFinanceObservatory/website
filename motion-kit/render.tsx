@@ -205,10 +205,8 @@ const Slot = ({ placed }: { placed: Placed }) => {
             data-v={`card-${widget.id}`}
             style={
                 {
-                    left: col * CELL,
-                    top: row * CELL,
                     zIndex: 1,
-                    translate: '0px 0px',
+                    translate: `${col * CELL}px ${row * CELL}px`,
                     width: w * CELL,
                     height: h * CELL,
                     '--tilt': '0deg',

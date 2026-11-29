@@ -1,6 +1,7 @@
 'use client';
 
 import classNames from 'classnames';
+import { useLayoutEffect, useState } from 'react';
 
 import LiveNote from '../canvas/LiveNote';
 import Whiteboard from '../canvas/Whiteboard';
@@ -76,11 +77,22 @@ const ClassicShell = () => {
             remove: removeCard,
         },
         panels: { infoCardId, setInfoCardId, infoWidget, infoCiteLink, citeInfoCard, shareData },
+        board: { canUndo, tidy, gather, announceRef },
         arrival,
         routed,
         title,
         firstPrompt,
     } = model;
+    // The toolbar's polite live region reads each Tidy, Gather and Undo.
+    const [tidyMessage, setTidyMessage] = useState('');
+
+    useLayoutEffect(() => {
+        announceRef.current = setTidyMessage;
+
+        return () => {
+            announceRef.current = null;
+        };
+    }, [announceRef]);
 
     return (
         <section
@@ -241,6 +253,9 @@ const ClassicShell = () => {
                         onNewChat={startNew}
                         onCustomize={() => modals.customize.setOpen((prev) => !prev)}
                         onShare={readOnly ? undefined : () => modals.share.show({ kind: 'whole' })}
+                        tidy={!readOnly && visibleWidgets.length > 1 ? tidy : undefined}
+                        canUndo={canUndo}
+                        tidyMessage={tidyMessage}
                         note={
                             liveCanvas ? (
                                 <LiveNote live={liveCanvas} dataThrough={liveDataThrough} />
@@ -272,6 +287,7 @@ const ClassicShell = () => {
                         onGo={flyToCard}
                         onAdd={addWidget}
                         onRemove={removeCard}
+                        gather={readOnly ? undefined : gather}
                     />
                 </div>
             )}

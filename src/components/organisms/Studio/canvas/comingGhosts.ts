@@ -1,41 +1,19 @@
 // Relative .ts imports, so the node test runner loads this module as it is.
 import type { Widget } from '../../../../lib/chat/widgets.ts';
-import { type FloorItem, floorItems, newcomerSpot, type Placement } from './blocks.ts';
 import type { ComingCard } from '../../../../lib/studio/comingCards.ts';
 import { estimatedRows } from '../../../../lib/studio/chartFit.ts';
-import { clamp, type Rect, SPAN_DEFAULT, SPAN_MAX, SPAN_MIN, type Slots } from './layout.ts';
+import { clamp, SPAN_DEFAULT, SPAN_MAX, SPAN_MIN } from './layout.ts';
 
 /**
- * The placeholders of the cards a running turn has announced, and where each
- * stands. A placeholder holds the place and size its card will take, so the
- * card lands with nothing moving. The card that names it (`placeholderId`)
- * takes over its rect in the same update that marks it leaving, and the
- * outline fades out under the card.
+ * The placeholders of the cards a running turn has announced: the footprint
+ * each holds for its card, its label, and the notice a batch of them reads
+ * as. A landed card names its placeholder (`placeholderId`).
  */
 
 /** A card the answer announced (comingCards.ts). A `type` names the kind on
  *  its way, and null means a waiting plan names the card without its kind. */
 export type Coming = ComingCard;
 export type ComingType = ComingCard['type'];
-
-export type Ghost = Rect & {
-    id: string;
-    type: ComingType;
-    title: string;
-    turn: number;
-    // When it was placed (ms), for the re-seat below.
-    at: number;
-    leaving?: boolean;
-    // When it started leaving (ms), so it is pruned only once its fade ends.
-    leftAt?: number;
-};
-
-export type Ghosts = Record<string, Ghost>;
-
-// A placeholder is seated afresh by every placement for this long after it
-// appears, so cards leaving in the update after its announcement (a removal
-// held to arrive with it) free their place to it before it has faded in.
-export const RESEAT_MS = 300;
 
 // A plan that waits shows its placeholders no taller than this many cells, so
 // the prompt box does not cover them.
@@ -78,7 +56,7 @@ export const ghostLabel = (type: ComingType): string =>
 
 /** The placeholders whose label another in the same list shares, which show
  *  their titles to be told apart. */
-export const titledGhosts = (ghosts: readonly Pick<Ghost, 'id' | 'type'>[]): Set<string> => {
+export const titledGhosts = (ghosts: readonly Pick<Coming, 'id' | 'type'>[]): Set<string> => {
     const count = new Map<string, number>();
 
     for (const ghost of ghosts) {
@@ -100,113 +78,6 @@ export const placeholderOf = (widget: Widget): string | null =>
         ? widget.placeholderId
         : null;
 
-/** What a ghost reads as to the block floor. */
-const floorOfGhost = (ghost: Ghost): FloorItem => ({
-    row: ghost.row,
-    h: ghost.h,
-    turn: ghost.turn,
-});
-
-/**
- * The placeholders after the announced list or the cards change. A placeholder
- * whose card has landed (`claimed`), or that left the list with no card,
- * starts leaving and stops holding its rect until it is pruned. It records
- * when it started leaving (`leftAt`), and one whose card landed fades out
- * under the card. A new entry takes the first spot of its question's block
- * clear of the cards and the placeholders already standing. Returns `current`
- * itself when nothing changed.
- */
-export const placeGhosts = ({
-    current,
-    coming,
-    claimed,
-    slots,
-    cols,
-    placement,
-    now,
-}: {
-    current: Ghosts;
-    coming: readonly Coming[];
-    // The placeholder ids that live cards name.
-    claimed: ReadonlySet<string>;
-    slots: Slots;
-    cols: number;
-    placement: Placement;
-    now: number;
-}): Ghosts => {
-    const wanted = new Map(
-        coming.filter((entry) => !claimed.has(entry.id)).map((entry) => [entry.id, entry]),
-    );
-    const next: Ghosts = {};
-    // The birth time of a placeholder seated afresh.
-    const born = new Map<string, number>();
-    let changed = false;
-
-    for (const [id, ghost] of Object.entries(current)) {
-        const entry = wanted.get(id);
-
-        if (claimed.has(id) || !entry) {
-            // A claimed one's card stands in its place, and the outline fades
-            // out under it.
-            next[id] = ghost.leaving ? ghost : { ...ghost, leaving: true, leftAt: now };
-            changed ||= !ghost.leaving;
-        } else if (!ghost.leaving && now - ghost.at < RESEAT_MS) {
-            born.set(id, ghost.at);
-        } else if (ghost.leaving || ghost.type !== entry.type || ghost.title !== entry.title) {
-            next[id] = {
-                ...ghost,
-                type: entry.type,
-                title: entry.title,
-                leaving: false,
-                leftAt: undefined,
-            };
-            changed = true;
-        } else {
-            next[id] = ghost;
-        }
-    }
-
-    const fresh = [...wanted.values()].filter((entry) => !next[entry.id]);
-
-    if (fresh.length === 0) {
-        return changed ? next : current;
-    }
-
-    const standing = (): Ghost[] => Object.values(next).filter((ghost) => !ghost.leaving);
-    const occupied = (): Rect[] => [
-        ...Object.values(slots).filter((slot) => !slot.leaving),
-        ...standing(),
-    ];
-
-    for (const entry of fresh) {
-        const { w, h } = ghostSpan(entry.type);
-        const spot = newcomerSpot({
-            turn: entry.turn,
-            w,
-            h,
-            saved: null,
-            occupied: occupied(),
-            floor: [...floorItems(slots), ...standing().map(floorOfGhost)],
-            cols,
-            placement,
-            nearest: () => null,
-        });
-
-        next[entry.id] = {
-            ...spot,
-            w,
-            h,
-            id: entry.id,
-            type: entry.type,
-            title: entry.title,
-            turn: entry.turn,
-            at: born.get(entry.id) ?? now,
-        };
-    }
-
-    return next;
-};
-
 // The noun a batch of announced cards goes by.
 const NOUNS: Record<Exclude<ComingType, null>, [string, string]> = {
     line_chart: ['chart', 'charts'],
@@ -218,7 +89,7 @@ const NOUNS: Record<Exclude<ComingType, null>, [string, string]> = {
 /** What assistive technology hears once for a batch of placeholders, such as
  *  `2 charts on the way`. A batch of unnamed kinds from a waiting plan reads
  *  `2 cards planned`. */
-export const comingNotice = (batch: readonly Pick<Ghost, 'type'>[]): string => {
+export const comingNotice = (batch: readonly Pick<Coming, 'type'>[]): string => {
     const count = batch.length;
     const kinds = new Set(batch.map((ghost) => (ghost.type ? NOUNS[ghost.type][1] : null)));
 

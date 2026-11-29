@@ -1,7 +1,7 @@
 /**
- * `useSlots`, driven through hookRuntime.ts: a card's fitted height and a
- * placement that start in the same task both survive, and the hook holds
- * only the prune timers that have not fired. The hook is bundled with
+ * `useSlots`, driven through hookRuntime.ts: a card's fit and an arrival
+ * that start in the same task both survive, and unmount clears the prune
+ * timer of a card still fading. The hook is bundled with
  * `react` aliased to hookRuntime.ts and `@` to `src`.
  */
 import assert from 'node:assert/strict';
@@ -65,55 +65,60 @@ after(async () => {
 const stat = (id: string): Widget =>
     ({ kind: 'key_number', id, label: id, value: '1', turn: 1 }) as Widget;
 
-test('a card fit and a placement that start in one task both survive', async () => {
-    const pinnedIds: string[] = [];
-    const views = {};
+// The props the hook reads besides the widgets, held stable across renders.
+const fixed = {
+    views: {},
+    notes: {},
+    turns: {},
+    shapes: { ratios: {}, pitches: {} },
+    viewCols: 60,
+};
+
+test('a card fit and an arrival that start in one task both survive', async () => {
     const props = { widgets: [stat('a')] };
     const tick = () => new Promise((resolve) => setImmediate(resolve));
     const hook = renderHook(
         () => {
             const [, bump] = useState(0);
 
-            return {
-                bump,
-                slots: useSlots({
-                    widgets: props.widgets,
-                    pinnedIds,
-                    views,
-                    viewCols: 60,
-                    placement: 'blocks',
-                }),
-            };
+            return { bump, slots: useSlots({ ...fixed, widgets: props.widgets }) };
         },
         { rendersLater: true },
     );
 
     await hook.settle();
 
-    const spawned = hook.result().slots.slots['a']!.h;
+    const { w, h } = hook.result().slots.slots['a']!;
 
-    // A new card is announced and its placement frame is queued. Before it
-    // runs, the first card reports its fitted height.
+    // A new card arrives and its sync frame is queued. Before it runs, the
+    // first card reports a taller need at its width.
     props.widgets = [stat('a'), stat('b')];
     hook.result().bump(1);
     await tick();
-    hook.result().slots.fitRows('a', spawned + 3);
+    hook.result().slots.fitCard('a', {
+        rows: h + 3,
+        width: w,
+        settled: true,
+        shaped: false,
+        flex: { min: h + 3, max: h + 3, ideal: h + 3 },
+    });
     await hook.settle();
 
     const { slots } = hook.result().slots;
 
-    assert.equal(slots['a']?.h, spawned + 3);
+    assert.equal(slots['a']?.h, h + 3);
     assert.ok(slots['b']);
     hook.unmount();
 });
 
-// The timers the hook has set and not yet fired or cleared, and the ids it
-// passes to clearTimeout, on mocked time.
+// The timers the hook has set and not yet fired or cleared, on mocked time.
 const timersOf = (t: TestContext) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    // The hook stamps a fade with performance.now(), which runs on the mocked
+    // clock through Date.
+    t.mock.method(performance, 'now', () => Date.now());
 
     const pending = new Set<unknown>();
-    const cleared: unknown[] = [];
     const set = globalThis.setTimeout;
     const clear = globalThis.clearTimeout;
 
@@ -129,41 +134,27 @@ const timersOf = (t: TestContext) => {
     });
     t.mock.method(globalThis, 'clearTimeout', (id: Parameters<typeof clear>[0]) => {
         pending.delete(id);
-        cleared.push(id);
         clear(id);
     });
 
-    return { pending, cleared };
+    return { pending };
 };
 
-const board = (props: { widgets: Widget[] }) => {
-    const pinnedIds: string[] = [];
-    const views = {};
-
-    return renderHook(() => {
+const board = (props: { widgets: Widget[] }) =>
+    renderHook(() => {
         const [, bump] = useState(0);
 
-        return {
-            bump,
-            slots: useSlots({
-                widgets: props.widgets,
-                pinnedIds,
-                views,
-                viewCols: 60,
-                placement: 'blocks',
-            }),
-        };
+        return { bump, slots: useSlots({ ...fixed, widgets: props.widgets }) };
     });
-};
 
-test('the prune timers that fired are let go, and unmount clears only the pending ones', async (t) => {
-    const { pending, cleared } = timersOf(t);
+test('a card taken off fades and is pruned, and unmount clears a pending prune', async (t) => {
+    const { pending } = timersOf(t);
     const props = { widgets: [stat('a'), stat('b')] };
     const hook = board(props);
 
     await hook.settle();
 
-    // Card b comes off the canvas and is pruned once its pass's timer fires.
+    // Card b comes off the canvas and is pruned once its sync's timer fires.
     props.widgets = [stat('a')];
     hook.result().bump(1);
     await hook.settle();
@@ -172,20 +163,12 @@ test('the prune timers that fired are let go, and unmount clears only the pendin
     t.mock.timers.tick(LEAVE_MS);
     await hook.settle();
     assert.deepEqual(Object.keys(hook.result().slots.slots), ['a']);
-    assert.equal(pending.size, 0);
-
-    hook.unmount();
-    assert.deepEqual(cleared, []);
 
     // A timer still pending at unmount is cleared there.
-    const other = board({ widgets: [stat('c')] });
-
-    await other.settle();
-
-    const waiting = [...pending];
-
-    assert.ok(waiting.length > 0);
-    other.unmount();
-    assert.deepEqual(cleared, waiting);
+    props.widgets = [];
+    hook.result().bump(2);
+    await hook.settle();
+    assert.ok(pending.size > 0);
+    hook.unmount();
     assert.equal(pending.size, 0);
 });

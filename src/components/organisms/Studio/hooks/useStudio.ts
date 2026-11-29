@@ -15,16 +15,19 @@ import {
 } from 'react';
 
 import { effectiveKind, widgetTitle } from '../canvas/layout';
+import type { BoardActions } from '../canvas/Whiteboard';
 import type { CiteAsk, CitedSnapshot } from '../modals/CardInfoPanel';
 import type { ShareDatum } from '../modals/ShareModal';
 import { useStudioModals } from '../modals/useStudioModals';
 import type { PromptField } from '../prompt/PromptForm';
 import type { ChatTab } from '../workspace/ChatPanel';
+import type { GatherAction } from '../workspace/WidgetChips';
 import { useCanvasDocument } from './useCanvasDocument';
 import { useChat } from './useChat';
 import { useConversationSave } from './useConversationSave';
 import { useLandingHistory } from './useLandingHistory';
 import { useLiveCards } from './useLiveCards';
+import { type TidyButton, useTidyButton } from './useTidyButton';
 
 import { GRID_CELL } from '@/components/atoms/GridPattern/GridPattern';
 import { useGridCell } from '@/hooks/useGridCell';
@@ -254,6 +257,9 @@ export type StudioModel = {
         liveDataThrough: ReturnType<typeof liveDataThrough> | undefined;
         /** Set by the whiteboard to its fly-to-card function. */
         flyToCardRef: RefObject<((id: string) => void) | null>;
+        /** The turn each chat card came in, so the board lands a turn's
+         *  cards together. */
+        turns: Record<string, number>;
         isOnCanvas: (id: string) => boolean;
         titleOf: (id: string) => string;
         flyTo: (id: string) => void;
@@ -270,6 +276,24 @@ export type StudioModel = {
         remove: (id: string) => void;
         togglePin: (id: string) => void;
         askFollowUp: (id: string, title: string) => void;
+    };
+
+    /** Tidy, Undo and Gather: the board's actions and the one Undo window
+     *  every layout shares. */
+    board: {
+        /** Set by the whiteboard to its Tidy, Undo and Gather. */
+        actionsRef: RefObject<BoardActions | null>;
+        /** True while the board holds a snapshot Undo can restore. */
+        canUndo: boolean;
+        /** The whiteboard's `onUndoChange`. */
+        onUndoChange: (available: boolean) => void;
+        /** The Tidy canvas button's face and presses. */
+        tidy: TidyButton;
+        /** Gather a question's cards on the canvas, and its Undo. */
+        gather: GatherAction;
+        /** Set by the layout drawn to its polite live region, which reads
+         *  each outcome of Tidy, Gather and Undo. */
+        announceRef: RefObject<((text: string) => void) | null>;
     };
 
     /** More Info, Download Data, and the Share dialog's Data tab. */
@@ -375,6 +399,12 @@ export const useStudio = ({
     // The canvas hands up its fly-to-card function (Activity → "View on
     // whiteboard", the chat chips).
     const flyToCardRef = useRef<((id: string) => void) | null>(null);
+    // The canvas hands up Tidy, Undo and Gather the same way.
+    const boardActionsRef = useRef<BoardActions | null>(null);
+    const announceRef = useRef<((text: string) => void) | null>(null);
+    const tidyButton = useTidyButton(boardActionsRef, (text) => announceRef.current?.(text));
+    // Whether the board holds a snapshot Undo can restore.
+    const [canUndo, setCanUndo] = useState(false);
     const leaveTimer = useRef(0);
 
     const doc = useCanvasDocument(sharedSaved);
@@ -567,6 +597,8 @@ export const useStudio = ({
         doc,
         readOnly: !account,
         initialLayout: sharedSaved?.layout,
+        initialOrder: sharedSaved?.order,
+        initialPads: sharedSaved?.pads,
     });
     const { buildSnapshot } = save;
 
@@ -683,7 +715,7 @@ export const useStudio = ({
         window.history.replaceState(null, '', `/studio/${saved.id}`);
         saved.widgets.forEach((widget) => trackedCards.current.add(widget.id));
         logRefusedDescriptions(saved.widgets);
-        save.track(saved.id, saved.layout);
+        save.track(saved.id, saved.layout, saved.order, saved.pads);
         doc.load(saved);
         setQuery(saved.title);
         chat.hydrate(saved);
@@ -807,6 +839,13 @@ export const useStudio = ({
     );
     const { widgets: visibleWidgets, live: liveCanvas } = useLiveCards(shared, editedWidgets);
 
+    // The turn each chat card came in, so the canvas lands a turn's cards
+    // together.
+    const cardTurns = useMemo(
+        () => Object.fromEntries(chat.widgets.map((widget) => [widget.id, widget.turn])),
+        [chat.widgets],
+    );
+
     useLayoutEffect(() => {
         shownIdsRef.current = visibleWidgets.map((widget) => widget.id);
     }, [visibleWidgets]);
@@ -831,6 +870,26 @@ export const useStudio = ({
         cardTitleOf,
     );
     const flyToCard = (id: string) => flyToCardRef.current?.(id);
+    // A question's cards → Gather on the canvas. The fly waits a frame, for
+    // the rows the gather commits.
+    const gatherCards: GatherAction = {
+        can: (ids) => boardActionsRef.current?.canGather(ids) ?? false,
+        run: (ids) => {
+            if (boardActionsRef.current?.gather(ids) !== 'changed') {
+                return;
+            }
+
+            tidyButton.gathered(ids);
+
+            const [first] = ids;
+
+            if (first) {
+                requestAnimationFrame(() => flyToCard(first));
+            }
+        },
+        undoable: (ids) => tidyButton.undoesGather(ids, canUndo),
+        undo: tidyButton.undo,
+    };
     // Card menu → Change unit → Send: a turn that moves the card to `unit`.
     const changeUnit = (id: string, unit: UnitChoice) => {
         const widget = chat.widgets.find((other) => other.id === id);
@@ -1105,6 +1164,7 @@ export const useStudio = ({
             live: liveCanvas,
             liveDataThrough: liveCanvas ? liveDataThrough(visibleWidgets, liveCanvas) : undefined,
             flyToCardRef,
+            turns: cardTurns,
             isOnCanvas,
             titleOf: cardTitleOf,
             flyTo: flyToCard,
@@ -1115,6 +1175,14 @@ export const useStudio = ({
             remove: removeCard,
             togglePin,
             askFollowUp,
+        },
+        board: {
+            actionsRef: boardActionsRef,
+            canUndo,
+            onUndoChange: setCanUndo,
+            tidy: tidyButton,
+            gather: gatherCards,
+            announceRef,
         },
         panels: {
             infoCardId,

@@ -229,6 +229,8 @@ describe('selectionAfter', () => {
     ][] = [
         ['a press on a card selects it', onCard('content'), false, false, null, 'a'],
         ['a press on its head row selects it', onCard('handle'), false, false, 'b', 'a'],
+        ['a click in a table body selects it', onCard('text'), false, false, null, 'a'],
+        ['a text selection selects nothing', onCard('text'), true, false, null, undefined],
         ['a second press clears it', onCard('content'), false, false, 'a', null],
         ['its controls keep the press', onCard('control'), false, false, null, undefined],
         ['a drag selects nothing', onCard('handle'), true, false, null, undefined],

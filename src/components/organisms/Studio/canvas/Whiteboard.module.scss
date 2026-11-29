@@ -242,16 +242,6 @@
     }
 }
 
-// Under reduced motion a card jumps to its new place and size: no glide on
-// a drop, a swap, a settle or a resize.
-
-@media (prefers-reduced-motion: reduce) {
-    .slot,
-    .slot .cardBox {
-        transition: none;
-    }
-}
-
 // No hover on touch: the grip stays visible.
 
 @media (hover: none) {
