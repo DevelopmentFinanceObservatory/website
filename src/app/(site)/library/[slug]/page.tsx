@@ -96,7 +96,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
     const {
         charts: chartData,
         complete: chartsComplete,
-        storedCredits,
+        credits: chartCredits,
     } = await libraryChartRead(sharesBackendFor(await headers()), found.artifact, SITE_ORIGIN, {
         waitUntil: after,
     });
@@ -107,7 +107,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
                 artifact={found.artifact}
                 chartData={chartData}
                 chartsComplete={chartsComplete}
-                storedCredits={storedCredits}
+                chartCredits={chartCredits}
                 origin={SITE_ORIGIN}
                 accessed={new Date()}
                 replacements={replacements}

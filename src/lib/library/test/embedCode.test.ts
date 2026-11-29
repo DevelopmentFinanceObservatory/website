@@ -123,18 +123,18 @@ test('a page that read only some cards gives the page link alone', () => {
     }
 });
 
-test("a canvas's code names each source once and links to the page alone", () => {
+test("a canvas's code names each source once, with any card's licence, and links to the page alone", () => {
     const wdi = { name: 'World Development Indicators', url: null, licence: null };
     const oecd = { name: 'OECD', url: null, licence: null };
 
     assert.equal(
         code({ ...artifact, kind: 'canvas' }, [
             chart({ id: 'a', sources: [wdi, oecd] }),
-            chart({ id: 'b', position: 2, sources: [oecd] }),
+            chart({ id: 'b', position: 2, sources: [oecd, { ...wdi, licence: 'CC BY 4.0' }] }),
         ]),
         [
             FRAME,
-            '<p>Sources: World Development Indicators and OECD.</p>',
+            '<p>Sources: World Development Indicators (CC BY 4.0) and OECD.</p>',
             `<p><a href="${PAGE}">Data and sources</a></p>`,
         ].join('\n'),
     );

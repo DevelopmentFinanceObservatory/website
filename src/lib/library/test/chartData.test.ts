@@ -1731,7 +1731,7 @@ test("the embed text route answers a snapshot chart's full text, and 404 without
     }
 });
 
-test("a canvas's embed text credits a refused card by its stored citation, else is incomplete", async () => {
+test("a canvas's embed text credits a refused card by its stored citation, in page order", async () => {
     const shares = shareBackend(
         'live',
         {
@@ -1745,29 +1745,34 @@ test("a canvas's embed text credits a refused card by its stored citation, else 
         (n) =>
             n === 1
                 ? Response.json({ code: 'frame_unavailable', retryable: false }, { status: 404 })
-                : Response.json(slotBody('2023', 'unknown', countryTable('2022'))),
+                : Response.json(slotBody('2023', 'CC BY 4.0', countryTable('2022'))),
     );
     const canvas = { ...artifact, kind: 'canvas', mode: 'live' } as const;
     const embedText = async (cardCites: LibraryCardCite[]) =>
         (await libraryEmbedTextResponse(shares, { ...canvas, cardCites }, ORIGIN)).json();
     const rows = { sources: ['World Development Indicators'], title: 'Spending by country' };
+    const title = 'Health ODA';
 
-    assert.deepEqual(await embedText([{ sources: ['OECD CRS'], title: 'Health ODA' }, rows]), {
-        lines: ['Sources: World Development Indicators and OECD CRS.'],
-        links: [{ label: 'Latest data', href: '/library/health-expenditure' }],
-        complete: true,
-    });
-
-    // A citation in the source's own words names no source, and an artifact
-    // may hold no citations.
-    for (const cardCites of [
-        [{ text: 'OECD (2026)', title: 'Health ODA' }, rows],
-        [],
-    ] satisfies LibraryCardCite[][]) {
+    // The refused card comes first, and the source both cards name keeps
+    // the drawn card's licence.
+    for (const [cardCites, line] of [
+        [
+            [{ sources: ['OECD CRS', 'World Development Indicators'], title }, rows],
+            'Sources: OECD CRS and World Development Indicators (CC BY 4.0).',
+        ],
+        [
+            [{ text: 'OECD (2026), Creditor Reporting System.', title }, rows],
+            'Sources: OECD (2026), Creditor Reporting System and World Development Indicators (CC BY 4.0).',
+        ],
+        // A citation that names no source, and an artifact that holds none,
+        // leave the line to the drawn card.
+        [[{ sources: [], title }, rows], 'Source: World Development Indicators (CC BY 4.0).'],
+        [[], 'Source: World Development Indicators (CC BY 4.0).'],
+    ] satisfies [LibraryCardCite[], string][]) {
         assert.deepEqual(await embedText(cardCites), {
-            lines: [],
+            lines: [line],
             links: [{ label: 'Latest data', href: '/library/health-expenditure' }],
-            complete: false,
+            complete: true,
         });
     }
 });

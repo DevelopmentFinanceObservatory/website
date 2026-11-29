@@ -235,9 +235,11 @@ const useNoteStripReserve = (
 // the handshake that hands the foot over. The embed tells the page the foot
 // whenever the foot changes and when the page asks for the height, and
 // returns true once the page acknowledges it, so the embed hides its strip.
-// The strip stays laid out once hidden (`.measured`), so a ResizeObserver
-// follows its height as the line changes or the frame's width does, and each
-// change sends the foot again with the height the current line takes.
+// The strip stays laid out once hidden (`.measured`), so its height is
+// measured before the first foot and a ResizeObserver follows it as the line
+// changes or the frame's width does, each change sending the foot again with
+// the height the current line takes. A page that is not framed observes
+// nothing.
 // The embed writes the card's PNG when the page asks for the picture. The
 // card is the root's one `article`. Messages go to, and come only from, a
 // parent on the site's own origin, so any other framer gets no foot and the
@@ -255,29 +257,6 @@ const useHostFoot = ({
 }): boolean => {
     const { note, image } = foot;
     const [drawn, setDrawn] = useState(false);
-    const [stripHeight, setStripHeight] = useState(0);
-
-    useLayoutEffect(() => {
-        const strip = enabled && note ? rootRef.current?.querySelector('[data-live-note]') : null;
-
-        if (!strip) {
-            return undefined;
-        }
-
-        const measured = new ResizeObserver(([entry]) => {
-            if (entry) {
-                setStripHeight(
-                    entry.borderBoxSize?.[0]?.blockSize ??
-                        entry.target.getBoundingClientRect().height,
-                );
-            }
-        });
-
-        setStripHeight(strip.getBoundingClientRect().height);
-        measured.observe(strip);
-
-        return () => measured.disconnect();
-    }, [enabled, rootRef, note]);
 
     useEffect(() => {
         if (!enabled || window.parent === window) {
@@ -286,8 +265,20 @@ const useHostFoot = ({
 
         const origin = window.location.origin;
         const post = (message: unknown) => window.parent.postMessage(message, origin);
-        const postFoot = () =>
-            post(embedFootMessage({ note, strip: note ? stripHeight : 0, image }));
+        const strip = note ? rootRef.current?.querySelector('[data-live-note]') : null;
+        // Measured before the first foot goes out, so the page never sizes
+        // the frame for a strip of 0.
+        let stripHeight = strip?.getBoundingClientRect().height ?? 0;
+        const postFoot = () => post(embedFootMessage({ note, strip: stripHeight, image }));
+        // Follows the strip as its line wraps or the frame's width changes.
+        const measured = new ResizeObserver(() => {
+            const height = strip?.getBoundingClientRect().height ?? 0;
+
+            if (height !== stripHeight) {
+                stripHeight = height;
+                postFoot();
+            }
+        });
         const photograph = async () => {
             const node = rootRef.current?.querySelector('article');
 
@@ -322,8 +313,15 @@ const useHostFoot = ({
         window.addEventListener('message', onMessage);
         postFoot();
 
-        return () => window.removeEventListener('message', onMessage);
-    }, [enabled, rootRef, note, stripHeight, image, title]);
+        if (strip) {
+            measured.observe(strip);
+        }
+
+        return () => {
+            measured.disconnect();
+            window.removeEventListener('message', onMessage);
+        };
+    }, [enabled, rootRef, note, image, title]);
 
     return enabled && drawn;
 };

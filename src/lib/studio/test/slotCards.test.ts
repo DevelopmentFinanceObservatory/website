@@ -6,14 +6,19 @@ import { nextCache } from '../../test/nextCacheStub.ts';
 
 import {
     readShare,
+    readShareRecord,
     type CreateShareBody,
     type ShareRecord,
     type SharesBackend,
 } from '../../chat/apisShares.ts';
+import type { SavedConversation } from '../../chat/history.ts';
+import { studioShareBody } from '../../chat/sharePayload.ts';
+import { publishedCards } from '../../library/publish.ts';
 import {
     liveCardsRefusal,
     LIVE_SHARE_MAX_DATA_CARDS,
     readRecordView,
+    shownDataCardIds,
     sharedViewOfRecord,
     slotDataResponse,
     slotOfQuery,
@@ -850,5 +855,92 @@ test("a live share's check reads only a 404 as a card that names no component", 
 
         assert.equal(refusal?.status, 502, String(status));
         assert.equal((await refusal?.json()).code, 'transient_unavailable', String(status));
+    }
+});
+
+test("a published share's page reads its data cards back in the order publish cites them", async () => {
+    const ref = (revision: number) => ({ component_id: 'cmp_a', revision });
+    const table = (
+        id: string,
+        turn: number,
+        revision: number,
+    ): SavedConversation['widgets'][number] => ({
+        kind: 'table',
+        id,
+        turn,
+        title: id,
+        columns: [],
+        rows: [],
+        ref: ref(revision),
+    });
+    // The manifest lists its cards in another order than `widgets`, `h1` is
+    // off the canvas, `l1` is a fork's inherited card, and a note sits
+    // among the data cards.
+    const saved: SavedConversation = {
+        id: 'conv-1',
+        sessionId: 'harness-1',
+        title: 'Aid',
+        updatedAt: 1,
+        messages: [],
+        turnCount: 2,
+        pinnedIds: [],
+        removedIds: [],
+        layout: {},
+        canvas: { compositionId: null, revision: 3, ids: ['k1', 't1', 'c1'] },
+        localIds: ['l1'],
+        widgets: [
+            {
+                kind: 'chart',
+                id: 'c1',
+                turn: 1,
+                chartType: 'line',
+                title: 'c1',
+                categories: [],
+                series: [],
+                ref: ref(1),
+            },
+            table('h1', 1, 2),
+            table('t1', 2, 3),
+            table('l1', 1, 4),
+            { kind: 'key_number', id: 'k1', turn: 2, label: 'k1', value: '1', ref: ref(5) },
+        ],
+        textCards: [{ kind: 'text', id: 'n1', title: 'Mine', body: 'Words' }],
+    };
+
+    for (const [kind, mode, cardId, ids] of [
+        ['canvas', 'live', undefined, ['c1', 't1', 'l1', 'k1']],
+        ['canvas', 'snapshot', undefined, ['c1', 't1', 'l1', 'k1']],
+        ['card', 'live', 't1', ['t1']],
+    ] as const) {
+        const request = { saved, kind, mode, cardId };
+        const cited = publishedCards(request).flatMap(({ id, kind: shown }) =>
+            shown === 'text' ? [] : [id],
+        );
+        const body = studioShareBody(request);
+
+        assert.ok(!('unslotted' in body));
+
+        // The share as dfo-apis stores and serves it.
+        const stored: SharesBackend = {
+            base: APIS,
+            nameCaller: () => {},
+            fetch: async () =>
+                Response.json({
+                    id: 'Ab3dEf7h',
+                    kind,
+                    mode,
+                    title: body.title,
+                    revision: 1,
+                    slots: body.cards.map((card, index) => ({
+                        slot: index + 1,
+                        card: { ...card, frame: null },
+                    })),
+                    payload: JSON.parse(JSON.stringify(body.payload)),
+                    created_at: '2026-11-29T10:00:00Z',
+                }),
+        };
+
+        assert.deepEqual(cited, ids);
+        assert.deepEqual(shownDataCardIds(await readShareRecord(stored, 'Ab3dEf7h')), ids);
     }
 });

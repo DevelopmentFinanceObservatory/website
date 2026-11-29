@@ -11,9 +11,10 @@
  * table is drawn on; a live artifact's names no card or frame, so it serves
  * the slot's current file once the pinned frame has gone. A canvas gets one
  * source line for all its cards and the page link alone, since one sentence
- * cannot stand for a canvas. The line credits a card whose read was refused
- * by the sources its citation kept (`storedCredits`), since the embed still
- * shows that card. A card with no rows has no CSV link. When the
+ * cannot stand for a canvas. The line names the sources of every card in page
+ * order (`credits`), a card whose read was refused by those its citation kept,
+ * since the embed still shows that card, and each source once, with its
+ * licence where any card states one. A card with no rows has no CSV link. When the
  * page's read of a card failed or was late (`complete` false) the text is
  * the page link alone, since the cards it has would credit only some of the
  * sources.
@@ -47,21 +48,40 @@ const unpinned = (href: string): string => {
 
 const isText = (line: string | null): line is string => !!line;
 
+type Credits = LibraryChartData['credits'];
+
+// `credits` with each source once by name, where it first appears, holding
+// the licence of the first entry that states one.
+const byName = (credits: Credits): Credits => {
+    const merged = new Map<string, Credits[number]>();
+
+    for (const credit of credits) {
+        const kept = merged.get(credit.name);
+
+        if (!kept || (kept.license === undefined && credit.license !== undefined)) {
+            merged.set(credit.name, credit);
+        }
+    }
+
+    return [...merged.values()];
+};
+
 /** The route that answers `libraryEmbedText` for the artifact at `slug`
  *  with a longer wait for its cards than the page gives, which the page's
  *  Embed asks while its own text is not `complete`. */
 export const libraryEmbedTextPath = (slug: string): string => `${artifactPath(slug)}/embed-text`;
 
 /** The text after `artifact`'s frame, from `charts`, the cards its page
- *  shows, the stored credits of a canvas's refused cards, and whether the
- *  page read every card (`complete`). */
+ *  shows, the sources every card credits in page order (`credits`, by
+ *  default the charts'), and whether the page read every card
+ *  (`complete`). */
 export const libraryEmbedText = (
     artifact: EmbedArtifact,
     charts: EmbedCharts,
     {
         complete,
-        storedCredits = [],
-    }: { complete: boolean; storedCredits?: LibraryChartData['credits'] },
+        credits = charts.flatMap((chart) => chart.credits),
+    }: { complete: boolean; credits?: Credits },
 ): EmbedFallback => {
     const snapshot = artifact.mode === 'snapshot';
     const page = {
@@ -71,7 +91,7 @@ export const libraryEmbedText = (
     const [chart] = charts;
 
     if (complete && artifact.kind === 'canvas') {
-        const line = sourceLineOf([...charts.flatMap(({ credits }) => credits), ...storedCredits]);
+        const line = sourceLineOf(byName(credits));
 
         return { lines: line ? [line] : [], links: [page], complete };
     }

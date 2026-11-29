@@ -7,9 +7,7 @@ import { refuseCrossOrigin } from '@/lib/apiKeys/sameOrigin';
 import { adminFrom } from '@/lib/apiKeys/settings';
 import { getUser } from '@/lib/auth/session';
 import { readShare, SharesError } from '@/lib/chat/apisShares';
-import { savedCanvasWidgetsOf } from '@/lib/chat/canvas';
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
-import { pruneForShare } from '@/lib/chat/sharePrune';
 import { sharesRefusal } from '@/lib/chat/shareRefusal';
 import {
     keepShareForCleanup,
@@ -33,6 +31,7 @@ import { allPeriodsFixed, type CardRefs } from './periods';
 import { type LibraryView, libraryViewOf } from './switch';
 import {
     type ArtifactText,
+    publishedCards,
     publishedCite,
     publishedFacts,
     publishedKind,
@@ -329,9 +328,7 @@ export const publish = async (request: Request): Promise<Response> => {
         return publishRefusal(shareRequest, '/share');
     }
 
-    const shown = savedCanvasWidgetsOf(
-        pruneForShare(shareRequest.saved, shareRequest.kind, shareRequest.cardId),
-    );
+    const shown = publishedCards(shareRequest);
     const kind = publishedKind(read.value.share.kind, shown);
 
     if (!kind) {
