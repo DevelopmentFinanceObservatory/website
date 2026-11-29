@@ -52,7 +52,7 @@ export const embedSnippet = ({
     origin: string;
     id: string;
     title: string;
-    fallback?: EmbedFallback | null;
+    fallback?: Pick<EmbedFallback, 'lines' | 'links'> | null;
     height?: number;
 }): string => {
     const src = `${origin}/embed/${encodeURIComponent(id)}`;

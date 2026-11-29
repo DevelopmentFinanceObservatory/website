@@ -200,6 +200,10 @@ export type LibraryChartData = Omit<ChartTable, 'window'> & {
     // a licence only where one is stated; "Source: DFO calculation." for a
     // computed card that credits none; null otherwise (`sourceLineOf`).
     sourceLine: string | null;
+    // The sources the source line names, with "DFO calculation" for a
+    // computed card that credits none, so the lines of several cards merge
+    // into one (`sourceLineOf`).
+    credits: { name: string; license?: Licence }[];
 };
 
 // Quarter and half-year labels become ISO 8601 month bounds in the metadata.
@@ -465,6 +469,11 @@ export const chartDataOf = (
         measure,
         lead: chart.lead,
         sourceLine: sourceLineOf(sources, { computed: chart.computed }),
+        credits: sources.length
+            ? sources.map(({ name, license }) => ({ name, license }))
+            : chart.computed
+              ? [{ name: 'DFO calculation' }]
+              : [],
     };
 
     if (!table) {

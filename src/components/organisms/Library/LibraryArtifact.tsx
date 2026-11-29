@@ -27,6 +27,7 @@ import {
     textUpdated,
 } from '@/lib/library/artifact';
 import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
+import { libraryEmbedText } from '@/lib/library/embedCode';
 import { parseProse } from '@/lib/library/prose';
 import { dataThroughText } from '@/lib/studio/dataThrough';
 
@@ -177,6 +178,7 @@ const LibraryArtifact = ({
                             shareId={artifact.shareId}
                             title={artifact.title}
                             canvas={artifact.kind === 'canvas'}
+                            fallback={libraryEmbedText(artifact, chartData)}
                         />
                     )}
                     {chartData.map((data) => (

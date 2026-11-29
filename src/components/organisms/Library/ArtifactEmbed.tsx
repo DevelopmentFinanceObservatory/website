@@ -15,6 +15,7 @@ import {
     readEmbedFoot,
     readEmbedImageResult,
 } from '@/lib/studio/embedHost';
+import type { EmbedText } from '@/lib/library/embedCode';
 import { clampEmbedHeight } from '@/lib/studio/embedHeight';
 import { embedSnippet } from '@/lib/studio/embedSnippet';
 
@@ -56,17 +57,20 @@ const useFrameHeight = (frameRef: React.RefObject<HTMLIFrameElement | null>) => 
  * Download image writes a card's PNG as Studio's card download does. A
  * canvas has no one card to photograph and offers none. Embed shows the code
  * that puts the share on another page, at its content's natural height plus
- * the embed's live strip.
+ * the embed's live strip, followed by `fallback`: the text and links a host
+ * page keeps in its own HTML (lib/library/embedCode).
  */
 const ArtifactEmbed = ({
     shareId,
     title,
     canvas,
+    fallback,
     className,
 }: {
     shareId: string;
     title: string;
     canvas: boolean;
+    fallback: EmbedText;
     className: string;
 }) => {
     const frameRef = useRef<HTMLIFrameElement>(null);
@@ -180,7 +184,13 @@ const ArtifactEmbed = ({
                 </p>
                 {embedOpen && (
                     <CodeBox
-                        value={embedSnippet({ origin, id: shareId, title, height: snippetHeight })}
+                        value={embedSnippet({
+                            origin,
+                            id: shareId,
+                            title,
+                            fallback,
+                            height: snippetHeight,
+                        })}
                     />
                 )}
             </div>
