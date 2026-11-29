@@ -21,7 +21,6 @@
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
 
-import { requestHost } from '../apiKeys/sameOrigin.ts';
 import type { ShareRecord, SlotPin } from '../chat/apisShares.ts';
 import type { Widget } from '../chat/widgets.ts';
 import { type CardFacts, cardFactsOf } from '../share/cardFacts.ts';
@@ -33,7 +32,7 @@ import {
     pinnedCsvHref,
 } from '../share/cardDisclosure.ts';
 import { cachedPinCheck } from '../library/chartData.ts';
-import { dataCardsOf, type SharedView } from './liveCards.ts';
+import { dataCardsOf, type ReadView } from './liveCards.ts';
 import { slotDataResponse, type SlotDeps } from './slotCards.ts';
 
 /** One data card of a share's page as `cardDisclosureOf` shows it, with
@@ -58,14 +57,14 @@ export const shareCsvHref = (shareId: string, slot: number, pin: SlotPin): strin
 };
 
 // The data cards `view`'s Studio draws, with their place among them (from 1).
-const disclosedCards = (view: SharedView): { widget: Widget; position: number }[] =>
+const disclosedCards = (view: ReadView): { widget: Widget; position: number }[] =>
     dataCardsOf(view.saved).map((widget, index) => ({ widget, position: index + 1 }));
 
 // The slot of card `id`, with its address pinned to the card and frame its
 // read served (`served`), or null for a card with no slot or no such read.
 const slotOf = (
     record: ShareRecord,
-    view: SharedView,
+    view: ReadView,
     served: Readonly<Record<string, SlotPin>>,
     id: string,
 ): DisclosedCard['slot'] => {
@@ -103,7 +102,7 @@ const slotOf = (
  */
 export const disclosureOfView = (
     record: ShareRecord,
-    view: SharedView,
+    view: ReadView,
     served: Readonly<Record<string, SlotPin>>,
 ): ShareChartData[] => {
     const handed = disclosedCards(view).flatMap(({ widget, position }) => {
@@ -145,17 +144,6 @@ export const disclosureOfView = (
     }));
 };
 
-/** The origin `request` was sent to, behind Cloudflare and Cloud Run as
- *  well: the host `requestHost` names, under the first `X-Forwarded-Proto`
- *  entry, else the request URL's own. */
-const citeOrigin = (request: Request): string => {
-    const url = new URL(request.url);
-    const host = requestHost(request.headers) ?? url.host;
-    const protocol = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
-
-    return `${protocol ? `${protocol}:` : url.protocol}//${host}`;
-};
-
 /**
  * `GET /s/<id>/data.csv?slot=<n>[&component_id=&revision=&spec_id=&content_version=]`:
  * the share's data route (`slotDataResponse`) for slot `n` of share `id`, as an
@@ -167,13 +155,14 @@ const citeOrigin = (request: Request): string => {
  * refusal answers as `slotDataResponse` gives it, 404 `not_found` for a
  * missing or malformed `slot` among them. A served file keeps dfo-apis'
  * name, is not stored, since an unpinned file follows what the slot serves,
- * and its `Link` header names the share's page as the address to cite, on
- * the origin `request` was sent to (`citeOrigin`).
+ * and its `Link` header names `citeAs` as the address to cite: the share's
+ * one citable address (`citableAddressOf` in src/lib/library/citableAddress.ts).
  */
 export const shareCsvAlias = async (
     deps: SlotDeps,
     shareId: string,
     request: Request,
+    citeAs: string,
 ): Promise<Response> => {
     const query = new URL(request.url).searchParams;
     const fileQuery = new URLSearchParams(query);
@@ -195,10 +184,7 @@ export const shareCsvAlias = async (
         headers.set('Content-Type', 'text/csv; charset=utf-8');
     }
 
-    headers.set(
-        'Link',
-        `<${new URL(sharePath(shareId), citeOrigin(request)).href}>; rel="cite-as"`,
-    );
+    headers.set('Link', `<${citeAs}>; rel="cite-as"`);
 
     return new Response(file.body, { headers });
 };

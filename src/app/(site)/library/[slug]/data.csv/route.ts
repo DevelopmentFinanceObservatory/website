@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 
 import { sharesBackendFor } from '@/lib/chat/shareStore';
 import { libraryView } from '@/lib/library/admin';
+import { citableAddress } from '@/lib/library/citableAddress';
 import { libraryCsvResponse } from '@/lib/library/chartData';
 import { artifactBySlug } from '@/lib/library/store';
 import { missingProblem } from '@/lib/proxy/problem';
@@ -19,7 +20,10 @@ export const dynamic = 'force-dynamic';
 // serves. The page's link and its Dataset blocks name the address with all
 // four, and robots.txt leaves the route open while it closes /api/. The
 // route answers when the page does (`libraryView`) and is 404 for any other
-// artifact.
+// artifact. Its `Link: rel="cite-as"` header names the share's one citable
+// address (`citableAddress`): the artifact's page while the Library is open,
+// and the share's page in an admin's preview, as `citableAddressOf` answers
+// for the share.
 export const GET = async (request: NextRequest, { params }: Context) => {
     const view = await libraryView();
     const found = view === null ? null : await artifactBySlug((await params).slug);
@@ -32,6 +36,12 @@ export const GET = async (request: NextRequest, { params }: Context) => {
         sharesBackendFor(request.headers),
         found.artifact,
         request.nextUrl.searchParams,
-        { open: view === 'open' },
+        {
+            open: view === 'open',
+            citeAs: citableAddress(
+                found.artifact.shareId,
+                view === 'open' ? found.artifact.slug : null,
+            ),
+        },
     );
 };

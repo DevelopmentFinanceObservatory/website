@@ -713,4 +713,43 @@ test('library store', async (t) => {
         assert.equal(await store.setReplacement(one, two), 'replacement_unavailable');
         assert.equal(await store.setReplacement(one, one), 'replacement_unavailable');
     });
+
+    await t.test(
+        'a share is cited by its Library page while an artifact on show holds it',
+        async (sub) => {
+            const { citableAddressOf } = await import('../../src/lib/library/citableAddress.ts');
+            const enabled = process.env.LIBRARY_ENABLED;
+
+            sub.after(() => {
+                if (enabled === undefined) {
+                    delete process.env.LIBRARY_ENABLED;
+                } else {
+                    process.env.LIBRARY_ENABLED = enabled;
+                }
+            });
+
+            const made = input('key-cite', 'Cited chart');
+            const published = await store.insertArtifact(made, 'admin');
+
+            assert.ok(typeof published === 'object');
+
+            const libraryPage = `https://developmentfinance.org/library/${published.slug}`;
+            const sharePage = `https://developmentfinance.org/s/${made.shareId}`;
+            const cited = (shareId: string) => citableAddressOf(shareId);
+
+            process.env.LIBRARY_ENABLED = 'true';
+            assert.equal(await cited(made.shareId), libraryPage);
+            assert.equal(await cited('ShareNone'), 'https://developmentfinance.org/s/ShareNone');
+
+            // A closed Library's page answers 404 to a reader.
+            process.env.LIBRARY_ENABLED = '';
+            assert.equal(await cited(made.shareId), sharePage);
+
+            process.env.LIBRARY_ENABLED = 'true';
+            assert.ok(
+                typeof (await store.withdrawArtifact(await idOf(published.slug))) === 'object',
+            );
+            assert.equal(await cited(made.shareId), sharePage);
+        },
+    );
 });

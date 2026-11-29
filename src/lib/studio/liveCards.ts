@@ -53,7 +53,10 @@ import type { FactSummary } from './wire.ts';
  *  its own revision. `servedAt` maps
  *  each card of a snapshot to the ISO moment its slot began to show the
  *  data it shows, when dfo-apis' history says. `createdAt` is an ISO
- *  timestamp: the moment the share's text was written. */
+ *  timestamp: the moment the share's text was written. `citeAs` is the
+ *  absolute address a card of the share is cited by, which the page reads
+ *  from the Library's table (`citableAddressOf` in
+ *  src/lib/library/citableAddress.ts). */
 export type SharedView = {
     id: string;
     kind: StudioShareKind;
@@ -66,7 +69,12 @@ export type SharedView = {
     slots: Record<string, number>;
     servedAt: Record<string, string>;
     createdAt: string;
+    citeAs: string;
 };
+
+/** A share's view as read from its record, before its page adds the address
+ *  it is cited by. */
+export type ReadView = Omit<SharedView, 'citeAs'>;
 
 type StoredWidget = SavedConversation['widgets'][number];
 
@@ -126,7 +134,7 @@ export const sharedViewOf = (row: {
     mode: string | null;
     data: unknown;
     createdAt: Date;
-}): SharedView => {
+}): ReadView => {
     const live = isLiveStudioShare(row);
     const saved = row.data as SavedConversation;
 

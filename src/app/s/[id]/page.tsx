@@ -10,6 +10,7 @@ import { getShare, slotDepsFor, viewerOwnsShare } from '@/lib/chat/shareStore';
 import { refererHost } from '@/lib/events/referer';
 import { shareViewEvent } from '@/lib/events/shareView';
 import { track } from '@/lib/events/track';
+import { citableAddressOf } from '@/lib/library/citableAddress';
 import { disclosureOfView } from '@/lib/studio/shareData';
 import { readRecordView } from '@/lib/studio/slotCards';
 
@@ -75,12 +76,15 @@ const SharePage = async ({ params }: SharePageProps) => {
     const deps = slotDepsFor(incoming);
     // A live card read that misses the page runs on after the response to
     // fill the cache the next view reads.
-    const { view, served } = await readRecordView(deps, row, { readLive: true, waitUntil: after });
+    const [{ view, served }, citeAs] = await Promise.all([
+        readRecordView(deps, row, { readLive: true, waitUntil: after }),
+        citableAddressOf(row.id),
+    ]);
     const cards = disclosureOfView(row, view, served);
 
     return (
         <>
-            <Studio shared={view} />
+            <Studio shared={{ ...view, citeAs }} />
             <ShareData kind={row.kind} cards={cards} />
         </>
     );

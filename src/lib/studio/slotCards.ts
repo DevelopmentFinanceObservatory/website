@@ -45,7 +45,7 @@ import {
     readComponent,
     type LiveBackend,
 } from './liveBackend.ts';
-import { heldDataCard, type SharedView } from './liveCards.ts';
+import { heldDataCard, type ReadView } from './liveCards.ts';
 
 /**
  * The cards of a share held in dfo-apis, as the share pages draw them, and
@@ -402,7 +402,7 @@ const servedSince = async (
 /** A Studio share as `readRecordView` reads it: the view its page passes to
  *  the client, and, for the server alone, the card and frame each drawn
  *  card's read served, by payload id, which its CSV link names. */
-export type RecordView = { view: SharedView; served: Record<string, SlotPin> };
+export type RecordView = { view: ReadView; served: Record<string, SlotPin> };
 
 // What a card's load leaves on the page: the drawn widget, or none.
 const drawnWidget = (load: CardLoad): Widget | null =>
@@ -612,7 +612,7 @@ export const sharedViewOfRecord = async (
     deps: SlotDeps,
     record: ShareRecord,
     options: { deadlineMs?: number } = {},
-): Promise<SharedView> => (await readRecordView(deps, record, options)).view;
+): Promise<ReadView> => (await readRecordView(deps, record, options)).view;
 
 type CardError = { status: 'error'; code: string; retryable?: true };
 
