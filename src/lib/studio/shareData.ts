@@ -39,7 +39,13 @@ import {
     sourceLineOf,
     withRowBudget,
 } from '../share/cardFacts.ts';
-import { cachedCardLoad, type CardLoad, isReadFailure, slotTargetOf } from '../share/cardLoad.ts';
+import {
+    cachedCardLoad,
+    type CardLoad,
+    isReadFailure,
+    slotTargetOf,
+    snapshotHoldsPin,
+} from '../share/cardLoad.ts';
 import { problem, requestInvalidProblem } from '../proxy/problem.ts';
 import { licenceOf } from '../structuredData.ts';
 import { dataCardsOf, type SharedView } from './liveCards.ts';
@@ -222,20 +228,6 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 const notFound = (code: string, detail: string): Response =>
     problem({ status: 404, code, detail, retryable: false, headers: NO_STORE });
 
-// Whether a snapshot share's record holds `pin`'s card in slot `slot`. A
-// snapshot's slots keep their cards, so a pin of another card is one no
-// read could serve. A live slot can move to a newer revision than its
-// record names, so a live share's pin is left to dfo-apis.
-const snapshotHoldsPin = (record: ShareRecord, slot: number, pin: SlotPin): boolean => {
-    const target = slotTargetOf(record, slot);
-
-    return (
-        target !== null &&
-        target.card.component_id === pin.card.component_id &&
-        target.card.revision === pin.card.revision
-    );
-};
-
 // A pinned card's load as the CSV route answers it, or null for one that
 // draws rows, whose file the route serves.
 const pinnedLoadResponse = (load: CardLoad): Response | null => {
@@ -271,7 +263,7 @@ const pinRefusal = async (
         return notFound('not_found', 'There is no such shared card.');
     }
 
-    if (record.mode === 'snapshot' && !snapshotHoldsPin(record, slot, pin)) {
+    if (record.mode === 'snapshot' && !snapshotHoldsPin(slotTargetOf(record, slot), pin)) {
         return notFound('frame_not_served', 'The share does not serve this card on this frame.');
     }
 

@@ -798,21 +798,39 @@ export const readFailureResponse = ({
     });
 };
 
-// Whether slot `slot` answers a read naming `pin` with the pin's card drawn
-// on the pin's frame (`servesTarget`). The data route's file carries no frame
-// of its own, so this read is what holds dfo-apis to the pin.
-const slotServesPin = async (
+/**
+ * A pinned data file's check, run before the file is read: null when slot
+ * `slot` of the share serves `pin`'s card on the pin's frame, else the
+ * failure the data route answers (`readFailureResponse`). A failed read may
+ * throw its `SharesError` or `BackendError` instead. The data route's file
+ * carries no frame of its own, so this check is what holds dfo-apis to the
+ * pin.
+ */
+export type PinCheck = (
     shares: SharesBackend,
-    shareId: string,
     slot: number,
     pin: SlotPin,
-): Promise<boolean> => {
-    const read = await readSlotCard(shares, shareId, slot, { pin });
+) => Promise<Failure | null>;
 
-    return (
-        read.body !== null && servesTarget({ slot, ...pin }, read, componentReadOf(read.body).card)
-    );
-};
+/** The `PinCheck` a card's load on the pin gives: null for a load that
+ *  serves it, and the refusal or failure otherwise. A reply of another card
+ *  or frame is `unavailable` with `backend_invalid` (`servesTarget`). */
+export const pinLoadFailure = (load: CardLoad): Failure | null =>
+    load.state === 'refused' || load.state === 'unavailable' ? load : null;
+
+/** The `PinCheck` of share `shareId` by an uncached read of the slot's card
+ *  on the pin: 502 `backend_invalid` for a reply of another card or frame
+ *  (`servesTarget`). */
+export const slotPinCheck =
+    (shareId: string): PinCheck =>
+    async (shares, slot, pin) => {
+        const read = await readSlotCard(shares, shareId, slot, { pin });
+
+        return read.body !== null &&
+            servesTarget({ slot, ...pin }, read, componentReadOf(read.body).card)
+            ? null
+            : { code: 'backend_invalid' };
+    };
 
 /**
  * `GET /api/share/[id]/cards/[cardId]/data?slot=&format=&bundle=[&component_id=&revision=&spec_id=&content_version=]`.
@@ -822,9 +840,10 @@ const slotServesPin = async (
  * the one pinned), or, with all four pin values, on that card and frame,
  * which dfo-apis serves only when the slot served the card on it (404
  * `frame_not_served` otherwise, 410 `frame_expired` for a frame DFO no
- * longer holds). A pinned request first reads the slot's card on the pin
- * (`slotServesPin`), and a reply of another card or frame is 502
- * `backend_invalid`, with no file read. Some of the four without the others, or a revision that
+ * longer holds). A pinned request first runs `checkPin`, which the route
+ * gives, and a refusal answers as `readFailureResponse` maps it, with no file
+ * read: 502 `backend_invalid` for a slot that serves another card or frame.
+ * Some of the four without the others, or a revision that
  * is not a whole number from 1, is 400 `request_invalid`. The route's
  * defaults are the component export's (a CSV bundle), and the request names
  * both explicitly, so the file is the one the browser asked for. dfo-apis
@@ -838,6 +857,7 @@ export const slotDataResponse = async (
     deps: SlotDeps,
     shareId: string,
     query: URLSearchParams,
+    checkPin: PinCheck,
 ): Promise<Response> => {
     const shares = { ...deps.shares, signal: AbortSignal.timeout(EXPORT_DEADLINE_MS) };
     const slot = slotOfQuery(query.get('slot'));
@@ -858,8 +878,10 @@ export const slotDataResponse = async (
     const { pin } = pinned;
 
     try {
-        if (pin && !(await slotServesPin(shares, shareId, slot, pin))) {
-            return readFailureResponse({ code: 'backend_invalid' });
+        const refused = pin && (await checkPin(shares, slot, pin));
+
+        if (refused) {
+            return readFailureResponse(refused);
         }
 
         const upstream = await readSlotFile(shares, shareId, slot, {
