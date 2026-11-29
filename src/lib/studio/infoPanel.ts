@@ -129,18 +129,33 @@ export const legacyPanel = (info: CardInfo): LegacyView => {
     };
 };
 
+const readStored = (value: unknown): Description | undefined => {
+    const result = readDescription(value);
+
+    return 'description' in result ? result.description : undefined;
+};
+
+// Each stored description object read once: the card face, its foot's
+// layout and More Info read the same object on every render. A saved
+// description is never mutated after it loads.
+const readByObject = new WeakMap<object, Description | undefined>();
+
 /** A card's stored description, read again as the panel and card face take
  *  it: a saved conversation or share card holds whatever JSON was
  *  saved. Undefined when the card has none or the reader refuses it, and the
  *  card shows the legacy view. */
 export const cardDescription = (info: Pick<CardInfo, 'description'>): Description | undefined => {
-    if (info.description === undefined) {
-        return undefined;
+    const { description } = info;
+
+    if (typeof description !== 'object' || description === null) {
+        return description === undefined ? undefined : readStored(description);
     }
 
-    const read = readDescription(info.description);
+    if (!readByObject.has(description)) {
+        readByObject.set(description, readStored(description));
+    }
 
-    return 'description' in read ? read.description : undefined;
+    return readByObject.get(description);
 };
 
 /** The id a source opens under and is known by across cards and a Library

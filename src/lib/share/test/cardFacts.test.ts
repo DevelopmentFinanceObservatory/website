@@ -122,6 +122,11 @@ for (const [name, description, expected] of [
             },
         ],
     ],
+    [
+        'a card whose description is refused and names no stored source credits the names it gives',
+        { ...computed.input, about: null, sources: [{ ...oecd, label: 'OECD CRS' }, oda, gni] },
+        [{ key: 'OECD CRS', name: 'OECD CRS', url: null, licence: null }],
+    ],
 ] as const) {
     test(`a card's sources: ${name}`, () => {
         assert.deepEqual(described(description, STORED), expected);

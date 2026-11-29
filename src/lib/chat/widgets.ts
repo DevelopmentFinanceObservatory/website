@@ -6,6 +6,12 @@
 import { asRecord } from '../asRecord.ts';
 import { isComputedBy, isInputSource } from '../studio/descriptionBlocks.ts';
 import {
+    cardDescription,
+    type CardSourceEntry,
+    cardSources,
+    sourceKey,
+} from '../studio/infoPanel.ts';
+import {
     cellNumber,
     compact,
     isPercentUnit,
@@ -249,18 +255,43 @@ export const describedCredit = (
     };
 };
 
+/** The sources a card credits to a reader, named as its More Info panel
+ *  names them (`cardSources`). A card whose description the reader refuses
+ *  credits, of its legacy sources, those the description names
+ *  (`describedCredit`), so a computed card's inputs stay out there too. When
+ *  none of its legacy sources carries one of those names, it credits the
+ *  names alone, each known by its name (`sourceKey`). */
+export const creditedSources = (info: CardInfo): CardSourceEntry[] => {
+    const entries = cardSources(info);
+    const credit = describedCredit(info.description);
+
+    if (!credit || cardDescription(info)) {
+        return entries;
+    }
+
+    const named = entries.filter(({ name }) => credit.names.includes(name));
+
+    return named.length > 0
+        ? named
+        : credit.names.map((name) => ({
+              key: sourceKey({ page: null, lookup: null, name }),
+              name,
+              page: null,
+              url: null,
+              licence: null,
+          }));
+};
+
 /** The card's source credit, or null when the card names no source and DFO
- *  did not compute it. Each source counts once. A described card credits its
- *  description's sources, a computed card's inputs left out, and a computed
- *  card that credits none credits DFO's calculation. The bar's "Built with"
- *  mark and More Info credit DFO already, so a named source stands alone. A
- *  card without one credits its sources, else the one source a card saved before its
- *  sources were kept held, else what its attribution label names. */
-export const sourceLine = (
-    info: Pick<CardInfo, 'sources' | 'sourceName' | 'label' | 'description'>,
-): SourceCredit | null => {
+ *  did not compute it. Each source counts once, named as More Info names it
+ *  (`creditedSources`), and a computed card that credits none credits DFO's
+ *  calculation. The bar's "Built with" mark and More Info credit DFO
+ *  already, so a named source stands alone. A card without a description
+ *  that lists no sources credits its stored source name, else what its
+ *  attribution label names. */
+export const sourceLine = (info: CardInfo): SourceCredit | null => {
     const described = describedCredit(info.description);
-    const listed = described ? described.names : (info.sources?.map((source) => source.name) ?? []);
+    const listed = creditedSources(info).map((source) => source.name);
     const fallback = described ? null : (info.sourceName ?? labelSources(info.label));
     const [first = fallback, ...rest] = [...new Set(listed)];
 

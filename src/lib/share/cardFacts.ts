@@ -7,11 +7,17 @@
  */
 
 import { widgetTitle } from '../../components/organisms/Studio/canvas/layout.ts';
-import { type CardData, type CardInfo, describedCredit, type Widget } from '../chat/widgets.ts';
+import {
+    type CardData,
+    type CardInfo,
+    creditedSources,
+    describedCredit,
+    type Widget,
+} from '../chat/widgets.ts';
 import { cardDataDates } from '../studio/dataThrough.ts';
 import type { Description } from '../studio/description.ts';
 import { isInputSource } from '../studio/descriptionBlocks.ts';
-import { cardDescription, cardSources } from '../studio/infoPanel.ts';
+import { cardDescription } from '../studio/infoPanel.ts';
 import { clip, type Licence } from '../structuredData.ts';
 
 export type Row = { series: string; period: string; value: number; unit: string | null };
@@ -130,25 +136,17 @@ const dataDateOf = (
         description?.freshness.computed,
     ].find(isoDate) ?? null;
 
-// The sources `info` credits (`cardSources`). A described card's source
+// The sources `info` credits (`creditedSources`). A described card's source
 // links to its page on this site, else to the outside page of its stored
 // entry (`info.sources`, matched by id or name), and takes that entry's
 // licence where the description states none. `cardSources` lists the
 // description's sources in order with its inputs left out, so `credited`
-// lines up with it. A card whose description the reader refuses credits, of
-// its stored entries, those the description names (`describedCredit`), so a
-// computed card's inputs stay out there too.
-const sourcesOf = (
-    info: CardInfo,
-    description: Description | undefined,
-    credit: ReturnType<typeof describedCredit>,
-): CardFacts['sources'] => {
-    const entries = cardSources(info);
+// lines up with it.
+const sourcesOf = (info: CardInfo, description: Description | undefined): CardFacts['sources'] => {
+    const entries = creditedSources(info);
 
     if (!description) {
-        return entries
-            .filter(({ name }) => !credit || credit.names.includes(name))
-            .map(({ key, name, url, licence }) => ({ key, name, url, licence }));
+        return entries.map(({ key, name, url, licence }) => ({ key, name, url, licence }));
     }
 
     const credited = description.sources.filter((source) => !isInputSource(source));
@@ -196,7 +194,7 @@ export const cardFactsOf = (widget: Widget): CardFacts | null => {
         title: widgetTitle(widget),
         measure: description?.about.measure?.label ?? null,
         lead: clip(description?.lead?.trim() ?? '', LEAD_MAX) || null,
-        sources: widget.info ? sourcesOf(widget.info, description, credit) : [],
+        sources: widget.info ? sourcesOf(widget.info, description) : [],
         computed: credit?.computed ?? false,
         dataDate: dataDateOf(widget.info, description),
         rows,

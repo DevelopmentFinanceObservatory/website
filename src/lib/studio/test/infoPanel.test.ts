@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { citeLinkOnce, heldLabels, type CiteLink } from '../infoPanel.ts';
+import { cardDescription, citeLinkOnce, heldLabels, type CiteLink } from '../infoPanel.ts';
 import type { HeldPeriod } from '../wire.ts';
+
+import revision from './fixtures/descriptions/description-card-revision.json' with { type: 'json' };
 
 test('a cite link whose snapshot throws settles as failed and can be made again', async (t) => {
     const warn = t.mock.method(console, 'warn', () => {});
@@ -19,6 +21,15 @@ test('a cite link whose snapshot throws settles as failed and can be made again'
 
     assert.deepEqual(await citeLinkOnce(inFlight, 'w1', make), { refusal: 'failed' });
     assert.equal(calls, 2);
+});
+
+test('cardDescription reads one stored description object once', () => {
+    const info = { description: structuredClone(revision.input) };
+    const first = cardDescription(info);
+
+    assert.ok(first);
+    assert.equal(cardDescription({ description: info.description }), first);
+    assert.notEqual(cardDescription({ description: structuredClone(revision.input) }), first);
 });
 
 const held = (patch: Partial<HeldPeriod>): HeldPeriod => ({
