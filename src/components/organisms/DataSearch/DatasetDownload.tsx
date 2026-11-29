@@ -40,7 +40,8 @@ export type DownloadSheetState = Pick<
  * `bordered` draws both buttons small and bordered at their content width,
  * as the buttons of a row of actions, each with `buttonClassName`. `href`
  * makes the Download button a link to that file, for a page that has not
- * hydrated, with the same text. `name` names the data the button downloads
+ * hydrated, with the same text, and disables the chevron, whose dialog needs
+ * the page hydrated. `name` names the data the button downloads
  * in its accessible name.
  */
 const DatasetDownload = ({
@@ -88,10 +89,11 @@ const DatasetDownload = ({
                     {...(bordered ? look : {})}
                     className={buttonClassName}
                     icon="chevron-down"
-                    aria-label="Download options"
+                    aria-label={name ? `Download options for ${name}` : 'Download options'}
                     aria-haspopup="dialog"
                     aria-expanded={state.optionsOpen}
                     data-open={state.optionsOpen}
+                    disabled={href !== undefined}
                     onClick={() => state.openOptions(true)}
                 />
             </div>

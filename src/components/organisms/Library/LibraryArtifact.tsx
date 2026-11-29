@@ -142,9 +142,9 @@ const LibraryArtifact = ({
             : null;
     const studioHref =
         artifact.kind === 'data' ? `/data?share=${artifact.shareId}` : `/s/${artifact.shareId}`;
-    // A chart, table or key number shows its one card's data download in the
-    // bar under it; a canvas shows each card's in its data section.
-    const single = artifact.kind !== 'canvas' && artifact.kind !== 'data';
+    // A page of one card shows its data download in the bar under it, and a
+    // page of several shows each card's in its data section.
+    const single = artifact.kind !== 'canvas' && artifact.kind !== 'data' && chartData.length === 1;
     const [first] = chartData;
     const rowDownload =
         single && first?.download && first.csvHref

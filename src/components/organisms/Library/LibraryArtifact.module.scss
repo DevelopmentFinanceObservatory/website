@@ -179,11 +179,8 @@
     }
 }
 
-// A canvas card's download, held to its content's width: the split button
-// fills its box.
+// A canvas card's download, drawn as the action row draws it.
 .dataDownload {
-    width: rem(240);
-    max-width: 100%;
     margin-top: rem(10);
 }
 
