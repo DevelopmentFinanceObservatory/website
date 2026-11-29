@@ -47,10 +47,11 @@ export const useBoardAnnounce = () => {
 };
 
 /**
- * `Tidy canvas`, for the `Cards` section's head: `Undo` for the window after
- * a tidy or a gather that changed the board, `Already tidy` for a moment
- * after a press that changed nothing. Absent on a phone, where every row
- * holds one card, and while fewer than two cards are on the canvas.
+ * The `Cards` section's head button, which reads `Tidy canvas`, `Undo` for
+ * the window after a tidy or a gather that changed the board, and
+ * `Already tidy` for a moment after a press that changed nothing. Absent on
+ * a phone, where every row holds one card, and while fewer than two cards
+ * are on the canvas.
  */
 export const TidyCanvasButton = ({ cards }: { cards: number }) => {
     const { board, phone } = useStudioModel();
@@ -75,11 +76,11 @@ export const TidyCanvasButton = ({ cards }: { cards: number }) => {
 };
 
 /**
- * `Gather on the canvas`, for a question's page: pulls the question's cards
- * on the canvas (`ids`, in canvas order) together, and reads `Undo` while
- * that gather can be undone. Unavailable while the question's turn has
- * cards on the way, since a gather would leave their placeholders behind,
- * and while the cards already sit together.
+ * The `Gather on the canvas` button of a question's page. It pulls the
+ * question's cards on the canvas (`ids`, in canvas order) together, and
+ * reads `Undo` while that gather can be undone. Unavailable while the
+ * question's turn has cards on the way, since a gather would leave their
+ * placeholders behind, and while the cards already sit together.
  */
 export const GatherCardsButton = ({ turn, ids }: { turn: number; ids: string[] }) => {
     const { board, chat } = useStudioModel();

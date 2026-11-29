@@ -278,7 +278,7 @@ export type StudioModel = {
         askFollowUp: (id: string, title: string) => void;
     };
 
-    /** Tidy, Undo and Gather: the board's actions and the one Undo window
+    /** The board's Tidy, Undo and Gather actions, and the one Undo window
      *  every layout shares. */
     board: {
         /** Set by the whiteboard to its Tidy, Undo and Gather. */

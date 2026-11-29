@@ -111,9 +111,9 @@ export type PromptCanvas = {
     // The cards the running turn has announced (comingGhosts.ts). Each
     // stands in the rows as a dashed outline until its card takes its place.
     coming: readonly Coming[];
-    // The card each question was asked about, by turn: the card selected
-    // when it was sent. A turn with nothing on the board starts its first
-    // row after that card's row, and the view keeps that card in sight.
+    // The card each question was asked about, by turn. It is the card selected
+    // when the question was sent. A turn with nothing on the board starts its
+    // first row after that card's row, and the view keeps that card in sight.
     anchors: Readonly<Record<number, string>>;
 };
 
@@ -608,7 +608,7 @@ const Whiteboard = ({
 
     // Each batch of placeholders that appears is announced once. A batch is
     // the placeholders standing that the board did not hold standing before,
-    // by rows id, which holds the turn; a placeholder that leaves is
+    // by rows id, which holds the turn. A placeholder that leaves is
     // forgotten, so the same id standing again later is a batch again.
     const seenGhosts = useRef<Set<string>>(new Set());
     const noticeTimer = useRef(0);

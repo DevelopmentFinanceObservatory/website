@@ -551,8 +551,8 @@ describe('arrive with an anchor', () => {
         const joined = arrive(waiting, [{ ...ASKED[0] }], local, anchors);
         assert.equal(rowOf(joined, 'a3'), rowOf(joined, 'coming:p'));
 
-        // A waiting outline leaves before the running one arrives: the turn
-        // has no member for that moment and starts after its anchor again.
+        // A waiting outline leaves before the running one arrives. The turn has
+        // no member for that moment and starts after its anchor again.
         const running = arrive(
             remove(waiting, 'coming:p'),
             [{ ...outline, id: 'coming:q' }],

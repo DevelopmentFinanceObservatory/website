@@ -94,9 +94,9 @@ export const questionsOf = (
     activity: readonly ActivityEntry[],
 ): Question[] => promptsOf(messages, activity).filter((question) => !question.edit);
 
-/** The card each turn was asked about, by turn: the `cardId` of each user
- *  message that has a turn. The canvas lands that turn's answer after the
- *  card. */
+/** The card each turn was asked about, by turn. It holds the `cardId` of
+ *  each user message that has a turn, and the canvas lands that turn's
+ *  answer after the card. */
 export const anchorsOf = (messages: readonly ChatMessage[]): Record<number, string> => {
     const anchors: Record<number, string> = {};
 
@@ -109,11 +109,12 @@ export const anchorsOf = (messages: readonly ChatMessage[]): Record<number, stri
     return anchors;
 };
 
-/** The page turn of the question being answered: the newest prompt's turn
- *  while the chat is thinking, or null. A card change's turn (its prompt
- *  marked `edit`) redraws one card in place and answers no question, so it
- *  gives null. A queued question starts as the turn before it ends, with no
- *  idle render between, so the turn changes with no null between them. */
+/** The page turn of the question being answered, which is the newest
+ *  prompt's turn while the chat is thinking and null otherwise. A card
+ *  change's turn (its prompt marked `edit`) redraws one card in place and
+ *  answers no question, so it gives null. A queued question starts as the
+ *  turn before it ends, with no idle render between, so the turn changes
+ *  with no null between them. */
 export const answeringTurn = (
     messages: readonly ChatMessage[],
     thinking: boolean,

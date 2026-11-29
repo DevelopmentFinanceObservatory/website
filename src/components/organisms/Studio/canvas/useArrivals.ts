@@ -95,7 +95,7 @@ export const useArrivals = ({
             scroller.scrollTo({ top, behavior: 'smooth' });
         }
         // spawnWave, busy, quiet and placeView are rebuilt each render and read
-        // that render's state; slots and the origin are the trigger.
+        // that render's state. Slots and the origin are the trigger.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [slots, origin]);
 };

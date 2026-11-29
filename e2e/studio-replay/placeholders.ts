@@ -16,7 +16,7 @@ import { loadScenario } from './scenario.ts';
 
 const SHOW_MS = 10_000;
 
-// Waits until nothing on the board moves: no transition or animation of a
+// Waits until nothing on the board moves. No transition or animation of a
 // finite length runs on it or inside it (getAnimations()). Cards and
 // placeholders are placed by `translate` on a transition, so a place read
 // before then is a place on the way.

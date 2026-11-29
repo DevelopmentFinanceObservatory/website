@@ -551,7 +551,7 @@ button.didTitle {
     }
 }
 
-// A text action whose words change with its state (BoardButtons.tsx): the
+// A text action whose words change with its state (BoardButtons.tsx). The
 // faces share one grid cell, so the button keeps the width of the longest
 // and stays under the pointer as its words change.
 .faces {

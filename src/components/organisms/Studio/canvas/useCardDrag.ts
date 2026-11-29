@@ -386,7 +386,7 @@ export const useCardDrag = ({
     // The rows the target's indices count in. A drag changes the rows only
     // at its drop, so rows that change while a card is held changed under
     // it (a card or a placeholder arriving, landing or leaving), and a held
-    // target may name another place now. It is resolved afresh, with no
+    // target may name another place. It is resolved afresh, with no
     // hysteresis, against the new rows, and written to the drag the board
     // previews before the browser paints, so no frame aims at the place the
     // old indices named.

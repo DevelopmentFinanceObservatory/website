@@ -110,7 +110,7 @@ const NONE_CLAIMED: ReadonlySet<string> = new Set();
 // The rows id a placeholder stands under. Card ids are harness component
 // ids (`cmp_…`) and `text-<uuid>`, so none starts with `coming:`. Step ids
 // and so placeholder ids repeat from one turn to the next, so the key holds
-// the turn: a card names a placeholder of its own turn only.
+// the turn, and a card can name only a placeholder of its own turn.
 const ghostKey = (turn: number, id: string) => `coming:${turn}:${id}`;
 const keyOf = (ghost: Coming) => ghostKey(ghost.turn, ghost.id);
 
@@ -177,8 +177,8 @@ const EMPTY_BOARD: Board = {
     redrawn: NONE_CLAIMED,
 };
 
-// The rows with every placeholder taken out: the rows a save is written from.
-// The state itself when no placeholder stands.
+// The rows with every placeholder taken out, which a save is written from.
+// Returns the state itself when no placeholder stands.
 const withoutGhosts = (state: RowsState, ghosts: Record<string, Coming>): RowsState =>
     Object.keys(ghosts).reduce((rows, id) => remove(rows, id), state);
 
