@@ -24,7 +24,7 @@
  */
 
 import { sourceLineOf } from '../share/cardFacts.ts';
-import { type EmbedFallback, SITE } from '../studio/embedSnippet.ts';
+import { type EmbedFallback, PATH_BASE } from '../studio/embedSnippet.ts';
 import { artifactPath, type LibraryArtifact } from './artifact.ts';
 import type { LibraryChartData } from './chartData.ts';
 import { sourceName } from './publish.ts';
@@ -38,7 +38,7 @@ const PIN_FIELDS = ['component_id', 'revision', 'spec_id', 'content_version'];
 
 // `href` with its card and frame pin taken off, keeping `card`.
 const unpinned = (href: string): string => {
-    const url = new URL(href, SITE);
+    const url = new URL(href, PATH_BASE);
 
     PIN_FIELDS.forEach((field) => url.searchParams.delete(field));
 

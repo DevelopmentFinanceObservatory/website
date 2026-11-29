@@ -54,6 +54,7 @@ import {
     type CardLoad,
     isReadFailure,
     loadCards,
+    PERMANENT_STATUSES,
     type SlotTarget,
     shareCacheTag,
     slotTargetOf,
@@ -98,12 +99,8 @@ const PAGE_DEADLINE_MS = 1_500;
 // deadline may run on to fill the cache.
 const FILL_DEADLINE_MS = 10_000;
 
-// dfo-apis statuses that say the share is gone. A refusal under one of them
-// is permanent unless dfo-apis marks it `retryable`.
-const PERMANENT_STATUSES = new Set([404, 410, 422]);
-
 // Five minutes, as the page's link-preview image and its rows.
-const OPEN_CACHE = 'public, max-age=300, must-revalidate';
+const OPEN_CACHE = `public, max-age=${REVALIDATE_SECONDS}, must-revalidate`;
 
 type ChartArtifact = Pick<
     LibraryArtifact,

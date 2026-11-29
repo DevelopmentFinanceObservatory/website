@@ -40,7 +40,7 @@ import { READ_CONCURRENCY, REVALIDATE_SECONDS } from './readBudgets.ts';
 // dfo-apis statuses that say the share or its slot is gone or cannot be
 // drawn. A refusal under one of them is permanent unless dfo-apis marks it
 // `retryable`, as it marks a frame that is pending.
-const PERMANENT_STATUSES = new Set([404, 410, 422]);
+export const PERMANENT_STATUSES = new Set([404, 410, 422]);
 
 /** One slot read's target: the slot (from 1), the card the share record
  *  says it holds, and, for a snapshot or a pinned link, the frame the card
