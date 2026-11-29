@@ -705,12 +705,16 @@ const isNoSlot = (error: unknown): boolean =>
  * and `Cache-Control`; 304 when `ifNoneMatch` names that ETag; or 200 with
  * `{status: 'error', code, retryable?}`, so one failing card leaves the rest
  * of the page standing. With `pin`, the card and frame the page rendered
- * into a snapshot card's URL (`SharedView.pins`), the slot must answer that
- * card on that frame (`servesTarget`, as the page's own reads check), and
- * any other reply is `{status: 'error', code: 'backend_invalid'}`. The card
- * id names the card to its reader only, and the share record is not read.
- * Without `pin` the slot's answer is served as it comes, which for a
- * snapshot slot is the frame dfo-apis pinned.
+ * into the card's URL (`SharedView.pins`), the read names the pin
+ * (`readSlotCard`), so dfo-apis draws that card on that frame even when a
+ * live slot has moved on, and answers a pin it does not serve with its own
+ * refusal (`frame_not_served`, `frame_expired`) as the card's error. The
+ * reply must still be that card on that frame (`servesTarget`, as the
+ * page's own reads check), and any other reply is
+ * `{status: 'error', code: 'backend_invalid'}`. The card id names the card
+ * to its reader only, and the share record is not read. Without `pin` the
+ * slot's answer is served as it comes, which for a snapshot slot is the
+ * frame dfo-apis pinned.
  */
 export const slotRefreshResponse = async (
     deps: SlotDeps,
@@ -726,7 +730,7 @@ export const slotRefreshResponse = async (
     }
 
     try {
-        const served = await readSlotCard(shares, shareId, slot, { ifNoneMatch });
+        const served = await readSlotCard(shares, shareId, slot, { ifNoneMatch, pin });
         const headers = new Headers({ 'Cache-Control': served.cacheControl ?? 'no-cache' });
 
         if (served.etag) {

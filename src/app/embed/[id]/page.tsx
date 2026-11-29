@@ -11,7 +11,13 @@ import { refererHost } from '@/lib/events/referer';
 import { shareViewEvent } from '@/lib/events/shareView';
 import { track } from '@/lib/events/track';
 import { requestCaller } from '@/lib/proxy/caller';
-import { EMBED_FOOT_HOST, EMBED_FOOT_PARAM } from '@/lib/studio/embedHost';
+import {
+    EMBED_FOOT_HOST,
+    EMBED_FOOT_PARAM,
+    EMBED_PIN_PARAM,
+    embedPinsOfQuery,
+    withEmbedPins,
+} from '@/lib/studio/embedHost';
 import { sharedViewOfRecord } from '@/lib/studio/slotCards';
 
 type EmbedPageProps = {
@@ -35,7 +41,10 @@ export const generateMetadata = async ({ params }: EmbedPageProps): Promise<Meta
 // cards leave the server held and are filled in the browser
 // (src/lib/studio/slotCards). `?foot=host` offers the live strip to the
 // site's own page framing the embed, which takes it over with a handshake
-// (src/lib/studio/embedHost).
+// (src/lib/studio/embedHost). `?pin=` names, card by card, the frame a live
+// card is drawn on: the Library's artifact page names the frame its data
+// table and download serve. A value that is not a whole pin is ignored, and
+// its card is drawn live.
 const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const { id } = await params;
     const row = await getShare(id);
@@ -91,9 +100,11 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
         }
     });
 
-    const footHost = (await searchParams)?.[EMBED_FOOT_PARAM] === EMBED_FOOT_HOST;
+    const query = await searchParams;
+    const footHost = query?.[EMBED_FOOT_PARAM] === EMBED_FOOT_HOST;
+    const shared = withEmbedPins(await sharedView, embedPinsOfQuery(query?.[EMBED_PIN_PARAM]));
 
-    return <EmbedView shared={await sharedView} footHost={footHost} />;
+    return <EmbedView shared={shared} footHost={footHost} />;
 };
 
 export default EmbedPage;

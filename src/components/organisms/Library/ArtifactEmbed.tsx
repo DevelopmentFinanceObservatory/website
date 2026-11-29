@@ -9,6 +9,7 @@ import { LibraryCardDownload } from './LibraryCardDownload';
 import Button from '@/components/atoms/Button/Button';
 import CodeBox from '@/components/molecules/CodeBox/CodeBox';
 import { useEmbedFallback } from '@/hooks/useEmbedFallback';
+import type { SlotPin } from '@/lib/chat/apisShares';
 import type { LibraryChartData } from '@/lib/library/chartData';
 import {
     type EmbedFoot,
@@ -53,7 +54,9 @@ const useFrameHeight = (frameRef: React.RefObject<HTMLIFrameElement | null>) => 
 
 /**
  * A chart, table, key number or canvas artifact, drawn by its share's embed
- * with a bar under it. The bar says how recent a live artifact's data is,
+ * with a bar under it. `pins` names the frame the page served for each live
+ * card, which the embed draws, so the chart shows the values the page's
+ * table and download hold (lib/studio/embedHost). The bar says how recent a live artifact's data is,
  * the line the embed draws at its own foot on any other page. The embed
  * hides that line once this page answers its foot (lib/studio/embedHost).
  * `download`, a single card's data download, comes first in the bar, then
@@ -71,6 +74,7 @@ const ArtifactEmbed = ({
     shareId,
     title,
     canvas,
+    pins,
     download,
     fallback,
     fallbackPath,
@@ -79,6 +83,7 @@ const ArtifactEmbed = ({
     shareId: string;
     title: string;
     canvas: boolean;
+    pins: Record<string, SlotPin>;
     download: {
         data: NonNullable<LibraryChartData['download']>;
         href: string;
@@ -150,7 +155,7 @@ const ArtifactEmbed = ({
         <>
             <EmbedFrame
                 className={className}
-                src={hostEmbedPath(shareId)}
+                src={hostEmbedPath(shareId, pins)}
                 title={title}
                 frameRef={frameRef}
                 onHeight={setContentHeight}

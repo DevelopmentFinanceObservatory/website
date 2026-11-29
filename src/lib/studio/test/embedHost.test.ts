@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { SharedView } from '../liveCards.ts';
 import {
     embedFootAck,
     embedFootMessage,
     embedImageRequest,
     embedImageResult,
+    embedPinsOfQuery,
     hostEmbedPath,
     isEmbedFootAck,
     isEmbedImageRequest,
     readEmbedFoot,
     readEmbedImageResult,
+    withEmbedPins,
 } from '../embedHost.ts';
 import { embedHeightMessage } from '../embedHeight.ts';
 
@@ -53,4 +56,66 @@ test('each side reads the foot, the ack and the image messages, and nothing else
 
 test('a page of the site frames the embed with its foot left to the page', () => {
     assert.equal(hostEmbedPath('abc123'), '/embed/abc123?foot=host');
+});
+
+const PIN = {
+    card: { component_id: 'cmp_a', revision: 2 },
+    frame: { spec_id: 'spec&1', content_version: 'v=2' },
+};
+
+// A live view whose cards c1 and c2 slots 1 and 2 draw.
+const liveView = {
+    id: 'abc123',
+    kind: 'canvas',
+    live: true,
+    undrawn: [],
+    drawn: [],
+    unreadable: [],
+    slots: { c1: 1, c2: 2 },
+    servedAt: {},
+} as unknown as SharedView;
+
+// The `pin` values of an embed path, as the embed page reads its query.
+const pinsOfPath = (path: string) =>
+    embedPinsOfQuery(new URL(path, 'https://site.example').searchParams.getAll('pin'));
+
+test('the embed draws each live card on the pin its path names, and a malformed pin live', () => {
+    const path = hostEmbedPath('abc123', { c1: PIN });
+
+    assert.equal(new URL(path, 'https://site.example').searchParams.get('foot'), 'host');
+    assert.deepEqual(pinsOfPath(path), { c1: PIN });
+    assert.deepEqual(withEmbedPins(liveView, pinsOfPath(path)).pins, { c1: PIN });
+
+    const whole = JSON.parse(
+        new URL(path, 'https://site.example').searchParams.get('pin') ?? '',
+    ) as Record<string, unknown>;
+    const malformed = [
+        'not json',
+        'null',
+        '3',
+        '"c2"',
+        JSON.stringify({ ...whole, card: 'c2', revision: 0 }),
+        JSON.stringify({ ...whole, card: 'c2', revision: '2' }),
+        JSON.stringify({ ...whole, card: 'c2', revision: 1.5 }),
+        JSON.stringify({ ...whole, card: 'c2', spec_id: '' }),
+        JSON.stringify({ ...whole, card: 'c2', content_version: undefined }),
+        JSON.stringify({ ...whole, card: 'c2', component_id: 7 }),
+        JSON.stringify({ ...whole, card: '' }),
+    ];
+
+    for (const value of malformed) {
+        // Each bad value beside a good one is dropped alone.
+        assert.deepEqual(embedPinsOfQuery([value, JSON.stringify(whole)]), { c1: PIN }, value);
+    }
+
+    assert.deepEqual(embedPinsOfQuery(undefined), {});
+    assert.deepEqual(embedPinsOfQuery(JSON.stringify(whole)), { c1: PIN });
+
+    // A pin of a card no slot draws, or of a snapshot, changes nothing.
+    for (const [view, pins] of [
+        [liveView, { c3: PIN, toString: PIN }],
+        [{ ...liveView, live: false }, { c1: PIN }],
+    ] as const) {
+        assert.equal(withEmbedPins(view, pins), view);
+    }
 });
