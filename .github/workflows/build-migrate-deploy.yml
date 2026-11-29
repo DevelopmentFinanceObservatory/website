@@ -47,6 +47,7 @@ jobs:
           SERVICE_WEBSITE: ${{ vars.SERVICE_WEBSITE }}
           MIGRATE_JOB_WEBSITE: ${{ vars.MIGRATE_JOB_WEBSITE }}
           SHARE_MIGRATE_JOB_WEBSITE: ${{ vars.SHARE_MIGRATE_JOB_WEBSITE }}
+          LIBRARY_SHARE_CHECK_JOB_WEBSITE: ${{ vars.LIBRARY_SHARE_CHECK_JOB_WEBSITE }}
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
           AR_REPO: ${{ vars.AR_REPO }}
@@ -54,7 +55,7 @@ jobs:
           WIF_SA: ${{ secrets.WIF_SA }}
         run: |
           missing=""
-          for v in SERVICE_WEBSITE MIGRATE_JOB_WEBSITE SHARE_MIGRATE_JOB_WEBSITE REGION PROJECT_ID AR_REPO WIF_PROVIDER WIF_SA; do
+          for v in SERVICE_WEBSITE MIGRATE_JOB_WEBSITE SHARE_MIGRATE_JOB_WEBSITE LIBRARY_SHARE_CHECK_JOB_WEBSITE REGION PROJECT_ID AR_REPO WIF_PROVIDER WIF_SA; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then

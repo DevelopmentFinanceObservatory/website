@@ -331,8 +331,10 @@ export const checkArtifact = async (
     } catch (error) {
         const failure = failureOf(error, { read: 'share', slot: null, widget: null });
 
+        // A second read of the share that was cut off keeps the first's
+        // failure.
         return cutOff(backend, failure)
-            ? { artifact, share: null, failures: [], cut: true }
+            ? { artifact, share: null, failures: previous?.failures ?? [], cut: true }
             : { artifact, share: null, failures: [failure], cut: false };
     }
 

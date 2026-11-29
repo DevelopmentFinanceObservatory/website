@@ -774,6 +774,27 @@ test('a run past its deadline logs what it left unfinished, then its summary', a
             reads: 5,
             summary: { ok: 0, unfinished: 1, retried: 2 },
         },
+        {
+            name: 'a second share read the deadline cuts off keeps its first',
+            artifacts: [1],
+            answers: (abort) => ({
+                share: (_slot, before) => {
+                    if (before === 0) {
+                        return problem(503, 'service_unavailable', true);
+                    }
+
+                    abort();
+
+                    return 'hang';
+                },
+            }),
+            outcomes: [
+                ['artifact-1', 'failed', 'transient'],
+                ['artifact-1', 'unfinished', 'unfinished'],
+            ],
+            reads: 2,
+            summary: { ok: 0, unfinished: 1, retried: 1 },
+        },
     ];
 
     for (const { name, artifacts, answers, abortOnWait, outcomes, reads: made, summary } of cases) {
