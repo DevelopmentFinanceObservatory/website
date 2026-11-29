@@ -9,18 +9,21 @@ import type { StudioVariant } from '../studio/variant.ts';
  * Where a `studio.download` started:
  * - `card`: a card's Download Data sheet, on the canvas or on a share.
  * - `share_dialog`: the Data tab of the Studio Share dialog.
+ * - `library`: a card's Download Data sheet on a Library artifact page.
  */
-export const STUDIO_DOWNLOAD_SOURCES = ['card', 'share_dialog'] as const;
+export const STUDIO_DOWNLOAD_SOURCES = ['card', 'share_dialog', 'library'] as const;
 
 export type StudioDownloadSource = (typeof STUDIO_DOWNLOAD_SOURCES)[number];
 
-/** The props of `studio.download`, sent once the file is received. */
+/** The props of `studio.download`, sent once the file is received. A
+ *  Library page has no Studio layout, so its downloads carry no `variant`. */
 export type StudioDownloadProps = {
     format: DatasetFormat;
     bundle: boolean;
     kind: Widget['kind'];
     cardId: string;
     shared: boolean;
-    source: StudioDownloadSource;
-    variant: StudioVariant;
-};
+} & (
+    | { source: Exclude<StudioDownloadSource, 'library'>; variant: StudioVariant }
+    | { source: 'library' }
+);

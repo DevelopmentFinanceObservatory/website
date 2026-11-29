@@ -837,6 +837,7 @@ test("a card's data file names a pin of all four values to dfo-apis, and refuses
     assert.deepEqual(
         calls.map(({ path }) => path),
         [
+            `/api/presentation/shares/Ab3dEf7h/slots/1?${new URLSearchParams(pin)}`,
             `/api/presentation/shares/Ab3dEf7h/slots/1/data?format=csv&bundle=false&${new URLSearchParams(pin)}`,
         ],
     );
@@ -861,7 +862,32 @@ test("a card's data file names a pin of all four values to dfo-apis, and refuses
         );
     }
 
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
+});
+
+test('a pinned data file dfo-apis answers on another frame is 502, with no file read and nothing stored', async () => {
+    const pin = {
+        component_id: 'cmp_a',
+        revision: '2',
+        spec_id: DATASET_FRAME.spec_id,
+        content_version: DATASET_FRAME.content_version,
+    };
+    const { deps, calls } = depsOf(recordOf('live'), MOVED_FRAME);
+    const response = await slotDataResponse(
+        deps,
+        'Ab3dEf7h',
+        new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false', ...pin }),
+    );
+
+    assert.deepEqual(
+        [
+            response.status,
+            (await response.json()).code,
+            response.headers.get('cache-control'),
+            calls.filter(({ path }) => path.includes('/data?')).length,
+        ],
+        [502, 'backend_invalid', 'no-store', 0],
+    );
 });
 
 test('a failed data file read answers under the status it calls for', () => {

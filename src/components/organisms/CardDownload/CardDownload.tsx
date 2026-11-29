@@ -39,18 +39,23 @@ const CardDetails = ({ info }: { info: CardInfo }) => (
     </dl>
 );
 
-const CardRows = ({
+/** The download section for the card `cardRef` names: what the file holds,
+ *  with the Details rows when `info` is given, then the download sheet.
+ *  `source` marks the page in `studio.download` (`useCardDownload`). */
+export const CardRows = ({
     cardRef,
     kind,
     info,
     shared,
+    source = 'card',
 }: {
     cardRef: CardRef;
     kind: Widget['kind'];
     info: CardInfo | null;
     shared: SharedCardAddress | null;
+    source?: 'card' | 'library';
 }) => {
-    const state = useCardDownload(cardRef, kind, shared);
+    const state = useCardDownload(cardRef, kind, shared, source);
 
     return (
         <section className={styles.section}>

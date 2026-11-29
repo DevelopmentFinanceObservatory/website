@@ -17,7 +17,7 @@
  * slots, exports its own revision.
  */
 
-import type { CardRef, Widget } from '../chat/widgets.ts';
+import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
 import type { DatasetFormat } from '../search/searchClient.ts';
 
 export type CardDataOptions = { format: DatasetFormat; bundle: boolean };
@@ -56,9 +56,16 @@ export const restoreCardRevisions = (saved?: {
 const componentDataPath = (componentId: string, revision: string | number): string =>
     `/api/presentation/components/${encodeURIComponent(componentId)}/revisions/${encodeURIComponent(String(revision))}/data`;
 
-/** A card of a share, as its data route names it: the share, the card, and
- *  the slot that draws it (from 1). */
-export type SharedCardAddress = { shareId: string; cardId: string; slot: number };
+/** A card of a share, as its data route names it: the share, the card, the
+ *  slot that draws it (from 1), and, where a page drew the card on a known
+ *  frame, that card and frame (`pin`), so the file holds the page's values
+ *  whatever the slot serves by then. */
+export type SharedCardAddress = {
+    shareId: string;
+    cardId: string;
+    slot: number;
+    pin?: { card: CardRef; frame: FrameRef };
+};
 
 /** The address of a card on `share`, or null when no slot of the share
  *  draws it, or there is no share: the card then exports its own revision. */
@@ -71,12 +78,23 @@ export const sharedCardAddress = (
     return share && slot !== undefined ? { shareId: share.id, cardId, slot } : null;
 };
 
-const dataQuery = ({ format, bundle }: CardDataOptions, slot?: number): string =>
+const dataQuery = (
+    { format, bundle }: CardDataOptions,
+    shared?: Pick<SharedCardAddress, 'slot' | 'pin'>,
+): string =>
     String(
         new URLSearchParams({
-            ...(slot === undefined ? {} : { slot: String(slot) }),
+            ...(shared ? { slot: String(shared.slot) } : {}),
             format,
             bundle: String(bundle),
+            ...(shared?.pin
+                ? {
+                      component_id: shared.pin.card.component_id,
+                      revision: String(shared.pin.card.revision),
+                      spec_id: shared.pin.frame.spec_id,
+                      content_version: shared.pin.frame.content_version,
+                  }
+                : {}),
         }),
     );
 
@@ -84,12 +102,13 @@ const dataQuery = ({ format, bundle }: CardDataOptions, slot?: number): string =
 export const cardDataUrl = (ref: CardRef, options: CardDataOptions): string =>
     `${componentDataPath(ref.component_id, ref.revision)}?${dataQuery(options)}`;
 
-/** The share route for the rows a shared card's slot serves. */
+/** The share route for the rows a shared card's slot serves, on the card
+ *  and frame of `pin` when the address names one. */
 export const sharedCardDataUrl = (
-    { shareId, cardId, slot }: SharedCardAddress,
+    { shareId, cardId, ...shared }: SharedCardAddress,
     options: CardDataOptions,
 ): string =>
-    `/api/share/${encodeURIComponent(shareId)}/cards/${encodeURIComponent(cardId)}/data?${dataQuery(options, slot)}`;
+    `/api/share/${encodeURIComponent(shareId)}/cards/${encodeURIComponent(cardId)}/data?${dataQuery(options, shared)}`;
 
 /** The export route the proxy forwards to; `search` is the caller's query
  *  string, passed as it came. */

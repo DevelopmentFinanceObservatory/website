@@ -18,7 +18,8 @@ export const LibraryChartData = ({ data }: { data: ChartData }): React.JSX.Eleme
     const note = cut ? shownRowsNote(data) : data.fileNote;
     const download = data.download ? (
         <LibraryCardDownload
-            widget={data.download.widget}
+            kind={data.download.kind}
+            cardRef={data.download.ref}
             shared={data.download.shared}
             label={data.label}
         />
