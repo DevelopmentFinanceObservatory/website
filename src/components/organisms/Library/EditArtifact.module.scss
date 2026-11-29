@@ -79,6 +79,43 @@
     border-radius: rem(6);
 }
 
+// A field both editors changed: their two values, one picked.
+.choice {
+    @include flex(column, flex-start, stretch);
+
+    gap: rem(6);
+    padding: 0;
+    margin: 0;
+    border: 0;
+
+    legend {
+        margin-bottom: rem(4);
+        font-weight: 600;
+    }
+
+    label {
+        @include flex(row, flex-start, flex-start);
+
+        gap: rem(8);
+        cursor: pointer;
+    }
+
+    input {
+        margin-top: rem(2);
+        accent-color: var(--color-sage-dark);
+    }
+}
+
+// A long value scrolls in place, so both stay in view.
+.value {
+    display: block;
+    max-height: rem(120);
+    overflow: auto;
+    color: var(--color-stone);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 // The Edit button and, under it, how a save that answered after the dialog
 // was closed went.
 .edit {

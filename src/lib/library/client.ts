@@ -276,6 +276,58 @@ export const differingFields = (
     );
 };
 
+/** A three-way merge of an edit with a save that overtook it. */
+export type EditMerge = {
+    /** Each field one side changed from `base`, as that side has it; the
+     *  rest as `mine` has them. */
+    text: ArtifactText;
+    /** The fields both sides changed to different values, in the dialog's
+     *  order, which `text` holds as `mine` has them until the editor picks. */
+    conflicts: EvergreenField[];
+};
+
+/** Merges `mine` and `theirs`, two edits of `base`, field by field. A field
+ *  only one side changed takes that side's value, and a field both changed
+ *  alike takes it once. Topics merge one by one: a topic both sides kept or
+ *  dropped stays so, and a topic one side added or dropped follows that side,
+ *  so topics never conflict. An empty optional field matches a missing one. */
+export const mergeEdit = (
+    base: ArtifactText,
+    mine: ArtifactText,
+    theirs: ArtifactText,
+): EditMerge => {
+    const conflicts: EvergreenField[] = [];
+
+    // The side whose value `field` takes: theirs only where mine kept the base.
+    const pick = <F extends EvergreenField>(field: F): ArtifactText[F] => {
+        if (sameField(mine, base, field)) {
+            return theirs[field];
+        }
+
+        if (!sameField(theirs, base, field) && !sameField(mine, theirs, field)) {
+            conflicts.push(field);
+        }
+
+        return mine[field];
+    };
+
+    const kept = (topic: string) => {
+        const inMine = mine.topics.includes(topic);
+
+        return inMine === theirs.topics.includes(topic) ? inMine : !base.topics.includes(topic);
+    };
+
+    const text: ArtifactText = {
+        title: pick('title'),
+        description: pick('description'),
+        contentTitle: pick('contentTitle'),
+        content: pick('content'),
+        topics: [...new Set([...mine.topics, ...theirs.topics])].filter(kept),
+    };
+
+    return { text, conflicts };
+};
+
 /** The sentence a failure of the check shows, or null for a refusal of
  *  sentences, which show under their fields. */
 export const evergreenFailureText = (answer: EvergreenAnswer): string | null => {
