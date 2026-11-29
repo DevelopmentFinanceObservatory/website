@@ -13,7 +13,7 @@
  * source line for all its cards and the page link alone, since one sentence
  * cannot stand for a canvas. The line names the sources of every data card in
  * page order (`credits`), a stored card and a card whose read was refused by
- * those its citation kept, since the embed still shows that card, and each
+ * those its citation kept, since the embed shows that card, and each
  * source once, with its
  * licence where any card states one. A card with no rows has no CSV link. When the
  * page's read of a card failed or was late (`complete` false) the text is

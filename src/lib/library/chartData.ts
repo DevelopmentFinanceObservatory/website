@@ -599,7 +599,7 @@ const storedCreditsOf = (
  * are the sources every data card the page shows credits, in page order (`shownDataCardIds`): a
  * drawn card's from its read, and a stored card, which draws from no slot, or a canvas card whose
  * read is refused for good, which shows no values, by its citation as the artifact kept it at
- * publish (`storedCreditsOf`), so the embed's source line still credits it.
+ * publish (`storedCreditsOf`), so the embed's source line credits it.
  * A permanent refusal leaves `complete` true.
  */
 export const libraryChartRead = async (
