@@ -124,12 +124,17 @@ export const componentDataTarget = (
 export const attachmentName = (header: string | null, fallback: string): string =>
     header?.match(/filename="([^"]+)"/)?.[1] ?? fallback;
 
+// A pinned frame the slot no longer serves: a live page has newer data after
+// a reload, and a snapshot does not, so the sentence offers the check.
+const STALE =
+    "This version of the card's data is no longer available. Reload the page to check for a newer one.";
+
 // The export route's refusals, in the user's terms.
 const REFUSALS: Record<string, string> = {
     not_found: 'This card has no rows to download.',
     frame_unavailable: 'The data behind this card is no longer available.',
-    frame_expired: 'The data behind this card is no longer available.',
-    frame_not_served: 'The data behind this card is no longer available.',
+    frame_expired: STALE,
+    frame_not_served: STALE,
     request_invalid:
         "This card's data cannot be written as Excel. Download it as CSV or Parquet instead.",
     internal_error: 'The file did not match the card, so it was not served. Try again later.',

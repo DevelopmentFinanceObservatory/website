@@ -178,6 +178,11 @@
         color: var(--color-charcoal);
         text-decoration: underline;
     }
+
+    // The sheet's button follows the note it sits after in one line of text.
+    .download {
+        display: inline-flex;
+    }
 }
 
 .dataBox {
