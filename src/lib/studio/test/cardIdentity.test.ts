@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { changeTurns, currentCard, standingFor, successorsOf } from '../cardIdentity.ts';
+import {
+    cardPageStands,
+    changeTurns,
+    currentCard,
+    standingFor,
+    successorsOf,
+} from '../cardIdentity.ts';
 
 // c1 was replaced by c2, and c2 by c3.
 const replaced = { c2: 'c1', c3: 'c2' };
@@ -63,4 +69,17 @@ test('the turns of card changes are the turns whose prompt is marked edit', () =
         ],
         [2],
     );
+});
+
+test('a card page stands for a chat card with facts on the canvas, and not for a note', () => {
+    const held = [{ id: 'c3', info: {} }, { id: 'x', info: {} }, { id: 'saved-note' }];
+    const canvasIds = ['c3', 'x', 'note', 'saved-note'];
+
+    assert.equal(cardPageStands('c3', held, canvasIds, replaced), true);
+    assert.equal(cardPageStands('c1', held, canvasIds, replaced), true);
+    // A note the reader added is on the canvas only.
+    assert.equal(cardPageStands('note', held, canvasIds, replaced), false);
+    // A note a save holds among the conversation's cards carries no facts.
+    assert.equal(cardPageStands('saved-note', held, canvasIds, replaced), false);
+    assert.equal(cardPageStands('c3', held, ['x'], replaced), false);
 });

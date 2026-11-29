@@ -151,6 +151,24 @@
     }
 }
 
+// The `More actions` trigger takes `.icon` for its size, hover and touch
+// target. `MoreMenu`'s own `.trigger` sits in another module with the same
+// specificity as `.icon`, so these compound selectors outrank it by
+// specificity, whatever the stylesheet order: `.icon.more` (two classes)
+// over `.trigger`, and the three-part open selector over
+// `.trigger[data-state="open"]`.
+.icon.more {
+    width: rem(32);
+    height: rem(32);
+    color: var(--color-stone);
+    background: none;
+
+    &[data-state="open"] {
+        color: var(--color-charcoal);
+        background-color: var(--color-sage-light);
+    }
+}
+
 .rule {
     flex-shrink: 0;
     width: 1px;

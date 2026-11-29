@@ -298,6 +298,28 @@ const standingAnchors = (
     return standing;
 };
 
+// The loading save with each saved card id followed to the card standing for
+// it on the board, so a replacement that reached the canvas before the save
+// loaded takes its predecessor's row, size and pad. An id with no standing
+// card keeps its saved id.
+const standingSave = (
+    args: Pick<SyncArgs, 'initialLayout' | 'initialOrder' | 'initialPads' | 'replacedIds'>,
+    byId: Readonly<Record<string, Widget>>,
+): Pick<SyncArgs, 'initialLayout' | 'initialOrder' | 'initialPads'> => {
+    const { initialLayout, initialOrder, initialPads, replacedIds } = args;
+    const onBoard = { has: (id: string) => !!byId[id] };
+    const standing = (id: string) => standingFor(id, onBoard, replacedIds) ?? id;
+    const rekey = <T>(record: Record<string, T> | undefined) =>
+        record &&
+        Object.fromEntries(Object.entries(record).map(([id, value]) => [standing(id), value]));
+
+    return {
+        initialLayout: rekey(initialLayout),
+        initialOrder: initialOrder?.map((row) => row.map((cell) => cell.map(standing))),
+        initialPads: rekey(initialPads),
+    };
+};
+
 // Feeds the widgets on the canvas to the rows: replacements take their old
 // card's place, a card that names a standing placeholder takes its place,
 // cards gone leave, a new save loads, the rest and new placeholders arrive,
@@ -305,22 +327,12 @@ const standingAnchors = (
 // placeholders leave keeps a turn whose placeholder ids change in one
 // update in its place, since the turn always has a member.
 const sync = (prev: Board, args: SyncArgs): Board => {
-    const {
-        widgets,
-        views,
-        notes,
-        turns,
-        replacedIds,
-        coming,
-        anchors,
-        initialLayout,
-        initialOrder,
-        initialPads,
-        cols,
-        column,
-        at,
-    } = args;
+    const { widgets, views, notes, turns, replacedIds, coming, anchors, cols, column, at } = args;
     const byId: Record<string, Widget> = Object.fromEntries(widgets.map((w) => [w.id, w]));
+    const loading = args.initialLayout !== prev.opened;
+    const { initialLayout, initialOrder, initialPads } = loading
+        ? standingSave(args, byId)
+        : { initialLayout: undefined, initialOrder: undefined, initialPads: undefined };
     const viewOf = (widget: Widget) => viewIn(widget, views);
     const ghosts = { ...prev.ghosts };
     const ghostsLeaving = { ...prev.ghostsLeaving };
@@ -439,8 +451,6 @@ const sync = (prev: Board, args: SyncArgs): Board => {
             delete leaving[id];
         }
     }
-
-    const loading = initialLayout !== prev.opened;
 
     if (loading) {
         const named = widgets.filter((w) => !rows.size[w.id] && initialLayout?.[w.id]);
@@ -589,7 +599,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         ghostsLeaving: ghostsChanged ? ghostsLeaving : prev.ghostsLeaving,
         claimed: claimed.length ? new Set(claimed) : NONE_CLAIMED,
         redrawn: redrawn.length ? new Set(redrawn) : NONE_CLAIMED,
-        opened: initialLayout,
+        opened: args.initialLayout,
         undo:
             rows === prev.rows ||
             sameLayout(withoutGhosts(rows, ghosts), withoutGhosts(prev.rows, prev.ghosts))

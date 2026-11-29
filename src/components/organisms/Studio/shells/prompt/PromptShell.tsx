@@ -15,6 +15,7 @@ import { useStudioModel } from '../../hooks/studioContext';
 import StudioLanding from '../../landing/StudioLanding';
 import StudioModals from '../../modals/StudioModals';
 import studioStyles from '../../Studio.module.scss';
+import type { MoreMenuItem } from '../../workspace/MoreMenu';
 import CanvasBackdrop from '../CanvasBackdrop';
 import DownloadDataModal from '../DownloadDataModal';
 import { whiteboardProps } from '../whiteboardProps';
@@ -558,6 +559,27 @@ const PromptStage = () => {
         [sectionRef, rootRef],
     );
 
+    // The header's text buttons on a desktop and the phone's `More actions`
+    // menu read this one list, so the two cannot drift.
+    const sessionActions: (MoreMenuItem & { id: 'customize' | 'share' })[] = [
+        {
+            id: 'customize',
+            label: 'Customize',
+            icon: 'edit',
+            onSelect: () => modals.customize.setOpen((prev) => !prev),
+        },
+        ...(account
+            ? [
+                  {
+                      id: 'share' as const,
+                      label: 'Share',
+                      icon: 'share' as const,
+                      onSelect: () => modals.share.show({ kind: 'whole' }),
+                  },
+              ]
+            : []),
+    ];
+
     return (
         <section
             ref={sectionNode}
@@ -578,28 +600,35 @@ const PromptStage = () => {
                 // into the workspace starts.
                 title={docked && phone ? '' : undefined}
                 titleAfter={docked ? <TopBarTitle compact={phone} /> : undefined}
-                tools={docked ? <TopBarTools /> : undefined}
+                tools={
+                    docked ? <TopBarTools items={phone ? sessionActions : undefined} /> : undefined
+                }
             >
                 {docked && (
                     <>
                         <Button variant="bordered" onClick={() => newSession('button')}>
                             New Session
                         </Button>
-                        <Button
-                            variant="bordered"
-                            onClick={() => modals.customize.setOpen((prev) => !prev)}
-                        >
-                            Customize
-                        </Button>
-                        {account && (
-                            <Button
-                                variant="dark"
-                                wide
-                                icon="arrow-up-right"
-                                onClick={() => modals.share.show({ kind: 'whole' })}
-                            >
-                                Share
-                            </Button>
+                        {sessionActions.map((action) =>
+                            action.id === 'share' ? (
+                                <Button
+                                    key={action.id}
+                                    variant="dark"
+                                    wide
+                                    icon="arrow-up-right"
+                                    onClick={action.onSelect}
+                                >
+                                    {action.label}
+                                </Button>
+                            ) : (
+                                <Button
+                                    key={action.id}
+                                    variant="bordered"
+                                    onClick={action.onSelect}
+                                >
+                                    {action.label}
+                                </Button>
+                            ),
                         )}
                     </>
                 )}

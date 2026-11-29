@@ -11,6 +11,7 @@ import partStyles from './parts/parts.module.scss';
 import styles from './SessionPanel.module.scss';
 
 import Icon from '@/components/atoms/Icon/Icon';
+import { cardPageStands } from '@/lib/studio/cardIdentity';
 import { cardImageBlob, cardNode } from '@/lib/studio/cardImage';
 import { stepCount } from '@/lib/studio/plan';
 import type { CardRow, ChangedLine, PlanLine, SourceRow, StageRow } from '@/lib/studio/sessionView';
@@ -28,10 +29,16 @@ const copyCardImage = (node: HTMLElement): Promise<void> =>
  *  card into view on the canvas, then two actions. The chevron is the same
  *  press for a pointer, so the title is the row's one stop for it. */
 export const CardRowItem = ({ row, pointed = false }: { row: CardRow; pointed?: boolean }) => {
-    const { canvas, panels } = useStudioModel();
-    const { show } = usePanelNav();
+    const { canvas, panels, chat } = useStudioModel();
+    const { show, fly } = usePanelNav();
     const widget = canvas.widgets.find((each) => each.id === row.id);
-    const open = () => show({ kind: 'card', id: row.id }, `more:${row.id}`);
+    // A note has no page (cardPageStands), so its row flies to the note. The
+    // row's card is on the canvas, so the rule reads the chat's cards alone.
+    const hasPage = cardPageStands(row.id, chat.widgets, [row.id], {});
+    const open = () => {
+        if (hasPage) show({ kind: 'card', id: row.id }, `more:${row.id}`);
+        else fly(row.id);
+    };
 
     return (
         <li className={styles.card} data-sp-out={row.id} data-pointed={pointed || undefined}>
@@ -39,7 +46,7 @@ export const CardRowItem = ({ row, pointed = false }: { row: CardRow; pointed?: 
                 type="button"
                 className={styles.cardMain}
                 title={row.title}
-                aria-label={`About ${row.title}, ${row.tag.toLowerCase()}`}
+                aria-label={`${hasPage ? 'About' : 'Go to'} ${row.title}, ${row.tag.toLowerCase()}`}
                 data-sp-card={row.id}
                 data-sp-key={`more:${row.id}`}
                 onClick={open}
@@ -49,16 +56,18 @@ export const CardRowItem = ({ row, pointed = false }: { row: CardRow; pointed?: 
                 </span>
                 <span className={styles.cardTitle}>{row.title}</span>
             </button>
-            <button
-                type="button"
-                className={styles.more}
-                tabIndex={-1}
-                aria-hidden="true"
-                data-sp-more=""
-                onClick={open}
-            >
-                <Chevron direction="right" />
-            </button>
+            {hasPage && (
+                <button
+                    type="button"
+                    className={styles.more}
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    data-sp-more=""
+                    onClick={open}
+                >
+                    <Chevron direction="right" />
+                </button>
+            )}
             <span className={styles.acts}>
                 {row.text ? (
                     <IconAction

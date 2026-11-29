@@ -855,9 +855,13 @@ const orderTarget = (state: RowsState, id: string, index: number): DropTarget | 
  * Where a card dragged to `point` lands on a board drawn in one column
  * (oneColumn). The height of the point alone picks the place in reading
  * order, above or below the middle of each other card, and the target names
- * that place in the rows as saved (orderTarget). Inside its own place the
- * card stays there, and the target stays `prev` until the pointer is `DEEP`
- * cells past the middle of a card, as in dragTarget.
+ * that place in the rows as saved (orderTarget). Every card is measured where
+ * the column draws it with the dragged card in its own place. A card ahead
+ * of the dragged card in its direction of travel stays there through the
+ * drag, so the pointer crosses the middle of each card it passes, whatever
+ * the heights, and a point inside the card's own place leaves it there. The
+ * target stays `prev` until the pointer is `DEEP` cells past the middle of a
+ * card, as in dragTarget.
  */
 export const columnTarget = (
     state: RowsState,
@@ -867,11 +871,8 @@ export const columnTarget = (
     cols: number,
 ): DropTarget | null => {
     if (!state.size[id]) return null;
-    const own = rectsOf(state, cols, { column: true }).rects[id];
-    if (own && point.row >= own.row && point.row < own.row + own.h) return originOf(state, id);
-    const without = withRows(state, detach(state.rows, id).rows);
-    const { rects } = rectsOf(without, cols, { column: true });
-    const others = readingOrder(without.rows);
+    const { rects } = rectsOf(state, cols, { column: true });
+    const others = readingOrder(state.rows).filter((other) => other !== id);
     const placeAt = (row: number) =>
         others.filter((other) => rects[other].row + rects[other].h / 2 < row).length;
     const raw = placeAt(point.row);

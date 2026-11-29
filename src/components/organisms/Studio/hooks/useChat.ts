@@ -3929,7 +3929,13 @@ export const useChat = (
                         ...(open &&
                         open.user_message !== undefined &&
                         !answer.closed_since.some((turn) => turn.turn_index === open.index)
-                            ? [{ turn_index: open.index, user_message: open.user_message }]
+                            ? [
+                                  {
+                                      turn_index: open.index,
+                                      user_message: open.user_message,
+                                      card_change: open.card_change,
+                                  },
+                              ]
                             : []),
                     ];
 

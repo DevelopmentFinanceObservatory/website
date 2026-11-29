@@ -194,4 +194,11 @@ test('the turn being answered is the newest prompt while the chat thinks', () =>
     assert.equal(answeringTurn(queued, true), 2);
     assert.equal(answeringTurn(queued, false), null);
     assert.equal(answeringTurn(change, true), null);
+    // A clarification answer continues the turn its prompt opened.
+    const answered = [
+        ...first.slice(0, 1),
+        { role: 'user', text: 'Gross disbursements', answer: true } as ChatMessage,
+    ];
+
+    assert.equal(answeringTurn(answered, true), 1);
 });
