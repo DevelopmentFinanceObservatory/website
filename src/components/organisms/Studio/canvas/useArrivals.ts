@@ -3,8 +3,8 @@
 import { type RefObject, useEffect, useRef } from 'react';
 
 import { arrivalToShow } from './blocks';
-import { scrollerOf } from './board';
-import type { Rect, Slots } from './layout';
+import { scrollerOf, scrollView } from './board';
+import type { Rect, Slot, Slots } from './layout';
 
 type UseArrivalsArgs = {
     boardRef: RefObject<HTMLDivElement | null>;
@@ -18,15 +18,22 @@ type UseArrivalsArgs = {
     // placeholder marked the place, so neither the wave nor the view moves
     // for it.
     quiet?: (id: string) => boolean;
+    // Where the view goes for the card shown, in place of the minimal scroll
+    // below: null leaves it. Reads the batch's ids to tell a new answer.
+    placeView?: (
+        shown: Slot,
+        fresh: ReadonlySet<string>,
+        scroller: HTMLElement,
+    ) => ScrollToOptions | null;
 };
 
 /**
  * Every freshly placed card, except one that took its placeholder's place
  * (`quiet`), announces itself: the surrounding grid cells
  * flare in a sweep, and the view scrolls (smoothly, minimally) until the
- * card sits comfortably inside — unless the user is busy dragging or
- * panning right now. Runs post-commit, so the sheet has already grown and
- * the scroll bounds are real.
+ * card sits comfortably inside, or to where `placeView` puts it — unless
+ * the user is busy dragging or panning right now. Runs post-commit, so the
+ * sheet has already grown and the scroll bounds are real.
  */
 export const useArrivals = ({
     boardRef,
@@ -36,6 +43,7 @@ export const useArrivals = ({
     spawnWave,
     busy,
     quiet,
+    placeView,
 }: UseArrivalsArgs) => {
     const seenRef = useRef<Set<string>>(new Set());
 
@@ -62,6 +70,16 @@ export const useArrivals = ({
             return;
         }
 
+        if (placeView) {
+            const target = placeView(newest, new Set(fresh.map(([id]) => id)), scroller);
+
+            if (target) {
+                scrollView(scroller, target);
+            }
+
+            return;
+        }
+
         const margin = 40;
         const y = origin.y + newest.row * CELL;
         const cardBottom = y + newest.h * CELL;
@@ -76,7 +94,8 @@ export const useArrivals = ({
         if (top !== scroller.scrollTop) {
             scroller.scrollTo({ top, behavior: 'smooth' });
         }
-        // spawnWave/busy/quiet only touch refs; slots (and the origin) are the real trigger.
+        // spawnWave/busy/quiet/placeView only read refs and the DOM; slots (and
+        // the origin) are the real trigger.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [slots, origin]);
 };

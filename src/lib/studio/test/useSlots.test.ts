@@ -224,6 +224,8 @@ type Props = {
     coming: readonly ComingCard[];
     saves?: { order: string[][][]; layout: Record<string, { row: number }> }[];
     viewCols?: number;
+    anchors?: Record<number, string>;
+    replacedIds?: Record<string, string>;
 };
 
 const ghostBoard = (props: Props) =>
@@ -246,6 +248,8 @@ const ghostBoard = (props: Props) =>
                 turns,
                 widgets: props.widgets,
                 coming: props.coming,
+                anchors: props.anchors,
+                replacedIds: props.replacedIds,
                 onLayoutChange: saving(props),
             }),
         };
@@ -387,6 +391,43 @@ test('a turn whose placeholders change ids in one update keeps its place', async
         [['a']],
         [['coming:s1.0'], ['coming:s1.1']],
         [['text-2']],
+    ]);
+    hook.unmount();
+});
+
+test("a turn's placeholders start after the card it was asked about, through its replacement and a plan's approval", async () => {
+    // Turn 2 asks about `a`, which a card change then redraws as `a2`.
+    const note: Widget = { kind: 'text', id: 'text-1', title: 'Note', body: '' };
+    const props: Props = {
+        widgets: [card('a', 1), note],
+        coming: [],
+        anchors: { 2: 'a' },
+    };
+    const hook = ghostBoard(props);
+    const step = async (change: Partial<Props>, n: number) => {
+        Object.assign(props, change);
+        hook.result().bump(n);
+        await hook.settle();
+
+        return hook.result().slots.rows.rows;
+    };
+
+    await hook.settle();
+    await step({ widgets: [card('a2', 1), note], replacedIds: { a2: 'a' } }, 1);
+
+    // The waiting plan's outlines stand after the replacement's row.
+    assert.deepEqual(await step({ coming: announced() }, 2), [
+        [['a2']],
+        [['coming:s1.0'], ['coming:s1.1']],
+        [['text-1']],
+    ]);
+    // On approval the turn has no placeholder for a moment, and the running
+    // plan's outline stands where the waiting ones stood.
+    assert.deepEqual(await step({ coming: [] }, 3), [[['a2']], [['text-1']]]);
+    assert.deepEqual(await step({ coming: shown(comingAfter(NO_COMING, approved, 2)) }, 4), [
+        [['a2']],
+        [['coming:planned:plan_01j9ze2k7c/s3']],
+        [['text-1']],
     ]);
     hook.unmount();
 });

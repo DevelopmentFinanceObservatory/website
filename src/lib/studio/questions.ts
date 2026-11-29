@@ -94,6 +94,21 @@ export const questionsOf = (
     activity: readonly ActivityEntry[],
 ): Question[] => promptsOf(messages, activity).filter((question) => !question.edit);
 
+/** The card each turn was asked about, by turn: the `cardId` of each user
+ *  message that has a turn. The canvas lands that turn's answer after the
+ *  card. */
+export const anchorsOf = (messages: readonly ChatMessage[]): Record<number, string> => {
+    const anchors: Record<number, string> = {};
+
+    for (const message of messages) {
+        if (message.role === 'user' && message.turn !== undefined && message.cardId) {
+            anchors[message.turn] = message.cardId;
+        }
+    }
+
+    return anchors;
+};
+
 /**
  * A reply's first sentence as plain text: its first non-empty line without
  * the underscores that wrap a note, a heading or list marker, emphasis, code

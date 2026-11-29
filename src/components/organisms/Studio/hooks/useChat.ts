@@ -271,6 +271,9 @@ export type ChatMessage =
           role: 'user';
           text: string;
           card?: { title: string };
+          // The id of the card the prompt was asked about or changes (its
+          // CardTarget), as the card stood when the prompt went.
+          cardId?: string;
           answer?: true;
           // On an answer to a clarifying question: the question it answered.
           asked?: string;
@@ -2361,6 +2364,7 @@ export const useChat = (
                     role: 'user',
                     text,
                     ...(card?.title && { card: { title: card.title } }),
+                    ...(card && { cardId: card.componentId }),
                     ...(fromNewQuestion !== undefined && { fromNewQuestion }),
                 },
                 OPENING,
@@ -2917,9 +2921,13 @@ export const useChat = (
                 return true;
             }
 
-            const { turn, conversation } = startTurn({ role: 'user', text, card, edit }, line, {
-                keepPause: true,
-            });
+            const { turn, conversation } = startTurn(
+                { role: 'user', text, card, cardId: componentId, edit },
+                line,
+                {
+                    keepPause: true,
+                },
+            );
 
             editingRef.current = componentId;
             unitTurnRef.current = true;

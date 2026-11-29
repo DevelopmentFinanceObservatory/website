@@ -42,6 +42,7 @@ import type { CardShapes } from '../hooks/useCanvasDocument';
 
 import type { CardLayout } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
+import { standingFor } from '@/lib/studio/cardIdentity';
 
 export type SavedBoard = { layout: CardLayout; order: string[][][]; pads?: Record<string, number> };
 
@@ -84,6 +85,10 @@ type UseSlotsArgs = {
     // in the rows as a card of its turn until the card that names it lands
     // in its place.
     coming?: readonly Coming[];
+    // The card each turn was asked about, by turn. A turn with no card or
+    // placeholder on the board starts after the row of that card, or of the
+    // card that replaced it (replacedIds), while it stands.
+    anchors?: Readonly<Record<number, string>>;
 };
 
 /** A placeholder as the board draws it: its rect, its id in the rows
@@ -92,12 +97,14 @@ type UseSlotsArgs = {
 export type GhostSlot = Rect & {
     id: string;
     key: string;
+    turn: number;
     type: ComingType;
     title: string;
     leaving: boolean;
 };
 
 const NO_COMING: readonly Coming[] = [];
+const NO_ANCHORS: Readonly<Record<number, string>> = {};
 const NONE_CLAIMED: ReadonlySet<string> = new Set();
 
 // The rows id a placeholder stands under. Card ids are harness component
@@ -230,13 +237,38 @@ const gathered = (
 };
 
 type SyncArgs = Required<
-    Pick<UseSlotsArgs, 'widgets' | 'views' | 'notes' | 'turns' | 'replacedIds' | 'coming'>
+    Pick<
+        UseSlotsArgs,
+        'widgets' | 'views' | 'notes' | 'turns' | 'replacedIds' | 'coming' | 'anchors'
+    >
 > &
     Pick<UseSlotsArgs, 'initialLayout' | 'initialOrder' | 'initialPads'> & {
         cols: number;
         // When this sync ran, stamped on each card that leaves.
         at: number;
     };
+
+// Each turn's anchor followed to the card standing for it on the board, its
+// replacement when the answer redrew it under a new id. A turn whose anchor
+// has left the board has none.
+const standingAnchors = (
+    anchors: Readonly<Record<number, string>>,
+    rows: RowsState,
+    replacedIds: Readonly<Record<string, string>>,
+): Record<number, string> => {
+    const standing: Record<number, string> = {};
+    const onBoard = { has: (id: string) => !!rows.size[id] };
+
+    for (const [turn, id] of Object.entries(anchors)) {
+        const card = standingFor(id, onBoard, replacedIds);
+
+        if (card) {
+            standing[Number(turn)] = card;
+        }
+    }
+
+    return standing;
+};
 
 // Feeds the widgets on the canvas to the rows: replacements take their old
 // card's place, a card that names a standing placeholder takes its place,
@@ -252,6 +284,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         turns,
         replacedIds,
         coming,
+        anchors,
         initialLayout,
         initialOrder,
         initialPads,
@@ -460,7 +493,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     }
 
     if (arriving.length) {
-        rows = arrive(rows, arriving, ctx);
+        rows = arrive(rows, arriving, ctx, standingAnchors(anchors, rows, replacedIds));
     }
 
     // The rest of the departed leave last, so a turn they shared with new
@@ -533,6 +566,7 @@ export const useSlots = ({
     shapes,
     onShapesRestore,
     coming = NO_COMING,
+    anchors = NO_ANCHORS,
 }: UseSlotsArgs) => {
     const [board, setBoard] = useState<Board>(EMPTY_BOARD);
 
@@ -556,6 +590,7 @@ export const useSlots = ({
                     turns,
                     replacedIds: replacedIds ?? {},
                     coming,
+                    anchors,
                     initialLayout,
                     initialOrder,
                     initialPads,
@@ -604,6 +639,7 @@ export const useSlots = ({
         initialPads,
         replacedIds,
         coming,
+        anchors,
     ]);
 
     const { rects, height } = useMemo(
@@ -640,6 +676,7 @@ export const useSlots = ({
                     ...rect,
                     id: ghost.id,
                     key,
+                    turn: ghost.turn,
                     type: ghost.type,
                     title: ghost.title,
                     leaving: false,
@@ -652,6 +689,7 @@ export const useSlots = ({
                 ...((under && rects[under]) || rect),
                 id: ghost.id,
                 key: ghostKey(ghost.id),
+                turn: ghost.turn,
                 type: ghost.type,
                 title: ghost.title,
                 leaving: true,

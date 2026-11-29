@@ -35,6 +35,7 @@ import {
     PANEL_WIDTH,
     SHELL_GUTTER,
 } from '@/lib/studio/promptShell';
+import { anchorsOf } from '@/lib/studio/questions';
 import { themeVars } from '@/lib/studio/theme';
 
 // The landing prompt's move into the dock: 0.9 s after 0.1 s (--ws-dur and
@@ -443,6 +444,16 @@ const PromptStage = () => {
     const planOf = links.planOf;
     const { titleOf } = canvas;
     const editId = editTarget?.id ?? null;
+    // The card each question was asked about, by turn (the prompt's
+    // `cardId`). Held while its content holds, so a message that changes no
+    // anchor leaves the canvas props alone.
+    const found = useMemo(() => anchorsOf(model.chat.messages), [model.chat.messages]);
+    const [anchors, setAnchors] = useState(found);
+
+    if (anchors !== found && JSON.stringify(anchors) !== JSON.stringify(found)) {
+        setAnchors(found);
+    }
+
     // A selected card shows its page in a panel that shows, and clearing
     // the selection returns to the page under it. A closed panel stays
     // closed: over a narrow window it would cover the card just pressed.
@@ -485,6 +496,7 @@ const PromptStage = () => {
             onViewPlan: showPlan,
             replying,
             coming,
+            anchors,
         }),
         [
             reserveRight,
@@ -497,6 +509,7 @@ const PromptStage = () => {
             showPlan,
             replying,
             coming,
+            anchors,
         ],
     );
 

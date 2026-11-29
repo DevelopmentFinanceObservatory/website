@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import type { ChatMessage } from '@/components/organisms/Studio/hooks/useChat';
 import type { ApprovedPlan } from '../plan.ts';
-import { firstSentence, promptsOf, questionsOf, replyPreview } from '../questions.ts';
+import { anchorsOf, firstSentence, promptsOf, questionsOf, replyPreview } from '../questions.ts';
 
 const ask = (text: string, turn: number, extra: Partial<ChatMessage> = {}): ChatMessage =>
     ({ role: 'user', text, turn, ...extra }) as ChatMessage;
@@ -143,4 +143,26 @@ test('a reply preview runs on as prose, keeps bold spans, and says when the repl
     assert.equal(cut.more, true);
     assert.ok(long.startsWith(excerpt) && long[excerpt.length] === ' ', 'cut at a word boundary');
     assert.ok(excerpt.length > 300 && excerpt.length <= 320, 'cut near the cap');
+});
+
+test('each card question anchors its turn to the card it was asked about', () => {
+    const messages = [
+        ask('Aid to Kenya', 1),
+        reply('Kenya received US$2bn.'),
+        ask('Split it by donor', 2, { card: { title: 'Aid to Kenya' }, cardId: 'cmp_a' }),
+        reply('Here it is by donor.'),
+        ask('And Chad?', 3),
+        reply('Chad received US$1bn.'),
+    ];
+
+    assert.deepEqual(anchorsOf(messages), { 2: 'cmp_a' });
+
+    // A card question queued while a turn ran joins the transcript later,
+    // under its own turn.
+    const queued = [
+        ...messages,
+        ask('Show it as a table', 4, { card: { title: 'Aid to Chad' }, cardId: 'cmp_b' }),
+    ];
+
+    assert.deepEqual(anchorsOf(queued), { 2: 'cmp_a', 4: 'cmp_b' });
 });

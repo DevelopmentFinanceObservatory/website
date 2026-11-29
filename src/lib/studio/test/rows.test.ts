@@ -483,6 +483,91 @@ describe('arrive', () => {
     }
 });
 
+describe('arrive with an anchor', () => {
+    // A third turn asked about `bars`, the first card of the second row.
+    const ASKED: ArrivingCard[] = [
+        { id: 'a3', turn: 3, w: 26, h: 12, small: false },
+        { id: 'b3', turn: 3, w: 26, h: 12, small: false },
+    ];
+    const rowOf = (state: RowsState, id: string) =>
+        state.rows.findIndex((row) => row.some((cell) => cell.includes(id)));
+    const after = (state: RowsState, id: string) =>
+        state.rows.toSpliced(rowOf(state, id) + 1, 0, [['a3'], ['b3']]);
+
+    const boards: { name: string; board: () => RowsState; rows: (s: RowsState) => string[][][] }[] =
+        [
+            {
+                name: 'a turn with no card on the board starts after its anchor row',
+                board: mixed,
+                rows: (s) => after(s, 'bars'),
+            },
+            {
+                name: 'a moved anchor is followed to its new row',
+                board: () => moveTo(mixed(), 'bars', { type: 'row', index: 0 }),
+                rows: (s) => after(s, 'bars'),
+            },
+            {
+                name: 'an anchor gone from the board gives the end',
+                board: () => remove(mixed(), 'bars'),
+                rows: (s) => [...s.rows, [['a3'], ['b3']]],
+            },
+        ];
+    for (const { name, board, rows } of boards) {
+        test(name, () => {
+            const state = board();
+            const landed = arrive(state, ASKED, ctx, { 3: 'bars' });
+            assert.deepEqual(landed.rows, rows(state));
+            assertSpaced(rectsOf(landed, 54).rects, name);
+        });
+    }
+
+    test('no anchor gives the end', () => {
+        assert.deepEqual(arrive(mixed(), ASKED, ctx).rows, [...MIXED_ROWS, [['a3'], ['b3']]]);
+        assert.deepEqual(arrive(mixed(), ASKED, ctx, { 2: 'bars' }).rows, [
+            ...MIXED_ROWS,
+            [['a3'], ['b3']],
+        ]);
+    });
+
+    test('a turn with a card on the board ignores its anchor', () => {
+        const card: ArrivingCard = { id: 'x2', turn: 2, w: 10, h: 6, small: false };
+        assert.deepEqual(
+            arrive(mixed(), [card], ctx, { 2: 'chart' }).rows,
+            arrive(mixed(), [card], ctx).rows,
+        );
+        assert.equal(rowOf(arrive(mixed(), [card], ctx, { 2: 'chart' }), 'x2'), 3);
+    });
+
+    test('a placeholder as the first member takes the anchor place, and so does the next one after it leaves', () => {
+        const turnOf = (id: string) => (id.startsWith('coming:') ? 3 : TURNS[id]);
+        const local: ArriveContext = { ...ctx, turnOf };
+        const anchors = { 3: 'bars' };
+        const outline: ArrivingCard = { id: 'coming:p', turn: 3, w: 22, h: 10, small: false };
+        const waiting = arrive(mixed(), [outline], local, anchors);
+        assert.equal(rowOf(waiting, 'coming:p'), rowOf(waiting, 'bars') + 1);
+
+        // The card that follows the outline joins its row, so the anchor
+        // gives nothing more.
+        const joined = arrive(waiting, [{ ...ASKED[0] }], local, anchors);
+        assert.equal(rowOf(joined, 'a3'), rowOf(joined, 'coming:p'));
+
+        // A waiting outline leaves before the running one arrives: the turn
+        // has no member for that moment and starts after its anchor again.
+        const running = arrive(
+            remove(waiting, 'coming:p'),
+            [{ ...outline, id: 'coming:q' }],
+            local,
+            anchors,
+        );
+        assert.deepEqual(
+            running.rows,
+            waiting.rows.map((row) =>
+                row.map((cell) => cell.map((id) => (id === 'coming:p' ? 'coming:q' : id))),
+            ),
+        );
+    });
+});
+
 describe('fit and heights', () => {
     const one = (size = { w: 26, h: 12 }): RowsState => ({
         rows: [[['c']]],

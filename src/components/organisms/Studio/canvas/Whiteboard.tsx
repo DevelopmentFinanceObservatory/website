@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom';
 
 import BeaconLayer from './BeaconLayer';
 import { computeBeacons } from './beacons';
-import { BLOCK_INSET, replyBlockTop, revealOffset } from './blocks';
+import { arrivalBlock, BLOCK_INSET, questionTurn, replyBlockTop, revealOffset } from './blocks';
 import { scrollerOf, scrollView } from './board';
 import { DRAG_THRESHOLD, selectionAfter, type SelectTarget, selectTarget } from './cardPress';
 import CardBody from './cards/CardBody';
@@ -40,7 +40,7 @@ import { useFilterFly } from './useFilterFly';
 import { usePan } from './usePan';
 import { usePointing } from './usePointing';
 import { useShockwave } from './useShockwave';
-import { type BoardChange, type SavedBoard, useSlots } from './useSlots';
+import { type BoardChange, type GhostSlot, type SavedBoard, useSlots } from './useSlots';
 import styles from './Whiteboard.module.scss';
 
 import type { CardShapes } from '../hooks/useCanvasDocument';
@@ -51,6 +51,7 @@ import { useIsPhone } from '@/hooks/useMediaQuery';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import type { CardLayout } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
+import { standingFor } from '@/lib/studio/cardIdentity';
 import { cardRefOf } from '@/lib/studio/cardDownload';
 import { cardImageName, cardNode, downloadCardImage } from '@/lib/studio/cardImage';
 import { cardUnitOffer } from '@/lib/studio/cardUnit';
@@ -108,6 +109,10 @@ export type PromptCanvas = {
     // The cards the running turn has announced (comingGhosts.ts). Each
     // stands in the rows as a dashed outline until its card takes its place.
     coming: readonly Coming[];
+    // The card each question was asked about, by turn: the card selected
+    // when it was sent. A turn with nothing on the board starts its first
+    // row after that card's row, and the view keeps that card in sight.
+    anchors: Readonly<Record<number, string>>;
 };
 
 export type WhiteboardProps = {
@@ -264,6 +269,8 @@ const Whiteboard = ({
     const onViewPlan = prompt?.onViewPlan;
     const replying = prompt?.replying;
     const coming = prompt?.coming;
+    const anchors = prompt?.anchors;
+    const dockAware = !!prompt;
     // The Prompt sheet's grid starts at its own frame's corner, and its rows
     // wrap to the width the session panel leaves.
     const inset = prompt ? BLOCK_INSET : 0;
@@ -294,6 +301,7 @@ const Whiteboard = ({
             shapes: { ratios, pitches: pitches ?? {} },
             onShapesRestore,
             coming,
+            anchors,
         });
     const widgetIds = useMemo(() => new Set(widgets.map((widget) => widget.id)), [widgets]);
     // Download Image. The card is found in the document rather than held in
@@ -404,7 +412,8 @@ const Whiteboard = ({
 
         const top = origin.y + slot.row * CELL;
         const bottom = top + slot.h * CELL;
-        const visible = scroller.clientHeight - view.overhang;
+        // Under Prompt the floating prompt covers the view's foot.
+        const visible = scroller.clientHeight - view.overhang - promptCover(scroller);
         const from = scroller.scrollTop;
         // The least scroll that shows the whole card, with a cell of air. A
         // card taller than the view shows its top.
@@ -415,10 +424,25 @@ const Whiteboard = ({
                   ? bottom + CELL - visible
                   : from;
 
-        if (to !== from) {
-            stopGlide();
-            scroller.scrollTo({ top: Math.max(0, to), behavior: reduceMotion ? 'auto' : 'smooth' });
+        if (to === from) {
+            return;
         }
+
+        stopGlide();
+
+        const target: ScrollToOptions = {
+            top: Math.max(0, to),
+            behavior: reduceMotion ? 'auto' : 'smooth',
+        };
+
+        // The Prompt canvas moves on its one glide.
+        if (prompt) {
+            scrollView(scroller, target);
+        } else {
+            scroller.scrollTo(target);
+        }
+        // promptCover reads the DOM, and `prompt` only tells the layouts apart.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [rows, slots, origin.y, CELL, view.overhang, reduceMotion, stopGlide]);
 
     const resizing = useCardResize({
@@ -431,6 +455,50 @@ const Whiteboard = ({
         height,
     });
 
+    // The scroll that shows a card whole above the prompt, or its top, one
+    // cell in, when it is taller than the room. Null when it shows already.
+    // `top` overrides the scroll.
+    const revealRect = (
+        rect: Rect,
+        scroller: HTMLElement,
+        top?: number,
+    ): ScrollToOptions | null => {
+        const next =
+            top ??
+            revealOffset({
+                start: origin.y + rect.row * CELL,
+                end: origin.y + (rect.row + rect.h) * CELL,
+                scroll: scroller.scrollTop,
+                size: scroller.clientHeight,
+                hidden: promptCover(scroller),
+                lead: CELL,
+            });
+
+        if (next === null || next === scroller.scrollTop) {
+            return null;
+        }
+
+        pan.stopGlide();
+
+        return { top: next, behavior: scrollBehavior() };
+    };
+    // The scroll that brings row `row` of the rows to one cell under the top.
+    const rowToTop = (row: number) => Math.max(0, origin.y + (row - BLOCK_INSET) * CELL);
+    // Whether the card turn `turn` was asked about stands on the board, its
+    // replacement included. That turn's answer starts in the row after it.
+    const anchored = (turn: number | null) => {
+        const anchor = turn === null ? undefined : anchors?.[turn];
+
+        return (
+            anchor !== undefined &&
+            standingFor(
+                anchor,
+                { has: (id) => !!slots[id] && !slots[id].leaving },
+                replacedIds ?? {},
+            ) !== null
+        );
+    };
+
     useArrivals({
         boardRef,
         slots,
@@ -439,6 +507,82 @@ const Whiteboard = ({
         spawnWave,
         busy: () => dragging.isDragging() || pan.isPanning(),
         quiet: (id) => claimed.has(id),
+        // Under Prompt a new answer's first row comes to one cell under the
+        // top. A card joining rows on show, its turn's placeholders among
+        // them, and an answer beside the card it was asked about are revealed
+        // just clear of the prompt, so that card stays in view.
+        placeView: prompt
+            ? (shown, fresh, scroller) => {
+                  const block = arrivalBlock(shown, slots, fresh);
+                  const turn = questionTurn(shown.widget);
+                  const isNew =
+                      block.isNew &&
+                      !ghosts.some((ghost) => ghost.turn === turn) &&
+                      !anchored(turn);
+
+                  return revealRect(shown, scroller, isNew ? rowToTop(block.top) : undefined);
+              }
+            : undefined,
+    });
+
+    // When the running question was sent, and the reader's latest press,
+    // wheel, touch or key on the canvas (performance.now()).
+    const sentAt = useRef(0);
+    const readerAt = useRef(-Infinity);
+
+    useEffect(() => {
+        const scroller = scrollerOf(boardRef);
+
+        if (!dockAware || !scroller) {
+            return undefined;
+        }
+
+        const mark = () => {
+            readerAt.current = performance.now();
+        };
+        const events = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const;
+
+        events.forEach((name) =>
+            scroller.addEventListener(name, mark, { capture: true, passive: true }),
+        );
+
+        return () =>
+            events.forEach((name) => scroller.removeEventListener(name, mark, { capture: true }));
+    }, [dockAware]);
+
+    // A batch of placeholders brings the view to the first of them once, as
+    // a new answer's first card does, unless the reader has used the canvas
+    // since the question went. The cards that take their places move nothing.
+    const showGhosts = useEffectEvent((fresh: readonly GhostSlot[]) => {
+        const scroller = scrollerOf(boardRef);
+        const first = fresh.toSorted((a, b) => a.row - b.row || a.col - b.col)[0];
+
+        if (
+            !prompt ||
+            !scroller ||
+            !first ||
+            dragging.isDragging() ||
+            pan.isPanning() ||
+            readerAt.current >= sentAt.current
+        ) {
+            return;
+        }
+
+        const batch = new Set(fresh.map((ghost) => ghost.id));
+        const onShow =
+            Object.values(slots).some(
+                (slot) => !slot.leaving && questionTurn(slot.widget) === first.turn,
+            ) ||
+            ghosts.some((ghost) => ghost.turn === first.turn && !batch.has(ghost.id)) ||
+            anchored(first.turn);
+        const top = Math.min(
+            ...fresh.filter((ghost) => ghost.turn === first.turn).map((ghost) => ghost.row),
+        );
+        const target = revealRect(first, scroller, onShow ? undefined : rowToTop(top));
+
+        if (target) {
+            scrollView(scroller, target);
+        }
     });
 
     // Each batch of placeholders that appears is announced once.
@@ -457,6 +601,8 @@ const Whiteboard = ({
             seenGhosts.current.add(ghost.id);
         }
 
+        showGhosts(fresh);
+
         const words = comingNotice(fresh);
 
         window.clearTimeout(noticeTimer.current);
@@ -467,27 +613,6 @@ const Whiteboard = ({
     }, [ghosts]);
 
     useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
-
-    // The scroll that shows a card whole above the prompt, or its top, one
-    // cell in, when it is taller than the room. Null when it shows already.
-    const revealRect = (rect: Rect, scroller: HTMLElement): ScrollToOptions | null => {
-        const top = revealOffset({
-            start: origin.y + rect.row * CELL,
-            end: origin.y + (rect.row + rect.h) * CELL,
-            scroll: scroller.scrollTop,
-            size: scroller.clientHeight,
-            hidden: promptCover(scroller),
-            lead: CELL,
-        });
-
-        if (top === null || top === scroller.scrollTop) {
-            return null;
-        }
-
-        pan.stopGlide();
-
-        return { top, behavior: scrollBehavior() };
-    };
 
     // The sheet's foot never shortens: the prompt's height falls as its reply
     // sheet folds, and a shorter sheet would clamp a scroll that has already
@@ -508,7 +633,6 @@ const Whiteboard = ({
         footHold.current = restart ? footHeight : Math.max(footHold.current, footHeight);
         board.style.setProperty('--board-foot-held', `${footHold.current}px`);
     });
-    const dockAware = !!prompt;
 
     useEffect(() => {
         const probe = boardRef.current?.querySelector<HTMLElement>('[data-board-foot]');
@@ -535,6 +659,7 @@ const Whiteboard = ({
     // The live cards when the running turn began, to tell which landed in it.
     const turnStart = useRef<ReadonlySet<string> | null>(null);
     const markTurn = useEffectEvent(() => {
+        sentAt.current = performance.now();
         heldSheet.current = 0;
         holdFoot(true);
         turnStart.current = new Set(
@@ -553,6 +678,26 @@ const Whiteboard = ({
             return;
         }
 
+        // An answer beside the card it was asked about shows its first card
+        // clear of the prompt, which keeps the card asked about in view.
+        const beside = Object.entries(slots)
+            .filter(
+                ([id, slot]) =>
+                    !slot.leaving && !before.has(id) && anchored(questionTurn(slot.widget)),
+            )
+            .map(([, slot]) => slot)
+            .toSorted((a, b) => a.row - b.row || a.col - b.col)[0];
+
+        if (beside) {
+            const target = revealRect(beside, scroller);
+
+            if (target) {
+                scrollView(scroller, target);
+            }
+
+            return;
+        }
+
         const top = replyBlockTop(slots, before);
 
         if (top === null) {
@@ -560,10 +705,7 @@ const Whiteboard = ({
         }
 
         pan.stopGlide();
-        scrollView(scroller, {
-            top: Math.max(0, origin.y + (top - BLOCK_INSET) * CELL),
-            behavior: scrollBehavior(),
-        });
+        scrollView(scroller, { top: rowToTop(top), behavior: scrollBehavior() });
     });
 
     // The turn's last cards join the rows a frame after they arrive

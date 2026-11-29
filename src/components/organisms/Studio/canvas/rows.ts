@@ -306,9 +306,17 @@ export const rowsFromRects = (
 // Places one card in the last row holding a card of its turn. It goes beside
 // the row's cells while it fits, or under the small cards beside a tall card
 // while the stack stays within the tall card's height, and otherwise in a new
-// row after it. A card with no turn, or of a turn not on the board, takes a new
-// row at the end. Mutates `rows`.
-const placeOne = (rows: string[][][], state: RowsState, card: ArrivingCard, ctx: ArriveContext) => {
+// row after it. A card of a turn not on the board takes a new row directly
+// after the row of the turn's anchor card (`anchor`), and at the end when the
+// anchor is absent or not on the board, as a card with no turn does.
+// Mutates `rows`.
+const placeOne = (
+    rows: string[][][],
+    state: RowsState,
+    card: ArrivingCard,
+    ctx: ArriveContext,
+    anchor?: string,
+) => {
     const { id, turn, w, h } = card;
     const own =
         turn === undefined
@@ -317,7 +325,12 @@ const placeOne = (rows: string[][][], state: RowsState, card: ArrivingCard, ctx:
                   row.some((cell) => cell.some((o) => ctx.turnOf(o) === turn)),
               );
     if (own < 0) {
-        rows.push([[id]]);
+        const after =
+            anchor === undefined
+                ? -1
+                : rows.findIndex((row) => row.some((c) => c.includes(anchor)));
+        if (after < 0) rows.push([[id]]);
+        else rows.splice(after + 1, 0, [[id]]);
         return;
     }
     const last = rows[own];
@@ -341,8 +354,17 @@ const placeOne = (rows: string[][][], state: RowsState, card: ArrivingCard, ctx:
     rows.splice(own + 1, 0, [[id]]);
 };
 
-/** Lands new cards. Cards already on the board are skipped. */
-export const arrive = (state: RowsState, cards: ArrivingCard[], ctx: ArriveContext): RowsState => {
+/**
+ * Lands new cards. Cards already on the board are skipped. `anchors` names,
+ * by turn, the card a turn was asked about: a turn with no card on the board
+ * starts its first row after that card's row (placeOne).
+ */
+export const arrive = (
+    state: RowsState,
+    cards: ArrivingCard[],
+    ctx: ArriveContext,
+    anchors?: Readonly<Record<number, string>>,
+): RowsState => {
     const next = cloneState(state);
     const batch = new Map(cards.map((card) => [card.id, card]));
     const local: ArriveContext = {
@@ -353,7 +375,13 @@ export const arrive = (state: RowsState, cards: ArrivingCard[], ctx: ArriveConte
     for (const card of cards) {
         if (next.size[card.id]) continue;
         next.size[card.id] = { w: card.w, h: card.h };
-        placeOne(next.rows, next, card, local);
+        placeOne(
+            next.rows,
+            next,
+            card,
+            local,
+            card.turn === undefined ? undefined : anchors?.[card.turn],
+        );
     }
     return next;
 };
