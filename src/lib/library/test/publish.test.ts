@@ -205,11 +205,13 @@ test("a card's facts are cut to the Library's limits", () => {
 test("a card is cited as its source asks, or by its own sources and title, within the Library's limits", () => {
     // Each source is kept once by its key: its documentation page, else its
     // name, so two entries for one documented source keep the first name.
+    // One name is kept once too, whatever its key, as the citation prints it.
     const sources = view([
         { name: 'OECD | CRS', url: null, page: null },
         { name: 'OECD | CRS', url: null, page: null },
         { name: 'World Bank WDI', url: null, page: 'dc/base/WDI' },
         { name: 'World Development Indicators', url: null, page: 'dc/base/WDI' },
+        { name: 'World Bank WDI', url: null, page: 'dc/base/OtherWDI' },
     ]);
     const long = { text: `${'t'.repeat(400)}  x`, title: 'd'.repeat(400) };
     const clipped = publishedCite('Chart', sources, long);

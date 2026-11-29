@@ -14,8 +14,8 @@
  * cannot stand for a canvas. The line names the sources of every data card in
  * page order (`credits`), a stored card and a card whose read was refused by
  * those its citation kept, since the embed shows that card, and each source
- * once, matched by its key where both credits have one, with its licence
- * where any card states one. A card with no rows has no CSV link. When the
+ * once, matched by its key (`merged`), with its licence where any card
+ * states one. A card with no rows has no CSV link. When the
  * page's read of a card failed or was late (`complete` false) the text is
  * the page link alone, since the cards it has would credit only some of the
  * sources.
@@ -27,6 +27,7 @@ import { sourceLineOf } from '../share/cardFacts.ts';
 import type { EmbedFallback } from '../studio/embedSnippet.ts';
 import { artifactPath, type LibraryArtifact } from './artifact.ts';
 import type { LibraryChartData } from './chartData.ts';
+import { sourceName } from './publish.ts';
 
 type EmbedArtifact = Pick<LibraryArtifact, 'slug' | 'kind' | 'mode'>;
 
@@ -51,35 +52,38 @@ const isText = (line: string | null): line is string => !!line;
 
 type Credits = LibraryChartData['credits'];
 
-// Whether two credits name one source: by key where both have one, since
-// a stored citation and a drawn card can name it differently, else by name,
-// as a citation stored without keys does.
-const sameSource = (a: Credits[number], b: Credits[number]): boolean =>
-    a.key !== undefined && b.key !== undefined ? a.key === b.key : a.name === b.name;
-
-// `credits` with each source once (`sameSource`), under the name and key of
-// its first entry, holding the licence of the first entry that states one.
+// `credits` with each source once, under the name of its first entry,
+// holding the licence of the first entry that states one. A stored citation
+// and a drawn card can name one source differently, so credits match by key.
+// A credit stored without a key first takes the key of a keyed credit of the
+// same name, then matches by key like the rest; one left without a key
+// matches the others still without one by name. Names compare as the Library
+// keeps them (`sourceName`), since a citation stored before `sourceKeys` cut
+// its names to fit.
 const merged = (credits: Credits): Credits => {
-    const kept: Credits = [];
+    const keyOfName = new Map<string, string>();
 
-    for (const credit of credits) {
-        const index = kept.findIndex((entry) => sameSource(entry, credit));
-        const entry = kept[index];
-
-        if (!entry) {
-            kept.push(credit);
-        } else {
-            kept[index] = {
-                ...entry,
-                ...(entry.key === undefined && credit.key !== undefined ? { key: credit.key } : {}),
-                ...(entry.license === undefined && credit.license !== undefined
-                    ? { license: credit.license }
-                    : {}),
-            };
+    for (const { name, key } of credits) {
+        if (key !== undefined && !keyOfName.has(sourceName(name))) {
+            keyOfName.set(sourceName(name), key);
         }
     }
 
-    return kept;
+    const kept = new Map<string, Credits[number]>();
+
+    for (const credit of credits) {
+        const key = credit.key ?? keyOfName.get(sourceName(credit.name));
+        const identity = key === undefined ? `name:${sourceName(credit.name)}` : `key:${key}`;
+        const entry = kept.get(identity);
+
+        if (!entry) {
+            kept.set(identity, key === undefined ? credit : { ...credit, key });
+        } else if (entry.license === undefined && credit.license !== undefined) {
+            kept.set(identity, { ...entry, license: credit.license });
+        }
+    }
+
+    return [...kept.values()];
 };
 
 /** The route that answers `libraryEmbedText` for the artifact at `slug`

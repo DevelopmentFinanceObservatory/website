@@ -224,10 +224,16 @@ const heldKey = (held: Widget): string =>
         ? `chart:${held.chartType}${held.horizontal ? ':horizontal' : ''}`
         : held.kind;
 
+// The version of what a cached `CardLoad` holds. A change to what an entry
+// stores, such as the keys, names or links of `facts.sources`, takes a new
+// version, so an entry written before it is read by no page.
+const CARD_LOAD_VERSION = 'v2';
+
 /**
  * `readSlotTarget`, cached for `REVALIDATE_SECONDS` under `libraryShareTag`,
- * keyed by share, slot, card, the target's frame (`live` for none), and the
- * page card `held` stands for: its payload id and shape (`heldKey`). The
+ * keyed by the entry's version (`CARD_LOAD_VERSION`), share, slot, card, the
+ * target's frame (`live` for none), and the page card `held` stands for: its
+ * payload id and shape (`heldKey`). The
  * entry holds the whole load, its drawn widget included, so a page draws its
  * canvas and its data section from one entry. A widget is plain JSON, as a
  * saved conversation stores it. An `unavailable` load is stored
@@ -245,6 +251,7 @@ export const cachedCardLoad = async (
 ): Promise<CardLoad> => {
     const key = [
         'share-card',
+        CARD_LOAD_VERSION,
         shareId,
         String(target.slot),
         target.card.component_id,

@@ -140,6 +140,38 @@ test("a canvas's code names each source once, with any card's licence, and links
     );
 });
 
+for (const [name, credits, line] of [
+    [
+        'a credit without a key takes the key of a keyed credit of its name',
+        [
+            { name: 'WDI', key: 'dc/base/WDI' },
+            { name: 'World Development Indicators' },
+            { name: 'World Development Indicators', key: 'dc/base/WDI' },
+        ],
+        'Source: WDI.',
+    ],
+    [
+        "a stored name with '/' for '|' matches the drawn name",
+        [{ name: 'OECD | CRS', key: 'oecd' }, { name: 'OECD / CRS' }],
+        'Source: OECD | CRS.',
+    ],
+    [
+        'a stored name cut to the limit matches the drawn name',
+        [{ name: `${'x'.repeat(299)} tail`, key: 'long' }, { name: 'x'.repeat(299) }],
+        `Source: ${'x'.repeat(299)} tail.`,
+    ],
+] as const) {
+    test(`a canvas's source line credits one source once: ${name}`, () => {
+        assert.deepEqual(
+            libraryEmbedText({ ...artifact, kind: 'canvas' }, [], {
+                complete: true,
+                credits: [...credits],
+            }).lines,
+            [line],
+        );
+    });
+}
+
 test('a card with no rows gets no CSV link', () => {
     assert.equal(
         code(artifact, [chart({ rows: [] })]),

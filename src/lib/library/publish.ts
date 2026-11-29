@@ -418,17 +418,20 @@ export const freeSlug = (base: string, taken: ReadonlySet<string>): string => {
 const clip = (text: string, max: number): string =>
     squeeze(text.replace(/\s+/g, ' ')).slice(0, max);
 
-// A source's name as the Library keeps it, which a list param can carry.
-const sourceName = (name: string): string => clip(name.replaceAll(SEPARATOR, '/'), LIMITS.line);
+/** A source's name as the Library keeps it, which a list param can carry.
+ *  The cut end is trimmed, so a kept name reads back unchanged and a drawn
+ *  credit's name compares with a stored one through it. */
+export const sourceName = (name: string): string =>
+    clip(name.replaceAll(SEPARATOR, '/'), LIMITS.line).trimEnd();
 
 /**
  * How the Library cites one published card titled `title`. Every card keeps
- * the sources its panel view credits, each once by its `sourceKey`: their
- * names in `sources` and their keys in `sourceKeys`, in the same order, so a
- * drawn card that credits one of them (`cardSources`) is matched to it. A
- * card whose description gives a citation (`cite`) keeps it beside them, and
- * any other card keeps its own title. Each value is cut to the Library's
- * limits.
+ * the sources its panel view credits, each once by its `sourceKey` and once
+ * by its name: their names in `sources` and their keys in `sourceKeys`, in
+ * the same order, so a drawn card that credits one of them (`cardSources`)
+ * is matched to it. A card whose description gives a citation (`cite`) keeps
+ * it beside them, and any other card keeps its own title. Each value is cut
+ * to the Library's limits.
  */
 export const publishedCite = (
     title: string,
@@ -438,18 +441,26 @@ export const publishedCite = (
     const text = cite ? clip(cite.text, LIMITS.line) : '';
     const dataset = cite ? clip(cite.title, LIMITS.line) : '';
     const credited = new Map<string, string>();
+    const names = new Set<string>();
 
     for (const source of view?.sources ?? []) {
         // The key as a drawn card's read gives it, uncut, so the two match.
         const key = sourceKey(source);
         const name = sourceName(source.name);
 
-        if (key && name && !credited.has(key) && credited.size < LIMITS.sources) {
+        if (
+            key &&
+            name &&
+            !credited.has(key) &&
+            !names.has(name) &&
+            credited.size < LIMITS.sources
+        ) {
             credited.set(key, name);
+            names.add(name);
         }
     }
 
-    const sources = [...credited.values()];
+    const sources = [...names];
     const sourceKeys = [...credited.keys()];
 
     if (text && dataset) {
