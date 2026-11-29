@@ -78,7 +78,7 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
 
 // Any origin serves to resolve a path against: a path that stays on one
 // stays on every other.
-const SITE = 'https://site.invalid';
+export const SITE = 'https://site.invalid';
 
 // A path on the site: it starts with `/` and resolves on the origin it is
 // read against. The URL parser drops tabs and newlines and reads `\` as

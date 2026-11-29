@@ -21,7 +21,7 @@ import { ownsShare } from './shareTokens';
 import { apisFetch } from '@/lib/apisAuth';
 import { db } from '@/lib/db';
 import { setApisCaller } from '@/lib/proxy/caller';
-import { libraryShareTag } from '@/lib/share/cardLoad';
+import { shareCacheTag } from '@/lib/share/cardLoad';
 import { searchApiBase } from '@/lib/searchApi';
 import type { SlotDeps } from '@/lib/studio/slotCards';
 
@@ -112,7 +112,7 @@ export const keepShareForCleanup = (row: {
 
 /** Switch the caller's live share to snapshot, or take it down. A write
  *  that is done, or that finds the share already gone, expires the share's
- *  cached entries (`libraryShareTag`) on this instance. */
+ *  cached entries (`shareCacheTag`) on this instance. */
 export const writeOwnShare = (
     incoming: Headers,
     write: { shareId: string; userId: string; action: 'snapshot' | 'delete' },
@@ -121,7 +121,7 @@ export const writeOwnShare = (
         {
             db,
             backend: sharesBackendFor(incoming),
-            expire: (shareId) => revalidateTag(libraryShareTag(shareId), { expire: 0 }),
+            expire: (shareId) => revalidateTag(shareCacheTag(shareId), { expire: 0 }),
         },
         write,
     );

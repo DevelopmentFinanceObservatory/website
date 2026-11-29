@@ -28,6 +28,7 @@ import {
     slotPinOfQuery,
     slotRefreshResponse,
 } from '../../studio/slotCards.ts';
+import { shareCacheTag } from '../../share/cardLoad.ts';
 import type { LibraryCardCite } from '../artifact.ts';
 import {
     chartDataOf,
@@ -35,7 +36,6 @@ import {
     libraryChartRead,
     libraryCsvResponse,
     libraryEmbedTextResponse,
-    libraryShareTag,
 } from '../chartData.ts';
 
 const artifact = {
@@ -855,7 +855,7 @@ for (const [label, action, takenDown, answer, after] of [
             {
                 db: tokenDb,
                 backend: shares,
-                expire: (id) => nextCache.revalidateTag(libraryShareTag(id)),
+                expire: (id) => nextCache.revalidateTag(shareCacheTag(id)),
             },
             { shareId: artifact.shareId, userId: 'u1', action },
         );

@@ -14,7 +14,8 @@ import {
     useSyncExternalStore,
 } from 'react';
 
-import { effectiveKind, widgetTitle } from '../canvas/layout';
+import { effectiveKind } from '../canvas/layout';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import type { BoardActions } from '../canvas/Whiteboard';
 import type { CiteAsk, CitedSnapshot } from '../modals/CardInfoPanel';
 import type { ShareDatum } from '../modals/ShareModal';

@@ -7,7 +7,8 @@ import styles from './EmbedView.module.scss';
 
 import CardBody from '@/components/organisms/Studio/canvas/cards/CardBody';
 import type { CardExtras } from '@/components/organisms/Studio/canvas/cards/types';
-import { resolveCardView, widgetTitle } from '@/components/organisms/Studio/canvas/layout';
+import { resolveCardView } from '@/components/organisms/Studio/canvas/layout';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import LiveNote from '@/components/organisms/Studio/canvas/LiveNote';
 import Whiteboard from '@/components/organisms/Studio/canvas/Whiteboard';
 import { useLiveCards } from '@/components/organisms/Studio/hooks/useLiveCards';

@@ -5,7 +5,8 @@ import classNames from 'classnames';
 import { useId, useState } from 'react';
 
 import styles from './WidgetChips.module.scss';
-import { widgetTitle, type CardView } from '../canvas/layout';
+import { type CardView } from '../canvas/layout';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import type { TurnWidget } from '../hooks/useChat';
 
 import Icon from '@/components/atoms/Icon/Icon';

@@ -24,7 +24,7 @@
  */
 
 import { sourceLineOf } from '../share/cardFacts.ts';
-import type { EmbedFallback } from '../studio/embedSnippet.ts';
+import { type EmbedFallback, SITE } from '../studio/embedSnippet.ts';
 import { artifactPath, type LibraryArtifact } from './artifact.ts';
 import type { LibraryChartData } from './chartData.ts';
 import { sourceName } from './publish.ts';
@@ -35,9 +35,6 @@ type EmbedCharts = readonly Pick<LibraryChartData, 'lead' | 'sourceLine' | 'cred
 
 // The query fields that pin the CSV route to one card and frame.
 const PIN_FIELDS = ['component_id', 'revision', 'spec_id', 'content_version'];
-
-// Any origin serves to resolve a path against.
-const SITE = 'https://site.invalid';
 
 // `href` with its card and frame pin taken off, keeping `card`.
 const unpinned = (href: string): string => {
