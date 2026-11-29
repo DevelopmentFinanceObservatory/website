@@ -109,7 +109,9 @@ type ReadAt = Pick<Failure, 'read' | 'slot' | 'widget'>;
 const NO_ANSWER = new Set(['backend_unreachable', 'backend_timeout']);
 
 // The failure a failed load (`failedLoad`, `readSlotTarget`) stands for, at
-// the read `at`.
+// the read `at`. A read is made again when it met no answer, a 429, a
+// refusal dfo-apis marks `retryable`, or a 5xx with no problem document of
+// dfo-apis' own, such as a gateway's.
 const loadFailure = (load: FailedLoad, at: ReadAt): Failure => {
     const status = load.status ?? null;
     const noAnswer = status === null && NO_ANSWER.has(load.code);
@@ -142,12 +144,9 @@ const loadFailure = (load: FailedLoad, at: ReadAt): Failure => {
 };
 
 /** The failure a share route's error stands for, at the read `at`, from the
- *  load the page's reads give it (`failedLoad`). A read is made again when
- *  it met no answer, a 429, a refusal dfo-apis marks `retryable`, or a 5xx
- *  with no problem document of dfo-apis' own, such as a gateway's. Anything
- *  other than a SharesError or BackendError is a fault of the check, and is
- *  thrown. */
-export const failureOf = (error: unknown, at: ReadAt): Failure => {
+ *  load the page's reads give it (`failedLoad`). Anything other than a
+ *  SharesError or BackendError is a fault of the check, and is thrown. */
+const failureOf = (error: unknown, at: ReadAt): Failure => {
     if (!isReadFailure(error)) {
         throw error;
     }

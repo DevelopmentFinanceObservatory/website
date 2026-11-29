@@ -224,8 +224,6 @@ export const shownPageCards = (record: ShareRecord): PageCard[] => {
 export const shownDataCardIds = (record: ShareRecord): string[] =>
     shownWidgets(record).flatMap(({ id, kind }) => (kind === 'text' ? [] : [id]));
 
-export { drawSlotCard } from '../share/cardLoad.ts';
-
 const stringsOf = (value: unknown): string[] | undefined =>
     Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : undefined;
 
