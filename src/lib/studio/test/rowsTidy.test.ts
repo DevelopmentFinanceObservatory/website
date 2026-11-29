@@ -379,6 +379,13 @@ const content = (need: number, max: number, pad = 0): Flexed => ({
     ...(pad ? { pad } : {}),
 });
 
+// A table showing rows that need `need` cells, which Tidy keeps.
+const table = (need: number, min: number, max: number): Flexed => ({
+    h: need,
+    flex: { min, max, ideal: need, tidyMin: need },
+    shaped: true,
+});
+
 const shown = (state: RowsState) =>
     Object.fromEntries(Object.entries(state.size).map(([id, s]) => [id, shownHeight(s)]));
 
@@ -413,6 +420,18 @@ describe('levelRows', () => {
             rows: [[['k'], ['ch']]],
             cards: { k: content(9, 14), ch: chart(16, 13, 20, 16) },
             heights: { k: 12, ch: 13 },
+        },
+        {
+            name: 'a table keeps the rows it shows beside a chart of a lower ideal',
+            rows: [[['t'], ['ch']]],
+            cards: { t: table(23, 14, 68), ch: chart(14, 10, 30, 14) },
+            heights: { t: 23, ch: 23 },
+        },
+        {
+            name: 'a table keeps the rows it shows beside a key number',
+            rows: [[['t'], ['k']]],
+            cards: { t: table(23, 14, 68), k: content(9, 14) },
+            heights: { t: 23, k: 12 },
         },
         {
             name: 'a stack shares the difference by each card’s room',

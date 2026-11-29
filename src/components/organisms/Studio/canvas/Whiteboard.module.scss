@@ -159,8 +159,9 @@
 
 // The resize grip: a corner glyph at the card's bottom-right, hover-only.
 // Dragging it resizes the card cell by cell within the widths its view reads
-// at and the heights the card reported. On a table or a note it changes the
-// width alone (the height follows the content).
+// at and the heights the card reported. On a note, and on a table that shows
+// every row at one height, it changes the width alone (the height follows
+// the content).
 .resizeGrip {
     @include flex(row, center, center);
 

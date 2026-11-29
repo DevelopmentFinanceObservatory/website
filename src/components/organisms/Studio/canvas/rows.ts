@@ -403,7 +403,8 @@ const sameSize = (a: CardSize, b: CardSize) =>
     a.shaped === b.shaped &&
     a.flex?.min === b.flex?.min &&
     a.flex?.max === b.flex?.max &&
-    a.flex?.ideal === b.flex?.ideal;
+    a.flex?.ideal === b.flex?.ideal &&
+    a.flex?.tidyMin === b.flex?.tidyMin;
 
 const withSize = (state: RowsState, id: string, size: CardSize): RowsState =>
     sameSize(state.size[id], size) ? state : { ...state, size: { ...state.size, [id]: size } };
@@ -417,7 +418,8 @@ const sameReport = (a: FitReport | undefined, b: FitReport) =>
     a.asked === b.asked &&
     a.flex.min === b.flex.min &&
     a.flex.max === b.flex.max &&
-    a.flex.ideal === b.flex.ideal;
+    a.flex.ideal === b.flex.ideal &&
+    a.flex.tidyMin === b.flex.tidyMin;
 
 const withoutDrawn = (state: RowsState, id: string): RowsState => {
     if (!(id in state.drawn)) return state;

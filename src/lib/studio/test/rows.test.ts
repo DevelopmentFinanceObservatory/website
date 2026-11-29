@@ -649,6 +649,19 @@ describe('fit and heights', () => {
         }
     });
 
+    test('a report that changes only the least height Tidy gives is taken', () => {
+        const flex = { min: 14, max: 68, ideal: 23, tidyMin: 23 };
+        const more = { ...flex, tidyMin: 26 };
+        const own = fit(fit(one(), 'c', report(23, { flex })), 'c', report(23, { flex: more }));
+        assert.deepEqual(own.size.c.flex, more);
+        const drawn = fit(
+            fit(one(), 'c', report(23, { width: 18, flex })),
+            'c',
+            report(23, { width: 18, flex: more }),
+        );
+        assert.deepEqual(drawn.drawn.c.flex, more);
+    });
+
     test('a card taking the width it is drawn at takes the report it sent there', () => {
         const narrow = { min: 6, max: 12, ideal: 9 };
         const drawn = fit(fit(one(), 'c', report(15)), 'c', report(9, { width: 18, flex: narrow }));

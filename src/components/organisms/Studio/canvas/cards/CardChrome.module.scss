@@ -161,12 +161,16 @@ button.leftOut {
     }
 }
 
-// A stat card narrower than 18 cells. The threshold sits between the content
+// A stat card narrower than 18 cells, layout's KEY_NUMBER_ONE_LINE_W. A
+// change to one changes the other. The threshold sits between the content
 // widths of a 17-cell card (rem(306)) and an 18-cell one (rem(326)) at
-// rem(20) a cell, less rem(16) padding a side and the 1px borders.
+// rem(20) a cell, less rem(16) padding a side and the 1px borders. On a
+// phone the cell is smaller than rem(20) (useGridCell), so a key number at
+// its default 20 cells is under the threshold there, as is one in a narrow
+// embed frame.
 $stat-narrow-below: rem(316);
 
-// There the foot hides nothing: the Built with mark keeps the source's line
+// There the foot hides nothing. The Built with mark keeps the source's line
 // while both fit on it, and otherwise drops to a line of its own at the
 // right, which leaves the source the foot's full width to wrap across. The
 // left-out line and the source under it wrap too, in place of their

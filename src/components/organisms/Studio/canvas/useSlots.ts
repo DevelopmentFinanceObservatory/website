@@ -642,6 +642,16 @@ export const useSlots = ({
         [],
     );
 
+    // A reader's change to a card that moves no row, such as the rows a
+    // table shows, ends the chance to undo as `update` does.
+    const endUndo = useCallback(
+        () =>
+            setBoard((prev) =>
+                prev.undo || prev.tidy ? { ...prev, undo: undefined, tidy: undefined } : prev,
+            ),
+        [],
+    );
+
     return {
         slots,
         rows: board.rows,
@@ -649,6 +659,7 @@ export const useSlots = ({
         canUndo: !!board.undo,
         fitCard,
         update,
+        endUndo,
         raise,
         actions: { tidy, undo, gather: gatherCards, canGather },
     };

@@ -66,12 +66,14 @@ $tint: color-mix(
     opacity: 1;
 }
 
-// Columns past the card's width scroll sideways under a thin bar. The card
-// shows whole rows (TableCard), so nothing scrolls up and down.
+// Columns past the card's width scroll sideways under a thin bar. On the
+// canvas the card is as tall as the rows it shows (TableCard), so nothing
+// scrolls up and down. A frame that fixes the card's height sets
+// --table-scroll-y to auto (a one-card embed), and the rows scroll there.
 .tableWrap {
     flex: 1 1 auto;
     min-height: 0;
-    overflow: auto hidden;
+    overflow: auto var(--table-scroll-y, hidden);
     scrollbar-color: var(--th-caption, var(--color-gray-1500)) $tint;
     scrollbar-width: thin;
 

@@ -196,7 +196,7 @@ const Whiteboard = ({
     // On a phone the panel covers the sheet anyway, so the card stays put.
     const isPhone = useIsPhone();
     const { view, origin, viewCols } = useBoardView(boardRef, CELL);
-    const { slots, rows, height, canUndo, fitCard, update, raise, actions } = useSlots({
+    const { slots, rows, height, canUndo, fitCard, update, endUndo, raise, actions } = useSlots({
         widgets,
         views,
         notes,
@@ -667,6 +667,9 @@ const Whiteboard = ({
                                 widthCells={slot.w}
                                 ownWidth={size?.w}
                                 heightCells={slot.h}
+                                // A loaded height is read at the card's own
+                                // width, as an ask is.
+                                loadedCells={size && slot.w === size.w ? size.saved : undefined}
                                 onFit={(report) => fitCard(widget.id, report)}
                                 // A card drawn narrower than its own width
                                 // would answer an ask at the drawn width, so
@@ -683,7 +686,14 @@ const Whiteboard = ({
                                 shown={shownRows?.[widget.id]}
                                 onShown={
                                     onShownRowsChange
-                                        ? (rows) => onShownRowsChange(widget.id, rows)
+                                        ? (count, by) => {
+                                              // A press on the control is the
+                                              // reader's change, and the answer
+                                              // to an ask follows the grip or
+                                              // Tidy, which keep their own Undo.
+                                              if (by === 'press') endUndo();
+                                              onShownRowsChange(widget.id, count);
+                                          }
                                         : undefined
                                 }
                                 extras={extras}

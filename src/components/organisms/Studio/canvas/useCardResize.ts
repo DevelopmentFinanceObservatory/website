@@ -25,7 +25,8 @@ import { estimatedRows } from '@/lib/studio/chartFit';
  * past it, then snaps). The height, once the pointer has moved a whole cell
  * vertically, is asked of the card within the heights it reported (`flex`).
  * A shape card turns it into its ratio or pitch, and a stat card holds it as
- * a pad. A table, a note and a sparkline resize in width alone. Like a drag,
+ * a pad. A table of more than three rows turns it into the rows it shows.
+ * A shorter table, a note and a sparkline resize in width alone. Like a drag,
  * holding the grip near the top or bottom edge auto-scrolls the sheet, and
  * the scrolled distance counts toward the resize (its own rAF loop).
  */

@@ -265,16 +265,21 @@ export const tidyWidths = (state: RowsState, ctx: TidyContext): RowsState => {
 
 type Range = { min: number; max: number; ideal: number };
 
-// The heights Tidy may give a card. A content card carries at most
-// CONTENT_PAD rows over its need. A card that has not reported is fixed at
-// the height it shows.
+// The heights Tidy may give a card. A shape card goes no lower than its
+// `tidyMin`, so a table keeps every row it shows. A content card carries at
+// most CONTENT_PAD rows over its need. A card that has not reported is fixed
+// at the height it shows.
 const tidyRange = (size: CardSize): Range => {
     const { flex } = size;
     if (!flex) {
         const h = shownHeight(size);
         return { min: h, max: h, ideal: h };
     }
-    const max = size.shaped ? flex.max : Math.min(flex.max, flex.min + CONTENT_PAD);
+    if (size.shaped) {
+        const min = Math.min(flex.max, Math.max(flex.min, flex.tidyMin ?? flex.min));
+        return { min, max: flex.max, ideal: Math.min(flex.max, Math.max(min, flex.ideal)) };
+    }
+    const max = Math.min(flex.max, flex.min + CONTENT_PAD);
     return { min: flex.min, max, ideal: Math.min(max, Math.max(flex.min, flex.ideal)) };
 };
 
