@@ -135,6 +135,17 @@ test('fetchCardData: names the file as Content-Disposition does', async (t) => {
     assert.equal(fileName, 'cmp_9f8e.r3.zip');
     assert.equal(blob.type, 'application/zip');
     assert.equal(blob.size, 4);
+
+    // A Library card's file takes the Library CSV route's name in every format.
+    for (const [options, named] of [
+        [{ format: 'csv', bundle: true }, 'aid-flows-2.zip'],
+        [{ format: 'csv', bundle: false }, 'aid-flows-2.csv'],
+        [{ format: 'parquet', bundle: false }, 'aid-flows-2.parquet'],
+    ] as const) {
+        const library = await fetchCardData(REF, options, { fileBase: 'aid-flows-2' });
+
+        assert.equal(library.fileName, named);
+    }
 });
 
 test('fetchCardData: without Content-Disposition the file is named for the revision', async (t) => {

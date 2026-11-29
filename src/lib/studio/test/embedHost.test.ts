@@ -16,6 +16,7 @@ import {
     withEmbedPins,
 } from '../embedHost.ts';
 import { embedHeightMessage } from '../embedHeight.ts';
+import { LIVE_SHARE_MAX_DATA_CARDS } from '../slotCards.ts';
 
 test('each side reads the foot, the ack and the image messages, and nothing else', () => {
     const foot = { note: 'Live data through 2023', strip: 28, image: true };
@@ -86,30 +87,42 @@ test('the embed draws each live card on the pin its path names, and a malformed 
     assert.deepEqual(pinsOfPath(path), { c1: PIN });
     assert.deepEqual(withEmbedPins(liveView, pinsOfPath(path)).pins, { c1: PIN });
 
-    const whole = JSON.parse(
-        new URL(path, 'https://site.example').searchParams.get('pin') ?? '',
-    ) as Record<string, unknown>;
+    const whole = new URL(path, 'https://site.example').searchParams.get('pin') ?? '';
+    // `whole` with part `index` set to `part`.
+    const withPart = (index: number, part: string) =>
+        whole
+            .split(',')
+            .map((value, at) => (at === index ? part : value))
+            .join(',');
     const malformed = [
-        'not json',
-        'null',
-        '3',
-        '"c2"',
-        JSON.stringify({ ...whole, card: 'c2', revision: 0 }),
-        JSON.stringify({ ...whole, card: 'c2', revision: '2' }),
-        JSON.stringify({ ...whole, card: 'c2', revision: 1.5 }),
-        JSON.stringify({ ...whole, card: 'c2', spec_id: '' }),
-        JSON.stringify({ ...whole, card: 'c2', content_version: undefined }),
-        JSON.stringify({ ...whole, card: 'c2', component_id: 7 }),
-        JSON.stringify({ ...whole, card: '' }),
+        'not a pin',
+        '',
+        `${whole},extra`,
+        whole.split(',').slice(0, 4).join(','),
+        withPart(2, '0'),
+        withPart(2, '02'),
+        withPart(2, '1.5'),
+        withPart(2, 'two'),
+        withPart(3, ''),
+        withPart(4, '%E0%A4%A'),
+        withPart(0, ''),
     ];
 
     for (const value of malformed) {
         // Each bad value beside a good one is dropped alone.
-        assert.deepEqual(embedPinsOfQuery([value, JSON.stringify(whole)]), { c1: PIN }, value);
+        assert.deepEqual(embedPinsOfQuery([value, whole]), { c1: PIN }, value);
     }
 
     assert.deepEqual(embedPinsOfQuery(undefined), {});
-    assert.deepEqual(embedPinsOfQuery(JSON.stringify(whole)), { c1: PIN });
+    assert.deepEqual(embedPinsOfQuery(whole), { c1: PIN });
+
+    // Every value a part holds comes back whole, the separator among them.
+    const odd = {
+        card: { component_id: 'cmp,a~1', revision: 12 },
+        frame: { spec_id: 'spec,%2C&1', content_version: 'v=2 é' },
+    };
+
+    assert.deepEqual(pinsOfPath(hostEmbedPath('abc123', { 'c,1': odd })), { 'c,1': odd });
 
     // A pin of a card no slot draws, or of a snapshot, changes nothing.
     for (const [view, pins] of [
@@ -118,4 +131,24 @@ test('the embed draws each live card on the pin its path names, and a malformed 
     ] as const) {
         assert.equal(withEmbedPins(view, pins), view);
     }
+});
+
+test('a canvas at the live card cap pins every card in under 4 KiB of query', () => {
+    // Ids at the long end of what the site and dfo-apis mint.
+    const pins = Object.fromEntries(
+        Array.from({ length: LIVE_SHARE_MAX_DATA_CARDS }, (_, index) => [
+            `${'0'.repeat(34)}${String(index).padStart(2, '0')}`,
+            {
+                card: { component_id: `cmp_${'0'.repeat(22)}${index}`, revision: 999 },
+                frame: {
+                    spec_id: `spec_${'f'.repeat(32)}`,
+                    content_version: `cv_${'2'.repeat(64)}`,
+                },
+            },
+        ]),
+    );
+    const path = hostEmbedPath('Ab3dEf7h', pins);
+
+    assert.equal(Object.keys(pinsOfPath(path)).length, LIVE_SHARE_MAX_DATA_CARDS);
+    assert.ok(new URL(path, 'https://site.example').search.length < 4096, path);
 });

@@ -182,12 +182,18 @@ const extensionOf = ({ format, bundle }: CardDataOptions): string => (bundle ? '
  * table rows. Any answer but a served file throws `CardDownloadError`, so a
  * refusal's body cannot be saved as the file. A body that stops before its
  * end, as a streamed share file does when the connection drops, throws one
- * with no code, the failure a retry can outlive.
+ * with no code, the failure a retry can outlive. The file is named
+ * `fileBase` with the format's extension when one is given, else as the
+ * answer's `Content-Disposition` names it.
  */
 export const fetchCardData = async (
     ref: CardRef,
     options: CardDataOptions,
-    { shared, signal }: { shared?: SharedCardAddress | null; signal?: AbortSignal } = {},
+    {
+        shared,
+        signal,
+        fileBase,
+    }: { shared?: SharedCardAddress | null; signal?: AbortSignal; fileBase?: string } = {},
 ): Promise<{ blob: Blob; fileName: string }> => {
     const res = await fetch(
         shared ? sharedCardDataUrl(shared, options) : cardDataUrl(ref, options),
@@ -218,9 +224,11 @@ export const fetchCardData = async (
 
     return {
         blob,
-        fileName: attachmentName(
-            res.headers.get('content-disposition'),
-            `${ref.component_id}.r${ref.revision}.${extensionOf(options)}`,
-        ),
+        fileName: fileBase
+            ? `${fileBase}.${extensionOf(options)}`
+            : attachmentName(
+                  res.headers.get('content-disposition'),
+                  `${ref.component_id}.r${ref.revision}.${extensionOf(options)}`,
+              ),
     };
 };

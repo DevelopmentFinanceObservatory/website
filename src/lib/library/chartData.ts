@@ -212,7 +212,14 @@ export type LibraryChartData = Omit<ChartTable, 'window'> & {
     // pinned to the card and frame the rows are drawn on, for the page's
     // data download (`LibraryCardDownload`), which serves those rows in
     // every format; null where `csvHref` is.
-    download: { kind: Widget['kind']; ref: CardRef; shared: SharedCardAddress } | null;
+    // `fileBase` is the name, without its extension, that the CSV route
+    // gives the card's file (`csvFileBase`), so every format saves under it.
+    download: {
+        kind: Widget['kind'];
+        ref: CardRef;
+        shared: SharedCardAddress;
+        fileBase: string;
+    } | null;
     // A sentence beside the download when the file holds more than the
     // table: a key number's change basis periods (`rowsCoverFile`).
     fileNote: string | null;
@@ -463,6 +470,12 @@ const datasetDescription = (
     return clip(sentences.join(' '), DESCRIPTION_MAX);
 };
 
+/** The name, without its extension, of the data file of the chart at
+ *  `position` on the artifact `slug` names: the slug for an artifact of one
+ *  chart (`single`), else the slug and the chart's place on the page. */
+const csvFileBase = (slug: string, position: number, { single }: { single: boolean }): string =>
+    single ? slug : `${slug}-${position}`;
+
 /**
  * The CSV route's address for `chart`, pinned to the card and frame the rows
  * are drawn on: `data.csv` for an artifact of one chart, and
@@ -600,6 +613,7 @@ export const chartDataOf = (
                           live: chart.live,
                           pin: { card: chart.card, frame: chart.frame },
                       },
+                      fileBase: csvFileBase(artifact.slug, chart.position, { single }),
                   },
         fileNote: chart.rowsCoverFile
             ? null
@@ -1021,7 +1035,7 @@ export const libraryCsvResponse = async (
         return file;
     }
 
-    const name = share.single ? artifact.slug : `${artifact.slug}-${shown.position}`;
+    const name = csvFileBase(artifact.slug, shown.position, share);
 
     return new Response(file.body, {
         headers: {

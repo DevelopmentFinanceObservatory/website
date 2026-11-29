@@ -23,6 +23,7 @@ import { problem, type ProblemStatus, requestInvalidProblem } from '../proxy/pro
 import {
     cachedCardLoad,
     type CardLoad,
+    isReadFailure,
     loadCards,
     readSlotTarget,
     servesTarget,
@@ -94,6 +95,10 @@ const LIVE_FILL_DEADLINE_MS = 10_000;
 
 // One export call: dfo-apis stops a component route at 30 seconds.
 const EXPORT_DEADLINE_MS = 35_000;
+
+// The longest a streamed export may run from the first read of its body,
+// however steadily the body comes.
+const STREAM_CEILING_MS = 10 * 60_000;
 
 // One deadline covers the component reads that check a new live share. 20
 // cards read four at a time are five rounds of reads of about 25 milliseconds.
@@ -777,8 +782,11 @@ export const slotRefreshResponse = async (
                 if (serves(named)) {
                     return answer(named);
                 }
-            } catch {
-                // Any failure of the pinned read falls back to the live card.
+            } catch (error) {
+                // A failed pinned read falls back to the live card.
+                if (!isReadFailure(error)) {
+                    throw error;
+                }
             }
 
             return answer(await readSlotCard(shares, shareId, slot, { ifNoneMatch }));
@@ -856,10 +864,21 @@ export type PinCheck = (
 ) => Promise<Failure | null>;
 
 /** The `PinCheck` a card's load on the pin gives: null for a load that
- *  serves it, and the refusal or failure otherwise. A reply of another card
- *  or frame is `unavailable` with `backend_invalid` (`servesTarget`). */
-export const pinLoadFailure = (load: CardLoad): Failure | null =>
-    load.state === 'refused' || load.state === 'unavailable' ? load : null;
+ *  draws rows, 404 `not_found` for one that draws none (a note, or no
+ *  values on the pin's frame), as the share's CSV route answers it, and the
+ *  refusal or failure otherwise. A reply of another card or frame is
+ *  `unavailable` with `backend_invalid` (`servesTarget`). */
+export const pinLoadFailure = (load: CardLoad): Failure | null => {
+    switch (load.state) {
+        case 'refused':
+        case 'unavailable':
+            return load;
+        case 'absent':
+            return { code: 'not_found', status: 404 };
+        case 'drawn':
+            return load.facts.rows.length ? null : { code: 'not_found', status: 404 };
+    }
+};
 
 /** The `PinCheck` of share `shareId` by an uncached read of the slot's card
  *  on the pin: 502 `backend_invalid` for a reply of another card or frame
@@ -877,18 +896,46 @@ export const slotPinCheck =
 
 /** `body` as it streams, read from upstream only as its reader asks, and
  *  erroring with a `TimeoutError` when a read waits `idleMs` for the next
- *  chunk, which also calls `abort` to stop the read upstream. Each chunk
- *  starts the wait afresh, and a reader that reads slowly never trips it. */
-const idleBounded = (
+ *  chunk or the stream runs `ceilingMs` from its first read, either of
+ *  which also calls `abort` to stop the read upstream. Each chunk starts
+ *  the idle wait afresh, and a reader that reads slowly never trips it. */
+const timeBounded = (
     body: ReadableStream<Uint8Array>,
-    idleMs: number,
+    { idleMs, ceilingMs }: { idleMs: number; ceilingMs: number },
     abort: (reason: unknown) => void,
 ): ReadableStream<Uint8Array> => {
     const reader = body.getReader();
+    let ceiling: ReturnType<typeof setTimeout> | undefined;
+    let ended = false;
+    const end = () => {
+        ended = true;
+        clearTimeout(ceiling);
+    };
+    const timeOut = (controller: ReadableStreamDefaultController<Uint8Array>, reason: unknown) => {
+        if (ended) {
+            return;
+        }
+
+        end();
+        controller.error(reason);
+        abort(reason);
+        reader.cancel(reason).catch(() => {});
+    };
 
     return new ReadableStream<Uint8Array>(
         {
             pull: async (controller) => {
+                // The ceiling starts with the first read, so a body nobody
+                // reads holds no timer.
+                ceiling ??= setTimeout(
+                    () =>
+                        timeOut(
+                            controller,
+                            new DOMException('The export ran too long.', 'TimeoutError'),
+                        ),
+                    ceilingMs,
+                );
+
                 const stall = new DOMException('The export stalled.', 'TimeoutError');
                 let timer: ReturnType<typeof setTimeout> | undefined;
                 const stalled = new Promise<never>((_resolve, reject) => {
@@ -898,23 +945,33 @@ const idleBounded = (
                 try {
                     const next = await Promise.race([reader.read(), stalled]);
 
+                    // The ceiling errored the stream while this read waited.
+                    if (ended) {
+                        return;
+                    }
+
                     if (next.done) {
+                        end();
                         controller.close();
                     } else {
                         controller.enqueue(next.value);
                     }
                 } catch (error) {
-                    controller.error(error);
-
                     if (error === stall) {
-                        abort(stall);
-                        reader.cancel(stall).catch(() => {});
+                        timeOut(controller, stall);
+                    } else if (!ended) {
+                        end();
+                        controller.error(error);
                     }
                 } finally {
                     clearTimeout(timer);
                 }
             },
-            cancel: (reason) => reader.cancel(reason),
+            cancel: (reason) => {
+                end();
+
+                return reader.cancel(reason);
+            },
         },
         // Nothing is read from dfo-apis before the reader asks for it.
         { highWaterMark: 0 },
@@ -941,8 +998,9 @@ const idleBounded = (
  * maps it. The file streams through as dfo-apis sends it, since a bundle can
  * hold 250,000 rows: `EXPORT_DEADLINE_MS` covers the pin check and the wait
  * for dfo-apis' headers, and then bounds each wait for the body's next chunk
- * (`idleBounded`), so a body that keeps coming streams for as long as it
- * takes and one that stalls errors and its read is aborted. With `whole`,
+ * (`timeBounded`), so a body that stalls errors and its read is aborted. A
+ * body that keeps coming streams for up to `STREAM_CEILING_MS`, ten
+ * minutes from its first read, and then errors and its read is aborted. With `whole`,
  * the deadline covers the whole file, read before it is served, and one cut
  * off answers an error: /library/<slug>/data.csv serves through this so,
  * since its file may be cached publicly.
@@ -1003,7 +1061,11 @@ export const slotDataResponse = async (
 
         return new Response(
             upstream.body &&
-                idleBounded(upstream.body, EXPORT_DEADLINE_MS, (reason) => streamed.abort(reason)),
+                timeBounded(
+                    upstream.body,
+                    { idleMs: EXPORT_DEADLINE_MS, ceilingMs: STREAM_CEILING_MS },
+                    (reason) => streamed.abort(reason),
+                ),
             { headers },
         );
     } catch (error) {
@@ -1014,7 +1076,7 @@ export const slotDataResponse = async (
         return readFailureResponse(error);
     } finally {
         // The headers are in hand, or the read failed: the body streams on,
-        // bounded by `idleBounded`.
+        // bounded by `timeBounded`.
         if (timer) {
             clearTimeout(timer);
         }

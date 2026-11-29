@@ -614,11 +614,14 @@ test('the pinned CSV serves the frame the page showed from any server after the 
             response.headers.get('content-type'),
             response.headers.get('cache-control'),
             response.headers.get('link'),
+            response.headers.get('content-disposition'),
         ],
         [
             'text/csv; charset=utf-8',
             'public, max-age=300, must-revalidate',
             `<${ORIGIN}/library/health-expenditure>; rel="cite-as"`,
+            // The page's download saves under the same name.
+            `attachment; filename="${page.download?.fileBase}.csv"`,
         ],
     );
     assert.equal(
