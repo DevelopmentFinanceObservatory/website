@@ -262,6 +262,31 @@ for (const [name, response, code] of [
     });
 }
 
+test('fetchCardData: a file whose body stops before its end throws with no code, the retryable failure', async (t) => {
+    t.mock.method(
+        globalThis,
+        'fetch',
+        async () =>
+            new Response(
+                new ReadableStream({
+                    start: (controller) => {
+                        controller.enqueue(new Uint8Array([80, 75]));
+                        controller.error(new TypeError('terminated'));
+                    },
+                }),
+                { headers: { 'content-type': 'application/zip' } },
+            ),
+    );
+
+    await assert.rejects(
+        fetchCardData(REF, { format: 'csv', bundle: true }, { shared: SHARED }),
+        (error: unknown) =>
+            error instanceof CardDownloadError &&
+            error.code === null &&
+            error.message === cardDownloadMessage(null),
+    );
+});
+
 test('cardDownloadMessage: a stale pin asks a live share to reload, and reads as gone anywhere else', async (t) => {
     for (const code of ['frame_expired', 'frame_not_served']) {
         const live = cardDownloadMessage(code, { live: true });

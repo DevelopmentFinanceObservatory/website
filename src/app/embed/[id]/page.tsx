@@ -16,6 +16,7 @@ import {
     EMBED_FOOT_PARAM,
     EMBED_PIN_PARAM,
     embedPinsOfQuery,
+    pinnedRecordSlots,
     withEmbedPins,
 } from '@/lib/studio/embedHost';
 import { sharedViewOfRecord } from '@/lib/studio/slotCards';
@@ -65,7 +66,12 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const incoming = await headers();
     const host = refererHost(incoming.get('referer'));
     const caller = requestCaller(incoming) ?? null;
-    const sharedView = sharedViewOfRecord(slotDepsFor(incoming), row);
+    const query = await searchParams;
+    const footHost = query?.[EMBED_FOOT_PARAM] === EMBED_FOOT_HOST;
+    const pins = embedPinsOfQuery(query?.[EMBED_PIN_PARAM]);
+    const sharedView = sharedViewOfRecord(slotDepsFor(incoming), row).then((view) =>
+        withEmbedPins(view, pins),
+    );
 
     after(async () => {
         // The session is read here, after the response, so the render does not wait on it.
@@ -81,7 +87,8 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
         await track('embed.view', props, { ...who, headers: incoming });
 
         // One data.view per embed served, of the frames dfo-apis last recorded
-        // for the share, so the count rests on the site's own render and on
+        // for the share, or, for a card the embed is pinned to, the pin's
+        // frame, so the count rests on the site's own render and on
         // nothing a browser reports. It uses the same anonymous `who` and
         // carries no share id, which beside the caller digest would tie an
         // owner's address to their account.
@@ -89,7 +96,7 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
         const dataView =
             shown &&
             embedDataView({
-                slots: row.slots,
+                slots: pinnedRecordSlots(row.slots, shown),
                 shownSlots: Object.values(shown.slots),
                 host,
                 caller,
@@ -100,11 +107,7 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
         }
     });
 
-    const query = await searchParams;
-    const footHost = query?.[EMBED_FOOT_PARAM] === EMBED_FOOT_HOST;
-    const shared = withEmbedPins(await sharedView, embedPinsOfQuery(query?.[EMBED_PIN_PARAM]));
-
-    return <EmbedView shared={shared} footHost={footHost} />;
+    return <EmbedView shared={await sharedView} footHost={footHost} />;
 };
 
 export default EmbedPage;
