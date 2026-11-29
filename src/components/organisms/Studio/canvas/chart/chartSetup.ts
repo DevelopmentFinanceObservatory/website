@@ -112,8 +112,8 @@ ChartJS.register(layoutReport);
 // What a ranking's plot needs besides its rows, read off a finished layout
 // at `width`. `settled` is false while the plot is too short for Chart.js
 // to give the value axis its full height, which makes the band a low
-// reading.
-export type RowsLayout = { width: number; band: number; settled: boolean };
+// reading. `wrapped` is whether any category name runs to two lines.
+export type RowsLayout = { width: number; band: number; settled: boolean; wrapped: boolean };
 
 // The bars' checkered weave — the same pattern the SCSS mixin paints on the
 // legend swatches, tiled from 3px squares of the series pair (scaled with
@@ -479,7 +479,9 @@ ChartJS.register(seriesFocus);
 //
 // `rows` marks a ranking (see plotShape in lib/studio/chartFit). Every bar is
 // named, a long name wraps to a second line, and `onLayout` hears what the
-// plot needs beside its rows after each layout.
+// plot needs beside its rows after each layout. `spark` draws a sparkline, the
+// bare line with no axes, grid or ticks, and the hover dot and the tooltip as
+// on any line.
 export const buildChartOptions = (
     scale: number,
     autoSkip: boolean,
@@ -490,6 +492,7 @@ export const buildChartOptions = (
         rows = false,
         fontsReady = true,
         legend = false,
+        spark = false,
         onLayout,
         onFocus,
     }: {
@@ -497,6 +500,7 @@ export const buildChartOptions = (
         unit?: string;
         rows?: boolean;
         fontsReady?: boolean;
+        spark?: boolean;
         // Whether the card shows a legend, which carries the text the series
         // names share, so the tooltip can name a series by what is left.
         legend?: boolean;
@@ -558,6 +562,9 @@ export const buildChartOptions = (
             width: chart.width,
             band: axis.height + rowsInset(chart),
             settled: axis.height < axis.maxHeight,
+            wrapped: (chart.data.labels ?? []).some((label) =>
+                Array.isArray(gutterLabel(chart, String(label))),
+            ),
         });
     };
 
@@ -565,6 +572,61 @@ export const buildChartOptions = (
     // across the plot (that's a pan of the sheet), and leaves on the next
     // touch elsewhere (the document listener above).
     const touch = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches;
+
+    const readableScales = {
+        // The category axis carries the names, the value axis the
+        // numbers. Which of x and y each takes flips with the
+        // orientation.
+        [horizontal ? 'y' : 'x']: {
+            grid: { display: false },
+            border: { display: false },
+            ticks: {
+                color: theme.text,
+                font: labelFont,
+                // Labels stay level while they fit and tilt up to 45°
+                // once they don't (short year runs never rotate).
+                maxRotation: 45,
+                autoSkip,
+                // Two lines of a ranking's name fill the row's pitch, so
+                // any padding there would skip names a full pitch holds.
+                autoSkipPadding: rows ? 0 : 6 * scale,
+                padding: categoryPadding,
+                callback(this: Scale, value: number | string): string | string[] {
+                    const label = this.getLabelForValue(Number(value));
+
+                    return rows ? gutterLabel(this.chart, label) : elideLabel(label);
+                },
+            },
+        },
+        [horizontal ? 'x' : 'y']: {
+            beginAtZero: true,
+            // Chart.js's own tick mark and title padding, scaled like
+            // the rest. The axis is part of a ranking card's height.
+            grid: { color: theme.line, tickLength: 8 * scale },
+            border: { display: false },
+            // The unit in words beside the numbers. A percentage's ticks
+            // carry the % sign instead.
+            title: {
+                ...valueAxisTitle(unit),
+                color: theme.text,
+                font: labelFont,
+                padding: 4 * scale,
+            },
+            ticks: {
+                maxTicksLimit: 4,
+                color: theme.text,
+                font: labelFont,
+                // A touch of air between the values and the plot.
+                padding: 6 * scale,
+                callback: (value: number | string) => formatAxis(Number(value), unit),
+            },
+        },
+    };
+
+    const sparkScales = {
+        x: { display: false },
+        y: { display: false, beginAtZero: false },
+    };
 
     return {
         responsive: true,
@@ -608,54 +670,8 @@ export const buildChartOptions = (
             },
         },
         indexAxis: (horizontal ? 'y' : 'x') as 'x' | 'y',
-        scales: {
-            // The category axis carries the names, the value axis the
-            // numbers — which one is x and which is y flips with the
-            // orientation, the configs do not.
-            [horizontal ? 'y' : 'x']: {
-                grid: { display: false },
-                border: { display: false },
-                ticks: {
-                    color: theme.text,
-                    font: labelFont,
-                    // Labels stay level while they fit and tilt up to 45°
-                    // once they don't (short year runs never rotate).
-                    maxRotation: 45,
-                    autoSkip,
-                    // Two lines of a ranking's name fill the row's pitch, so
-                    // any padding there would skip names a full pitch holds.
-                    autoSkipPadding: rows ? 0 : 6 * scale,
-                    padding: categoryPadding,
-                    callback(this: Scale, value: number | string): string | string[] {
-                        const label = this.getLabelForValue(Number(value));
-
-                        return rows ? gutterLabel(this.chart, label) : elideLabel(label);
-                    },
-                },
-            },
-            [horizontal ? 'x' : 'y']: {
-                beginAtZero: true,
-                // Chart.js's own tick mark and title padding, scaled like
-                // the rest. The axis is part of a ranking card's height.
-                grid: { color: theme.line, tickLength: 8 * scale },
-                border: { display: false },
-                // The unit in words beside the numbers. A percentage's ticks
-                // carry the % sign instead.
-                title: {
-                    ...valueAxisTitle(unit),
-                    color: theme.text,
-                    font: labelFont,
-                    padding: 4 * scale,
-                },
-                ticks: {
-                    maxTicksLimit: 4,
-                    color: theme.text,
-                    font: labelFont,
-                    // A touch of air between the values and the plot.
-                    padding: 6 * scale,
-                    callback: (value: number | string) => formatAxis(Number(value), unit),
-                },
-            },
-        },
+        // A sparkline keeps room around the line for the hover dot.
+        layout: { padding: spark ? 4 * scale : 0 },
+        scales: spark ? sparkScales : readableScales,
     };
 };

@@ -12,16 +12,23 @@ import {
     FIT_SLACK,
     LABEL_LINE_HEIGHT,
     LABEL_LINES,
+    PITCH_MAX,
+    PITCH_MIN,
     PLOT_RATIO,
-    PLOT_ROWS_MIN,
+    RATIO_MAX,
+    RATIO_MIN,
     ROW_PITCH,
+    SPARK_SHAPE,
     estimatedRows,
     fittedRows,
+    flexRows,
     labelFontSize,
+    pitchFloor,
     plotHeight,
-    plotRatio,
     plotShape,
+    shapeForRows,
     wrapLabel,
+    type PlotMetrics,
     type PlotShape,
 } from '../chartFit.ts';
 
@@ -49,46 +56,154 @@ const fitted = (shape: PlotShape, chrome: number, band: number, cell = CELL, wid
 test('the view decides the shape: rows for the bars of a horizontal chart only', () => {
     const ranking = chart(24, 1, true);
 
-    assert.deepEqual(plotShape(ranking, false), { kind: 'rows', rows: 24 });
+    assert.deepEqual(plotShape(ranking, false), { kind: 'rows', rows: 24, pitch: ROW_PITCH });
     assert.deepEqual(plotShape(ranking, true), { kind: 'ratio', ratio: PLOT_RATIO });
     assert.deepEqual(plotShape(chart(24, 1, false), false), { kind: 'ratio', ratio: PLOT_RATIO });
 });
 
-test("a card's own ratio replaces the default in a ratio view and not in rows", () => {
-    assert.deepEqual(plotShape(chart(24, 1, false), false, 1), { kind: 'ratio', ratio: 1 });
-    assert.deepEqual(plotShape(chart(24, 1, true), true, 1), { kind: 'ratio', ratio: 1 });
-    assert.deepEqual(plotShape(chart(24, 1, true), false, 1), { kind: 'rows', rows: 24 });
+// A card's own shape replaces the default in its view, and a stored one
+// outside its band is read at the nearer end.
+const OWN_SHAPES: [
+    name: string,
+    horizontal: boolean,
+    line: boolean,
+    own: number,
+    shape: PlotShape,
+][] = [
+    ['a ratio inside the band', false, false, 2, { kind: 'ratio', ratio: 2 }],
+    ['a ratio taller than the band', false, false, 1, { kind: 'ratio', ratio: RATIO_MIN }],
+    ['a ratio flatter than the band', true, true, 3, { kind: 'ratio', ratio: RATIO_MAX }],
+    ['a pitch inside the band', true, false, 1.2, { kind: 'rows', rows: 24, pitch: 1.2 }],
+    ['a pitch under the band', true, false, 0.5, { kind: 'rows', rows: 24, pitch: PITCH_MIN }],
+    ['a pitch over the band', true, false, 2, { kind: 'rows', rows: 24, pitch: PITCH_MAX }],
+];
+
+for (const [name, horizontal, line, own, shape] of OWN_SHAPES) {
+    test(`a card's own shape: ${name}`, () => {
+        const ranking = shape.kind === 'rows';
+
+        assert.deepEqual(
+            plotShape(
+                chart(24, 1, horizontal),
+                line,
+                ranking ? undefined : own,
+                ranking ? own : undefined,
+            ),
+            shape,
+        );
+    });
+}
+
+const fitOf = (shape: PlotShape, metrics: PlotMetrics) =>
+    fittedRows({
+        chrome: metrics.chrome,
+        plot: plotHeight(shape, metrics),
+        cell: metrics.cell,
+        shape,
+    });
+
+// Chrome, plot width and band at cells from 14 to 30 px, stepping the chrome
+// through fractions of a cell so that some case sits on a rounding boundary.
+const metricsGrid = (): PlotMetrics[] => {
+    const grid: PlotMetrics[] = [];
+
+    for (const cell of [14, 20, CELL, 30]) {
+        for (const widthCells of [10, 16, 22, 34]) {
+            for (let step = 0; step < 10; step += 1) {
+                grid.push({
+                    chrome: (6.03 + step * 0.13) * cell,
+                    plotWidth: (widthCells - 1.7) * cell,
+                    band: 2.8 * cell,
+                    cell,
+                });
+            }
+        }
+    }
+
+    return grid;
+};
+
+const SHAPES: [name: string, shape: PlotShape, floor: number][] = [
+    ['a ratio chart', { kind: 'ratio', ratio: PLOT_RATIO }, PITCH_MIN],
+    ['a 3-row ranking', { kind: 'rows', rows: 3, pitch: ROW_PITCH }, pitchFloor(false)],
+    ['a 24-row ranking', { kind: 'rows', rows: 24, pitch: ROW_PITCH }, pitchFloor(false)],
+    ['a ranking whose names wrap', { kind: 'rows', rows: 24, pitch: ROW_PITCH }, pitchFloor(true)],
+];
+
+for (const [name, shape, floor] of SHAPES) {
+    test(`${name} takes every height in its flex, and an end past it`, () => {
+        for (const metrics of metricsGrid()) {
+            const flex = flexRows(shape, metrics, floor);
+
+            assert.ok(flex.min <= flex.ideal && flex.ideal <= flex.max);
+
+            for (let h = flex.min - 3; h <= flex.max + 3; h += 1) {
+                const asked = shapeForRows(shape, h, metrics, floor);
+                const label = `${name}, h ${h}, ${JSON.stringify(metrics)}`;
+
+                assert.equal(
+                    fitOf(asked, metrics),
+                    Math.min(Math.max(h, flex.min), flex.max),
+                    label,
+                );
+
+                if (asked.kind === 'ratio') {
+                    assert.ok(asked.ratio >= RATIO_MIN && asked.ratio <= RATIO_MAX, label);
+                } else if (asked.kind === 'rows') {
+                    assert.ok(asked.pitch >= floor && asked.pitch <= PITCH_MAX, label);
+                }
+            }
+        }
+    });
+
+    test(`${name}'s flex does not depend on the shape it has`, () => {
+        const metrics = {
+            chrome: 7.3 * CELL,
+            plotWidth: 20.3 * CELL,
+            band: 2.8 * CELL,
+            cell: CELL,
+        };
+        const others: PlotShape[] =
+            shape.kind === 'ratio'
+                ? [
+                      { kind: 'ratio', ratio: RATIO_MIN },
+                      { kind: 'ratio', ratio: RATIO_MAX },
+                  ]
+                : shape.kind === 'rows'
+                  ? [
+                        { ...shape, pitch: PITCH_MIN },
+                        { ...shape, pitch: PITCH_MAX },
+                    ]
+                  : [];
+
+        for (const other of others) {
+            assert.deepEqual(flexRows(other, metrics, floor), flexRows(shape, metrics, floor));
+        }
+    });
+}
+
+test('a ranking whose names wrap cannot be pressed under two label lines a row', () => {
+    const shape: PlotShape = { kind: 'rows', rows: 24, pitch: ROW_PITCH };
+    const metrics = { chrome: 7 * 20, plotWidth: 400, band: 56, cell: 20 };
+    const plain = flexRows(shape, metrics, pitchFloor(false));
+    const wrapped = flexRows(shape, metrics, pitchFloor(true));
+    const pressed = shapeForRows(shape, plain.min, metrics, pitchFloor(true));
+
+    assert.ok(wrapped.min > plain.min);
+    assert.equal(wrapped.max, plain.max);
+    assert.equal(fitOf(pressed, metrics), wrapped.min);
 });
 
-test('a dragged height stands for the ratio the plot is left with, the same at any cell', () => {
-    const at = (cell: number) =>
-        plotRatio({ heightCells: 20, chrome: 8 * cell, plotWidth: 18 * cell, cell });
+test('a sparkline has one height whatever is asked of it', () => {
+    const metrics = { chrome: 3 * 20, plotWidth: 160, band: 0, cell: 20 };
+    const flex = flexRows(SPARK_SHAPE, metrics);
 
-    assert.equal(at(20), 1.5);
-    assert.equal(at(CELL), 1.5);
-});
-
-test('the ratio from a height round-trips through the fit', () => {
-    const cell = CELL;
-    const chrome = 195.4375 + CARD_BORDERS * cell;
-    const ratio = plotRatio({ heightCells: 27, chrome, plotWidth: PLOT_WIDTH, cell });
-
-    assert.ok(ratio);
-    assert.equal(fitted({ kind: 'ratio', ratio }, chrome, 0), 27);
-});
-
-test('a height that leaves the plot too little sets no ratio', () => {
-    const chrome = 8 * 20;
-
-    assert.equal(
-        plotRatio({ heightCells: 8 + PLOT_ROWS_MIN, chrome, plotWidth: 400, cell: 20 }),
-        400 / (PLOT_ROWS_MIN * 20),
+    assert.equal(flex.min, flex.max);
+    assert.equal(flex.ideal, flex.max);
+    assert.deepEqual(shapeForRows(SPARK_SHAPE, flex.max + 4, metrics), SPARK_SHAPE);
+    assert.ok(
+        flex.max < fitOf({ kind: 'ratio', ratio: RATIO_MAX }, { ...metrics, plotWidth: 300 }),
     );
-    assert.equal(
-        plotRatio({ heightCells: 8 + PLOT_ROWS_MIN - 1, chrome, plotWidth: 400, cell: 20 }),
-        null,
-    );
-    assert.equal(plotRatio({ heightCells: 20, chrome, plotWidth: 0, cell: 20 }), null);
 });
 
 // Chrome and value-axis band in px at the 23.390625 px cell, the chrome less
@@ -118,7 +233,10 @@ for (const [name, widget, line, chrome, band, cells] of MEASURED) {
 
 test('a ranking plot is one pitch per row plus the band; a ratio plot follows its width', () => {
     assert.equal(
-        plotHeight({ kind: 'rows', rows: 10 }, { plotWidth: 475, band: 60, cell: 20 }),
+        plotHeight(
+            { kind: 'rows', rows: 10, pitch: ROW_PITCH },
+            { plotWidth: 475, band: 60, cell: 20 },
+        ),
         10 * ROW_PITCH * 20 + 60,
     );
     assert.equal(
@@ -128,7 +246,7 @@ test('a ranking plot is one pitch per row plus the band; a ratio plot follows it
 });
 
 test('a ranking rounds up past the slack, and not within it', () => {
-    const shape: PlotShape = { kind: 'rows', rows: 10 };
+    const shape: PlotShape = { kind: 'rows', rows: 10, pitch: ROW_PITCH };
     const rows = (cells: number) => fittedRows({ chrome: 0, plot: cells * 20, cell: 20, shape });
 
     assert.equal(rows(20), 20);
@@ -145,7 +263,7 @@ test('a ratio plot rounds to the nearest cell', () => {
     assert.equal(rows(19.6), 20);
 });
 
-const RANKING: PlotShape = { kind: 'rows', rows: 10 };
+const RANKING: PlotShape = { kind: 'rows', rows: 10, pitch: ROW_PITCH };
 const RATIO: PlotShape = { kind: 'ratio', ratio: PLOT_RATIO };
 
 // A height that already fits is kept. Any other gives way to the canonical
@@ -179,11 +297,13 @@ for (const [name, shape, need, current, cells] of KEPT) {
 // The design cell. `scale` is the live cell over it.
 const GRID_CELL = 20;
 
-test('two label lines fit one row pitch at every scale', () => {
+test('two label lines fit the default pitch and the floor of names that wrap, at every scale', () => {
     for (const scale of [0.5, 0.7, 1, 1.16953125, 1.5, 2]) {
         const lines = LABEL_LINES * LABEL_LINE_HEIGHT * labelFontSize(scale);
 
         assert.ok(lines <= ROW_PITCH * GRID_CELL * scale, `scale ${scale}`);
+        assert.ok(lines <= pitchFloor(true) * GRID_CELL * scale + 1e-9, `scale ${scale}`);
+        assert.ok(lines > pitchFloor(false) * GRID_CELL * scale, `scale ${scale}`);
     }
 });
 
@@ -192,7 +312,7 @@ test('two label lines fit one row pitch at every scale', () => {
 // boundary, where a length that did not scale would tip the small cells over.
 test('the height in cells does not depend on the cell size', () => {
     const shapes: [PlotShape, bandCells: number][] = [
-        [{ kind: 'rows', rows: 24 }, 2.8],
+        [{ kind: 'rows', rows: 24, pitch: ROW_PITCH }, 2.8],
         [{ kind: 'ratio', ratio: PLOT_RATIO }, 0],
     ];
 

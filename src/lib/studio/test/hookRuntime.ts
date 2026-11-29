@@ -1,11 +1,13 @@
 /**
- * The hooks `useChat` calls (useState, useRef, useMemo, useCallback,
- * useEffect), run outside React so node --test can drive the hook. A test
- * bundles the hook with `react` aliased to this module (loadUseChat).
- * `renderHook` renders once, and renders again on the microtask after each
- * state change, running the effects whose dependencies changed after each
- * render, as React does. Each slot holds what its hook stored there, so
- * reading it back casts to that hook's type.
+ * The hooks `useChat` and the canvas gesture hooks call (useState, useRef,
+ * useMemo, useCallback, useEffect, useLayoutEffect), run outside React so
+ * node --test can drive a hook. A test bundles the hook with `react` aliased
+ * to this module (useChat.test.ts). `renderHook` renders once, and renders
+ * again on the microtask after each state change and on `rerender`, running
+ * the effects whose dependencies changed after each render, in the order
+ * they were declared. A layout effect runs as an effect does, since nothing
+ * here paints between the two. Each slot holds what its hook stored there,
+ * so reading it back casts to that hook's type.
  */
 
 type Deps = readonly unknown[] | undefined;
@@ -121,9 +123,12 @@ export const useEffect = (effect: () => void | (() => void), deps: Deps) => {
     });
 };
 
+export const useLayoutEffect = useEffect;
+
 /** Render `hook` and keep it rendered: `result()` is its latest return,
- *  `settle()` waits until no render or timer-free async work is pending,
- *  and `unmount()` runs every effect's cleanup. */
+ *  `rerender()` renders it again at once (after the caller changed what it
+ *  reads), `settle()` waits until no render or timer-free async work is
+ *  pending, and `unmount()` runs every effect's cleanup. */
 export const renderHook = <T>(hook: () => T) => {
     let result: T;
     const owner: Instance = {
@@ -154,6 +159,7 @@ export const renderHook = <T>(hook: () => T) => {
 
     return {
         result: () => result,
+        rerender: () => owner.render(),
         // Several macrotask turns, so fetch mocks, chained promises and the
         // renders they cause all land.
         settle: async (turns = 20) => {

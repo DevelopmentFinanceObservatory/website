@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 
 import { effectiveKind, widgetTitle } from './canvas/layout';
 import LiveNote from './canvas/LiveNote';
-import Whiteboard from './canvas/Whiteboard';
+import Whiteboard, { type BoardActions } from './canvas/Whiteboard';
 import { useCanvasDocument } from './hooks/useCanvasDocument';
 import { useChat } from './hooks/useChat';
 import { useConversationSave } from './hooks/useConversationSave';
@@ -23,7 +23,7 @@ import { useStudioModals } from './modals/useStudioModals';
 import styles from './Studio.module.scss';
 import ChatPanel, { type ChatTab } from './workspace/ChatPanel';
 import RouteArrival from './workspace/RouteArrival';
-import WorkspaceToolbar from './workspace/WorkspaceToolbar';
+import WorkspaceToolbar, { useTidyButton } from './workspace/WorkspaceToolbar';
 
 import Button from '@/components/atoms/Button/Button';
 import FeedbackWidget from '@/components/organisms/FeedbackWidget/FeedbackWidget';
@@ -222,6 +222,11 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
     // The canvas hands up its fly-to-card function (Activity → "View on
     // whiteboard", the chat chips).
     const flyToCardRef = useRef<((id: string) => void) | null>(null);
+    // The canvas hands up Tidy, Undo and Gather the same way.
+    const boardActionsRef = useRef<BoardActions | null>(null);
+    const tidyButton = useTidyButton(boardActionsRef);
+    // Whether the board holds a snapshot Undo can restore.
+    const [canUndo, setCanUndo] = useState(false);
     const leaveTimer = useRef(0);
 
     const doc = useCanvasDocument(sharedSaved);
@@ -399,6 +404,8 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
         doc,
         readOnly: !account,
         initialLayout: sharedSaved?.layout,
+        initialOrder: sharedSaved?.order,
+        initialPads: sharedSaved?.pads,
     });
     const { buildSnapshot } = save;
 
@@ -508,7 +515,7 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
         window.history.replaceState(null, '', `/studio/${saved.id}`);
         saved.widgets.forEach((widget) => trackedCards.current.add(widget.id));
         logRefusedDescriptions(saved.widgets);
-        save.track(saved.id, saved.layout);
+        save.track(saved.id, saved.layout, saved.order, saved.pads);
         doc.load(saved);
         setQuery(saved.title);
         chat.hydrate(saved);
@@ -623,6 +630,13 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
         ),
     );
 
+    // The turn each chat card came in, so the canvas lands a turn's cards
+    // together.
+    const cardTurns = useMemo(
+        () => Object.fromEntries(chat.widgets.map((widget) => [widget.id, widget.turn])),
+        [chat.widgets],
+    );
+
     useLayoutEffect(() => {
         shownIdsRef.current = visibleWidgets.map((widget) => widget.id);
     }, [visibleWidgets]);
@@ -634,6 +648,26 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
         return doc.titles[id] ?? (widget ? widgetTitle(widget) : 'Card');
     };
     const flyToCard = (id: string) => flyToCardRef.current?.(id);
+    // Chat card group → Gather on the canvas. The fly waits a frame, for the
+    // rows the gather commits.
+    const gatherCards = {
+        can: (ids: string[]) => boardActionsRef.current?.canGather(ids) ?? false,
+        run: (ids: string[]) => {
+            if (boardActionsRef.current?.gather(ids) !== 'changed') {
+                return;
+            }
+
+            tidyButton.gathered(ids);
+
+            const [first] = ids;
+
+            if (first) {
+                requestAnimationFrame(() => flyToCard(first));
+            }
+        },
+        undoable: (ids: string[]) => tidyButton.undoesGather(ids, canUndo),
+        undo: tidyButton.undo,
+    };
     // Card menu → Change unit → Send: a turn that moves the card to `unit`.
     const changeUnit = (id: string, unit: UnitChoice) => {
         const widget = chat.widgets.find((other) => other.id === id);
@@ -895,14 +929,24 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
                         onEditNote={modals.note.show}
                         onRemoveNote={doc.removeNote}
                         initialLayout={save.openedLayout}
+                        initialOrder={save.openedOrder}
+                        initialPads={save.openedPads}
                         onLayoutChange={save.handleLayoutChange}
+                        turns={cardTurns}
                         replacedIds={doc.replacedIds}
                         flyToCardRef={flyToCardRef}
+                        boardActionsRef={boardActionsRef}
+                        onUndoChange={setCanUndo}
                         theme={derivedTheme}
                         views={doc.views}
                         onViewChange={doc.setView}
                         ratios={doc.ratios}
                         onRatioChange={doc.setRatio}
+                        pitches={doc.pitches}
+                        onPitchChange={doc.setPitch}
+                        shownRows={doc.shownRows}
+                        onShownRowsChange={doc.setShownRows}
+                        onShapesRestore={doc.restoreShapes}
                         onShare={
                             readOnly
                                 ? undefined
@@ -916,7 +960,7 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
                         onDownload={setDownloadCardId}
                         readOnly={readOnly}
                         // A viewer may resize a share's cards for
-                        // themselves: the layout and ratios stay in this
+                        // themselves. The sizes and shapes stay in this
                         // page (a share has no conversation id, so
                         // useConversationSave saves nothing).
                         resizable={readOnly}
@@ -1078,6 +1122,8 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
                         onNewChat={startNew}
                         onCustomize={() => modals.customize.setOpen((prev) => !prev)}
                         onShare={readOnly ? undefined : () => modals.share.show({ kind: 'whole' })}
+                        tidy={!readOnly && visibleWidgets.length > 1 ? tidyButton : undefined}
+                        canUndo={canUndo}
                         note={
                             liveCanvas ? (
                                 <LiveNote
@@ -1112,6 +1158,7 @@ const Studio = ({ shared, openId, guest = false, examples = [] }: StudioProps) =
                         onGo={flyToCard}
                         onAdd={addWidget}
                         onRemove={removeCard}
+                        gather={readOnly ? undefined : gatherCards}
                     />
                 </div>
             )}

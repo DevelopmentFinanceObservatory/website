@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CanvasDocument } from './useCanvasDocument';
 import type { useChat } from './useChat';
 import { widgetTitle } from '../canvas/layout';
+import type { SavedBoard } from '../canvas/useSlots';
 
 import type { CardLayout, SavedConversation } from '@/lib/chat/history';
 import { pushConversation } from '@/lib/chat/historyClient';
@@ -20,16 +21,22 @@ type UseConversationSaveArgs = {
     // save it.
     readOnly: boolean;
     initialLayout?: CardLayout;
+    initialOrder?: string[][][];
+    initialPads?: Record<string, number>;
 };
+
+// The board a conversation opens with. The canvas reads it once each time
+// its `layout` object changes.
+type OpenedBoard = { layout: CardLayout; order?: string[][][]; pads?: Record<string, number> };
 
 // No share was made, for a reason a second try may outlive.
 const SHARE_FAILED: ShareMint = { refusal: { code: 'failed' } };
 
 /**
  * The conversation as one saveable document (history save, share snapshot):
- * transcript, widgets, activity, the canvas document and the exact card
- * layout. Saves are debounced and keyed by a conversation id minted on the
- * first send; a Chat + Canvas share marks the transcript so everything
+ * transcript, widgets, activity, the canvas document and the board's rows
+ * and card sizes. Saves are debounced and keyed by a conversation id minted
+ * on the first send; a Chat + Canvas share marks the transcript so everything
  * after stays private.
  */
 export const useConversationSave = ({
@@ -37,12 +44,18 @@ export const useConversationSave = ({
     doc,
     readOnly,
     initialLayout,
+    initialOrder,
+    initialPads,
 }: UseConversationSaveArgs) => {
     const conversationIdRef = useRef<string | null>(null);
     const layoutRef = useRef<CardLayout>(initialLayout ?? {});
-    // The layout a (re)opened conversation mounts with — the sheet honours
-    // it for newcomers it finds there.
-    const [openedLayout, setOpenedLayout] = useState<CardLayout>(initialLayout ?? {});
+    const orderRef = useRef<string[][][] | undefined>(initialOrder);
+    const padsRef = useRef<Record<string, number> | undefined>(initialPads);
+    const [opened, setOpened] = useState<OpenedBoard>(() => ({
+        layout: initialLayout ?? {},
+        order: initialOrder,
+        pads: initialPads,
+    }));
     const saveTimer = useRef(0);
     const { snapshot: takeChatSnapshot } = chat;
     // The latest saveable state, refreshed by effect (the save fires from a
@@ -61,6 +74,8 @@ export const useConversationSave = ({
             | 'theme'
             | 'views'
             | 'ratios'
+            | 'pitches'
+            | 'shownRows'
             | 'textCards'
             | 'titles'
             | 'notes'
@@ -99,9 +114,13 @@ export const useConversationSave = ({
             graceIds: snap.doc.graceIds,
             graceTurn: snap.doc.graceTurn,
             layout: layoutRef.current,
+            order: orderRef.current,
+            pads: padsRef.current,
             theme: snap.doc.theme,
             views: snap.doc.views,
             ratios: snap.doc.ratios,
+            pitches: snap.doc.pitches,
+            shownRows: snap.doc.shownRows,
             textCards: snap.doc.textCards,
             titles: snap.doc.titles,
             notes: snap.doc.notes,
@@ -159,6 +178,8 @@ export const useConversationSave = ({
                 theme: doc.theme,
                 views: doc.views,
                 ratios: doc.ratios,
+                pitches: doc.pitches,
+                shownRows: doc.shownRows,
                 textCards: doc.textCards,
                 titles: doc.titles,
                 notes: doc.notes,
@@ -197,6 +218,8 @@ export const useConversationSave = ({
         doc.theme,
         doc.views,
         doc.ratios,
+        doc.pitches,
+        doc.shownRows,
         doc.textCards,
         doc.titles,
         doc.notes,
@@ -209,8 +232,10 @@ export const useConversationSave = ({
 
     // Card moves/resizes come straight from the canvas.
     const handleLayoutChange = useCallback(
-        (layout: CardLayout) => {
+        ({ layout, order, pads }: SavedBoard) => {
             layoutRef.current = layout;
+            orderRef.current = order;
+            padsRef.current = pads;
             scheduleSave();
         },
         [scheduleSave],
@@ -265,17 +290,26 @@ export const useConversationSave = ({
 
     // Start tracking a conversation: a fresh id (new prompt) or a saved one.
     const track = useCallback(
-        (id: string | null, layout: CardLayout) => {
+        (
+            id: string | null,
+            layout: CardLayout,
+            order?: string[][][],
+            pads?: Record<string, number>,
+        ) => {
             conversationIdRef.current = id;
             layoutRef.current = layout;
-            setOpenedLayout(layout);
+            orderRef.current = order;
+            padsRef.current = pads;
+            setOpened({ layout, order, pads });
             waiters.track(id);
         },
         [waiters],
     );
 
     return {
-        openedLayout,
+        openedLayout: opened.layout,
+        openedOrder: opened.order,
+        openedPads: opened.pads,
         buildSnapshot,
         flush,
         handleLayoutChange,

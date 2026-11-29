@@ -80,9 +80,9 @@ const DownloadMenu = ({
 // The ⋮ card menu, riding the house Radix popup like the search slot menus.
 // Every row is wired: More Info, pin/unpin, share (link/embed of this card),
 // a prefilled chat follow-up, the unit panel (UnitPanel) on a card whose
-// frame offers other units, title edit, live view switching and remove.
-// Downloads are the button beside the pin (DownloadMenu). (Reorder from the
-// mock has no API behind it — not shown.)
+// frame offers other units, title edit, live view switching, a step
+// earlier or later in the board's reading order, and remove. Downloads are
+// the button beside the pin (DownloadMenu).
 //
 // Change unit opens its panel once the menu has gone. Opened from the row's
 // select, the panel mounts while the menu still holds focus, and at phone
@@ -105,13 +105,23 @@ const CardMenu = ({
     onNote,
     onRemoveNote,
     onView,
+    move,
 }: CardExtras & { onOpenUnit: (() => void) | null }) => {
     const unitAfterClose = useRef(false);
+    // After a move the menu hands focus back to its button, so the keyboard
+    // can open it again and step the card on.
+    const moved = useRef(false);
+    const triggerRef = useRef<HTMLButtonElement>(null);
 
     return (
         <DropdownMenu.Root modal={false}>
             <DropdownMenu.Trigger asChild>
-                <button type="button" className={styles.menuBtn} aria-label="Card menu">
+                <button
+                    ref={triggerRef}
+                    type="button"
+                    className={styles.menuBtn}
+                    aria-label="Card menu"
+                >
                     <Icon name="kebab" className={styles.actionIcon} />
                 </button>
             </DropdownMenu.Trigger>
@@ -128,6 +138,11 @@ const CardMenu = ({
                         if (unitAfterClose.current) {
                             unitAfterClose.current = false;
                             onOpenUnit?.();
+                        }
+
+                        if (moved.current) {
+                            moved.current = false;
+                            triggerRef.current?.focus({ preventScroll: true });
                         }
                     }}
                 >
@@ -194,6 +209,30 @@ const CardMenu = ({
                         </div>
                     )}
                     <div className={styles.cardMenuSection}>
+                        {move && (
+                            <>
+                                <MenuRow
+                                    icon="reorder"
+                                    disabled={!move.earlier}
+                                    onSelect={() => {
+                                        moved.current = true;
+                                        move.earlier?.();
+                                    }}
+                                >
+                                    Move earlier
+                                </MenuRow>
+                                <MenuRow
+                                    icon="reorder"
+                                    disabled={!move.later}
+                                    onSelect={() => {
+                                        moved.current = true;
+                                        move.later?.();
+                                    }}
+                                >
+                                    Move later
+                                </MenuRow>
+                            </>
+                        )}
                         <MenuRow icon="remove" onSelect={onRemove} danger>
                             Remove
                         </MenuRow>
@@ -209,14 +248,16 @@ const MenuRow = ({
     icon,
     onSelect,
     danger,
+    disabled,
     children,
 }: {
     icon: IconProps['name'];
     onSelect: () => void;
     danger?: boolean;
+    disabled?: boolean;
     children: React.ReactNode;
 }) => (
-    <DropdownMenu.Item asChild onSelect={onSelect}>
+    <DropdownMenu.Item asChild onSelect={onSelect} disabled={disabled}>
         <button
             type="button"
             className={classNames(styles.cardMenuRow, danger && styles.cardMenuDanger)}

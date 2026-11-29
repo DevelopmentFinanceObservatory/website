@@ -9,7 +9,7 @@ import styles from './ChatPanel.module.scss';
 import ClarifyPicker from './ClarifyPicker';
 import PlanCard from './PlanCard';
 import StatusLine from './StatusLine';
-import { iconOf } from './WidgetChips';
+import { type GatherAction, iconOf } from './WidgetChips';
 import { widgetTitle, type CardView } from '../canvas/layout';
 import type { useChat } from '../hooks/useChat';
 import CharCount from '../prompt/CharCount';
@@ -47,6 +47,8 @@ type ChatPanelProps = {
     onGo: (id: string) => void;
     onAdd: (id: string) => void;
     onRemove: (id: string) => void;
+    // A turn's card group menu → Gather on the canvas; absent on a share.
+    gather?: GatherAction;
     // Set by a card's "Ask follow up": the next message carries the card's
     // component_ref, so the agent answers about (or reworks) that card.
     editTarget: { id: string; title: string } | null;
@@ -78,6 +80,7 @@ const ChatPanel = ({
     onGo,
     onAdd,
     onRemove,
+    gather,
     editTarget,
     onClearEditTarget,
     draft: follow,
@@ -195,6 +198,7 @@ const ChatPanel = ({
                                         onFollowup={chat.send}
                                         onApplyChoice={chat.applyChoice}
                                         readOnly={readOnly}
+                                        gather={gather}
                                     />
                                     {sharedAfter(index) && (
                                         <p className={styles.shareMark}>

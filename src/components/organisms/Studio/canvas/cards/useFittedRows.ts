@@ -2,12 +2,23 @@
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
+import type { FitReport } from './types';
+
 import { gridCell } from '@/hooks/useGridCell';
 
-// What a card's measurement came to. `settled` is false for a reading the
-// card expects to improve on (see ChartCard). It is reported, and the card
-// measures again on the next change.
-export type Fit = { rows: number; settled: boolean };
+// What a card's measurement came to: its report less the width, which the
+// hook adds. An unsettled fit is reported, and the card measures again on
+// the next change.
+export type Fit = Omit<FitReport, 'width'>;
+
+// The fit of a card whose height is its content's (a table, key number or
+// note): it takes `rows`, and may be held up to `max` rows by a pad.
+export const contentFit = (rows: number, max: number): Fit => ({
+    rows,
+    settled: true,
+    shaped: false,
+    flex: { min: rows, max: Math.max(rows, max), ideal: rows },
+});
 
 type FittedRows<TReading> = {
     cardRef: RefObject<HTMLElement | null>;
@@ -18,7 +29,7 @@ type FittedRows<TReading> = {
     // The rows the card needs at this cell, or null while it cannot tell.
     // `reading` is the last one the card handed in (see below).
     measure: (card: HTMLElement, cell: number, reading: TReading | null) => Fit | null;
-    onFit: (rows: number) => void;
+    onFit: (report: FitReport) => void;
 };
 
 /** A card's padding and borders along one axis in px, from its computed
@@ -42,8 +53,8 @@ export const cardEdges = (
 
 /**
  * A card whose height follows its content: measures it and reports the rows
- * through `onFit`, once per `token`. Rows are an invariant of the content.
- * Type and cell scale by the same factor, so a viewport change never changes
+ * through `onFit`, with the width they were measured at, once per `token`.
+ * Rows are an invariant of the content. Type and cell scale by the same factor, so a viewport change never changes
  * how many cells a card needs. Measuring again there only re-rounds (±1 row),
  * and a row is permanent for the neighbours it moves.
  *
@@ -102,7 +113,7 @@ export const useFittedRows = <TReading = never>({
                 measuredFor.current = { token };
             }
 
-            latest.current.onFit(fit.rows);
+            latest.current.onFit({ ...fit, width: widthCells });
         };
 
         let raf = 0;

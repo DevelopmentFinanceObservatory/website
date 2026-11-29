@@ -9,6 +9,7 @@ import { canvasWidgetsOf } from '@/lib/chat/canvas';
 import type { SavedConversation, ShareMark } from '@/lib/chat/history';
 import type { TextWidget, Widget } from '@/lib/chat/widgets';
 import { renameId, renameKey } from '@/lib/studio/cardReplace';
+import { clampPitch, clampRatio } from '@/lib/studio/chartFit';
 import {
     type CanvasBaseline,
     type CardMarks,
@@ -18,6 +19,14 @@ import {
 import type { OwedRemoval } from '@/lib/studio/owedRemovals';
 import { DEFAULT_THEME, type StudioTheme } from '@/lib/studio/theme';
 import { uuid } from '@/lib/uuid';
+
+// The stored card shapes, by card id: plot ratios, ranking row pitches and
+// the body rows a table shows.
+export type CardShapes = {
+    ratios: Record<string, number>;
+    pitches: Record<string, number>;
+    shownRows: Record<string, number>;
+};
 
 /**
  * Everything on the canvas that ISN'T the chat: which cards are pinned or
@@ -46,9 +55,14 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     // Per-card visualisation from the kebab switcher (chart↔table↔line) —
     // drives the filters/tabs and is saved with the conversation.
     const [views, setViews] = useState<Record<string, CardView>>(initial?.views ?? {});
-    // The plot ratio a card's dragged height set (ChartCard), by widget id —
-    // saved with the conversation, like the view.
+    // The plot ratio a height asked of a chart card set (ChartCard), by
+    // widget id, saved with the conversation like the view.
     const [ratios, setRatios] = useState<Record<string, number>>(initial?.ratios ?? {});
+    // A ranking's row pitch, set the same way, by widget id, and saved the
+    // same way.
+    const [pitches, setPitches] = useState<Record<string, number>>(initial?.pitches ?? {});
+    // The body rows a table card shows, by widget id, saved the same way.
+    const [shownRows, setShownRowsMap] = useState<Record<string, number>>(initial?.shownRows ?? {});
     // User-authored text cards (Add Text Card) — local, turn-independent,
     // they stay on the canvas until removed.
     const [textCards, setTextCards] = useState<TextWidget[]>(initial?.textCards ?? []);
@@ -75,6 +89,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setGrace({ ids: [], turn: 0 });
         setViews({});
         setRatios({});
+        setPitches({});
+        setShownRowsMap({});
         setTextCards([]);
         setTitles({});
         setNotes({});
@@ -94,6 +110,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setGrace({ ids: saved.graceIds ?? [], turn: saved.graceTurn ?? 0 });
         setViews(saved.views ?? {});
         setRatios(saved.ratios ?? {});
+        setPitches(saved.pitches ?? {});
+        setShownRowsMap(saved.shownRows ?? {});
         setTextCards(saved.textCards ?? []);
         setTitles(saved.titles ?? {});
         setNotes(saved.notes ?? {});
@@ -156,7 +174,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     );
 
     // A card the harness redrew under a new id (see cardReplace): its pin,
-    // grace, removal, view, ratio, title and note move to the new id.
+    // grace, removal, view, ratio, pitch, rows shown, title and note move to
+    // the new id.
     const renameWidget = useCallback(
         (from: string, to: string) => {
             setPinnedIds((prev) => renameId(prev, from, to));
@@ -168,6 +187,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
             });
             setViews((prev) => renameKey(prev, from, to));
             setRatios((prev) => renameKey(prev, from, to));
+            setPitches((prev) => renameKey(prev, from, to));
+            setShownRowsMap((prev) => renameKey(prev, from, to));
             setTitles((prev) => renameKey(prev, from, to));
             setNotes((prev) => renameKey(prev, from, to));
             setReplacedIds((prev) => ({ ...prev, [to]: from }));
@@ -206,10 +227,31 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [],
     );
 
+    // A shape is clamped to its band before it is stored.
     const setRatio = useCallback(
-        (id: string, ratio: number) => setRatios((prev) => ({ ...prev, [id]: ratio })),
+        (id: string, ratio: number) => setRatios((prev) => ({ ...prev, [id]: clampRatio(ratio) })),
         [],
     );
+
+    const setPitch = useCallback(
+        (id: string, pitch: number) => setPitches((prev) => ({ ...prev, [id]: clampPitch(pitch) })),
+        [],
+    );
+
+    // A whole number of rows, at least one. The card clamps it to its own
+    // row count.
+    const setShownRows = useCallback(
+        (id: string, rows: number) =>
+            setShownRowsMap((prev) => ({ ...prev, [id]: Math.max(1, Math.round(rows)) })),
+        [],
+    );
+
+    // Tidy's Undo: the shapes from before the press, put back whole.
+    const restoreShapes = useCallback((shapes: CardShapes) => {
+        setRatios(shapes.ratios);
+        setPitches(shapes.pitches);
+        setShownRowsMap(shapes.shownRows);
+    }, []);
 
     const setTitle = useCallback(
         (id: string, title: string) => setTitles((prev) => ({ ...prev, [id]: title })),
@@ -269,6 +311,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         graceTurn: grace.turn,
         views,
         ratios,
+        pitches,
+        shownRows,
         textCards,
         titles,
         notes,
@@ -290,6 +334,9 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         upsertTextCard,
         setView,
         setRatio,
+        setPitch,
+        setShownRows,
+        restoreShapes,
         setTitle,
         setNote,
         removeNote,
