@@ -11,7 +11,7 @@ import type { CardInfo, Widget } from '../chat/widgets.ts';
 import type { CardHistory } from './cardReplace';
 import type { ActivityEntry, ActivityTool } from './activity';
 import { standingFor } from './cardIdentity.ts';
-import { producedTurns } from './planLink.ts';
+import { planLinks, producedTurns } from './planLink.ts';
 import type { Clarify } from './clarify';
 import { type PanelSource, sourceEntries } from './descriptionBlocks.ts';
 import { cardDescription, legacySources } from './infoPanel.ts';
@@ -791,8 +791,9 @@ const yearsOf = (info: CardInfo): string | null => {
 
 /**
  * The datasets a question's cards drew, one per measure, source and years:
- * each card's measure (its title when it names none), its first credited
- * source and its years. A question that made no card lists the data its
+ * each card's measure (its title when it names none), each credited source
+ * of a described card (a computed figure credits those of its inputs) and its
+ * years. A question that made no card lists the data its
  * completed fetch steps named.
  */
 export const datasetsOf = (input: SessionInput, turn: number): Dataset[] => {
@@ -814,11 +815,13 @@ export const datasetsOf = (input: SessionInput, turn: number): Dataset[] => {
             description?.about.measure?.label ??
             info.indicators?.[0]?.name ??
             input.titleOf(widget.id);
-        const source = description
-            ? (sourceEntries(description)[0]?.name ?? null)
-            : (info.sources?.[0]?.name ?? info.sourceName);
+        const sources = description
+            ? sourceEntries(description).map((entry) => entry.name)
+            : [info.sources?.[0]?.name ?? info.sourceName];
 
-        add({ measure, source: source && shortName(source), years: yearsOf(info) });
+        for (const source of sources.length > 0 ? sources : [null]) {
+            add({ measure, source: source && shortName(source), years: yearsOf(info) });
+        }
     }
 
     if (found.size > 0) return [...found.values()];
@@ -883,6 +886,9 @@ export type PlanPage = {
  * A question's plan as its page shows it. A card shows on the step that drew
  * it (its `planStep`) when that is a step of this plan, and on the answer
  * step otherwise: a card with no link, or one linked to another plan's step.
+ * The cards and their steps come from planLinks, as on the canvas. A step's
+ * state reads from the activity lines that name it, and reads as the turn
+ * does when none does.
  * The answer step reads `in the reply` when no step drew a card. Each step
  * reads done once the turn has its reply.
  */
@@ -892,30 +898,60 @@ export const planPageOf = (input: SessionInput, turn: number): PlanPage | null =
 
     if (!found?.plan) return null;
 
-    const { byTurn } = cardRows(input, turns);
-    const cards = (byTurn.get(turn) ?? []).map(({ id, title }) => ({ id, title }));
+    const canvasIds = new Set(input.canvasIds);
+    const plans = planLinks({
+        messages: input.messages,
+        widgets: input.widgets,
+        activity: input.activity,
+        replaced: input.replaced,
+        visible: (id) => canvasIds.has(id),
+    });
+    const planned = plans.planOf;
+    const cards = (plans.plans.find((plan) => plan.turn === turn)?.cards ?? []).map((id) => ({
+        id,
+        title: input.titleOf(id),
+    }));
     const replied = hasReply(found, input);
     const stopped = !replied && !running(found, input) && !found.planLive;
     const answerAt = found.plan.steps.findIndex((step) => step.givesAnswer);
     const answer = answerAt < 0 ? found.plan.steps.length - 1 : answerAt;
-    const byId = new Map(input.widgets.map((widget) => [widget.id, widget]));
+    const approvedSteps = found.approved?.steps ?? [];
     const stepOf = (id: string): number => {
-        const widget = byId.get(id);
-        const link = widget && widget.kind !== 'text' ? widget.planStep : undefined;
-        const at =
-            link && link.plan_version_id === found.approved?.plan_version_id
-                ? (found.approved.steps ?? []).findIndex((step) => step.id === link.plan_step_id)
-                : -1;
+        const stepId = planned(id)?.stepId;
+        const at = stepId ? approvedSteps.findIndex((step) => step.id === stepId) : -1;
 
         return at < 0 ? answer : at;
     };
-    const stepState: RowState = found.planLive
+    const fallbackState: RowState = found.planLive
         ? 'pending'
         : replied
           ? 'done'
           : stopped
             ? 'skipped'
             : 'pending';
+    // A step reads from the lines that name it (and this plan's version);
+    // a step no line names reads as the turn does.
+    const stateOf = (index: number): RowState => {
+        if (found.planLive || replied) return fallbackState;
+
+        const stepId = approvedSteps[index]?.id;
+        const version = found.approved?.plan_version_id;
+        const lines = withoutFixed(
+            (found.entry?.tools ?? []).filter(
+                (line) =>
+                    stepId !== undefined &&
+                    line.planStepId === stepId &&
+                    (line.planVersionId === undefined || line.planVersionId === version),
+            ),
+        );
+
+        if (lines.length === 0) return fallbackState;
+        if (lines.some((line) => line.state === 'running' || line.state === 'pending')) {
+            return 'running';
+        }
+
+        return lines.some((line) => line.state === 'failed') ? 'failed' : 'done';
+    };
     let meta = 'Done';
 
     if (found.planLive) meta = 'Waiting for you';
@@ -931,7 +967,7 @@ export const planPageOf = (input: SessionInput, turn: number): PlanPage | null =
             key: step.key,
             number: index + 1,
             label: step.label,
-            state: stepState,
+            state: stateOf(index),
             givesAnswer: index === answer,
             cards: found.planLive ? [] : cards.filter((card) => stepOf(card.id) === index),
             inReply: index === answer && replied && cards.length === 0,
