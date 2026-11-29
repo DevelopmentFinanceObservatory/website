@@ -2,6 +2,7 @@
 import type { Widget } from '../../../../lib/chat/widgets.ts';
 import type { ComingCard } from '../../../../lib/studio/comingCards.ts';
 import { estimatedRows } from '../../../../lib/studio/chartFit.ts';
+import { keyNumberRows } from '../../../../lib/studio/statFit.ts';
 import { clamp, SPAN_DEFAULT, SPAN_MAX, SPAN_MIN } from './layout.ts';
 
 /**
@@ -32,11 +33,20 @@ const CHART_ROWS = clamp(
     SPAN_MAX.chart.h,
 );
 
-/** The footprint, in cells, of a placeholder of `type`. */
-export const ghostSpan = (type: ComingType): { w: number; h: number } => {
+/** The footprint, in cells, of a placeholder. A key number holds the rows
+ *  its announced title needs (statFit.ts states what else moves it). */
+export const ghostSpan = ({
+    type,
+    title,
+}: Pick<Coming, 'type' | 'title'>): { w: number; h: number } => {
     const kind = kindOf(type);
     const { w, h } = SPAN_DEFAULT[kind];
-    const rows = kind === 'chart' ? CHART_ROWS : h;
+    const rows =
+        kind === 'chart'
+            ? CHART_ROWS
+            : type === 'stat_card'
+              ? keyNumberRows({ title, widthCells: w })
+              : h;
 
     return { w, h: type === null ? Math.min(rows, PLANNED_ROWS_MAX) : rows };
 };
