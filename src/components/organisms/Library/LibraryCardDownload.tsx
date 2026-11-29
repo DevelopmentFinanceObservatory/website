@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import styles from './LibraryArtifact.module.scss';
 
+import Button from '@/components/atoms/Button/Button';
 import { CardRows } from '@/components/organisms/CardDownload/CardDownload';
 import Modal from '@/components/molecules/Modal/Modal';
 import type { CardRef, Widget } from '@/lib/chat/widgets';
@@ -11,9 +12,8 @@ import type { SharedCardAddress } from '@/lib/studio/cardDownload';
 
 /** Download data for one Library card: Studio's Download Data sheet, over
  *  the share's data route for the slot that draws the card, pinned to the
- *  card and frame the page drew. The control is a link to the card's CSV
- *  (`href`), which a plain click opens as the sheet, so a reader without
- *  JavaScript, or a modified click, gets the file. */
+ *  card and frame the page drew. A reader without JavaScript gets a
+ *  link to the card's pinned CSV (`href`) in its place. */
 export const LibraryCardDownload = ({
     kind,
     cardRef,
@@ -31,27 +31,21 @@ export const LibraryCardDownload = ({
 
     return (
         <>
-            <a
-                href={href}
+            <Button
+                variant="inline"
                 className={styles.download}
                 aria-label={label ? `Download data for ${label}` : undefined}
-                onClick={(event) => {
-                    if (
-                        event.button !== 0 ||
-                        event.metaKey ||
-                        event.ctrlKey ||
-                        event.shiftKey ||
-                        event.altKey
-                    ) {
-                        return;
-                    }
-
-                    event.preventDefault();
-                    setOpen(true);
-                }}
+                aria-haspopup="dialog"
+                onClick={() => setOpen(true)}
             >
                 Download data
-            </a>
+            </Button>
+            <noscript>
+                {' '}
+                <a href={href} className={styles.download}>
+                    Download CSV
+                </a>
+            </noscript>
             <Modal open={open} onOpenChange={setOpen} title="Download Data" fit>
                 {open && (
                     <CardRows
