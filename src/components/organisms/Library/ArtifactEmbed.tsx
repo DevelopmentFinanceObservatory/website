@@ -15,6 +15,7 @@ import {
     readEmbedFoot,
     readEmbedImageResult,
 } from '@/lib/studio/embedHost';
+import { clampEmbedHeight } from '@/lib/studio/embedHeight';
 import { embedSnippet } from '@/lib/studio/embedSnippet';
 
 type ImageState = 'idle' | 'writing' | 'written' | 'failed';
@@ -95,9 +96,6 @@ const ArtifactEmbed = ({
 
         if (next) {
             setFoot(next);
-            // A new foot comes from an embed that has started again and has
-            // lost any request it held.
-            setImage((state) => (state === 'writing' ? 'idle' : state));
             frameRef.current?.contentWindow?.postMessage(embedFootAck(), window.location.origin);
 
             return;
@@ -120,7 +118,10 @@ const ArtifactEmbed = ({
         setEmbedOpen((open) => !open);
     };
 
-    const snippetHeight = (contentHeight ?? frameHeight) + (foot?.strip ?? 0);
+    // The embed's own height is held to the range a host frame takes, as
+    // EmbedFrame holds it on this page, so a long table gives a frame that
+    // scrolls.
+    const snippetHeight = clampEmbedHeight(contentHeight ?? frameHeight) + (foot?.strip ?? 0);
 
     return (
         <>
