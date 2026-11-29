@@ -445,6 +445,45 @@ describe('rectsOf', () => {
         assert.equal(rectsOf(mixed(), 54).height, 18 + 1 + 14 + 1 + 12);
         assert.equal(rectsOf(emptyRows(), 54).height, 0);
     });
+
+    test('one column puts each card on a line of its own in reading order and leaves the rows', () => {
+        // Two 10-cell sparklines and their gap fill 21 columns, then a chart
+        // with two key numbers stacked beside it.
+        const state = arrive(
+            emptyRows(),
+            [
+                { id: 'a', turn: 1, w: 10, h: 7, small: false },
+                { id: 'b', turn: 1, w: 10, h: 7, small: false },
+                { id: 'chart', turn: 2, w: 26, h: 18, small: false },
+                { id: 'k1', turn: 2, w: 17, h: 8, small: true },
+                { id: 'k2', turn: 2, w: 17, h: 8, small: true },
+            ],
+            ctxAt(46),
+        );
+        assert.deepEqual(state.rows, [
+            [['a'], ['b']],
+            [['chart'], ['k1', 'k2']],
+        ]);
+        const before = structuredClone(state);
+        const saved = saveOf(state, 21);
+        assert.equal(rectsOf(state, 21).rects.b.row, 0, 'wrapping by width shares the line');
+
+        const { rects, height } = rectsOf(state, 21, { column: true });
+        const lines = Object.entries(rects).toSorted(([, p], [, q]) => p.row - q.row);
+        assert.deepEqual(
+            lines.map(([id]) => id),
+            ['a', 'b', 'chart', 'k1', 'k2'],
+        );
+        lines.forEach(([id, rect], i) => {
+            assert.equal(rect.col, 0, id);
+            assert.equal(rect.w, Math.min(state.size[id].w, 21), id);
+            const above = lines[i - 1]?.[1];
+            if (above) assert.equal(rect.row, above.row + above.h + GAP, id);
+        });
+        assert.equal(height, 7 + 1 + 7 + 1 + 18 + 1 + 8 + 1 + 8);
+        assert.deepEqual(state, before);
+        assert.deepEqual(saveOf(state, 21), saved);
+    });
 });
 
 describe('arrive', () => {

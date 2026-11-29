@@ -695,9 +695,24 @@ const rectsFrom = (rows: RowGeom[]) => {
     return rects;
 };
 
-/** Every card's rect as drawn at `cols`, and the height of the sheet. */
-export const rectsOf = (state: RowsState, cols: number) => {
-    const { rows, height } = geometry(state, cols, false);
+/**
+ * The rows with every card on a row of its own, in reading order (row by
+ * row, left to right, a stack top to bottom). This is the one-column phone
+ * layout, drawn from the rows without changing them.
+ */
+export const oneColumn = (state: RowsState): RowsState =>
+    withRows(
+        state,
+        readingOrder(state.rows).map((id) => [[id]]),
+    );
+
+/**
+ * Every card's rect as drawn at `cols`, and the height of the sheet. With
+ * `column` each card takes a line of its own (oneColumn) at its width
+ * clamped to `cols`.
+ */
+export const rectsOf = (state: RowsState, cols: number, { column = false } = {}) => {
+    const { rows, height } = geometry(column ? oneColumn(state) : state, cols, false);
     return { rects: rectsFrom(rows), height };
 };
 
@@ -805,6 +820,20 @@ export const dragTarget = (
 };
 
 const sameRows = (a: string[][][], b: string[][][]) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Whether two states hold the same cards in the same places at the same
+ * sizes. `drawn` is display state and is left out.
+ */
+export const sameLayout = (a: RowsState, b: RowsState): boolean => {
+    if (a === b) return true;
+    const ids = Object.keys(a.size);
+    return (
+        ids.length === Object.keys(b.size).length &&
+        ids.every((id) => b.size[id] && sameSize(a.size[id], b.size[id])) &&
+        sameRows(a.rows, b.rows)
+    );
+};
 
 /** Puts a card at a target. A drop that leaves the rows as they are returns `state`. */
 export const moveTo = (state: RowsState, id: string, target: DropTarget): RowsState => {

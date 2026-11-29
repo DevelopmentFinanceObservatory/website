@@ -564,3 +564,61 @@ test("Tidy stacks a key number's placeholder beside a tall card as arrival does"
     ]);
     hook.unmount();
 });
+
+test('an outline arriving after Tidy keeps Undo, which keeps the outline, and its card lands in it', async () => {
+    // Key numbers of turns 1 and 2 on rows of their own, which Tidy merges
+    // into one row, so the running turn's outlines land beside them there.
+    const props: Props = { widgets: [card('a', 1), card('b', 2)], coming: [], viewCols: 64 };
+    const hook = ghostBoard(props);
+    // The same board with no Tidy, where the outlines land by the arrival
+    // rule beside the card of their turn.
+    const plain = ghostBoard({ ...props, coming: announced() });
+    const rectsOf = (ids: string[]) =>
+        ids.map((id) => {
+            const { col, row, w, h } = hook.result().slots.slots[id]!;
+
+            return { col, row, w, h };
+        });
+
+    await hook.settle();
+
+    const before = rectsOf(['a', 'b']);
+
+    assert.equal(hook.result().slots.actions.tidy(), 'changed');
+    await hook.settle();
+    assert.notDeepEqual(rectsOf(['a', 'b']), before);
+
+    props.coming = announced();
+    hook.result().bump(1);
+    await hook.settle();
+    assert.equal(hook.result().slots.canUndo, true);
+
+    assert.equal(hook.result().slots.actions.undo(), 'changed');
+    await hook.settle();
+
+    const undone = hook.result().slots;
+    const keys = undone.rows.rows.flat(2).filter((id) => id.startsWith('coming:'));
+
+    await plain.settle();
+    assert.deepEqual(rectsOf(['a', 'b']), before);
+    assert.deepEqual(keys, ['coming:2:s1.0', 'coming:2:s1.1']);
+    assert.deepEqual(undone.rows.rows, plain.result().slots.rows.rows);
+    assert.deepEqual(
+        undone.ghosts.map(({ id, leaving }) => [id, leaving]),
+        [
+            ['s1.0', false],
+            ['s1.1', false],
+        ],
+    );
+
+    const outline = where(undone.rows.rows, 'coming:2:s1.0');
+
+    props.widgets = [card('a', 1), card('b', 2), card('k', 2, 's1.0')];
+    props.coming = announced().filter((ghost) => ghost.id !== 's1.0');
+    hook.result().bump(2);
+    await hook.settle();
+    assert.deepEqual(where(hook.result().slots.rows.rows, 'k'), outline);
+    assert.deepEqual([...hook.result().slots.claimed], ['k']);
+    hook.unmount();
+    plain.unmount();
+});

@@ -288,6 +288,10 @@ const Whiteboard = ({
             inset ? { x: gridOrigin.x + inset * CELL, y: gridOrigin.y + inset * CELL } : gridOrigin,
         [inset, gridOrigin, CELL],
     );
+    // On a phone under Prompt the canvas is one column: each card on a line
+    // of its own in reading order, drawn from the rows without changing them
+    // (oneColumn), and a touch scrolls the canvas and never drags a card.
+    const column = !!prompt && isPhone;
     const {
         slots,
         ghosts,
@@ -309,6 +313,7 @@ const Whiteboard = ({
         initialOrder,
         initialPads,
         viewCols,
+        column,
         onLayoutChange,
         replacedIds,
         shapes: { ratios, pitches: pitches ?? {} },
@@ -341,9 +346,6 @@ const Whiteboard = ({
 
         void downloadCardImage(node, cardImageName(title));
     };
-    // On a phone under Prompt a touch scrolls the canvas and never drags a
-    // card.
-    const column = !!prompt && isPhone;
     const dragging = useCardDrag({
         boardRef,
         CELL,
@@ -378,9 +380,9 @@ const Whiteboard = ({
     const preview = useMemo(
         () =>
             dragId && dropTarget && viewCols
-                ? rectsOf(moveTo(rows, dragId, dropTarget), viewCols)
+                ? rectsOf(moveTo(rows, dragId, dropTarget), viewCols, { column })
                 : null,
-        [rows, dragId, dropTarget, viewCols],
+        [rows, dragId, dropTarget, viewCols, column],
     );
     const marker = drag && preview ? preview.rects[drag.id] : undefined;
 

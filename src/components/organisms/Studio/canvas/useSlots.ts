@@ -27,6 +27,7 @@ import {
     type LoadedPads,
     moveTo,
     originOf,
+    readingOrder,
     rectsOf,
     remove,
     rename,
@@ -34,6 +35,7 @@ import {
     type RowsState,
     rowsFromOrder,
     rowsFromRects,
+    sameLayout,
     saveOf,
     setWidth,
 } from './rows';
@@ -72,6 +74,9 @@ type UseSlotsArgs = {
     initialPads?: Record<string, number>;
     // The width in cells the rows wrap at.
     viewCols: number;
+    // Draws every card on a line of its own in reading order (oneColumn),
+    // the Prompt layout on a phone. The rows and the save are unchanged.
+    column?: boolean;
     // Reports the board after every change, for persistence.
     onLayoutChange?: (saved: SavedBoard) => void;
     // Cards that replaced another, new id → old id. Each takes the old
@@ -157,7 +162,8 @@ type Board = {
     // The saved layout the board was last loaded from.
     opened?: CardLayout;
     // The board before the last Tidy or Gather press, for one level of
-    // Undo. A reader's move or resize and a card coming or going clear it.
+    // Undo. A reader's move or resize and a change to a card clear it. A
+    // placeholder arriving, moving or leaving keeps it.
     undo?: { rows: RowsState; shapes: CardShapes };
     // Tidy's second step, waiting on the cards the first step resized, each
     // with the width its settled report comes at. `late` is set once
@@ -259,6 +265,7 @@ type SyncArgs = Required<
 > &
     Pick<UseSlotsArgs, 'initialLayout' | 'initialOrder' | 'initialPads'> & {
         cols: number;
+        column: boolean;
         // When this sync ran, stamped on each card that leaves.
         at: number;
     };
@@ -304,6 +311,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         initialOrder,
         initialPads,
         cols,
+        column,
         at,
     } = args;
     const byId: Record<string, Widget> = Object.fromEntries(widgets.map((w) => [w.id, w]));
@@ -373,7 +381,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
 
         if (rows.size[widget.id]) {
             if (replaced.has(widget.id)) {
-                stood ??= rectsOf(rows, cols).rects;
+                stood ??= rectsOf(rows, cols, { column }).rects;
                 ghostsLeaving[key] = { ghost, under: null, rect: stood[key], at };
                 delete ghosts[key];
                 rows = remove(rows, key);
@@ -384,7 +392,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
             continue;
         }
 
-        stood ??= rectsOf(rows, cols).rects;
+        stood ??= rectsOf(rows, cols, { column }).rects;
         rows = rename(
             rows,
             key,
@@ -402,7 +410,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     const gone = Object.keys(rows.size).filter((id) => !byId[id] && !ghosts[id]);
 
     if (gone.length) {
-        const { rects } = rectsOf(rows, cols);
+        const { rects } = rectsOf(rows, cols, { column });
 
         for (const id of gone) {
             const widget = prev.widgets[id];
@@ -476,7 +484,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     // Placeholders that left `coming` with no card fade where they stood.
     const listed = new Set(coming.map(keyOf));
     const departed = Object.keys(ghosts).filter((key) => !listed.has(key));
-    const last = departed.length ? rectsOf(rows, cols).rects : {};
+    const last = departed.length ? rectsOf(rows, cols, { column }).rects : {};
     const leave = (key: string) => {
         const ghost = ghosts[key];
 
@@ -576,7 +584,11 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         claimed: claimed.length ? new Set(claimed) : NONE_CLAIMED,
         redrawn: redrawn.length ? new Set(redrawn) : NONE_CLAIMED,
         opened: initialLayout,
-        undo: rows === prev.rows ? prev.undo : undefined,
+        undo:
+            rows === prev.rows ||
+            sameLayout(withoutGhosts(rows, ghosts), withoutGhosts(prev.rows, prev.ghosts))
+                ? prev.undo
+                : undefined,
         tidy: prev.tidy,
     };
 };
@@ -597,6 +609,7 @@ export const useSlots = ({
     initialOrder,
     initialPads,
     viewCols,
+    column = false,
     onLayoutChange,
     replacedIds,
     shapes,
@@ -631,6 +644,7 @@ export const useSlots = ({
                     initialOrder,
                     initialPads,
                     cols: viewCols,
+                    column,
                     at,
                 }),
             );
@@ -670,6 +684,7 @@ export const useSlots = ({
         notes,
         turns,
         viewCols,
+        column,
         initialLayout,
         initialOrder,
         initialPads,
@@ -679,8 +694,8 @@ export const useSlots = ({
     ]);
 
     const { rects, height } = useMemo(
-        () => (viewCols ? rectsOf(board.rows, viewCols) : { rects: {}, height: 0 }),
-        [board.rows, viewCols],
+        () => (viewCols ? rectsOf(board.rows, viewCols, { column }) : { rects: {}, height: 0 }),
+        [board.rows, viewCols, column],
     );
 
     const slots = useMemo(() => {
@@ -909,7 +924,9 @@ export const useSlots = ({
 
     // Puts back the rows, widths, pads, asks and shapes from before the last
     // press, in one commit, and drops a pending second step. Each card keeps
-    // its present measurement (restoreChoices).
+    // its present measurement (restoreChoices). A placeholder standing at
+    // the press goes back to its place then, and one that arrived since
+    // lands again by the arrival rule, as a card of its turn.
     const undo = (): BoardChange => {
         const { undo: before } = board;
 
@@ -917,16 +934,40 @@ export const useSlots = ({
             return 'unchanged';
         }
 
-        setBoard((prev) =>
-            prev.undo
-                ? {
-                      ...prev,
-                      rows: restoreChoices(prev.rows, prev.undo.rows),
-                      undo: undefined,
-                      tidy: undefined,
-                  }
-                : prev,
-        );
+        setBoard((prev) => {
+            if (!prev.undo) {
+                return prev;
+            }
+
+            const snapshot = prev.undo.rows;
+            const since = readingOrder(prev.rows.rows).filter(
+                (id) => prev.ghosts[id] && !snapshot.size[id],
+            );
+            const restored = restoreChoices(
+                since.reduce((rows, id) => remove(rows, id), prev.rows),
+                snapshot,
+            );
+            const rows = since.length
+                ? arrive(
+                      restored,
+                      since.map((id) => ({
+                          id,
+                          turn: prev.ghosts[id].turn,
+                          small: ghostSmall(prev.ghosts[id]),
+                          w: prev.rows.size[id].w,
+                          h: prev.rows.size[id].h,
+                      })),
+                      {
+                          cols: Math.max(viewCols, ARRIVAL_COLS),
+                          turnOf: (id) => turns[id] ?? prev.ghosts[id]?.turn,
+                          small: smallIn(prev.widgets, prev.ghosts),
+                      },
+                      standingAnchors(anchors, restored, replacedIds ?? {}),
+                  )
+                : restored;
+
+            return { ...prev, rows, undo: undefined, tidy: undefined };
+        });
         onShapesRestore?.(before.shapes);
 
         return 'changed';
