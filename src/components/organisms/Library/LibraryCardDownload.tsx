@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 import styles from './LibraryArtifact.module.scss';
 
@@ -10,10 +10,14 @@ import Modal from '@/components/molecules/Modal/Modal';
 import type { CardRef, Widget } from '@/lib/chat/widgets';
 import type { SharedCardAddress } from '@/lib/studio/cardDownload';
 
+// Whether the page has hydrated never changes once it has.
+const subscribeNever = () => () => {};
+
 /** Download data for one Library card: Studio's Download Data sheet, over
  *  the share's data route for the slot that draws the card, pinned to the
- *  card and frame the page drew. A reader without JavaScript gets a
- *  link to the card's pinned CSV (`href`) in its place. */
+ *  card and frame the page drew. The server renders a link to the
+ *  card's pinned CSV (`href`), which serves a reader without JavaScript,
+ *  and hydration swaps it for the button that opens the sheet. */
 export const LibraryCardDownload = ({
     kind,
     cardRef,
@@ -28,6 +32,23 @@ export const LibraryCardDownload = ({
     href: string;
 }) => {
     const [open, setOpen] = useState(false);
+    const hydrated = useSyncExternalStore(
+        subscribeNever,
+        () => true,
+        () => false,
+    );
+
+    if (!hydrated) {
+        return (
+            <a
+                href={href}
+                className={styles.download}
+                aria-label={label ? `Download CSV of ${label}` : undefined}
+            >
+                Download CSV
+            </a>
+        );
+    }
 
     return (
         <>
@@ -40,12 +61,6 @@ export const LibraryCardDownload = ({
             >
                 Download data
             </Button>
-            <noscript>
-                {' '}
-                <a href={href} className={styles.download}>
-                    Download CSV
-                </a>
-            </noscript>
             <Modal open={open} onOpenChange={setOpen} title="Download Data" fit>
                 {open && (
                     <CardRows
