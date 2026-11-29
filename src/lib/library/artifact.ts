@@ -49,7 +49,8 @@ export type LibraryArtifact = {
      *  order. */
     cardDates: LibraryCardDates[];
     /** Each published card's citation (`LibraryCardCite`), in card order,
-     *  or empty when the row holds none. */
+     *  each naming its card (`card`) when the row stores ids, or empty when
+     *  the row holds none. */
     cardCites: LibraryCardCite[];
     /** ISO 8601. */
     publishedAt: string;

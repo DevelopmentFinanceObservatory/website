@@ -17,6 +17,7 @@ import { studioShareBody } from '../../chat/sharePayload.ts';
 import { cachedPinCheck } from '../../library/chartData.ts';
 import { publishedCards } from '../../library/publish.ts';
 import {
+    createdDataCardIds,
     liveCardsRefusal,
     LIVE_SHARE_MAX_DATA_CARDS,
     readFailureResponse,
@@ -1532,6 +1533,7 @@ test("a published share's page reads its data cards back in the order publish ci
         };
 
         assert.deepEqual(cited, ids);
+        assert.deepEqual(createdDataCardIds(body), ids);
         assert.deepEqual(shownDataCardIds(await readShareRecord(stored, 'Ab3dEf7h')), ids);
     }
 });

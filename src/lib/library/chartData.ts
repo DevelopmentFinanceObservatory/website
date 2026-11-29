@@ -85,7 +85,7 @@ import {
     type Licence,
     licenceOf,
 } from '../structuredData.ts';
-import { artifactPath, type LibraryArtifact } from './artifact.ts';
+import { artifactPath, type LibraryArtifact, type LibraryCardCite } from './artifact.ts';
 import { libraryEmbedText } from './embedCode.ts';
 
 // The share read, then its slots four at a time through `loadCards`' gate,
@@ -150,7 +150,7 @@ export type SlotRefusal = { card: string | null; status: number | undefined; cod
  * The cards a card or canvas share's page shows that draw from a slot, in
  * page order, the share's refusal when a later read will not change it,
  * the ids of every data card the page shows, held or stored, in page order
- * (`shownDataCardIds`), whose places index the artifact's `cardCites`, whether the share is a card share (`single`), whose
+ * (`shownDataCardIds`), which find each card's citation in the artifact's `cardCites`, whether the share is a card share (`single`), whose
  * one chart stands for the whole artifact, and, for a snapshot, whose slots
  * keep their frames, the time it was made. Plain JSON, so the cache can hold
  * it.
@@ -647,9 +647,23 @@ export const chartDataOf = (
     };
 };
 
-// The sources the data card at place `place` among those the page shows
-// (`shownDataCardIds`) credits by the credits the artifact stored for it at
-// publish (`publishedCite`), which are those its drawn copy credits
+// The citation the artifact stored for the data card `id`, at place `place`
+// among those the page shows (`shownDataCardIds`): the one naming `id` when
+// every stored citation names its card (`keyedCites`), else the one at
+// `place`, as a row published before citations named their cards holds them
+// in page order.
+const storedCiteOf = (
+    { cardCites }: ChartArtifact,
+    id: string,
+    place: number,
+): LibraryCardCite | undefined =>
+    cardCites.length && cardCites.every(({ card }) => card !== undefined)
+        ? cardCites.find(({ card }) => card === id)
+        : cardCites[place];
+
+// The sources the data card `id` at place `place` among those the page shows
+// credits by the credits the artifact stored for it at publish
+// (`storedCiteOf`, `publishedCite`), which are those its drawn copy credits
 // (`cardCreditsOf`), with "DFO calculation" for a computed card that credits
 // none, as `chartDataOf` gives it. A card with no citation, in an artifact
 // published before `cardCites`, and a citation stored before `credits`
@@ -657,10 +671,11 @@ export const chartDataOf = (
 // whole line back for such a card would leave the canvas with no source
 // line.
 const storedCreditsOf = (
-    { cardCites }: ChartArtifact,
+    artifact: ChartArtifact,
+    id: string,
     place: number,
 ): LibraryChartData['credits'] => {
-    const cite = cardCites[place];
+    const cite = storedCiteOf(artifact, id, place);
 
     if (!cite?.credits) {
         return [];
@@ -794,7 +809,7 @@ export const libraryChartRead = async (
         const credits = single
             ? charts.flatMap((chart) => chart.credits)
             : share.dataIds.flatMap(
-                  (id, place) => drawnCredits.get(id) ?? storedCreditsOf(artifact, place),
+                  (id, place) => drawnCredits.get(id) ?? storedCreditsOf(artifact, id, place),
               );
 
         return {

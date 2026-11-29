@@ -23,6 +23,7 @@ import { cardCreditsOf } from '@/lib/share/cardFacts';
 import { shareCacheTag } from '@/lib/share/cardLoad';
 import { cardDataDates } from '@/lib/studio/dataThrough';
 import { cardDescription, panelViewOf } from '@/lib/studio/infoPanel';
+import { createdDataCardIds } from '@/lib/studio/slotCards';
 
 import { artifactPath } from './artifact';
 import { libraryEnabled } from './enabled';
@@ -32,6 +33,7 @@ import { allPeriodsFixed, type CardRefs } from './periods';
 import { type LibraryView, libraryViewOf } from './switch';
 import {
     type ArtifactText,
+    keyedCites,
     publishedCards,
     publishedCite,
     publishedFacts,
@@ -404,13 +406,16 @@ export const publish = async (request: Request): Promise<Response> => {
                 mode,
                 ...publishedFacts(kind, views),
                 cardDates: cards.map(({ card }) => cardDataDates(card.info)),
-                cardCites: cards.map(({ card, view, cite }) =>
-                    publishedCite(
-                        card.kind === 'key_number' ? card.label : card.title,
-                        view,
-                        cite,
-                        card.info ? cardCreditsOf(card.info) : null,
-                    ),
+                cardCites: keyedCites(
+                    createdDataCardIds(share),
+                    cards.map((shownCard) => ({ ...shownCard, id: shownCard.card.id })),
+                    ({ card, view, cite }) =>
+                        publishedCite(
+                            card.kind === 'key_number' ? card.label : card.title,
+                            view,
+                            cite,
+                            card.info ? cardCreditsOf(card.info) : null,
+                        ),
                 ),
             },
             admin.id,

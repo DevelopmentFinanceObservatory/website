@@ -1980,7 +1980,7 @@ test("a card share's read credits its one chart alone, whatever its citation sto
     }
 });
 
-test("a canvas's embed text credits a stored card by its stored credits, in page order", async () => {
+test("a canvas's embed text credits a stored card by its stored credits, by card id or else in page order", async () => {
     const shares = shareBackend(
         'snapshot',
         {
@@ -1993,22 +1993,46 @@ test("a canvas's embed text credits a stored card by its stored credits, in page
         },
         () => Response.json(slotBody('2023', 'CC BY 4.0')),
     );
-    const canvas = {
-        ...artifact,
-        kind: 'canvas',
-        mode: 'snapshot',
-        cardCites: [
-            {
-                sources: ['World Bank IDS'],
-                title: 'Debt service',
-                credits: [{ key: 'World Bank IDS', name: 'World Bank IDS' }],
-            },
-            { sources: ['World Development Indicators'], title: 'Spending', credits: [] },
-        ],
-    } as const satisfies Parameters<typeof libraryEmbedTextResponse>[1];
-    const response = await libraryEmbedTextResponse(shares, canvas, ORIGIN);
+    const debt = {
+        sources: ['World Bank IDS'],
+        title: 'Debt service',
+        credits: [{ key: 'World Bank IDS', name: 'World Bank IDS' }],
+    };
+    const spend = { sources: ['World Development Indicators'], title: 'Spending', credits: [] };
+    const both = 'Sources: World Bank IDS and World Development Indicators (CC BY 4.0).';
 
-    assert.deepEqual((await response.json()).lines, [
-        'Sources: World Bank IDS and World Development Indicators (CC BY 4.0).',
-    ]);
+    for (const [cardCites, line] of [
+        // Citations stored in page order, naming no card.
+        [[debt, spend], both],
+        // Citations naming their cards are read by id, whatever their order.
+        [
+            [
+                { ...spend, card: 'spend' },
+                { ...debt, card: 'stored' },
+            ],
+            both,
+        ],
+        // A row where only some citations name a card is read by position.
+        [[{ ...debt, card: 'spend' }, spend], both],
+        // A row naming every card credits none for a card it does not name.
+        [
+            [
+                { ...debt, card: 'spend' },
+                { ...spend, card: 'gone' },
+            ],
+            'Source: World Development Indicators (CC BY 4.0).',
+        ],
+    ] satisfies [LibraryCardCite[], string][]) {
+        nextCache.clear();
+
+        const canvas = {
+            ...artifact,
+            kind: 'canvas',
+            mode: 'snapshot',
+            cardCites,
+        } as const satisfies Parameters<typeof libraryEmbedTextResponse>[1];
+        const response = await libraryEmbedTextResponse(shares, canvas, ORIGIN);
+
+        assert.deepEqual((await response.json()).lines, [line]);
+    }
 });

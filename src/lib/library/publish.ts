@@ -361,7 +361,7 @@ export const readPublish = (body: unknown): Read<PublishRequest> => {
  * (`shownCardsOf`). The share
  * it makes holds the same widgets in the same order with the same canvas
  * fields (`studioShareBody`), so its page reads its data cards back in this
- * order (`shownDataCardIds`), the order of the artifact's `cardCites`.
+ * order (`shownDataCardIds`).
  */
 export const publishedCards = ({
     saved,
@@ -479,6 +479,28 @@ export const publishedCite = (
     }
 
     return { sources, title: clip(title, LIMITS.line), ...facts };
+};
+
+/**
+ * The citations an artifact stores (`cardCites`): one for each id of `ids`,
+ * the data cards its share's page shows in page order (`shownDataCardIds`),
+ * each `citeOf` the card of `cards`, the publisher's cards, with that id,
+ * and naming it as `card`. The page reads a card's citation by its id
+ * (`storedCreditsOf`), so the order `cards` come in does not decide which
+ * card a citation credits. An id none of `cards` holds gets no citation.
+ */
+export const keyedCites = <Card extends { id: string }>(
+    ids: readonly string[],
+    cards: readonly Card[],
+    citeOf: (card: Card) => LibraryCardCite,
+): LibraryCardCite[] => {
+    const byId = new Map(cards.map((card) => [card.id, card]));
+
+    return ids.flatMap((id) => {
+        const card = byId.get(id);
+
+        return card ? [{ ...citeOf(card), card: id }] : [];
+    });
 };
 
 /**

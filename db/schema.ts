@@ -346,10 +346,13 @@ export type LibraryCardCredit = { key: string; name: string; licence?: string };
  *  its own `title`. Every card also holds the sources it credits (`credits`)
  *  and, when DFO computed it, `computed`, which the embed's source line reads
  *  for a card it cannot draw. A row published before `credits` was stored
- *  lacks both. */
+ *  lacks both. `card` is the id of the card cited, as the share's page
+ *  names it (`shownDataCardIds`). A row's entries all hold one or none
+ *  does: a row published before `card` was stored lacks it, and is read
+ *  by position. */
 export type LibraryCardCite = (
     { text: string; title: string } | { sources: string[]; title: string }
-) & { credits?: LibraryCardCredit[]; computed?: true };
+) & { credits?: LibraryCardCredit[]; computed?: true; card?: string };
 
 /**
  * The Library: Studio and search outputs that DFO staff publish under a
@@ -363,7 +366,7 @@ export type LibraryCardCite = (
  * section the publisher writes. `sources` and `steps` are copied from the
  * published cards' descriptions, `card_dates` holds each published
  * card's data dates in card order, and `card_cites` each card's citation
- * (`LibraryCardCite`) in the same order, so the Library's list, filters and pages
+ * (`LibraryCardCite`) in the share's order, so the Library's list, filters and pages
  * read this table alone. `published_by` is null once the publisher's account
  * is deleted, and the artifact stays.
  *
