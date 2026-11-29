@@ -17,8 +17,8 @@ import { type LibraryCardCite, libraryArtifact } from './schema.ts';
  *
  * A withdrawn row is never read, since its citations are erased and a write
  * to it fires the erase trigger (migrations 0033 and 0035). A row is written
- * only when its share shows as many data cards as it holds citations, and
- * only while its citations are still the ones read. The write sets
+ * only when its share shows as many distinct data cards as it holds
+ * citations, and only while its citations equal the ones read. The write sets
  * `card_cites` alone, so `updated_at`, the page's last text change, and
  * `revision` stay as they are.
  */
@@ -43,8 +43,10 @@ export type CiteRow = {
  * `mixed`: some citations name a card and some do not. `share_gone`:
  * dfo-apis holds no share under its id. `unreadable`: its share or the cards
  * its page shows could not be read. `count_mismatch`: its share shows a
- * different number of data cards than it holds citations. `changed`: its
- * citations changed, or it was withdrawn, after they were read.
+ * different number of data cards than it holds citations. `duplicate_ids`:
+ * its share's page shows one card id more than once, so a place does not
+ * name one card. `changed`: its citations changed, or it was withdrawn,
+ * after they were read.
  */
 export type CiteOutcome =
     | 'written'
@@ -55,6 +57,7 @@ export type CiteOutcome =
     | 'share_gone'
     | 'unreadable'
     | 'count_mismatch'
+    | 'duplicate_ids'
     | 'changed';
 
 const OUTCOMES: readonly CiteOutcome[] = [
@@ -66,18 +69,18 @@ const OUTCOMES: readonly CiteOutcome[] = [
     'share_gone',
     'unreadable',
     'count_mismatch',
+    'duplicate_ids',
     'changed',
 ];
 
-// Outcomes that leave a row's citations unnamed for a fault an operator
-// reads.
-const FAULTS = new Set<CiteOutcome>([
-    'mixed',
-    'share_gone',
-    'unreadable',
-    'count_mismatch',
-    'changed',
-]);
+// Outcomes that leave a row's citations unnamed for a fault an operator can
+// act on, which fail the run.
+const FAULTS = new Set<CiteOutcome>(['unreadable', 'count_mismatch', 'duplicate_ids', 'changed']);
+
+// Outcomes that leave a row's citations unnamed for good: its share is gone,
+// or its citations were stored half named. Their lines warn, and the summary
+// counts them apart from the faults.
+const PERMANENT = new Set<CiteOutcome>(['mixed', 'share_gone']);
 
 /** Every published artifact's citations, oldest first. */
 export const readCiteRows = (db: Pick<NodePgDatabase, 'select'>): Promise<CiteRow[]> =>
@@ -169,6 +172,10 @@ const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
         };
     }
 
+    if (new Set(ids).size !== ids.length) {
+        return { outcome: 'duplicate_ids', detail: { cards: ids.length } };
+    }
+
     return {
         outcome: 'ready',
         cardCites: row.cardCites.map((cite, place) => ({ ...cite, card: ids[place] })),
@@ -179,9 +186,10 @@ const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
  * Backfill `rows`, one at a time: each row's share read from `backend`, and
  * with `write`, its citations written (`writeCiteCards`). Logs one
  * `ARTIFACT_EVENT` line per row, named by its id and slug with its
- * `CiteOutcome`, then one `SUMMARY_EVENT` line counting the outcomes. 0
- * when no row was left unnamed for a fault (`mixed`, `share_gone`,
- * `unreadable`, `count_mismatch`, `changed`), else 1.
+ * `CiteOutcome`, then one `SUMMARY_EVENT` line counting the outcomes, the
+ * faults (`unreadable`, `count_mismatch`, `duplicate_ids`, `changed`) and
+ * the permanent states (`share_gone`, `mixed`). 0 when no row was left
+ * unnamed for a fault, else 1.
  */
 export const backfillCardCites = async ({
     db,
@@ -218,7 +226,7 @@ export const backfillCardCites = async ({
         counts[outcome] += 1;
         log(
             JSON.stringify({
-                severity: FAULTS.has(outcome) ? 'WARNING' : 'INFO',
+                severity: FAULTS.has(outcome) || PERMANENT.has(outcome) ? 'WARNING' : 'INFO',
                 event: ARTIFACT_EVENT,
                 message: `${ARTIFACT_EVENT}: ${row.slug} ${outcome}`,
                 artifact: row.id,
@@ -229,10 +237,12 @@ export const backfillCardCites = async ({
         );
     }
 
-    const faults = OUTCOMES.filter((outcome) => FAULTS.has(outcome)).reduce(
-        (sum, outcome) => sum + counts[outcome],
-        0,
-    );
+    const total = (kinds: ReadonlySet<CiteOutcome>) =>
+        OUTCOMES.filter((outcome) => kinds.has(outcome)).reduce(
+            (sum, outcome) => sum + counts[outcome],
+            0,
+        );
+    const faults = total(FAULTS);
 
     log(
         JSON.stringify({
@@ -242,6 +252,8 @@ export const backfillCardCites = async ({
             artifacts: rows.length,
             write,
             outcomes: counts,
+            faults,
+            permanent: total(PERMANENT),
         }),
     );
 

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { drizzle } from 'drizzle-orm/node-postgres';
 
@@ -18,6 +19,11 @@ import { backfillCardCites, readCiteRows } from './card-cite-backfill.ts';
 // runtime service account's ID token on Cloud Run. It exits 0 when no
 // artifact was left unnamed for a fault, 1 otherwise, and 2 on a usage
 // error.
+
+// How long the run waits for the pool to close, and then for its log lines
+// to reach the reader, before it exits.
+const CLOSE_MS = 5_000;
+const DRAIN_MS = 60_000;
 
 const USAGE = `usage: node db/backfill-card-cites.ts [--dry-run | --write]
 
@@ -63,16 +69,31 @@ const main = async (): Promise<0 | 1 | 2> => {
             log: (line) => console.log(line),
         });
     } finally {
-        await close();
+        await Promise.race([close().catch(() => {}), sleep(CLOSE_MS)]);
     }
 };
 
-main().then(
-    (code) => {
-        process.exitCode = code;
-    },
-    (error: unknown) => {
+// Resolves once every line written to `stream` so far has been handed to
+// the reader: a write's callback runs after the writes queued before it.
+const drained = (stream: NodeJS.WriteStream): Promise<void> =>
+    new Promise((resolve) => {
+        stream.write('', () => resolve());
+    });
+
+// The command exits once the run ends and its lines are out, so a
+// connection or connector left open cannot hold the execution to its task
+// timeout. A pipe's writes can be asynchronous, so the exit waits for both
+// streams to drain, for at most DRAIN_MS.
+void main()
+    .catch((error: unknown) => {
         console.error('ERROR:', error instanceof Error ? error.stack : error);
-        process.exitCode = 1;
-    },
-);
+
+        return 1 as const;
+    })
+    .then(async (code) => {
+        await Promise.race([
+            Promise.all([drained(process.stdout), drained(process.stderr)]),
+            sleep(DRAIN_MS),
+        ]);
+        process.exit(code);
+    });

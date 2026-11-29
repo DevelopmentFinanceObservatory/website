@@ -114,6 +114,7 @@ test("a write names each published row's citations by its share's cards, and ski
         empty: [],
         mixed: [{ ...cite('Debt'), card: 'c1' }, cite('Spend')],
         fewer: [cite('Debt')],
+        dupes: [cite('Debt'), cite('Spend')],
         gone: [cite('Debt')],
         broken: [cite('Debt')],
     };
@@ -128,6 +129,7 @@ test("a write names each published row's citations by its share's cards, and ski
     const { backend, read } = backendOf({
         Shok0000: () => Response.json(shareOf('Shok0000', ['c1', 'c2'])),
         Shfewer0: () => Response.json(shareOf('Shfewer0', ['c1', 'c2'])),
+        Shdupes0: () => Response.json(shareOf('Shdupes0', ['c1', 'c1'])),
         Shbroken: () => Response.json({ code: 'internal' }, { status: 500 }),
         Shwithdr: () => assert.fail('a withdrawn row is not read'),
     });
@@ -139,7 +141,7 @@ test("a write names each published row's citations by its share's cards, and ski
 
     read.length = 0;
 
-    const { code, outcomes } = await run(runtime, backend, true);
+    const { code, outcomes, lines } = await run(runtime, backend, true);
 
     assert.deepEqual(outcomes, {
         ok: 'written',
@@ -147,11 +149,17 @@ test("a write names each published row's citations by its share's cards, and ski
         empty: 'empty',
         mixed: 'mixed',
         fewer: 'count_mismatch',
+        dupes: 'duplicate_ids',
         gone: 'share_gone',
         broken: 'unreadable',
     });
     assert.equal(code, 1);
-    assert.deepEqual(read.sort(), ['Shbroken', 'Shfewer0', 'Shgone00', 'Shok0000']);
+    assert.deepEqual(
+        [lines.at(-1)?.faults, lines.at(-1)?.permanent],
+        [3, 2],
+        'the summary counts the faults apart from the permanent states',
+    );
+    assert.deepEqual(read.sort(), ['Shbroken', 'Shdupes0', 'Shfewer0', 'Shgone00', 'Shok0000']);
     assert.deepEqual(await stored(admin, 'ok'), {
         card_cites: [
             { ...cite('Debt'), card: 'c1' },
@@ -170,6 +178,16 @@ test("a write names each published row's citations by its share's cards, and ski
 
     assert.equal((await run(runtime, backend, true)).outcomes.ok, 'keyed');
     assert.equal(read.includes('Shok0000'), false);
+
+    // A run that leaves only permanent states unnamed succeeds.
+    await admin.query(`delete from library_artifact where id in ('fewer', 'dupes', 'broken')`);
+
+    const settled = await run(runtime, backend, true);
+
+    assert.deepEqual(
+        [settled.code, settled.outcomes.mixed, settled.outcomes.gone],
+        [0, 'mixed', 'share_gone'],
+    );
 });
 
 test('a row whose citations change after they are read is left as the other write made it', async (t) => {
