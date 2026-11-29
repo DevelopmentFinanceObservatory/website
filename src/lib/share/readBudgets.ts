@@ -7,6 +7,11 @@
 // `Cache-Control` max-age of the Library page's image, CSV and embed answers.
 export const REVALIDATE_SECONDS = 300;
 
+// The oldest a share's cached cards may be, in milliseconds, before a read
+// uses them. Background refreshes that keep failing leave an entry in place,
+// so past this age the share is read again before its cards are used.
+export const SHARE_CARDS_MAX_AGE_MS = 60 * 60_000;
+
 // How many slot or component reads one batch has in flight at once: the
 // dfo-apis default for `PRESENTATION_COMPONENTS_MAX_CONCURRENCY`.
 export const READ_CONCURRENCY = 4;

@@ -832,6 +832,23 @@ for (const [label, file, status, code] of [
     });
 }
 
+for (const [label, query] of [
+    ['no slot', ''],
+    ['slot 0', 'slot=0'],
+    ['a slot that is not a number', 'slot=two'],
+] as const) {
+    test(`the CSV alias answers ${label} with 404 not_found and no read`, async () => {
+        const shares: SharesBackend = {
+            base: 'https://apis.example',
+            nameCaller: () => {},
+            fetch: async (input) => assert.fail(`no read: ${String(input)}`),
+        };
+        const response = await shareCsvAlias({ shares }, SHARE, csvRequest(query));
+
+        assert.deepEqual([response.status, (await response.json()).code], [404, 'not_found']);
+    });
+}
+
 test('a pin on a missing or malformed share id stores no share entry', async () => {
     for (const id of [SHARE, 'not-an-id']) {
         const fetched: string[] = [];
