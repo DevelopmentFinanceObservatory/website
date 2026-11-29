@@ -219,8 +219,9 @@ export const shownPageCards = (record: ShareRecord): PageCard[] => {
 };
 
 /** The ids of the data cards the share's page shows, held or stored, in the
- *  order of `shownPageCards`. A Library artifact keeps one citation per
- *  such card, in this order, from its publish (`LibraryArtifact.cardCites`). */
+ *  order of `shownPageCards`. A Library artifact stores one citation per
+ *  such card, in this order, each naming the card's id
+ *  (`LibraryArtifact.cardCites`). */
 export const shownDataCardIds = (record: ShareRecord): string[] =>
     shownWidgets(record).flatMap(({ id, kind }) => (kind === 'text' ? [] : [id]));
 

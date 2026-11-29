@@ -365,9 +365,10 @@ export type LibraryCardCite = (
  * first try made. `content_title` and `content` are the optional text
  * section the publisher writes. `sources` and `steps` are copied from the
  * published cards' descriptions, `card_dates` holds each published
- * card's data dates in card order, and `card_cites` each card's citation
- * (`LibraryCardCite`) in the share's order, so the Library's list, filters and pages
- * read this table alone. `published_by` is null once the publisher's account
+ * card's data dates in the order the publisher's cards came in, and
+ * `card_cites` each card's citation (`LibraryCardCite`) in the share's page
+ * order (`shownDataCardIds`), one per shown data card, so the Library's
+ * list, filters and pages read this table alone. `published_by` is null once the publisher's account
  * is deleted, and the artifact stays.
  *
  * A withdrawn artifact keeps its row, so its slug stays taken and its URL

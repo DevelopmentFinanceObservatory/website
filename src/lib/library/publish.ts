@@ -487,7 +487,9 @@ export const publishedCite = (
  * each `citeOf` the card of `cards`, the publisher's cards, with that id,
  * and naming it as `card`. The page reads a card's citation by its id
  * (`storedCreditsOf`), so the order `cards` come in does not decide which
- * card a citation credits. An id none of `cards` holds gets no citation.
+ * card a citation credits. An id none of `cards` holds gets no citation, so
+ * the publish refuses cards that `sameCardIds` rejects before it stores
+ * these.
  */
 export const keyedCites = <Card extends { id: string }>(
     ids: readonly string[],
@@ -501,6 +503,23 @@ export const keyedCites = <Card extends { id: string }>(
 
         return card ? [{ ...citeOf(card), card: id }] : [];
     });
+};
+
+/**
+ * Whether `cardIds`, the ids of the publisher's data cards, name each of
+ * `ids`, the data cards its share's page shows (`shownDataCardIds`), exactly
+ * once, in any order. When they do not, `keyedCites` would store no
+ * citation for a shown card, so the publish refuses them (`cards_mismatch`).
+ */
+export const sameCardIds = (ids: readonly string[], cardIds: readonly string[]): boolean => {
+    const shown = new Set(ids);
+
+    return (
+        shown.size === ids.length &&
+        new Set(cardIds).size === cardIds.length &&
+        cardIds.length === ids.length &&
+        cardIds.every((id) => shown.has(id))
+    );
 };
 
 /**

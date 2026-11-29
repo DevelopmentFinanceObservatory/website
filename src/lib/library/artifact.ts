@@ -45,12 +45,13 @@ export type LibraryArtifact = {
     sources: LibrarySource[];
     steps: LibraryStep[];
     topics: string[];
-    /** Each published card's data dates as they were at publish, in card
-     *  order. */
+    /** Each published card's data dates as they were at publish, in the
+     *  order the publisher's cards came in (`publishedCards`). */
     cardDates: LibraryCardDates[];
-    /** Each published card's citation (`LibraryCardCite`), in card order,
-     *  each naming its card (`card`) when the row stores ids, or empty when
-     *  the row holds none. */
+    /** Each published card's citation (`LibraryCardCite`), in the share's
+     *  page order (`shownDataCardIds`), one per shown data card, each naming
+     *  its card (`card`) when the row stores ids, or empty when the row holds
+     *  none. */
     cardCites: LibraryCardCite[];
     /** ISO 8601. */
     publishedAt: string;

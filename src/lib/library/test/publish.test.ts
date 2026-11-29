@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-// Before slotCards.ts, which loads next/cache.
-import '../../test/nextCacheStub.ts';
-
 import type { CardInfo } from '../../chat/widgets.ts';
 import { cardCreditsOf } from '../../share/cardFacts.ts';
 import type { PanelView } from '../../studio/descriptionBlocks.ts';
-import { createdDataCardIds } from '../../studio/slotCards.ts';
 import {
     freeSlug,
     keyedCites,
@@ -20,6 +16,7 @@ import {
     readEdit,
     readPublish,
     readReplacement,
+    sameCardIds,
     slugOf,
 } from '../publish.ts';
 
@@ -408,28 +405,15 @@ test('an edit names the revision its text was loaded at', () => {
 
 test("a publish names each card's citation by the card's id in the share, whatever order the publisher's cards come in", () => {
     // The share's page shows `debt` first; the publisher's cards list it last.
-    const ids = createdDataCardIds({
-        kind: 'canvas',
-        latest: false,
-        title: 'Canvas',
-        cards: [
-            { component_id: 'cmp_debt', revision: 1 },
-            { component_id: 'cmp_spend', revision: 1 },
-        ],
-        payload: {
-            widgets: [
-                { id: 'debt', kind: 'chart', turn: 1, slot: 0 },
-                { id: 'note', kind: 'text', turn: 1, title: 'Note', body: 'Words' },
-                { id: 'spend', kind: 'chart', turn: 1, slot: 1 },
-            ],
-        },
-    });
     const card = (id: string, source: string) => ({ id, title: id, source });
-    const cites = keyedCites(ids, [card('spend', 'WDI'), card('debt', 'IDS')], (shown) =>
-        publishedCite(shown.title, null, null, {
-            sources: [{ key: shown.source, name: shown.source, licence: null }],
-            computed: false,
-        }),
+    const cites = keyedCites(
+        ['debt', 'spend'],
+        [card('spend', 'WDI'), card('debt', 'IDS')],
+        (shown) =>
+            publishedCite(shown.title, null, null, {
+                sources: [{ key: shown.source, name: shown.source, licence: null }],
+                computed: false,
+            }),
     );
 
     assert.deepEqual(
@@ -439,4 +423,20 @@ test("a publish names each card's citation by the card's id in the share, whatev
             ['spend', [{ key: 'WDI', name: 'WDI' }]],
         ],
     );
+});
+
+test("a publish's cards must be the share's shown data cards, one for one", () => {
+    for (const [cardIds, same] of [
+        [['debt', 'spend'], true],
+        [['spend', 'debt'], true],
+        [['debt'], false],
+        [['debt', 'spend', 'gone'], false],
+        [['debt', 'gone'], false],
+        [['debt', 'debt'], false],
+    ] satisfies [string[], boolean][]) {
+        assert.equal(sameCardIds(['debt', 'spend'], cardIds), same, cardIds.join());
+    }
+
+    // A page that shows one id twice matches no cards.
+    assert.equal(sameCardIds(['debt', 'debt'], ['debt', 'debt']), false);
 });
