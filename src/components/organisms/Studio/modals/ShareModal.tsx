@@ -28,7 +28,7 @@ import {
     cardDownloadMessage,
     fetchCardData,
 } from '@/lib/studio/cardDownload';
-import { embedSnippet } from '@/lib/studio/embedSnippet';
+import { embedFallbackPath, embedSnippet } from '@/lib/studio/embedSnippet';
 import {
     openShareLink,
     type ShareLink,
@@ -152,9 +152,6 @@ const COPY = {
 const origin = () => (typeof window === 'undefined' ? '' : window.location.origin);
 
 const shareUrl = (id: string) => `${origin()}/s/${id}`;
-
-// The route that answers the text after share `id`'s embed frame.
-const fallbackPath = (id: string) => `/api/share/${encodeURIComponent(id)}/embed-fallback`;
 
 // One card on the Data tab: its title and its file from the export route, in
 // the format and bundle chosen above the list.
@@ -334,7 +331,7 @@ const ShareModal = ({
         fallback,
         settled: fallbackSettled,
         forget: forgetFallback,
-    } = useEmbedFallback(id ? fallbackPath(id) : null, open && showEmbed);
+    } = useEmbedFallback(id ? embedFallbackPath(id) : null, open && showEmbed);
 
     const makeSnapshot = async () => {
         if (!key || !id) {
@@ -345,7 +342,7 @@ const ShareModal = ({
 
         if (await snapshotShare(browserLiveDeps.fetch, id)) {
             // The snapshot's fallback is asked for afresh.
-            forgetFallback(fallbackPath(id));
+            forgetFallback(embedFallbackPath(id));
             setLinks((prev) => ({
                 ...prev,
                 [key]: { status: 'ready', id, mode: 'snapshot' },

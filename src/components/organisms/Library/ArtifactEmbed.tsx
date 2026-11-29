@@ -21,7 +21,7 @@ import {
     withShareRevision,
 } from '@/lib/studio/embedHost';
 import { clampEmbedHeight } from '@/lib/studio/embedHeight';
-import { type EmbedFallback, embedSnippet } from '@/lib/studio/embedSnippet';
+import { embedFallbackPath, embedSnippet } from '@/lib/studio/embedSnippet';
 
 type ImageState = 'idle' | 'writing' | 'written' | 'failed';
 
@@ -68,11 +68,11 @@ const useFrameHeight = (frameRef: React.RefObject<HTMLIFrameElement | null>) => 
  * A canvas has no one card to download or photograph and offers neither;
  * each card's data section carries its download. Embed shows the code
  * that puts the share on another page, at its content's natural height plus
- * the embed's live strip, followed by `fallback`: the text and links a host
- * page keeps in its own HTML (lib/library/embedCode). While `fallback` is
- * not `complete`, opening Embed asks `fallbackPath` for the full text, shows
- * the code with `fallback` meanwhile, and swaps in a complete answer. A
- * failed or incomplete answer is asked again on the next opening.
+ * the embed's live strip. Opening Embed asks the share's embed text route
+ * (`embedFallbackPath`, lib/studio/embedFallback) for the text and links a
+ * host page keeps in its own HTML, shows the frame alone meanwhile, and adds
+ * the answer when it lands. A failed or incomplete answer is asked again on
+ * the next opening and after a few seconds (`useEmbedFallback`).
  */
 const ArtifactEmbed = ({
     shareId,
@@ -80,8 +80,6 @@ const ArtifactEmbed = ({
     canvas,
     pins,
     download,
-    fallback,
-    fallbackPath,
     className,
 }: {
     shareId: string;
@@ -93,8 +91,6 @@ const ArtifactEmbed = ({
         href: string;
         name: string;
     } | null;
-    fallback: EmbedFallback;
-    fallbackPath: string;
     className: string;
 }) => {
     const frameRef = useRef<HTMLIFrameElement>(null);
@@ -105,10 +101,7 @@ const ArtifactEmbed = ({
     const [contentHeight, setContentHeight] = useState<number | null>(null);
     const frameHeight = useFrameHeight(frameRef);
     const embedId = useId();
-    const asked = useEmbedFallback(fallback.complete ? null : fallbackPath, embedOpen);
-    // An answer replaces the page's text only when it is complete, so the
-    // code never loses the page link to a failed read.
-    const shownFallback = asked.fallback?.complete ? asked.fallback : fallback;
+    const asked = useEmbedFallback(embedFallbackPath(shareId), embedOpen);
 
     useEffect(() => {
         if (image !== 'writing' && image !== 'written') {
@@ -236,7 +229,7 @@ const ArtifactEmbed = ({
                             origin,
                             id: shareId,
                             title,
-                            fallback: shownFallback,
+                            fallback: asked.fallback,
                             height: snippetHeight,
                         })}
                     />

@@ -721,7 +721,8 @@ test('library store', async (t) => {
     await t.test(
         'a share is cited by its Library page while an artifact on show holds it',
         async (sub) => {
-            const { citableAddressOf } = await import('../../src/lib/library/citableAddress.ts');
+            const { citableAddressOf, citedShareOf } =
+                await import('../../src/lib/library/citableAddress.ts');
             const enabled = process.env.LIBRARY_ENABLED;
 
             sub.after(() => {
@@ -732,7 +733,15 @@ test('library store', async (t) => {
                 }
             });
 
-            const made = input('key-cite', 'Cited chart');
+            const cardCites = [
+                {
+                    sources: ['OECD CRS'],
+                    title: 'Cited chart',
+                    credits: [{ key: 'OECD CRS', name: 'OECD CRS' }],
+                    card: 'c1',
+                },
+            ];
+            const made = { ...input('key-cite', 'Cited chart'), cardCites };
             const published = await store.insertArtifact(made, 'admin');
 
             assert.ok(typeof published === 'object');
@@ -746,6 +755,12 @@ test('library store', async (t) => {
             process.env.LIBRARY_ENABLED = 'true';
             assert.equal(await cited(made.shareId), libraryPage);
             assert.equal(await cited('ShareNone'), pageAt('/s/ShareNone'));
+            // The embed text reads the artifact's stored citations in the same read.
+            assert.deepEqual(await citedShareOf(made.shareId), { citeAs: libraryPage, cardCites });
+            assert.deepEqual(await citedShareOf('ShareNone'), {
+                citeAs: pageAt('/s/ShareNone'),
+                cardCites: null,
+            });
 
             // A closed Library's page answers 404 to a reader.
             process.env.LIBRARY_ENABLED = '';
@@ -764,7 +779,11 @@ test('library store', async (t) => {
                 await citableAddressOf(made.shareId, () => Promise.reject(new Error('db down'))),
                 sharePage,
             );
-            assert.equal(warn.mock.callCount(), 1);
+            assert.deepEqual(
+                await citedShareOf(made.shareId, () => Promise.reject(new Error('db down'))),
+                { citeAs: sharePage, cardCites: null },
+            );
+            assert.equal(warn.mock.callCount(), 2);
 
             // A lookup that never settles cites the share's own page at the
             // deadline, and one that rejects after it logs no second warning.
@@ -799,28 +818,31 @@ test('library store', async (t) => {
     // The lookup runs on the bounded lookup pool, so Postgres stops it while
     // the table is locked, before the page's deadline, and the connection
     // returns to the pool.
-    await t.test('a slug lookup on a locked table stops at the statement timeout', async () => {
-        const locker = await database.adminPool().connect();
+    await t.test(
+        'an artifact lookup on a locked table stops at the statement timeout',
+        async () => {
+            const locker = await database.adminPool().connect();
 
-        try {
-            await locker.query('begin');
-            await locker.query('lock table library_artifact in access exclusive mode');
+            try {
+                await locker.query('begin');
+                await locker.query('lock table library_artifact in access exclusive mode');
 
-            const outcome = await Promise.race([
-                store.publishedSlugOfShare('ShareLocked').then(
-                    () => 'answered',
-                    (error: unknown) =>
-                        error instanceof Error
-                            ? Reflect.get(Reflect.get(error, 'cause') ?? error, 'code')
-                            : error,
-                ),
-                new Promise((resolve) => setTimeout(() => resolve('still waiting'), 5_000)),
-            ]);
+                const outcome = await Promise.race([
+                    store.publishedArtifactOfShare('ShareLocked').then(
+                        () => 'answered',
+                        (error: unknown) =>
+                            error instanceof Error
+                                ? Reflect.get(Reflect.get(error, 'cause') ?? error, 'code')
+                                : error,
+                    ),
+                    new Promise((resolve) => setTimeout(() => resolve('still waiting'), 5_000)),
+                ]);
 
-            assert.equal(outcome, '57014');
-        } finally {
-            await locker.query('rollback');
-            locker.release();
-        }
-    });
+                assert.equal(outcome, '57014');
+            } finally {
+                await locker.query('rollback');
+                locker.release();
+            }
+        },
+    );
 });

@@ -1,17 +1,8 @@
 /**
- * `GET /api/share/<id>/embed-fallback`: the text the Share dialog puts after
- * a share's embed frame (src/lib/studio/embedSnippet.ts), from the cards
- * `/embed/<id>` draws (`embedCardsOf`).
- *
- * A snapshot card share gets its card's lead sentence and source line, then
- * links to its page ("Data and sources") and to its CSV, pinned to the card
- * and frame its record names. A live card share's lead would state one
- * frame's values under a frame that moves on, so it gets the source line,
- * then "Latest data" and the slot's current CSV. A canvas or conversation
- * share gets one source line for all its cards and the page link alone,
- * since one sentence cannot stand for a canvas. A card with no rows has no
- * CSV link, and a card share whose card discloses nothing, such as a note,
- * gets no text.
+ * `GET /api/share/<id>/embed-fallback`: the text after a share's embed frame
+ * (`embedTextOf` in src/lib/share/embedText.ts), from the cards `/embed/<id>`
+ * draws (`embedCardsOf`) and the address the share is cited by (`citeAs`).
+ * The Studio Share dialog and a Library artifact's Embed both ask it.
  *
  * Only the cards the embed draws are read, each through the loader's cache
  * (`cachedCardValues`), with no drawing or values table made: a snapshot's
@@ -21,10 +12,11 @@
  * whose read throws a fault of its own is logged as
  * `embed_fallback_failed` and counts as unavailable, as does a card whose
  * read is refused for good (`refused`, such as dfo-apis' 410 for a frame it
- * does not hold), whose facts are unknown. A note or a card with no rows
+ * does not hold), whose facts are unknown, unless a published artifact holds
+ * the share and its stored citations stand for the card. A note or a card with no rows
  * has nothing to state and counts as settled. A source line names every
  * publisher or none: while a card the embed draws is unavailable, the answer
- * has no source line and `complete` is false, and the dialog asks again.
+ * is the page link alone and `complete` is false, and the dialog asks again.
  *
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
@@ -32,8 +24,10 @@
 import { readShare, SHARE_ID, SharesError, type ShareRecord } from '../chat/apisShares.ts';
 import { sharesReadFailure } from '../chat/shareRefusal.ts';
 import { missingProblem } from '../proxy/problem.ts';
+import type { ShareKind } from '../chat/sharePrune.ts';
 import type { CardInfo, CardValues, Widget } from '../chat/widgets.ts';
 import { type CardStatement, cardStatementOf, hasRows, sourceLineOf } from '../share/cardFacts.ts';
+import { type CardCredit, pinnedCsvHref } from '../share/cardDisclosure.ts';
 import {
     cachedCardValues,
     type FailedLoad,
@@ -43,12 +37,15 @@ import {
     slotTargetOf,
     type ValuesLoad,
 } from '../share/cardLoad.ts';
+import { type EmbedTextCard, embedTextOf } from '../share/embedText.ts';
 import { CARD_READ_DEADLINE_MS } from '../share/readBudgets.ts';
+import { storedCreditsOf } from '../share/storedCredits.ts';
+import type { LibraryCardCite } from '../library/artifact.ts';
 import { licenceOf } from '../structuredData.ts';
 import type { EmbedFallback } from './embedSnippet.ts';
 import { embedCardsOf, isLiveDataCard } from './liveCards.ts';
-import { shareCsvHref, sharePath } from './shareData.ts';
-import { readRecordView, type SlotDeps } from './slotCards.ts';
+import { sharePath } from './shareData.ts';
+import { readRecordView, shownDataCardIds, type SlotDeps } from './slotCards.ts';
 
 // How long the route waits for the cards' reads, and how long after the
 // batch starts a live share's late read may run on to fill the cache, the
@@ -56,20 +53,29 @@ import { readRecordView, type SlotDeps } from './slotCards.ts';
 const FALLBACK_DEADLINE_MS = 8_000;
 const FILL_DEADLINE_MS = CARD_READ_DEADLINE_MS;
 
-/** What the fallback knows of one card the embed draws: what its info
- *  states (`CardStatement`) and whether its values make a row, with the slot
- *  it reads (null for a stored card); nothing to state, as for a note or a
- *  card with no data; or what it does not have, from a read that failed, ran
- *  late or was refused. A slot card's drawing and values table are never
- *  made here (`cachedCardValues`). */
-export type EmbedCard =
+/** What the fallback knows of one card the embed draws, by its payload id:
+ *  what its info states (`CardStatement`) and whether its values make a
+ *  row, with the slot it reads (null for a stored card); nothing to state,
+ *  as for a note or a card with no data; what dfo-apis refused for good; or
+ *  what it does not have, from a read that failed or ran late. A slot
+ *  card's drawing and values table are never made here
+ *  (`cachedCardValues`). */
+export type EmbedCard = { id: string } & (
     | { state: 'drawn'; text: CardStatement; rows: boolean; target: SlotTarget | null }
     | { state: 'settled' }
-    | { state: 'unavailable'; target: SlotTarget | null; refused?: true };
+    | { state: 'refused' }
+    | { state: 'unavailable' }
+);
 
-const SETTLED: EmbedCard = { state: 'settled' };
+/** How a share is cited (`citedShareOf` in src/lib/library/citableAddress.ts):
+ *  its absolute address, and the citations the artifact holding it stored
+ *  for its cards, or null when no published artifact holds it. */
+export type CitedShare = { citeAs: string; cardCites: readonly LibraryCardCite[] | null };
 
+/** The route's reads: the share's, its slots', and how the share is cited
+ *  (`cited`). */
 export type EmbedFallbackDeps = SlotDeps & {
+    cited: (shareId: string) => Promise<CitedShare>;
     waitUntil?: (pending: Promise<unknown>) => void;
 };
 
@@ -93,7 +99,13 @@ const drawnOf = (
     target: SlotTarget | null,
 ): EmbedCard | null => {
     try {
-        return { state: 'drawn', text: cardStatementOf(info), rows: hasRows(values), target };
+        return {
+            id: widget.id,
+            state: 'drawn',
+            text: cardStatementOf(info),
+            rows: hasRows(values),
+            target,
+        };
     } catch (error) {
         console.error('embed_fallback_card_failed', {
             share: record.id,
@@ -173,8 +185,12 @@ const embedCards = async (
     const byId = new Map(reads.map(({ widget }, index) => [widget.id, loads[index]]));
 
     return shown.map(({ widget, target }): EmbedCard => {
+        const { id } = widget;
+        const settled = { id, state: 'settled' } as const;
+        const unavailable = { id, state: 'unavailable' } as const;
+
         if (!isLiveDataCard(widget)) {
-            return SETTLED;
+            return settled;
         }
 
         if (!target) {
@@ -182,7 +198,7 @@ const embedCards = async (
                 (widget.kind !== 'text' &&
                     widget.data &&
                     drawnOf(record, widget, { info: widget.info, values: widget.data }, null)) ||
-                SETTLED
+                settled
             );
         }
 
@@ -190,100 +206,128 @@ const embedCards = async (
 
         if (!load || (load.state === 'unavailable' && load.code === 'page_deadline')) {
             // A late read: `lateLoad` logs what it gives.
-            return { state: 'unavailable', target };
+            return unavailable;
         }
 
         logged({ widget, target }, load);
 
         switch (load.state) {
             case 'valued':
-                return drawnOf(record, widget, load, target) ?? SETTLED;
+                return drawnOf(record, widget, load, target) ?? settled;
             case 'absent':
-                return SETTLED;
+                return settled;
             case 'refused':
-                return { state: 'unavailable', target, refused: true };
+                return { id, state: 'refused' };
             case 'unavailable':
-                return { state: 'unavailable', target };
+                return unavailable;
         }
     });
 };
 
-// The sources a card credits for a source line, with DFO's calculation for
-// a card DFO computed that credits none.
-const creditsOf = ({ sources, computed }: CardStatement) =>
+// The sources a card credits, each with the key a Library artifact's stored
+// citation knows it by, and DFO's calculation for a card DFO computed that
+// credits none, as a page's data disclosure credits them (`cardDisclosureOf`).
+const creditsOf = ({ sources, computed }: CardStatement): CardCredit[] =>
     sources.length
-        ? sources.map(({ name, licence }) => ({ name, license: licenceOf(licence) }))
+        ? sources.map(({ key, name, licence }) => {
+              const license = licenceOf(licence);
+
+              return key ? { name, key, license } : { name, license };
+          })
         : computed
           ? [{ name: 'DFO calculation' }]
           : [];
 
-const isText = (line: string | null): line is string => !!line;
+// The CSV link of a card read from `target` on the page `pagePath`, beside
+// it: pinned to the card and frame a snapshot's record names, and the
+// slot's current file for a live share. The share's CSV route names the
+// slot; the Library's serves a card share's one card with none named.
+const csvHrefOf = (shareId: string, pagePath: string, target: SlotTarget): string => {
+    const path = `${pagePath}/data.csv`;
+    const query: Record<string, string> =
+        pagePath === sharePath(shareId) ? { slot: String(target.slot) } : {};
 
-// The CSV link of a card share's card: the slot's file, pinned to the card
-// and frame a snapshot's record names, and none for a stored card or a card
-// that draws no rows.
-const csvLinksOf = (record: ShareRecord, card: EmbedCard): EmbedFallback['links'] => {
-    if (card.state === 'settled' || !card.target) {
-        return [];
+    if (target.frame) {
+        return pinnedCsvHref(path, query, { card: target.card, frame: target.frame });
     }
 
-    // A refused read answers the same for the file, so its link would fail.
-    if (card.state === 'unavailable' && card.refused) {
-        return [];
-    }
+    const search = new URLSearchParams(query).toString();
 
-    if (card.state === 'drawn' && !card.rows) {
-        return [];
-    }
-
-    const { slot, card: ref, frame } = card.target;
-    const href = frame
-        ? shareCsvHref(record.id, slot, { card: ref, frame })
-        : `${sharePath(record.id)}/data.csv?${new URLSearchParams({ slot: String(slot) })}`;
-
-    return [{ label: 'CSV', href }];
+    return search ? `${path}?${search}` : path;
 };
 
-/** The fallback of `record`, from the cards its embed draws, `cards`. */
+// What the text reads of drawn card `card`, as a page's data disclosure
+// states it beside its table (`cardDisclosureOf`): its lead, source line and
+// credits, with `csvHref` when it has rows; null when it states none of
+// them.
+const textCardOf = (
+    { text, rows }: Extract<EmbedCard, { state: 'drawn' }>,
+    csvHref: string | null,
+): EmbedTextCard | null => {
+    const credits = creditsOf(text);
+    const sourceLine = sourceLineOf(credits);
+
+    return rows || text.lead || sourceLine
+        ? { lead: text.lead, sourceLine, credits, csvHref: rows ? csvHref : null }
+        : null;
+};
+
+/**
+ * The text after the embed frame of share `share`, cited as `cited` says
+ * (`embedTextOf`), from the cards its embed draws, `cards`. A card with no
+ * slot or no rows has no CSV link. On a canvas or conversation a published
+ * artifact holds, a card that credits nothing of its own (one refused for
+ * good, one that draws nothing, or one that draws no credits) is credited by
+ * its stored citation (`storedCreditsOf`), found by its id or by its place
+ * among `share.dataIds`, the data cards the share's page shows
+ * (`shownDataCardIds`). A refused card counts as read when a published
+ * artifact holds the share, whose stored citations stand for it, and as
+ * unavailable otherwise.
+ */
 export const embedFallbackFor = (
-    record: ShareRecord,
+    share: Pick<ShareRecord, 'id' | 'mode'> & {
+        kind: Exclude<ShareKind, 'search'>;
+        dataIds: readonly string[];
+    },
     cards: readonly EmbedCard[],
+    { citeAs, cardCites }: CitedShare,
 ): EmbedFallback => {
-    const complete = cards.every(({ state }) => state !== 'unavailable');
-    const snapshot = record.mode === 'snapshot';
-    const page = {
-        label: snapshot ? 'Data and sources' : 'Latest data',
-        href: sharePath(record.id),
-    };
+    const pagePath = new URL(citeAs).pathname;
+    const stored = share.kind !== 'card' ? cardCites : null;
+    const textCards = cards.flatMap((card): EmbedTextCard[] => {
+        const own =
+            card.state === 'drawn'
+                ? textCardOf(card, card.target && csvHrefOf(share.id, pagePath, card.target))
+                : null;
 
-    if (record.kind !== 'card') {
-        const line = complete
-            ? sourceLineOf(
-                  cards.flatMap((card) => (card.state === 'drawn' ? creditsOf(card.text) : [])),
-              )
-            : null;
+        if (!stored || own?.credits.length) {
+            return own ? [own] : [];
+        }
 
-        return { lines: line ? [line] : [], links: [page], complete };
-    }
+        const credits = storedCreditsOf(stored, card.id, share.dataIds.indexOf(card.id));
 
-    const [card] = cards;
+        if (own) {
+            return [{ ...own, credits }];
+        }
 
-    if (!card || card.state === 'settled') {
-        return { lines: [], links: [], complete };
-    }
+        return credits.length ? [{ lead: null, sourceLine: null, csvHref: null, credits }] : [];
+    });
 
-    const lines =
-        card.state === 'drawn'
-            ? [snapshot ? card.text.lead : null, sourceLineOf(creditsOf(card.text))].filter(isText)
-            : [];
-
-    return { lines, links: [page, ...csvLinksOf(record, card)], complete };
+    return embedTextOf(textCards, {
+        kind: share.kind,
+        mode: share.mode,
+        citeAs,
+        complete: cards.every(
+            ({ state }) => state !== 'unavailable' && (state !== 'refused' || cardCites !== null),
+        ),
+    });
 };
 
 const noSuchShare = (): Response => missingProblem('There is no such share.');
 
 /**
- * The route's answer for share `id`: `{ lines, links, complete }`, or 404
+ * The route's answer for share `id`: `{ lines, links, complete }`, not
+ * stored, so an incomplete answer is read afresh when asked again; or 404
  * for an id dfo-apis holds no share under and for a search share, which has
  * no embed. A failed read of the share answers dfo-apis' problem. The card
  * reads share `deadlineMs`.
@@ -309,9 +353,16 @@ export const embedFallbackResponse = async (
         return noSuchShare();
     }
 
-    const cards = await embedCards(deps, record, deadlineMs);
+    const [cards, cited] = await Promise.all([
+        embedCards(deps, record, deadlineMs),
+        deps.cited(record.id),
+    ]);
 
-    return Response.json(embedFallbackFor(record, cards), {
-        headers: { 'Cache-Control': 'no-store' },
+    // A host page's copy is what search engines read, so they leave this
+    // answer unindexed.
+    const share = { ...record, kind: record.kind, dataIds: shownDataCardIds(record) };
+
+    return Response.json(embedFallbackFor(share, cards, cited), {
+        headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
     });
 };

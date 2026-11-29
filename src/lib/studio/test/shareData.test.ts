@@ -9,6 +9,7 @@ import type { SavedConversation } from '../../chat/history.ts';
 import { studioShareBody } from '../../chat/sharePayload.ts';
 import { savedCanvasWidgetsOf } from '../../chat/canvas.ts';
 import type { Widget } from '../../chat/widgets.ts';
+import type { LibraryCardCite } from '../../library/artifact.ts';
 import { drawSlotCard } from '../../share/cardLoad.ts';
 import { sharedCardAddress } from '../cardDownload.ts';
 import { cardsToFill, dataCardsOf, refreshLiveCards } from '../liveCards.ts';
@@ -1139,22 +1140,42 @@ for (const { label, record, share, library, replies = {}, answer, byRoute } of c
     });
 }
 
+// How share `SHARE` is cited (`citedShareOf`): by its own page with no
+// stored citations, or, when a published artifact at `slug` holds it, by
+// that Library page with the artifact's `cardCites`.
+const citedBy =
+    (slug: string | null, cardCites: LibraryCardCite[] = []) =>
+    async () => ({
+        citeAs: citableAddress(SHARE, slug),
+        cardCites: slug === null ? null : cardCites,
+    });
+
 // The embed fallback route's answer for `record` on a dfo-apis whose slots
-// answer `reply`, with the card reads cut off at `deadlineMs`.
+// answer `reply`, cited as `cited` says, with the card reads cut off at
+// `deadlineMs`. `headers` are its Cache-Control and X-Robots-Tag.
 const fallbackOf = async (
     record: ShareRecord,
     reply: (slot: number) => Response | Promise<Response>,
-    { deadlineMs }: { deadlineMs?: number } = {},
+    {
+        deadlineMs,
+        cited = citedBy(null),
+    }: { deadlineMs?: number; cited?: ReturnType<typeof citedBy> } = {},
 ) => {
     const { deps } = apisOf({ record, reply });
-    const response = await embedFallbackResponse(deps, SHARE, { deadlineMs });
+    const response = await embedFallbackResponse({ ...deps, cited }, SHARE, { deadlineMs });
 
-    return { status: response.status, body: await response.json() };
+    return {
+        status: response.status,
+        headers: [response.headers.get('cache-control'), response.headers.get('x-robots-tag')],
+        body: await response.json(),
+    };
 };
 
+const FALLBACK_HEADERS = ['no-store', 'noindex'];
 const SOURCE_LINE = 'Source: World Development Indicators (CC BY 4.0).';
 const PAGE_LINK = { label: 'Data and sources', href: `/s/${SHARE}` };
 const LATEST_LINK = { label: 'Latest data', href: `/s/${SHARE}` };
+const LIBRARY_PAGE = '/library/library-page';
 
 // `body`, a slot read, crediting `label` alone.
 const creditedTo = (body: ReturnType<typeof slotBody>, label: string) => ({
@@ -1168,11 +1189,14 @@ const creditedTo = (body: ReturnType<typeof slotBody>, label: string) => ({
     },
 });
 
-for (const [label, mode, reply, body] of [
+const drawn = () => Response.json(slotBody(1, DATASET_FRAME));
+
+for (const [label, mode, slug, reply, body] of [
     [
         "a snapshot card share's fallback carries its lead, its source and links to its page and pinned CSV",
         'snapshot',
-        () => Response.json(slotBody(1, DATASET_FRAME)),
+        null,
+        drawn,
         {
             lines: [LEAD, SOURCE_LINE],
             links: [PAGE_LINK, { label: 'CSV', href: pinnedCsv(1, DATASET_FRAME) }],
@@ -1182,7 +1206,8 @@ for (const [label, mode, reply, body] of [
     [
         "a live card share's fallback carries its source, no lead, and links to its latest data and current CSV",
         'live',
-        () => Response.json(slotBody(1, DATASET_FRAME)),
+        null,
+        drawn,
         {
             lines: [SOURCE_LINE],
             links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
@@ -1190,18 +1215,51 @@ for (const [label, mode, reply, body] of [
         },
     ],
     [
-        'a card share whose read fails gives the links alone and is not complete',
-        'live',
-        () => Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
+        "a snapshot card share a published artifact holds links to its Library page and that page's pinned CSV",
+        'snapshot',
+        'library-page',
+        drawn,
         {
-            lines: [],
-            links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
-            complete: false,
+            lines: [LEAD, SOURCE_LINE],
+            links: [
+                { ...PAGE_LINK, href: LIBRARY_PAGE },
+                {
+                    label: 'CSV',
+                    href: `${LIBRARY_PAGE}/data.csv?${new URLSearchParams({
+                        component_id: CARD.component_id,
+                        revision: String(CARD.revision),
+                        ...DATASET_FRAME,
+                    })}`,
+                },
+            ],
+            complete: true,
         },
+    ],
+    [
+        "a live card share a published artifact holds links to its Library page and that page's current CSV",
+        'live',
+        'library-page',
+        drawn,
+        {
+            lines: [SOURCE_LINE],
+            links: [
+                { ...LATEST_LINK, href: LIBRARY_PAGE },
+                { label: 'CSV', href: `${LIBRARY_PAGE}/data.csv` },
+            ],
+            complete: true,
+        },
+    ],
+    [
+        'a card share whose read fails gives the page link alone and is not complete',
+        'live',
+        null,
+        () => Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
+        { lines: [], links: [LATEST_LINK], complete: false },
     ],
     [
         'a snapshot card share whose frame dfo-apis dropped gives the page link alone and is not complete',
         'snapshot',
+        null,
         refusal(410, 'frame_expired'),
         { lines: [], links: [PAGE_LINK], complete: false },
     ],
@@ -1210,14 +1268,14 @@ for (const [label, mode, reply, body] of [
         t.mock.method(console, 'warn', () => {});
         t.mock.method(console, 'error', () => {});
 
-        assert.deepEqual(await fallbackOf(recordOf({ kind: 'card', mode }), reply), {
-            status: 200,
-            body,
-        });
+        assert.deepEqual(
+            await fallbackOf(recordOf({ kind: 'card', mode }), reply, { cited: citedBy(slug) }),
+            { status: 200, headers: FALLBACK_HEADERS, body },
+        );
     });
 }
 
-test("a note card share's fallback is complete with no text", async () => {
+test("a note card share's fallback is complete with the page link alone", async () => {
     const record = recordOf({
         kind: 'card',
         slots: [],
@@ -1226,7 +1284,8 @@ test("a note card share's fallback is complete with no text", async () => {
 
     assert.deepEqual(await fallbackOf(record, () => assert.fail('a note reads no slot')), {
         status: 200,
-        body: { lines: [], links: [], complete: true },
+        headers: FALLBACK_HEADERS,
+        body: { lines: [], links: [PAGE_LINK], complete: true },
     });
 });
 
@@ -1259,6 +1318,7 @@ for (const [mode, page] of [
 
         assert.deepEqual(await fallbackOf(record, reply, { deadlineMs: 20 }), {
             status: 200,
+            headers: FALLBACK_HEADERS,
             body: { lines: [], links: [page], complete: false },
         });
 
@@ -1266,6 +1326,7 @@ for (const [mode, page] of [
 
         assert.deepEqual(await fallbackOf(record, reply, { deadlineMs: 1_000 }), {
             status: 200,
+            headers: FALLBACK_HEADERS,
             body: { lines: ['Sources: OECD CRS and IMF WEO.'], links: [page], complete: true },
         });
     });
@@ -1282,18 +1343,21 @@ test('a snapshot canvas with a card whose frame dfo-apis dropped names no publis
 
     assert.deepEqual(await fallbackOf(record, reply), {
         status: 200,
+        headers: FALLBACK_HEADERS,
         body: { lines: [], links: [PAGE_LINK], complete: false },
     });
 });
 
 test('a snapshot two-slot card share reads the one slot its embed draws, and no history', async () => {
     const record = recordOf({ kind: 'card', slots: [1, 2], payload: null });
+    const library = citedBy('library-page');
     const { deps, asked } = apisOf({
         record,
         reply: () => Response.json(slotBody(1, DATASET_FRAME)),
     });
     const fetched: string[] = [];
     const counted = {
+        cited: library,
         shares: {
             ...deps.shares,
             fetch: (input: string | URL | Request, init?: RequestInit) => {
@@ -1304,12 +1368,34 @@ test('a snapshot two-slot card share reads the one slot its embed draws, and no 
         },
     };
     const response = await embedFallbackResponse(counted, SHARE);
+    const body = await response.json();
 
     assert.equal(response.status, 200);
-    assert.deepEqual((await response.json()).lines, [LEAD, SOURCE_LINE]);
+    assert.deepEqual(body.lines, [LEAD, SOURCE_LINE]);
     assert.deepEqual(asked, [`${SHARE_PATH}/slots/1`]);
     assert.deepEqual(
         fetched.filter((path) => path.endsWith('/history')),
+        [],
+    );
+
+    // Its CSV link, on the Library page, serves the file of that same slot.
+    const csv = body.links.find(({ label }: { label: string }) => label === 'CSV');
+    const { citeAs } = await library();
+
+    assert.equal(csv?.href.split('?')[0], `${LIBRARY_PAGE}/data.csv`);
+
+    const files = csvApis(record);
+    const file = await libraryCsvResponse(
+        files.deps.shares,
+        { slug: 'library-page', shareId: SHARE },
+        new URL(csv.href, SITE_ORIGIN).searchParams,
+        { open: true, citeAs },
+    );
+
+    assert.equal(file.status, 200);
+    assert.ok(files.reads.length > 0);
+    assert.deepEqual(
+        files.reads.filter((read) => !read.startsWith('/slots/1')),
         [],
     );
 });
@@ -1323,7 +1409,7 @@ test("the embed text of a card at the size cap makes no values table, from a rea
     });
 
     for (const read of ['cold', 'cached']) {
-        const response = await embedFallbackResponse(deps, SHARE);
+        const response = await embedFallbackResponse({ ...deps, cited: citedBy(null) }, SHARE);
         const { links, complete } = await response.json();
 
         assert.deepEqual(
@@ -1347,7 +1433,7 @@ test("the embed text of a card at the size cap makes no values table, from a rea
     assert.equal(tables.mock.callCount(), 1);
 });
 
-test('a live card whose read throws a fault of its own is logged and gives the links alone, not complete', async (t) => {
+test('a live card whose read throws a fault of its own is logged and gives the page link alone, not complete', async (t) => {
     const error = t.mock.method(console, 'error', () => {});
     t.mock.method(console, 'warn', () => {});
 
@@ -1364,11 +1450,8 @@ test('a live card whose read throws a fault of its own is logged and gives the l
 
     assert.deepEqual(await fallbackOf(recordOf({ kind: 'card', mode: 'live' }), () => broken), {
         status: 200,
-        body: {
-            lines: [],
-            links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
-            complete: false,
-        },
+        headers: FALLBACK_HEADERS,
+        body: { lines: [], links: [LATEST_LINK], complete: false },
     });
     assert.deepEqual(
         error.mock.calls.map(({ arguments: [event, fields] }) => [event, fields?.share]),
@@ -1387,12 +1470,202 @@ test('the embed fallback of an unknown share or a search share is 404', async ()
         reply: () => assert.fail('a search share reads no slot'),
     });
     const answers = await Promise.all([
-        embedFallbackResponse({ shares: unknown }, SHARE),
-        embedFallbackResponse(search.deps, SHARE),
+        embedFallbackResponse({ shares: unknown, cited: citedBy(null) }, SHARE),
+        embedFallbackResponse({ ...search.deps, cited: citedBy(null) }, SHARE),
     ]);
 
     assert.deepEqual(
         answers.map(({ status }) => status),
         [404, 404],
     );
+});
+
+// The two ways a canvas card can credit nothing of its own: a slot read
+// refused for good, and one whose card draws nothing (`absent`).
+const undrawn = [
+    refusal(410, 'frame_expired'),
+    () =>
+        Response.json(
+            slotBody(2, DATASET_FRAME, {
+                component: { ...describedChart.component, type: 'bar_chart', series: [] },
+            }),
+        ),
+];
+const LIBRARY_LATEST = { label: 'Latest data', href: LIBRARY_PAGE };
+
+test("a canvas's embed text credits a card it cannot draw by its stored credits, in page order", async (t) => {
+    t.mock.method(console, 'warn', () => {});
+
+    const record = recordOf({
+        mode: 'live',
+        slots: [1, 2],
+        widgets: [slotted('c1', 1), slotted('c2', 2)],
+    });
+    const WDI = 'dc/base/WorldDevelopmentIndicators';
+    const rows = {
+        sources: ['World Development Indicators'],
+        title: 'Spending by country',
+        credits: [{ key: WDI, name: 'World Development Indicators' }],
+    };
+    const title = 'Health ODA';
+
+    for (const [cardCites, line] of [
+        // The refused card comes first, and the source both cards credit
+        // keeps the first name and the drawn card's licence.
+        [
+            [
+                {
+                    sources: ['OECD CRS', 'WDI'],
+                    title,
+                    credits: [
+                        { key: 'OECD CRS', name: 'OECD CRS' },
+                        { key: WDI, name: 'World Development Indicators' },
+                    ],
+                },
+                rows,
+            ],
+            'Sources: OECD CRS and World Development Indicators (CC BY 4.0).',
+        ],
+        // A citation in the source's words credits its stored credits.
+        [
+            [
+                {
+                    text: 'OECD (2026), Creditor Reporting System.',
+                    title,
+                    sources: ['OECD CRS'],
+                    credits: [{ key: 'OECD CRS', name: 'OECD CRS', licence: 'CC BY 4.0' }],
+                },
+                rows,
+            ],
+            'Sources: OECD CRS (CC BY 4.0) and World Development Indicators (CC BY 4.0).',
+        ],
+        // One name under two keys is printed once.
+        [
+            [
+                {
+                    sources: ['World Development Indicators'],
+                    title,
+                    credits: [{ key: 'old/WDI', name: 'World Development Indicators' }],
+                },
+                rows,
+            ],
+            SOURCE_LINE,
+        ],
+        // A computed card that credits no source credits DFO's calculation,
+        // as its drawn copy does, and its inputs nowhere.
+        [
+            [{ sources: ['Gross ODA', 'GNI'], title, credits: [], computed: true }, rows],
+            'Sources: DFO calculation and World Development Indicators (CC BY 4.0).',
+        ],
+        // A citation that credits no source, and an artifact that holds none,
+        // leave the line to the drawn card.
+        [[{ sources: [], title, credits: [] }, rows], SOURCE_LINE],
+        [[], SOURCE_LINE],
+        // A citation stored before its credits were credits none, as a
+        // missing citation does, so no sentence stands as a source name.
+        [[{ text: 'OECD (2026), Creditor Reporting System.', title }, rows], SOURCE_LINE],
+        [[{ sources: ['OECD CRS'], title }, rows], SOURCE_LINE],
+    ] satisfies [LibraryCardCite[], string][]) {
+        for (const first of undrawn) {
+            nextCache.clear();
+
+            const reply = (slot: number) =>
+                slot === 1 ? first() : Response.json(slotBody(slot, DATASET_FRAME));
+
+            assert.deepEqual(
+                await fallbackOf(record, reply, { cited: citedBy('library-page', cardCites) }),
+                {
+                    status: 200,
+                    headers: FALLBACK_HEADERS,
+                    body: { lines: [line], links: [LIBRARY_LATEST], complete: true },
+                },
+            );
+        }
+    }
+});
+
+test("a canvas's embed text credits a stored card by its stored credits, by card id or else in page order", async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const record = recordOf({
+        slots: [1],
+        widgets: [
+            { id: 'stored', kind: 'chart', turn: 1, title: 'Debt service' },
+            slotted('c1', 1),
+        ],
+    });
+    const debt = {
+        sources: ['World Bank IDS'],
+        title: 'Debt service',
+        credits: [{ key: 'World Bank IDS', name: 'World Bank IDS' }],
+    };
+    const spend = { sources: ['World Development Indicators'], title: 'Spending', credits: [] };
+    const both = 'Sources: World Bank IDS and World Development Indicators (CC BY 4.0).';
+
+    for (const [cardCites, line] of [
+        // Citations stored in page order, naming no card.
+        [[debt, spend], both],
+        // Citations naming their cards are read by id, whatever their order.
+        [
+            [
+                { ...spend, card: 'c1' },
+                { ...debt, card: 'stored' },
+            ],
+            both,
+        ],
+        // A row where only some citations name a card is read by position.
+        [[{ ...debt, card: 'c1' }, spend], both],
+        // A row naming every card credits none for a card it does not name.
+        [
+            [
+                { ...debt, card: 'c1' },
+                { ...spend, card: 'gone' },
+            ],
+            SOURCE_LINE,
+        ],
+    ] satisfies [LibraryCardCite[], string][]) {
+        nextCache.clear();
+
+        const { body } = await fallbackOf(record, () => Response.json(slotBody(1, DATASET_FRAME)), {
+            cited: citedBy('library-page', cardCites),
+        });
+
+        assert.deepEqual(body.lines, [line]);
+    }
+});
+
+test("a card share's embed text credits its one card alone, whatever its citation stores", async (t) => {
+    t.mock.method(console, 'warn', () => {});
+
+    const cited = citedBy('library-page', [
+        {
+            sources: ['OECD CRS'],
+            title: 'Health ODA',
+            credits: [{ key: 'OECD CRS', name: 'OECD CRS' }],
+        },
+    ]);
+    const storedOnly = recordOf({
+        kind: 'card',
+        slots: [],
+        widgets: [{ id: 'stored', kind: 'chart', turn: 1 }],
+    });
+
+    for (const [record, reply, page] of [
+        [
+            storedOnly,
+            () => assert.fail('a stored card reads no slot'),
+            { ...PAGE_LINK, href: LIBRARY_PAGE },
+        ],
+        ...undrawn.map(
+            (first) => [recordOf({ kind: 'card', mode: 'live' }), first, LIBRARY_LATEST] as const,
+        ),
+    ] as const) {
+        nextCache.clear();
+
+        assert.deepEqual((await fallbackOf(record, reply, { cited })).body, {
+            lines: [],
+            links: [page],
+            complete: true,
+        });
+    }
 });

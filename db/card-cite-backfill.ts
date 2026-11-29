@@ -9,8 +9,8 @@ import { type LibraryCardCite, libraryArtifact } from './schema.ts';
 /**
  * The card citation backfill (db/backfill-card-cites.ts): gives each stored
  * citation of a published Library artifact the id of the card it cites
- * (`LibraryCardCite.card`), so the page reads it by id
- * (`storedCreditsOf` in src/lib/library/chartData.ts). A row published
+ * (`LibraryCardCite.card`), so the embed text reads it by id
+ * (`storedCreditsOf` in src/lib/share/storedCredits.ts). A row published
  * before citations named their cards holds them in the order of the data
  * cards its share's page shows (`shownDataCardIds`), so the backfill reads
  * the share from dfo-apis and names the citation at each place by the card

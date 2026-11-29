@@ -60,7 +60,7 @@ export const counterDb = drizzle(counterPool, { schema });
 export const keyDb = drizzle(keyPool, { schema });
 
 /** The Library slug lookup of a share (src/lib/library/store's
- *  `publishedSlugOfShare`). */
+ *  `publishedArtifactOfShare`). */
 export const libraryLookupDb = drizzle(libraryLookupPool, { schema });
 
 /** Ends every pool this module caches. For a test's teardown. */

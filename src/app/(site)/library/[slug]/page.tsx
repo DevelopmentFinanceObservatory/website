@@ -8,7 +8,7 @@ import WithdrawnArtifact from '@/components/organisms/Library/WithdrawnArtifact'
 import { sharesBackendFor } from '@/lib/chat/shareStore';
 import { libraryAdmin, libraryView } from '@/lib/library/server';
 import { artifactPath } from '@/lib/library/artifact';
-import { libraryChartRead } from '@/lib/library/chartData';
+import { libraryChartData } from '@/lib/library/chartData';
 import { SHARE_REVISION_PARAM, shareRevisionOfQuery } from '@/lib/studio/embedHost';
 import { artifactBySlug, replacementChoices } from '@/lib/library/store';
 import { NOT_FOUND_METADATA, pageOpenGraph, SITE_ORIGIN } from '@/lib/site';
@@ -96,22 +96,21 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
     // and ./data.csv address. `share_revision` is the share record's
     // revision the artifact's embed found a card moved on under
     // (ArtifactEmbed), and the cards come from a record no older.
-    const {
-        charts: chartData,
-        complete: chartsComplete,
-        credits: chartCredits,
-    } = await libraryChartRead(sharesBackendFor(await headers()), found.artifact, SITE_ORIGIN, {
-        waitUntil: after,
-        seenRevision: shareRevisionOfQuery((await searchParams)?.[SHARE_REVISION_PARAM]),
-    });
+    const chartData = await libraryChartData(
+        sharesBackendFor(await headers()),
+        found.artifact,
+        SITE_ORIGIN,
+        {
+            waitUntil: after,
+            seenRevision: shareRevisionOfQuery((await searchParams)?.[SHARE_REVISION_PARAM]),
+        },
+    );
 
     return (
         <main>
             <LibraryArtifact
                 artifact={found.artifact}
                 chartData={chartData}
-                chartsComplete={chartsComplete}
-                chartCredits={chartCredits}
                 origin={SITE_ORIGIN}
                 accessed={new Date()}
                 replacements={replacements}

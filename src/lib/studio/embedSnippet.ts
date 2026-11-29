@@ -2,10 +2,9 @@
  * The embed code the Share dialog and a Library artifact's Embed copy: the
  * share's `/embed/<id>` frame, then plain lines of text after `</iframe>`
  * that a host page keeps in its own HTML, so a crawler or text reader of
- * that page reads what the frame shows (`/embed` is noindex). The Share
- * dialog's lines come from `GET /api/share/<id>/embed-fallback`
- * (src/lib/studio/embedFallback.ts), a Library artifact's from the cards its
- * page shows (src/lib/library/embedCode.ts).
+ * that page reads what the frame shows (`/embed` is noindex). Both take
+ * their lines from `GET /api/share/<id>/embed-fallback`
+ * (src/lib/studio/embedFallback.ts).
  *
  * Pure, with no React or `@/` imports, so `node --test` loads it.
  */
@@ -19,6 +18,10 @@ export type EmbedFallback = {
     links: { label: string; href: string }[];
     complete: boolean;
 };
+
+/** The route that answers the text after share `id`'s embed frame. */
+export const embedFallbackPath = (id: string): string =>
+    `/api/share/${encodeURIComponent(id)}/embed-fallback`;
 
 const ENTITIES: Record<string, string> = {
     '&': '&amp;',

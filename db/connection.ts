@@ -285,7 +285,7 @@ export function buildKeyPool(env: EnvLike = process.env): Pool {
 
 /**
  * A small, bounded pool for the Library slug lookup public share pages,
- * embeds and share CSVs make (`publishedSlugOfShare` in
+ * embeds and share CSVs make (`publishedArtifactOfShare` in
  * src/lib/library/store.ts), apart from the main pool so a slow lookup
  * holds none of its five connections. A lookup gives up in 400 ms in
  * Postgres, 500 ms in the client, or 1 s waiting for a connection.
