@@ -421,10 +421,10 @@ const clip = (text: string, max: number): string =>
 const sourceName = (name: string): string => clip(name.replaceAll(SEPARATOR, '/'), LIMITS.line);
 
 /**
- * How the Library cites one published card titled `title`. A card whose
- * description gives a citation (`cite`) keeps it, and any other card keeps
- * the names of the sources its panel view credits, each once, with its own
- * title. Each value is cut to the Library's limits.
+ * How the Library cites one published card titled `title`. Every card keeps
+ * the names of the sources its panel view credits, each once. A card whose
+ * description gives a citation (`cite`) keeps it beside them, and any other
+ * card keeps its own title. Each value is cut to the Library's limits.
  */
 export const publishedCite = (
     title: string,
@@ -433,17 +433,15 @@ export const publishedCite = (
 ): LibraryCardCite => {
     const text = cite ? clip(cite.text, LIMITS.line) : '';
     const dataset = cite ? clip(cite.title, LIMITS.line) : '';
+    const sources = [...new Set((view?.sources ?? []).map((source) => sourceName(source.name)))]
+        .filter(Boolean)
+        .slice(0, LIMITS.sources);
 
     if (text && dataset) {
-        return { text, title: dataset };
+        return { text, title: dataset, sources };
     }
 
-    return {
-        sources: [...new Set((view?.sources ?? []).map((source) => sourceName(source.name)))]
-            .filter(Boolean)
-            .slice(0, LIMITS.sources),
-        title: clip(title, LIMITS.line),
-    };
+    return { sources, title: clip(title, LIMITS.line) };
 };
 
 /**

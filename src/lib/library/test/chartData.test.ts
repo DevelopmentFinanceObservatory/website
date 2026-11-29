@@ -1760,9 +1760,23 @@ test("a canvas's embed text credits a refused card by its stored citation, in pa
             [{ sources: ['OECD CRS', 'World Development Indicators'], title }, rows],
             'Sources: OECD CRS and World Development Indicators (CC BY 4.0).',
         ],
+        // A citation stored without source names stands as the card's credit.
         [
             [{ text: 'OECD (2026), Creditor Reporting System.', title }, rows],
             'Sources: OECD (2026), Creditor Reporting System and World Development Indicators (CC BY 4.0).',
+        ],
+        // One stored with them credits those names, so a source the drawn
+        // card names is named once.
+        [
+            [
+                {
+                    text: 'World Bank (2024). WDI',
+                    title,
+                    sources: ['World Development Indicators'],
+                },
+                rows,
+            ],
+            'Source: World Development Indicators (CC BY 4.0).',
         ],
         // A citation that names no source, and an artifact that holds none,
         // leave the line to the drawn card.

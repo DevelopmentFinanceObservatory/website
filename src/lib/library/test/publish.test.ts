@@ -213,6 +213,7 @@ test("a card is cited as its source asks, or by its own sources and title, withi
 
     assert.ok('text' in clipped);
     assert.deepEqual([clipped.text.length, clipped.title.length], [300, 300]);
+    assert.deepEqual(clipped.sources, ['OECD / CRS', 'World Bank']);
     assert.deepEqual(publishedCite('Health   ODA', sources, null), {
         sources: ['OECD / CRS', 'World Bank'],
         title: 'Health ODA',

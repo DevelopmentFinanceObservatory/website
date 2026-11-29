@@ -334,11 +334,12 @@ export type LibraryStep = {
 export type LibraryCardDates = { dataThrough: string | null; lastRefreshed: string | null };
 
 /** How one published card is cited. A card whose description gives a
- *  citation holds it: `text`, the source's own attribution, and `title`, the
- *  dataset's title. Any other card holds the names of the sources it credits
- *  (`sources`) and its own `title`. */
+ *  citation holds it: `text`, the source's own attribution, `title`, the
+ *  dataset's title, and `sources`, the names of the sources the card credits,
+ *  which a row published before `sources` was stored lacks. Any other card
+ *  holds the names of the sources it credits (`sources`) and its own `title`. */
 export type LibraryCardCite =
-    { text: string; title: string } | { sources: string[]; title: string };
+    { text: string; title: string; sources?: string[] } | { sources: string[]; title: string };
 
 /**
  * The Library: Studio and search outputs that DFO staff publish under a

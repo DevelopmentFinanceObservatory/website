@@ -561,8 +561,10 @@ export const chartDataOf = (
 // The sources the data card at place `cite` among those the page shows
 // (`shownDataCardIds`) credits by its citation as the artifact kept it at
 // publish (`publishedCite`). A citation in the source's own words (`text`)
-// is that source's attribution, so it stands as the card's one credit, with
-// its closing full stop left to the source line. A citation that names no
+// credits the sources stored beside it by name, so a source a drawn card also
+// names is credited once. One stored without source names, or whose card's
+// view named none, credits its text as the card's one credit, with its
+// closing full stop left to the source line. A citation that names no
 // source credits none, as the card's own read did at publish. A card with no
 // citation, in an artifact published before `cardCites`, credits none, so the
 // line names the other cards' sources: the refusal is permanent, and holding
@@ -578,6 +580,10 @@ const storedCreditsOf = (
     }
 
     if ('text' in cite) {
+        if (cite.sources && cite.sources.length > 0) {
+            return cite.sources.map((name) => ({ name }));
+        }
+
         const text = cite.text.trim().replace(/\.+$/, '').trim();
 
         return text ? [{ name: text }] : [];
