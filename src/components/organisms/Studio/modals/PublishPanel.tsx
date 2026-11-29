@@ -9,12 +9,7 @@ import Button from '@/components/atoms/Button/Button';
 import Icon from '@/components/atoms/Icon/Icon';
 import { useLibraryEnabled } from '@/hooks/useLibraryEnabled';
 import EvergreenWarnings from '@/components/organisms/Library/EvergreenWarnings';
-import ArtifactFields, {
-    blankText,
-    evergreenOutcome,
-    isComplete,
-    type Refusals,
-} from '@/components/organisms/Library/ArtifactFields';
+import ArtifactFields from '@/components/organisms/Library/ArtifactFields';
 import type { SavedConversation } from '@/lib/chat/history';
 import type { ShareMode } from '@/lib/chat/shareMode';
 import type { Widget } from '@/lib/chat/widgets';
@@ -27,6 +22,7 @@ import {
     publishRefusalText,
     readEvergreenWarnings,
 } from '@/lib/library/client';
+import { blankText, evergreenOutcome, isComplete, type Refusals } from '@/lib/library/fields';
 import { LIMITS, publishKeySlot, readArtifactText, readSlug, slugOf } from '@/lib/library/publish';
 import { isLiveDataCard } from '@/lib/studio/liveCards';
 
