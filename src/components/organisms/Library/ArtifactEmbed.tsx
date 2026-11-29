@@ -6,7 +6,7 @@ import styles from './ArtifactEmbed.module.scss';
 import EmbedFrame from './EmbedFrame';
 
 import Button from '@/components/atoms/Button/Button';
-import { CardDataDownload } from '@/components/molecules/CardDataDownload/CardDataDownload';
+import { CardDataDownload } from '@/components/organisms/CardDataDownload/CardDataDownload';
 import CodeBox from '@/components/molecules/CodeBox/CodeBox';
 import { useEmbedFallback } from '@/hooks/useEmbedFallback';
 import type { SlotPin } from '@/lib/chat/apisShares';

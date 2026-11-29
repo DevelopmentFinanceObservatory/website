@@ -4,7 +4,7 @@ import {
     ChartRowsTable,
     shownRowsNote,
 } from '@/components/molecules/ChartRowsTable/ChartRowsTable';
-import { CardDataDownload } from '@/components/molecules/CardDataDownload/CardDataDownload';
+import { CardDataDownload } from '@/components/organisms/CardDataDownload/CardDataDownload';
 import type { CardDisclosure, CardDownload } from '@/lib/share/cardDisclosure';
 import { formatWindow } from '@/lib/studio/period';
 

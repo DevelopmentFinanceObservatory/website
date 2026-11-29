@@ -1,5 +1,5 @@
 import JsonLd from '@/components/atoms/JsonLd/JsonLd';
-import { CardData } from '@/components/molecules/CardData/CardData';
+import { CardData } from '@/components/organisms/CardData/CardData';
 import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
 
 /** The name a card's data download gives the card: its label beside a

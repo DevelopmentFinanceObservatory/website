@@ -1,6 +1,6 @@
 import styles from './ShareData.module.scss';
 
-import { CardData } from '@/components/molecules/CardData/CardData';
+import { CardData } from '@/components/organisms/CardData/CardData';
 import type { ShareRecord } from '@/lib/chat/apisShares';
 import type { ShareChartData } from '@/lib/studio/shareData';
 
