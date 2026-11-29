@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { SITE_ORIGIN } from '../../site.ts';
+import { sitemapPaths } from '../../sitemap.ts';
 import { sourceDataset } from '../dataset.ts';
 import type { SourceDoc } from '../graph.ts';
 
@@ -83,6 +85,7 @@ const IDS = docOf({
 const dataset = (doc: SourceDoc, dcid = 'dc/d/Test') =>
     JSON.parse(JSON.stringify(sourceDataset(dcid, doc)));
 
+// The source URL, citation, data URLs and import date stay out of the block.
 test('sourceDataset describes a fully documented source with its publisher as creator', () => {
     assert.deepEqual(dataset(IDS, 'provenance/WorldBankInternationalDebtStatistics'), {
         '@context': 'https://schema.org',
@@ -90,13 +93,9 @@ test('sourceDataset describes a fully documented source with its publisher as cr
         name: 'World Bank International Debt Statistics (IDS)',
         description: IDS_DESCRIPTION,
         url: 'https://developmentfinance.org/data/sources/provenance/WorldBankInternationalDebtStatistics',
-        sameAs: 'https://datacatalog.worldbank.org/search/dataset/0038015/international-debt-statistics',
         creator: { '@type': 'Organization', name: 'World Bank' },
         publisher: { '@type': 'Organization', name: 'World Bank' },
-        citation:
-            'International Debt Statistics by the World Bank, https://datacatalog.worldbank.org/search/dataset/0038015/international-debt-statistics, licensed under CC BY 4.0. Modified by The ONE Campaign.',
         license: 'https://datacatalog.worldbank.org/public-licenses?fragment=cc',
-        dateModified: '2026-11-12',
         temporalCoverage: '1970/2033',
         includedInDataCatalog: {
             '@type': 'DataCatalog',
@@ -108,35 +107,26 @@ test('sourceDataset describes a fully documented source with its publisher as cr
                 url: 'https://developmentfinance.org',
             },
         },
-        distribution: [
-            {
-                '@type': 'DataDownload',
-                contentUrl:
-                    'https://datacatalogfiles.worldbank.org/ddh-published/0038015/DR0092201/A_D.xlsx',
-            },
-            {
-                '@type': 'DataDownload',
-                contentUrl:
-                    'https://datacatalogfiles.worldbank.org/ddh-published/0038015/DR0092202/E_K.xlsx',
-            },
-        ],
     });
 });
 
 test('sourceDataset gives the page URL the sitemap lists, without a dcid: prefix', () => {
-    for (const dcid of [
-        'dc/d/WorldBank_WorldDevelopmentIndicators',
-        'dcid:dc/d/WorldBank_WorldDevelopmentIndicators',
-    ]) {
-        assert.equal(
-            dataset(IDS, dcid).url,
-            'https://developmentfinance.org/data/sources/dc/d/WorldBank_WorldDevelopmentIndicators',
-            dcid,
-        );
+    const ref = 'dc/d/WorldBank_WorldDevelopmentIndicators';
+    const listed = sitemapPaths({ docs: [], sourceIds: [ref], librarySlugs: null })
+        .filter((path) => path.startsWith('/data/sources/'))
+        .map((path) => `${SITE_ORIGIN}${path}`);
+
+    assert.deepEqual(listed, [
+        'https://developmentfinance.org/data/sources/dc/d/WorldBank_WorldDevelopmentIndicators',
+    ]);
+
+    for (const dcid of [ref, `dcid:${ref}`]) {
+        assert.equal(dataset(IDS, dcid).url, listed[0], dcid);
     }
 });
 
-test('sourceDataset gives no block for a document without a name', () => {
+test('sourceDataset gives no block without a canonical reference or for a document without a name', () => {
+    assert.equal(sourceDataset(null, IDS), null);
     assert.equal(sourceDataset('dc/d/Test', docOf({ details: { name_of_source: '  ' } })), null);
     assert.equal(sourceDataset('dc/d/Test', docOf({ details: { publisher: 'World Bank' } })), null);
 });
@@ -160,7 +150,6 @@ test('sourceDataset leaves out every property a thin document does not state', (
         'includedInDataCatalog',
         'name',
         'publisher',
-        'sameAs',
         'url',
     ]);
     assert.equal(dataset(unicef).creator.name, "United Nations Children's Fund (UNICEF)");
@@ -218,6 +207,11 @@ test('sourceDataset maps the stated licence', () => {
                 'https://www.imf.org/external/terms.htm',
             ],
         ],
+        // A URL holding a comma of its own splits only where the next URL starts.
+        [
+            { url: 'https://a.example.org/terms?v=1,2,https://b.example.org/terms' },
+            ['https://a.example.org/terms?v=1,2', 'https://b.example.org/terms'],
+        ],
         [{ type: 'Not stated' }, undefined],
         [
             { type: 'Terms of use', url: 'ftp://example.org/terms' },
@@ -235,59 +229,13 @@ test('sourceDataset maps the stated licence', () => {
     }
 });
 
-test('sourceDataset keeps a comma inside a data URL and drops one that is not http or is the source page', () => {
-    const sdmx =
-        'https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_OECD,/Q.....B1GQ......G1.?dimensionAtObservation=AllDimensions';
-    const oecd = dataset(docOf({ details: { name_of_source: 'OECD GDP', source_data_url: sdmx } }));
-
-    assert.deepEqual(
-        oecd.distribution.map(({ contentUrl }: { contentUrl: string }) => contentUrl),
-        [new URL(sdmx).href],
-    );
-
-    const local = dataset(
-        docOf({
-            details: {
-                name_of_source: 'A',
-                source_data_url: 'gs://bucket/a.csv',
-                source_url: 'www.example.org',
-            },
-        }),
-    );
-
-    assert.equal(local.distribution, undefined);
-    assert.equal(local.sameAs, undefined);
-
-    const page = 'https://www.insee.fr/en/statistiques/8333211?sommaire=8333329';
-    const france = dataset(
-        docOf({ details: { name_of_source: 'A', source_url: page, source_data_url: page } }),
-    );
-
-    assert.equal(france.sameAs, page);
-    assert.equal(france.distribution, undefined);
-});
-
-test('sourceDataset states dates and places only in forms schema.org reads', () => {
+test('sourceDataset states years and places only in forms schema.org reads', () => {
     const cases: [Fields, Record<string, unknown>][] = [
+        [{ details: {}, scope_and_units: { years_covered: '2021' } }, { temporalCoverage: '2021' }],
         [
-            {
-                details: {},
-                license: { last_update: '2026-10-12T15:27:14Z' },
-                scope_and_units: { years_covered: '2021' },
-            },
-            { dateModified: '2026-10-12T15:27:14Z', temporalCoverage: '2021' },
+            { details: {}, scope_and_units: { years_covered: 'since the 1970s' } },
+            { temporalCoverage: undefined },
         ],
-        [
-            {
-                details: {},
-                license: { last_update: 'October 2026' },
-                scope_and_units: { years_covered: 'since the 1970s' },
-            },
-            { dateModified: undefined, temporalCoverage: undefined },
-        ],
-        [{ details: {}, license: { last_update: '2026-13-45' } }, { dateModified: undefined }],
-        [{ details: {}, license: { last_update: '2026-02-30' } }, { dateModified: undefined }],
-        [{ details: {}, license: { last_update: '2024-02-29' } }, { dateModified: '2024-02-29' }],
         [
             { details: {}, scope_and_units: { countries: ['Kenya', 'Uganda'] } },
             {
