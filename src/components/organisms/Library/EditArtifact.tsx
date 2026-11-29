@@ -119,7 +119,7 @@ const EditArtifact = ({
     // The value the editor picked for each conflicting field.
     const [choices, setChoices] = useState<Partial<Record<EvergreenField, 'mine' | 'theirs'>>>({});
     // After a merge with no conflicting field: the fields it took from the
-    // latest version, and whether the draft now matches that version.
+    // latest version, and whether the draft matches that version.
     const [merged, setMerged] = useState<{
         taken: (keyof ArtifactText)[];
         matches: boolean;
@@ -159,7 +159,7 @@ const EditArtifact = ({
                 refusals !== null ||
                 differingFields(text, draftFrom).length > 0;
 
-            // An unsaved draft, a save still out and their messages stay.
+            // An unsaved draft, a save in flight and their messages stay.
             if (!unsaved) {
                 startFrom(newest());
             }

@@ -132,8 +132,10 @@
     font-family: var(--font-outfit);
     color: var(--color-charcoal);
 
+    // Empty, it leaves the flow so it adds no gap, and stays in the
+    // accessibility tree so a screen reader announces what fills it.
     &:empty {
-        display: none;
+        position: absolute;
     }
 }
 
