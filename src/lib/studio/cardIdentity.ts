@@ -77,15 +77,17 @@ export const currentCard = <TCard extends { id: string }>(
 
 /**
  * Whether card `id` has a card page: a card standing for it is on the canvas
- * and among the conversation's cards (`held`), which the page renders from.
- * A note the reader added is on the canvas only, so it has no page.
+ * and among the conversation's cards (`held`), and carries the facts
+ * (`info`) the page renders from (cardPageView). A note has none: one the
+ * reader added is on the canvas only, and one a save holds among the
+ * conversation's cards carries no `info`.
  */
 export const cardPageStands = (
     id: string,
-    held: readonly { id: string }[],
+    held: readonly { id: string; info?: unknown }[],
     canvasIds: readonly string[],
     replaced: Readonly<Record<string, string>>,
-): boolean => currentCard(id, held, replaced, new Set(canvasIds)) !== null;
+): boolean => Boolean(currentCard(id, held, replaced, new Set(canvasIds))?.info);
 
 /** A transcript message as the turn rule reads it: a prompt with its page
  *  turn, marked `edit` when it is a card change. */

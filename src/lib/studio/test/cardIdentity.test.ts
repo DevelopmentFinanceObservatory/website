@@ -71,11 +71,15 @@ test('the turns of card changes are the turns whose prompt is marked edit', () =
     );
 });
 
-test('a card page stands for a chat card on the canvas, and not for a reader note', () => {
-    const canvasIds = ['c3', 'x', 'note'];
+test('a card page stands for a chat card with facts on the canvas, and not for a note', () => {
+    const held = [{ id: 'c3', info: {} }, { id: 'x', info: {} }, { id: 'saved-note' }];
+    const canvasIds = ['c3', 'x', 'note', 'saved-note'];
 
-    assert.equal(cardPageStands('c3', cards, canvasIds, replaced), true);
-    assert.equal(cardPageStands('c1', cards, canvasIds, replaced), true);
-    assert.equal(cardPageStands('note', cards, canvasIds, replaced), false);
-    assert.equal(cardPageStands('c3', cards, ['x'], replaced), false);
+    assert.equal(cardPageStands('c3', held, canvasIds, replaced), true);
+    assert.equal(cardPageStands('c1', held, canvasIds, replaced), true);
+    // A note the reader added is on the canvas only.
+    assert.equal(cardPageStands('note', held, canvasIds, replaced), false);
+    // A note a save holds among the conversation's cards carries no facts.
+    assert.equal(cardPageStands('saved-note', held, canvasIds, replaced), false);
+    assert.equal(cardPageStands('c3', held, ['x'], replaced), false);
 });

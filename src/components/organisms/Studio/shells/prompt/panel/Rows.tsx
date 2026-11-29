@@ -11,6 +11,7 @@ import partStyles from './parts/parts.module.scss';
 import styles from './SessionPanel.module.scss';
 
 import Icon from '@/components/atoms/Icon/Icon';
+import { cardPageStands } from '@/lib/studio/cardIdentity';
 import { cardImageBlob, cardNode } from '@/lib/studio/cardImage';
 import { stepCount } from '@/lib/studio/plan';
 import type { CardRow, ChangedLine, PlanLine, SourceRow, StageRow } from '@/lib/studio/sessionView';
@@ -31,9 +32,9 @@ export const CardRowItem = ({ row, pointed = false }: { row: CardRow; pointed?: 
     const { canvas, panels, chat } = useStudioModel();
     const { show, fly } = usePanelNav();
     const widget = canvas.widgets.find((each) => each.id === row.id);
-    // A reader's note is on the canvas but not among the chat's cards, so it
-    // has no page; its row flies to the note.
-    const hasPage = chat.widgets.some((each) => each.id === row.id);
+    // A note has no page (cardPageStands), so its row flies to the note. The
+    // row's card is on the canvas, so the rule reads the chat's cards alone.
+    const hasPage = cardPageStands(row.id, chat.widgets, [row.id], {});
     const open = () => {
         if (hasPage) show({ kind: 'card', id: row.id }, `more:${row.id}`);
         else fly(row.id);
