@@ -156,7 +156,7 @@
 // the link keeps the closed colour, which passes 4.5:1 on every ground it
 // sits on, and takes the frame's colour in its underline.
 .changeOpen {
-    text-decoration-color: var(--sp-run);
+    text-decoration-color: var(--color-sage-dark);
     text-decoration-thickness: 2px;
 }
 
@@ -196,15 +196,18 @@
 // ---- the picker
 
 // The frame never outgrows the visible panel, so `Apply` stays in view: the
-// choices scroll inside it (`.placeList`) and the foot stays put.
+// choices scroll inside it (`.placeList`) and the foot stays put. The open
+// picker carries the selected card's mark (Whiteboard), 2 px of sage, and
+// `--sp-run` marks what is running. The padding gives up the border's second
+// pixel, so the frame keeps its size.
 .picker {
     display: flex;
     flex-direction: column;
     gap: rem(8);
     box-sizing: border-box;
     max-height: calc(100cqh - #{rem(96)});
-    padding: rem(8);
-    border: 1px solid var(--sp-run);
+    padding: rem(7);
+    border: 2px solid var(--color-sage-dark);
     border-radius: rem(6);
 
     > :not(.pickerFoot) {
