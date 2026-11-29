@@ -766,6 +766,18 @@ describe('remove and rename', () => {
         assert.deepEqual(state.size.fresh, { w: 17, h: 8 });
         assert.equal(state.size.s1, undefined);
     });
+
+    test('a replacement keeps the height a reader gave a content card, within its band', () => {
+        const flex = { min: 9, max: 14, ideal: 9 };
+        const one: RowsState = { rows: [[['c']]], size: { c: { w: 26, h: 12 } }, drawn: {} };
+        const padded = setHeight(fit(one, 'c', report(9, { shaped: false, flex })), 'c', 12);
+        const fresh = rename(padded, 'c', 'fresh');
+        assert.deepEqual(fresh.size.fresh, { w: 26, h: 12, pad: 3 });
+        const same = fit(fresh, 'fresh', report(9, { shaped: false, flex }));
+        assert.deepEqual([same.size.fresh.h, same.size.fresh.pad], [12, 3]);
+        const tight = fit(fresh, 'fresh', report(9, { shaped: false, flex: { ...flex, max: 10 } }));
+        assert.deepEqual([tight.size.fresh.h, tight.size.fresh.pad], [10, 1]);
+    });
 });
 
 describe('drag', () => {

@@ -590,15 +590,21 @@ export const remove = (state: RowsState, id: string): RowsState => {
     return { ...next, rows: detach(state.rows, id).rows };
 };
 
-/** Puts `to` in the place of `from`, at its width. */
+/**
+ * Puts `to` in the place of `from`, at its width and height. A pad the
+ * reader set comes with it, and the first fit of `to` holds the pad within
+ * the band `to` reports.
+ */
 export const rename = (state: RowsState, from: string, to: string): RowsState => {
     const size = state.size[from];
     if (!size || from === to) return state;
     if (state.size[to]) return remove(state, from);
     const gone = remove(state, from);
+    const next: CardSize = { w: size.w, h: size.h };
+    if (size.pad) next.pad = size.pad;
     return {
         rows: state.rows.map((row) => row.map((cell) => cell.map((id) => (id === from ? to : id)))),
-        size: { ...gone.size, [to]: { w: size.w, h: size.h } },
+        size: { ...gone.size, [to]: next },
         drawn: gone.drawn,
     };
 };
