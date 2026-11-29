@@ -1,6 +1,7 @@
 @use "variables" as *;
 @use "mixins" as *;
 @use "../shells/prompt/textFloor" as *;
+@use "slotMotion" as *;
 
 // The whiteboard sheet: carries its own grid pattern (so lines scroll with
 // the cards) and hosts absolutely-placed cards pinned to exact cells. It is
@@ -64,7 +65,7 @@
     border: 1px solid var(--color-sage-dark);
     border-radius: rem(6);
     transition:
-        translate 240ms cubic-bezier(0.23, 1, 0.32, 1),
+        translate $slot-dur $slot-ease,
         width 0.2s $ease-out,
         height 0.2s $ease-out;
     animation: marker-in 0.15s ease-out;
@@ -93,7 +94,7 @@
     top: 0;
     left: 0;
     transition:
-        translate 240ms cubic-bezier(0.23, 1, 0.32, 1),
+        translate $slot-dur $slot-ease,
         width 0.2s $ease-out,
         height 0.2s $ease-out,
         opacity 0.3s ease;
@@ -208,11 +209,15 @@
     // set after release too, so the settle spins around the same point.
     transform-origin: var(--grab-x, 50%) var(--grab-y, 50%);
 
-    // The release settle: angle and scale ease back on the same
-    // curve/duration as the slot's position, so the drop is one motion.
+    // The release settle: angle and scale ease back on the slot's clock, so
+    // the drop is one motion. Under reduced motion they snap back.
     transition:
-        rotate 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-        scale 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+        rotate $slot-dur $slot-ease,
+        scale $slot-dur $slot-ease;
+
+    @media (prefers-reduced-motion: reduce) {
+        transition: none;
+    }
 }
 
 // An editable card moves by a press anywhere but its controls, which keep
@@ -273,13 +278,22 @@ $prompt-arrive: 240ms;
     // The opacity is a transition, so an outline that leaves while it fades
     // in turns back from the opacity it has reached.
     transition:
-        translate 240ms cubic-bezier(0.23, 1, 0.32, 1),
+        translate $slot-dur $slot-ease,
         width 0.2s $ease-out,
         height 0.2s $ease-out,
         opacity 200ms $ease-out;
 
     @starting-style {
         opacity: 0;
+    }
+
+    // Under reduced motion an outline jumps to its place and keeps its fade.
+
+    @media (prefers-reduced-motion: reduce) {
+        transition:
+            width 0.2s $ease-out,
+            height 0.2s $ease-out,
+            opacity 200ms $ease-out;
     }
 }
 
@@ -353,7 +367,8 @@ $prompt-arrive: 240ms;
         animation: none;
     }
 
-    .coming {
+    // On the Prompt canvas an outline also appears and goes at once.
+    .boardPrompt .coming {
         transition: none;
     }
 }
