@@ -93,12 +93,13 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
     // Each data card the artifact shows (`cachedCardLoad`), with its lead,
     // source line and, where its values make rows, its table, Dataset block
     // and ./data.csv address.
-    const { charts: chartData, complete: chartsComplete } = await libraryChartRead(
-        sharesBackendFor(await headers()),
-        found.artifact,
-        SITE_ORIGIN,
-        { waitUntil: after },
-    );
+    const {
+        charts: chartData,
+        complete: chartsComplete,
+        storedCredits,
+    } = await libraryChartRead(sharesBackendFor(await headers()), found.artifact, SITE_ORIGIN, {
+        waitUntil: after,
+    });
 
     return (
         <main>
@@ -106,6 +107,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
                 artifact={found.artifact}
                 chartData={chartData}
                 chartsComplete={chartsComplete}
+                storedCredits={storedCredits}
                 origin={SITE_ORIGIN}
                 accessed={new Date()}
                 replacements={replacements}

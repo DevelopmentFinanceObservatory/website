@@ -10,6 +10,7 @@ import describedChart from '../../studio/test/fixtures/descriptions/envelope-lin
 import computedCredited from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
 import computedOlder from '../../studio/test/fixtures/descriptions/description-computed-quotient.json' with { type: 'json' };
 import { recentRows, withRowBudget } from '../../share/cardFacts.ts';
+import type { LibraryCardCite } from '../artifact.ts';
 import {
     chartDataOf,
     libraryChartData,
@@ -26,6 +27,7 @@ const artifact = {
     title: 'Health expenditure per capita',
     description: 'Health expenditure per person across three countries.',
     sources: [{ name: 'World Development Indicators', url: '/data/sources/wdi' }],
+    cardCites: [] as LibraryCardCite[],
 };
 const ORIGIN = 'https://developmentfinance.org';
 const CSV = '/library/health-expenditure/data.csv';
@@ -1726,5 +1728,46 @@ test("the embed text route answers a snapshot chart's full text, and 404 without
             [missing.status, missing.cache, missing.body.code],
             [404, 'no-store', 'not_found'],
         );
+    }
+});
+
+test("a canvas's embed text credits a refused card by its stored citation, else is incomplete", async () => {
+    const shares = shareBackend(
+        'live',
+        {
+            kind: 'canvas',
+            slots: [1, 2],
+            widgets: [
+                { id: 'spend', kind: 'chart', turn: 1, slot: 0 },
+                { id: 'rows', kind: 'table', turn: 1, slot: 1 },
+            ],
+        },
+        (n) =>
+            n === 1
+                ? Response.json({ code: 'frame_unavailable', retryable: false }, { status: 404 })
+                : Response.json(slotBody('2023', 'unknown', countryTable('2022'))),
+    );
+    const canvas = { ...artifact, kind: 'canvas', mode: 'live' } as const;
+    const embedText = async (cardCites: LibraryCardCite[]) =>
+        (await libraryEmbedTextResponse(shares, { ...canvas, cardCites }, ORIGIN)).json();
+    const rows = { sources: ['World Development Indicators'], title: 'Spending by country' };
+
+    assert.deepEqual(await embedText([{ sources: ['OECD CRS'], title: 'Health ODA' }, rows]), {
+        lines: ['Sources: World Development Indicators and OECD CRS.'],
+        links: [{ label: 'Latest data', href: '/library/health-expenditure' }],
+        complete: true,
+    });
+
+    // A citation in the source's own words names no source, and an artifact
+    // may hold no citations.
+    for (const cardCites of [
+        [{ text: 'OECD (2026)', title: 'Health ODA' }, rows],
+        [],
+    ] satisfies LibraryCardCite[][]) {
+        assert.deepEqual(await embedText(cardCites), {
+            lines: [],
+            links: [{ label: 'Latest data', href: '/library/health-expenditure' }],
+            complete: false,
+        });
     }
 });

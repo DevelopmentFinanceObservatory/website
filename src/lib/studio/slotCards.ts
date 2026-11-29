@@ -222,12 +222,10 @@ const pageCardOf = (record: ShareRecord, widget: PayloadWidget): PageCard | null
 export const pageCards = (record: ShareRecord): PageCard[] =>
     pageWidgets(record).flatMap((widget) => pageCardOf(record, widget) ?? []);
 
-/** The cards of `pageCards` the share's page shows, in the order its canvas
- *  shows them (`savedCanvasWidgetsOf`, as the embed reads the saved canvas).
- *  A card share shows the first card its canvas shows, and none when that
- *  card is a note. */
-export const shownPageCards = (record: ShareRecord): PageCard[] => {
-    const held = new Map(pageCards(record).map((card) => [card.id, card]));
+// The widgets the share's page shows, in the order its canvas shows them
+// (`savedCanvasWidgetsOf`, as the embed reads the saved canvas): a card
+// share's first, and every one a canvas shows.
+const shownWidgets = (record: ShareRecord) => {
     const shown = savedCanvasWidgetsOf(
         savedOf(
             record,
@@ -238,9 +236,28 @@ export const shownPageCards = (record: ShareRecord): PageCard[] => {
         ),
     );
 
-    return (record.kind === 'card' ? shown.slice(0, 1) : shown).flatMap(
-        ({ id }) => held.get(id) ?? [],
+    return record.kind === 'card' ? shown.slice(0, 1) : shown;
+};
+
+/** The cards of `pageCards` the share's page shows, in the order its canvas
+ *  shows them (`savedCanvasWidgetsOf`, as the embed reads the saved canvas).
+ *  A card share shows the first card its canvas shows, and none when that
+ *  card is a note. */
+export const shownPageCards = (record: ShareRecord): PageCard[] => {
+    const held = new Map(pageCards(record).map((card) => [card.id, card]));
+
+    return shownWidgets(record).flatMap(({ id }) => held.get(id) ?? []);
+};
+
+/** The ids of the data cards the share's page shows, held or stored, in the
+ *  order of `shownPageCards`. A Library artifact keeps one citation per
+ *  such card, in this order, from its publish (`LibraryArtifact.cardCites`). */
+export const shownDataCardIds = (record: ShareRecord): string[] => {
+    const data = new Set(
+        pageWidgets(record).flatMap(({ id, kind }) => (kind === 'text' ? [] : [id])),
     );
+
+    return shownWidgets(record).flatMap(({ id }) => (data.has(id) ? [id] : []));
 };
 
 export { drawSlotCard } from '../share/cardLoad.ts';

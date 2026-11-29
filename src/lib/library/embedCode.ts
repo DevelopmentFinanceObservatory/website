@@ -11,7 +11,9 @@
  * table is drawn on; a live artifact's names no card or frame, so it serves
  * the slot's current file once the pinned frame has gone. A canvas gets one
  * source line for all its cards and the page link alone, since one sentence
- * cannot stand for a canvas. A card with no rows has no CSV link. When the
+ * cannot stand for a canvas. The line credits a card whose read was refused
+ * by the sources its citation kept (`storedCredits`), since the embed still
+ * shows that card. A card with no rows has no CSV link. When the
  * page's read of a card failed or was late (`complete` false) the text is
  * the page link alone, since the cards it has would credit only some of the
  * sources.
@@ -51,11 +53,15 @@ const isText = (line: string | null): line is string => !!line;
 export const libraryEmbedTextPath = (slug: string): string => `${artifactPath(slug)}/embed-text`;
 
 /** The text after `artifact`'s frame, from `charts`, the cards its page
- *  shows, and whether the page read every card (`complete`). */
+ *  shows, the stored credits of a canvas's refused cards, and whether the
+ *  page read every card (`complete`). */
 export const libraryEmbedText = (
     artifact: EmbedArtifact,
     charts: EmbedCharts,
-    { complete }: { complete: boolean },
+    {
+        complete,
+        storedCredits = [],
+    }: { complete: boolean; storedCredits?: LibraryChartData['credits'] },
 ): EmbedFallback => {
     const snapshot = artifact.mode === 'snapshot';
     const page = {
@@ -64,14 +70,14 @@ export const libraryEmbedText = (
     };
     const [chart] = charts;
 
-    if (!complete || !chart) {
-        return { lines: [], links: [page], complete };
-    }
-
-    if (artifact.kind === 'canvas') {
-        const line = sourceLineOf(charts.flatMap(({ credits }) => credits));
+    if (complete && artifact.kind === 'canvas') {
+        const line = sourceLineOf([...charts.flatMap(({ credits }) => credits), ...storedCredits]);
 
         return { lines: line ? [line] : [], links: [page], complete };
+    }
+
+    if (!complete || !chart) {
+        return { lines: [], links: [page], complete };
     }
 
     const csv = chart.csvHref && (snapshot ? chart.csvHref : unpinned(chart.csvHref));

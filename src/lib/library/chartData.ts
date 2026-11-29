@@ -61,7 +61,12 @@ import {
 } from '../share/cardLoad.ts';
 import { formatPeriod } from '../studio/period.ts';
 import { problem, type ProblemStatus } from '../proxy/problem.ts';
-import { REQUEST_REFUSALS, shownPageCards, slotPinOfQuery } from '../studio/slotCards.ts';
+import {
+    REQUEST_REFUSALS,
+    shownDataCardIds,
+    shownPageCards,
+    slotPinOfQuery,
+} from '../studio/slotCards.ts';
 import { DFO_ORGANIZATION, SITE_NAME, SITE_ORIGIN } from '../site.ts';
 import {
     clip,
@@ -96,7 +101,7 @@ const OPEN_CACHE = 'public, max-age=300, must-revalidate';
 
 type ChartArtifact = Pick<
     LibraryArtifact,
-    'slug' | 'shareId' | 'title' | 'description' | 'sources'
+    'slug' | 'shareId' | 'title' | 'description' | 'sources' | 'cardCites'
 >;
 
 type Source = { '@type': 'Dataset'; name: string; url?: string; license?: Licence };
@@ -122,13 +127,16 @@ type Dataset = {
 /**
  * A card of a share's page that draws from a slot, as the share's entry
  * keeps it: its payload id, its place among the cards the page shows (from
- * 1), its read's target (`slotTargetOf`), the card the page holds until the
- * slot fills it, and the title the share saved for it. Plain JSON, so the
- * cache can hold it.
+ * 1), its place among every data card the page shows, held or stored (from
+ * 0, `shownDataCardIds`), which indexes the artifact's `cardCites`, its
+ * read's target (`slotTargetOf`), the card the page holds until the slot
+ * fills it, and the title the share saved for it. Plain JSON, so the cache
+ * can hold it.
  */
 export type ShareCard = {
     id: string;
     position: number;
+    cite: number;
     target: SlotTarget;
     held: Widget;
     title: string | null;
@@ -294,6 +302,7 @@ export const readShareCards = async (
     }
 
     const { payload } = share;
+    const dataIds = shownDataCardIds(share);
 
     return {
         cards: shownPageCards(share).flatMap((page, index) => {
@@ -304,6 +313,7 @@ export const readShareCards = async (
                       {
                           id: page.id,
                           position: index + 1,
+                          cite: dataIds.indexOf(page.id),
                           target,
                           held: page.held,
                           title: savedTitle(payload, page.id) ?? null,
@@ -549,6 +559,20 @@ export const chartDataOf = (
     };
 };
 
+// The sources `card` credits by its citation as the artifact kept it at
+// publish (`publishedCite`), or null when the citation names none, as one in
+// the source's own words does, or the artifact holds no citation for it.
+const storedCreditsOf = (
+    { cardCites }: ChartArtifact,
+    card: ShareCard,
+): LibraryChartData['credits'] | null => {
+    const cite = cardCites[card.cite];
+
+    return cite && 'sources' in cite && cite.sources.length
+        ? cite.sources.map((name) => ({ name }))
+        : null;
+};
+
 /**
  * What the page shows of each data card a Library artifact shows (`chartDataOf`), from each card's
  * load (`cachedCardLoad`), in page order. Each table is cut to the rows `withRowBudget` keeps. A
@@ -558,7 +582,10 @@ export const chartDataOf = (
  * misses the deadline goes on to fill the cache, until `fillMs` after its batch started, and
  * `waitUntil` receives it so the server keeps running it after the response. A read still queued
  * at `fillMs` makes no request. `complete` is false when the share's read or any card's failed or
- * was late, so what the page shows may leave a card out.
+ * was late, so what the page shows may leave a card out. A canvas card whose read is refused for
+ * good shows no values, and its sources are the ones its citation named at publish
+ * (`storedCreditsOf`), in `storedCredits`, so the embed's source line still credits it. `complete`
+ * is false too when such a card's citation names none.
  */
 export const libraryChartRead = async (
     backend: SharesBackend,
@@ -573,7 +600,11 @@ export const libraryChartRead = async (
         fillMs?: number;
         waitUntil?: (pending: Promise<unknown>) => void;
     } = {},
-): Promise<{ charts: LibraryChartData[]; complete: boolean }> => {
+): Promise<{
+    charts: LibraryChartData[];
+    complete: boolean;
+    storedCredits: LibraryChartData['credits'];
+}> => {
     const { shareId } = artifact;
     const started = Date.now();
     const unavailable = (code: string, card?: string) => {
@@ -614,7 +645,7 @@ export const libraryChartRead = async (
             );
             unavailable('page_deadline');
 
-            return { charts: [], complete: false };
+            return { charts: [], complete: false, storedCredits: [] };
         }
 
         const loads = await loadCards(share.cards, read, {
@@ -636,6 +667,12 @@ export const libraryChartRead = async (
             return chartOf(card, load) ?? [];
         });
         const { single } = share;
+        // A canvas card refused for good: what its citation credits, or null.
+        const refused = single
+            ? []
+            : share.cards.flatMap((card, index) =>
+                  loads[index]?.state === 'refused' ? [storedCreditsOf(artifact, card)] : [],
+              );
         // From the cards the share shows, so a card that failed or was late
         // leaves the others' names in place.
         const labelled = share.cards.length > 1;
@@ -651,7 +688,10 @@ export const libraryChartRead = async (
                     )
                     .filter(({ rows, lead, sourceLine }) => rows.length || lead || sourceLine),
             ),
-            complete: loads.every(({ state }) => state !== 'unavailable'),
+            complete:
+                loads.every(({ state }) => state !== 'unavailable') &&
+                refused.every((credits) => credits !== null),
+            storedCredits: refused.flatMap((credits) => credits ?? []),
         };
     } catch (error) {
         if (!isReadFailure(error)) {
@@ -660,7 +700,7 @@ export const libraryChartRead = async (
 
         unavailable(error.code);
 
-        return { charts: [], complete: false };
+        return { charts: [], complete: false, storedCredits: [] };
     } finally {
         clearTimeout(timer);
     }
@@ -695,14 +735,14 @@ export const libraryEmbedTextResponse = async (
         });
     }
 
-    const { charts, complete } = await libraryChartRead(backend, artifact, origin, {
+    const { charts, complete, storedCredits } = await libraryChartRead(backend, artifact, origin, {
         deadlineMs: FILL_DEADLINE_MS,
         fillMs: FILL_DEADLINE_MS,
         waitUntil,
     });
 
     // Only the page's Embed asks it, so search engines leave it unindexed.
-    return Response.json(libraryEmbedText(artifact, charts, { complete }), {
+    return Response.json(libraryEmbedText(artifact, charts, { complete, storedCredits }), {
         headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
     });
 };

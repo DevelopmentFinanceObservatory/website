@@ -235,7 +235,9 @@ const useNoteStripReserve = (
 // the handshake that hands the foot over. The embed tells the page the foot
 // whenever the foot changes and when the page asks for the height, and
 // returns true once the page acknowledges it, so the embed hides its strip.
-// The strip's height is measured while it is drawn and sent with each foot.
+// The strip stays laid out once hidden (`.measured`), so a ResizeObserver
+// follows its height as the line changes or the frame's width does, and each
+// change sends the foot again with the height the current line takes.
 // The embed writes the card's PNG when the page asks for the picture. The
 // card is the root's one `article`. Messages go to, and come only from, a
 // parent on the site's own origin, so any other framer gets no foot and the
@@ -253,23 +255,39 @@ const useHostFoot = ({
 }): boolean => {
     const { note, image } = foot;
     const [drawn, setDrawn] = useState(false);
-    const stripRef = useRef(0);
+    const [stripHeight, setStripHeight] = useState(0);
+
+    useLayoutEffect(() => {
+        const strip = enabled && note ? rootRef.current?.querySelector('[data-live-note]') : null;
+
+        if (!strip) {
+            return undefined;
+        }
+
+        const measured = new ResizeObserver(([entry]) => {
+            if (entry) {
+                setStripHeight(
+                    entry.borderBoxSize?.[0]?.blockSize ??
+                        entry.target.getBoundingClientRect().height,
+                );
+            }
+        });
+
+        setStripHeight(strip.getBoundingClientRect().height);
+        measured.observe(strip);
+
+        return () => measured.disconnect();
+    }, [enabled, rootRef, note]);
 
     useEffect(() => {
         if (!enabled || window.parent === window) {
             return undefined;
         }
 
-        const strip = rootRef.current?.querySelector(`.${CSS.escape(styles.noteStrip)}`);
-
-        if (strip) {
-            stripRef.current = strip.getBoundingClientRect().height;
-        }
-
         const origin = window.location.origin;
         const post = (message: unknown) => window.parent.postMessage(message, origin);
         const postFoot = () =>
-            post(embedFootMessage({ note, strip: note ? stripRef.current : 0, image }));
+            post(embedFootMessage({ note, strip: note ? stripHeight : 0, image }));
         const photograph = async () => {
             const node = rootRef.current?.querySelector('article');
 
@@ -305,7 +323,7 @@ const useHostFoot = ({
         postFoot();
 
         return () => window.removeEventListener('message', onMessage);
-    }, [enabled, rootRef, note, image, title]);
+    }, [enabled, rootRef, note, stripHeight, image, title]);
 
     return enabled && drawn;
 };
@@ -506,8 +524,12 @@ const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?
                 />
             )}
 
-            {strip && (
-                <LiveNote live={live} dataThrough={dataThrough} className={styles.noteStrip} />
+            {noted && (
+                <LiveNote
+                    live={live}
+                    dataThrough={dataThrough}
+                    className={classNames(styles.noteStrip, hostDraws && styles.measured)}
+                />
             )}
 
             <CardInfoPanel

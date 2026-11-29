@@ -21,6 +21,7 @@ const artifact: {
     title: string;
     description: string;
     sources: { name: string; url: string }[];
+    cardCites: [];
 } = {
     slug: 'life-expectancy-in-kenya',
     shareId: 'Ab3dEf7h',
@@ -29,6 +30,7 @@ const artifact: {
     title: 'Life expectancy in Kenya',
     description: 'Life expectancy at birth.',
     sources: [{ name: 'World Development Indicators', url: '/data/sources/wdi' }],
+    cardCites: [],
 };
 
 // A chart of `artifact`'s share, as the page draws it.

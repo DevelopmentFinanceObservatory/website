@@ -110,7 +110,9 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
  * canvas.
  *
  * `chartsComplete` is false when a card's read failed or was late, so the
- * embed code leaves out the source line. `origin` is the site's own, for
+ * embed code leaves out the source line. `storedCredits` are the sources a
+ * canvas card refused for good credits by its stored citation, which the
+ * embed code's source line names beside the cards in `chartData`. `origin` is the site's own, for
  * the citation. `accessed` is the day the
  * page was rendered, which the citation names. `replacements` gives an admin
  * the Edit button under the two actions, with the artifacts on show its
@@ -120,6 +122,7 @@ const LibraryArtifact = ({
     artifact,
     chartData,
     chartsComplete,
+    storedCredits,
     origin,
     accessed,
     replacements,
@@ -127,6 +130,7 @@ const LibraryArtifact = ({
     artifact: Artifact;
     chartData: readonly ChartData[];
     chartsComplete: boolean;
+    storedCredits: ChartData['credits'];
     origin: string;
     accessed: Date;
     replacements?: readonly ReplacementChoice[];
@@ -184,6 +188,7 @@ const LibraryArtifact = ({
                             canvas={artifact.kind === 'canvas'}
                             fallback={libraryEmbedText(artifact, chartData, {
                                 complete: chartsComplete,
+                                storedCredits,
                             })}
                             fallbackPath={libraryEmbedTextPath(artifact.slug)}
                         />
