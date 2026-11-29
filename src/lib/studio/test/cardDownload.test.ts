@@ -208,10 +208,22 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
         await fetchCardData(REF, options, { shared: sharedCardAddress(share, 'cmp_9f8e') });
     }
 
+    // A Library page's card names the card and frame it drew.
+    await fetchCardData(REF, options, {
+        shared: {
+            ...SHARED,
+            pin: {
+                card: { component_id: 'cmp_9f8e', revision: 4 },
+                frame: { spec_id: 'spec_aid', content_version: 'cv 2' },
+            },
+        },
+    });
+
     assert.deepEqual(asked, [
         '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false',
         '/api/presentation/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
         '/api/presentation/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
+        '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false&component_id=cmp_9f8e&revision=4&spec_id=spec_aid&content_version=cv+2',
     ]);
 });
 

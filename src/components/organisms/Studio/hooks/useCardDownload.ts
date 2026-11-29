@@ -22,12 +22,15 @@ import {
  * route, or over the share's data route when `shared` names the card on a
  * share. Either route takes a format and the bundle flag only, so the
  * sheet offers no extra columns, and keeps its choices for this card only.
- * A saved file records `studio.download` with the card's `kind`.
+ * A saved file records `studio.download` with the card's `kind` and
+ * `source`, the page the sheet is on: `card` for Studio and its shares, with
+ * the Studio layout, and `library` for a Library artifact page.
  */
 export const useCardDownload = (
     ref: CardRef,
     kind: Widget['kind'],
     shared: SharedCardAddress | null = null,
+    source: 'card' | 'library' = 'card',
 ): DownloadSheetState => {
     const [format, setFormat] = useState<DatasetFormat>('csv');
     const [bundle, setBundle] = useState(true);
@@ -44,15 +47,20 @@ export const useCardDownload = (
             const { blob, fileName } = await fetchCardData(ref, { format, bundle }, { shared });
 
             downloadBlob(blob, fileName);
-            track('studio.download', {
+            const props = {
                 format,
                 bundle,
                 kind,
                 cardId: ref.component_id,
                 shared: shared !== null,
-                source: 'card',
-                variant,
-            } satisfies StudioDownloadProps);
+            };
+
+            track(
+                'studio.download',
+                (source === 'library'
+                    ? { ...props, source }
+                    : { ...props, source, variant }) satisfies StudioDownloadProps,
+            );
         } catch (caught) {
             setError(
                 caught instanceof CardDownloadError ? caught.message : cardDownloadMessage(null),

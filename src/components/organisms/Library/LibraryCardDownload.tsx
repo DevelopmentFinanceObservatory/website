@@ -5,19 +5,22 @@ import { useState } from 'react';
 import styles from './LibraryArtifact.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
-import CardDownload from '@/components/organisms/CardDownload/CardDownload';
+import { CardRows } from '@/components/organisms/CardDownload/CardDownload';
 import Modal from '@/components/molecules/Modal/Modal';
-import type { Widget } from '@/lib/chat/widgets';
+import type { CardRef, Widget } from '@/lib/chat/widgets';
 import type { SharedCardAddress } from '@/lib/studio/cardDownload';
 
 /** Download data for one Library card: Studio's Download Data sheet, over
- *  the share's data route for the slot that draws the card. */
+ *  the share's data route for the slot that draws the card, pinned to the
+ *  card and frame the page drew. */
 export const LibraryCardDownload = ({
-    widget,
+    kind,
+    cardRef,
     shared,
     label,
 }: {
-    widget: Widget;
+    kind: Widget['kind'];
+    cardRef: CardRef;
     shared: SharedCardAddress;
     label: string | null;
 }) => {
@@ -34,7 +37,15 @@ export const LibraryCardDownload = ({
                 Download data
             </Button>
             <Modal open={open} onOpenChange={setOpen} title="Download Data" fit>
-                {open && <CardDownload widget={widget} shared={shared} />}
+                {open && (
+                    <CardRows
+                        cardRef={cardRef}
+                        kind={kind}
+                        info={null}
+                        shared={shared}
+                        source="library"
+                    />
+                )}
             </Modal>
         </>
     );

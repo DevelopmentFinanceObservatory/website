@@ -761,7 +761,10 @@ export const REQUEST_REFUSALS = [400, 404, 422] as const satisfies readonly Prob
 
 // The statuses a data file's refusal answers under as dfo-apis gave them:
 // the request refusals, and 410, a slot or frame gone for good.
-const PASSED_REFUSALS = [...REQUEST_REFUSALS, 410] as const satisfies readonly ProblemStatus[];
+export const PASSED_REFUSALS = [
+    ...REQUEST_REFUSALS,
+    410,
+] as const satisfies readonly ProblemStatus[];
 
 type Failure = { code: string; retryable?: boolean; status?: number; retryAfterS?: number };
 
@@ -795,6 +798,22 @@ export const readFailureResponse = ({
     });
 };
 
+// Whether slot `slot` answers a read naming `pin` with the pin's card drawn
+// on the pin's frame (`servesTarget`). The data route's file carries no frame
+// of its own, so this read is what holds dfo-apis to the pin.
+const slotServesPin = async (
+    shares: SharesBackend,
+    shareId: string,
+    slot: number,
+    pin: SlotPin,
+): Promise<boolean> => {
+    const read = await readSlotCard(shares, shareId, slot, { pin });
+
+    return (
+        read.body !== null && servesTarget({ slot, ...pin }, read, componentReadOf(read.body).card)
+    );
+};
+
 /**
  * `GET /api/share/[id]/cards/[cardId]/data?slot=&format=&bundle=[&component_id=&revision=&spec_id=&content_version=]`.
  * 404 without a slot. The rows of the card slot `slot` draws, in every
@@ -803,7 +822,9 @@ export const readFailureResponse = ({
  * the one pinned), or, with all four pin values, on that card and frame,
  * which dfo-apis serves only when the slot served the card on it (404
  * `frame_not_served` otherwise, 410 `frame_expired` for a frame DFO no
- * longer holds). Some of the four without the others, or a revision that
+ * longer holds). A pinned request first reads the slot's card on the pin
+ * (`slotServesPin`), and a reply of another card or frame is 502
+ * `backend_invalid`, with no file read. Some of the four without the others, or a revision that
  * is not a whole number from 1, is 400 `request_invalid`. The route's
  * defaults are the component export's (a CSV bundle), and the request names
  * both explicitly, so the file is the one the browser asked for. dfo-apis
@@ -834,11 +855,17 @@ export const slotDataResponse = async (
         );
     }
 
+    const { pin } = pinned;
+
     try {
+        if (pin && !(await slotServesPin(shares, shareId, slot, pin))) {
+            return readFailureResponse({ code: 'backend_invalid' });
+        }
+
         const upstream = await readSlotFile(shares, shareId, slot, {
             format: query.get('format') ?? 'csv',
             bundle: query.get('bundle') ?? 'true',
-            pin: pinned.pin,
+            pin,
         });
         const headers = new Headers(NO_STORE);
 
