@@ -35,12 +35,14 @@ $tint: color-mix(
 
 // Holds the scrolling table and the fade on its right edge, which stops
 // above the sideways scrollbar (its height comes inline as --scrollbar).
-// Its width is the container a row label's cap is measured against.
+// Its width is the container a row label's cap is measured against. It
+// keeps the table's own height, so space the card holds past it gathers at
+// the foot and the scrollbar stays under the last row.
 .tableFrame {
     position: relative;
     container-type: inline-size;
     display: flex;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     flex-direction: column;
     min-height: 0;
 
@@ -64,12 +66,12 @@ $tint: color-mix(
     opacity: 1;
 }
 
-// Rows past the card's height scroll inside it; columns past its width
-// scroll sideways under a thin bar.
+// Columns past the card's width scroll sideways under a thin bar. The card
+// shows whole rows (TableCard), so nothing scrolls up and down.
 .tableWrap {
     flex: 1 1 auto;
     min-height: 0;
-    overflow: auto;
+    overflow: auto hidden;
     scrollbar-color: var(--th-caption, var(--color-gray-1500)) $tint;
     scrollbar-width: thin;
 

@@ -80,8 +80,10 @@
 }
 
 // The stat card: rem(20) between title and number (others keep the base
-// gap), and its text caps at rem(188) so it wraps clear of the pin.
+// gap). It is the `stat-card` container whose width decides how its foot
+// wraps (CardChrome.module.scss).
 .cardStat {
+    container: stat-card / inline-size;
     gap: rem(20);
 
     .cardTitle {

@@ -8,6 +8,7 @@ import {
     type RowsState,
     shownHeight,
 } from '../../../components/organisms/Studio/canvas/rows.ts';
+import { KEY_NUMBER_ONE_LINE_W } from '../../../components/organisms/Studio/canvas/layout.ts';
 import {
     levelRows,
     readyRows,
@@ -22,10 +23,12 @@ const RANGES = {
     line: { min: 16, max: 34 },
     bars: { min: 16, max: 34 },
     table: { min: 16, max: 34 },
-    key: { min: 18, max: 26 },
+    key: { min: 12, max: 26 },
     note: { min: 10, max: 24 },
 };
 type Kind = keyof typeof RANGES;
+// The narrowest width Tidy squeezes each kind to, as `tidyFloor` gives it.
+const floorOf = (kind: Kind) => (kind === 'key' ? KEY_NUMBER_ONE_LINE_W : RANGES[kind].min);
 
 // A card spec: [id, kind, w, h]. A line chart narrower than its minimum is a
 // sparkline.
@@ -47,6 +50,7 @@ function board(rows: Spec[][][]): { state: RowsState; ctx: (cols: number) => Tid
     const ctx = (cols: number): TidyContext => ({
         cols,
         widthRange: (id) => RANGES[kinds[id]],
+        floor: (id) => floorOf(kinds[id]),
         small: (id) => kinds[id] === 'key' || kinds[id] === 'note',
         sparkline: (id) => kinds[id] === 'line' && state.size[id].w < RANGES.line.min,
     });
@@ -73,7 +77,7 @@ const KINDS: { kind: Kind; w: [number, number]; h: [number, number] }[] = [
     { kind: 'line', w: [10, 10], h: [5, 6] },
     { kind: 'bars', w: [16, 34], h: [10, 20] },
     { kind: 'table', w: [16, 34], h: [6, 16] },
-    { kind: 'key', w: [18, 26], h: [8, 10] },
+    { kind: 'key', w: [12, 26], h: [8, 10] },
     { kind: 'note', w: [10, 24], h: [5, 8] },
 ];
 
@@ -119,6 +123,14 @@ describe('tidyWidths over random boards', () => {
 });
 
 describe('tidyWidths', () => {
+    test('a key number the reader narrowed keeps its width', () => {
+        // The key number would have to take 13 cells for the rows to merge.
+        const { state, ctx } = board([[[['a', 'line', 16, 10]]], [[['k', 'key', 14, 9]]]]);
+        const next = tidied(state, ctx(30));
+        assert.equal(next.size.k.w, 14);
+        assert.equal(next.rows.length, 2);
+    });
+
     test('a changed width clears the pad and the ask', () => {
         const { state, ctx } = row(['a', 'key', 18, 9], ['b', 'key', 18, 9]);
         state.size.a = { ...state.size.a, pad: 2, h: 11 };

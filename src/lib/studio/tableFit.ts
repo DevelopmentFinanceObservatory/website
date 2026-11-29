@@ -27,8 +27,13 @@ export const CELL_PX = 20;
  *  takes this value. */
 export const TABLE_WIDTH_DEFAULT = 22;
 
-/** Body rows a collapsed table shows; past it, a "Show all" control. */
+/** Body rows a table shows until a reader picks another count; past it, a
+ *  "Show all" control. */
 export const TABLE_ROWS_COLLAPSED = 10;
+
+/** The fewest body rows a table's grip shows. A table with no more rows
+ *  than this shows them all and has one height. */
+export const TABLE_ROWS_FLOOR = 3;
 
 /** The widest a header label runs before it wraps, in px: the label and its
  *  sort arrow together. */
@@ -77,9 +82,9 @@ const FIRST_ROW_EXTRA = 4;
 const ARROW_GAP = 3;
 const ARROW = '↑';
 
-// "Show all N rows": a 1 px rule, 7 px above its 13 px line, in place of the
-// gap above it.
-const SHOW_ALL = 1 + 7 + TABLE_LINE;
+/** The px "Show all N rows" adds to the card: a 1 px rule, 7 px above its
+ *  13 px line, in place of the gap above it. */
+export const SHOW_ALL_PX = 1 + 7 + TABLE_LINE;
 
 // A sideways scrollbar under a table wider than its card. Chrome draws it at
 // 4 px and Firefox's thin bar is 8 px. The larger is budgeted.
@@ -314,6 +319,100 @@ export const tableDisplay = (widget: DisplayWidget): TableDisplay => {
     return { view, transposed: false };
 };
 
+/** The body rows a table of `total` rows shows: `shown` when it is set,
+ *  held between TABLE_ROWS_FLOOR (or every row of a shorter table) and every
+ *  row, else TABLE_ROWS_COLLAPSED at most. */
+export const rowsShown = (total: number, shown?: number): number => {
+    if (shown === undefined || !Number.isFinite(shown)) {
+        return Math.min(TABLE_ROWS_COLLAPSED, total);
+    }
+
+    return Math.min(total, Math.max(Math.min(TABLE_ROWS_FLOOR, total), Math.round(shown)));
+};
+
+/** The control under a table, and the count a press shows. */
+export type ShowControl = { label: 'all' | 'fewer'; to: number } | null;
+
+/**
+ * The control under a table showing `shown` of its `total` rows. While rows
+ * are left out it is "Show all", which shows every row. With every row shown
+ * it is "Show fewer", back to `fewer` (the count "Show all" was pressed at)
+ * or else the default count, and there is none when that count is every row.
+ * A table with no more rows than TABLE_ROWS_FLOOR has none.
+ */
+export const showControl = (total: number, shown: number, fewer?: number | null): ShowControl => {
+    if (total <= TABLE_ROWS_FLOOR) {
+        return null;
+    }
+
+    if (shown < total) {
+        return { label: 'all', to: total };
+    }
+
+    const back = rowsShown(total, fewer ?? undefined);
+
+    return back < total ? { label: 'fewer', to: back } : null;
+};
+
+/** A table's heights in cells by body rows shown, from `floor` to `total`
+ *  rows. `heightAt(n)` is the card's height with `n` rows, and `pad` the
+ *  rows of space the card may carry under every row. */
+export type ShownBand = {
+    floor: number;
+    total: number;
+    heightAt: (shown: number) => number;
+    pad: number;
+};
+
+/** The most body rows whose card fits `height` cells, and the floor when
+ *  none does. */
+export const shownFor = (height: number, { floor, total, heightAt }: ShownBand): number => {
+    let best = floor;
+
+    for (let shown = floor + 1; shown <= total; shown += 1) {
+        if (heightAt(shown) <= height) {
+            best = shown;
+        }
+    }
+
+    return best;
+};
+
+/**
+ * What a table card reports with `shown` body rows, and the rows it shows.
+ *
+ * - The band runs from the height at the floor to the height with every row
+ *   and its pad.
+ * - An `ask` within the band takes the most rows that fit it, and the card
+ *   takes the height asked. The space under the last row is less than one
+ *   row's step, or at most `pad` rows with every row shown, and sits at the
+ *   foot.
+ * - Without an ask the card keeps the height it holds (`held`) while that
+ *   height shows the same rows, and takes the height `shown` needs
+ *   otherwise.
+ */
+export const shownFit = (
+    band: ShownBand,
+    shown: number,
+    ask?: number,
+    held?: number,
+): { rows: number; shown: number; flex: { min: number; max: number; ideal: number } } => {
+    const { total, heightAt, pad } = band;
+    const own = heightAt(shown);
+    const flex = { min: heightAt(band.floor), max: heightAt(total) + pad, ideal: own };
+
+    if (ask !== undefined) {
+        const rows = Math.min(Math.max(Math.round(ask), flex.min), flex.max);
+
+        return { rows, shown: shownFor(rows, band), flex };
+    }
+
+    const top = shown < total ? heightAt(shown + 1) - 1 : own + pad;
+    const keeps = held !== undefined && held >= own && held <= top;
+
+    return { rows: keeps ? held : own, shown, flex };
+};
+
 // The foot's height: the left-out line over a one-line source line, or the
 // source line alone, which wraps under its lead to a second line when the
 // line does not fit beside "Built with".
@@ -337,8 +436,8 @@ const footPx = (widget: Pick<TableWidget, 'info' | 'source'>, inner: number): nu
 /**
  * The card's height in whole cells at `widthCells` wide, before anything is
  * measured: the head with its wrapped title, the caption, the header (its
- * tallest wrapped label), the body rows shown (TABLE_ROWS_COLLAPSED at most
- * unless `expanded`), the "Show all" control, a sideways scrollbar when the
+ * tallest wrapped label), the body rows shown (`rowsShown` of `shown`), the
+ * control under the table (`showControl`), a sideways scrollbar when the
  * table is wider than the card, the foot, and the card's gaps, padding and
  * border, rounded up. The layout clamps it. `display` defaults
  * to `tableDisplay(widget)`; pass it when the caller has built it.
@@ -346,12 +445,12 @@ const footPx = (widget: Pick<TableWidget, 'info' | 'source'>, inner: number): nu
 export const tableRows = ({
     widget,
     widthCells,
-    expanded = false,
+    shown,
     display = tableDisplay(widget),
 }: {
     widget: DisplayWidget & Pick<TableWidget, 'title' | 'source'>;
     widthCells: number;
-    expanded?: boolean;
+    shown?: number;
     display?: TableDisplay;
 }): number => {
     const { view } = display;
@@ -371,16 +470,16 @@ export const tableRows = ({
     const caption = captionLines ? captionLines * CAPTION_LINE + CARD_GAP - CAPTION_PULL : 0;
 
     const headerLines = Math.max(1, ...view.columns.map((label) => headerBox(label).lines));
-    const shown = expanded ? view.rows.length : Math.min(view.rows.length, TABLE_ROWS_COLLAPSED);
-    const body = shown
-        ? shown * (2 * ROW_PAD_Y + TABLE_LINE + ROW_RULE) + FIRST_ROW_EXTRA - ROW_RULE
+    const count = rowsShown(view.rows.length, shown);
+    const body = count
+        ? count * (2 * ROW_PAD_Y + TABLE_LINE + ROW_RULE) + FIRST_ROW_EXTRA - ROW_RULE
         : 0;
     const table =
         2 * HEADER_PAD_Y +
         headerLines * TABLE_LINE +
         body +
         (tableWidthPx(view) > inner ? SCROLLBAR : 0);
-    const showAll = view.rows.length > TABLE_ROWS_COLLAPSED ? SHOW_ALL : 0;
+    const showAll = showControl(view.rows.length, count) ? SHOW_ALL_PX : 0;
 
     const px =
         CARD_INSET + head + CARD_GAP + caption + table + showAll + CARD_GAP + footPx(widget, inner);

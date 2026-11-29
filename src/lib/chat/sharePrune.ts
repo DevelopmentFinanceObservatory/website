@@ -35,6 +35,7 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     views: true,
     ratios: true,
     pitches: true,
+    shownRows: true,
     textCards: true,
     titles: true,
     notes: true,
@@ -103,6 +104,7 @@ export const pruneForShare = (
         views: cardId ? pick(saved.views, cardId) : {},
         ratios: cardId ? pick(saved.ratios, cardId) : {},
         pitches: cardId ? pick(saved.pitches, cardId) : {},
+        shownRows: cardId ? pick(saved.shownRows, cardId) : {},
         turnCount: 1,
     };
 };

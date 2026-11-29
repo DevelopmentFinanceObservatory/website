@@ -23,7 +23,8 @@ type CardBodyProps = {
     // The card's own width when it is drawn narrower (a view narrower than
     // the card); its form follows this width.
     ownWidth?: number;
-    // The card's current height in cells. A chart keeps it while it fits.
+    // The card's current height in cells. A chart keeps it while it fits, a
+    // table while it shows the same rows.
     heightCells?: number;
     onFit: (report: FitReport) => void;
     // A chart's plot ratio or a ranking's row pitch when one is set, and
@@ -34,6 +35,11 @@ type CardBodyProps = {
     pitch?: number;
     onPitch?: (pitch: number) => void;
     ask?: number;
+    // The body rows a table view shows when a count is set, and where a new
+    // count is reported (see TableCard). Absent on a read-only sheet, where
+    // the count lives in the card.
+    shown?: number;
+    onShown?: (rows: number) => void;
     extras: CardExtras;
 };
 
@@ -58,6 +64,8 @@ const CardBody = ({
     pitch,
     onPitch,
     ask,
+    shown,
+    onShown,
     extras,
 }: CardBodyProps) => {
     // A live share's data card holds nothing to draw until its refresh
@@ -80,7 +88,11 @@ const CardBody = ({
                 key={view}
                 widget={tableOf(widget)}
                 widthCells={widthCells}
+                heightCells={heightCells}
                 onFit={onFit}
+                shown={shown}
+                onShown={onShown}
+                ask={ask}
                 {...extras}
             />
         );
@@ -110,7 +122,16 @@ const CardBody = ({
 
     // A table whose data can't chart falls back to itself.
     return widget.kind === 'table' ? (
-        <TableCard widget={widget} widthCells={widthCells} onFit={onFit} {...extras} />
+        <TableCard
+            widget={widget}
+            widthCells={widthCells}
+            heightCells={heightCells}
+            onFit={onFit}
+            shown={shown}
+            onShown={onShown}
+            ask={ask}
+            {...extras}
+        />
     ) : null;
 };
 

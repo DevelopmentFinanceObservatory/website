@@ -13,7 +13,15 @@ import { CONTENT_PAD } from '../layout';
 
 import Icon from '@/components/atoms/Icon/Icon';
 import type { TableWidget } from '@/lib/chat/widgets';
-import { TABLE_ROWS_COLLAPSED, tableDisplay } from '@/lib/studio/tableFit';
+import {
+    CELL_PX,
+    rowsShown,
+    SHOW_ALL_PX,
+    showControl,
+    shownFit,
+    TABLE_ROWS_FLOOR,
+    tableDisplay,
+} from '@/lib/studio/tableFit';
 import { repeatedNames, sortOrder, type TableSort } from '@/lib/studio/tableView';
 
 // The px an element takes in the card's column: its used height (fractional,
@@ -33,37 +41,92 @@ const blockHeight = (element: Element | null): number => {
     );
 };
 
+// A body row's height in px: the second row's, which has the plain padding
+// and its rule (the first has more padding on top, the last no rule).
+const rowPitch = (table: HTMLTableElement): number => {
+    const row = table.tBodies[0]?.rows[1];
+
+    return row ? parseFloat(getComputedStyle(row).height) || row.offsetHeight : 0;
+};
+
 // A data table: sticky checkered header, numbers right-aligned in tabular
 // figures. Shared text sits in a caption above, each header sorts its
-// column, and a name repeated down a run of rows shows once. Past
-// TABLE_ROWS_COLLAPSED rows the card shows the first ones and a control to
-// show them all.
+// column, and a name repeated down a run of rows shows once.
 //
-// The card's height follows the table (lib/studio/tableFit estimates it at
-// spawn): it measures its blocks and asks the sheet for that many cells
-// through `onFit`. A table wider than the card scrolls sideways with its
-// first column held in place and a fade on the right edge while more
-// columns lie beyond it.
+// The card shows the first `shown` body rows (tableFit's rowsShown), and a
+// control under them shows every row or goes back to fewer (showControl).
+// The count is the card's shape, as a ranking's row pitch is: a height
+// asked of the card (`ask`, in cells) becomes the most rows that fit it,
+// reported through `onShown` with a settled fit that echoes the ask
+// (shownFit). Without `onShown` (a read-only sheet) the count lives in the
+// card and starts at `shown`. A height the card holds (`heightCells`) is
+// kept while it shows the same rows. A table with no more rows than
+// TABLE_ROWS_FLOOR has one height, and may carry CONTENT_PAD rows at its
+// foot.
+//
+// The card measures its blocks and asks the sheet for that many cells
+// through `onFit` (lib/studio/tableFit estimates it at spawn). Nothing
+// scrolls up and down inside it. A table wider than the card scrolls
+// sideways with its first column held in place and a fade on the right edge
+// while more columns lie beyond it.
 const TableCard = ({
     widget,
     widthCells,
+    heightCells,
     onFit,
+    shown,
+    onShown,
+    ask,
     ...extras
 }: {
     widget: TableWidget;
     widthCells: number;
+    heightCells?: number;
     onFit: (report: FitReport) => void;
+    shown?: number;
+    onShown?: (rows: number) => void;
+    ask?: number;
 } & CardExtras) => {
     const { view } = useMemo(() => tableDisplay(widget), [widget]);
+    const total = view.rows.length;
     const [sort, setSort] = useState<TableSort | null>(null);
-    const [expanded, setExpanded] = useState(false);
+    // The count picked here, which follows `shown` when that changes (a
+    // save, an undo).
+    const [picked, setPicked] = useState(shown);
+    const [lastShown, setLastShown] = useState(shown);
+
+    if (shown !== lastShown) {
+        setLastShown(shown);
+        setPicked(shown);
+    }
+
+    // The count "Show all" was pressed at, which "Show fewer" goes back to.
+    const [fewer, setFewer] = useState<number | null>(null);
+    const count = rowsShown(total, picked);
+    const control = showControl(total, count, fewer);
     const order = useMemo(() => sortOrder(view.rows, view.numeric, sort), [view, sort]);
-    const collapsible = view.rows.length > TABLE_ROWS_COLLAPSED;
-    const shown = useMemo(
-        () => (expanded ? order : order.slice(0, TABLE_ROWS_COLLAPSED)),
-        [order, expanded],
+    const visible = useMemo(() => order.slice(0, count), [order, count]);
+    const repeated = useMemo(() => repeatedNames(view, visible), [view, visible]);
+
+    const pick = useCallback(
+        (rows: number) => {
+            setPicked(rows);
+            onShown?.(rows);
+        },
+        [onShown],
     );
-    const repeated = useMemo(() => repeatedNames(view, shown), [view, shown]);
+
+    // The card's height in cells, read when it measures. It is the fit's own
+    // output, so it stays out of the measuring token.
+    const heightRef = useRef(heightCells);
+
+    useEffect(() => {
+        heightRef.current = heightCells;
+    }, [heightCells]);
+
+    // The width of the last measurement. The held height is kept only at
+    // that width, or at the first measurement, where it is the restored one.
+    const measuredWidthRef = useRef<number | null>(null);
 
     const cardRef = useRef<HTMLElement>(null);
     const captionRef = useRef<HTMLParagraphElement>(null);
@@ -75,58 +138,103 @@ const TableCard = ({
 
     // The table's own height in place of its wrap's, which is the slot's
     // leftover. Every other block keeps its own height whatever the card's.
-    const measure = useCallback((card: HTMLElement, cell: number): Fit | null => {
-        const frame = frameRef.current;
-        const wrap = wrapRef.current;
-        const table = tableRef.current;
+    const measure = useCallback(
+        (card: HTMLElement, cell: number): Fit | null => {
+            const frame = frameRef.current;
+            const wrap = wrapRef.current;
+            const table = tableRef.current;
 
-        if (!frame || !wrap || !table) {
-            return null;
-        }
-
-        const cs = getComputedStyle(card);
-        const edges = cardEdges(cs, 'vertical');
-        let px =
-            edges.padding +
-            edges.border +
-            (parseFloat(cs.rowGap) || 0) * (card.children.length - 1);
-
-        for (const child of card.children) {
-            if (child !== frame) {
-                // The caption and "Show all" pull into their gaps by negative
-                // margins. The foot's auto margin is spare space and is left out.
-                px +=
-                    child === captionRef.current || child === moreRef.current
-                        ? blockHeight(child)
-                        : parseFloat(getComputedStyle(child).height) || 0;
+            if (!frame || !wrap || !table) {
+                return null;
             }
-        }
 
-        // A sideways scrollbar takes its own height under the table.
-        const scrollbar =
-            wrap.scrollWidth > wrap.clientWidth ? wrap.offsetHeight - wrap.clientHeight : 0;
+            const cs = getComputedStyle(card);
+            const edges = cardEdges(cs, 'vertical');
+            let px =
+                edges.padding +
+                edges.border +
+                (parseFloat(cs.rowGap) || 0) * (card.children.length - 1);
 
-        px += table.offsetHeight + scrollbar;
+            for (const child of card.children) {
+                if (child !== frame) {
+                    // The caption and "Show all" pull into their gaps by negative
+                    // margins. The foot's auto margin is spare space and is left out.
+                    px +=
+                        child === captionRef.current || child === moreRef.current
+                            ? blockHeight(child)
+                            : parseFloat(getComputedStyle(child).height) || 0;
+                }
+            }
 
-        // A fifth of a cell of slack absorbs fluid rounding (see TextCard).
-        const rows = Math.max(1, Math.ceil(px / cell - 0.2));
+            // A sideways scrollbar takes its own height under the table.
+            const scrollbar =
+                wrap.scrollWidth > wrap.clientWidth ? wrap.offsetHeight - wrap.clientHeight : 0;
 
-        return contentFit(rows, rows + CONTENT_PAD);
-    }, []);
+            px += table.offsetHeight + scrollbar;
+
+            // A fifth of a cell of slack absorbs fluid rounding (see TextCard).
+            const cells = (at: number) => Math.max(1, Math.ceil(at / cell - 0.2));
+
+            if (total <= TABLE_ROWS_FLOOR) {
+                const rows = cells(px);
+
+                return contentFit(rows, rows + CONTENT_PAD);
+            }
+
+            // The height at another count: every body row past the floor has one
+            // pitch, and the control's block comes and goes with showControl. An
+            // absent control is taken at its design size.
+            const more = moreRef.current;
+            const controlPx = more
+                ? (parseFloat(cs.rowGap) || 0) + blockHeight(more)
+                : (SHOW_ALL_PX * cell) / CELL_PX;
+            const pitch = rowPitch(table);
+            const heightAt = (rows: number) =>
+                cells(
+                    px +
+                        (rows - count) * pitch +
+                        (Number(showControl(total, rows, fewer) !== null) - Number(!!more)) *
+                            controlPx,
+                );
+
+            const sameWidth =
+                measuredWidthRef.current == null || measuredWidthRef.current === widthCells;
+
+            measuredWidthRef.current = widthCells;
+
+            const fit = shownFit(
+                { floor: Math.min(TABLE_ROWS_FLOOR, total), total, heightAt, pad: CONTENT_PAD },
+                count,
+                ask,
+                sameWidth ? heightRef.current : undefined,
+            );
+
+            if (fit.shown !== count) {
+                setFewer(null);
+                pick(fit.shown);
+            }
+
+            return { rows: fit.rows, settled: true, shaped: true, flex: fit.flex, asked: ask };
+        },
+        [total, count, fewer, ask, widthCells, pick],
+    );
 
     // One value per set of measuring inputs. Sorting reorders rows of one
     // pitch, and a view switch remounts the card (see CardBody), so neither
-    // is an input.
+    // is an input. The count, the control and the ask are, so a new count
+    // measures again and a new ask is answered.
     const token = useMemo(
         () => ({
             widget,
             widthCells,
-            expanded,
+            count,
+            control: control?.label,
+            ask,
             title: extras.title,
             note: extras.note,
             fontsReady,
         }),
-        [widget, widthCells, expanded, extras.title, extras.note, fontsReady],
+        [widget, widthCells, count, control?.label, ask, extras.title, extras.note, fontsReady],
     );
 
     useFittedRows({ cardRef, widthCells, token, measure, onFit });
@@ -258,7 +366,7 @@ const TableCard = ({
                             </tr>
                         </thead>
                         <tbody>
-                            {shown.map((rowIndex, at) => (
+                            {visible.map((rowIndex, at) => (
                                 <tr key={rowIndex}>
                                     {view.rows[rowIndex]!.map((cell, cellIndex) => (
                                         <td
@@ -292,19 +400,25 @@ const TableCard = ({
                     </table>
                 </div>
             </div>
-            {collapsible && (
+            {control && (
                 <button
                     ref={moreRef}
                     type="button"
                     className={styles.more}
-                    aria-expanded={expanded}
+                    aria-expanded={control.label === 'fewer'}
                     data-no-export=""
-                    onClick={() => setExpanded((open) => !open)}
+                    onClick={() => {
+                        setFewer(control.label === 'all' ? count : null);
+                        pick(control.to);
+                    }}
                 >
-                    {expanded ? 'Show fewer' : `Show all ${view.rows.length} rows`}
+                    {control.label === 'fewer' ? 'Show fewer' : `Show all ${total} rows`}
                     <Icon
                         name="chevron-down"
-                        className={classNames(styles.moreChevron, expanded && styles.moreOpen)}
+                        className={classNames(
+                            styles.moreChevron,
+                            control.label === 'fewer' && styles.moreOpen,
+                        )}
                     />
                 </button>
             )}

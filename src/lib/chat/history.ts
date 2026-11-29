@@ -73,6 +73,9 @@ export type SavedConversation = {
     // The row pitch (cells per bar) a ranking's height set, by widget id. A
     // card without one holds the default (chartFit).
     pitches?: Record<string, number>;
+    // The body rows a table card shows, by widget id. A card without one
+    // shows the default (TableCard).
+    shownRows?: Record<string, number>;
     // User-authored text cards (Add Text Card).
     textCards?: TextWidget[];
     // Renamed card titles (menu → Edit Title), by widget id.

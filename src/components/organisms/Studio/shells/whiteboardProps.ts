@@ -48,6 +48,8 @@ export const whiteboardProps = ({
     onRatioChange: doc.setRatio,
     pitches: doc.pitches,
     onPitchChange: doc.setPitch,
+    shownRows: doc.shownRows,
+    onShownRowsChange: doc.setShownRows,
     onShapesRestore: doc.restoreShapes,
     onShare: readOnly
         ? undefined

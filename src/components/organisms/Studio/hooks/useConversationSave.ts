@@ -76,6 +76,7 @@ export const useConversationSave = ({
             | 'views'
             | 'ratios'
             | 'pitches'
+            | 'shownRows'
             | 'textCards'
             | 'titles'
             | 'notes'
@@ -120,6 +121,7 @@ export const useConversationSave = ({
             views: snap.doc.views,
             ratios: snap.doc.ratios,
             pitches: snap.doc.pitches,
+            shownRows: snap.doc.shownRows,
             textCards: snap.doc.textCards,
             titles: snap.doc.titles,
             notes: snap.doc.notes,
@@ -181,6 +183,7 @@ export const useConversationSave = ({
                 views: doc.views,
                 ratios: doc.ratios,
                 pitches: doc.pitches,
+                shownRows: doc.shownRows,
                 textCards: doc.textCards,
                 titles: doc.titles,
                 notes: doc.notes,
@@ -220,6 +223,7 @@ export const useConversationSave = ({
         doc.views,
         doc.ratios,
         doc.pitches,
+        doc.shownRows,
         doc.textCards,
         doc.titles,
         doc.notes,

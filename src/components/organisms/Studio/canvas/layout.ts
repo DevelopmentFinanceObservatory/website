@@ -48,24 +48,23 @@ const TABLE_ROWS_MIN = tableRows({
 // (spawnSpan); their default h serves cards placed without that estimate,
 // such as the showcase.
 //
-// A stat card's height is budgeted, not guessed (QA-28). At rem(20) a cell,
-// its column needs: 32 padding, the title, the 20 gap under it, the number
-// at ~27, 6, the caption, then the 16 gap and the source line. The card
-// hides its overflow, and that source line was the piece falling off the
-// bottom.
+// A stat card's height is its content's, measured by KeyNumberCard: 32 of
+// padding, the title, the 20 gap under it, the number at about 27, 6, the
+// caption, another 20, then the foot. Nothing in the card is cut or clipped
+// with an ellipsis, so a narrower card wraps onto more lines and takes more
+// rows, and a wider one gives them back.
 //
-// So the card is wide rather than tall (QA-25). The source name only has
-// `width - 122` to live on — the padding, the "Built with" mark that never
-// shrinks, and the icon column — and at 260px that was 138px a line, which
-// truncated most names. At 400px it is 278px: the longest name we carry
-// ("World Bank International Debt Statistics (IDS)") fits on one line, the
-// title stops wrapping too (see .cardStat .cardTitle), and the column comes
-// to ~162px, which is what nine cells (180) hold — the leftover gathers
-// above the source line, which is pinned to the bottom, so every cell of
-// slack shows up there as a hole.
-//
-// The grip starts there rather than lower: a card whose title and source
-// both wrap runs to ~190px and can be dragged taller.
+// Its width runs from 12 cells to 26. At 12 cells (240 px at rem(20) a cell)
+// the content column is 206 px. The longest compacted numbers ("27.09%",
+// "274.47", "22.9B") take about 100 px at 28 px type, the title wraps
+// beside the card's controls, the caption wraps under the number, and the
+// source name wraps across the foot with the Built with mark on a line of
+// its own (CardChrome.module.scss). From KEY_NUMBER_ONE_LINE_W the mark
+// sits beside the source.
+// At the default 20 cells (400 px) the longest source name we carry ("World
+// Bank International Debt Statistics (IDS)") fits on one line beside the
+// mark, a title up to rem(280) stays on one line (.cardStat .cardTitle),
+// and the card comes to the nine rows SPAN_DEFAULT gives it.
 export const SPAN_DEFAULT: Record<Widget['kind'], { w: number; h: number }> = {
     key_number: { w: 20, h: 9 },
     chart: { w: 22, h: 14 },
@@ -74,7 +73,7 @@ export const SPAN_DEFAULT: Record<Widget['kind'], { w: number; h: number }> = {
 };
 
 export const SPAN_MIN: Record<Widget['kind'], { w: number; h: number }> = {
-    key_number: { w: 18, h: 9 },
+    key_number: { w: 12, h: 9 },
     chart: { w: 16, h: 1 },
     table: { w: 16, h: TABLE_ROWS_MIN },
     text: { w: 10, h: 3 },
@@ -86,6 +85,11 @@ export const SPAN_MAX: Record<Widget['kind'], { w: number; h: number }> = {
     table: { w: 34, h: FITTED_ROWS_MAX },
     text: { w: 24, h: FITTED_ROWS_MAX },
 };
+
+// The width from which a key number's Built with mark sits beside its
+// source. Tidy narrows a key number no further than this of its own accord
+// (tidyFloor), so only the reader's grip puts it in the wrapping form.
+export const KEY_NUMBER_ONE_LINE_W = 18;
 
 // Rows of empty space a table or a note may carry at its foot over what its
 // content needs, so the bottoms of a row can line up.
@@ -308,6 +312,15 @@ export const widthRange = (widget: Widget, view: CardView | null): { min: number
     }
 
     return { min: SPAN_MIN[kind].w, max };
+};
+
+// The narrowest width Tidy may squeeze a card to: its minimum, and for a key
+// number KEY_NUMBER_ONE_LINE_W. Tidy keeps a card the reader made narrower
+// at its own width (rowsTidy's squeezeFloor).
+export const tidyFloor = (widget: Widget, view: CardView | null): number => {
+    const { min } = widthRange(widget, view);
+
+    return widget.kind === 'key_number' ? Math.max(min, KEY_NUMBER_ONE_LINE_W) : min;
 };
 
 // Whether the card draws as a sparkline at `w` cells, which a one-series line

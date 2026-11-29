@@ -180,6 +180,9 @@ export type WhiteboardProps = {
     // Per-card row pitch of a ranking, held the same way.
     pitches?: Record<string, number>;
     onPitchChange?: (id: string, pitch: number) => void;
+    // Per-card body rows a table shows, held the same way.
+    shownRows?: Record<string, number>;
+    onShownRowsChange?: (id: string, rows: number) => void;
     // Undo after Tidy or Gather puts the shapes from before the press back.
     onShapesRestore?: (shapes: CardShapes) => void;
     // Card menu → Share (link / embed of that one card).
@@ -244,6 +247,8 @@ const Whiteboard = ({
     onRatioChange,
     pitches,
     onPitchChange,
+    shownRows,
+    onShownRowsChange,
     onShapesRestore,
     onShare,
     onDownload,
@@ -316,7 +321,7 @@ const Whiteboard = ({
         column,
         onLayoutChange,
         replacedIds,
-        shapes: { ratios, pitches: pitches ?? {} },
+        shapes: { ratios, pitches: pitches ?? {}, shownRows: shownRows ?? {} },
         onShapesRestore,
         coming,
         anchors,
@@ -1142,11 +1147,14 @@ const Whiteboard = ({
                     chartSource,
                 } = resolveCardView(widget, views[widget.id]);
                 const isText = widget.kind === 'text';
-                // A table's and a note's height follows its content, so their
-                // grip changes the width alone.
-                const widthOnly =
-                    isText || effectiveKind(widget, cardView ?? undefined) === 'table';
                 const size = rows.size[widget.id];
+                // A note's height follows its content, and so does a table's
+                // that shows every row at one height (it reports no shape),
+                // so their grip changes the width alone.
+                const widthOnly =
+                    isText ||
+                    (effectiveKind(widget, cardView ?? undefined) === 'table' &&
+                        size?.shaped !== true);
                 const dimmed = !!dimKind && effectiveKind(widget, views[widget.id]) !== dimKind;
                 const noted = !isText && !!notes[widget.id];
                 // The chart a sparkline card draws, for its image (ReadableImage).
@@ -1372,6 +1380,12 @@ const Whiteboard = ({
                                 onPitch={
                                     onPitchChange
                                         ? (pitch) => onPitchChange(widget.id, pitch)
+                                        : undefined
+                                }
+                                shown={shownRows?.[widget.id]}
+                                onShown={
+                                    onShownRowsChange
+                                        ? (rows) => onShownRowsChange(widget.id, rows)
                                         : undefined
                                 }
                                 extras={extras}

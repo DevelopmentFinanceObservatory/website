@@ -81,7 +81,7 @@ const fixed = {
     views: {},
     notes: {},
     turns: {},
-    shapes: { ratios: {}, pitches: {} },
+    shapes: { ratios: {}, pitches: {}, shownRows: {} },
     viewCols: 60,
 };
 
