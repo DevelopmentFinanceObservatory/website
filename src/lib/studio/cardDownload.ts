@@ -125,16 +125,11 @@ export const attachmentName = (header: string | null, fallback: string): string 
     header?.match(/filename="([^"]+)"/)?.[1] ?? fallback;
 
 // The export route's refusals, in the user's terms.
-// A pinned download whose frame dfo-apis no longer serves for the slot: the
-// page drew data that newer data has replaced.
-const REPLACED =
-    'This page shows data that has since been replaced. Reload the page to download the current data.';
-
 const REFUSALS: Record<string, string> = {
     not_found: 'This card has no rows to download.',
     frame_unavailable: 'The data behind this card is no longer available.',
-    frame_expired: REPLACED,
-    frame_not_served: REPLACED,
+    frame_expired: 'The data behind this card is no longer available.',
+    frame_not_served: 'The data behind this card is no longer available.',
     request_invalid:
         "This card's data cannot be written as Excel. Download it as CSV or Parquet instead.",
     internal_error: 'The file did not match the card, so it was not served. Try again later.',
