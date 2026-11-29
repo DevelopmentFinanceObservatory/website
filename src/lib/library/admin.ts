@@ -19,6 +19,7 @@ import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
 import { anonymousWho } from '@/lib/events/internalEng';
 import { track } from '@/lib/events/track';
 import { problem, requestInvalidProblem, unreachableProblem } from '@/lib/proxy/problem';
+import { cardCreditsOf } from '@/lib/share/cardFacts';
 import { cardDataDates } from '@/lib/studio/dataThrough';
 import { cardDescription, panelViewOf } from '@/lib/studio/infoPanel';
 
@@ -404,7 +405,12 @@ export const publish = async (request: Request): Promise<Response> => {
                 ...publishedFacts(kind, views),
                 cardDates: cards.map(({ card }) => cardDataDates(card.info)),
                 cardCites: cards.map(({ card, view, cite }) =>
-                    publishedCite(card.kind === 'key_number' ? card.label : card.title, view, cite),
+                    publishedCite(
+                        card.kind === 'key_number' ? card.label : card.title,
+                        view,
+                        cite,
+                        card.info ? cardCreditsOf(card.info) : null,
+                    ),
                 ),
             },
             admin.id,

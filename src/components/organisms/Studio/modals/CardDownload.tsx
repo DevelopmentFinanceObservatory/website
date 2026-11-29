@@ -4,7 +4,7 @@ import styles from './CardDownload.module.scss';
 import { useCardDownload } from '../hooks/useCardDownload';
 
 import DatasetDownload from '@/components/organisms/DataSearch/DatasetDownload';
-import { type CardInfo, type CardRef, creditedSources, type Widget } from '@/lib/chat/widgets';
+import { type CardInfo, type CardRef, firstCreditName, type Widget } from '@/lib/chat/widgets';
 import { cardRefOf, type SharedCardAddress } from '@/lib/studio/cardDownload';
 import { formatWindow } from '@/lib/studio/period';
 
@@ -14,7 +14,7 @@ const detailRows = (info: CardInfo): DetailRow[] => {
     const source =
         info.sourceCount > 1
             ? { label: 'Sources', value: `${info.sourceCount} sources` }
-            : { label: 'Source', value: creditedSources(info)[0]?.name ?? info.sourceName };
+            : { label: 'Source', value: firstCreditName(info) };
     const rows: (DetailRow | null)[] = [
         info.years
             ? {

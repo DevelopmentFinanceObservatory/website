@@ -1748,7 +1748,7 @@ const documented = (body: ReturnType<typeof slotBody>) => ({
     },
 });
 
-test("a canvas's embed text credits a refused card by its stored citation, in page order", async () => {
+test("a canvas's embed text credits a refused card by its stored credits, in page order", async () => {
     const shares = shareBackend(
         'live',
         {
@@ -1767,66 +1767,88 @@ test("a canvas's embed text credits a refused card by its stored citation, in pa
     const canvas = { ...artifact, kind: 'canvas', mode: 'live' } as const;
     const embedText = async (cardCites: LibraryCardCite[]) =>
         (await libraryEmbedTextResponse(shares, { ...canvas, cardCites }, ORIGIN)).json();
-    const rows = { sources: ['World Development Indicators'], title: 'Spending by country' };
+    const rows = {
+        sources: ['World Development Indicators'],
+        title: 'Spending by country',
+        credits: [{ key: WDI, name: 'World Development Indicators' }],
+    };
     const title = 'Health ODA';
+    const lines = (line: string) => ({
+        lines: [line],
+        links: [{ label: 'Latest data', href: '/library/health-expenditure' }],
+        complete: true,
+    });
+    const incomplete = {
+        lines: [],
+        links: [{ label: 'Latest data', href: '/library/health-expenditure' }],
+        complete: false,
+    };
 
-    // The refused card comes first, and the source both cards name keeps
-    // the drawn card's licence.
-    for (const [cardCites, line] of [
-        [
-            [{ sources: ['OECD CRS', 'World Development Indicators'], title }, rows],
-            'Sources: OECD CRS and World Development Indicators (CC BY 4.0).',
-        ],
-        // A citation stored without source names stands as the card's credit.
-        [
-            [{ text: 'OECD (2026), Creditor Reporting System.', title }, rows],
-            'Sources: OECD (2026), Creditor Reporting System and World Development Indicators (CC BY 4.0).',
-        ],
-        // One stored with them credits those names, so a source the drawn
-        // card names is named once.
+    for (const [cardCites, text] of [
+        // The refused card comes first, and the source both cards credit, by
+        // one key, keeps the first name and the drawn card's licence.
         [
             [
                 {
-                    text: 'World Bank (2024). WDI',
+                    sources: ['OECD CRS', 'WDI'],
                     title,
+                    credits: [
+                        { key: 'OECD CRS', name: 'OECD CRS' },
+                        { key: WDI, name: 'World Development Indicators' },
+                    ],
+                },
+                rows,
+            ],
+            lines('Sources: OECD CRS and World Development Indicators (CC BY 4.0).'),
+        ],
+        // A citation in the source's words credits its stored credits.
+        [
+            [
+                {
+                    text: 'OECD (2026), Creditor Reporting System.',
+                    title,
+                    sources: ['OECD CRS'],
+                    credits: [{ key: 'OECD CRS', name: 'OECD CRS', licence: 'CC BY 4.0' }],
+                },
+                rows,
+            ],
+            lines('Sources: OECD CRS (CC BY 4.0) and World Development Indicators (CC BY 4.0).'),
+        ],
+        // One name under two keys is printed once.
+        [
+            [
+                {
                     sources: ['World Development Indicators'],
-                },
-                rows,
-            ],
-            'Source: World Development Indicators (CC BY 4.0).',
-        ],
-        // One stored with their keys credits a source the drawn card also
-        // credits once, by key, under the first name, whatever each calls it.
-        [
-            [
-                {
-                    sources: ['OECD CRS', 'World Bank World Development Indicators'],
-                    sourceKeys: ['OECD CRS', WDI],
                     title,
+                    credits: [{ key: 'old/WDI', name: 'World Development Indicators' }],
                 },
                 rows,
             ],
-            'Sources: OECD CRS and World Bank World Development Indicators (CC BY 4.0).',
+            lines('Source: World Development Indicators (CC BY 4.0).'),
         ],
-        // A citation that names no source, and an artifact that holds none,
-        // leave the line to the drawn card.
-        [[{ sources: [], title }, rows], 'Source: World Development Indicators (CC BY 4.0).'],
-        [[], 'Source: World Development Indicators (CC BY 4.0).'],
-        // Space after the closing full stop.
+        // A computed card that credits no source credits DFO's calculation,
+        // as its drawn copy does, and its inputs nowhere.
         [
-            [{ text: 'World Bank IDS. ', title }, rows],
-            'Sources: World Bank IDS and World Development Indicators (CC BY 4.0).',
+            [{ sources: ['Gross ODA', 'GNI'], title, credits: [], computed: true }, rows],
+            lines('Sources: DFO calculation and World Development Indicators (CC BY 4.0).'),
         ],
-    ] satisfies [LibraryCardCite[], string][]) {
-        assert.deepEqual(await embedText(cardCites), {
-            lines: [line],
-            links: [{ label: 'Latest data', href: '/library/health-expenditure' }],
-            complete: true,
-        });
+        // A citation that credits no source, and an artifact that holds none,
+        // leave the line to the drawn card.
+        [
+            [{ sources: [], title, credits: [] }, rows],
+            lines('Source: World Development Indicators (CC BY 4.0).'),
+        ],
+        [[], lines('Source: World Development Indicators (CC BY 4.0).')],
+        // A citation stored before its credits were names no source, so the
+        // text is the page link alone, with no sentence as a source name.
+        [[{ text: 'OECD (2026), Creditor Reporting System.', title }, rows], incomplete],
+        [[{ sources: ['OECD CRS'], title }, rows], incomplete],
+    ] satisfies [LibraryCardCite[], unknown][]) {
+        assert.deepEqual(await embedText(cardCites), text);
     }
 });
 
-test("a canvas's embed text credits a stored card by its citation, in page order", async () => {
+test("a canvas's embed text credits a stored card by its stored credits, in page order", async () => {
     const shares = shareBackend(
         'snapshot',
         {
@@ -1844,8 +1866,12 @@ test("a canvas's embed text credits a stored card by its citation, in page order
         kind: 'canvas',
         mode: 'snapshot',
         cardCites: [
-            { sources: ['World Bank IDS'], title: 'Debt service' },
-            { sources: ['World Development Indicators'], title: 'Spending' },
+            {
+                sources: ['World Bank IDS'],
+                title: 'Debt service',
+                credits: [{ key: 'World Bank IDS', name: 'World Bank IDS' }],
+            },
+            { sources: ['World Development Indicators'], title: 'Spending', credits: [] },
         ],
     } as const satisfies Parameters<typeof libraryEmbedTextResponse>[1];
     const response = await libraryEmbedTextResponse(shares, canvas, ORIGIN);

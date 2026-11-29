@@ -282,6 +282,25 @@ export const creditedSources = (info: CardInfo): CardSourceEntry[] => {
           }));
 };
 
+/** The name of the first source a card credits (`creditedSources`), else
+ *  "DFO calculation" for a card DFO computed, else, for a card without a
+ *  description, its stored source name, as the card face credits them
+ *  (`sourceLine`). Null when it credits none. */
+export const firstCreditName = (info: CardInfo): string | null => {
+    const described = describedCredit(info.description);
+    const [first] = creditedSources(info);
+
+    if (first) {
+        return first.name;
+    }
+
+    if (described) {
+        return described.computed ? 'DFO calculation' : null;
+    }
+
+    return info.sourceName;
+};
+
 /** The card's source credit, or null when the card names no source and DFO
  *  did not compute it. Each source counts once, named as More Info names it
  *  (`creditedSources`), and a computed card that credits none credits DFO's

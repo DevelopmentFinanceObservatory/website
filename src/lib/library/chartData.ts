@@ -568,46 +568,39 @@ export const chartDataOf = (
     };
 };
 
-// The sources the data card at place `cite` among those the page shows
-// (`shownDataCardIds`) credits by its citation as the artifact kept it at
-// publish (`publishedCite`). A citation in the source's own words (`text`)
-// credits the sources stored beside it, each by name and by the key it was
-// stored with (`sourceKeys`), so a source a drawn card also credits is
-// credited once. One stored without source names, or whose card's
-// view named none, credits its text as the card's one credit, with its
-// closing full stop left to the source line. A citation that names no
-// source credits none, as the card's own read did at publish. A card with no
-// citation, in an artifact published before `cardCites`, credits none, so the
-// line names the other cards' sources: the refusal is permanent, and holding
-// the whole line back for it would leave the canvas with no source line.
+// The sources the data card at place `place` among those the page shows
+// (`shownDataCardIds`) credits by the credits the artifact stored for it at
+// publish (`publishedCite`), which are those its drawn copy credits
+// (`cardCreditsOf`), with "DFO calculation" for a computed card that credits
+// none, as `chartDataOf` gives it. A card with no citation, in an artifact
+// published before `cardCites`, credits none, so the line names the other
+// cards' sources: the refusal is permanent, and holding the whole line back
+// for it would leave the canvas with no source line. Null for a citation
+// stored before `credits`, whose sources cannot be named as the drawn cards
+// name theirs.
 const storedCreditsOf = (
     { cardCites }: ChartArtifact,
     place: number,
-): LibraryChartData['credits'] => {
+): LibraryChartData['credits'] | null => {
     const cite = cardCites[place];
 
     if (!cite) {
         return [];
     }
 
-    const named = (sources: readonly string[]) =>
-        sources.map((name, index) => {
-            const key = cite.sourceKeys?.[index];
-
-            return key ? { name, key } : { name };
-        });
-
-    if ('text' in cite) {
-        if (cite.sources && cite.sources.length > 0) {
-            return named(cite.sources);
-        }
-
-        const text = cite.text.trim().replace(/\.+$/, '').trim();
-
-        return text ? [{ name: text }] : [];
+    if (!cite.credits) {
+        return null;
     }
 
-    return named(cite.sources);
+    if (cite.credits.length === 0) {
+        return cite.computed ? [{ name: 'DFO calculation' }] : [];
+    }
+
+    return cite.credits.map(({ key, name, licence }) => ({
+        name,
+        key,
+        license: licenceOf(licence),
+    }));
 };
 
 /**
@@ -622,9 +615,10 @@ const storedCreditsOf = (
  * was late, so what the page shows may leave a card out and a later read may give more. `credits`
  * are the sources every data card the page shows credits, in page order (`shownDataCardIds`): a
  * drawn card's from its read, and a stored card, which draws from no slot, or a canvas card whose
- * read is refused for good, which shows no values, by its citation as the artifact kept it at
- * publish (`storedCreditsOf`), so the embed's source line credits it.
- * A permanent refusal leaves `complete` true.
+ * read is refused for good, which shows no values, by the credits the artifact stored for it at
+ * publish (`storedCreditsOf`), so the embed's source line credits it. A permanent refusal leaves
+ * `complete` true, unless such a card's citation was stored before its credits were, since the
+ * line could then credit only some of the sources.
  */
 export const libraryChartRead = async (
     backend: SharesBackend,
@@ -721,17 +715,20 @@ export const libraryChartRead = async (
         );
         const drawnCredits = new Map(charts.map(({ id, credits }) => [id, credits]));
         const slotted = new Map(share.cards.map(({ id }, index) => [id, index]));
+        const credited = share.dataIds.map((id, place) => {
+            const index = slotted.get(id);
+
+            return index === undefined || (!single && loads[index]?.state === 'refused')
+                ? storedCreditsOf(artifact, place)
+                : (drawnCredits.get(id) ?? []);
+        });
 
         return {
             charts,
-            complete: loads.every(({ state }) => state !== 'unavailable'),
-            credits: share.dataIds.flatMap((id, place) => {
-                const index = slotted.get(id);
-
-                return index === undefined || (!single && loads[index]?.state === 'refused')
-                    ? storedCreditsOf(artifact, place)
-                    : (drawnCredits.get(id) ?? []);
-            }),
+            complete:
+                loads.every(({ state }) => state !== 'unavailable') &&
+                credited.every((credits) => credits !== null),
+            credits: credited.flatMap((credits) => credits ?? []),
         };
     } catch (error) {
         if (!isReadFailure(error)) {

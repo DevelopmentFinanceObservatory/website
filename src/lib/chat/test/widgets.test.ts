@@ -7,7 +7,6 @@ import test from 'node:test';
 
 import credited from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
 import revision from '../../studio/test/fixtures/descriptions/description-card-revision.json' with { type: 'json' };
-import { cardSources } from '../../studio/infoPanel.ts';
 import {
     type CardData,
     chartFromTable,
@@ -249,7 +248,7 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
         ],
         // A described card credits its description's sources, named as its
         // More Info panel names them.
-        [described, { lead: 'Source:', first: cardSources(described)[0]!.name, more: 0 }],
+        [described, { lead: 'Source:', first: 'World Bank World Development Indicators', more: 0 }],
         // A card whose description the reader refuses credits the stored
         // sources the description names.
         [
@@ -271,7 +270,7 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
         // before computed versions credited sources holds as its sources.
         [
             computedCredited,
-            { lead: 'Sources:', first: cardSources(computedCredited)[0]!.name, more: 1 },
+            { lead: 'Sources:', first: 'OECD Creditor Reporting System (CRS)', more: 1 },
         ],
         [
             computed([], ['Gross ODA disbursements', 'GNI']),

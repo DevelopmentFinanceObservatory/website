@@ -13,7 +13,7 @@
  * back to the title alone, which is the minimum the ticket asks for.
  */
 
-import { type ChartWidget, creditedSources } from '../chat/widgets.ts';
+import { type ChartWidget, firstCreditName } from '../chat/widgets.ts';
 
 import { legendLabels } from './seriesLabels.ts';
 import { compact } from './statFace.ts';
@@ -124,9 +124,7 @@ export const chartAlt = (widget: ChartWidget, line: boolean): string => {
                 ) ?? [],
         );
     const rest = named.length - SERIES_READ;
-    const source = widget.info
-        ? (creditedSources(widget.info)[0]?.name ?? widget.info.sourceName)
-        : null;
+    const source = widget.info ? firstCreditName(widget.info) : null;
 
     return [
         head,

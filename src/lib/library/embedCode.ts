@@ -13,9 +13,10 @@
  * source line for all its cards and the page link alone, since one sentence
  * cannot stand for a canvas. The line names the sources of every data card in
  * page order (`credits`), a stored card and a card whose read was refused by
- * those its citation kept, since the embed shows that card, and each source
- * once, matched by its key (`merged`), with its licence where any card
- * states one. A card with no rows has no CSV link. When the
+ * the credits stored for it at publish, since the embed shows that card, and
+ * each source once, matched by its key and then by its name (`merged`), with
+ * its licence where any card states one. A card with no rows has no CSV
+ * link. When the
  * page's read of a card failed or was late (`complete` false) the text is
  * the page link alone, since the cards it has would credit only some of the
  * sources.
@@ -53,37 +54,31 @@ const isText = (line: string | null): line is string => !!line;
 type Credits = LibraryChartData['credits'];
 
 // `credits` with each source once, under the name of its first entry,
-// holding the licence of the first entry that states one. A stored citation
-// and a drawn card can name one source differently, so credits match by key.
-// A credit stored without a key first takes the key of a keyed credit of the
-// same name, then matches by key like the rest; one left without a key
-// matches the others still without one by name. Names compare as the Library
-// keeps them (`sourceName`), since a citation stored before `sourceKeys` cut
-// its names to fit.
+// holding the licence of the first entry that states one. Credits match by
+// key, a credit without one by its name, then once more by name as the
+// Library keeps it (`sourceName`), so a name the line prints appears once.
 const merged = (credits: Credits): Credits => {
-    const keyOfName = new Map<string, string>();
+    const once = (list: Credits, identity: (credit: Credits[number]) => string): Credits => {
+        const kept = new Map<string, Credits[number]>();
 
-    for (const { name, key } of credits) {
-        if (key !== undefined && !keyOfName.has(sourceName(name))) {
-            keyOfName.set(sourceName(name), key);
+        for (const credit of list) {
+            const id = identity(credit);
+            const entry = kept.get(id);
+
+            if (!entry) {
+                kept.set(id, credit);
+            } else if (entry.license === undefined && credit.license !== undefined) {
+                kept.set(id, { ...entry, license: credit.license });
+            }
         }
-    }
 
-    const kept = new Map<string, Credits[number]>();
+        return [...kept.values()];
+    };
 
-    for (const credit of credits) {
-        const key = credit.key ?? keyOfName.get(sourceName(credit.name));
-        const identity = key === undefined ? `name:${sourceName(credit.name)}` : `key:${key}`;
-        const entry = kept.get(identity);
-
-        if (!entry) {
-            kept.set(identity, key === undefined ? credit : { ...credit, key });
-        } else if (entry.license === undefined && credit.license !== undefined) {
-            kept.set(identity, { ...entry, license: credit.license });
-        }
-    }
-
-    return [...kept.values()];
+    return once(
+        once(credits, ({ key, name }) => (key === undefined ? `name:${name}` : `key:${key}`)),
+        ({ name }) => sourceName(name),
+    );
 };
 
 /** The route that answers `libraryEmbedText` for the artifact at `slug`

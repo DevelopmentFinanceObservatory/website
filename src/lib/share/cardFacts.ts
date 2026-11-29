@@ -168,6 +168,14 @@ const sourcesOf = (info: CardInfo, description: Description | undefined): CardFa
     });
 };
 
+/** The sources `info` credits and whether DFO computed it, as a drawn card's
+ *  facts give them (`cardFactsOf`), which a Library artifact stores for each
+ *  card at publish (`publishedCite`). */
+export const cardCreditsOf = (info: CardInfo): Pick<CardFacts, 'sources' | 'computed'> => ({
+    sources: sourcesOf(info, cardDescription(info)),
+    computed: describedCredit(info.description)?.computed ?? false,
+});
+
 /**
  * What `widget` states about its values, or null for a note or a card that
  * holds no data. A chart, a table in any view and a key number carry their
@@ -182,7 +190,7 @@ export const cardFactsOf = (widget: Widget): CardFacts | null => {
 
     const rows = rowsOf(widget.data);
     const description = widget.info && cardDescription(widget.info);
-    const credit = describedCredit(widget.info?.description);
+    const credited = widget.info ? cardCreditsOf(widget.info) : { sources: [], computed: false };
     const countries = new Set(
         (description?.about.drawn?.dimensions ?? [])
             .flatMap(({ values }) => values ?? [])
@@ -194,8 +202,7 @@ export const cardFactsOf = (widget: Widget): CardFacts | null => {
         title: widgetTitle(widget),
         measure: description?.about.measure?.label ?? null,
         lead: clip(description?.lead?.trim() ?? '', LEAD_MAX) || null,
-        sources: widget.info ? sourcesOf(widget.info, description) : [],
-        computed: credit?.computed ?? false,
+        ...credited,
         dataDate: dataDateOf(widget.info, description),
         rows,
         seriesHeading:

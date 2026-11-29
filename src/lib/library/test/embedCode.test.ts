@@ -142,13 +142,25 @@ test("a canvas's code names each source once, with any card's licence, and links
 
 for (const [name, credits, line] of [
     [
-        'a credit without a key takes the key of a keyed credit of its name',
+        'one key under two names keeps the first name',
         [
             { name: 'WDI', key: 'dc/base/WDI' },
-            { name: 'World Development Indicators' },
             { name: 'World Development Indicators', key: 'dc/base/WDI' },
         ],
         'Source: WDI.',
+    ],
+    [
+        'one name under two keys keeps the first licence stated',
+        [
+            { name: 'WDI', key: 'old/WDI' },
+            { name: 'WDI' },
+            {
+                name: 'WDI',
+                key: 'dc/base/WDI',
+                license: { '@type': 'CreativeWork', name: 'CC BY 4.0' },
+            },
+        ],
+        'Source: WDI (CC BY 4.0).',
     ],
     [
         "a stored name with '/' for '|' matches the drawn name",
