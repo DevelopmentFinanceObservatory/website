@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 
 import PlanModal from '../../../workspace/PlanModal';
 import { usePromptShell } from '../shellContext';
+import { GatherCardsButton } from './BoardButtons';
 import { usePanelNav } from './panelNav';
 import { CardChip, Chips } from './parts/CardChip';
 import { Count } from './parts/Count';
@@ -24,7 +25,7 @@ const plural = (count: number, one: string, many = `${one}s`) =>
     `${count} ${count === 1 ? one : many}`;
 
 /** A question's page: its reply's first sentence, the data it used, its
- *  plan and its cards. */
+ *  plan and its cards, and `Gather on the canvas` for two or more cards. */
 export const QuestionPage = ({ page, newest }: { page: TurnPage; newest: boolean }) => {
     const { dispatch, focusField, report } = usePromptShell();
     const { show } = usePanelNav();
@@ -95,6 +96,11 @@ export const QuestionPage = ({ page, newest }: { page: TurnPage; newest: boolean
                         ))}
                         <ChangedLines lines={page.changed} />
                     </ul>
+                </Section>
+            )}
+            {page.cards.length >= 2 && (
+                <Section foot>
+                    <GatherCardsButton turn={page.turn} ids={page.cards.map((row) => row.id)} />
                 </Section>
             )}
         </PageShell>

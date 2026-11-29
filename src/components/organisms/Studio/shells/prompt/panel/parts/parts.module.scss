@@ -155,6 +155,13 @@
     color: var(--color-red);
 }
 
+.textButton[aria-disabled="true"],
+.textButton[aria-disabled="true"]:hover {
+    color: var(--color-stone);
+    text-decoration-color: var(--color-sage);
+    cursor: default;
+}
+
 // ---- chevrons
 
 .chev {

@@ -551,6 +551,27 @@ button.didTitle {
     }
 }
 
+// A text action whose words change with its state (BoardButtons.tsx): the
+// faces share one grid cell, so the button keeps the width of the longest
+// and stays under the pointer as its words change.
+.faces {
+    display: inline-grid;
+}
+
+.face {
+    grid-area: 1 / 1;
+    white-space: nowrap;
+
+    &[data-shown="false"] {
+        visibility: hidden;
+    }
+}
+
+// In a section's head the button sits at the right, so its words do too.
+.facesEnd .face {
+    justify-self: end;
+}
+
 @media (pointer: coarse) {
     // Every control in the panel and on its pages reaches a 40 px square hit
     // area, drawn as a transparent layer centred on the control so nothing

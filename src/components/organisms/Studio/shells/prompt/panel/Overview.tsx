@@ -3,6 +3,7 @@ import { useId } from 'react';
 import { useStudioModel } from '../../../hooks/studioContext';
 import RouteArrival from '../../../workspace/RouteArrival';
 import { usePromptShell } from '../shellContext';
+import { TidyCanvasButton } from './BoardButtons';
 import { usePanelNav } from './panelNav';
 import { CardChip, Chips, CountChip } from './parts/CardChip';
 import { Fold } from './parts/Fold';
@@ -104,6 +105,7 @@ const CardsSection = ({ view, links, folds, setFolds }: OverviewProps) => {
             id="sp-cards"
             label="Cards"
             count={view.cardCount > 0 ? view.cardCount : null}
+            action={<TidyCanvasButton cards={view.cardCount} />}
             data-sp-cards
         >
             {view.earlier && (

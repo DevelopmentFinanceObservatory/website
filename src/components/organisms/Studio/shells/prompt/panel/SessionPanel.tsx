@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useStudioModel } from '../../../hooks/studioContext';
 import { useEscape, usePromptShell } from '../shellContext';
+import { useBoardAnnounce } from './BoardButtons';
 import CardPage from './card/CardPage';
 import { type Folds, Overview } from './Overview';
 import { DataUsedPage, PlanPage, QuestionPage, SourcePage } from './Pages';
@@ -129,6 +130,8 @@ const SessionPanel = () => {
     } = usePromptShell();
     const { input, overview } = useSession();
     const { trail } = state;
+
+    useBoardAnnounce();
     const top = trail.at(-1) ?? null;
     const shown = top && resolves(top, input) ? top : null;
     const scroller = useRef<HTMLDivElement | null>(null);
