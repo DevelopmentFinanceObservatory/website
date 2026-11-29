@@ -14,7 +14,6 @@ import { useLiveCards } from '@/components/organisms/Studio/hooks/useLiveCards';
 import CardInfoPanel from '@/components/organisms/Studio/modals/CardInfoPanel';
 import { GRID_CELL } from '@/components/atoms/GridPattern/GridPattern';
 import { useGridCell } from '@/hooks/useGridCell';
-import { savedCanvasWidgetsOf } from '@/lib/chat/canvas';
 import type { SavedConversation } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 import { sharedCardAddress } from '@/lib/studio/cardDownload';
@@ -26,7 +25,13 @@ import {
     naturalEmbedHeight,
 } from '@/lib/studio/embedHeight';
 import { logRefusedDescriptions } from '@/lib/studio/infoPanel';
-import { cardLiveOf, isLiveCanvas, type LiveCanvas, type SharedView } from '@/lib/studio/liveCards';
+import {
+    cardLiveOf,
+    embedCardsOf,
+    isLiveCanvas,
+    type LiveCanvas,
+    type SharedView,
+} from '@/lib/studio/liveCards';
 import { deriveTheme, DEFAULT_THEME, type ThemeDerived, themeVars } from '@/lib/studio/theme';
 
 const noop = () => undefined;
@@ -243,7 +248,7 @@ const SingleCard = ({
  * The embeddable view (/embed/<id>), in the theme it was shared with. A card
  * share is that one card filling the frame; a canvas or conversation share
  * is the whiteboard alone, read-only, with the cards its canvas shows
- * (`savedCanvasWidgetsOf`, as on /s/<id>) laid out as saved (panning and card
+ * (`embedCardsOf`) laid out as saved (panning and card
  * tooltips work; nothing can be changed). Either way a card's
  * source line opens its More Info panel. A live share's data cards arrive
  * held and are filled here from the refresh route (see useLiveCards), and
@@ -262,7 +267,7 @@ const EmbedView = ({ shared }: { shared: SharedView }) => {
     const theme = deriveTheme(saved.theme ?? DEFAULT_THEME);
     const flyToCardRef = useRef<((id: string) => void) | null>(null);
     const [infoCardId, setInfoCardId] = useState<string | null>(null);
-    const { widgets, live } = useLiveCards(shared, savedCanvasWidgetsOf(saved));
+    const { widgets, live } = useLiveCards(shared, embedCardsOf(shared));
     const turns = useMemo(
         () => Object.fromEntries(saved.widgets.map((widget) => [widget.id, widget.turn])),
         [saved],

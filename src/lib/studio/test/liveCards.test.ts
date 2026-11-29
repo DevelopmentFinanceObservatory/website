@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { SlotPin } from '../../chat/apisShares.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import type { Widget } from '../../chat/widgets.ts';
 import type { LiveCard, LiveFactSummary } from '../liveBackend.ts';
@@ -392,6 +393,7 @@ const settle = async (
     cardIds: string[],
     signal = new AbortController().signal,
     slots: Record<string, number> = {},
+    pins: Record<string, SlotPin> = {},
 ) => {
     const outcomes: Record<string, LiveCardOutcome> = {};
     const order: string[] = [];
@@ -400,6 +402,7 @@ const settle = async (
         shareId: 'Ab12Cd34',
         cardIds,
         slots,
+        pins,
         signal,
         onSettled: (cardId, outcome) => {
             outcomes[cardId] = outcome;
@@ -454,6 +457,7 @@ test("a request is a bare GET to the share-gated route for the card's slot, left
     const { deps, calls } = site({
         'cmp a/b': [{ body: { status: 'current', card: CARD } }],
         unslotted: [{ status: 404, body: { code: 'not_found' } }],
+        snap: [{ body: { status: 'current', card: CARD } }],
     });
     const seen: string[] = [];
     const fetcher = deps.fetch;
@@ -464,12 +468,25 @@ test("a request is a bare GET to the share-gated route for the card's slot, left
         return fetcher(input, init);
     };
 
-    await settle(deps, ['cmp a/b', 'unslotted'], undefined, { 'cmp a/b': 3 });
+    await settle(
+        deps,
+        ['cmp a/b', 'unslotted', 'snap'],
+        undefined,
+        { 'cmp a/b': 3, snap: 1 },
+        {
+            snap: {
+                card: { component_id: 'cmp_a', revision: 2 },
+                frame: { spec_id: 'spec_aid', content_version: 'cv 1' },
+            },
+        },
+    );
 
-    // A card with no slot asks with none, which the route answers 404.
+    // A card with no slot asks with none, which the route answers 404. An
+    // undrawn snapshot card names the card and frame its page rendered.
     assert.deepEqual(seen, [
         '/api/share/Ab12Cd34/cards/cmp%20a%2Fb/refresh?slot=3',
         '/api/share/Ab12Cd34/cards/unslotted/refresh',
+        '/api/share/Ab12Cd34/cards/snap/refresh?slot=1&component_id=cmp_a&revision=2&spec_id=spec_aid&content_version=cv+1',
     ]);
     // A GET under the default cache mode, so the browser revalidates the
     // card with the route's ETag.
@@ -715,7 +732,7 @@ test('a card of a live canvas retries itself, and a card off it has no live stat
     assert.equal(cardLiveOf(undefined, 'cmp_chart'), undefined);
 });
 
-test('the browser fills every data card of a live share, and only the undrawn cards of a snapshot', () => {
+test('the browser fills the data cards of a live share its page did not draw, and only the undrawn cards of a snapshot', () => {
     const widgets = [
         {
             kind: 'chart',
@@ -734,11 +751,33 @@ test('the browser fills every data card of a live share, and only the undrawn ca
         shareId: 'Ab3dEf7h',
         snapshot: false,
         cardIds: ['c1', 't1'],
+        drawnIds: [],
+        unreadableIds: [],
     });
+    assert.deepEqual(cardsToFill({ id: 'Ab3dEf7h', live: true, drawn: ['c1'] }, widgets), {
+        shareId: 'Ab3dEf7h',
+        snapshot: false,
+        cardIds: ['t1'],
+        drawnIds: ['c1'],
+        unreadableIds: [],
+    });
+    // A card the page read with nothing to draw is settled, not read again.
+    assert.deepEqual(
+        cardsToFill({ id: 'Ab3dEf7h', live: true, drawn: ['c1'], unreadable: ['t1'] }, widgets),
+        {
+            shareId: 'Ab3dEf7h',
+            snapshot: false,
+            cardIds: [],
+            drawnIds: ['c1'],
+            unreadableIds: ['t1'],
+        },
+    );
     assert.deepEqual(cardsToFill({ id: 'Ab3dEf7h', live: false, undrawn: ['t1'] }, widgets), {
         shareId: 'Ab3dEf7h',
         snapshot: true,
         cardIds: ['t1'],
+        drawnIds: [],
+        unreadableIds: [],
     });
     // A snapshot whose page drew every card, and no share.
     assert.equal(cardsToFill({ id: 'Ab3dEf7h', live: false, undrawn: [] }, widgets), null);

@@ -3,15 +3,20 @@ import test, { beforeEach } from 'node:test';
 
 // Before chartData.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
-import { SharesError, type SharesBackend } from '../../chat/apisShares.ts';
+import { ownerShareWrite, SharesError, type SharesBackend } from '../../chat/apisShares.ts';
+import type { ShareTokenDb } from '../../chat/shareTokens.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from '../../studio/test/fixtures/component-read.ts';
 import describedChart from '../../studio/test/fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
+import computedCredited from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
+import computedOlder from '../../studio/test/fixtures/descriptions/description-computed-quotient.json' with { type: 'json' };
+import { recentRows, withRowBudget } from '../../share/cardFacts.ts';
 import {
+    chartDataOf,
     libraryChartData,
+    libraryCsvQuery,
     libraryCsvResponse,
+    libraryShareTag,
     readFailureResponse,
-    recentRows,
-    withRowBudget,
 } from '../chartData.ts';
 
 const artifact = {
@@ -25,22 +30,24 @@ const ORIGIN = 'https://developmentfinance.org';
 const CSV = '/library/health-expenditure/data.csv';
 type Frame = { spec_id: string; content_version: string };
 
-// The page's CSV link, pinned to the frame its rows are drawn on.
+// The card every slot of the test shares holds.
+const CARD = { component_id: 'cmp_test', revision: 2 };
+
+// The page's CSV link, pinned to the card and frame its rows are drawn on.
 const pinned = (frame: Frame, query: Record<string, string> = {}) =>
-    `${CSV}?${new URLSearchParams({ ...query, ...frame })}`;
+    `${CSV}?${new URLSearchParams({ ...query, component_id: CARD.component_id, revision: String(CARD.revision), ...frame })}`;
 
 // The CSV route's arguments for a link of the page.
 const csvQuery = (href: string) => {
-    const query = new URL(href, ORIGIN).searchParams;
-    const specId = query.get('spec_id');
-    const contentVersion = query.get('content_version');
+    const query = libraryCsvQuery(new URL(href, ORIGIN).searchParams);
 
-    return {
-        card: query.get('card'),
-        frame:
-            specId && contentVersion ? { spec_id: specId, content_version: contentVersion } : null,
-    };
+    assert.ok(query, href);
+
+    return query;
 };
+
+// A CSV request pinned to `frame` and the test's card.
+const pinOn = (frame: Frame) => ({ card: CARD, frame });
 const countries = [
     { ref: 'country/KEN', label: 'Kenya', value: 91.127 },
     { ref: 'country/LBR', label: 'Liberia', value: 0 },
@@ -119,13 +126,15 @@ const slotBody = (
     };
 };
 
-type Card = { kind: 'chart' | 'table'; view?: string };
+type Card = { kind: 'chart' | 'table' | 'key_number'; view?: string };
 
 type Shape = {
     kind: 'card' | 'canvas';
     slots: number[];
     widgets: Record<string, unknown>[];
     extra?: Record<string, unknown>;
+    // The frame the record names for each slot's card.
+    frame?: Frame;
 };
 
 // The frame a slot route's query names, or null.
@@ -149,7 +158,7 @@ const exported = (n: number, frame: Frame | null) =>
 // one a read names, and whose slot data route answers `file(n, frame)`.
 const shareBackend = (
     mode: 'live' | 'snapshot',
-    { kind, slots, widgets, extra = {} }: Shape,
+    { kind, slots, widgets, extra = {}, frame = DATASET_FRAME }: Shape,
     slot: (n: number, frame: Frame | null) => Response | Promise<Response>,
     file: (n: number, frame: Frame | null) => Response = exported,
 ): SharesBackend => ({
@@ -167,7 +176,7 @@ const shareBackend = (
                 title: artifact.title,
                 slots: slots.map((n) => ({
                     slot: n,
-                    card: { component_id: 'cmp_test', revision: 2, frame: DATASET_FRAME },
+                    card: { ...CARD, frame },
                 })),
                 payload: { widgets, ...extra },
                 created_at: '2026-11-28T00:00:00Z',
@@ -213,6 +222,9 @@ const backend = (
 
 beforeEach(nextCache.clear);
 
+// Whether a cache key is a card load's (`cachedCardLoad`).
+const isCardEntry = (key: string) => key.includes('-share-card,');
+
 test('a pinned country chart publishes only its plotted year, exact values and its slot CSV', async () => {
     const licence = 'https://creativecommons.org/licenses/by/4.0/';
     const body = slotBody('2023', licence);
@@ -228,7 +240,7 @@ test('a pinned country chart publishes only its plotted year, exact values and i
         ORIGIN,
     );
 
-    assert.ok(data);
+    assert.ok(data?.dataset);
     assert.deepEqual(
         data.rows,
         countries.map(({ label, value }) => ({
@@ -292,7 +304,7 @@ test('a live chart reports the served period and leaves an unknown licence out',
         ORIGIN,
     );
 
-    assert.ok(data);
+    assert.ok(data?.dataset);
     assert.deepEqual(data.window, { start: '2025-Q2', end: '2025-Q2' });
     assert.deepEqual(
         [data.periodHeading, data.dataset.temporalCoverage],
@@ -300,6 +312,189 @@ test('a live chart reports the served period and leaves an unknown licence out',
     );
     assert.equal(data.dataset.license, undefined);
     assert.equal(data.dataset.isBasedOn?.[0].license, undefined);
+});
+
+// The page's lead and source line for a description holding `lead` and `sources`.
+const leadAndSources = async (
+    lead: unknown,
+    sources: { label: string; licence?: string }[],
+    page = artifact,
+) => {
+    const body = slotBody('2023', 'unknown');
+    const description: Record<string, unknown> = body.resolved_payload.description;
+
+    description['sources'] = sources.map(({ label, licence }) => ({
+        ref: `provenance/${label}`,
+        label,
+        licence,
+    }));
+
+    if (lead !== undefined) {
+        description['lead'] = lead;
+    }
+
+    const [data] = await libraryChartData(
+        backend('live', () => Response.json(body)),
+        page,
+        ORIGIN,
+    );
+
+    assert.ok(data);
+
+    return [data.lead, data.sourceLine];
+};
+
+test('the lead is the description sentence trimmed, and null when absent or empty', async () => {
+    const wdi = [{ label: 'WDI' }];
+
+    assert.equal(
+        (await leadAndSources('  Health spending, 2023.  ', wdi))[0],
+        'Health spending, 2023.',
+    );
+    nextCache.clear();
+    assert.equal((await leadAndSources(undefined, wdi))[0], null);
+    nextCache.clear();
+    assert.equal((await leadAndSources('   ', wdi))[0], null);
+    nextCache.clear();
+    assert.equal((await leadAndSources(null, wdi))[0], null);
+});
+
+for (const [label, sources, line] of [
+    [
+        'one source with a licence',
+        [{ label: 'WDI', licence: 'CC BY 4.0' }],
+        'Source: WDI (CC BY 4.0).',
+    ],
+    [
+        'several sources, a licence on one',
+        [{ label: 'WDI', licence: 'CC BY 4.0' }, { label: 'OECD' }],
+        'Sources: WDI (CC BY 4.0) and OECD.',
+    ],
+    [
+        'a licence given as a URL',
+        [{ label: 'WDI', licence: 'https://creativecommons.org/licenses/by/4.0/' }],
+        'Source: WDI.',
+    ],
+    [
+        'three sources, one repeated',
+        [{ label: 'WDI' }, { label: 'OECD' }, { label: 'WDI' }, { label: 'IMF' }],
+        'Sources: WDI, OECD, and IMF.',
+    ],
+    ['a source name ending in a full stop', [{ label: 'Eurostat Inc.' }], 'Source: Eurostat Inc.'],
+    ['a licence that is not stated', [{ label: 'WDI', licence: 'Not stated' }], 'Source: WDI.'],
+] as const) {
+    test(`the source line for ${label}`, async () => {
+        assert.equal((await leadAndSources(undefined, [...sources]))[1], line);
+    });
+}
+
+test('a card with no sources has no source line', async () => {
+    assert.equal((await leadAndSources(undefined, [], { ...artifact, sources: [] }))[1], null);
+});
+
+// A chart as `chartDataOf` takes it, with `sources` of its own.
+const shownChart = (sources: { name: string; url: string | null; licence: string | null }[]) => ({
+    id: 'a',
+    position: 1,
+    slot: 1,
+    card: CARD,
+    frame: DATASET_FRAME,
+    title: 'Chart',
+    measure: null,
+    lead: null,
+    dataDate: null,
+    dateModified: null,
+    rows: [{ series: 'Kenya', period: '2023', value: 1, unit: 'USD' }],
+    seriesHeading: 'Country' as const,
+    sources,
+    computed: false,
+    rowsCoverFile: true,
+});
+
+test("the artifact's sources stand in for a single chart, and for no chart of a canvas", () => {
+    const bare = shownChart([]);
+    const line = (single: boolean) =>
+        chartDataOf(bare, artifact, ORIGIN, { single })?.sourceLine ?? null;
+    const second = chartDataOf({ ...bare, position: 2 }, artifact, ORIGIN, { single: false });
+
+    assert.equal(line(true), 'Source: World Development Indicators.');
+    assert.equal(line(false), null);
+    assert.ok(second.dataset);
+    assert.equal(second.dataset.isBasedOn, undefined);
+    assert.equal(second.dataset.license, undefined);
+    assert.doesNotMatch(second.dataset.description, /Source:|World Development Indicators/);
+    assert.equal(
+        chartDataOf(shownChart([{ name: 'OECD', url: null, licence: null }]), artifact, ORIGIN, {
+            single: false,
+        })?.sourceLine,
+        'Source: OECD.',
+    );
+});
+
+test("a computed card credits its inputs' sources, else DFO, and never its inputs", async () => {
+    const inputs = new Set(['Gross ODA disbursements', 'Gross national income']);
+    const read = async (description: unknown) => {
+        const body = slotBody('2023', 'unknown');
+
+        nextCache.clear();
+        body.resolved_payload.description = description as typeof body.resolved_payload.description;
+
+        const [data] = await libraryChartData(
+            backend('live', () => Response.json(body)),
+            artifact,
+            ORIGIN,
+        );
+
+        assert.ok(data?.dataset);
+
+        return { ...data, dataset: data.dataset };
+    };
+    const [current, older] = [await read(computedCredited.input), await read(computedOlder.input)];
+
+    assert.deepEqual(
+        [current.sourceLine, older.sourceLine],
+        [
+            'Sources: OECD Creditor Reporting System (CRS) (OECD Terms and Conditions) and World Development Indicators (CC BY 4.0).',
+            'Source: DFO calculation.',
+        ],
+    );
+    assert.deepEqual(
+        current.dataset.isBasedOn?.map(({ name }) => name),
+        ['OECD Creditor Reporting System (CRS)', 'World Development Indicators'],
+    );
+    assert.equal(older.dataset.isBasedOn, undefined);
+    for (const { dataset } of [current, older]) {
+        assert.ok(!(dataset.isBasedOn ?? []).some(({ name }) => inputs.has(name)));
+    }
+});
+
+test('a lead is cut at the schema cap', async () => {
+    const long = `${'word '.repeat(80)}end`;
+    const [lead] = await leadAndSources(long, [{ label: 'WDI' }]);
+
+    assert.ok(typeof lead === 'string' && lead.length <= 300 && lead.endsWith('…'));
+});
+
+test('the lead follows the current read, not an earlier one', async () => {
+    let lead = 'First wording.';
+    const shares = backend('live', () => {
+        const body = slotBody('2023', 'unknown');
+
+        Object.assign(body.resolved_payload.description, { lead });
+
+        return Response.json(body);
+    });
+
+    assert.equal((await libraryChartData(shares, artifact, ORIGIN))[0]?.lead, 'First wording.');
+
+    for (const key of nextCache.stored.keys()) {
+        if (isCardEntry(key)) {
+            nextCache.stored.delete(key);
+        }
+    }
+
+    lead = 'Second wording.';
+    assert.equal((await libraryChartData(shares, artifact, ORIGIN))[0]?.lead, 'Second wording.');
 });
 
 for (const [label, answer, retryable, readsAfterTwo] of [
@@ -331,10 +526,10 @@ test('a retryable refusal leaves the last good rows in the cache', async () => {
 
     assert.deepEqual(await libraryChartData(shares, artifact, ORIGIN), []);
 
-    const current = [...nextCache.stored].filter(([key]) => key.includes('library-slot-current'));
+    const current = [...nextCache.stored].filter(([key]) => isCardEntry(key));
 
     assert.equal(current.length, 1);
-    assert.deepEqual(JSON.parse(current[0][1].data.body).chart.rows, plotted);
+    assert.deepEqual(JSON.parse(current[0][1].data.body).facts.rows, plotted);
 
     answer = () => Response.json(slotBody('2024', 'unknown'));
 
@@ -349,7 +544,8 @@ test('a retryable refusal leaves the last good rows in the cache', async () => {
 test('the pinned CSV serves the frame the page showed from any server after the slot moves on', async () => {
     let moved = false;
     const reads: (Frame | null)[] = [];
-    const shares = backend('live', (frame) => {
+    const queries: string[] = [];
+    const served = backend('live', (frame) => {
         reads.push(frame);
 
         if (frame) {
@@ -362,11 +558,24 @@ test('the pinned CSV serves the frame the page showed from any server after the 
                 : slotBody('2023', 'unknown'),
         );
     });
+    // Each slot route's query, as dfo-apis gets it.
+    const shares: SharesBackend = {
+        ...served,
+        fetch: (input, init) => {
+            const url = new URL(String(input));
+
+            if (url.pathname.includes('/slots/')) {
+                queries.push(`${url.pathname.replace(/^.*\/slots\//, '')}?${url.searchParams}`);
+            }
+
+            return served.fetch(input, init);
+        },
+    };
     const [page] = await libraryChartData(shares, artifact, ORIGIN);
     const csv = (href: string) =>
         libraryCsvResponse(shares, artifact, { ...csvQuery(href), open: true });
 
-    assert.ok(page);
+    assert.ok(page?.csvHref && page.dataset);
     assert.equal(page.csvHref, pinned(DATASET_FRAME));
     assert.equal(page.dataset.distribution.contentUrl, `${ORIGIN}${page.csvHref}`);
     assert.equal(page.dataset.dateModified, undefined);
@@ -375,6 +584,7 @@ test('the pinned CSV serves the frame the page showed from any server after the 
     moved = true;
     nextCache.clear();
     reads.length = 0;
+    queries.length = 0;
 
     const response = await csv(page.csvHref);
 
@@ -396,6 +606,11 @@ test('the pinned CSV serves the frame the page showed from any server after the 
         `slot 2 on ${DATASET_FRAME.spec_id}@${DATASET_FRAME.content_version}\r\n`,
     );
     assert.deepEqual(reads, [DATASET_FRAME]);
+
+    // The card read and the file read name the card and frame of the link.
+    const pin = `component_id=cmp_test&revision=2&spec_id=${DATASET_FRAME.spec_id}&content_version=${DATASET_FRAME.content_version}`;
+
+    assert.deepEqual(queries, [`2?${pin}`, `2/data?format=csv&bundle=false&${pin}`]);
 
     // The frame entry the pinned read filled serves the next request.
     await (await csv(page.csvHref)).text();
@@ -423,18 +638,290 @@ for (const [label, refusal, expected] of [
             return Response.json(slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME));
         });
         const csv = () =>
-            libraryCsvResponse(shares, artifact, { card: null, frame: DATASET_FRAME, open: true });
+            libraryCsvResponse(shares, artifact, {
+                card: null,
+                pin: pinOn(DATASET_FRAME),
+                open: true,
+            });
         const response = await csv();
+        const again = await csv();
 
-        await csv();
+        // A pin comes from a link, so its refusal is not kept.
         assert.deepEqual(
-            [response.status, (await response.json()).code, refused],
-            [refusal, expected, 2],
+            [response.status, (await response.json()).code, again.status, refused],
+            [refusal, expected, refusal, 2],
         );
     });
 }
 
+// A share that holds slot 2 for one card, live until it is made a snapshot
+// pinning `MOVED_FRAME`, whose slot answers `reply`, and gone once taken
+// down. The site's owner writes reach dfo-apis through `shares`.
+const switchingShare = () => {
+    const state = {
+        mode: 'live' as 'live' | 'snapshot',
+        reply: DATASET_FRAME as Frame,
+        gone: false,
+    };
+    const shape = (mode: 'live' | 'snapshot') =>
+        shareBackend(
+            mode,
+            {
+                kind: 'card',
+                slots: [2],
+                widgets: [{ id: 'health', kind: 'chart', turn: 1, slot: 1 }],
+                frame: mode === 'snapshot' ? MOVED_FRAME : DATASET_FRAME,
+            },
+            () =>
+                Response.json(
+                    state.reply === MOVED_FRAME
+                        ? slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME)
+                        : slotBody('2023', 'unknown'),
+                ),
+        );
+    const shares: SharesBackend = {
+        ...shape('live'),
+        fetch: async (input, init) => {
+            if (init?.method === 'POST' && String(input).endsWith('/snapshot')) {
+                state.mode = 'snapshot';
+                state.reply = MOVED_FRAME;
+
+                return Response.json({ id: artifact.shareId, mode: 'snapshot' });
+            }
+
+            if (init?.method === 'DELETE' && !state.gone) {
+                state.gone = true;
+
+                return new Response(null, { status: 204 });
+            }
+
+            return state.gone
+                ? Response.json({ code: 'not_found', retryable: false }, { status: 404 })
+                : shape(state.mode).fetch(input, init);
+        },
+    };
+    const shown = async () =>
+        (await libraryChartData(shares, artifact, ORIGIN)).map(({ rows, csvHref }) => [
+            rows.map(({ period }) => period),
+            csvHref,
+        ]);
+
+    return { state, shares, shown };
+};
+
+// The owner's write token row, as `share_token` holds it.
+const tokenDb = {
+    select: () => ({
+        from: () => ({ where: () => ({ limit: async () => [{ writeToken: 'tok' }] }) }),
+    }),
+    delete: () => ({ where: async () => undefined }),
+} as unknown as ShareTokenDb;
+
+for (const [label, action, takenDown, answer, after] of [
+    ['snapshot', 'snapshot', false, 'done', [[['2024', '2024', '2024'], pinned(MOVED_FRAME)]]],
+    ['delete', 'delete', false, 'done', []],
+    ['delete of a share dfo-apis already took down', 'delete', true, 'not_found', []],
+] as const) {
+    test(`an owner's ${label} through the site shows on the Library's next view`, async () => {
+        const { state, shares, shown } = switchingShare();
+
+        // Control: the live share fills its entries on the frame its slot serves.
+        assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
+
+        state.gone = takenDown;
+
+        const done = await ownerShareWrite(
+            {
+                db: tokenDb,
+                backend: shares,
+                expire: (id) => nextCache.revalidateTag(libraryShareTag(id)),
+            },
+            { shareId: artifact.shareId, userId: 'u1', action },
+        );
+
+        assert.equal(done, answer);
+        assert.deepEqual(await shown(), after);
+    });
+}
+
+test('a share made a snapshot directly through dfo-apis draws on its pinned frame once its record entry expires, never a live entry', async () => {
+    const { state, shown } = switchingShare();
+
+    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
+
+    // Made a snapshot pinning the newer frame, which its slot serves. Until
+    // the share's entry expires the page shows what it showed.
+    state.mode = 'snapshot';
+    state.reply = MOVED_FRAME;
+    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
+
+    // The share's entry, stored before its card's, expires first. The live
+    // card entry is still fresh, and the snapshot does not read it.
+    nextCache.expire('library-share-cards');
+    assert.deepEqual(await shown(), [[['2024', '2024', '2024'], pinned(MOVED_FRAME)]]);
+
+    // A slot that answers the old frame under the snapshot draws nothing and
+    // stores nothing.
+    nextCache.clear();
+    state.reply = DATASET_FRAME;
+    assert.deepEqual(await shown(), []);
+    assert.ok(![...nextCache.stored.keys()].some(isCardEntry));
+});
+
+test('a snapshot slot that answers another revision than the share names draws nothing and stores nothing', async () => {
+    const answer = (revision: number) =>
+        backend('snapshot', () => Response.json({ ...slotBody('2023', 'unknown'), revision }));
+
+    // Control: the revision the share names.
+    assert.equal((await libraryChartData(answer(2), artifact, ORIGIN)).length, 1);
+    nextCache.clear();
+    assert.deepEqual(await libraryChartData(answer(3), artifact, ORIGIN), []);
+    assert.ok(![...nextCache.stored.keys()].some(isCardEntry));
+});
+
+test('a live slot that moved to a newer revision than the cached share names is drawn, and its link names it', async () => {
+    const [data] = await libraryChartData(
+        backend('live', () => Response.json({ ...slotBody('2023', 'unknown'), revision: 3 })),
+        artifact,
+        ORIGIN,
+    );
+
+    assert.deepEqual(data?.rows, plotted);
+    assert.equal(
+        data?.csvHref,
+        `${CSV}?${new URLSearchParams({ component_id: CARD.component_id, revision: '3', ...DATASET_FRAME })}`,
+    );
+});
+
+test('two page cards of one slot each keep the facts their own kind draws', async () => {
+    const page = (widgets: { id: string; kind: string }[]) =>
+        libraryChartData(
+            shareBackend(
+                'live',
+                {
+                    kind: 'canvas',
+                    slots: [1],
+                    widgets: widgets.map((widget) => ({ ...widget, turn: 1, slot: 0 })),
+                },
+                () => Response.json(slotBody('2023', 'CC BY 4.0', barChart('2023'))),
+            ),
+            artifact,
+            ORIGIN,
+        );
+    const titled = async (widgets: { id: string; kind: string }[]) =>
+        (await page(widgets)).map(({ id, dataset }) => [id, dataset?.name]);
+    const chart = { id: 'spend', kind: 'chart' };
+    const table = { id: 'rows', kind: 'table' };
+    // Control: each card alone, on an empty cache.
+    const [[, chartLabel], [, tableLabel]] = [
+        ...(await titled([chart, { id: 'pad', kind: 'text' }])),
+        ...(nextCache.clear(), await titled([{ id: 'pad', kind: 'text' }, table])),
+    ];
+
+    nextCache.clear();
+    assert.notEqual(chartLabel, tableLabel);
+    // The chart's entry is in the cache when the table on its slot is read,
+    // under a share record read afresh.
+    await page([chart]);
+
+    for (const key of nextCache.stored.keys()) {
+        if (key.includes('library-share-cards')) {
+            nextCache.stored.delete(key);
+        }
+    }
+
+    assert.deepEqual(await titled([chart, table]), [
+        ['spend', chartLabel],
+        ['rows', tableLabel],
+    ]);
+});
+
+test("a pinned CSV of another card is a snapshot's local 404, and a live share's question for dfo-apis", async () => {
+    for (const [mode, expectedReads] of [
+        ['snapshot', []],
+        ['live', ['cmp_test@9']],
+    ] as const) {
+        nextCache.clear();
+
+        const reads: string[] = [];
+        const shares = backend(mode, () => Response.json(slotBody('2023', 'unknown')));
+        // dfo-apis binds a pin to the card the slot holds: revision 2.
+        const bound: SharesBackend = {
+            ...shares,
+            fetch: (input, init) => {
+                const query = new URL(String(input)).searchParams;
+                const revision = query.get('revision');
+
+                if (revision === null) {
+                    return shares.fetch(input, init);
+                }
+
+                reads.push(`${query.get('component_id')}@${revision}`);
+
+                return revision === String(CARD.revision)
+                    ? shares.fetch(input, init)
+                    : Promise.resolve(Response.json({ code: 'frame_not_served' }, { status: 404 }));
+            },
+        };
+        const response = await libraryCsvResponse(bound, artifact, {
+            card: null,
+            pin: { card: { ...CARD, revision: 9 }, frame: DATASET_FRAME },
+            open: true,
+        });
+
+        assert.deepEqual(
+            [response.status, (await response.json()).code, reads],
+            [404, 'frame_not_served', expectedReads],
+            mode,
+        );
+        assert.ok(![...nextCache.stored.keys()].some(isCardEntry), mode);
+    }
+});
+
+test('the CSV route takes a pin of all four values or none', () => {
+    const pin = {
+        component_id: 'cmp_test',
+        revision: '2',
+        spec_id: 'spec_aid',
+        content_version: 'cv_1',
+    };
+    const parsed = (query: Record<string, string>) =>
+        libraryCsvQuery(new URLSearchParams({ card: 'spend', ...query }));
+
+    assert.deepEqual(parsed(pin), {
+        card: 'spend',
+        pin: {
+            card: { component_id: 'cmp_test', revision: 2 },
+            frame: { spec_id: 'spec_aid', content_version: 'cv_1' },
+        },
+    });
+    assert.deepEqual(parsed({}), { card: 'spend', pin: null });
+
+    for (const query of [
+        { spec_id: pin.spec_id, content_version: pin.content_version },
+        { ...pin, revision: '' },
+        { ...pin, revision: '0' },
+        { ...pin, revision: '2.5' },
+        { component_id: pin.component_id, revision: pin.revision },
+    ] as Record<string, string>[]) {
+        assert.equal(parsed(query), null, JSON.stringify(query));
+    }
+});
+
 const csvFile = () => Response.json(slotBody('2023', 'unknown'));
+
+// The bar chart with every value missing: a card that draws no rows.
+const valueless = (period: string) => {
+    const chart = barChart(period);
+
+    return {
+        ...chart,
+        series: chart.series.map((series) => ({
+            ...series,
+            points: series.points.map((point) => ({ ...point, value: null })),
+        })),
+    };
+};
 
 for (const [label, slot, file, expected] of [
     [
@@ -466,8 +953,8 @@ for (const [label, slot, file, expected] of [
         { status: 404, code: 'not_found', retryAfter: null, reads: 1 },
     ],
     [
-        'a card whose view draws no rows answers 404',
-        () => Response.json(slotBody('2023', 'unknown', keyNumber('2023'))),
+        'a card that holds no value answers 404',
+        () => Response.json(slotBody('2023', 'unknown', valueless('2023'))),
         exported,
         { status: 404, code: 'not_found', retryAfter: null, reads: 1 },
     ],
@@ -515,7 +1002,7 @@ for (const [label, slot, file, expected] of [
             file,
         );
         const csv = () =>
-            libraryCsvResponse(shares, artifact, { card: null, frame: null, open: true });
+            libraryCsvResponse(shares, artifact, { card: null, pin: null, open: true });
         const response = await csv();
 
         await csv();
@@ -567,10 +1054,10 @@ test('a canvas serves each card it shows, under its own name and CSV address', a
         data.map(({ id, label, dataset, csvHref }) => [
             id,
             label,
-            dataset.name,
+            dataset?.name,
             csvHref,
-            dataset.temporalCoverage,
-            dataset.dateModified,
+            dataset?.temporalCoverage,
+            dataset?.dateModified,
         ]),
         [
             [
@@ -591,13 +1078,13 @@ test('a canvas serves each card it shows, under its own name and CSV address', a
             ],
         ],
     );
-    assert.ok(data.every(({ dataset }) => dataset.description !== artifact.description));
+    assert.ok(data.every(({ dataset }) => dataset && dataset.description !== artifact.description));
     assert.deepEqual(reads.toSorted(), [1, 2]);
 
     const csv = async (card: string | null) => {
         const response = await libraryCsvResponse(shares, artifact, {
             card,
-            frame: null,
+            pin: null,
             open: false,
         });
 
@@ -643,7 +1130,7 @@ test('a canvas card whose read fails leaves the other cards their tables', async
     // A CSV that names no card passes over the failing card.
     const first = await libraryCsvResponse(shares, artifact, {
         card: null,
-        frame: null,
+        pin: null,
         open: true,
     });
 
@@ -675,7 +1162,7 @@ test("a canvas of one chart keeps the chart's own name and card address", async 
 
     assert.deepEqual(rest, []);
     assert.deepEqual(
-        [data?.label, data?.dataset.name, data?.dataset.distribution.contentUrl],
+        [data?.label, data?.dataset?.name, data?.dataset?.distribution.contentUrl],
         [null, 'Spending as a chart', `${ORIGIN}${pinned(DATASET_FRAME, { card: 'spend' })}`],
     );
 });
@@ -713,7 +1200,8 @@ const plotted = countries.map(({ label, value }) => ({
     unit: 'USD',
 }));
 
-// A key number of the same measure: a card that draws no rows.
+// A key number of the same measure, as dfo-apis serves a stat card: its one
+// headline value.
 const keyNumber = (period: string) => ({
     type: 'stat_card',
     title: describedChart.component.title,
@@ -727,9 +1215,14 @@ for (const [label, component, card, rows] of [
     ['a table saved as a bar chart', countryTable, { kind: 'table', view: 'chart-bar' }, plotted],
     ['a table in its own view', countryTable, { kind: 'table' }, plotted],
     ['a chart saved as a table', barChart, { kind: 'chart', view: 'chart-table' }, plotted],
-    ['a key number', keyNumber, { kind: 'chart' }, null],
+    [
+        'a key number',
+        keyNumber,
+        { kind: 'key_number' },
+        [{ series: 'Kenya', period: '2023', value: 91.127, unit: 'USD' }],
+    ],
 ] as const) {
-    test(`${label} serves the rows its saved view draws`, async () => {
+    test(`${label} serves the rows its values make, whatever view the share saved`, async () => {
         const [data] = await libraryChartData(
             backend(
                 'snapshot',
@@ -741,6 +1234,117 @@ for (const [label, component, card, rows] of [
         );
 
         assert.deepEqual(data?.rows ?? null, rows);
+    });
+}
+
+test("a key number's card shows its lead, source line, CSV link, headings and Dataset", async () => {
+    const body = slotBody('2023', 'CC BY 4.0', keyNumber('2023'));
+
+    const description: Record<string, unknown> = body.resolved_payload.description;
+
+    description['lead'] = 'Kenya spent US$91 per person on health in 2023.';
+
+    const shares = backend('snapshot', () => Response.json(body), { kind: 'key_number' });
+    const [data] = await libraryChartData(shares, artifact, ORIGIN);
+    const csv = await libraryCsvResponse(shares, artifact, {
+        card: null,
+        pin: pinOn(DATASET_FRAME),
+        open: true,
+    });
+
+    assert.ok(data);
+    assert.deepEqual(
+        [data.lead, data.sourceLine, data.csvHref, data.dataset?.distribution.contentUrl],
+        [
+            'Kenya spent US$91 per person on health in 2023.',
+            'Source: World Development Indicators (CC BY 4.0).',
+            pinned(DATASET_FRAME),
+            `${ORIGIN}${pinned(DATASET_FRAME)}`,
+        ],
+    );
+    assert.deepEqual(
+        [data.seriesHeading, data.periodHeading, data.window, data.totalRows],
+        ['Country', 'Year', { start: '2023', end: '2023' }, 1],
+    );
+    assert.deepEqual(
+        [csv.status, await csv.text()],
+        [200, `slot 2 on ${DATASET_FRAME.spec_id}@${DATASET_FRAME.content_version}\r\n`],
+    );
+});
+
+test('a key number with a change keeps its row and CSV link, and no Dataset claims its file', async () => {
+    const shares = backend(
+        'snapshot',
+        () =>
+            Response.json(
+                slotBody('2023', 'CC BY 4.0', {
+                    ...keyNumber('2023'),
+                    change: { derivation: 'difference', basis: ['2019', '2023'], value: 12.5 },
+                }),
+            ),
+        { kind: 'key_number' },
+    );
+    const [data] = await libraryChartData(shares, artifact, ORIGIN);
+
+    assert.ok(data);
+    assert.deepEqual(
+        [data.rows.map(({ period }) => period), data.csvHref, data.dataset, Boolean(data.fileNote)],
+        [['2023'], pinned(DATASET_FRAME), null, true],
+    );
+});
+
+// A card whose values make no rows, with `lead`, and with the source it
+// credits unless `bare`; `bare` also drops the artifact's sources.
+const rowless = (lead: string | null, bare: boolean) => {
+    const body = slotBody('2023', 'CC BY 4.0', valueless('2023'));
+    const description: Record<string, unknown> = body.resolved_payload.description;
+
+    description['lead'] = lead;
+
+    if (bare) {
+        description['sources'] = [];
+    }
+
+    return { body, artifact: bare ? { ...artifact, sources: [] } : artifact };
+};
+
+for (const [label, lead, bare, expected] of [
+    [
+        'shows its lead and source line, with no table, CSV or Dataset',
+        'Health spending per person, by country.',
+        false,
+        [
+            [
+                'Health spending per person, by country.',
+                'Source: World Development Indicators (CC BY 4.0).',
+                [],
+                null,
+                null,
+                null,
+            ],
+        ],
+    ],
+    ['with no lead and no source has nothing to show and is left out', null, true, []],
+] as const) {
+    test(`a card whose values make no rows ${label}`, async () => {
+        const { body, artifact: shown } = rowless(lead, bare);
+        const data = await libraryChartData(
+            backend('snapshot', () => Response.json(body)),
+            shown,
+            ORIGIN,
+        );
+
+        assert.deepEqual(
+            data.map(({ lead, sourceLine, rows, window, csvHref, dataset }) => [
+                lead,
+                sourceLine,
+                rows,
+                window,
+                csvHref,
+                dataset,
+            ]),
+            expected,
+        );
     });
 }
 
@@ -758,7 +1362,7 @@ test('the page shows the wording of its current read on an unmoved frame', async
 
     // The current read's entry runs out while the frame's entry is kept.
     for (const key of nextCache.stored.keys()) {
-        if (key.includes('library-slot-current')) {
+        if (isCardEntry(key)) {
             nextCache.stored.delete(key);
         }
     }
@@ -767,7 +1371,7 @@ test('the page shows the wording of its current read on an unmoved frame', async
 
     const [data] = await libraryChartData(shares, artifact, ORIGIN);
 
-    assert.equal(data?.dataset.variableMeasured, 'health expenditure per person');
+    assert.equal(data?.dataset?.variableMeasured, 'health expenditure per person');
 });
 
 test('a pinned read dfo-apis answers on another frame is refused and not kept', async () => {
@@ -778,7 +1382,11 @@ test('a pinned read dfo-apis answers on another frame is refused and not kept', 
         return Response.json(slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME));
     });
     const csv = () =>
-        libraryCsvResponse(shares, artifact, { card: null, frame: DATASET_FRAME, open: true });
+        libraryCsvResponse(shares, artifact, {
+            card: null,
+            pin: pinOn(DATASET_FRAME),
+            open: true,
+        });
     const response = await csv();
 
     await csv();
@@ -786,19 +1394,30 @@ test('a pinned read dfo-apis answers on another frame is refused and not kept', 
         [response.status, (await response.json()).code, reads],
         [502, 'backend_invalid', 2],
     );
-    assert.ok(![...nextCache.stored.keys()].some((key) => key.includes('library-slot-frame')));
+    assert.ok(![...nextCache.stored.keys()].some((key) => isCardEntry(key)));
 });
 
-test('a chart whose slot read names no frame draws no table and says so', async (t) => {
-    const warn = t.mock.method(console, 'warn', () => {});
-    const shares = backend('live', () =>
-        Response.json(slotBody('2023', 'unknown', barChart('2023'), null)),
+test('a live chart whose read names no frame keeps its lead, source line and table, with no CSV or Dataset', async () => {
+    const body = slotBody('2023', 'CC BY 4.0', barChart('2023'), null);
+
+    Object.assign(body.resolved_payload.description, { lead: 'Health spending, 2023.' });
+
+    const [data, ...rest] = await libraryChartData(
+        backend('live', () => Response.json(body)),
+        artifact,
+        ORIGIN,
     );
 
-    assert.deepEqual(await libraryChartData(shares, artifact, ORIGIN), []);
+    assert.deepEqual(rest, []);
     assert.deepEqual(
-        warn.mock.calls.map(({ arguments: args }) => args),
-        [['library_slot_unframed', { share: artifact.shareId, slot: 2 }]],
+        [data?.lead, data?.sourceLine, data?.rows, data?.csvHref, data?.dataset],
+        [
+            'Health spending, 2023.',
+            'Source: World Development Indicators (CC BY 4.0).',
+            plotted,
+            null,
+            null,
+        ],
     );
 });
 
@@ -854,6 +1473,61 @@ test('a slow slot read leaves the page without the table, then fills the cache',
     assert.equal(reads, 1);
 });
 
+test("the page's reads start four at a time, and none after the batch's fill window", async () => {
+    const slots = Array.from({ length: 12 }, (_, n) => n + 1);
+    let asked = 0;
+    let inFlight = 0;
+    let most = 0;
+    const pending: Promise<unknown>[] = [];
+    const held = shareBackend(
+        'live',
+        {
+            kind: 'canvas',
+            slots,
+            widgets: slots.map((n) => ({ id: `c${n}`, kind: 'chart', turn: 1, slot: n - 1 })),
+        },
+        () => Response.json(slotBody('2023', 'unknown')),
+    );
+    // Every slot card read holds its answer until its request is given up.
+    const shares: SharesBackend = {
+        ...held,
+        fetch: (input, init) => {
+            if (!/\/slots\/\d+$/.test(new URL(String(input)).pathname)) {
+                return held.fetch(input, init);
+            }
+
+            asked += 1;
+            inFlight += 1;
+            most = Math.max(most, inFlight);
+
+            return new Promise((_resolve, reject) => {
+                const signal = init?.signal;
+                const give = () => {
+                    inFlight -= 1;
+                    reject(signal?.reason);
+                };
+
+                if (signal?.aborted) {
+                    give();
+                }
+
+                signal?.addEventListener('abort', give);
+            });
+        },
+    };
+
+    const data = await libraryChartData(shares, artifact, ORIGIN, {
+        deadlineMs: 5,
+        fillMs: 30,
+        waitUntil: (read) => pending.push(read),
+    });
+
+    assert.deepEqual(data, []);
+    await Promise.all(pending);
+    // The first wave started; the queued reads never did.
+    assert.deepEqual([asked, most], [4, 4]);
+});
+
 for (const [label, description, check] of [
     [
         'a one-character description gives way to one built from the chart',
@@ -891,7 +1565,7 @@ for (const [label, description, check] of [
             ORIGIN,
         );
 
-        assert.ok(data);
+        assert.ok(data?.dataset);
         check(data.dataset.description);
     });
 }
@@ -1010,7 +1684,7 @@ test('a page cuts a large table to its newest periods and links the whole frame'
         ORIGIN,
     );
 
-    assert.ok(data);
+    assert.ok(data?.dataset);
     assert.deepEqual(
         [data.rows.length, data.totalRows, data.shownWindow, data.window],
         [240, 300, { start: '2016', end: '2023' }, { start: '2014', end: '2023' }],

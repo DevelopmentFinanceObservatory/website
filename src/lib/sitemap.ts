@@ -5,6 +5,7 @@
  */
 import type { DocsPage } from './docs/corpus.ts';
 import { docsHref } from './docs/href.ts';
+import { sourcePath } from './sources/url.ts';
 
 const STATIC_PATHS = [
     '/',
@@ -30,6 +31,6 @@ export const sitemapPaths = ({
 }): string[] => [
     ...STATIC_PATHS,
     ...docs.map((page) => docsHref(page.path)),
-    ...sourceIds.map((dcid) => `/data/sources/${dcid}`),
+    ...sourceIds.map(sourcePath),
     ...(librarySlugs ? ['/library', ...librarySlugs.map((slug) => `/library/${slug}`)] : []),
 ];
