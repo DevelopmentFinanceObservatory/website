@@ -27,6 +27,7 @@ import {
     textUpdated,
 } from '@/lib/library/artifact';
 import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
+import { libraryEmbedText, libraryEmbedTextPath } from '@/lib/library/embedCode';
 import { parseProse } from '@/lib/library/prose';
 import { dataThroughText } from '@/lib/studio/dataThrough';
 
@@ -108,7 +109,9 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
  * when published, one period for a card and the earliest and latest for a
  * canvas.
  *
- * `origin` is the site's own, for the citation. `accessed` is the day the
+ * `chartsComplete` is false when a card's read failed or was late, so the
+ * embed code leaves out the source line. `origin` is the site's own, for
+ * the citation. `accessed` is the day the
  * page was rendered, which the citation names. `replacements` gives an admin
  * the Edit button under the two actions, with the artifacts on show its
  * Delete can name as the replacement.
@@ -116,12 +119,14 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
 const LibraryArtifact = ({
     artifact,
     chartData,
+    chartsComplete,
     origin,
     accessed,
     replacements,
 }: {
     artifact: Artifact;
     chartData: readonly ChartData[];
+    chartsComplete: boolean;
     origin: string;
     accessed: Date;
     replacements?: readonly ReplacementChoice[];
@@ -177,6 +182,10 @@ const LibraryArtifact = ({
                             shareId={artifact.shareId}
                             title={artifact.title}
                             canvas={artifact.kind === 'canvas'}
+                            fallback={libraryEmbedText(artifact, chartData, {
+                                complete: chartsComplete,
+                            })}
+                            fallbackPath={libraryEmbedTextPath(artifact.slug)}
                         />
                     )}
                     {chartData.map((data) => (

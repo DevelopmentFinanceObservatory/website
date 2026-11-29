@@ -15,6 +15,7 @@ import {
     libraryChartData,
     libraryCsvQuery,
     libraryCsvResponse,
+    libraryEmbedTextResponse,
     libraryShareTag,
     readFailureResponse,
 } from '../chartData.ts';
@@ -1691,4 +1692,39 @@ test('a page cuts a large table to its newest periods and links the whole frame'
     );
     assert.equal(data.dataset.temporalCoverage, '2014/2023');
     assert.equal(data.dataset.distribution.contentUrl, `${ORIGIN}${pinned(DATASET_FRAME)}`);
+});
+
+test("the embed text route answers a snapshot chart's full text, and 404 without an embed", async () => {
+    const shares = backend('snapshot', () => Response.json(slotBody('2023', 'unknown')));
+    const chart = { ...artifact, kind: 'chart', mode: 'snapshot' } as const;
+    const answer = async (shown: Parameters<typeof libraryEmbedTextResponse>[1]) => {
+        const response = await libraryEmbedTextResponse(shares, shown, ORIGIN);
+
+        return {
+            status: response.status,
+            cache: response.headers.get('cache-control'),
+            body: await response.json(),
+        };
+    };
+    const full = await answer(chart);
+
+    assert.deepEqual([full.status, full.cache], [200, 'no-store']);
+    assert.equal(full.body.complete, true);
+    const [shown] = await libraryChartData(shares, artifact, ORIGIN);
+
+    assert.ok(shown?.sourceLine);
+    assert.deepEqual(full.body.lines, [shown.lead, shown.sourceLine].filter(Boolean));
+    assert.deepEqual(full.body.links, [
+        { label: 'Data and sources', href: '/library/health-expenditure' },
+        { label: 'CSV', href: pinned(DATASET_FRAME) },
+    ]);
+
+    for (const shown of [null, { ...chart, kind: 'data' } as const]) {
+        const missing = await answer(shown);
+
+        assert.deepEqual(
+            [missing.status, missing.cache, missing.body.code],
+            [404, 'no-store', 'not_found'],
+        );
+    }
 });

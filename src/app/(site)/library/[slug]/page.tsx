@@ -8,7 +8,7 @@ import WithdrawnArtifact from '@/components/organisms/Library/WithdrawnArtifact'
 import { sharesBackendFor } from '@/lib/chat/shareStore';
 import { libraryAdmin, libraryView } from '@/lib/library/admin';
 import { artifactPath } from '@/lib/library/artifact';
-import { libraryChartData } from '@/lib/library/chartData';
+import { libraryChartRead } from '@/lib/library/chartData';
 import { artifactBySlug, replacementChoices } from '@/lib/library/store';
 import { NOT_FOUND_METADATA, pageOpenGraph, SITE_ORIGIN } from '@/lib/site';
 
@@ -93,7 +93,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
     // Each data card the artifact shows (`cachedCardLoad`), with its lead,
     // source line and, where its values make rows, its table, Dataset block
     // and ./data.csv address.
-    const chartData = await libraryChartData(
+    const { charts: chartData, complete: chartsComplete } = await libraryChartRead(
         sharesBackendFor(await headers()),
         found.artifact,
         SITE_ORIGIN,
@@ -105,6 +105,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
             <LibraryArtifact
                 artifact={found.artifact}
                 chartData={chartData}
+                chartsComplete={chartsComplete}
                 origin={SITE_ORIGIN}
                 accessed={new Date()}
                 replacements={replacements}
