@@ -32,7 +32,7 @@ const ShareCardData = ({ data }: { data: ShareChartData }): React.JSX.Element =>
             ) : download ? (
                 <p>{download}</p>
             ) : null}
-            {data.rows.length ? <ChartRowsTable caption={data.caption} table={data} /> : null}
+            {data.rows.length ? <ChartRowsTable caption={data.measure} table={data} /> : null}
         </details>
     );
 };

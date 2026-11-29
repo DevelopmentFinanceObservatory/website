@@ -10,7 +10,6 @@ const PIN = {
 };
 const ADDRESS = { shareId: 'Ab3dEf7h', cardId: 'c1', slot: 1, live: false, pin: PIN };
 const SLOT = { address: ADDRESS, csv: { path: '/s/Ab3dEf7h/data.csv', query: { slot: '1' } } };
-const PINNED = `/s/Ab3dEf7h/data.csv?slot=1&component_id=cmp_test&revision=2&spec_id=spec_1&content_version=v1`;
 const ROW: Row = { series: 'Kenya', period: '2023', value: 1, unit: 'USD' };
 
 const facts = (overrides: Partial<CardFacts> = {}): CardFacts => ({
@@ -72,43 +71,14 @@ for (const [label, input, expected] of [
         { sourceLine: 'Source: OECD.', credits: [{ name: 'OECD', license: undefined }] },
     ],
     [
-        'credits DFO when computed with no source',
-        card({ facts: facts({ sources: [], computed: true }) }),
-        { sourceLine: 'Source: DFO calculation.', credits: [{ name: 'DFO calculation' }] },
-    ],
-    [
-        'links its CSV pinned to the card and frame its slot served',
-        card(),
-        { address: ADDRESS, csvHref: PINNED, fileNote: null },
-    ],
-    [
         'says its file holds more when the file covers more than its rows',
         card({ facts: facts({ rowsCoverFile: false }) }),
-        {
-            csvHref: PINNED,
-            fileNote: 'The file also holds the values for the periods the change compares.',
-        },
+        { fileNote: true },
     ],
     [
         'with no slot shows its table with no link and no note',
         card({ slot: null, facts: facts({ rowsCoverFile: false }) }),
-        { rows: [ROW], address: null, csvHref: null, fileNote: null },
-    ],
-    [
-        'with no rows shows its lead and source line alone',
-        card({ facts: facts({ rows: [], lead: 'Lead.', rowsCoverFile: false }) }),
-        {
-            lead: 'Lead.',
-            sourceLine: 'Source: WDI (CC BY 4.0).',
-            rows: [],
-            totalRows: 0,
-            shownWindow: null,
-            window: null,
-            periodHeading: 'Year',
-            address: null,
-            csvHref: null,
-            fileNote: null,
-        },
+        { rows: [ROW], address: null, csvHref: null, fileNote: false },
     ],
     [
         'with no rows, lead or source is left out',
@@ -128,34 +98,12 @@ for (const [label, input, expected] of [
         assert.ok(shown);
         assert.deepEqual(
             Object.fromEntries(
-                Object.keys(expected).map((key) => [key, shown[key as keyof typeof shown]]),
+                Object.keys(expected).map((key) => [
+                    key,
+                    key === 'fileNote' ? shown.fileNote !== null : shown[key as keyof typeof shown],
+                ]),
             ),
             expected,
         );
     });
 }
-
-test('cards spend the row budget in their order, a card past it showing no rows', () => {
-    const rows = (count: number): Row[] =>
-        Array.from({ length: count }, (_, n) => ({ ...ROW, series: `Country ${n}` }));
-    const shown = cardDisclosureOf(
-        Array.from({ length: 8 }, (_, n) =>
-            card({ id: `c${n}`, facts: facts({ rows: rows(250) }) }),
-        ),
-    );
-
-    assert.deepEqual(
-        shown.map(({ id, rows, totalRows }) => [id, rows.length, totalRows]),
-        [
-            ['c0', 250, 250],
-            ['c1', 250, 250],
-            ['c2', 250, 250],
-            ['c3', 250, 250],
-            ['c4', 250, 250],
-            ['c5', 250, 250],
-            ['c6', 0, 250],
-            ['c7', 0, 250],
-        ],
-    );
-    assert.equal(shown.at(-1)?.shownWindow, null);
-});

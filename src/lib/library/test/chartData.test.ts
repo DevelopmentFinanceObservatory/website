@@ -457,6 +457,18 @@ test("the artifact's sources stand in for a single chart, and for no chart of a 
     );
 });
 
+test('two charts sharing an id are both shown, each with its own sources', () => {
+    const first = shownChart([{ name: 'OECD', url: null, licence: null }]);
+    const second = { ...shownChart([{ name: 'WDI', url: null, licence: null }]), position: 2 };
+
+    assert.deepEqual(
+        libraryChartsOf([first, second], artifact, ORIGIN, { single: false }).map(
+            ({ sourceLine }) => sourceLine,
+        ),
+        ['Source: OECD.', 'Source: WDI.'],
+    );
+});
+
 test("a computed card credits its inputs' sources, else DFO, and never its inputs", async () => {
     const inputs = new Set(['Gross ODA disbursements', 'Gross national income']);
     const read = async (description: unknown) => {

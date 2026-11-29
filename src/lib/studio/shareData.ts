@@ -57,9 +57,8 @@ import {
     type SlotDeps,
 } from './slotCards.ts';
 
-/** One data card of a share's page as `cardDisclosureOf` shows it, with its
- *  measure under the name `ShareData` captions its table by. */
-export type ShareChartData = CardDisclosure & { caption: string };
+/** One data card of a share's page as `cardDisclosureOf` shows it. */
+export type ShareChartData = CardDisclosure;
 
 /** The address of share `shareId`'s page. */
 export const sharePath = (shareId: string): string => `/s/${encodeURIComponent(shareId)}`;
@@ -153,7 +152,7 @@ export const disclosureOfView = (
                   ]
                 : [];
         }),
-    ).map((card) => ({ ...card, caption: card.measure }));
+    );
 
 /** The origin `request` was sent to, behind Cloudflare and Cloud Run as
  *  well: the host `requestHost` names, under the first `X-Forwarded-Proto`

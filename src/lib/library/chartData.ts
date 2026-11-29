@@ -548,18 +548,17 @@ export const libraryChartsOf = (
     origin: string,
     { single = true, labelled = false }: { single?: boolean; labelled?: boolean } = {},
 ): LibraryChartData[] => {
-    const shown = new Map(
-        charts.map((chart) => [
-            chart.id,
-            { chart, sources: chartSourcesOf(chart, artifact, origin, { single }) },
-        ]),
-    );
+    const sourcesOf = charts.map((chart) => chartSourcesOf(chart, artifact, origin, { single }));
     const disclosures = cardDisclosureOf(
-        [...shown.values()].map(({ chart, sources }): DisclosedCard => ({
+        charts.map((chart, index): DisclosedCard => ({
             id: chart.id,
             facts: chart,
             fallbackTitle: single ? artifact.title : `${artifact.title}, chart ${chart.position}`,
-            sources: sources.map(({ key, source: { name, license } }) => ({ name, key, license })),
+            sources: sourcesOf[index].map(({ key, source: { name, license } }) => ({
+                name,
+                key,
+                license,
+            })),
             slot: chart.frame
                 ? {
                       address: {
@@ -579,14 +578,8 @@ export const libraryChartsOf = (
     );
 
     return disclosures.flatMap((data) => {
-        const entry = shown.get(data.id);
-
-        if (!entry) {
-            return [];
-        }
-
-        const { chart } = entry;
-        const sources = entry.sources.map(({ source }) => source);
+        const chart = charts[data.index];
+        const sources = sourcesOf[data.index].map(({ source }) => source);
         const name = single ? artifact.title : data.title;
 
         return [

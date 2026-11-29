@@ -61,6 +61,9 @@ export type DisclosedCard = {
  */
 export type CardDisclosure = Omit<ChartTable, 'window'> & {
     id: string;
+    // The place of the card among those `cardDisclosureOf` was handed, which
+    // a caller matches its own per-card data by.
+    index: number;
     // The saved title, else the card's own, else its fallback.
     title: string;
     // What the table's values measure, else the title.
@@ -112,7 +115,7 @@ const disclosureOf = ({
         license: licenceOf(licence),
     })),
     slot,
-}: DisclosedCard): CardDisclosure | null => {
+}: DisclosedCard): Omit<CardDisclosure, 'index'> | null => {
     const table = chartTableOf(facts);
     const sourceLine = sourceLineOf(sources, { computed: facts.computed });
 
@@ -163,4 +166,10 @@ const disclosureOf = ({
  * nothing to show is left out.
  */
 export const cardDisclosureOf = (cards: readonly DisclosedCard[]): CardDisclosure[] =>
-    withRowBudget(cards.flatMap((card) => disclosureOf(card) ?? []));
+    withRowBudget(
+        cards.flatMap((card, index) => {
+            const disclosure = disclosureOf(card);
+
+            return disclosure ? [{ ...disclosure, index }] : [];
+        }),
+    );
