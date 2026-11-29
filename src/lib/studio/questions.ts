@@ -119,7 +119,7 @@ export const answeringTurn = (
     messages: readonly ChatMessage[],
     thinking: boolean,
 ): number | null => {
-    const asked = messages.findLast((message) => message.role === 'user');
+    const asked = messages.findLast(isPrompt);
 
     return thinking && asked?.role === 'user' && !asked.edit ? (asked.turn ?? null) : null;
 };

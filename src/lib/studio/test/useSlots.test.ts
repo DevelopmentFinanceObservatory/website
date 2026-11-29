@@ -226,6 +226,9 @@ type Props = {
     viewCols?: number;
     anchors?: Record<number, string>;
     replacedIds?: Record<string, string>;
+    initialLayout?: Record<string, { col: number; row: number; w: number; h: number }>;
+    initialOrder?: string[][][];
+    initialPads?: Record<string, number>;
 };
 
 const ghostBoard = (props: Props) =>
@@ -250,6 +253,9 @@ const ghostBoard = (props: Props) =>
                 coming: props.coming,
                 anchors: props.anchors,
                 replacedIds: props.replacedIds,
+                initialLayout: props.initialLayout,
+                initialOrder: props.initialOrder,
+                initialPads: props.initialPads,
                 onLayoutChange: saving(props),
             }),
         };
@@ -639,5 +645,33 @@ test("a reader's change that moves no row ends Undo and keeps the tidied rows", 
     assert.equal(hook.result().slots.canUndo, false);
     assert.equal(hook.result().slots.rows, tidied);
     assert.equal(hook.result().slots.actions.undo(), 'unchanged');
+    hook.unmount();
+});
+
+test('a replacement on the board before the save loads takes the saved card place, size and pad', async () => {
+    const props: Props = {
+        widgets: [card('a2', 1), card('b', 1), card('c', 2)],
+        coming: [],
+        replacedIds: { a2: 'a' },
+        initialLayout: {
+            a: { col: 0, row: 0, w: 20, h: 11 },
+            b: { col: 20, row: 0, w: 14, h: 11 },
+            c: { col: 0, row: 11, w: 22, h: 14 },
+        },
+        initialOrder: [[['a'], ['b']], [['c']]],
+        initialPads: { a: 3 },
+    };
+    const hook = ghostBoard(props);
+
+    await hook.settle();
+
+    const { slots, rows } = hook.result().slots;
+
+    assert.deepEqual(where(rows.rows, 'a2'), [0, 0, 0]);
+    assert.deepEqual(where(rows.rows, 'b'), [0, 1, 0]);
+    assert.deepEqual(where(rows.rows, 'c'), [1, 0, 0]);
+    assert.equal(slots['a2']?.w, 20);
+    assert.equal(slots['a2']?.h, 11);
+    assert.equal(rows.size['a2']?.pad, 3);
     hook.unmount();
 });
