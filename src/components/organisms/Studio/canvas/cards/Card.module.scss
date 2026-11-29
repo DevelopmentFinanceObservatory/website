@@ -1,6 +1,7 @@
 @use "variables" as *;
 @use "mixins" as *;
 @use "breakpoints" as *;
+@use "../slotMotion" as *;
 
 // A card on the whiteboard: the shared shell (face, head, title) plus the
 // stat and note bodies. Charts, tables and the chrome bar have their own
@@ -19,11 +20,12 @@
     border-radius: rem(6);
     animation: widget-in 0.45s $ease-out both;
 
-    // Tint and shadow settle on the same curve as the box's transform.
+    // A dropped card's tint and shadow settle on the slot's clock, as its
+    // box's angle and scale do (Whiteboard.module.scss).
     transition:
-        background-color 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-        border-color 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-        box-shadow 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+        background-color $slot-dur $slot-ease,
+        border-color $slot-dur $slot-ease,
+        box-shadow $slot-dur $slot-ease;
 }
 
 @keyframes widget-in {

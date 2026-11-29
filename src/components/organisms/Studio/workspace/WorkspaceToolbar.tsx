@@ -1,9 +1,9 @@
 'use client';
 
 import classNames from 'classnames';
-import { type MutableRefObject, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import type { BoardActions } from '../canvas/Whiteboard';
+import { TIDY_LABELS, type TidyButton } from '../hooks/useTidyButton';
 import type { ChatTab } from './ChatPanel';
 import MoreMenu, { type MoreMenuItem } from './MoreMenu';
 import styles from './WorkspaceToolbar.module.scss';
@@ -62,107 +62,6 @@ const TitleText = ({ title }: { title: string }) => {
     );
 };
 
-// The Tidy button's three faces. Each label holds the button for a while
-// after a press: Undo for UNDO_MS, while the board keeps its undo snapshot,
-// and Already tidy for TIDIED_MS.
-const TIDY_LABELS = {
-    tidy: 'Tidy canvas',
-    undo: 'Undo',
-    tidied: 'Already tidy',
-} as const;
-const UNDO_MS = 6000;
-const TIDIED_MS = 2000;
-
-type TidyFace = keyof typeof TIDY_LABELS;
-
-export type TidyButton = {
-    face: TidyFace;
-    // The polite live region's line after the last press.
-    message: string;
-    // `canUndo` is true while the board holds the snapshot an Undo restores.
-    press: (canUndo: boolean) => void;
-    // Called after Gather in the chat changes the board, so the button and
-    // that group's menu offer its Undo.
-    gathered: (ids: string[]) => void;
-    // Whether the Undo restores the board from before the gather of `ids`.
-    undoesGather: (ids: string[], canUndo: boolean) => boolean;
-    // The group menu's Undo, which leaves the button on its Tidy face too.
-    undo: () => void;
-};
-
-const groupKey = (ids: string[]) => ids.join('\n');
-
-/**
- * The state of the Tidy canvas button. Studio holds it, so Gather in the
- * chat can put the button into its Undo face.
- */
-export const useTidyButton = (actionsRef: MutableRefObject<BoardActions | null>): TidyButton => {
-    const [face, setFace] = useState<TidyFace>('tidy');
-    const [message, setMessage] = useState('');
-    const [undoes, setUndoes] = useState<'tidy' | 'gather'>('tidy');
-    // The card group the last gather pulled together.
-    const [gatheredKey, setGatheredKey] = useState<string | null>(null);
-    const timer = useRef(0);
-
-    useEffect(() => () => window.clearTimeout(timer.current), []);
-
-    const hold = (next: TidyFace, ms: number) => {
-        window.clearTimeout(timer.current);
-        setFace(next);
-        timer.current = window.setTimeout(() => setFace('tidy'), ms);
-    };
-
-    const undo = () => {
-        const actions = actionsRef.current;
-
-        if (!actions || face !== 'undo') {
-            return;
-        }
-
-        window.clearTimeout(timer.current);
-        setFace('tidy');
-
-        if (actions.undo() === 'changed') {
-            setMessage(undoes === 'gather' ? 'Gather undone' : 'Tidy undone');
-        }
-    };
-
-    const press = (canUndo: boolean) => {
-        const actions = actionsRef.current;
-
-        if (!actions || face === 'tidied') {
-            return;
-        }
-
-        if (face === 'undo' && canUndo) {
-            undo();
-
-            return;
-        }
-
-        if (actions.tidy() === 'changed') {
-            setUndoes('tidy');
-            hold('undo', UNDO_MS);
-            setMessage('Canvas tidied');
-        } else {
-            hold('tidied', TIDIED_MS);
-            setMessage('Canvas already tidy');
-        }
-    };
-
-    const gathered = (ids: string[]) => {
-        setUndoes('gather');
-        setGatheredKey(groupKey(ids));
-        hold('undo', UNDO_MS);
-        setMessage('Cards gathered');
-    };
-
-    const undoesGather = (ids: string[], canUndo: boolean) =>
-        canUndo && face === 'undo' && undoes === 'gather' && gatheredKey === groupKey(ids);
-
-    return { face, message, press, gathered, undoesGather, undo };
-};
-
 const CHAT_TABS = [
     { id: 'chat', label: 'Chat' },
     { id: 'activity', label: 'Activity' },
@@ -209,11 +108,21 @@ type WorkspaceToolbarProps = {
     // True while the board holds the snapshot the button's Undo restores. The
     // reader moving a card, or a card arriving, drops it.
     canUndo: boolean;
+    // The polite live region's line after the last Tidy, Gather or Undo.
+    tidyMessage?: string;
 };
 
 // A quiet text button beside the filter pills. Every label sits in one grid
 // cell, so the button keeps the width of the longest and the pills stay put.
-const TidyControl = ({ tidy, canUndo }: { tidy: TidyButton; canUndo: boolean }) => {
+const TidyControl = ({
+    tidy,
+    canUndo,
+    message,
+}: {
+    tidy: TidyButton;
+    canUndo: boolean;
+    message: string;
+}) => {
     const shown = tidy.face === 'undo' && !canUndo ? 'tidy' : tidy.face;
 
     return (
@@ -230,16 +139,16 @@ const TidyControl = ({ tidy, canUndo }: { tidy: TidyButton; canUndo: boolean }) 
                     </span>
                 ))}
             </button>
-            <TidyStatus tidy={tidy} />
+            <TidyStatus message={message} />
         </>
     );
 };
 
 // The phone renders it without the button, for a gather and its Undo in the
 // chat's card group menu.
-const TidyStatus = ({ tidy }: { tidy: TidyButton }) => (
+const TidyStatus = ({ message }: { message: string }) => (
     <span className={styles.tidyStatus} aria-live="polite">
-        {tidy.message}
+        {message}
     </span>
 );
 
@@ -269,6 +178,7 @@ const WorkspaceToolbar = ({
     note,
     tidy,
     canUndo,
+    tidyMessage = '',
 }: WorkspaceToolbarProps) => {
     if (phone) {
         const view = chatCollapsed ? 'canvas' : chatTab;
@@ -297,7 +207,7 @@ const WorkspaceToolbar = ({
                     )}
                     {note}
                     {!readOnly && <MoreMenu items={items} />}
-                    {tidy && <TidyStatus tidy={tidy} />}
+                    {tidy && <TidyStatus message={tidyMessage} />}
                 </div>
                 {/* The filters ride a strip over the sheet's top edge — only
                     while the sheet is what's on screen. */}
@@ -360,7 +270,7 @@ const WorkspaceToolbar = ({
             </p>
             {(cardTabs || tidy) && (
                 <div className={styles.cardTabs}>
-                    {tidy && <TidyControl tidy={tidy} canUndo={canUndo} />}
+                    {tidy && <TidyControl tidy={tidy} canUndo={canUndo} message={tidyMessage} />}
                     {cardTabs && (
                         <SegmentedTabs tabs={cardTabs} value={cardsTab} onChange={onCardsTab} />
                     )}

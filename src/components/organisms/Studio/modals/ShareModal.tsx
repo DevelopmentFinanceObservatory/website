@@ -3,6 +3,7 @@
 import classNames from 'classnames';
 import { useEffect, useRef, useState } from 'react';
 
+import { useStudioVariant } from '../hooks/studioContext';
 import { useCopied } from '../hooks/useCopied';
 import { browserLiveDeps } from '../hooks/useLiveCards';
 import PublishPanel from './PublishPanel';
@@ -71,7 +72,10 @@ import {
  * or a card in the Library (./PublishPanel).
  */
 
-export type ShareScope = { kind: 'whole' } | { kind: 'card'; id: string; title: string };
+export type ShareScope =
+    | { kind: 'whole' }
+    // `tab` is the tab a card's dialog opens on; Link without it.
+    | { kind: 'card'; id: string; title: string; tab?: 'link' | 'embed' };
 
 // A card's downloadable data (Data tab): the revision its file is built from,
 // and the card's kind for `studio.download`.
@@ -166,6 +170,7 @@ const without = <T,>(record: Record<string, T>, key: string): Record<string, T> 
 const DataRow = ({ datum, options }: { datum: ShareDatum; options: CardDataOptions }) => {
     const [downloading, setDownloading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const variant = useStudioVariant();
     const download = async () => {
         setDownloading(true);
         setError(null);
@@ -181,6 +186,7 @@ const DataRow = ({ datum, options }: { datum: ShareDatum; options: CardDataOptio
                 cardId: datum.ref.component_id,
                 shared: false,
                 source: 'share_dialog',
+                variant,
             } satisfies StudioDownloadProps);
         } catch (caught) {
             setError(
@@ -256,7 +262,7 @@ const ShareModal = ({
     guest,
     publish,
 }: ShareModalProps) => {
-    const firstTab = scope.kind === 'whole' ? 'conversation' : 'link';
+    const firstTab = scope.kind === 'whole' ? 'conversation' : (scope.tab ?? 'link');
     const [picked, setTab] = useState<string>(firstTab);
     // Publish is an admin's tab, so without `publish` the dialog shows its first.
     const tab = picked === 'publish' && !publish ? firstTab : picked;

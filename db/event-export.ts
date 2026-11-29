@@ -2,6 +2,7 @@ import { createHash, createHmac } from 'node:crypto';
 import fs from 'node:fs/promises';
 
 import type { PromptIntent } from '../src/lib/studio/promptAllowance.ts';
+import type { StudioVariant } from '../src/lib/studio/variant.ts';
 import type { PromptSource } from '../src/lib/studio/wire.ts';
 import type { ShareMode } from '../src/lib/chat/shareMode.ts';
 import type { ShareKind } from '../src/lib/chat/sharePrune.ts';
@@ -10,6 +11,7 @@ import type { ShareCopied } from '../src/lib/events/shareCopy.ts';
 import type { DataViewVia } from '../src/lib/events/dataView.ts';
 import type { ShareViewer } from '../src/lib/events/shareView.ts';
 import type { StudioDownloadSource } from '../src/lib/events/studioDownload.ts';
+import { type LayoutMember, STUDIO_LAYOUT_EVENTS } from '../src/lib/events/studioLayoutEvents.ts';
 import type { EventName } from '../src/lib/events/track.ts';
 import { exportDigest } from '../src/lib/proxy/account.ts';
 import type { DatasetFormat } from '../src/lib/search/searchClient.ts';
@@ -144,13 +146,16 @@ const SHARE_KINDS = every<ShareKind>()(['conversation', 'canvas', 'card', 'searc
 // share.create, share.copy and share.open send Studio's ShareMode, search.action the search's.
 const SHARE_MODES = every<SearchShareMode | ShareMode>()(['live', 'snapshot']);
 // A prompt with no card target is `new` on the first turn; a chip pick is
-// `apply_choice` and a card's Change unit `apply_unit`.
+// `apply_choice`, a card's Change unit `apply_unit`, and a card page's change
+// of years or places `apply_years` or `apply_places`.
 const PROMPT_INTENTS = every<PromptIntent>()([
     'new',
     'follow_up',
     'edit',
     'apply_choice',
     'apply_unit',
+    'apply_years',
+    'apply_places',
 ]);
 // A typed prompt has no `source`.
 const PROMPT_SOURCES = every<PromptSource>()(['example', 'availability', 'search_example']);
@@ -163,6 +168,8 @@ const DATA_VIEW_VIA = every<DataViewVia>()(['share']);
 const SHARE_VIEWERS = every<ShareViewer>()(['owner', 'other', 'signed_out', 'unknown']);
 const SHARE_COPIED = every<ShareCopied>()(['link', 'embed_code', 'download_link', 'query_link']);
 const DOWNLOAD_SOURCES = every<StudioDownloadSource>()(['card', 'share_dialog']);
+// The Studio layout the event came from; absent on rows recorded before the prop.
+const STUDIO_VARIANTS = every<StudioVariant>()(['classic', 'prompt']);
 const HANDOFF_TRIGGERS = every<HandoffTrigger>()(['auto', 'offer', 'out_of_prompts', 'button']);
 const ROUTE_STAY_TRIGGERS = every<RouteStayTrigger>()(['button', 'escape', 'out_of_prompts']);
 
@@ -204,6 +211,19 @@ const ANSWER: Record<string, PropRule> = {
 // INTERNAL_ENG_EMAILS (src/lib/events/internalEng.ts).
 const EVERY_EVENT: Record<string, PropRule> = { internal_eng: 'boolean' };
 
+// A Prompt layout event keeps every member it takes (STUDIO_LAYOUT_EVENTS in
+// src/lib/events/studioLayoutEvents.ts), each a fixed list or a boolean.
+const layoutRules = (members: Record<string, LayoutMember>): Record<string, PropRule> => ({
+    ...EVERY_EVENT,
+    ...Object.fromEntries(
+        Object.entries(members).map(([key, member]) => [
+            key,
+            typeof member === 'object' && 'optional' in member ? member.optional : member,
+        ]),
+    ),
+    variant: STUDIO_VARIANTS,
+});
+
 /** The props each event keeps, from its emit sites (docs/analytics.md). */
 export const PROP_RULES = {
     'search.query': { ...EVERY_EVENT, ...RUN, ...SETTLE, ...ANSWER },
@@ -243,6 +263,7 @@ export const PROP_RULES = {
         length: 'count',
         guest: 'boolean',
         source: PROMPT_SOURCES,
+        variant: STUDIO_VARIANTS,
     },
     // `unit` is text built from labels, and `years` an object of two years.
     'studio.card': {
@@ -251,6 +272,7 @@ export const PROP_RULES = {
         turn: 'count',
         source: 'token',
         guest: 'boolean',
+        variant: STUDIO_VARIANTS,
     },
     'studio.download': {
         ...EVERY_EVENT,
@@ -260,6 +282,7 @@ export const PROP_RULES = {
         cardId: 'token',
         shared: 'boolean',
         source: DOWNLOAD_SOURCES,
+        variant: STUDIO_VARIANTS,
     },
     'studio.session_end': {
         ...EVERY_EVENT,
@@ -267,10 +290,11 @@ export const PROP_RULES = {
         cards: 'count',
         pins: 'count',
         guest: 'boolean',
+        variant: STUDIO_VARIANTS,
     },
     'auth.signin': { ...EVERY_EVENT, provider: 'token' },
     'studio.route_back': { ...EVERY_EVENT, traceId: 'token' },
-    'guest.wall_hit': { ...EVERY_EVENT, prompts: 'count' },
+    'guest.wall_hit': { ...EVERY_EVENT, prompts: 'count', variant: STUDIO_VARIANTS },
     // Literals in src/app/api/feedback/route.ts, without a named type.
     'feedback.submit': { ...EVERY_EVENT, kind: ['chat', 'widget'] },
     'embed.view': {
@@ -308,6 +332,14 @@ export const PROP_RULES = {
     },
     // A page shown (PageView in src/components/atoms/PageView), whose path is `page`.
     'page.view': { ...EVERY_EVENT },
+    'studio.panel': layoutRules(STUDIO_LAYOUT_EVENTS['studio.panel']),
+    'studio.panel_page': layoutRules(STUDIO_LAYOUT_EVENTS['studio.panel_page']),
+    'studio.card_select': layoutRules(STUDIO_LAYOUT_EVENTS['studio.card_select']),
+    'studio.focus': layoutRules(STUDIO_LAYOUT_EVENTS['studio.focus']),
+    'studio.change': layoutRules(STUDIO_LAYOUT_EVENTS['studio.change']),
+    'studio.sheet': layoutRules(STUDIO_LAYOUT_EVENTS['studio.sheet']),
+    'studio.plan': layoutRules(STUDIO_LAYOUT_EVENTS['studio.plan']),
+    'studio.new_session': layoutRules(STUDIO_LAYOUT_EVENTS['studio.new_session']),
 } satisfies Record<EventName, Record<string, PropRule>>;
 
 // A change to digest (or exportDigest), passes, exportProps, exportPage or

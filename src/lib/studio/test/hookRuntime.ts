@@ -1,13 +1,14 @@
 /**
- * The hooks `useChat` and the canvas gesture hooks call (useState, useRef,
- * useMemo, useCallback, useEffect, useLayoutEffect), run outside React so
- * node --test can drive a hook. A test bundles the hook with `react` aliased
- * to this module (useChat.test.ts). `renderHook` renders once, and renders
- * again on the microtask after each state change and on `rerender`, running
- * the effects whose dependencies changed after each render, in the order
- * they were declared. A layout effect runs as an effect does, since nothing
- * here paints between the two. Each slot holds what its hook stored there,
- * so reading it back casts to that hook's type.
+ * The hooks `useChat` and the canvas hooks call (useState, useRef, useMemo,
+ * useCallback, useEffect, useLayoutEffect), run outside React so node --test
+ * can drive a hook. A test bundles the hook with `react` aliased to this
+ * module (loadUseChat). `renderHook` renders once, and renders again on
+ * `rerender` and on the microtask after each state change (or, with
+ * `rendersLater`, on a later task, as React's scheduler does in a browser, so
+ * work done in the same task as the state change sees no render), running the
+ * effects whose dependencies changed after each render, in the order they
+ * were declared. Each slot holds what its hook stored there, so reading it
+ * back casts to that hook's type.
  */
 
 type Deps = readonly unknown[] | undefined;
@@ -18,6 +19,7 @@ type Instance = {
     effects: (() => void)[];
     scheduled: boolean;
     unmounted: boolean;
+    later: boolean;
     render: () => void;
 };
 
@@ -43,13 +45,20 @@ const schedule = (owner: Instance) => {
     }
 
     owner.scheduled = true;
-    queueMicrotask(() => {
+
+    const run = () => {
         owner.scheduled = false;
 
         if (!owner.unmounted) {
             owner.render();
         }
-    });
+    };
+
+    if (owner.later) {
+        setImmediate(run);
+    } else {
+        queueMicrotask(run);
+    }
 };
 
 export const useState = <T>(init: T | (() => T)) => {
@@ -123,13 +132,15 @@ export const useEffect = (effect: () => void | (() => void), deps: Deps) => {
     });
 };
 
+// Every effect here runs right after its render, in order, so a layout
+// effect is one more of them.
 export const useLayoutEffect = useEffect;
 
 /** Render `hook` and keep it rendered: `result()` is its latest return,
  *  `rerender()` renders it again at once (after the caller changed what it
  *  reads), `settle()` waits until no render or timer-free async work is
  *  pending, and `unmount()` runs every effect's cleanup. */
-export const renderHook = <T>(hook: () => T) => {
+export const renderHook = <T>(hook: () => T, { rendersLater = false } = {}) => {
     let result: T;
     const owner: Instance = {
         slots: [],
@@ -137,6 +148,7 @@ export const renderHook = <T>(hook: () => T) => {
         effects: [],
         scheduled: false,
         unmounted: false,
+        later: rendersLater,
         render: () => {
             current = owner;
             owner.at = 0;
