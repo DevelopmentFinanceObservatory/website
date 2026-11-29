@@ -68,7 +68,11 @@ const CSV = `${PAGE}/data.csv?${new URLSearchParams({
     ...DATASET_FRAME,
 })}`.replaceAll('&', '&amp;');
 
-const code = (shown: typeof artifact, charts: ReturnType<typeof chart>[]) =>
+const code = (
+    shown: typeof artifact,
+    charts: ReturnType<typeof chart>[],
+    { complete = true }: { complete?: boolean } = {},
+) =>
     embedSnippet({
         origin: ORIGIN,
         id: shown.shareId,
@@ -81,6 +85,7 @@ const code = (shown: typeof artifact, charts: ReturnType<typeof chart>[]) =>
                     labelled: charts.length > 1,
                 }),
             ),
+            { complete },
         ),
     });
 
@@ -96,15 +101,24 @@ test("a snapshot chart's code carries its lead, source line, page and pinned CSV
     );
 });
 
-test("a live chart's code leaves out the lead and links to the latest data", () => {
+test("a live chart's code leaves out the lead and links to the latest data and file", () => {
     assert.equal(
         code({ ...artifact, mode: 'live' }, [chart()]),
         [
             FRAME,
             '<p>Source: World Development Indicators.</p>',
-            `<p><a href="${PAGE}">Latest data</a> &middot; <a href="${CSV}">CSV</a></p>`,
+            `<p><a href="${PAGE}">Latest data</a> &middot; <a href="${PAGE}/data.csv">CSV</a></p>`,
         ].join('\n'),
     );
+});
+
+test('a page that read only some cards gives the page link alone', () => {
+    for (const kind of ['chart', 'canvas'] as const) {
+        assert.equal(
+            code({ ...artifact, kind }, [chart()], { complete: false }),
+            [FRAME, `<p><a href="${PAGE}">Data and sources</a></p>`].join('\n'),
+        );
+    }
 });
 
 test("a canvas's code names each source once and links to the page alone", () => {

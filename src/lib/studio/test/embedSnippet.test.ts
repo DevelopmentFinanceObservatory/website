@@ -28,6 +28,7 @@ test('the full code puts each line and the links, escaped, after the frame', () 
                 { label: 'Data and sources', href: '/s/Ab3dEf7h' },
                 { label: 'CSV', href: '/s/Ab3dEf7h/data.csv?slot=2&x="1"' },
             ],
+            complete: true,
         },
     });
 
@@ -45,7 +46,7 @@ test('a fallback with no lines and no links leaves the frame alone', () => {
             origin: ORIGIN,
             id: 'Ab3dEf7h',
             title: 'Aid',
-            fallback: { lines: [], links: [] },
+            fallback: { lines: [], links: [], complete: true },
         }),
         `${FRAME_START}"Aid"></iframe>`,
     );

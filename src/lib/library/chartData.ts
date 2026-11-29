@@ -556,9 +556,10 @@ export const chartDataOf = (
  * `deadlineMs`, and leaves out a card whose own read fails or is not done by then. A read that
  * misses the deadline goes on to fill the cache, until `fillMs` after its batch started, and
  * `waitUntil` receives it so the server keeps running it after the response. A read still queued
- * at `fillMs` makes no request.
+ * at `fillMs` makes no request. `complete` is false when the share's read or any card's failed or
+ * was late, so what the page shows may leave a card out.
  */
-export const libraryChartData = async (
+export const libraryChartRead = async (
     backend: SharesBackend,
     artifact: ChartArtifact,
     origin: string,
@@ -571,7 +572,7 @@ export const libraryChartData = async (
         fillMs?: number;
         waitUntil?: (pending: Promise<unknown>) => void;
     } = {},
-): Promise<LibraryChartData[]> => {
+): Promise<{ charts: LibraryChartData[]; complete: boolean }> => {
     const { shareId } = artifact;
     const started = Date.now();
     const unavailable = (code: string, card?: string) => {
@@ -612,7 +613,7 @@ export const libraryChartData = async (
             );
             unavailable('page_deadline');
 
-            return [];
+            return { charts: [], complete: false };
         }
 
         const loads = await loadCards(share.cards, read, {
@@ -638,13 +639,19 @@ export const libraryChartData = async (
         // leaves the others' names in place.
         const labelled = share.cards.length > 1;
 
-        return withRowBudget(
-            shown
-                .map((chart) =>
-                    chartDataOf(shownChart(chart, share), artifact, origin, { single, labelled }),
-                )
-                .filter(({ rows, lead, sourceLine }) => rows.length || lead || sourceLine),
-        );
+        return {
+            charts: withRowBudget(
+                shown
+                    .map((chart) =>
+                        chartDataOf(shownChart(chart, share), artifact, origin, {
+                            single,
+                            labelled,
+                        }),
+                    )
+                    .filter(({ rows, lead, sourceLine }) => rows.length || lead || sourceLine),
+            ),
+            complete: loads.every(({ state }) => state !== 'unavailable'),
+        };
     } catch (error) {
         if (!isReadFailure(error)) {
             throw error;
@@ -652,11 +659,16 @@ export const libraryChartData = async (
 
         unavailable(error.code);
 
-        return [];
+        return { charts: [], complete: false };
     } finally {
         clearTimeout(timer);
     }
 };
+
+/** The charts of `libraryChartRead`. */
+export const libraryChartData = async (
+    ...args: Parameters<typeof libraryChartRead>
+): Promise<LibraryChartData[]> => (await libraryChartRead(...args)).charts;
 
 type Failure = { code: string; retryable?: boolean; status?: number; retryAfterS?: number };
 

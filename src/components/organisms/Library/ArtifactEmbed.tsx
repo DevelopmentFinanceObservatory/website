@@ -15,9 +15,8 @@ import {
     readEmbedFoot,
     readEmbedImageResult,
 } from '@/lib/studio/embedHost';
-import type { EmbedText } from '@/lib/library/embedCode';
 import { clampEmbedHeight } from '@/lib/studio/embedHeight';
-import { embedSnippet } from '@/lib/studio/embedSnippet';
+import { type EmbedFallback, embedSnippet } from '@/lib/studio/embedSnippet';
 
 type ImageState = 'idle' | 'writing' | 'written' | 'failed';
 
@@ -70,7 +69,7 @@ const ArtifactEmbed = ({
     shareId: string;
     title: string;
     canvas: boolean;
-    fallback: EmbedText;
+    fallback: EmbedFallback;
     className: string;
 }) => {
     const frameRef = useRef<HTMLIFrameElement>(null);

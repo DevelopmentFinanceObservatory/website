@@ -1,16 +1,20 @@
 /**
  * The text a Library artifact's embed code carries after its frame, which a
  * host page keeps in its own HTML (src/lib/studio/embedSnippet.ts), from the
- * cards the page shows (`libraryChartData`).
+ * cards the page shows (`libraryChartRead`).
  *
  * A chart, table or key number gets its card's lead sentence (a snapshot
  * only, since a live artifact's lead states one frame's values under a frame
  * that moves on) and source line, then links to the artifact's page ("Data
  * and sources" for a snapshot, "Latest data" for a live artifact) and to the
- * card's CSV, pinned to the card and frame the page's table is drawn on. A
- * canvas gets one source line for all its cards and the page link alone,
- * since one sentence cannot stand for a canvas. A card with no rows has no
- * CSV link.
+ * card's CSV. A snapshot's CSV is pinned to the card and frame the page's
+ * table is drawn on; a live artifact's names no card or frame, so it serves
+ * the slot's current file once the pinned frame has gone. A canvas gets one
+ * source line for all its cards and the page link alone, since one sentence
+ * cannot stand for a canvas. A card with no rows has no CSV link. When the
+ * page's read of a card failed or was late (`complete` false) the text is
+ * the page link alone, since the cards it has would credit only some of the
+ * sources.
  *
  * Pure, with no React or `@/` imports, so `node --test` loads it.
  */
@@ -22,35 +26,54 @@ import type { LibraryChartData } from './chartData.ts';
 
 type EmbedArtifact = Pick<LibraryArtifact, 'slug' | 'kind' | 'mode'>;
 
-export type EmbedText = Pick<EmbedFallback, 'lines' | 'links'>;
-
 type EmbedCharts = readonly Pick<LibraryChartData, 'lead' | 'sourceLine' | 'credits' | 'csvHref'>[];
+
+// The query fields that pin the CSV route to one card and frame.
+const PIN_FIELDS = ['component_id', 'revision', 'spec_id', 'content_version'];
+
+// Any origin serves to resolve a path against.
+const SITE = 'https://site.invalid';
+
+// `href` with its card and frame pin taken off, keeping `card`.
+const unpinned = (href: string): string => {
+    const url = new URL(href, SITE);
+
+    PIN_FIELDS.forEach((field) => url.searchParams.delete(field));
+
+    return `${url.pathname}${url.search}`;
+};
 
 const isText = (line: string | null): line is string => !!line;
 
 /** The text after `artifact`'s frame, from `charts`, the cards its page
- *  shows. */
-export const libraryEmbedText = (artifact: EmbedArtifact, charts: EmbedCharts): EmbedText => {
+ *  shows, and whether the page read every card (`complete`). */
+export const libraryEmbedText = (
+    artifact: EmbedArtifact,
+    charts: EmbedCharts,
+    { complete }: { complete: boolean },
+): EmbedFallback => {
     const snapshot = artifact.mode === 'snapshot';
     const page = {
         label: snapshot ? 'Data and sources' : 'Latest data',
         href: artifactPath(artifact.slug),
     };
+    const [chart] = charts;
+
+    if (!complete || !chart) {
+        return { lines: [], links: [page], complete };
+    }
 
     if (artifact.kind === 'canvas') {
         const line = sourceLineOf(charts.flatMap(({ credits }) => credits));
 
-        return { lines: line ? [line] : [], links: [page] };
+        return { lines: line ? [line] : [], links: [page], complete };
     }
 
-    const [chart] = charts;
-
-    if (!chart) {
-        return { lines: [], links: [page] };
-    }
+    const csv = chart.csvHref && (snapshot ? chart.csvHref : unpinned(chart.csvHref));
 
     return {
         lines: [snapshot ? chart.lead : null, chart.sourceLine].filter(isText),
-        links: [page, ...(chart.csvHref ? [{ label: 'CSV', href: chart.csvHref }] : [])],
+        links: [page, ...(csv ? [{ label: 'CSV', href: csv }] : [])],
+        complete,
     };
 };
