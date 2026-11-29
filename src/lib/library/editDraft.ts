@@ -5,11 +5,11 @@
  *
  * An edit someone else's save overtook is merged with it field by field
  * against the text the draft started from (`mergeEdit`). A field both editors
- * changed to different values is a conflict, and the editor picks a side for
- * each before the merge is saved from the latest revision, or takes the
- * latest version whole. Closing the dialog keeps an unsaved draft for the
- * next opening, and Cancel discards it. A save that answers after the dialog
- * was closed leaves it shut and leaves a notice for the page.
+ * changed to different values is a conflict. The editor picks a side for each
+ * before the merge is saved from the latest revision, or takes the latest
+ * version whole. Closing the dialog keeps an unsaved draft for the next
+ * opening, and Cancel discards it. A save that answers after the dialog was
+ * closed leaves it shut and leaves a notice for the page.
  */
 
 import type { LibraryArtifact } from './artifact.ts';
@@ -55,6 +55,8 @@ export type EditDraft = {
     confirming: boolean;
     replacedBy: string | null;
     error: string | null;
+    /** `'delete'` when `error` is a failed delete's, which leaves no draft to keep. */
+    errorOf: 'delete' | null;
     refusals: Refusals | null;
     conflict: Conflict | null;
     /** The side the editor picked for each conflicting field. */
@@ -79,8 +81,7 @@ export type EditAction =
     | { type: 'cancel'; page: StoredText }
     // A change to the draft, as a value or an updater of the current draft.
     | { type: 'edit'; update: ArtifactText | ((current: ArtifactText) => ArtifactText) }
-    // `text` is put in the draft first, as a resolved conflict's merge is.
-    | { type: 'saveStarted'; text?: ArtifactText }
+    | { type: 'saveStarted' }
     | { type: 'saveAnswered'; request: SaveRequest; answer: Answer<unknown> }
     | { type: 'loadStarted' }
     | { type: 'loadAnswered'; answer: Answer<StoredText> }
@@ -118,6 +119,7 @@ export const initialDraft = (artifact: LibraryArtifact): EditDraft => {
         confirming: false,
         replacedBy: null,
         error: null,
+        errorOf: null,
         refusals: null,
         conflict: null,
         choices: {},
@@ -132,7 +134,7 @@ export const initialDraft = (artifact: LibraryArtifact): EditDraft => {
 export const isUnsaved = (state: EditDraft): boolean =>
     state.busy === 'save' ||
     state.conflict !== null ||
-    state.error !== null ||
+    (state.error !== null && state.errorOf !== 'delete') ||
     state.refusals !== null ||
     differingFields(state.text, state.draftFrom).length > 0;
 
@@ -147,6 +149,7 @@ const startFrom = (state: EditDraft, base: StoredText): EditDraft => ({
     draftFrom: base.text,
     revision: base.revision,
     error: null,
+    errorOf: null,
     refusals: null,
     conflict: null,
     merged: null,
@@ -193,13 +196,16 @@ const answered = (
     // The dialog's state when the save answered: what was typed while it was
     // out goes into a merge, and a closed dialog leaves a notice.
     const shown = state.open;
-    const settled = { ...state, busy: null };
+    const settled = { ...state, busy: null, error: null, errorOf: null };
 
     if (answer.ok) {
         const flagged = readEvergreenWarnings(answer.value);
         const revision = readRevision(answer.value);
         const saved: EditDraft = {
             ...settled,
+            // The picks made on a conflict go into the draft once saved; text
+            // typed while the save was out stays as typed.
+            ...(state.conflict ? { text: resolvedText(state) ?? state.text } : {}),
             conflict: null,
             draftFrom: draft,
             ...(revision === null ? {} : { revision, saved: { text: draft, revision } }),
@@ -224,7 +230,7 @@ const answered = (
         const latest = readLatest(answer.problem);
 
         next = latest
-            ? meet(settled, latest, state.text, base)
+            ? meet(settled, latest, state.conflict ? draft : state.text, base)
             : { ...settled, conflict: 'unknown' };
     } else {
         const outcome = evergreenOutcome(answer.problem, answer.detail, draft);
@@ -251,7 +257,11 @@ export const editDraftReducer = (state: EditDraft, action: EditAction): EditDraf
             };
         }
         case 'close':
-            return { ...state, open: false };
+            return {
+                ...state,
+                open: false,
+                ...(state.errorOf === 'delete' ? { error: null, errorOf: null } : {}),
+            };
         case 'cancel':
             // The draft goes, and the next opening starts from the stored text.
             return {
@@ -271,20 +281,20 @@ export const editDraftReducer = (state: EditDraft, action: EditAction): EditDraf
             // button pressed stays where focus is.
             return {
                 ...state,
-                ...(action.text ? { text: action.text } : {}),
                 busy: 'save',
                 error: null,
+                errorOf: null,
                 refusals: null,
                 merged: null,
             };
         case 'saveAnswered':
             return answered(state, action.request, action.answer);
         case 'loadStarted':
-            return { ...state, busy: 'load', error: null };
+            return { ...state, busy: 'load', error: null, errorOf: null };
         case 'loadAnswered':
             return action.answer.ok
                 ? meet({ ...state, busy: null }, action.answer.value, state.text, state.draftFrom)
-                : { ...state, busy: null, error: action.answer.detail };
+                : { ...state, busy: null, error: action.answer.detail, errorOf: null };
         case 'choose':
             return { ...state, choices: { ...state.choices, [action.field]: action.side } };
         case 'takeLatest':
@@ -300,9 +310,9 @@ export const editDraftReducer = (state: EditDraft, action: EditAction): EditDraf
         case 'pickReplacement':
             return { ...state, replacedBy: action.replacedBy };
         case 'deleteStarted':
-            return { ...state, busy: 'delete', error: null };
+            return { ...state, busy: 'delete', error: null, errorOf: null };
         case 'deleteFailed':
-            return { ...state, busy: null, error: action.detail };
+            return { ...state, busy: null, error: action.detail, errorOf: 'delete' };
     }
 };
 
@@ -336,10 +346,14 @@ const put = <F extends EvergreenField>(text: ArtifactText, field: F, value: Arti
     text[field] = value;
 };
 
-/** The save Save Changes makes, or null while a request is out or the draft
- *  lacks a title or a description. */
+/** The save Save Changes makes, or null while a request is out, a conflict is
+ *  on show, the draft lacks a title or a description, or the draft does not
+ *  differ from the text it started from. */
 export const draftSave = (state: EditDraft): SaveRequest | null =>
-    state.busy === null && isComplete(state.text)
+    state.busy === null &&
+    state.conflict === null &&
+    isComplete(state.text) &&
+    differingFields(state.text, state.draftFrom).length > 0
         ? { draft: state.text, revision: state.revision, base: state.draftFrom }
         : null;
 

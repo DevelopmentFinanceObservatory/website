@@ -81,8 +81,8 @@ const EditArtifact = ({
     const setText = (update: ArtifactText | ((current: ArtifactText) => ArtifactText)) =>
         dispatch({ type: 'edit', update });
 
-    const submit = async (request: SaveRequest, text?: ArtifactText) => {
-        dispatch({ type: 'saveStarted', text });
+    const submit = async (request: SaveRequest) => {
+        dispatch({ type: 'saveStarted' });
 
         const answer = await editArtifact(artifact.id, request.draft, request.revision);
 
@@ -245,9 +245,7 @@ const EditArtifact = ({
                                 <Button
                                     variant="bordered"
                                     full
-                                    onClick={() =>
-                                        resolution && void submit(resolution, resolution.draft)
-                                    }
+                                    onClick={() => resolution && void submit(resolution)}
                                     disabled={resolution === null}
                                 >
                                     {busy === 'save' ? 'Saving…' : 'Save With These Choices'}
@@ -283,7 +281,7 @@ const EditArtifact = ({
                                 full
                                 icon="arrow"
                                 type="submit"
-                                disabled={conflict !== null || draftSave(state) === null}
+                                disabled={draftSave(state) === null}
                             >
                                 {busy === 'save' ? 'Saving…' : 'Save Changes'}
                             </Button>

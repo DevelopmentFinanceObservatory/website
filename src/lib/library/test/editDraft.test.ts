@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { LibraryArtifact } from '../artifact.ts';
-import { type Answer, editBody, type StoredText } from '../client.ts';
+import { type Answer, type StoredText } from '../client.ts';
 import {
     draftSave,
     type EditAction,
@@ -150,16 +150,15 @@ const rows: { name: string; from: EditDraft; actions: EditAction[]; expect: Part
             expect: { text: text({ title: 'Aid flows', topics: ['Debt'] }) },
         },
         {
-            name: 'saveStarted puts a resolved text in the draft and clears the messages',
+            name: 'saveStarted clears the messages',
             from: run(TYPED, {
                 type: 'saveAnswered',
                 request: REQUEST,
                 answer: refused(NOT_EVERGREEN),
             }),
-            actions: [{ type: 'saveStarted', text: text({ title: 'Resolved' }) }],
+            actions: [{ type: 'saveStarted' }],
             expect: {
                 busy: 'save',
-                text: text({ title: 'Resolved' }),
                 error: null,
                 refusals: null,
                 merged: null,
@@ -203,6 +202,16 @@ const rows: { name: string; from: EditDraft; actions: EditAction[]; expect: Part
             from: SAVING,
             actions: [{ type: 'saveAnswered', request: REQUEST, answer: ok({}) }],
             expect: { revision: 3, saved: null, draftFrom: REQUEST.draft },
+        },
+        {
+            name: 'a save keeps what was typed while it was out as an unsaved change',
+            from: TYPED_SAVING,
+            actions: [{ type: 'saveAnswered', request: REQUEST, answer: ok({ revision: 4 }) }],
+            expect: {
+                text: text({ title: 'Aid flows', content: 'Aid rose fast.' }),
+                draftFrom: REQUEST.draft,
+                revision: 4,
+            },
         },
         {
             name: 'a save that answers after closing leaves a notice',
@@ -332,10 +341,55 @@ const rows: { name: string; from: EditDraft; actions: EditAction[]; expect: Part
             expect: { confirming: false },
         },
         {
-            name: 'a failed delete shows its detail',
+            name: 'a failed delete shows its detail until the dialog is closed',
             from: OPEN,
             actions: [{ type: 'deleteStarted' }, { type: 'deleteFailed', detail: 'Not deleted.' }],
             expect: { busy: null, error: 'Not deleted.' },
+        },
+        {
+            name: 'close clears a failed delete',
+            from: run(OPEN, { type: 'deleteStarted' }, { type: 'deleteFailed', detail: 'No.' }),
+            actions: [{ type: 'close' }],
+            expect: { error: null, errorOf: null },
+        },
+        {
+            name: 'a refused resolution keeps both sides of the conflict until the save succeeds',
+            from: run(
+                CONFLICT,
+                { type: 'choose', field: 'title', side: 'theirs' },
+                { type: 'saveStarted' },
+            ),
+            actions: [{ type: 'saveAnswered', request: REQUEST, answer: refused({ code: 'x' }) }],
+            expect: {
+                text: text({ title: 'Aid flows' }),
+                conflict: { latest: stored({ title: 'Aid totals' }, 4), fields: ['title'] },
+                choices: { title: 'theirs' },
+            },
+        },
+        {
+            name: 'a saved resolution puts the picks in the draft and keeps text typed meanwhile',
+            from: run(
+                CONFLICT,
+                { type: 'choose', field: 'title', side: 'theirs' },
+                { type: 'saveStarted' },
+                { type: 'edit', update: text({ title: 'Aid flows', content: 'Typed.' }) },
+            ),
+            actions: [
+                {
+                    type: 'saveAnswered',
+                    request: {
+                        draft: text({ title: 'Aid totals' }),
+                        revision: 4,
+                        base: text({ title: 'Aid totals' }),
+                    },
+                    answer: ok({ revision: 5 }),
+                },
+            ],
+            expect: {
+                text: text({ title: 'Aid totals', content: 'Typed.' }),
+                conflict: null,
+                revision: 5,
+            },
         },
     ];
 
@@ -422,12 +476,24 @@ test('isComplete needs a title and a description with more than spaces', () => {
 });
 
 test('draftSave sends the draft from its revision, and nothing while busy or incomplete', () => {
-    assert.deepEqual(editBody(REQUEST.draft, REQUEST.revision), {
-        ...text({ title: 'Aid flows' }),
-        revision: 3,
-    });
+    assert.deepEqual(REQUEST.draft, text({ title: 'Aid flows' }));
+    assert.equal(REQUEST.revision, 3);
     assert.deepEqual(REQUEST.base, BASE);
     assert.equal(draftSave(SAVING), null);
+    assert.equal(draftSave(OPEN), null, 'a draft equal to where it started');
+    assert.equal(
+        draftSave(
+            run(SAVING, {
+                type: 'saveAnswered',
+                request: REQUEST,
+                answer: changed(stored({ title: 'Aid flows' }, 4)),
+            }),
+        ),
+        null,
+        'a merge equal to the latest version',
+    );
+    assert.equal(draftSave(CONFLICT), null, 'a conflict on show');
+    assert.equal(draftSave(UNKNOWN), null, 'an unknown conflict on show');
     assert.equal(draftSave(run(OPEN, { type: 'edit', update: text({ description: ' ' }) })), null);
 });
 
@@ -440,12 +506,21 @@ test('resolutionSave sends the picked merge from the latest revision', () => {
     );
     const mine = resolutionSave(run(CONFLICT, { type: 'choose', field: 'title', side: 'mine' }));
 
-    assert.deepEqual(theirs && editBody(theirs.draft, theirs.revision), {
-        ...text({ title: 'Aid totals' }),
-        revision: 4,
-    });
+    assert.deepEqual(theirs?.draft, text({ title: 'Aid totals' }));
+    assert.equal(theirs?.revision, 4);
     assert.deepEqual(theirs?.base, text({ title: 'Aid totals' }));
     assert.equal(mine?.draft.title, 'Aid flows');
+    assert.equal(
+        resolutionSave(
+            run(
+                CONFLICT,
+                { type: 'edit', update: text({ title: 'Typed title' }) },
+                { type: 'choose', field: 'title', side: 'mine' },
+            ),
+        )?.draft.title,
+        'Typed title',
+        'Mine is what the editor sees',
+    );
     assert.equal(
         resolutionSave(
             run(
@@ -474,6 +549,11 @@ test('isUnsaved tells a draft an opening keeps', () => {
         ],
         ['saving', run(OPEN, { type: 'saveStarted' }), true],
         ['conflict', UNKNOWN, true],
+        [
+            'failed delete only',
+            run(OPEN, { type: 'deleteStarted' }, { type: 'deleteFailed', detail: 'No.' }),
+            false,
+        ],
         [
             'refused',
             run(SAVING, { type: 'saveAnswered', request: REQUEST, answer: refused({ code: 'x' }) }),

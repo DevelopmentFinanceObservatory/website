@@ -390,7 +390,7 @@ export const publishRefusalText = (
 
 /** The body of an edit: the text and topics, and the revision they were
  *  loaded at. */
-export const editBody = (text: ArtifactText, revision: number) => ({ ...text, revision });
+const editBody = (text: ArtifactText, revision: number) => ({ ...text, revision });
 
 /** Changes the text and topics, as of the `revision` they were loaded at. */
 export const editArtifact = (id: string, text: ArtifactText, revision: number) =>
