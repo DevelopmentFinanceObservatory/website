@@ -40,13 +40,13 @@ import {
     withRowBudget,
 } from '../share/cardFacts.ts';
 import { cachedCardLoad, type CardLoad, isReadFailure, slotTargetOf } from '../share/cardLoad.ts';
-import { problem, type ProblemStatus, requestInvalidProblem } from '../proxy/problem.ts';
+import { problem, requestInvalidProblem } from '../proxy/problem.ts';
 import { licenceOf } from '../structuredData.ts';
 import { dataCardsOf, type SharedView } from './liveCards.ts';
 import {
     pageCards,
+    PASSED_REFUSALS,
     readFailureResponse,
-    REQUEST_REFUSALS,
     slotOfQuery,
     slotPinOfQuery,
     type SlotDeps,
@@ -235,10 +235,6 @@ const snapshotHoldsPin = (record: ShareRecord, slot: number, pin: SlotPin): bool
         target.card.revision === pin.card.revision
     );
 };
-
-// The refusals the CSV route answers under dfo-apis' own status, as
-// `readFailureResponse` does: the share download's, and 410.
-const PASSED_REFUSALS: readonly ProblemStatus[] = [...REQUEST_REFUSALS, 410];
 
 // A pinned card's load as the CSV route answers it, or null for one that
 // draws rows, whose file the route serves.
