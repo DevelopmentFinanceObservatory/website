@@ -838,7 +838,12 @@ export const readFailureResponse = ({
     return problem({
         status: answer,
         code,
-        detail: 'The card has no data file to serve.',
+        detail:
+            answer === 429
+                ? 'Too many downloads. Try again shortly.'
+                : answer === 502
+                  ? "The card's data file could not be read."
+                  : 'The card has no data file to serve.',
         retryable: retryable === true,
         headers: {
             ...NO_STORE,
