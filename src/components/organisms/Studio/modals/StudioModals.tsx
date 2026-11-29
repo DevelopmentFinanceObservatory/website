@@ -6,7 +6,7 @@ import NoteModal from './NoteModal';
 import ShareModal, { type ShareDatum } from './ShareModal';
 import TextCardModal from './TextCardModal';
 import type { StudioModalsState } from './useStudioModals';
-import { widgetTitle } from '../canvas/layout';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import type { CanvasDocument } from '../hooks/useCanvasDocument';
 
 import { useAdmin } from '@/hooks/useAdmin';

@@ -46,6 +46,7 @@ import {
     slotTargetOf,
     snapshotHoldsPin,
 } from '../share/cardLoad.ts';
+import { EXPORT_DEADLINE_MS } from '../share/readBudgets.ts';
 import { problem, requestInvalidProblem } from '../proxy/problem.ts';
 import { licenceOf } from '../structuredData.ts';
 import { dataCardsOf, type SharedView } from './liveCards.ts';
@@ -57,9 +58,6 @@ import {
     slotPinOfQuery,
     type SlotDeps,
 } from './slotCards.ts';
-
-// One CSV export call: dfo-apis stops a component route at 30 seconds.
-const EXPORT_DEADLINE_MS = 35_000;
 
 // The note beside the CSV link of a key number whose file holds the periods
 // its change compares beside its table's row (`rowsCoverFile`).

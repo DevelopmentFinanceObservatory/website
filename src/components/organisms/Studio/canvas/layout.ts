@@ -155,9 +155,6 @@ export const effectiveKind = (widget: Widget, view?: CardView): Widget['kind'] =
     return view === 'chart-table' ? 'table' : 'chart';
 };
 
-export const widgetTitle = (widget: Widget): string =>
-    widget.kind === 'key_number' ? widget.label : widget.title;
-
 // The chartable form of a card's data: itself for charts, derived for
 // tables, null when it can't chart (no varying dimension to label bars with).
 // A table's chart is derived once per widget, so a card that keys on its

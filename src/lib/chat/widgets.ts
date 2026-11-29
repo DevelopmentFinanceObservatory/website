@@ -80,6 +80,10 @@ export type CardRef = { component_id: string; revision: number };
  *  frame derived from others. */
 export type FrameRef = { spec_id: string; content_version: string };
 
+/** Whether `a` and `b` name one frame, or both name none. */
+export const sameFrame = (a: FrameRef | null, b: FrameRef | null): boolean =>
+    a?.spec_id === b?.spec_id && a?.content_version === b?.content_version;
+
 /**
  * The values a card shows, unrounded, one row per value. Each column has a
  * machine `key` (`series`, `period`, `value`, `unit`, or a table's own

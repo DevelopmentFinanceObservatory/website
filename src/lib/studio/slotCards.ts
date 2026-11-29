@@ -14,7 +14,13 @@ import {
 import { type CanvasCard, type CanvasState, savedCanvasWidgetsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import type { StudioShareKind } from '../chat/shareMode.ts';
-import type { CardRef, FrameRef, TextWidget, Widget } from '../chat/widgets.ts';
+import {
+    type CardRef,
+    type FrameRef,
+    sameFrame,
+    type TextWidget,
+    type Widget,
+} from '../chat/widgets.ts';
 import type { CanvasBaseline } from './composition.ts';
 import type { OwedRemoval } from './owedRemovals.ts';
 import { asRecord } from '../asRecord.ts';
@@ -29,6 +35,7 @@ import {
     servesTarget,
     slotTargetOf,
 } from '../share/cardLoad.ts';
+import { EXPORT_DEADLINE_MS, READ_CONCURRENCY, STREAM_CEILING_MS } from '../share/readBudgets.ts';
 import { gateOf } from './gate.ts';
 import {
     BackendError,
@@ -93,28 +100,14 @@ const LIVE_PAGE_DEADLINE_MS = 1_500;
 // does.
 const LIVE_FILL_DEADLINE_MS = 10_000;
 
-// One export call: dfo-apis stops a component route at 30 seconds.
-const EXPORT_DEADLINE_MS = 35_000;
-
-// The longest a streamed export may run from the first read of its body,
-// however steadily the body comes.
-const STREAM_CEILING_MS = 10 * 60_000;
-
 // One deadline covers the component reads that check a new live share. 20
 // cards read four at a time are five rounds of reads of about 25 milliseconds.
 const CREATE_CHECK_DEADLINE_MS = 15_000;
-
-// How many component reads one page or check has in flight at once: the
-// dfo-apis default for `PRESENTATION_COMPONENTS_MAX_CONCURRENCY`.
-const READ_CONCURRENCY = 4;
 
 // A viewer opening a live canvas reads one slot card per data card, and
 // each read can cost dfo-apis a newest-data check and a render, so the cap
 // bounds what one opening costs.
 export const LIVE_SHARE_MAX_DATA_CARDS = 20;
-
-const sameFrame = (a: FrameRef | null, b: FrameRef | null): boolean =>
-    a?.spec_id === b?.spec_id && a?.content_version === b?.content_version;
 
 type PayloadWidget = Record<string, unknown> & { id: string; kind: string };
 

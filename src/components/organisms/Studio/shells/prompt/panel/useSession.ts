@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 
 import { useStudioModel } from '../../../hooks/studioContext';
-import { widgetTitle } from '../../../canvas/layout';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 import type { Widget } from '@/lib/chat/widgets';
 import { overviewOf, type SessionInput } from '@/lib/studio/sessionView';

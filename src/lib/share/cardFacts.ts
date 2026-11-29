@@ -6,7 +6,7 @@
  * payload widget read alike.
  */
 
-import { widgetTitle } from '../../components/organisms/Studio/canvas/layout.ts';
+import { widgetTitle } from '../studio/widgetTitle.ts';
 import {
     type CardData,
     type CardInfo,

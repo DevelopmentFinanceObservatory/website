@@ -4,7 +4,8 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import styles from './PromptDock.module.scss';
-import { type CardView, widgetTitle } from '../../../canvas/layout';
+import { type CardView } from '../../../canvas/layout';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import type { TurnWidget } from '../../../hooks/useChat';
 import { useStreamedText } from '../../../hooks/useStreamedText';
 import ApprovedPlanPill from '../../../workspace/ApprovedPlanPill';

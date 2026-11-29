@@ -28,8 +28,8 @@ import {
     isSparkline,
     type Rect,
     resolveCardView,
-    widgetTitle,
 } from './layout';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import ReadableImage, { type ReadableImageRequest } from './ReadableImage';
 import { moveTo, rectsOf, step } from './rows';
 import { useArrivals } from './useArrivals';

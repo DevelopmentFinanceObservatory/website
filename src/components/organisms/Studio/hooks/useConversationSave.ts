@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 
 import type { CanvasDocument } from './useCanvasDocument';
 import type { useChat } from './useChat';
-import { widgetTitle } from '../canvas/layout';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import type { SavedBoard } from '../canvas/useSlots';
 
 import type { CardLayout, SavedConversation } from '@/lib/chat/history';

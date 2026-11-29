@@ -5,7 +5,7 @@
  * one) and its CSV route (`/library/<slug>/data.csv`).
  *
  * Two kinds of cache entry hold what dfo-apis serves, both under the share's
- * tag (`libraryShareTag`), which a take-down or a switch to snapshot made
+ * tag (`shareCacheTag`), which a take-down or a switch to snapshot made
  * through the site expires:
  *
  * - the share's cards (`cachedShareCards`), per share, for
@@ -53,12 +53,13 @@ import {
     cachedCardLoad,
     type CardLoad,
     isReadFailure,
-    libraryShareTag,
     loadCards,
     type SlotTarget,
+    shareCacheTag,
     slotTargetOf,
     snapshotHoldsPin,
 } from '../share/cardLoad.ts';
+import { REVALIDATE_SECONDS } from '../share/readBudgets.ts';
 import type { SharedCardAddress } from '../studio/cardDownload.ts';
 import { formatPeriod } from '../studio/period.ts';
 import { problem } from '../proxy/problem.ts';
@@ -85,8 +86,6 @@ import {
 } from '../structuredData.ts';
 import { artifactPath, type LibraryArtifact } from './artifact.ts';
 import { libraryEmbedText } from './embedCode.ts';
-
-const REVALIDATE_SECONDS = 300;
 
 // The share read, then its slots four at a time through `loadCards`' gate,
 // so a canvas of nine data cards takes the share read and three waves. A slot
@@ -261,7 +260,7 @@ const savedTitle = (payload: unknown, id: string): string | undefined => {
     return typeof title === 'string' && title.trim() ? title : undefined;
 };
 
-export { isReadFailure, libraryShareTag };
+export { isReadFailure };
 
 // The refusal of the share `error` is when a later read will not change it,
 // else null.
@@ -361,7 +360,7 @@ const filling = (backend: SharesBackend): SharesBackend => ({
 });
 
 /**
- * `readShareCards`, cached per share under `libraryShareTag` for
+ * `readShareCards`, cached per share under `shareCacheTag` for
  * `REVALIDATE_SECONDS`, the lifetime of the link-preview image. The cache is
  * stale-while-revalidate: the first request after an entry expires is served
  * the old entry and starts a read, and later requests get that read's answer.
@@ -382,7 +381,7 @@ export const cachedShareCards = (backend: SharesBackend, shareId: string): Promi
         ['library-share-cards-v3'],
         {
             revalidate: REVALIDATE_SECONDS,
-            tags: [libraryShareTag(shareId)],
+            tags: [shareCacheTag(shareId)],
         },
     )(shareId);
 
