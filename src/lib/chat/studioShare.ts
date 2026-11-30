@@ -2,11 +2,10 @@ import 'server-only';
 
 import { studioShareBody, type StudioShareBody } from './sharePayload';
 import type { StudioShareRequest } from './shareMode';
-import { slotDepsFor } from './shareStore';
 
 import { readBoundedText } from '@/lib/proxy/boundedBody';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
-import { liveCardsRefusal } from '@/lib/studio/slotCards';
+import { liveCardsRefusal, type SlotDeps } from '@/lib/studio/slotCards';
 
 /**
  * The steps every route that makes a Studio share runs before it creates
@@ -46,10 +45,10 @@ export const readShareJson = async (body: ReadableStream<Uint8Array> | null): Pr
  * `live_cards_blocked` names a data card it shows that names no component
  * revision, or one that cannot follow newer data, and `live_too_many_cards`
  * gives the cap. A card share whose card has no saved revision is
- * `request_invalid`.
+ * `request_invalid`. `deps` reads the live cards (`slotDepsFor`).
  */
 export const buildStudioShare = async (
-    headers: Headers,
+    deps: SlotDeps,
     request: StudioShareRequest,
 ): Promise<StudioShareBody | Response> => {
     const share = studioShareBody(request);
@@ -70,7 +69,7 @@ export const buildStudioShare = async (
         return requestInvalidProblem('This card has no saved revision, so it cannot be shared.');
     }
 
-    const refusal = share.latest ? await liveCardsRefusal(slotDepsFor(headers), share) : null;
+    const refusal = share.latest ? await liveCardsRefusal(deps, share) : null;
 
     return refusal ?? share;
 };

@@ -5,7 +5,7 @@ import { SharesError } from '@/lib/chat/apisShares';
 import { makeStudioShare } from '@/lib/chat/makeStudioShare';
 import { sharesRefusal } from '@/lib/chat/shareRefusal';
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
-import { getShare, makeShare } from '@/lib/chat/shareStore';
+import { getShare, makeShare, slotDepsFor } from '@/lib/chat/shareStore';
 import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { logAccount } from '@/lib/proxy/requestLog';
@@ -130,7 +130,7 @@ export const POST = async (request: NextRequest) => {
         return read;
     }
 
-    const share = await buildStudioShare(request.headers, read);
+    const share = await buildStudioShare(slotDepsFor(request.headers), read);
 
     if (share instanceof Response) {
         return share;

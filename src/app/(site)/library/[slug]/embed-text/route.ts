@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { after } from 'next/server';
 
 import { sharesBackendFor } from '@/lib/chat/shareStore';
-import { libraryView } from '@/lib/library/admin';
+import { libraryView } from '@/lib/library/server';
 import { libraryEmbedTextResponse } from '@/lib/library/chartData';
 import { artifactBySlug } from '@/lib/library/store';
 import { SITE_ORIGIN } from '@/lib/site';
