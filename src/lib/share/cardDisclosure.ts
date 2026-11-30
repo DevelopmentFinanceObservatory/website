@@ -127,13 +127,23 @@ const BEFORE = String.raw`(?<!\d\s*[-–—/]\s*)(?<!\d)`;
 // "2015 to 2024-25" and "FY 2015 - 16" name no plain period.
 const AFTER = String.raw`(?!\d|s\b|\s*[-–—/]\s*\d)`;
 
+// A year after a fiscal prefix ("FY2015", "FY 2015", "fiscal 2015") is a
+// fiscal year, not a calendar one.
+const FISCAL = String.raw`(?<!\b(?:fy|fiscal)\W{0,2})`;
+// A year after a boundary word ("since 2015", "pre-2015", "by 2015") ends or
+// starts a range without being the period. "From" is one only for a lone
+// year: with a "to" it opens a span.
+const BOUNDARY = String.raw`(?<!\b(?:since|before|after|until|till|by|through|thru|pre|post)\W{0,3})`;
+const FROM = String.raw`(?<!\bfrom\W{0,3})`;
+
 // The pattern of a heading that names exactly `start` to `end`, or `start`
-// alone when they are the same year. Both are four digits.
+// alone when they are the same year, as the observation period. Both are
+// four digits.
 const namedPeriod = (start: string, end: string): RegExp =>
     new RegExp(
         start === end
-            ? `${BEFORE}${start}${AFTER}`
-            : String.raw`${BEFORE}(?:between\s+${start}\s+and\s+|${start}(?:\s+(?:to|through|until)\s+|\s*[-–—]\s*))${end}${AFTER}`,
+            ? `${BEFORE}${FISCAL}${BOUNDARY}${FROM}${start}${AFTER}`
+            : String.raw`${BEFORE}(?:between\s+${start}\s+and\s+|${FISCAL}${BOUNDARY}${start}(?:\s+(?:to|through|until)\s+|\s*[-–—]\s*))${FISCAL}${end}${AFTER}`,
         'i',
     );
 
