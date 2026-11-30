@@ -23,6 +23,7 @@ import { cardCreditsOf } from '@/lib/share/cardFacts';
 import { shareCacheTag } from '@/lib/share/cardLoad';
 import { cardDataDates } from '@/lib/studio/dataThrough';
 import { cardDescription, panelViewOf } from '@/lib/studio/infoPanel';
+import { createdDataCardIds } from '@/lib/studio/slotCards';
 
 import { artifactPath } from './artifact';
 import { libraryEnabled } from './enabled';
@@ -32,6 +33,8 @@ import { allPeriodsFixed, type CardRefs } from './periods';
 import { type LibraryView, libraryViewOf } from './switch';
 import {
     type ArtifactText,
+    createIfCardsMatch,
+    keyedCites,
     publishedCards,
     publishedCite,
     publishedFacts,
@@ -197,6 +200,18 @@ export const createTopic = async (request: Request): Promise<Response> => {
     return Response.json({ topics: await listTopics() }, { headers: NO_STORE });
 };
 
+// The share's page would show data cards other than the ones the publish
+// cites (`sameCardIds`), so the stored citations would credit the wrong cards
+// or none.
+const cardsMismatch = (): Response =>
+    problem({
+        status: 409,
+        code: 'cards_mismatch',
+        detail: 'The cards to publish do not match the cards the page would show.',
+        retryable: false,
+        headers: NO_STORE,
+    });
+
 const artifactWithdrawn = (): Response =>
     problem({
         status: 409,
@@ -276,10 +291,12 @@ const WITHDRAWAL_RETRY = {
  * (src/lib/chat/studioShare.ts) and with its refusals, under a write token
  * the Library keeps in the artifact's row. The artifact's kind, mode,
  * sources and steps come from the cards that share shows. A text card is
- * refused, since the Library has no kind for it. When the row is not
- * stored, because a try with the same key stored first, a topic has gone,
- * another publish took the chosen slug or the insert failed, the new share
- * is taken down.
+ * refused, since the Library has no kind for it. A publish whose cards are
+ * not the data cards the share's page shows, one for one (`sameCardIds`),
+ * answers 409 `cards_mismatch` before any share is made, since its citations
+ * name the cards by id. When the row is not stored, because a try with the
+ * same key stored first, a topic has gone, another publish took the chosen
+ * slug or the insert failed, the new share is taken down.
  */
 export const publish = async (request: Request): Promise<Response> => {
     const { refusal, admin } = await gate(request, true);
@@ -364,18 +381,6 @@ export const publish = async (request: Request): Promise<Response> => {
         return publishRefusal(share);
     }
 
-    let created: { id: string; writeToken: string };
-
-    try {
-        created = await makeTokenShare(request.headers, share);
-    } catch (error) {
-        if (error instanceof SharesError) {
-            return publishRefusal(sharesRefusal(error));
-        }
-
-        throw error;
-    }
-
     const today = new Date().toISOString().slice(0, 10);
     const cards = shown.flatMap((card) =>
         card.kind === 'text'
@@ -388,8 +393,41 @@ export const publish = async (request: Request): Promise<Response> => {
                   },
               ],
     );
+    const shownIds = createdDataCardIds(share);
+    const cardIds = cards.map(({ card }) => card.id);
+
+    let created: { id: string; writeToken: string } | null;
+
+    try {
+        created = await createIfCardsMatch(shownIds, cardIds, () =>
+            makeTokenShare(request.headers, share),
+        );
+    } catch (error) {
+        if (error instanceof SharesError) {
+            return publishRefusal(sharesRefusal(error));
+        }
+
+        throw error;
+    }
+
+    if (!created) {
+        console.error(
+            JSON.stringify({
+                severity: 'WARNING',
+                message: 'library',
+                action: 'publish.cards_mismatch',
+                actor: admin.email,
+                shown: shownIds,
+                published: cardIds,
+            }),
+        );
+
+        return cardsMismatch();
+    }
+
     const views = cards.flatMap(({ view }) => (view ? [view] : []));
     const backing = { shareId: created.id, writeToken: created.writeToken };
+
     let made: Awaited<ReturnType<typeof insertArtifact>>;
 
     try {
@@ -404,13 +442,16 @@ export const publish = async (request: Request): Promise<Response> => {
                 mode,
                 ...publishedFacts(kind, views),
                 cardDates: cards.map(({ card }) => cardDataDates(card.info)),
-                cardCites: cards.map(({ card, view, cite }) =>
-                    publishedCite(
-                        card.kind === 'key_number' ? card.label : card.title,
-                        view,
-                        cite,
-                        card.info ? cardCreditsOf(card.info) : null,
-                    ),
+                cardCites: keyedCites(
+                    shownIds,
+                    cards.map((shownCard) => ({ ...shownCard, id: shownCard.card.id })),
+                    ({ card, view, cite }) =>
+                        publishedCite(
+                            card.kind === 'key_number' ? card.label : card.title,
+                            view,
+                            cite,
+                            card.info ? cardCreditsOf(card.info) : null,
+                        ),
                 ),
             },
             admin.id,

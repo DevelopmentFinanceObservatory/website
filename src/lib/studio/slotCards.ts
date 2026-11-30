@@ -219,10 +219,28 @@ export const shownPageCards = (record: ShareRecord): PageCard[] => {
 };
 
 /** The ids of the data cards the share's page shows, held or stored, in the
- *  order of `shownPageCards`. A Library artifact keeps one citation per
- *  such card, in this order, from its publish (`LibraryArtifact.cardCites`). */
+ *  order of `shownPageCards`. A Library artifact stores one citation per
+ *  such card, in this order, each naming the card's id
+ *  (`LibraryArtifact.cardCites`). */
 export const shownDataCardIds = (record: ShareRecord): string[] =>
     shownWidgets(record).flatMap(({ id, kind }) => (kind === 'text' ? [] : [id]));
+
+/** `shownDataCardIds` of the share `body` makes, read from the body before
+ *  dfo-apis holds the share, so the Library's publish names each card it
+ *  cites by the id the share's page reads (`keyedCites`). */
+export const createdDataCardIds = (body: CreateShareBody): string[] =>
+    shownDataCardIds({
+        id: '',
+        kind: body.kind,
+        mode: body.latest ? 'live' : 'snapshot',
+        title: body.title,
+        slots: body.cards.map((card, index) => ({
+            slot: index + 1,
+            card: { ...card, frame: null },
+        })),
+        payload: body.payload,
+        createdAt: new Date(0).toISOString(),
+    });
 
 const stringsOf = (value: unknown): string[] | undefined =>
     Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : undefined;

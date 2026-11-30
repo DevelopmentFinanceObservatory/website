@@ -5,7 +5,9 @@ import type { CardInfo } from '../../chat/widgets.ts';
 import { cardCreditsOf } from '../../share/cardFacts.ts';
 import type { PanelView } from '../../studio/descriptionBlocks.ts';
 import {
+    createIfCardsMatch,
     freeSlug,
+    keyedCites,
     LIMITS,
     publishKeySlot,
     publishedCite,
@@ -15,6 +17,7 @@ import {
     readEdit,
     readPublish,
     readReplacement,
+    sameCardIds,
     slugOf,
 } from '../publish.ts';
 
@@ -399,4 +402,60 @@ test('an edit names the revision its text was loaded at', () => {
             JSON.stringify(input),
         );
     }
+});
+
+test("a publish names each card's citation by the card's id in the share, whatever order the publisher's cards come in", () => {
+    // The share's page shows `debt` first; the publisher's cards list it last.
+    const card = (id: string, source: string) => ({ id, title: id, source });
+    const cites = keyedCites(
+        ['debt', 'spend'],
+        [card('spend', 'WDI'), card('debt', 'IDS')],
+        (shown) =>
+            publishedCite(shown.title, null, null, {
+                sources: [{ key: shown.source, name: shown.source, licence: null }],
+                computed: false,
+            }),
+    );
+
+    assert.deepEqual(
+        cites.map(({ card: id, credits }) => [id, credits]),
+        [
+            ['debt', [{ key: 'IDS', name: 'IDS' }]],
+            ['spend', [{ key: 'WDI', name: 'WDI' }]],
+        ],
+    );
+});
+
+test("a publish's cards must be the share's shown data cards, one for one", () => {
+    for (const [cardIds, same] of [
+        [['debt', 'spend'], true],
+        [['spend', 'debt'], true],
+        [['debt'], false],
+        [['debt', 'spend', 'gone'], false],
+        [['debt', 'gone'], false],
+        [['debt', 'debt'], false],
+    ] satisfies [string[], boolean][]) {
+        assert.equal(sameCardIds(['debt', 'spend'], cardIds), same, cardIds.join());
+    }
+
+    // A page that shows one id twice matches no cards.
+    assert.equal(sameCardIds(['debt', 'debt'], ['debt', 'debt']), false);
+});
+
+test('a mismatched card set makes no share at the remote, a matching one does', async () => {
+    const calls: string[] = [];
+    const create = async () => {
+        calls.push('create');
+
+        return { id: 'Share001' };
+    };
+
+    assert.equal(await createIfCardsMatch(['debt', 'spend'], ['debt'], create), null);
+    assert.equal(await createIfCardsMatch(['debt', 'spend'], ['debt', 'debt'], create), null);
+    assert.deepEqual(calls, []);
+
+    assert.deepEqual(await createIfCardsMatch(['debt', 'spend'], ['spend', 'debt'], create), {
+        id: 'Share001',
+    });
+    assert.deepEqual(calls, ['create']);
 });
