@@ -388,11 +388,15 @@ export const publishRefusalText = (
     }
 };
 
+/** The body of an edit: the text and topics, and the revision they were
+ *  loaded at. */
+const editBody = (text: ArtifactText, revision: number) => ({ ...text, revision });
+
 /** Changes the text and topics, as of the `revision` they were loaded at. */
 export const editArtifact = (id: string, text: ArtifactText, revision: number) =>
     call<{ slug: string; revision: number }>(
         `/api/library/artifacts/${encodeURIComponent(id)}`,
-        send('PATCH', { ...text, revision }),
+        send('PATCH', editBody(text, revision)),
         'The changes were not saved. Try again.',
     );
 

@@ -12,13 +12,13 @@
 
 import type {
     LibraryCardCite,
+    LibraryCardCredit,
     LibraryCardDates,
     LibrarySource,
     LibraryStep,
 } from '../../../db/schema.ts';
-import { shortDateText } from '../sources/updateDates.ts';
 
-export type { LibraryCardCite, LibraryCardDates, LibrarySource, LibraryStep };
+export type { LibraryCardCite, LibraryCardCredit, LibraryCardDates, LibrarySource, LibraryStep };
 
 /** The kinds an artifact can have. The check constraint on
  *  `library_artifact.kind` holds the same values. */
@@ -44,11 +44,13 @@ export type LibraryArtifact = {
     sources: LibrarySource[];
     steps: LibraryStep[];
     topics: string[];
-    /** Each published card's data dates as they were at publish, in card
-     *  order. */
+    /** Each published card's data dates as they were at publish, in the
+     *  order the publisher's cards came in (`publishedCards`). */
     cardDates: LibraryCardDates[];
-    /** Each published card's citation (`LibraryCardCite`), in card order,
-     *  or empty when the row holds none. */
+    /** Each published card's citation (`LibraryCardCite`), in the share's
+     *  page order (`shownDataCardIds`), one per shown data card, each naming
+     *  its card (`card`) when the row stores ids, or empty when the row holds
+     *  none. */
     cardCites: LibraryCardCite[];
     /** ISO 8601. */
     publishedAt: string;
@@ -260,44 +262,3 @@ export const libraryDate = (moment: string | Date): string => DATE.format(new Da
 /** Whether the text was changed after publication. */
 export const textUpdated = (artifact: Pick<LibraryArtifact, 'publishedAt' | 'updatedAt'>) =>
     new Date(artifact.updatedAt).getTime() > new Date(artifact.publishedAt).getTime();
-
-/**
- * The reference a reader copies, one line per published card, retrieved from
- * the artifact's page. A card whose source says how to cite it gives
- * Studio's full form:
- *
- *   World Bank (2026). "World Development Indicators" [dataset]. Retrieved
- *   28 November 2026 from
- *   https://developmentfinance.org/library/health-expenditure-per-capita.
- *
- * Any other card gives its own sources and title, as `OECD CRS. "Health ODA
- * to Ethiopia". Retrieved … from <url>.`, and cards that cite alike give one
- * line. An artifact that holds no card's citation gives `Development Finance
- * Observatory (2026). "<title>". Retrieved … from <url>. Data: <sources>.`
- * A snapshot's page is cited as Studio cites a snapshot share, with
- * `(snapshot, data as of <publish date>)` after the URL.
- */
-export const citation = (artifact: LibraryArtifact, origin: string, accessed: Date): string => {
-    const snapshot =
-        artifact.mode === 'snapshot'
-            ? ` (snapshot, data as of ${shortDateText(new Date(artifact.publishedAt))})`
-            : '';
-    const retrieved = `Retrieved ${libraryDate(accessed)} from ${origin}${artifactPath(artifact.slug)}${snapshot}.`;
-
-    if (artifact.cardCites.length === 0) {
-        const year = new Date(artifact.publishedAt).getUTCFullYear();
-        const sources = artifact.sources.map((source) => source.name).join(', ');
-
-        return `${LIBRARY_AUTHOR} (${year}). "${artifact.title}". ${retrieved}${sources ? ` Data: ${sources}.` : ''}`;
-    }
-
-    return [
-        ...new Set(
-            artifact.cardCites.map((cite) =>
-                'text' in cite
-                    ? `${cite.text}. "${cite.title}" [dataset]. ${retrieved}`
-                    : `${cite.sources.length > 0 ? `${cite.sources.join(', ')}. ` : ''}"${cite.title}". ${retrieved}`,
-            ),
-        ),
-    ].join('\n');
-};

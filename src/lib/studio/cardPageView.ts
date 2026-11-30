@@ -28,11 +28,11 @@ import type {
     PanelTerm,
     PanelView,
 } from './descriptionBlocks';
-import { cardDescription, panelViewOf } from './infoPanel.ts';
+import { cardDescription, cardSources, panelViewOf } from './infoPanel.ts';
 import { approvedView, type ApprovedPlan } from './plan.ts';
 import type { CardPlan } from './planLink';
 import type { DecisionKind } from './wire';
-import { cardSources, sourceMeta, throughOf } from './sessionView.ts';
+import { sourceMeta, throughOf } from './sessionView.ts';
 import { isPrompt } from './transcript.ts';
 
 /** One row of `What it measures`. `key` is stable across cards, so a

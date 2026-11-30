@@ -6,7 +6,7 @@ import ArtifactEmbed from './ArtifactEmbed';
 import ArtifactToc from './ArtifactToc';
 import EditArtifact from './EditArtifact';
 import styles from './LibraryArtifact.module.scss';
-import { LibraryChartData } from './LibraryChartData';
+import { downloadName, LibraryChartData } from './LibraryChartData';
 import { KIND_ICONS, StatusBadge, TopicTags } from './parts';
 import ShareButton from './ShareButton';
 
@@ -17,7 +17,6 @@ import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
 import {
     artifactPath,
-    citation,
     KIND_LABELS,
     LIBRARY_AUTHOR,
     type LibraryArtifact as Artifact,
@@ -27,9 +26,16 @@ import {
     textUpdated,
 } from '@/lib/library/artifact';
 import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
-import { libraryEmbedText, libraryEmbedTextPath } from '@/lib/library/embedCode';
+import { cardCitations } from '@/lib/library/citation';
 import { parseProse } from '@/lib/library/prose';
 import { dataThroughText } from '@/lib/studio/dataThrough';
+import { embedPinsOf } from '@/lib/studio/embedHost';
+import type { EmbedFallback } from '@/lib/studio/embedSnippet';
+
+// The copy button's name for one form of a citation, naming its cards on a
+// page of several citations.
+const copyLabel = (form: string, cards: string | null) =>
+    `Copy the ${form} citation${cards ? ` for ${cards}` : ''}`;
 
 const pad = (index: number) => String(index + 1).padStart(2, '0');
 
@@ -109,25 +115,34 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
  * when published, one period for a card and the earliest and latest for a
  * canvas.
  *
- * `chartsComplete` is false when a card's read failed or was late, so the
- * embed code leaves out the source line. `origin` is the site's own, for
- * the citation. `accessed` is the day the
- * page was rendered, which the citation names. `replacements` gives an admin
+ * `embedText` is the text after the embed frame the page read from its card
+ * loads (`libraryPageData`), which the Embed panel completes from its route
+ * when it is not `complete`. `origin` is the site's own, for the Share link.
+ * The citations (`cardCitations`) follow the card info panel's Short and
+ * Reference list forms and add the page's address, `citeAs`, for a live
+ * artifact as well as a snapshot. Each is retrieved on `accessed`, the day the
+ * page was rendered, and on a page of several sits under the titles of the
+ * cards it cites, matched through `dataIds`, the share's data card ids in page
+ * order. `replacements` gives an admin
  * the Edit button under the two actions, with the artifacts on show its
  * Delete can name as the replacement.
  */
 const LibraryArtifact = ({
     artifact,
     chartData,
-    chartsComplete,
+    embedText,
     origin,
+    citeAs,
+    dataIds,
     accessed,
     replacements,
 }: {
     artifact: Artifact;
     chartData: readonly ChartData[];
-    chartsComplete: boolean;
+    embedText: EmbedFallback;
     origin: string;
+    citeAs: string;
+    dataIds: readonly string[];
     accessed: Date;
     replacements?: readonly ReplacementChoice[];
 }) => {
@@ -137,6 +152,15 @@ const LibraryArtifact = ({
             : null;
     const studioHref =
         artifact.kind === 'data' ? `/data?share=${artifact.shareId}` : `/s/${artifact.shareId}`;
+    // A page of one card shows its data download in the bar under it, and a
+    // page of several shows each card's in its data section.
+    const single = artifact.kind !== 'canvas' && artifact.kind !== 'data' && chartData.length === 1;
+    const [first] = chartData;
+    const rowDownload =
+        single && first?.download && first.csvHref
+            ? { data: first.download, href: first.csvHref, name: downloadName(first) }
+            : null;
+    const citations = cardCitations(artifact, citeAs, accessed, { dataIds, charts: chartData });
     const sections = [
         { id: 'artifact', label: 'Artifact' },
         ...(artifact.content
@@ -182,14 +206,13 @@ const LibraryArtifact = ({
                             shareId={artifact.shareId}
                             title={artifact.title}
                             canvas={artifact.kind === 'canvas'}
-                            fallback={libraryEmbedText(artifact, chartData, {
-                                complete: chartsComplete,
-                            })}
-                            fallbackPath={libraryEmbedTextPath(artifact.slug)}
+                            pins={embedPinsOf(chartData)}
+                            download={rowDownload}
+                            embedText={embedText}
                         />
                     )}
                     {chartData.map((data) => (
-                        <LibraryChartData key={data.id} data={data} />
+                        <LibraryChartData key={data.id} data={data} downloadInRow={single} />
                     ))}
                 </div>
 
@@ -289,8 +312,23 @@ const LibraryArtifact = ({
                                 ))}
                             </ul>
                         )}
-                        <p className={styles.citationLabel}>Full Citation</p>
-                        <CodeBox value={citation(artifact, origin, accessed)} />
+                        {citations.map((cite, index) => (
+                            <div key={index} className={styles.citation}>
+                                {cite.label && <p className={styles.citationCard}>{cite.label}</p>}
+                                <p className={styles.citationLabel}>Short</p>
+                                <CodeBox
+                                    value={cite.short}
+                                    mono={false}
+                                    copyLabel={copyLabel('Short', cite.label)}
+                                />
+                                <p className={styles.citationLabel}>Reference list</p>
+                                <CodeBox
+                                    value={cite.full}
+                                    mono={false}
+                                    copyLabel={copyLabel('Reference list', cite.label)}
+                                />
+                            </div>
+                        ))}
                     </section>
 
                     {artifact.steps.length > 0 && (

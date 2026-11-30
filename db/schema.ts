@@ -333,12 +333,26 @@ export type LibraryStep = {
  *  read. Either is null when the card did not say. */
 export type LibraryCardDates = { dataThrough: string | null; lastRefreshed: string | null };
 
+/** One source a published card credits, as its drawn copy credits it
+ *  (`cardCreditsOf` in src/lib/share/cardFacts.ts): the key a drawn card
+ *  knows it by (`sourceKey` in src/lib/studio/infoPanel.ts), its name as the
+ *  Library keeps it, and its stated licence where it has one. */
+export type LibraryCardCredit = { key: string; name: string; licence?: string };
+
 /** How one published card is cited. A card whose description gives a
  *  citation holds it: `text`, the source's own attribution, and `title`, the
- *  dataset's title. Any other card holds the names of the sources it credits
- *  (`sources`) and its own `title`. */
-export type LibraryCardCite =
-    { text: string; title: string } | { sources: string[]; title: string };
+ *  dataset's title. Any other
+ *  card holds the names of the sources its panel view lists (`sources`) and
+ *  its own `title`. Every card also holds the sources it credits (`credits`)
+ *  and, when DFO computed it, `computed`, which the embed's source line reads
+ *  for a card it cannot draw. A row published before `credits` was stored
+ *  lacks both. `card` is the id of the card cited, as the share's page
+ *  names it (`shownDataCardIds`). A row's entries all hold one or none
+ *  does: a row published before `card` was stored lacks it, and is read
+ *  by position. */
+export type LibraryCardCite = (
+    { text: string; title: string } | { sources: string[]; title: string }
+) & { credits?: LibraryCardCredit[]; computed?: true; card?: string };
 
 /**
  * The Library: Studio and search outputs that DFO staff publish under a
@@ -351,9 +365,10 @@ export type LibraryCardCite =
  * first try made. `content_title` and `content` are the optional text
  * section the publisher writes. `sources` and `steps` are copied from the
  * published cards' descriptions, `card_dates` holds each published
- * card's data dates in card order, and `card_cites` each card's citation
- * (`LibraryCardCite`) in the same order, so the Library's list, filters and pages
- * read this table alone. `published_by` is null once the publisher's account
+ * card's data dates in the order the publisher's cards came in, and
+ * `card_cites` each card's citation (`LibraryCardCite`) in the share's page
+ * order (`shownDataCardIds`), one per shown data card, so the Library's
+ * list, filters and pages read this table alone. `published_by` is null once the publisher's account
  * is deleted, and the artifact stays.
  *
  * A withdrawn artifact keeps its row, so its slug stays taken and its URL

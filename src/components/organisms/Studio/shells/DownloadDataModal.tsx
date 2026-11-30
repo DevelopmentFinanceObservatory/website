@@ -1,5 +1,5 @@
 import { useStudioModel } from '../hooks/studioContext';
-import CardDownload from '../modals/CardDownload';
+import CardDownload from '@/components/organisms/CardDownload/CardDownload';
 
 import Modal from '@/components/molecules/Modal/Modal';
 import { sharedCardAddress } from '@/lib/studio/cardDownload';
@@ -8,6 +8,7 @@ import { sharedCardAddress } from '@/lib/studio/cardDownload';
 const DownloadDataModal = () => {
     const {
         shared,
+        canvas: { live },
         panels: { downloadWidget, setDownloadCardId },
     } = useStudioModel();
 
@@ -22,7 +23,7 @@ const DownloadDataModal = () => {
                 <CardDownload
                     widget={downloadWidget}
                     details
-                    shared={sharedCardAddress(shared, downloadWidget.id)}
+                    shared={sharedCardAddress(shared, downloadWidget.id, live)}
                 />
             )}
         </Modal>

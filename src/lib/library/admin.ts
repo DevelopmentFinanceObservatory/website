@@ -1,38 +1,28 @@
 import 'server-only';
 
-import { revalidatePath, revalidateTag } from 'next/cache';
-import { after } from 'next/server';
-
-import { refuseCrossOrigin } from '@/lib/apiKeys/sameOrigin';
-import { adminFrom } from '@/lib/apiKeys/settings';
-import { getUser } from '@/lib/auth/session';
-import { readShare, SharesError } from '@/lib/chat/apisShares';
-import { savedCanvasWidgetsOf } from '@/lib/chat/canvas';
+import { createShare, readShare, type SharesBackend, SharesError } from '@/lib/chat/apisShares';
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
-import { pruneForShare } from '@/lib/chat/sharePrune';
 import { sharesRefusal } from '@/lib/chat/shareRefusal';
-import {
-    keepShareForCleanup,
-    makeTokenShare,
-    sharesBackendFor,
-    takeDownTokenShare,
-} from '@/lib/chat/shareStore';
 import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
 import { anonymousWho } from '@/lib/events/internalEng';
 import { track } from '@/lib/events/track';
 import { problem, requestInvalidProblem, unreachableProblem } from '@/lib/proxy/problem';
+import { cardCreditsOf } from '@/lib/share/cardFacts';
+import { shareCacheTag } from '@/lib/share/cardLoad';
 import { cardDataDates } from '@/lib/studio/dataThrough';
 import { cardDescription, panelViewOf } from '@/lib/studio/infoPanel';
+import { createdDataCardIds, shownPageCards } from '@/lib/studio/slotCards';
 
+import { gate, NO_STORE, notFound, type UserLookup } from './access';
 import { artifactPath } from './artifact';
-import { libraryShareTag } from './chartData';
-import { libraryEnabled } from './enabled';
 import { evergreenCheck, type PeriodLookup } from './evergreen';
 import { changedText } from './evergreenRule';
 import { allPeriodsFixed, type CardRefs } from './periods';
-import { type LibraryView, libraryViewOf } from './switch';
 import {
     type ArtifactText,
+    createIfCardsMatch,
+    keyedCites,
+    publishedCards,
     publishedCite,
     publishedFacts,
     publishedKind,
@@ -41,42 +31,60 @@ import {
     readReplacement,
     topicLabel,
 } from './publish';
+import type * as store from './store';
 import {
-    addTopic,
-    artifactShare,
-    artifactText,
-    isArtifactWithdrawn,
-    insertArtifact,
-    isArtifactPublished,
-    listTopics,
-    publishTarget,
-    setReplacement,
-    updateArtifact,
-    withdrawArtifact,
-} from './store';
-import { type ShareSettling, settleShare, withdraw } from './withdraw';
+    type ShareSettling,
+    settleShare,
+    takeDownShare,
+    type TokenShare,
+    withdraw,
+} from './withdraw';
 
 /*
  * The handlers behind /api/library, which the Studio's share dialog and the
- * artifact page's edit dialog call with fetch. A route handler is a request
- * anyone can send, so each call runs the gate itself. A mutating one must
- * come from a page of this site (lib/apiKeys/sameOrigin), and every one must
- * be an admin's (lib/apiKeys/settings.isAdmin, a verified email on
- * ADMIN_EMAILS). Everyone else, signed out included, gets the same 404, so
- * the routes do not say who may publish. Each mutation logs one line naming
- * the actor and the artifact.
+ * artifact page's edit dialog call with fetch. Each runs the gate in
+ * ./access.ts first, and each mutation logs one line naming the actor and
+ * the artifact.
+ *
+ * Every handler takes its dependencies as `deps` (`LibraryAdminDeps`), so a
+ * test can stand in for the session, dfo-apis and the caches. The route
+ * handlers pass the real ones (./server.ts, `libraryAdminDeps`).
  */
 
-const NO_STORE = { 'Cache-Control': 'no-store' };
+/** The store's reads and writes the handlers use (./store.ts). */
+export type LibraryStore = Pick<
+    typeof store,
+    | 'addTopic'
+    | 'artifactShare'
+    | 'artifactText'
+    | 'insertArtifact'
+    | 'isArtifactPublished'
+    | 'isArtifactWithdrawn'
+    | 'listTopics'
+    | 'publishTarget'
+    | 'setReplacement'
+    | 'updateArtifact'
+    | 'withdrawArtifact'
+>;
 
-const notFound = (): Response =>
-    problem({
-        status: 404,
-        code: 'not_found',
-        detail: 'Not found.',
-        retryable: false,
-        headers: NO_STORE,
-    });
+export type LibraryAdminDeps = {
+    /** The signed-in user (`getUser`). */
+    user: UserLookup;
+    store: LibraryStore;
+    /** dfo-apis' share routes, naming the caller of the request whose
+     *  headers are given (`sharesBackendFor`). */
+    shares: (headers: Headers) => SharesBackend;
+    /** Records a share no take-down removed in `share_cleanup`
+     *  (`keepShareForCleanup`). */
+    keepForCleanup: ShareSettling['keepForCleanup'];
+    /** Expires the cache entries under a tag at once (`revalidateTag` with
+     *  `expire: 0`). */
+    expireTag: (tag: string) => void;
+    /** Purges a page's rendered output (`revalidatePath`). */
+    expirePath: (path: string) => void;
+    /** Runs a task after the response is sent (`after` from next/server). */
+    after: (task: () => unknown) => void;
+};
 
 const unknownTopic = (): Response =>
     requestInvalidProblem('A topic is not one of the Library’s.', '/topics', NO_STORE);
@@ -115,54 +123,26 @@ const publishRefusal = async (refusal: Response, at?: string): Promise<Response>
     return new Response(JSON.stringify(document), { status: refusal.status, headers });
 };
 
-/** The Library's publishers. One list covers publishing, editing, deleting
- *  and adding topics. */
-export const libraryAdmin = async () => adminFrom(await getUser(), process.env.ADMIN_EMAILS);
-
-/**
- * Who sees the Library's pages: everyone while LIBRARY_ENABLED is on
- * (`open`), its admins alone while it is off (`preview`, which search
- * engines are told not to index), and nobody else (`null`, answered with the
- * site's 404).
- */
-export const libraryView = async (): Promise<LibraryView> => {
-    const enabled = libraryEnabled();
-
-    // An open Library needs no admin lookup.
-    return libraryViewOf(enabled, !enabled && (await libraryAdmin()) !== null);
-};
-
-// The admin behind a request, or the refusal to send.
-const gate = async (request: Request, mutating: boolean) => {
-    const crossOrigin = mutating ? refuseCrossOrigin(request) : null;
-
-    if (crossOrigin) {
-        return { refusal: crossOrigin };
-    }
-
-    const admin = await libraryAdmin();
-
-    return admin ? { admin } : { refusal: notFound() };
-};
-
 const log = (action: string, actor: string, artifact: string) =>
     console.log(JSON.stringify({ severity: 'INFO', message: 'library', action, actor, artifact }));
 
-const refresh = (slug: string) => {
-    revalidatePath('/library');
-    revalidatePath(artifactPath(slug));
+const refresh = (deps: LibraryAdminDeps, slug: string) => {
+    deps.expirePath('/library');
+    deps.expirePath(artifactPath(slug));
 };
 
 /** GET /api/library/topics → { topics } */
-export const topics = async (request: Request): Promise<Response> => {
-    const { refusal } = await gate(request, false);
+export const topics = async (request: Request, deps: LibraryAdminDeps): Promise<Response> => {
+    const { refusal } = await gate(request, false, deps.user);
 
-    return refusal ?? Response.json({ topics: await listTopics() }, { headers: NO_STORE });
+    return (
+        refusal ?? Response.json({ topics: await deps.store.listTopics() }, { headers: NO_STORE })
+    );
 };
 
 /** POST /api/library/topics { label } → { topics }, the list with the new one. */
-export const createTopic = async (request: Request): Promise<Response> => {
-    const { refusal, admin } = await gate(request, true);
+export const createTopic = async (request: Request, deps: LibraryAdminDeps): Promise<Response> => {
+    const { refusal, admin } = await gate(request, true, deps.user);
 
     if (refusal) {
         return refusal;
@@ -181,7 +161,7 @@ export const createTopic = async (request: Request): Promise<Response> => {
         );
     }
 
-    if (!(await addTopic(label))) {
+    if (!(await deps.store.addTopic(label))) {
         return problem({
             status: 400,
             code: 'topic_taken',
@@ -194,8 +174,20 @@ export const createTopic = async (request: Request): Promise<Response> => {
 
     log('topic.add', admin.email, label);
 
-    return Response.json({ topics: await listTopics() }, { headers: NO_STORE });
+    return Response.json({ topics: await deps.store.listTopics() }, { headers: NO_STORE });
 };
+
+// The share's page would show data cards other than the ones the publish
+// cites (`sameCardIds`), so the stored citations would credit the wrong cards
+// or none.
+const cardsMismatch = (): Response =>
+    problem({
+        status: 409,
+        code: 'cards_mismatch',
+        detail: 'The cards to publish do not match the cards the page would show.',
+        retryable: false,
+        headers: NO_STORE,
+    });
 
 const artifactWithdrawn = (): Response =>
     problem({
@@ -211,41 +203,74 @@ const artifactWithdrawn = (): Response =>
 // `share_cleanup_recorded` line (./withdraw.ts, `settleShare`).
 // The share's cached rows (./chartData.ts) are expired at once, so a page
 // or CSV served after the take-down reads dfo-apis again.
-const settling = (headers: Headers): ShareSettling => ({
+const settling = (deps: LibraryAdminDeps, headers: Headers): ShareSettling => ({
     takeDown: async (share) => {
-        const outcome = await takeDownTokenShare(headers, share);
+        const outcome = await takeDownShare(() => deps.shares(headers), share);
 
-        revalidateTag(libraryShareTag(share.shareId), { expire: 0 });
+        // A cache that fails to expire must not stop `settleShare` recording
+        // the outcome, so the failure is logged and the outcome returned.
+        try {
+            deps.expireTag(shareCacheTag(share.shareId));
+        } catch (error) {
+            console.warn('share_cache_expiry_failed', {
+                share: share.shareId,
+                error: String(error),
+            });
+        }
 
         return outcome;
     },
-    keepForCleanup: keepShareForCleanup,
+    keepForCleanup: deps.keepForCleanup,
 });
 
-// Takes down the share of a publish that stored no row. The row-less share
-// has no token anywhere else, so a share neither taken down nor recorded is
-// known only by its `share_cleanup_not_recorded` line, and the publish's
-// own answer stands.
-const dropShare = async (
-    headers: Headers,
-    share: { shareId: string; writeToken: string },
+/** What the steps of a publish after its share is made end with: the row
+ *  they stored, or the answer to send when they stored none. */
+type Stored<Row> = { row: Row } | { answer: Response };
+
+// Runs the steps of a publish that follow the making of its `share`, and
+// takes the share down (`settleShare`) on every exit that stores no row: an
+// `answer` they return, or an error they throw. The row-less share has no
+// token anywhere else, so a share neither taken down nor recorded is known
+// only by its `share_cleanup_not_recorded` line, and the publish's own
+// answer stands. A cleanup that
+// throws on the error path is logged (`share_cleanup_failed`) and the steps'
+// error is the one rethrown.
+const withShareCleanup = async <Row>(
+    settle: ShareSettling,
+    share: TokenShare,
     adminId: string,
-): Promise<void> => {
-    await settleShare(settling(headers), share, adminId);
+    steps: () => Promise<Stored<Row>>,
+): Promise<Stored<Row>> => {
+    let stored: Stored<Row>;
+
+    try {
+        stored = await steps();
+    } catch (error) {
+        try {
+            await settleShare(settle, share, adminId);
+        } catch (cleanupError) {
+            console.error('share_cleanup_failed', {
+                share: share.shareId,
+                error: String(cleanupError),
+            });
+        }
+
+        throw error;
+    }
+
+    if ('answer' in stored) {
+        await settleShare(settle, share, adminId);
+    }
+
+    return stored;
 };
 
 // The lookup of a live artifact's period modes through the site's own
 // dfo-apis client, which reads the component of each card `refs` names.
 const periodLookup =
-    (headers: Headers, refs: (signal: AbortSignal) => Promise<CardRefs>): PeriodLookup =>
-    async (signal) => {
-        const shares = sharesBackendFor(headers);
-
-        return allPeriodsFixed(
-            { apisBase: shares.base, fetch: shares.fetch, signal },
-            await refs(signal),
-        );
-    };
+    (shares: SharesBackend, refs: (signal: AbortSignal) => Promise<CardRefs>): PeriodLookup =>
+    async (signal) =>
+        allPeriodsFixed({ apisBase: shares.base, fetch: shares.fetch, signal }, await refs(signal));
 
 const WITHDRAWAL_RETRY = {
     unsettled:
@@ -276,13 +301,15 @@ const WITHDRAWAL_RETRY = {
  * (src/lib/chat/studioShare.ts) and with its refusals, under a write token
  * the Library keeps in the artifact's row. The artifact's kind, mode,
  * sources and steps come from the cards that share shows. A text card is
- * refused, since the Library has no kind for it. When the row is not
- * stored, because a try with the same key stored first, a topic has gone,
- * another publish took the chosen slug or the insert failed, the new share
- * is taken down.
+ * refused, since the Library has no kind for it. A publish whose cards are
+ * not the data cards the share's page shows, one for one (`sameCardIds`),
+ * answers 409 `cards_mismatch` before any share is made, since its citations
+ * name the cards by id. When the row is not stored, because a try with the
+ * same key stored first, a topic has gone, another publish took the chosen
+ * slug or the insert failed, the new share is taken down.
  */
-export const publish = async (request: Request): Promise<Response> => {
-    const { refusal, admin } = await gate(request, true);
+export const publish = async (request: Request, deps: LibraryAdminDeps): Promise<Response> => {
+    const { refusal, admin } = await gate(request, true, deps.user);
 
     if (refusal) {
         return refusal;
@@ -303,7 +330,7 @@ export const publish = async (request: Request): Promise<Response> => {
     const { text, publishKey, slug } = read.value;
     // One read answers both, so an earlier try that commits meanwhile is
     // seen as that try, and its slug never reads as another artifact's.
-    const { earlier, slugHeld } = await publishTarget(publishKey, slug);
+    const { earlier, slugHeld } = await deps.store.publishTarget(publishKey, slug);
 
     if (earlier?.withdrawn) {
         return artifactWithdrawn();
@@ -317,7 +344,7 @@ export const publish = async (request: Request): Promise<Response> => {
         return slugTaken();
     }
 
-    const known = new Set(await listTopics());
+    const known = new Set(await deps.store.listTopics());
 
     if (!text.topics.every((topic) => known.has(topic))) {
         return unknownTopic();
@@ -329,9 +356,7 @@ export const publish = async (request: Request): Promise<Response> => {
         return publishRefusal(shareRequest, '/share');
     }
 
-    const shown = savedCanvasWidgetsOf(
-        pruneForShare(shareRequest.saved, shareRequest.kind, shareRequest.cardId),
-    );
+    const shown = publishedCards(shareRequest);
     const kind = publishedKind(read.value.share.kind, shown);
 
     if (!kind) {
@@ -348,7 +373,7 @@ export const publish = async (request: Request): Promise<Response> => {
         { publishKey },
         {
             mode,
-            periods: periodLookup(request.headers, async () =>
+            periods: periodLookup(deps.shares(request.headers), async () =>
                 shown.flatMap((card) => (card.kind === 'text' ? [] : [card.ref ?? null])),
             ),
         },
@@ -360,22 +385,10 @@ export const publish = async (request: Request): Promise<Response> => {
 
     const { warnings } = checked;
 
-    const share = await buildStudioShare(request.headers, shareRequest);
+    const share = await buildStudioShare({ shares: deps.shares(request.headers) }, shareRequest);
 
     if (share instanceof Response) {
         return publishRefusal(share);
-    }
-
-    let created: { id: string; writeToken: string };
-
-    try {
-        created = await makeTokenShare(request.headers, share);
-    } catch (error) {
-        if (error instanceof SharesError) {
-            return publishRefusal(sharesRefusal(error));
-        }
-
-        throw error;
     }
 
     const today = new Date().toISOString().slice(0, 10);
@@ -390,66 +403,115 @@ export const publish = async (request: Request): Promise<Response> => {
                   },
               ],
     );
-    const views = cards.flatMap(({ view }) => (view ? [view] : []));
-    const backing = { shareId: created.id, writeToken: created.writeToken };
-    let made: Awaited<ReturnType<typeof insertArtifact>>;
+    const shownIds = createdDataCardIds(share);
+    const cardIds = cards.map(({ card }) => card.id);
+
+    let created: { id: string; writeToken: string } | null;
 
     try {
-        made = await insertArtifact(
-            {
-                ...text,
-                publishKey,
-                ...(slug ? { slug } : {}),
-                shareId: created.id,
-                shareWriteToken: created.writeToken,
-                kind,
-                mode,
-                ...publishedFacts(kind, views),
-                cardDates: cards.map(({ card }) => cardDataDates(card.info)),
-                cardCites: cards.map(({ card, view, cite }) =>
-                    publishedCite(card.kind === 'key_number' ? card.label : card.title, view, cite),
-                ),
-            },
-            admin.id,
+        created = await createIfCardsMatch(shownIds, cardIds, () =>
+            createShare(deps.shares(request.headers), share),
         );
     } catch (error) {
-        await dropShare(request.headers, backing, admin.id);
+        if (error instanceof SharesError) {
+            return publishRefusal(sharesRefusal(error));
+        }
 
         throw error;
     }
 
-    if (made === 'unknown_topic' || made === 'slug_taken' || !made.created) {
-        await dropShare(request.headers, backing, admin.id);
+    if (!created) {
+        console.error(
+            JSON.stringify({
+                severity: 'WARNING',
+                message: 'library',
+                action: 'publish.cards_mismatch',
+                actor: admin.email,
+                shown: shownIds,
+                published: cardIds,
+            }),
+        );
 
-        if (made === 'unknown_topic') {
-            return unknownTopic();
-        }
-
-        if (made !== 'slug_taken' && made.withdrawn) {
-            return artifactWithdrawn();
-        }
-
-        return made === 'slug_taken'
-            ? slugTaken()
-            : Response.json(
-                  { slug: made.slug, title: made.title, warnings },
-                  { headers: NO_STORE },
-              );
+        return cardsMismatch();
     }
+
+    const views = cards.flatMap(({ view }) => (view ? [view] : []));
+    const shareId = created.id;
+    const writeToken = created.writeToken;
+
+    const stored = await withShareCleanup(
+        settling(deps, request.headers),
+        { shareId, writeToken },
+        admin.id,
+        async (): Promise<Stored<{ slug: string; title: string }>> => {
+            const made = await deps.store.insertArtifact(
+                {
+                    ...text,
+                    publishKey,
+                    ...(slug ? { slug } : {}),
+                    shareId,
+                    shareWriteToken: writeToken,
+                    kind,
+                    mode,
+                    ...publishedFacts(kind, views),
+                    cardDates: cards.map(({ card }) => cardDataDates(card.info)),
+                    cardCites: keyedCites(
+                        shownIds,
+                        cards.map((shownCard) => ({ ...shownCard, id: shownCard.card.id })),
+                        ({ card, view, cite }) =>
+                            publishedCite(
+                                card.kind === 'key_number' ? card.label : card.title,
+                                view,
+                                cite,
+                                card.info ? cardCreditsOf(card.info) : null,
+                            ),
+                    ),
+                },
+                admin.id,
+            );
+
+            if (made === 'unknown_topic') {
+                return { answer: unknownTopic() };
+            }
+
+            if (made === 'slug_taken') {
+                return { answer: slugTaken() };
+            }
+
+            if (!made.created) {
+                return {
+                    answer: made.withdrawn
+                        ? artifactWithdrawn()
+                        : Response.json(
+                              { slug: made.slug, title: made.title, warnings },
+                              { headers: NO_STORE },
+                          ),
+                };
+            }
+
+            return { row: made };
+        },
+    );
+
+    if ('answer' in stored) {
+        return stored.answer;
+    }
+
+    const made = stored.row;
 
     // Recorded after the response, as `POST /api/share` records its own, so
     // the views of the artifact's share join to its creation. The share
     // belongs to the Library, so the event names no account
     // (docs/analytics.md, `share.create`).
-    after(() =>
-        track('share.create', shareCreateProps({ id: created.id, kind: share.kind, mode }), {
+    deps.after(() =>
+        track('share.create', shareCreateProps({ id: shareId, kind: share.kind, mode }), {
             ...anonymousWho({ ...admin, emailVerified: true }),
             headers: request.headers,
         }),
     );
 
     log('publish', admin.email, made.slug);
-    refresh(made.slug);
+    refresh(deps, made.slug);
 
     return Response.json(
         { slug: made.slug, title: made.title, warnings },
@@ -491,14 +553,18 @@ const artifactChanged = (latest: ArtifactText & { revision: number }): Response 
  * content, topics, revision }, the stored text an edit starts from, for an
  * edit whose 409 carried none it could read.
  */
-export const stored = async (request: Request, id: string): Promise<Response> => {
-    const { refusal } = await gate(request, false);
+export const stored = async (
+    request: Request,
+    id: string,
+    deps: LibraryAdminDeps,
+): Promise<Response> => {
+    const { refusal } = await gate(request, false, deps.user);
 
     if (refusal) {
         return refusal;
     }
 
-    const latest = await artifactText(id);
+    const latest = await deps.store.artifactText(id);
 
     return latest ? Response.json(storedText(latest), { headers: NO_STORE }) : notFound();
 };
@@ -517,8 +583,12 @@ export const stored = async (request: Request, id: string): Promise<Response> =>
  * its share for their period modes. `warnings` lists the sentences that
  * passed with a doubt (./evergreen.ts, `EvergreenNotice`).
  */
-export const edit = async (request: Request, id: string): Promise<Response> => {
-    const { refusal, admin } = await gate(request, true);
+export const edit = async (
+    request: Request,
+    id: string,
+    deps: LibraryAdminDeps,
+): Promise<Response> => {
+    const { refusal, admin } = await gate(request, true, deps.user);
 
     if (refusal) {
         return refusal;
@@ -531,7 +601,7 @@ export const edit = async (request: Request, id: string): Promise<Response> => {
     }
 
     const { text, revision } = read.value;
-    const stored = await artifactText(id);
+    const stored = await deps.store.artifactText(id);
 
     if (!stored) {
         return notFound();
@@ -546,9 +616,9 @@ export const edit = async (request: Request, id: string): Promise<Response> => {
         { artifact: id },
         {
             mode: stored.mode,
-            periods: periodLookup(request.headers, async (signal) => {
+            periods: periodLookup(deps.shares(request.headers), async (signal) => {
                 const share = await readShare(
-                    { ...sharesBackendFor(request.headers), signal },
+                    { ...deps.shares(request.headers), signal },
                     stored.shareId,
                 );
 
@@ -556,9 +626,9 @@ export const edit = async (request: Request, id: string): Promise<Response> => {
                     throw new SharesError('not_found', { status: 404 });
                 }
 
-                return share.slots.map(({ card }) =>
-                    card ? { component_id: card.component_id, revision: card.revision } : null,
-                );
+                // The cards the artifact shows: a card share's later
+                // slots draw nowhere.
+                return shownPageCards(share).map(({ ref }) => ref);
             }),
         },
     );
@@ -567,14 +637,14 @@ export const edit = async (request: Request, id: string): Promise<Response> => {
         return checked.refusal;
     }
 
-    const changed = await updateArtifact(id, text, revision);
+    const changed = await deps.store.updateArtifact(id, text, revision);
 
     if (changed === 'not_found') {
         return notFound();
     }
 
     if (changed === 'artifact_changed') {
-        const latest = await artifactText(id);
+        const latest = await deps.store.artifactText(id);
 
         return latest ? artifactChanged(latest) : notFound();
     }
@@ -584,7 +654,7 @@ export const edit = async (request: Request, id: string): Promise<Response> => {
     }
 
     log('edit', admin.email, changed.slug);
-    refresh(changed.slug);
+    refresh(deps, changed.slug);
 
     return Response.json({ ...changed, warnings: checked.warnings }, { headers: NO_STORE });
 };
@@ -607,6 +677,7 @@ const replacementUnavailable = (): Response =>
 const namedReplacement = async (
     request: Request,
     id: string,
+    isPublished: LibraryStore['isArtifactPublished'],
     required = false,
 ): Promise<{ replacedBy: string | null } | { refusal: Response }> => {
     let text: string;
@@ -641,7 +712,7 @@ const namedReplacement = async (
         };
     }
 
-    if (read.value !== null && (read.value === id || !(await isArtifactPublished(read.value)))) {
+    if (read.value !== null && (read.value === id || !(await isPublished(read.value)))) {
         return { refusal: replacementUnavailable() };
     }
 
@@ -674,14 +745,18 @@ const namedReplacement = async (
  * fails, the answer is the same retryable 502, and the retry withdraws the
  * row (./withdraw.ts).
  */
-export const remove = async (request: Request, id: string): Promise<Response> => {
-    const { refusal, admin } = await gate(request, true);
+export const remove = async (
+    request: Request,
+    id: string,
+    deps: LibraryAdminDeps,
+): Promise<Response> => {
+    const { refusal, admin } = await gate(request, true, deps.user);
 
     if (refusal) {
         return refusal;
     }
 
-    const named = await namedReplacement(request, id);
+    const named = await namedReplacement(request, id, deps.store.isArtifactPublished);
 
     if ('refusal' in named) {
         return named.refusal;
@@ -690,16 +765,16 @@ export const remove = async (request: Request, id: string): Promise<Response> =>
     let replacementRefused = false;
     const withdrawn = await withdraw(
         {
-            ...settling(request.headers),
-            share: artifactShare,
+            ...settling(deps, request.headers),
+            share: deps.store.artifactShare,
             withdraw: async (artifactId) => {
-                const done = await withdrawArtifact(artifactId, named.replacedBy);
+                const done = await deps.store.withdrawArtifact(artifactId, named.replacedBy);
 
                 replacementRefused = done !== 'not_found' && done.replacement === 'refused';
 
                 return done;
             },
-            isWithdrawn: isArtifactWithdrawn,
+            isWithdrawn: deps.store.isArtifactWithdrawn,
         },
         id,
         admin.id,
@@ -716,7 +791,7 @@ export const remove = async (request: Request, id: string): Promise<Response> =>
     }
 
     log('delete', admin.email, withdrawn.slug);
-    refresh(withdrawn.slug);
+    refresh(deps, withdrawn.slug);
 
     if (replacementRefused) {
         return problem({
@@ -742,20 +817,24 @@ export const remove = async (request: Request, id: string): Promise<Response> =>
  * the artifact itself or not on show, checked again under a lock as the
  * write commits.
  */
-export const replace = async (request: Request, id: string): Promise<Response> => {
-    const { refusal, admin } = await gate(request, true);
+export const replace = async (
+    request: Request,
+    id: string,
+    deps: LibraryAdminDeps,
+): Promise<Response> => {
+    const { refusal, admin } = await gate(request, true, deps.user);
 
     if (refusal) {
         return refusal;
     }
 
-    const named = await namedReplacement(request, id, true);
+    const named = await namedReplacement(request, id, deps.store.isArtifactPublished, true);
 
     if ('refusal' in named) {
         return named.refusal;
     }
 
-    const changed = await setReplacement(id, named.replacedBy);
+    const changed = await deps.store.setReplacement(id, named.replacedBy);
 
     if (changed === 'not_found') {
         return notFound();
@@ -766,7 +845,7 @@ export const replace = async (request: Request, id: string): Promise<Response> =
     }
 
     log('replace', admin.email, changed.slug);
-    refresh(changed.slug);
+    refresh(deps, changed.slug);
 
     return Response.json(changed, { headers: NO_STORE });
 };

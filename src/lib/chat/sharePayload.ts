@@ -192,7 +192,7 @@ export type StudioShareBody = {
  * also keeps its messages and activity in the payload. A snapshot slots at
  * most `maxSlots` cards, the most dfo-apis takes by default. A card share
  * whose card has no ref has no slot, which dfo-apis refuses (a card share
- * takes 1 to `SHARE_MAX_CARDS` cards).
+ * takes exactly one card).
  */
 export const studioShareBody = ({
     saved,

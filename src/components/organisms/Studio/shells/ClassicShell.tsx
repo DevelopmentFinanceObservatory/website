@@ -138,12 +138,12 @@ const ClassicShell = () => {
                 widget={infoWidget}
                 open={infoCardId !== null}
                 onOpenChange={(next) => !next && setInfoCardId(null)}
-                shared={infoWidget && sharedCardAddress(shared, infoWidget.id)}
-                // A share row's `live` is set either way (sharedViewOfRecord).
+                shared={infoWidget && sharedCardAddress(shared, infoWidget.id, model.canvas.live)}
+                // A share row's `live` is set either way (readRecordView).
                 snapshot={
                     shared?.live === false
                         ? {
-                              id: shared.id,
+                              citeAs: shared.citeAs,
                               servedAt: infoWidget ? shared.servedAt?.[infoWidget.id] : undefined,
                           }
                         : undefined

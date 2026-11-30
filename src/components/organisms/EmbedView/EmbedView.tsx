@@ -7,19 +7,20 @@ import styles from './EmbedView.module.scss';
 
 import CardBody from '@/components/organisms/Studio/canvas/cards/CardBody';
 import type { CardExtras } from '@/components/organisms/Studio/canvas/cards/types';
-import { resolveCardView, widgetTitle } from '@/components/organisms/Studio/canvas/layout';
+import { resolveCardView } from '@/components/organisms/Studio/canvas/layout';
 import LiveNote from '@/components/organisms/Studio/canvas/LiveNote';
 import Whiteboard from '@/components/organisms/Studio/canvas/Whiteboard';
 import { useLiveCards } from '@/components/organisms/Studio/hooks/useLiveCards';
 import CardInfoPanel from '@/components/organisms/Studio/modals/CardInfoPanel';
 import { GRID_CELL } from '@/components/atoms/GridPattern/GridPattern';
-import { useGridCell } from '@/hooks/useGridCell';
+import { gridCell, useGridCell } from '@/hooks/useGridCell';
 import type { SavedConversation } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 import { sharedCardAddress } from '@/lib/studio/cardDownload';
 import { cardImageName, downloadCardImage } from '@/lib/studio/cardImage';
 import { liveDataThrough } from '@/lib/studio/dataThrough';
 import {
+    embedContentOf,
     embedHeightMessage,
     embedHeightToSend,
     isEmbedHeightRequest,
@@ -42,6 +43,7 @@ import {
     type SharedView,
 } from '@/lib/studio/liveCards';
 import { deriveTheme, DEFAULT_THEME, type ThemeDerived, themeVars } from '@/lib/studio/theme';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 const noop = () => undefined;
 
@@ -91,7 +93,25 @@ const contentBottom = (root: HTMLElement, liftHeight: boolean): number => {
 // (lib/studio/embedHeight): when the frame or what it holds changes size, and
 // when the host asks. The message carries one number and goes to any origin,
 // since any site may frame a share and the height says nothing private.
-const useReportHeight = (rootRef: React.RefObject<HTMLDivElement | null>, liftHeight: boolean) => {
+// `liftHeight` measures a table card's rows and `contentMin` is the least
+// height a chart card needs (0 for any other content), both from the view
+// drawn (embedContentOf). A change to either measures again and keeps the
+// height last posted, so a content that shrinks posts its smaller height.
+const useReportHeight = (
+    rootRef: React.RefObject<HTMLDivElement | null>,
+    liftHeight: boolean,
+    contentMin: number,
+) => {
+    const liftRef = useRef(liftHeight);
+    const minRef = useRef(contentMin);
+    const rescheduleRef = useRef<(() => void) | null>(null);
+
+    useEffect(() => {
+        liftRef.current = liftHeight;
+        minRef.current = contentMin;
+        rescheduleRef.current?.();
+    }, [liftHeight, contentMin]);
+
     useEffect(() => {
         const root = rootRef.current;
 
@@ -107,9 +127,10 @@ const useReportHeight = (rootRef: React.RefObject<HTMLDivElement | null>, liftHe
         const report = () => {
             const height = embedHeightToSend({
                 natural: naturalEmbedHeight({
-                    contentBottom: contentBottom(root, liftHeight),
+                    contentBottom: contentBottom(root, liftRef.current),
                     boxHeight: parseFloat(getComputedStyle(root).height),
                     viewportHeight: window.innerHeight,
+                    contentMin: minRef.current,
                 }),
                 viewportHeight: window.innerHeight,
                 sent,
@@ -143,6 +164,8 @@ const useReportHeight = (rootRef: React.RefObject<HTMLDivElement | null>, liftHe
             });
         };
         const resized = new ResizeObserver(schedule);
+
+        rescheduleRef.current = schedule;
         const observeAll = () => {
             resized.disconnect();
             resized.observe(root);
@@ -185,12 +208,13 @@ const useReportHeight = (rootRef: React.RefObject<HTMLDivElement | null>, liftHe
         window.addEventListener('message', onRequest);
 
         return () => {
+            rescheduleRef.current = null;
             resized.disconnect();
             changed.disconnect();
             cancelAnimationFrame(frame);
             window.removeEventListener('message', onRequest);
         };
-    }, [rootRef, liftHeight]);
+    }, [rootRef]);
 };
 
 // Sets `--note-strip` on the root to the live strip's height in CSS pixels:
@@ -235,7 +259,11 @@ const useNoteStripReserve = (
 // the handshake that hands the foot over. The embed tells the page the foot
 // whenever the foot changes and when the page asks for the height, and
 // returns true once the page acknowledges it, so the embed hides its strip.
-// The strip's height is measured while it is drawn and sent with each foot.
+// The strip stays laid out once hidden (`.measured`), so its height is
+// measured before the first foot and a ResizeObserver follows it as the line
+// changes or the frame's width does, each change sending the foot again with
+// the height the current line takes. A page that is not framed observes
+// nothing.
 // The embed writes the card's PNG when the page asks for the picture. The
 // card is the root's one `article`. Messages go to, and come only from, a
 // parent on the site's own origin, so any other framer gets no foot and the
@@ -251,25 +279,31 @@ const useHostFoot = ({
     foot: Omit<EmbedFoot, 'strip'>;
     title: string;
 }): boolean => {
-    const { note, image } = foot;
+    const { note, image, revision } = foot;
     const [drawn, setDrawn] = useState(false);
-    const stripRef = useRef(0);
 
     useEffect(() => {
         if (!enabled || window.parent === window) {
             return undefined;
         }
 
-        const strip = rootRef.current?.querySelector(`.${CSS.escape(styles.noteStrip)}`);
-
-        if (strip) {
-            stripRef.current = strip.getBoundingClientRect().height;
-        }
-
         const origin = window.location.origin;
         const post = (message: unknown) => window.parent.postMessage(message, origin);
+        const strip = note ? rootRef.current?.querySelector('[data-live-note]') : null;
+        // Measured before the first foot goes out, so the page never sizes
+        // the frame for a strip of 0.
+        let stripHeight = strip?.getBoundingClientRect().height ?? 0;
         const postFoot = () =>
-            post(embedFootMessage({ note, strip: note ? stripRef.current : 0, image }));
+            post(embedFootMessage({ note, strip: stripHeight, image, revision }));
+        // Follows the strip as its line wraps or the frame's width changes.
+        const measured = new ResizeObserver(() => {
+            const height = strip?.getBoundingClientRect().height ?? 0;
+
+            if (height !== stripHeight) {
+                stripHeight = height;
+                postFoot();
+            }
+        });
         const photograph = async () => {
             const node = rootRef.current?.querySelector('article');
 
@@ -304,31 +338,78 @@ const useHostFoot = ({
         window.addEventListener('message', onMessage);
         postFoot();
 
-        return () => window.removeEventListener('message', onMessage);
-    }, [enabled, rootRef, note, image, title]);
+        if (strip) {
+            measured.observe(strip);
+        }
+
+        return () => {
+            measured.disconnect();
+            window.removeEventListener('message', onMessage);
+        };
+    }, [enabled, rootRef, note, image, revision, title]);
 
     return enabled && drawn;
 };
 
+// The root's width in CSS pixels, 0 until it has laid out.
+const useWidth = (rootRef: React.RefObject<HTMLDivElement | null>): number => {
+    const [width, setWidth] = useState(0);
+
+    useEffect(() => {
+        const root = rootRef.current;
+
+        if (!root) {
+            return undefined;
+        }
+
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry) {
+                setWidth(entry.contentRect.width);
+            }
+        });
+
+        observer.observe(root);
+
+        return () => observer.disconnect();
+    }, [rootRef]);
+
+    return width;
+};
+
 // A one-card share: the card alone, filling the iframe. Read-only — no pin,
 // no menu; the legend, tooltips and the source line still work.
+//
+// A chart card measures its fit at the frame's width (`frameWidth`), so its
+// least height there, its chrome and its flattest plot (ChartCard's
+// `flex.min`), reaches `onContentMin` in CSS pixels. Its form, sparkline or
+// readable, follows its saved width as before.
 const SingleCard = ({
     widget,
     saved,
     theme,
     onCardInfo,
     live,
+    frameWidth,
+    onContentMin,
 }: {
     widget: Widget;
     saved: SavedConversation;
     theme: ThemeDerived;
     onCardInfo: (id: string) => void;
     live: LiveCanvas | undefined;
+    frameWidth: number;
+    onContentMin: (height: number) => void;
 }) => {
     // Chart.js px ride the same fluid factor as on the whiteboard.
-    const scale = useGridCell() / GRID_CELL;
+    const cell = useGridCell();
+    const scale = cell / GRID_CELL;
     const isText = widget.kind === 'text';
     const { view, choices, chartSource } = resolveCardView(widget, saved.views?.[widget.id]);
+    const savedWidth = saved.layout?.[widget.id]?.w ?? 0;
+    const chart =
+        embedContentOf({ kind: widget.kind, view }) === 'chart' &&
+        chartSource !== null &&
+        frameWidth > 0;
     const extras: CardExtras = {
         pinned: saved.pinnedIds.includes(widget.id),
         title: saved.titles?.[widget.id] ?? widgetTitle(widget),
@@ -360,8 +441,9 @@ const SingleCard = ({
             theme={theme}
             // A text card's fit-to-content only sizes a whiteboard slot;
             // here the card grows by CSS and the frame scrolls (.singleText).
-            widthCells={saved.layout?.[widget.id]?.w ?? 0}
-            onFit={noop}
+            widthCells={chart ? frameWidth / cell : savedWidth}
+            ownWidth={chart ? savedWidth : undefined}
+            onFit={chart ? (report) => onContentMin(report.flex.min * gridCell()) : noop}
             ratio={saved.ratios?.[widget.id]}
             pitch={saved.pitches?.[widget.id]}
             shown={saved.shownRows?.[widget.id]}
@@ -377,8 +459,13 @@ const SingleCard = ({
  * (`embedCardsOf`) laid out as saved (panning and card
  * tooltips work; nothing can be changed). Either way a card's
  * source line opens its More Info panel. A live share's data cards arrive
- * held and are filled here from the refresh route (see useLiveCards), and
- * the frame says once that its data is live and when its text was written,
+ * drawn by the server, each with the card and frame it was drawn from
+ * (`SharedView.served`), and a card the server did not draw in time arrives
+ * held and is filled here from the refresh route (see useLiveCards). A
+ * card's More Info download names the card and frame it was drawn from,
+ * the server's or the fill's. In a Library artifact's frame, a card whose
+ * pinned frame the slot no longer serves says so and asks for a reload. The
+ * frame says once that its data is live and when its text was written,
  * on a strip under the sheet or the one card. Once every data card has
  * filled and named a period, the strip names it too: the one period they
  * share, or the earliest and latest for a canvas whose cards differ
@@ -388,8 +475,18 @@ const SingleCard = ({
  * With `footHost` the embed offers its foot to the page framing it, and
  * leaves out the strip once a page of the site answers that it draws the
  * line itself, beside Download image for a one-card share (useHostFoot).
+ * The foot names `revision`, the revision of the share record the view was
+ * read from, when a card shows as moved on, so the page reloads at it.
  */
-const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?: boolean }) => {
+const EmbedView = ({
+    shared,
+    footHost = false,
+    revision = null,
+}: {
+    shared: SharedView;
+    footHost?: boolean;
+    revision?: number | null;
+}) => {
     const { kind, saved } = shared;
 
     useEffect(() => {
@@ -437,7 +534,16 @@ const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?
     const dataThrough = noted ? liveDataThrough(widgets, live) : null;
     const singleState = single && cardLiveOf(live, single.id)?.state;
 
-    useReportHeight(rootRef, single?.kind === 'table');
+    const width = useWidth(rootRef);
+    const [contentMin, setContentMin] = useState(0);
+    const content = single
+        ? embedContentOf({
+              kind: single.kind,
+              view: resolveCardView(single, saved.views?.[single.id]).view,
+          })
+        : 'other';
+
+    useReportHeight(rootRef, content === 'table', content === 'chart' ? contentMin : 0);
 
     const hostDraws = useHostFoot({
         enabled: footHost,
@@ -447,6 +553,7 @@ const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?
             // A live card is photographed once it has stopped loading, its
             // error face included.
             image: single !== undefined && singleState?.status !== 'loading',
+            revision: shared.lost.length ? revision : null,
         },
         title: single ? (saved.titles?.[single.id] ?? widgetTitle(single)) : '',
     });
@@ -472,6 +579,8 @@ const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?
                         theme={theme}
                         onCardInfo={openInfo}
                         live={live}
+                        frameWidth={width}
+                        onContentMin={setContentMin}
                     />
                 )
             ) : (
@@ -506,8 +615,12 @@ const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?
                 />
             )}
 
-            {strip && (
-                <LiveNote live={live} dataThrough={dataThrough} className={styles.noteStrip} />
+            {noted && (
+                <LiveNote
+                    live={live}
+                    dataThrough={dataThrough}
+                    className={classNames(styles.noteStrip, hostDraws && styles.measured)}
+                />
             )}
 
             <CardInfoPanel
@@ -517,12 +630,12 @@ const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?
                 autoFocus
                 returnFocus={sourceLineOf}
                 onOpenChange={(next) => !next && setInfoCardId(null)}
-                shared={infoWidget && sharedCardAddress(shared, infoWidget.id)}
+                shared={infoWidget && sharedCardAddress(shared, infoWidget.id, live)}
                 snapshot={
                     shared.live
                         ? undefined
                         : {
-                              id: shared.id,
+                              citeAs: shared.citeAs,
                               servedAt: infoWidget ? shared.servedAt[infoWidget.id] : undefined,
                           }
                 }

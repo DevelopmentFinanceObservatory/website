@@ -6,10 +6,20 @@
  * payload widget read alike.
  */
 
-import { widgetTitle } from '../../components/organisms/Studio/canvas/layout.ts';
-import { type CardData, describedCredit, type Widget } from '../chat/widgets.ts';
+import { widgetTitle } from '../studio/widgetTitle.ts';
+import {
+    type CardData,
+    type CardInfo,
+    type CardValues,
+    creditedSources,
+    describedCredit,
+    type Widget,
+} from '../chat/widgets.ts';
 import { cardDataDates } from '../studio/dataThrough.ts';
+import type { Description } from '../studio/description.ts';
+import { isInputSource } from '../studio/descriptionBlocks.ts';
 import { cardDescription } from '../studio/infoPanel.ts';
+import { sourcePath } from '../sources/url.ts';
 import { clip, type Licence } from '../structuredData.ts';
 
 export type Row = { series: string; period: string; value: number; unit: string | null };
@@ -21,9 +31,11 @@ export type CardFacts = {
     // The sentence the card's description opens with, trimmed; null when it
     // has none.
     lead: string | null;
-    // The sources the card credits, a computed card's inputs left out
-    // (`describedCredit`, as the Studio card face reads them).
-    sources: { name: string; url: string | null; licence: string | null }[];
+    // The sources the card credits as its More Info panel names them
+    // (`cardSources`), a computed card's inputs left out (`sourcesOf`), each
+    // with the key a Library artifact's stored citation knows it by
+    // (`sourceKey`) and its page on this site where it has one.
+    sources: { key: string; name: string; url: string | null; licence: string | null }[];
     // Whether DFO computed the card, whose line credits DFO's calculation
     // when it credits no source.
     computed: boolean;
@@ -70,6 +82,61 @@ const NAMES_LISTED = 8;
 
 const VALUE_KEYS = new Set(['value', 'unit', 'period']);
 
+// The columns a row is read by: value, period and unit, and the label
+// columns, every other one. Null when the columns hold no value or period.
+const layoutOf = (columns: CardData['columns']) => {
+    const keys = columns.map(({ key }) => key);
+    const valueAt = keys.indexOf('value');
+    const periodAt = keys.indexOf('period');
+
+    return valueAt < 0 || periodAt < 0
+        ? null
+        : {
+              valueAt,
+              periodAt,
+              unitAt: keys.indexOf('unit'),
+              labels: keys.flatMap((key, index) => (VALUE_KEYS.has(key) ? [] : [index])),
+          };
+};
+
+type Layout = NonNullable<ReturnType<typeof layoutOf>>;
+
+// Whether `row` holds a period and a finite value.
+const isValued = (row: readonly unknown[], { periodAt, valueAt }: Layout): boolean => {
+    const value = row[valueAt];
+
+    return typeof row[periodAt] === 'string' && typeof value === 'number' && Number.isFinite(value);
+};
+
+// One row per valued cell, in order, read by column key (`rowsOf`).
+function* rowsIn({ columns, rows }: CardData): Generator<Row> {
+    const layout = layoutOf(columns);
+
+    if (!layout) {
+        return;
+    }
+
+    const { labels, periodAt, valueAt, unitAt } = layout;
+    const varying = labels.filter((index) => new Set(rows.map((row) => row[index])).size > 1);
+    const named = varying.length ? varying : labels;
+
+    for (const row of rows) {
+        const series = named
+            .flatMap((index) => (row[index] == null ? [] : [String(row[index])]))
+            .join(' · ');
+        const unit = unitAt < 0 ? null : row[unitAt];
+
+        if (series && isValued(row, layout)) {
+            yield {
+                series,
+                period: row[periodAt] as string,
+                value: row[valueAt] as number,
+                unit: typeof unit === 'string' ? unit : null,
+            };
+        }
+    }
+}
+
 /**
  * One row per valued cell, read by column key, so a chart's columns (series,
  * period, value, unit), a key number's (its label, period, value, unit) and
@@ -78,35 +145,31 @@ const VALUE_KEYS = new Set(['value', 'unit', 'period']);
  * names its bars (`chartFromTable`), or every label column when none
  * varies.
  */
-export const rowsOf = ({ columns, rows }: CardData): Row[] => {
-    const keys = columns.map(({ key }) => key);
-    const valueAt = keys.indexOf('value');
-    const periodAt = keys.indexOf('period');
-    const unitAt = keys.indexOf('unit');
+export const rowsOf = (data: CardData): Row[] => [...rowsIn(data)];
 
-    if (valueAt < 0 || periodAt < 0) {
-        return [];
+/**
+ * Whether `values` make at least one row (`rowsOf`). A valued row with
+ * text in every label column makes a row whichever columns vary, so the
+ * first such row answers with no other row made. Only values with no such
+ * row are read in full.
+ */
+export const hasRows = ({ columns, rows }: CardValues): boolean => {
+    const layout = layoutOf(columns);
+
+    if (!layout?.labels.length) {
+        return false;
     }
 
-    const labels = keys.flatMap((key, index) => (VALUE_KEYS.has(key) ? [] : [index]));
-    const varying = labels.filter((index) => new Set(rows.map((row) => row[index])).size > 1);
-    const named = varying.length ? varying : labels;
+    for (const row of rows) {
+        if (
+            isValued(row, layout) &&
+            layout.labels.every((index) => row[index] != null && String(row[index]) !== '')
+        ) {
+            return true;
+        }
+    }
 
-    return rows.flatMap((row) => {
-        const series = named
-            .flatMap((index) => (row[index] == null ? [] : [String(row[index])]))
-            .join(' · ');
-        const period = row[periodAt];
-        const value = row[valueAt];
-        const unit = unitAt < 0 ? null : row[unitAt];
-
-        return series &&
-            typeof period === 'string' &&
-            typeof value === 'number' &&
-            Number.isFinite(value)
-            ? [{ series, period, value, unit: typeof unit === 'string' ? unit : null }]
-            : [];
-    });
+    return !rowsIn({ columns, rows: Array.from(rows) }).next().done;
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?)?$/;
@@ -126,6 +189,85 @@ const dataDateOf = (
         description?.freshness.computed,
     ].find(isoDate) ?? null;
 
+// The sources `info` credits (`creditedSources`), each once by its key and
+// name, as `publishedCite` keeps them: two credited specs documented under
+// one source page share a key, and stay apart under different names, as the
+// card face names them (`sourceLine`). A described card's source
+// links to its page on this site, else to the outside page of its stored
+// entry (`info.sources`, matched by id or name), and takes that entry's
+// licence where the description states none. `cardSources` lists the
+// description's sources in order with its inputs left out, so `credited`
+// lines up with it.
+const sourcesOf = (info: CardInfo, description: Description | undefined): CardFacts['sources'] => {
+    const credited = description?.sources.filter((source) => !isInputSource(source)) ?? [];
+    const stored = info.sources ?? [];
+    const facts = creditedSources(info).map(({ key, name, page, url, licence }, index) => {
+        if (!description) {
+            return { key, name, url, licence };
+        }
+
+        const source = credited[index];
+        const entry = stored.find(
+            ({ id, name: storedName }) =>
+                (id !== null && id === source?.ref) || storedName === source?.label,
+        );
+
+        return {
+            key,
+            name,
+            url: page ? sourcePath(page) : (entry?.url ?? null),
+            licence: licence ?? entry?.licence ?? null,
+        };
+    });
+
+    return facts.filter(
+        ({ key, name }, index) =>
+            facts.findIndex((fact) => fact.key === key && fact.name === name) === index,
+    );
+};
+
+/** The sources `info` credits and whether DFO computed it, as a drawn card's
+ *  facts give them (`cardFactsOf`), which a Library artifact stores for each
+ *  card at publish (`publishedCite`). */
+export const cardCreditsOf = (info: CardInfo): Pick<CardFacts, 'sources' | 'computed'> => ({
+    sources: sourcesOf(info, cardDescription(info)),
+    computed: describedCredit(info.description)?.computed ?? false,
+});
+
+/** What a drawn card states beside its rows: everything of `CardFacts`
+ *  but the rows and what they decide, which a caller that only names the
+ *  card and its sources reads without building them (`cardTextOf`). */
+export type CardText = Omit<CardFacts, 'rows' | 'seriesHeading' | 'rowsCoverFile'>;
+
+/** What a card's info states (`CardText` but the title, which the card's
+ *  drawing decides). */
+export type CardStatement = Omit<CardText, 'title'>;
+
+/** Whether `widget` holds data, so its facts can be read: any card but a
+ *  note, with `data`. */
+export const holdsData = (
+    widget: Widget,
+): widget is Exclude<Widget, { kind: 'text' }> & { data: CardData } =>
+    widget.kind !== 'text' && !!widget.data;
+
+/** What a data card whose info is `info` states (`CardStatement`). */
+export const cardStatementOf = (info: CardInfo | undefined): CardStatement => {
+    const description = info && cardDescription(info);
+    const credited = info ? cardCreditsOf(info) : { sources: [], computed: false };
+
+    return {
+        measure: description?.about.measure?.label ?? null,
+        lead: clip(description?.lead?.trim() ?? '', LEAD_MAX) || null,
+        ...credited,
+        dataDate: dataDateOf(info, description),
+    };
+};
+
+/** What `widget` states beside its rows (`CardText`), or null for a note or
+ *  a card that holds no data. */
+export const cardTextOf = (widget: Widget): CardText | null =>
+    holdsData(widget) ? { title: widgetTitle(widget), ...cardStatementOf(widget.info) } : null;
+
 /**
  * What `widget` states about its values, or null for a note or a card that
  * holds no data. A chart, a table in any view and a key number carry their
@@ -134,13 +276,14 @@ const dataDateOf = (
  * sources with `rows` empty.
  */
 export const cardFactsOf = (widget: Widget): CardFacts | null => {
-    if (widget.kind === 'text' || !widget.data) {
+    const text = cardTextOf(widget);
+
+    if (!text || !holdsData(widget)) {
         return null;
     }
 
     const rows = rowsOf(widget.data);
     const description = widget.info && cardDescription(widget.info);
-    const credit = describedCredit(widget.info?.description);
     const countries = new Set(
         (description?.about.drawn?.dimensions ?? [])
             .flatMap(({ values }) => values ?? [])
@@ -149,14 +292,7 @@ export const cardFactsOf = (widget: Widget): CardFacts | null => {
     );
 
     return {
-        title: widgetTitle(widget),
-        measure: description?.about.measure?.label ?? null,
-        lead: clip(description?.lead?.trim() ?? '', LEAD_MAX) || null,
-        sources: (widget.info?.sources ?? [])
-            .filter(({ name }) => !credit || credit.names.includes(name))
-            .map(({ name, url, licence }) => ({ name, url, licence })),
-        computed: credit?.computed ?? false,
-        dataDate: dataDateOf(widget.info, description),
+        ...text,
         rows,
         seriesHeading:
             rows.length && rows.every(({ series }) => countries.has(series.toLowerCase()))

@@ -6,26 +6,31 @@ import { asRecord } from '../src/lib/asRecord.ts';
 import {
     bodyText,
     readShareRecord,
-    readSlotCard,
     readSlotFile,
-    SharesError,
     type ShareRecord,
     type SharesBackend,
 } from '../src/lib/chat/apisShares.ts';
-import { BackendError } from '../src/lib/studio/liveBackend.ts';
-import { drawSlotCard, type PageCard, shownPageCards } from '../src/lib/studio/slotCards.ts';
+import {
+    type FailedLoad,
+    failedLoad,
+    isReadFailure,
+    readSlotTarget,
+    slotTargetOf,
+} from '../src/lib/share/cardLoad.ts';
+import { type PageCard, shownPageCards } from '../src/lib/studio/slotCards.ts';
 import { libraryArtifact } from './schema.ts';
 
 /**
  * The Library share check (db/check-library-shares.ts): every published
  * Library artifact's share read from dfo-apis' public share routes, as a
- * reader's page reads and draws it. The share (`GET .../shares/{id}`), then
- * each card the page shows from a slot (`shownPageCards`): the slot's card (`GET
- * .../shares/{id}/slots/{n}`), drawn as the page draws it (`drawSlotCard`),
- * and each such slot's rows (`GET .../shares/{id}/slots/{n}/data`, JSON). A
- * card whose slot is empty, a card that draws nothing, and any refused read
- * fail the artifact. docs/development.md ("Library share check") describes
- * the run.
+ * reader's page reads and draws it. The share (`GET .../shares/{id}`), whose
+ * mode must be the artifact's, then each card the page shows from a slot
+ * (`shownPageCards`), read and drawn by the page's own read of its target
+ * (`slotTargetOf`, `readSlotTarget`, uncached), which refuses a snapshot
+ * slot's answer on another frame or of another card, and each such slot's
+ * rows (`GET .../shares/{id}/slots/{n}/data`, JSON). A card whose slot is
+ * empty, a card that draws nothing, and any refused read fail the artifact.
+ * docs/development.md ("Library share check") describes the run.
  */
 
 /** The event name of each failure line, which a log-based metric matches. */
@@ -41,8 +46,10 @@ export const SUMMARY_EVENT = 'library_share_check_summary';
  * or names no slot. `undrawable`: a slot's card resolves nothing the page
  * can draw. `frame_unavailable`: dfo-apis cannot draw a slot's frame (404
  * `frame_unavailable`). `no_rows`: a live slot answered 200 with no rows.
- * `refused`: any other refusal, a data card with no frame, or an answer the
- * check cannot read. `transient`: a server fault (5xx), a 429, a timeout,
+ * `refused`: any other refusal, a data card with no frame, a snapshot slot
+ * that answers another frame or card than its record pins, a share whose
+ * mode is not the artifact's (`mode_mismatch`), or an answer the check
+ * cannot read. `transient`: a server fault (5xx), a 429, a timeout,
  * or an answer that stopped before its end or never came. The class names
  * the fault; `retryable` decides whether the read is made again.
  */
@@ -81,7 +88,9 @@ export type Failure = {
     retryable: boolean;
 };
 
-export type LiveArtifact = { id: string; slug: string; shareId: string };
+/** A published artifact: its id, slug, share and mode (`live` or
+ *  `snapshot`), which its share's must match. */
+export type LiveArtifact = { id: string; slug: string; shareId: string; mode: string };
 
 /** An artifact's reads: the share once read (null while it is not), the
  *  reads that failed, and `cut`, true when the backend's signal aborted
@@ -99,28 +108,23 @@ type ReadAt = Pick<Failure, 'read' | 'slot' | 'widget'>;
 
 const NO_ANSWER = new Set(['backend_unreachable', 'backend_timeout']);
 
-/** The failure a share route's error stands for, at the read `at`. A read
- *  is made again when it met no answer, a 429, a refusal dfo-apis marks
- *  `retryable`, or a 5xx with no problem document of dfo-apis' own, such as
- *  a gateway's. Anything other than a SharesError or BackendError is a
- *  fault of the check, and is thrown. */
-export const failureOf = (error: unknown, at: ReadAt): Failure => {
-    if (!(error instanceof SharesError || error instanceof BackendError)) {
-        throw error;
-    }
-
-    const status = error.status ?? null;
-    const noAnswer = status === null && NO_ANSWER.has(error.code);
+// The failure a failed load (`failedLoad`, `readSlotTarget`) stands for, at
+// the read `at`. A read is made again when it met no answer, a 429, a
+// refusal dfo-apis marks `retryable`, or a 5xx with no problem document of
+// dfo-apis' own, such as a gateway's.
+const loadFailure = (load: FailedLoad, at: ReadAt): Failure => {
+    const status = load.status ?? null;
+    const noAnswer = status === null && NO_ANSWER.has(load.code);
     const retryable =
         noAnswer ||
         status === 429 ||
-        error.retryable ||
-        (status !== null && status >= 500 && error.code === 'backend_refused');
+        (load.state === 'unavailable' && load.retryable === true) ||
+        (status !== null && status >= 500 && load.code === 'backend_refused');
     const failure = (kind: FailureClass): Failure => ({
         ...at,
         class: kind,
         status,
-        code: error.code,
+        code: load.code,
         retryable,
     });
 
@@ -128,7 +132,7 @@ export const failureOf = (error: unknown, at: ReadAt): Failure => {
         return failure('transient');
     }
 
-    if (status === 404 && error.code === 'frame_unavailable') {
+    if (status === 404 && load.code === 'frame_unavailable') {
         return failure('frame_unavailable');
     }
 
@@ -137,6 +141,17 @@ export const failureOf = (error: unknown, at: ReadAt): Failure => {
     }
 
     return failure('refused');
+};
+
+/** The failure a share route's error stands for, at the read `at`, from the
+ *  load the page's reads give it (`failedLoad`). Anything other than a
+ *  SharesError or BackendError is a fault of the check, and is thrown. */
+const failureOf = (error: unknown, at: ReadAt): Failure => {
+    if (!isReadFailure(error)) {
+        throw error;
+    }
+
+    return loadFailure(failedLoad(error), at);
 };
 
 /** The failure a slot's JSON rows document stands for, or null when it
@@ -164,7 +179,12 @@ const parsed = (text: string): unknown => {
     }
 };
 
-// A page card read and drawn as the page draws it.
+// A page card read and drawn by the page's own read of its slot
+// (`readSlotTarget`), uncached, and the failure its load stands for. A card
+// the page draws passes, a note or a card that resolves no rows included. A
+// snapshot slot that records no frame holds a note, which the page leaves
+// held, and its rows read fails (`no_frame`): a published card that shows a
+// note in place of its data is a fault the check reports.
 const readCard = async (
     backend: SharesBackend,
     share: ShareRecord,
@@ -182,30 +202,29 @@ const readCard = async (
         };
     }
 
-    try {
-        const { body } = await readSlotCard(backend, share.id, page.slot);
+    const target = slotTargetOf(share, page.slot);
 
-        if (body === null) {
-            return {
-                ...at,
-                class: 'refused',
-                status: 304,
-                code: 'backend_invalid',
-                retryable: false,
-            };
-        }
+    if (!target) {
+        return null;
+    }
 
-        return drawSlotCard(page.held, body)
-            ? null
-            : {
-                  ...at,
-                  class: 'undrawable',
-                  status: 200,
-                  code: 'card_undrawable',
-                  retryable: false,
-              };
-    } catch (error) {
-        return failureOf(error, at);
+    const load = await readSlotTarget(backend, share.id, target, page.held);
+
+    switch (load.state) {
+        case 'drawn':
+            return null;
+        case 'absent':
+            return load.widget
+                ? null
+                : {
+                      ...at,
+                      class: 'undrawable',
+                      status: 200,
+                      code: 'card_undrawable',
+                      retryable: false,
+                  };
+        default:
+            return loadFailure(load, at);
     }
 };
 
@@ -338,6 +357,22 @@ export const checkArtifact = async (
             : { artifact, share: null, failures: [failure], cut: false };
     }
 
+    // The page draws the share's own mode, which a switch made directly
+    // through dfo-apis can leave apart from the artifact's.
+    const modeFailures: Failure[] =
+        share.mode === artifact.mode
+            ? []
+            : [
+                  {
+                      read: 'share',
+                      slot: null,
+                      widget: null,
+                      class: 'refused',
+                      status: 200,
+                      code: 'mode_mismatch',
+                      retryable: false,
+                  },
+              ];
     let cards: PageCard[];
 
     try {
@@ -347,6 +382,7 @@ export const checkArtifact = async (
             artifact,
             share,
             failures: [
+                ...modeFailures,
                 {
                     read: 'share',
                     slot: null,
@@ -363,7 +399,7 @@ export const checkArtifact = async (
 
     const { failures, cut } = await runReads(backend, share, cards, pageReads(cards));
 
-    return { artifact, share, failures, cut };
+    return { artifact, share, failures: [...modeFailures, ...failures], cut };
 };
 
 /** Every published artifact, oldest first. */
@@ -373,6 +409,7 @@ export const readLiveArtifacts = (db: Pick<NodePgDatabase, 'select'>): Promise<L
             id: libraryArtifact.id,
             slug: libraryArtifact.slug,
             shareId: libraryArtifact.shareId,
+            mode: libraryArtifact.mode,
         })
         .from(libraryArtifact)
         .where(isNull(libraryArtifact.withdrawnAt))

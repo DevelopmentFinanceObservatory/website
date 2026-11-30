@@ -4,7 +4,7 @@ import classNames from 'classnames';
 import { type ReactNode, useEffect, useState } from 'react';
 
 import { useCopied } from '../hooks/useCopied';
-import CardDownload from './CardDownload';
+import CardDownload from '@/components/organisms/CardDownload/CardDownload';
 import styles from './CardInfoPanel.module.scss';
 
 import Icon from '@/components/atoms/Icon/Icon';
@@ -507,6 +507,11 @@ const LegacyPanel = ({
  *  slot began to show the data it shows, an ISO timestamp. */
 export type CitedSnapshot = { id: string; servedAt?: string };
 
+/** The snapshot share page a card is shown on: the address the page names
+ *  for citing it (`SharedView.citeAs`), and when the card's slot began to
+ *  show the data it shows, an ISO timestamp. */
+export type CitedPage = { citeAs: string; servedAt?: string };
+
 // Where asking for a snapshot link to cite the card stands: being made, or
 // refused.
 export type CiteAsk = 'minting' | 'failed' | 'limited';
@@ -515,8 +520,8 @@ export type CiteAsk = 'minting' | 'failed' | 'limited';
 // asked for (`CiteAsk`), or made (`CitedSnapshot`).
 type CiteLinkState = 'idle' | CiteAsk | CitedSnapshot;
 
-// The link a snapshot share is cited by, read in the browser, where the
-// panel opens.
+// The link of a snapshot share the owner made for the citation, read in the
+// browser, where the panel opens.
 const snapshotUrlOf = (shareId: string | undefined): string | null =>
     shareId && typeof window !== 'undefined'
         ? `${window.location.origin}/s/${encodeURIComponent(shareId)}`
@@ -526,7 +531,7 @@ const snapshotUrlOf = (shareId: string | undefined): string | null =>
 // when its slot began to show it. Null when the share's history does not
 // say, so the citation gives no date. The day the share was made is no
 // stand-in: a live share made a snapshot later serves newer data.
-const snapshotAsOfOf = (snapshot: CitedSnapshot | undefined): string | null => {
+const snapshotAsOfOf = (snapshot: { servedAt?: string } | undefined): string | null => {
     const at = snapshot?.servedAt;
     const moment = at ? new Date(at) : null;
 
@@ -543,8 +548,9 @@ const snapshotAsOfOf = (snapshot: CitedSnapshot | undefined): string | null => {
  * `onCiteLink` asks for and `citeLink` reports: being made, refused or made.
  * The caller keeps it, so the card keeps one link, and one request for it,
  * however often the panel opens on it. The full citation is retrieved
- * today. On a snapshot share (`snapshot`) it names the share's link and the
- * day the card's data dates from. With `autoFocus` focus moves into the
+ * today. On a snapshot share (`snapshot`) it names the address the page
+ * gives for citing the share (`citeAs`) and the day the card's data dates
+ * from. With `autoFocus` focus moves into the
  * panel when it opens; either way it returns to the control that opened it,
  * or to `returnFocus()` when that control has left the page.
  */
@@ -567,8 +573,8 @@ const CardInfoPanel = ({
     open: boolean;
     onOpenChange: (open: boolean) => void;
     shared?: SharedCardAddress | null;
-    // The snapshot share the card is shown on.
-    snapshot?: CitedSnapshot;
+    // The snapshot share page the card is shown on.
+    snapshot?: CitedPage;
     canShare?: boolean;
     // Where the snapshot link to cite the card stands, when it was asked for.
     citeLink?: CitedSnapshot | CiteAsk;
@@ -579,13 +585,13 @@ const CardInfoPanel = ({
     returnFocus?: () => HTMLElement | null | undefined;
 }) => {
     const link: CiteLinkState = citeLink ?? 'idle';
-    const cited = snapshot ?? (typeof citeLink === 'object' ? citeLink : undefined);
+    const made = typeof citeLink === 'object' ? citeLink : undefined;
     const view =
         info &&
         panelViewOf(info, {
             retrievedOn: localDay(new Date()),
-            snapshotUrl: snapshotUrlOf(cited?.id),
-            snapshotAsOf: snapshotAsOfOf(cited),
+            snapshotUrl: snapshot ? snapshot.citeAs : snapshotUrlOf(made?.id),
+            snapshotAsOf: snapshotAsOfOf(snapshot ?? made),
             canShare,
         });
     const download = widget && <CardDownload widget={widget} shared={shared} />;

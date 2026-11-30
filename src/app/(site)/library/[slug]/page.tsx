@@ -6,11 +6,14 @@ import { after } from 'next/server';
 import LibraryArtifact from '@/components/organisms/Library/LibraryArtifact';
 import WithdrawnArtifact from '@/components/organisms/Library/WithdrawnArtifact';
 import { sharesBackendFor } from '@/lib/chat/shareStore';
-import { libraryAdmin, libraryView } from '@/lib/library/admin';
+import { libraryAdmin, libraryView } from '@/lib/library/server';
 import { artifactPath } from '@/lib/library/artifact';
-import { libraryChartRead } from '@/lib/library/chartData';
+import { libraryPageData } from '@/lib/library/chartData';
+import { citableAddress, citedBy } from '@/lib/library/citableAddress';
 import { artifactBySlug, replacementChoices } from '@/lib/library/store';
 import { NOT_FOUND_METADATA, pageOpenGraph, SITE_ORIGIN } from '@/lib/site';
+import { SHARE_REVISION_PARAM, shareRevisionOfQuery } from '@/lib/studio/embedHost';
+import { embedPageFallback } from '@/lib/studio/embedSnippet';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,7 +62,9 @@ export const generateMetadata = async ({ params }: LibraryArtifactPageProps): Pr
 };
 
 const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPageProps) => {
-    if ((await libraryView()) === null) {
+    const view = await libraryView();
+
+    if (view === null) {
         notFound();
     }
 
@@ -90,23 +95,49 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
         );
     }
 
+    // The share's citable address and stored citations, as the embed text
+    // route reads them (`citedShareOf`): the artifact's page while the
+    // Library is open, else the share's own.
+    const cited = citedBy(found.artifact.shareId, view === 'open' ? found.artifact : null);
     // Each data card the artifact shows (`cachedCardLoad`), with its lead,
     // source line and, where its values make rows, its table, Dataset block
-    // and ./data.csv address.
-    const { charts: chartData, complete: chartsComplete } = await libraryChartRead(
+    // and ./data.csv address; the ids of the data cards the share shows; and
+    // the text after the embed frame from the same loads. `share_revision`
+    // is the share record's revision the artifact's embed found a card moved
+    // on under (ArtifactEmbed), and the cards come from a record no older.
+    const {
+        charts: chartData,
+        dataIds,
+        embedText,
+    } = await libraryPageData(
         sharesBackendFor(await headers()),
         found.artifact,
         SITE_ORIGIN,
-        { waitUntil: after },
+        cited,
+        {
+            waitUntil: after,
+            seenRevision: shareRevisionOfQuery((await searchParams)?.[SHARE_REVISION_PARAM]),
+        },
     );
+    // The page cites itself, in preview too. The embed text cites the share
+    // by its citable address (`cited`), which is this page only while the
+    // Library is open.
+    const citeAs = citableAddress(found.artifact.shareId, found.artifact.slug);
 
     return (
         <main>
             <LibraryArtifact
                 artifact={found.artifact}
                 chartData={chartData}
-                chartsComplete={chartsComplete}
+                // The page link alone when the share's read failed or ran
+                // late, which the Embed panel asks the route to complete.
+                embedText={
+                    embedText ??
+                    embedPageFallback(found.artifact.mode, new URL(cited.citeAs).pathname)
+                }
                 origin={SITE_ORIGIN}
+                citeAs={citeAs}
+                dataIds={dataIds}
                 accessed={new Date()}
                 replacements={replacements}
             />

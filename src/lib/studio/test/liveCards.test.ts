@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { SlotPin } from '../../chat/apisShares.ts';
+import type { PinPolicy } from '../../share/servedCard.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import type { Widget } from '../../chat/widgets.ts';
 import type { LiveCard, LiveFactSummary } from '../liveBackend.ts';
@@ -292,6 +293,23 @@ test('a live share reaches the client with no data card value, title, source or 
             ref: { component_id: 'cmp_table', revision: 1 },
         },
     ]);
+
+    // A horizontal bar chart keeps its orientation, as the share's payload
+    // holds it, so its held card has the shape the server's has.
+    const bars = sharedViewOf({
+        ...row('canvas', 'live'),
+        data: {
+            ...saved,
+            widgets: saved.widgets.map((widget) =>
+                widget.kind === 'chart'
+                    ? { ...widget, chartType: 'bar', horizontal: true }
+                    : widget,
+            ),
+        },
+    });
+    const [held] = bars.saved.widgets;
+
+    assert.deepEqual(held?.kind === 'chart' && [held.chartType, held.horizontal], ['bar', true]);
 });
 
 test("a live share keeps the user's text, notes, titles, views, layout and pins as stored", () => {
@@ -394,6 +412,7 @@ const settle = async (
     signal = new AbortController().signal,
     slots: Record<string, number> = {},
     pins: Record<string, SlotPin> = {},
+    pinPolicy: PinPolicy | null = null,
 ) => {
     const outcomes: Record<string, LiveCardOutcome> = {};
     const order: string[] = [];
@@ -403,6 +422,7 @@ const settle = async (
         cardIds,
         slots,
         pins,
+        pinPolicy,
         signal,
         onSettled: (cardId, outcome) => {
             outcomes[cardId] = outcome;
@@ -416,7 +436,16 @@ const settle = async (
 test('each card settles on its own answer, and one failing card leaves the rest standing', async () => {
     const { deps, calls } = site({
         current: [{ body: { status: 'current', card: CARD } }],
-        redrawn: [{ body: { status: 'redrawn', card: CARD } }],
+        redrawn: [
+            {
+                body: {
+                    status: 'redrawn',
+                    card: CARD,
+                    frame: { spec_id: 'spec_aid', content_version: 'cv2' },
+                    freshness: 'stale',
+                },
+            },
+        ],
         refused: [{ body: { status: 'error', code: 'recipe_missing' } }],
         gone: [{ status: 404, body: { code: 'not_found', retryable: false } }],
         unreachable: [{ status: 502, body: { code: 'transient_unavailable', retryable: true } }],
@@ -438,8 +467,15 @@ test('each card settles on its own answer, and one failing card leaves the rest 
     ]);
 
     assert.deepEqual(outcomes, {
-        current: { status: 'ready', outcome: 'current', card: CARD },
-        redrawn: { status: 'ready', outcome: 'redrawn', card: CARD },
+        current: { status: 'ready', outcome: 'current', card: CARD, frame: null, freshness: null },
+        // The answer's frame and freshness, which the card's reference takes.
+        redrawn: {
+            status: 'ready',
+            outcome: 'redrawn',
+            card: CARD,
+            frame: { spec_id: 'spec_aid', content_version: 'cv2' },
+            freshness: 'stale',
+        },
         refused: { status: 'error', code: 'recipe_missing' },
         gone: { status: 'error', code: 'not_found' },
         unreachable: { status: 'error', code: 'transient_unavailable', retryable: true },
@@ -458,6 +494,7 @@ test("a request is a bare GET to the share-gated route for the card's slot, left
         'cmp a/b': [{ body: { status: 'current', card: CARD } }],
         unslotted: [{ status: 404, body: { code: 'not_found' } }],
         snap: [{ body: { status: 'current', card: CARD } }],
+        held: [{ body: { status: 'current', card: CARD } }],
     });
     const seen: string[] = [];
     const fetcher = deps.fetch;
@@ -468,25 +505,33 @@ test("a request is a bare GET to the share-gated route for the card's slot, left
         return fetcher(input, init);
     };
 
+    const pins = {
+        snap: {
+            card: { component_id: 'cmp_a', revision: 2 },
+            frame: { spec_id: 'spec_aid', content_version: 'cv 1' },
+        },
+    };
+
     await settle(
         deps,
         ['cmp a/b', 'unslotted', 'snap'],
         undefined,
         { 'cmp a/b': 3, snap: 1 },
-        {
-            snap: {
-                card: { component_id: 'cmp_a', revision: 2 },
-                frame: { spec_id: 'spec_aid', content_version: 'cv 1' },
-            },
-        },
+        pins,
     );
+    // A live share's pinned card, standing alone and in a Library artifact.
+    await settle(deps, ['snap'], undefined, { snap: 1 }, pins, 'follow');
+    await settle(deps, ['held'], undefined, { held: 1 }, { held: pins.snap }, 'hold');
 
-    // A card with no slot asks with none, which the route answers 404. An
-    // undrawn snapshot card names the card and frame its page rendered.
+    // A card with no slot asks with none, which the route answers 404. A
+    // pinned card names the card and frame its page rendered, and a live
+    // share's names what a refused pin draws.
     assert.deepEqual(seen, [
         '/api/share/Ab12Cd34/cards/cmp%20a%2Fb/refresh?slot=3',
         '/api/share/Ab12Cd34/cards/unslotted/refresh',
         '/api/share/Ab12Cd34/cards/snap/refresh?slot=1&component_id=cmp_a&revision=2&spec_id=spec_aid&content_version=cv+1',
+        '/api/share/Ab12Cd34/cards/snap/refresh?slot=1&component_id=cmp_a&revision=2&spec_id=spec_aid&content_version=cv+1&fallback=live',
+        '/api/share/Ab12Cd34/cards/held/refresh?slot=1&component_id=cmp_a&revision=2&spec_id=spec_aid&content_version=cv+1&fallback=none',
     ]);
     // A GET under the default cache mode, so the browser revalidates the
     // card with the route's ETag.
@@ -660,19 +705,27 @@ test('a failed card offers a retry only for a fault the same request can outlive
         LIVE_CLIENT_CODES.unreadable,
         'a_code_no_list_names',
     ];
+    // A pinned frame the slot no longer serves, which a reload shows anew.
+    const moved = [LIVE_CLIENT_CODES.lost, 'frame_not_served', 'frame_expired'];
 
     assert.deepEqual(
         transient.map((code) => liveCardFailure({ code }).retry),
         transient.map(() => true),
     );
     assert.deepEqual(
-        permanent.map((code) => liveCardFailure({ code }).retry),
-        permanent.map(() => false),
+        [...permanent, ...moved].map((code) => liveCardFailure({ code }).retry),
+        [...permanent, ...moved].map(() => false),
     );
-    // Two messages in all, one per group.
+    assert.deepEqual(
+        moved.map((code) => liveFailureKind({ code })),
+        moved.map(() => 'moved'),
+    );
+    // Three messages in all, one per group.
     assert.equal(
-        new Set([...transient, ...permanent].map((c) => liveCardFailure({ code: c }).message)).size,
-        2,
+        new Set(
+            [...transient, ...permanent, ...moved].map((c) => liveCardFailure({ code: c }).message),
+        ).size,
+        3,
     );
 });
 
@@ -718,6 +771,7 @@ test('a card of a live canvas retries itself, and a card off it has no live stat
         snapshot: false,
         createdAt: '2026-10-07T00:00:00.000Z',
         states: { cmp_chart: { status: 'error', code: 'backend_timeout' } as const },
+        served: {},
         retry: (cardId: string) => retried.push(cardId),
     };
 
@@ -749,6 +803,7 @@ test('the browser fills the data cards of a live share its page did not draw, an
         cardIds: ['c1', 't1'],
         drawnIds: [],
         unreadableIds: [],
+        lostIds: [],
     });
     assert.deepEqual(cardsToFill({ id: 'Ab3dEf7h', live: true, drawn: ['c1'] }, widgets), {
         shareId: 'Ab3dEf7h',
@@ -756,8 +811,10 @@ test('the browser fills the data cards of a live share its page did not draw, an
         cardIds: ['t1'],
         drawnIds: ['c1'],
         unreadableIds: [],
+        lostIds: [],
     });
-    // A card the page read with nothing to draw is settled, not read again.
+    // A card the page read with nothing to draw, or found moved on, is
+    // settled, not read again.
     assert.deepEqual(
         cardsToFill({ id: 'Ab3dEf7h', live: true, drawn: ['c1'], unreadable: ['t1'] }, widgets),
         {
@@ -766,14 +823,24 @@ test('the browser fills the data cards of a live share its page did not draw, an
             cardIds: [],
             drawnIds: ['c1'],
             unreadableIds: ['t1'],
+            lostIds: [],
         },
     );
+    assert.deepEqual(cardsToFill({ id: 'Ab3dEf7h', live: true, lost: ['c1'] }, widgets), {
+        shareId: 'Ab3dEf7h',
+        snapshot: false,
+        cardIds: ['t1'],
+        drawnIds: [],
+        unreadableIds: [],
+        lostIds: ['c1'],
+    });
     assert.deepEqual(cardsToFill({ id: 'Ab3dEf7h', live: false, undrawn: ['t1'] }, widgets), {
         shareId: 'Ab3dEf7h',
         snapshot: true,
         cardIds: ['t1'],
         drawnIds: [],
         unreadableIds: [],
+        lostIds: [],
     });
     // A snapshot whose page drew every card, and no share.
     assert.equal(cardsToFill({ id: 'Ab3dEf7h', live: false, undrawn: [] }, widgets), null);
@@ -782,13 +849,28 @@ test('the browser fills the data cards of a live share its page did not draw, an
     // A snapshot's filled cards carry no live note.
     const states = { t1: { status: 'loading' } as const };
     const retry = () => {};
+    const served = {};
 
     assert.equal(
-        isLiveCanvas({ shareId: 'Ab3dEf7h', snapshot: true, createdAt: undefined, states, retry }),
+        isLiveCanvas({
+            shareId: 'Ab3dEf7h',
+            snapshot: true,
+            createdAt: undefined,
+            states,
+            served,
+            retry,
+        }),
         false,
     );
     assert.equal(
-        isLiveCanvas({ shareId: 'Ab3dEf7h', snapshot: false, createdAt: undefined, states, retry }),
+        isLiveCanvas({
+            shareId: 'Ab3dEf7h',
+            snapshot: false,
+            createdAt: undefined,
+            states,
+            served,
+            retry,
+        }),
         true,
     );
 });

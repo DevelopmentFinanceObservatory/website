@@ -282,3 +282,19 @@ export function buildKeyPool(env: EnvLike = process.env): Pool {
         statement_timeout: 400,
     });
 }
+
+/**
+ * A small, bounded pool for the Library lookups public share pages, embeds,
+ * share CSVs and embed text make (`publishedSlugOfShare` and
+ * `publishedArtifactOfShare` in src/lib/library/store.ts), apart from the
+ * main pool so a slow lookup holds none of its five connections. A lookup gives up in 400 ms in
+ * Postgres, 500 ms in the client, or 1 s waiting for a connection.
+ */
+export function buildLibraryLookupPool(env: EnvLike = process.env): Pool {
+    return buildRuntimePool(env, {
+        max: 2,
+        connectionTimeoutMillis: 1_000,
+        query_timeout: 500,
+        statement_timeout: 400,
+    });
+}

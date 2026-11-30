@@ -13,8 +13,8 @@ import type { ActivityEntry, ActivityTool } from './activity';
 import { standingFor } from './cardIdentity.ts';
 import { planLinks, producedTurns } from './planLink.ts';
 import type { Clarify } from './clarify';
-import { type PanelSource, sourceEntries } from './descriptionBlocks.ts';
-import { cardDescription, legacySources } from './infoPanel.ts';
+import { sourceEntries } from './descriptionBlocks.ts';
+import { cardDescription, cardSources } from './infoPanel.ts';
 import { plainTextFromNote } from './note.ts';
 import { firstSentence, promptsOf } from './questions.ts';
 import {
@@ -497,38 +497,6 @@ export const throughOf = (info: CardInfo, card?: Widget & CardHistory): string |
 
 const citationOf = (info: CardInfo): string | null =>
     cardDescription(info)?.cite.text ?? info.citation ?? null;
-
-/** The id a source page opens under: a described source's documentation
- *  page, else a legacy source's id (`lookup`), else its name. */
-export const sourceKey = (entry: Pick<PanelSource, 'name' | 'page' | 'lookup'>): string =>
-    entry.page ?? entry.lookup ?? entry.name;
-
-/** One source a card credits, as the panel's source rows read it. */
-export type CardSourceEntry = Pick<SourceRow, 'key' | 'name' | 'page' | 'url' | 'licence'>;
-
-/** The sources `info` credits: a described card's credited sources, named
- *  publisher first (`sourceEntries`), else its legacy sources. */
-export const cardSources = (info: CardInfo): CardSourceEntry[] => {
-    const description = cardDescription(info);
-
-    if (!description) {
-        return legacySources(info).map((source) => ({
-            key: sourceKey({ page: null, lookup: source.id, name: source.name }),
-            name: source.name,
-            page: null,
-            url: source.url,
-            licence: source.licence,
-        }));
-    }
-
-    return sourceEntries(description).map((entry) => ({
-        key: sourceKey(entry),
-        name: entry.name,
-        page: entry.page,
-        url: entry.url,
-        licence: entry.meta,
-    }));
-};
 
 /** The line under a source row's name: how far the data runs and the
  *  licence, joined with ` · `, each left out when unknown. The publisher

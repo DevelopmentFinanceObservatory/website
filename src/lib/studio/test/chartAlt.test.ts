@@ -43,28 +43,41 @@ test('several series are counted and each one read', () => {
     assert.match(alt, /Ghana: 5 in 2000 to 15 in 2002/);
 });
 
-test('the window and unit come from the card info when it has them', () => {
-    const alt = chartAlt(
-        chart({
-            info: {
-                label: 'IDS · 1 indicator',
-                sourceId: 'ids',
-                sourceName: 'World Bank International Debt Statistics',
-                sourceCount: 1,
-                indicatorCount: 1,
-                years: { start: '1970', end: '2024' },
-                unit: 'US Dollar, millions',
-                indicators: [],
-                licence: null,
-                dataThrough: null,
-                lastRefreshed: null,
-            },
-        }),
-        true,
-    );
+test('the window, unit and source come from the card info when it has them', () => {
+    const info = {
+        label: 'IDS · 1 indicator',
+        sourceId: 'ids',
+        sourceName: 'World Bank International Debt Statistics',
+        sourceCount: 1,
+        indicatorCount: 1,
+        years: { start: '1970', end: '2024' },
+        unit: 'US Dollar, millions',
+        indicators: [],
+        licence: null,
+        dataThrough: null,
+        lastRefreshed: null,
+    };
+    // A computed card whose stored source name is one of its inputs credits
+    // DFO's calculation, as its face does.
+    const computed = {
+        ...info,
+        sourceName: 'Gross ODA disbursements',
+        description: {
+            describes: { kind: 'computed_version' },
+            cite: { id: 'ops_1' },
+            sources: [{ ref: 'spec_1', label: 'Gross ODA disbursements', content_version: 'cv_1' }],
+        },
+    };
 
-    assert.match(alt, /1970 to 2024, in us dollar, millions/);
-    assert.match(alt, /Source: World Bank International Debt Statistics\.$/);
+    for (const [card, source] of [
+        [info, /Source: World Bank International Debt Statistics\.$/],
+        [computed, /Source: DFO calculation\.$/],
+    ] as const) {
+        const alt = chartAlt(chart({ info: card }), true);
+
+        assert.match(alt, /1970 to 2024, in us dollar, millions/);
+        assert.match(alt, source);
+    }
 });
 
 test('a long chart reads the first series and counts the rest', () => {

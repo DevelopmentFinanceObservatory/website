@@ -9,8 +9,9 @@
  * the height when it mounts and when the frame loads, and the embed answers
  * with the last height it posted, or with the height its content needs when
  * it overflows. The site's own pages that frame an embed (LibraryArtifact's
- * EmbedFrame) hold the height to EMBED_HEIGHT_RANGE and keep their own
- * height as the floor.
+ * EmbedFrame) and the host script copied embed code loads
+ * (lib/studio/embedScript) hold the height to EMBED_HEIGHT_RANGE and keep
+ * the frame's starting height as the floor.
  */
 
 /** The `type` of the message an embed posts to its parent. */
@@ -38,16 +39,52 @@ export const EMBED_HEIGHT_RANGE = { min: 240, max: 1600 };
  * container's rounded `clientHeight` would add up to a pixel of phantom
  * overflow to a container of fractional height, and its scrollbars, which a
  * frame too short for the content shows, would add their width.
+ *
+ * `contentMin` is the least height, from the same top, that content which
+ * fills its container needs: a chart card's chrome (head, legend, foot) and
+ * its flattest plot. Such content measures as tall as any container, so the
+ * content's bottom is held at `contentMin`, and a frame shorter than that
+ * asks for the height that gives it.
  */
 export const naturalEmbedHeight = ({
     contentBottom,
     boxHeight,
     viewportHeight,
+    contentMin = 0,
 }: {
     contentBottom: number;
     boxHeight: number;
     viewportHeight: number;
-}): number => Math.ceil(viewportHeight + (contentBottom - boxHeight));
+    contentMin?: number;
+}): number => Math.ceil(viewportHeight + (Math.max(contentBottom, contentMin) - boxHeight));
+
+/**
+ * What a one-card embed draws, which decides how its height is measured. A
+ * `chart` fills its container and holds its content to the chart's least
+ * height (`contentMin` above); a `table` grows with its rows, so the embed
+ * lifts the card's height to measure them; anything else (a key number, a
+ * text card) measures as laid out. `kind` is the card's kind and `view` the
+ * view it is drawn in (layout's resolveCardView, null for a card with no
+ * chart form), so a chart shown as a table measures as a table and a table
+ * shown as a chart as a chart.
+ */
+export const embedContentOf = ({
+    kind,
+    view,
+}: {
+    kind: 'chart' | 'table' | 'key_number' | 'text';
+    view: 'chart-bar' | 'chart-line' | 'chart-table' | null;
+}): 'chart' | 'table' | 'other' => {
+    if (kind === 'key_number' || kind === 'text') {
+        return 'other';
+    }
+
+    if (view === 'chart-table' || (view === null && kind === 'table')) {
+        return 'table';
+    }
+
+    return view === null ? 'other' : 'chart';
+};
 
 /** How far, in CSS pixels, the content must fall below the height last
  *  posted before the embed posts a smaller one. A table card's natural
@@ -113,3 +150,13 @@ export const readEmbedHeight = (data: unknown): number | null => {
 /** A requested height held to EMBED_HEIGHT_RANGE, in whole pixels. */
 export const clampEmbedHeight = (height: number): number =>
     Math.round(Math.min(EMBED_HEIGHT_RANGE.max, Math.max(EMBED_HEIGHT_RANGE.min, height)));
+
+/**
+ * The frame height copied embed code gives the frame: the content's natural
+ * height plus `strip`, the live strip the embed draws on another page, held
+ * to EMBED_HEIGHT_RANGE as one total. The height the embed posts there holds
+ * the strip too, and the host script holds it to the same range, so the
+ * frame never resizes shorter than its pasted height.
+ */
+export const embedCodeHeight = ({ content, strip }: { content: number; strip: number }): number =>
+    clampEmbedHeight(content + strip);

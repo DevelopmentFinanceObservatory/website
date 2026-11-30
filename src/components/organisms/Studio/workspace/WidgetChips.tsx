@@ -5,12 +5,13 @@ import classNames from 'classnames';
 import { useId, useState } from 'react';
 
 import styles from './WidgetChips.module.scss';
-import { widgetTitle, type CardView } from '../canvas/layout';
+import type { CardView } from '../canvas/layout';
 import type { TurnWidget } from '../hooks/useChat';
 
 import Icon from '@/components/atoms/Icon/Icon';
 import type { Widget } from '@/lib/chat/widgets';
 import { cardsSummary, removableIds, type TurnCardRow } from '@/lib/studio/turnCards';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 /**
  * The cards a bot turn produced, under its text. One card is one slim row.

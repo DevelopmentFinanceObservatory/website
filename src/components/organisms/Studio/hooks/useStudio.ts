@@ -14,7 +14,7 @@ import {
     useSyncExternalStore,
 } from 'react';
 
-import { effectiveKind, widgetTitle } from '../canvas/layout';
+import { effectiveKind } from '../canvas/layout';
 import type { BoardActions } from '../canvas/Whiteboard';
 import type { CiteAsk, CitedSnapshot } from '../modals/CardInfoPanel';
 import type { ShareDatum } from '../modals/ShareModal';
@@ -75,6 +75,7 @@ import { type HeldTurn, takeHeldTurn } from '@/lib/studio/studioClient';
 import { deriveTheme, type ThemeDerived } from '@/lib/studio/theme';
 import { isPrompt, isRefundedPrompt } from '@/lib/studio/transcript';
 import type { StudioVariant } from '@/lib/studio/variant';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import type { PlaceOption, PromptSource, Seed, UnitChoice } from '@/lib/studio/wire';
 import { uuid } from '@/lib/uuid';
 
@@ -101,7 +102,8 @@ export type StudioProps = {
     // are, each on the card and frame `pins` names. `slots` names the slot
     // that draws each card, whose rows a download serves.
     // `servedAt` is when each snapshot card's slot began to show its data,
-    // and `createdAt` when the share was made.
+    // `createdAt` when the share was made, and `citeAs` the absolute address
+    // a snapshot card's citation names (`SharedView.citeAs`).
     shared?: {
         id: string;
         kind: ShareKind;
@@ -114,6 +116,7 @@ export type StudioProps = {
         slots?: Record<string, number>;
         servedAt?: Record<string, string>;
         createdAt?: string;
+        citeAs: string;
     };
     // /studio/<id>: the conversation to open on arrival (a refresh, a link
     // from history, a fresh fork).

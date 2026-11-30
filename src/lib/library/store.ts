@@ -18,7 +18,7 @@ import type {
 import { type ArtifactText, freeSlug, slugOf } from './publish.ts';
 import type { LibraryCardCite, LibraryCardDates } from '../../../db/schema.ts';
 
-import { db } from '@/lib/db';
+import { db, libraryLookupDb } from '@/lib/db';
 import { uuid } from '@/lib/uuid';
 
 /**
@@ -118,6 +118,10 @@ export const librarySlugs = async (): Promise<string[]> =>
         (row) => row.slug,
     );
 
+/** The artifact on show that holds a share, as `publishedArtifactOfShare`
+ *  reads it. */
+export type PublishedShare = { slug: string; cardCites: LibraryCardCite[] };
+
 /** What the address `/library/<slug>` shows. */
 export type ArtifactAtSlug =
     | { status: 'published'; artifact: LibraryArtifact }
@@ -201,6 +205,40 @@ export const isArtifactPublished = async (id: string): Promise<boolean> =>
             .from(libraryArtifact)
             .where(and(eq(libraryArtifact.id, id), live))
     ).length > 0;
+
+/** The slug of the artifact on show that share `shareId` draws, or null when
+ *  none does: no artifact holds the share, or the one that does is
+ *  withdrawn. A share backs at most one artifact
+ *  (`library_artifact_share_id_idx`). It reads the slug alone, for a reader
+ *  that needs only the address (`citableAddressOf`). One read per request,
+ *  however many readers (a share page and its card citations), on the
+ *  bounded lookup pool (`libraryLookupDb`), whose statements stop at 400 ms. */
+export const publishedSlugOfShare = cache(async (shareId: string): Promise<string | null> => {
+    const [row] = await libraryLookupDb
+        .select({ slug: libraryArtifact.slug })
+        .from(libraryArtifact)
+        .where(and(eq(libraryArtifact.shareId, shareId), live));
+
+    return row?.slug ?? null;
+});
+
+/** The artifact on show that share `shareId` draws, by its slug and the
+ *  citations it stored for its cards (`cardCites`), or null when none does:
+ *  no artifact holds the share, or the one that does is withdrawn. A share
+ *  backs at most one artifact (`library_artifact_share_id_idx`). For the
+ *  embed text, which reads the stored citations (`citedShareOf`). One read
+ *  per request, on the bounded lookup pool (`libraryLookupDb`), whose
+ *  statements stop at 400 ms. */
+export const publishedArtifactOfShare = cache(
+    async (shareId: string): Promise<PublishedShare | null> => {
+        const [row] = await libraryLookupDb
+            .select({ slug: libraryArtifact.slug, cardCites: libraryArtifact.cardCites })
+            .from(libraryArtifact)
+            .where(and(eq(libraryArtifact.shareId, shareId), live));
+
+        return row ?? null;
+    },
+);
 
 // Locks the rows of `id` and of `replacedBy` until the transaction ends, in
 // id order so two writers lock them in the same order, and answers whether

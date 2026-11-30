@@ -4,7 +4,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 
 import type { CanvasDocument } from './useCanvasDocument';
 import type { useChat } from './useChat';
-import { widgetTitle } from '../canvas/layout';
 import type { SavedBoard } from '../canvas/useSlots';
 
 import type { CardLayout, SavedConversation } from '@/lib/chat/history';
@@ -14,6 +13,7 @@ import { savedCards } from '@/lib/studio/comingCards';
 import { createSaveStamp, createSaveWaiters } from '@/lib/studio/saveWaiters';
 import { readShareAnswer, type ShareMint, sharedDataCards } from '@/lib/studio/shareDialog';
 import { isPrompt } from '@/lib/studio/transcript';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 type UseConversationSaveArgs = {
     chat: ReturnType<typeof useChat>;

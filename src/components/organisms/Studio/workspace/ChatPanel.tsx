@@ -10,7 +10,7 @@ import ClarifyPicker from './ClarifyPicker';
 import PlanCard from './PlanCard';
 import StatusLine from './StatusLine';
 import { type GatherAction, iconOf } from './WidgetChips';
-import { widgetTitle, type CardView } from '../canvas/layout';
+import type { CardView } from '../canvas/layout';
 import type { useChat } from '../hooks/useChat';
 import CharCount from '../prompt/CharCount';
 import PromptForm, { type PromptField } from '../prompt/PromptForm';
@@ -26,6 +26,7 @@ import {
     followUpAction,
 } from '@/lib/studio/composer';
 import { pageTurnReplyAt, shareMarkAfter } from '@/lib/studio/transcript';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 export type ChatTab = 'chat' | 'activity';
 

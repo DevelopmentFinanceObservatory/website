@@ -9,14 +9,21 @@ import type { SavedConversation } from '../../chat/history.ts';
 import { studioShareBody } from '../../chat/sharePayload.ts';
 import { savedCanvasWidgetsOf } from '../../chat/canvas.ts';
 import type { Widget } from '../../chat/widgets.ts';
+import type { LibraryCardCite } from '../../library/artifact.ts';
 import { drawSlotCard } from '../../share/cardLoad.ts';
+import { sharedCardAddress } from '../cardDownload.ts';
 import { cardsToFill, dataCardsOf, refreshLiveCards } from '../liveCards.ts';
 import { readRecordView } from '../slotCards.ts';
+import { valuesTable } from '../widgets.ts';
+import { largeSlotRead } from '../../share/test/fixtures/largeCard.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from './fixtures/component-read.ts';
 import describedChart from './fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 
-const { disclosureOfView, shareCsvResponse } = await import('../shareData.ts');
+const { disclosureOfView, shareCsvAlias } = await import('../shareData.ts');
+const { libraryCsvResponse, libraryPageData } = await import('../../library/chartData.ts');
 const { embedFallbackResponse } = await import('../embedFallback.ts');
+const { citableAddress } = await import('../../library/citableAddress.ts');
+const { SITE_ORIGIN } = await import('../../site.ts');
 
 type Frame = { spec_id: string; content_version: string };
 
@@ -120,6 +127,7 @@ const recordOf = ({
     kind,
     mode,
     title: 'Health spending',
+    revision: 1,
     slots: slots.map((slot) => ({ slot, card: { ...CARD, frame } })),
     payload:
         payload === undefined
@@ -175,9 +183,9 @@ const pageOf = async (
         waitUntil?: (pending: Promise<unknown>) => void;
     } = {},
 ) => {
-    const { view, served } = await readRecordView(deps, record, { ...options, readLive: true });
+    const view = await readRecordView(deps, record, { ...options, readLive: true });
 
-    return { view, section: disclosureOfView(record, view, served) };
+    return { view, section: disclosureOfView(record, view) };
 };
 
 const pageSection = async (deps: { shares: SharesBackend }, record: ShareRecord) =>
@@ -245,18 +253,17 @@ test("a share switched to a snapshot discloses its pinned frame's values, never 
         [[rowAt(2), pinnedCsv(1, MOVED_FRAME)]],
     );
 
-    // A slot still answering F1 under the snapshot record draws nothing.
+    // A slot still answering F1 under the snapshot record draws nothing,
+    // read past the F2 entry the view above stored.
+    nextCache.clear();
     state.reply = () => Response.json(slotBody(1, DATASET_FRAME));
 
     assert.deepEqual(await pageSection(deps, state.record), []);
 });
 
-// A live page reads its slots through the cache, so a second view within
-// the cache's period reads none; a snapshot's reads are its own each view.
-for (const [mode, again] of [
-    ['snapshot', 20],
-    ['live', 0],
-] as const) {
+// A page reads its slots through the cache, so a second view within the
+// cache's period makes no slot request, live or snapshot.
+for (const mode of ['snapshot', 'live'] as const) {
     test(`a cold 20-card ${mode} page reads each slot once on the server and none in the browser`, async () => {
         const ids = Array.from({ length: 20 }, (_, n) => n + 1);
         const record = recordOf({
@@ -278,7 +285,7 @@ for (const [mode, again] of [
 
         const second = await pageOf(deps, record);
 
-        assert.equal(asked.length, 20 + again);
+        assert.equal(asked.length, 20);
         assert.deepEqual(second.section, section);
         assert.deepEqual(second.view.saved.widgets, view.saved.widgets);
         assert.deepEqual(await browserReads(second.view), []);
@@ -362,10 +369,11 @@ for (const [label, record, ids] of [
         ['c1', 'c2'],
     ],
     ['a card share', recordOf({ kind: 'card' }), ['c1']],
+    // A card share shows its first card alone.
     [
         'a two-slot SDK card share',
         recordOf({ kind: 'card', slots: [1, 2], payload: null }),
-        ['slot-1', 'slot-2'],
+        ['slot-1'],
     ],
     [
         'a canvas with a removed card',
@@ -387,8 +395,8 @@ for (const [label, record, ids] of [
 ] as const) {
     test(`${label} discloses the data cards its Studio draws`, async () => {
         const { deps } = apisOf({ record, reply: () => Response.json(slotBody(1, DATASET_FRAME)) });
-        const { view, served } = await readRecordView(deps, record);
-        const section = disclosureOfView(record, view, served);
+        const view = await readRecordView(deps, record);
+        const section = disclosureOfView(record, view);
 
         assert.deepEqual(
             section.map(({ id }) => id),
@@ -401,15 +409,28 @@ for (const [label, record, ids] of [
     });
 }
 
-test('a stored card discloses its table with no CSV link beside a slotted card linked to its pin', async () => {
+test('a stored card discloses its table with no CSV link or download beside a slotted card linked to its pin', async () => {
     const record = recordOf({ widgets: [slotted('c1', 1), stored('kept', 3)] });
     const { deps } = apisOf({ record, reply: () => Response.json(slotBody(1, DATASET_FRAME)) });
+    const section = await pageSection(deps, record);
 
     assert.deepEqual(
-        (await pageSection(deps, record)).map(({ id, rows, csvHref }) => [id, rows, csvHref]),
+        section.map(({ id, rows, csvHref }) => [id, rows, csvHref]),
         [
             ['c1', rowAt(1), pinnedCsv(1, DATASET_FRAME)],
             ['kept', rowAt(3), null],
+        ],
+    );
+    // The slotted card's download reads the card and frame its link pins.
+    assert.deepEqual(
+        section.map(({ address, download }) => [
+            download?.kind,
+            download?.ref,
+            download?.shared === address,
+        ]),
+        [
+            ['chart', CARD, true],
+            [undefined, undefined, false],
         ],
     );
 });
@@ -452,8 +473,14 @@ test('a live card read that misses the page fills the cache, so the next view dr
         ['quick'],
     );
     assert.deepEqual(first.view.drawn, ['quick']);
-    // The late card reads the slot's current card, with no pin.
+    // The drawn card names the card and frame it was drawn from, so its
+    // download serves that frame; the late card reads the slot's current
+    // card, with no pin.
     assert.equal(first.view.pins, undefined);
+    assert.deepEqual(sharedCardAddress(first.view, 'quick')?.pin, {
+        card: CARD,
+        frame: DATASET_FRAME,
+    });
     assert.deepEqual(
         warn.mock.calls.map(({ arguments: [, fields] }) => [fields?.slot, fields?.error]),
         [[2, 'page_deadline']],
@@ -658,8 +685,8 @@ const pinnedCard = (query: URLSearchParams) =>
         ),
     );
 
-// The CSV route on a dfo-apis holding `record`, whose slot card route
-// answers `card` and slot data route `file`, and the slot reads it was sent.
+// A dfo-apis holding `record` (none for null), whose slot card route answers
+// `card` and slot data route `file`, and the slot reads it was sent.
 const csvApis = (
     record: ShareRecord | null,
     {
@@ -673,10 +700,11 @@ const csvApis = (
         nameCaller: () => {},
         fetch: async (input) => {
             const url = new URL(String(input));
+            const gone = () => Response.json({ code: 'not_found' }, { status: 404 });
 
             if (url.pathname === SHARE_PATH) {
                 if (!record) {
-                    return Response.json({ code: 'not_found' }, { status: 404 });
+                    return gone();
                 }
 
                 const { createdAt, ...rest } = record;
@@ -686,13 +714,15 @@ const csvApis = (
 
             reads.push(`${url.pathname.replace(SHARE_PATH, '')}${url.search}`);
 
-            if (url.pathname === `${SHARE_PATH}/slots/1`) {
-                return card(url.searchParams);
+            const data = /^\/slots\/\d+(\/data)?$/.exec(url.pathname.replace(SHARE_PATH, ''));
+
+            assert.ok(data, url.pathname);
+
+            if (!record) {
+                return gone();
             }
 
-            assert.equal(url.pathname, `${SHARE_PATH}/slots/1/data`);
-
-            return file();
+            return data[1] ? file() : card(url.searchParams);
         },
     };
 
@@ -744,62 +774,87 @@ for (const [label, mode, query, reads] of [
         ],
     ],
 ] as const) {
-    test(`the CSV alias serves the unbundled CSV on ${label} and cites the share page`, async () => {
+    test(`the CSV alias serves the unbundled CSV on ${label}`, async () => {
         const apis = csvApis(recordOf({ mode }));
-        const response = await shareCsvResponse(apis.deps, SHARE, csvRequest(query));
+        // The citable address is looked up before the file is read, so the
+        // two run at once.
+        let readsAtLookup: number | null = null;
+        const response = await shareCsvAlias(apis.deps, SHARE, csvRequest(query), async () => {
+            readsAtLookup = apis.reads.length;
+
+            return citableAddress(SHARE, null);
+        });
 
         assert.equal(response.status, 200);
         assert.deepEqual(
-            ['content-type', 'content-disposition', 'cache-control', 'link'].map((name) =>
+            ['content-type', 'content-disposition', 'cache-control'].map((name) =>
                 response.headers.get(name),
             ),
-            [
-                'text/csv; charset=utf-8',
-                'attachment; filename="health.csv"',
-                'no-store',
-                `<${ORIGIN}/s/${SHARE}>; rel="cite-as"`,
-            ],
+            ['text/csv; charset=utf-8', 'attachment; filename="health.csv"', 'no-store'],
         );
         assert.equal(await response.text(), 'country,period,value\r\nKenya,2023,1\r\n');
         assert.deepEqual(apis.reads, reads);
+        assert.equal(readsAtLookup, 0);
     });
 }
 
-test('the CSV alias cites the share page on the host Cloudflare forwarded', async () => {
-    const { deps } = csvApis(recordOf());
-    const response = await shareCsvResponse(
-        deps,
-        SHARE,
-        new Request(`http://10.0.0.7:8080/s/${SHARE}/data.csv?slot=1`, {
-            headers: {
-                host: '10.0.0.7:8080',
-                'x-forwarded-host': 'developmentfinance.org',
-                'x-forwarded-proto': 'https',
-            },
-        }),
-    );
+const LIBRARY = { slug: 'health-spending', shareId: SHARE };
 
-    assert.equal(
-        response.headers.get('link'),
-        `<https://developmentfinance.org/s/${SHARE}>; rel="cite-as"`,
-    );
-});
+// Each CSV route's `Link: rel="cite-as"` header, for a share a published
+// artifact holds (`slug`) or none holds (null), as the route handlers pass
+// `citableAddress`. The share route's request arrives on a forwarded
+// development host, which the address leaves out.
+for (const { route, slug, link } of [
+    {
+        route: 'share',
+        slug: null,
+        link: `<${new URL(`/s/${SHARE}`, SITE_ORIGIN).href}>; rel="cite-as"`,
+    },
+    {
+        route: 'share',
+        slug: 'health-spending',
+        link: `<${new URL('/library/health-spending', SITE_ORIGIN).href}>; rel="cite-as"`,
+    },
+    {
+        route: 'library',
+        slug: 'health-spending',
+        link: `<${new URL('/library/health-spending', SITE_ORIGIN).href}>; rel="cite-as"`,
+    },
+    // An admin's preview of a closed Library cites the share's page.
+    {
+        route: 'library',
+        slug: null,
+        link: `<${new URL(`/s/${SHARE}`, SITE_ORIGIN).href}>; rel="cite-as"`,
+    },
+] as const) {
+    test(`the ${route} CSV route cites ${slug ? 'the Library page' : 'the share page'}`, async () => {
+        nextCache.clear();
 
-for (const query of [
-    '',
-    'slot=0',
-    'slot=two',
-    `slot=1&spec_id=${DATASET_FRAME.spec_id}&content_version=${DATASET_FRAME.content_version}`,
-    `slot=1&${pinQuery().replace('revision=2', 'revision=0')}`,
-]) {
-    test(`the CSV alias refuses "${query}" with 400 and reads nothing`, async () => {
-        const { deps, reads } = csvApis(recordOf());
-        const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
+        const { deps } = csvApis(recordOf());
+        const citeAs = citableAddress(SHARE, slug);
+        const response =
+            route === 'share'
+                ? await shareCsvAlias(
+                      deps,
+                      SHARE,
+                      new Request(`http://10.0.0.7:8080/s/${SHARE}/data.csv?slot=1&${pinQuery()}`, {
+                          headers: {
+                              host: '10.0.0.7:8080',
+                              'x-forwarded-host': 'dev.example',
+                              'x-forwarded-proto': 'https',
+                          },
+                      }),
+                      async () => citeAs,
+                  )
+                : await libraryCsvResponse(
+                      deps.shares,
+                      LIBRARY,
+                      new URLSearchParams(`card=c1&${pinQuery()}`),
+                      { open: true, citeAs },
+                  );
 
-        assert.deepEqual(
-            [response.status, (await response.json()).code, reads],
-            [400, 'request_invalid', []],
-        );
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('link'), link);
     });
 }
 
@@ -821,116 +876,333 @@ const rowless = () =>
         }),
     );
 
-for (const [label, record, query, replies, status, code, retryAfter] of [
-    [
-        "a snapshot pin of another card than its slot's",
-        recordOf(),
-        `slot=1&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
-        {},
-        404,
-        'frame_not_served',
-        null,
-    ],
-    [
-        'a pin on a share dfo-apis does not have',
-        null,
-        `slot=1&${pinQuery()}`,
-        {},
-        404,
-        'not_found',
-        null,
-    ],
-    [
-        'a pinned card that draws no rows',
-        recordOf(),
-        `slot=1&${pinQuery()}`,
-        { card: rowless },
-        404,
-        'not_found',
-        null,
-    ],
-    [
-        "dfo-apis' 404 for an empty slot",
-        recordOf(),
-        'slot=1',
-        { file: refusal(404, 'not_found') },
-        404,
-        'not_found',
-        null,
-    ],
-    [
-        "dfo-apis' 404 for a pin it never served",
-        recordOf({ mode: 'live' }),
-        `slot=1&${pinQuery()}`,
-        { card: refusal(404, 'frame_not_served') },
-        404,
-        'frame_not_served',
-        null,
-    ],
-    [
-        "dfo-apis' 410 for a pinned frame it has dropped",
-        recordOf(),
-        `slot=1&${pinQuery()}`,
-        { card: refusal(410, 'frame_expired') },
-        410,
-        'frame_expired',
-        null,
-    ],
-    [
-        "dfo-apis' 410 for an unpinned slot's file",
-        recordOf(),
-        'slot=1',
-        { file: refusal(410, 'frame_expired') },
-        410,
-        'frame_expired',
-        null,
-    ],
-    [
-        "dfo-apis' 429 for the file",
-        recordOf(),
-        'slot=1',
-        { file: refusal(429, 'rate_limited', { 'retry-after': '30' }) },
-        429,
-        'rate_limited',
-        '30',
-    ],
+// Slot 1's card, and slot 2's, which a card share does not show.
+const twoSlotCard = () =>
+    recordOf({ kind: 'card', slots: [1, 2], widgets: [slotted('c1', 1), slotted('c2', 2)] });
+
+// The share route's answer when dfo-apis refuses an unpinned slot's file.
+for (const [label, file, status, code] of [
+    ["dfo-apis' 410 for a dropped frame", refusal(410, 'frame_expired'), 410, 'frame_expired'],
+    ["dfo-apis' 404 for an empty slot", refusal(404, 'not_found'), 404, 'not_found'],
 ] as const) {
-    test(`the CSV alias answers ${label} with ${status} ${code} and no Link header`, async () => {
-        const { deps } = csvApis(record, {
+    test(`the CSV alias answers ${label} on an unpinned slot with ${status} ${code}`, async () => {
+        const { deps, reads } = csvApis(recordOf(), {
             card: () => assert.fail('no card is read'),
-            file: () => assert.fail('no file is read'),
-            ...replies,
+            file,
         });
-        const response = await shareCsvResponse(deps, SHARE, csvRequest(query));
+        const response = await shareCsvAlias(deps, SHARE, csvRequest('slot=1'), async () =>
+            citableAddress(SHARE, null),
+        );
 
         assert.deepEqual(
-            [
-                response.status,
-                (await response.json()).code,
-                response.headers.get('link'),
-                response.headers.get('retry-after'),
-            ],
-            [status, code, null, retryAfter],
+            [response.status, (await response.json()).code, response.headers.get('link'), reads],
+            [status, code, null, ['/slots/1/data?format=csv&bundle=false']],
         );
     });
 }
 
+// A request the route refuses on its own reads neither the file nor the
+// citable address, whose lookup pool share pages and embeds share.
+for (const [label, id, query, status, code] of [
+    ['no slot', SHARE, '', 404, 'not_found'],
+    ['slot 0', SHARE, 'slot=0', 404, 'not_found'],
+    ['a slot that is not a number', SHARE, 'slot=two', 404, 'not_found'],
+    ['a malformed share id', 'not-an-id', 'slot=1', 404, 'not_found'],
+    [
+        'a pin missing its frame',
+        SHARE,
+        'slot=1&component_id=cmp_1&revision=1',
+        400,
+        'request_invalid',
+    ],
+] as const) {
+    test(`the CSV alias answers ${label} with ${status} ${code} and no read`, async () => {
+        const shares: SharesBackend = {
+            base: 'https://apis.example',
+            nameCaller: () => {},
+            fetch: async (input) => assert.fail(`no read: ${String(input)}`),
+        };
+        const response = await shareCsvAlias(
+            { shares },
+            id,
+            new Request(`${ORIGIN}/s/${id}/data.csv?${query}`),
+            () => assert.fail('a refused request reads no address'),
+        );
+
+        assert.deepEqual([response.status, (await response.json()).code], [status, code]);
+    });
+}
+
+test('a pin on a missing or malformed share id stores no share entry', async () => {
+    for (const id of [SHARE, 'not-an-id']) {
+        const fetched: string[] = [];
+        const { deps } = csvApis(null);
+        const counted: SharesBackend = {
+            ...deps.shares,
+            fetch: (input, init) => {
+                fetched.push(new URL(String(input)).pathname);
+
+                return deps.shares.fetch(input, init);
+            },
+        };
+        const response = await shareCsvAlias(
+            { shares: counted },
+            id,
+            new Request(`${ORIGIN}/s/${id}/data.csv?slot=1&${pinQuery()}`),
+            async () => citableAddress(SHARE, null),
+        );
+
+        assert.equal(response.status, 404, id);
+        assert.deepEqual(
+            [...nextCache.stored.keys()].filter((key) => key.includes('library-share-cards')),
+            [],
+            id,
+        );
+        assert.deepEqual(fetched, id === SHARE ? [SHARE_PATH] : [], id);
+    }
+});
+
+type Case = {
+    label: string;
+    record: ShareRecord | null;
+    share: string;
+    library: string;
+    replies?: Parameters<typeof csvApis>[1];
+    answer?: [number, string | null, string | null];
+    byRoute?: { share: [number, string | null]; library: [number, string | null] };
+};
+
+// Both CSV routes over the same requests, each a request to the share's
+// route (`share`, its query) and the Library's (`library`), on a dfo-apis
+// holding `record`. A case answers the same status, code and Retry-After on
+// both, or `byRoute` names each route's status and code where they differ.
+// No case reads a file unless it gives one.
+const cases: Case[] = [
+    {
+        label: 'a request naming no slotted card',
+        record: recordOf({ widgets: [stored('s1', 1), slotted('c1', 1)] }),
+        share: '',
+        library: 'card=s1',
+        answer: [404, 'not_found', null],
+    },
+    // A card share shows its first card alone, so neither route serves a
+    // later slot, and neither reads its card.
+    {
+        label: "a card share's second slot",
+        record: twoSlotCard(),
+        share: `slot=2&${pinQuery()}`,
+        library: `card=c2&${pinQuery()}`,
+        replies: { card: () => assert.fail('no card is read') },
+        answer: [404, 'not_found', null],
+    },
+    {
+        label: "an unpinned request for a card share's second slot",
+        record: twoSlotCard(),
+        share: 'slot=2',
+        library: 'card=c2',
+        replies: { card: () => assert.fail('no card is read') },
+        answer: [404, 'not_found', null],
+    },
+    // The Library serves the cards it can draw, and the share routes check
+    // every card the share shows from a slot.
+    {
+        label: 'a pin on a snapshot card share whose slot recorded no frame',
+        record: recordOf({ kind: 'card', frame: null as unknown as Frame }),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { card: () => assert.fail('no card is read') },
+        byRoute: { share: [404, 'frame_not_served'], library: [404, 'not_found'] },
+    },
+    {
+        label: 'a pin on a live card share whose slot is empty',
+        record: { ...recordOf({ kind: 'card', mode: 'live' }), slots: [{ slot: 1, card: null }] },
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { card: refusal(404, 'not_found') },
+        answer: [404, 'not_found', null],
+    },
+    // A canvas slotted under an older rule keeps serving a card it no longer
+    // shows, which the Library does not show.
+    {
+        label: 'a slotted card a canvas no longer shows',
+        record: recordOf({
+            slots: [1, 2],
+            payload: {
+                title: 'Health spending',
+                pinnedIds: [],
+                removedIds: ['c2'],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            },
+        }),
+        share: `slot=2&${pinQuery()}`,
+        library: `card=c2&${pinQuery()}`,
+        replies: { file: csvFile },
+        byRoute: { share: [200, null], library: [404, 'not_found'] },
+    },
+    {
+        label: 'a malformed pin',
+        record: recordOf(),
+        share: `slot=1&${pinQuery().replace('revision=2', 'revision=0')}`,
+        library: `card=c1&${pinQuery().replace('revision=2', 'revision=0')}`,
+        answer: [400, 'request_invalid', null],
+    },
+    {
+        label: 'a part pin',
+        record: recordOf(),
+        share: `slot=1&${new URLSearchParams(DATASET_FRAME)}`,
+        library: `card=c1&${new URLSearchParams(DATASET_FRAME)}`,
+        answer: [400, 'request_invalid', null],
+    },
+    {
+        label: 'a pin on a share dfo-apis does not have',
+        record: null,
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        answer: [404, 'not_found', null],
+    },
+    {
+        label: "a snapshot pin of another card than its slot's",
+        record: recordOf(),
+        share: `slot=1&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
+        library: `card=c1&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
+        replies: { card: () => assert.fail('no card is read') },
+        answer: [404, 'frame_not_served', null],
+    },
+    {
+        label: 'a live pin dfo-apis no longer serves',
+        record: recordOf({ mode: 'live' }),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { card: refusal(404, 'frame_not_served') },
+        answer: [404, 'frame_not_served', null],
+    },
+    {
+        label: 'a pinned card that draws no rows',
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { card: rowless },
+        answer: [404, 'not_found', null],
+    },
+    {
+        label: 'a pinned load refused under a passed status',
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { card: refusal(410, 'frame_expired') },
+        answer: [410, 'frame_expired', null],
+    },
+    {
+        label: "a pinned load refused outside dfo-apis' shape",
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { card: () => new Response('<html>Bad gateway</html>') },
+        answer: [404, 'not_found', null],
+    },
+    {
+        label: "dfo-apis' 404 for the file",
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { file: refusal(404, 'not_found') },
+        answer: [404, 'not_found', null],
+    },
+    {
+        label: "dfo-apis' 429 for the file",
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { file: refusal(429, 'rate_limited', { 'retry-after': '30' }) },
+        answer: [429, 'rate_limited', '30'],
+    },
+    {
+        label: 'a served file',
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { file: csvFile },
+        answer: [200, null, null],
+    },
+];
+
+for (const { label, record, share, library, replies = {}, answer, byRoute } of cases) {
+    test(`both CSV routes answer ${label} alike, or as their difference names`, async () => {
+        const answerOf = async (response: Response) => [
+            response.status,
+            response.ok ? null : (await response.json()).code,
+            response.headers.get('retry-after'),
+        ];
+        const apis = () =>
+            csvApis(record, { file: () => assert.fail('no file is read'), ...replies });
+
+        const citeAs = citableAddress(SHARE, null);
+        const shared = await shareCsvAlias(
+            apis().deps,
+            SHARE,
+            csvRequest(share),
+            async () => citeAs,
+        );
+
+        nextCache.clear();
+
+        const published = await libraryCsvResponse(
+            apis().deps.shares,
+            LIBRARY,
+            new URLSearchParams(library),
+            { open: true, citeAs },
+        );
+
+        if (byRoute) {
+            assert.deepEqual(
+                {
+                    share: (await answerOf(shared)).slice(0, 2),
+                    library: (await answerOf(published)).slice(0, 2),
+                },
+                byRoute,
+            );
+        } else {
+            assert.deepEqual([await answerOf(shared), await answerOf(published)], [answer, answer]);
+        }
+    });
+}
+
+// How share `SHARE` is cited (`citedShareOf`): by its own page with no
+// stored citations, or, when a published artifact at `slug` holds it, by
+// that Library page with the artifact's `cardCites`.
+const citedBy =
+    (slug: string | null, cardCites: LibraryCardCite[] = []) =>
+    async () => ({
+        citeAs: citableAddress(SHARE, slug),
+        cardCites: slug === null ? null : cardCites,
+    });
+
 // The embed fallback route's answer for `record` on a dfo-apis whose slots
-// answer `reply`, with the card reads cut off at `deadlineMs`.
+// answer `reply`, cited as `cited` says, with the card reads cut off at
+// `deadlineMs`. `headers` are its Cache-Control and X-Robots-Tag.
 const fallbackOf = async (
     record: ShareRecord,
     reply: (slot: number) => Response | Promise<Response>,
-    { deadlineMs }: { deadlineMs?: number } = {},
+    {
+        deadlineMs,
+        cited = citedBy(null),
+    }: { deadlineMs?: number; cited?: ReturnType<typeof citedBy> } = {},
 ) => {
     const { deps } = apisOf({ record, reply });
-    const response = await embedFallbackResponse(deps, SHARE, { deadlineMs });
+    const response = await embedFallbackResponse({ ...deps, cited }, SHARE, { deadlineMs });
 
-    return { status: response.status, body: await response.json() };
+    return {
+        status: response.status,
+        headers: [response.headers.get('cache-control'), response.headers.get('x-robots-tag')],
+        body: await response.json(),
+    };
 };
 
+const FALLBACK_HEADERS = ['no-store', 'noindex'];
 const SOURCE_LINE = 'Source: World Development Indicators (CC BY 4.0).';
 const PAGE_LINK = { label: 'Data and sources', href: `/s/${SHARE}` };
 const LATEST_LINK = { label: 'Latest data', href: `/s/${SHARE}` };
+const LIBRARY_PAGE = '/library/library-page';
 
 // `body`, a slot read, crediting `label` alone.
 const creditedTo = (body: ReturnType<typeof slotBody>, label: string) => ({
@@ -944,11 +1216,14 @@ const creditedTo = (body: ReturnType<typeof slotBody>, label: string) => ({
     },
 });
 
-for (const [label, mode, reply, body] of [
+const drawn = () => Response.json(slotBody(1, DATASET_FRAME));
+
+for (const [label, mode, slug, reply, body] of [
     [
         "a snapshot card share's fallback carries its lead, its source and links to its page and pinned CSV",
         'snapshot',
-        () => Response.json(slotBody(1, DATASET_FRAME)),
+        null,
+        drawn,
         {
             lines: [LEAD, SOURCE_LINE],
             links: [PAGE_LINK, { label: 'CSV', href: pinnedCsv(1, DATASET_FRAME) }],
@@ -958,7 +1233,8 @@ for (const [label, mode, reply, body] of [
     [
         "a live card share's fallback carries its source, no lead, and links to its latest data and current CSV",
         'live',
-        () => Response.json(slotBody(1, DATASET_FRAME)),
+        null,
+        drawn,
         {
             lines: [SOURCE_LINE],
             links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
@@ -966,8 +1242,44 @@ for (const [label, mode, reply, body] of [
         },
     ],
     [
+        "a snapshot card share a published artifact holds links to its Library page and that page's pinned CSV",
+        'snapshot',
+        'library-page',
+        drawn,
+        {
+            lines: [LEAD, SOURCE_LINE],
+            links: [
+                { ...PAGE_LINK, href: LIBRARY_PAGE },
+                {
+                    label: 'CSV',
+                    href: `${LIBRARY_PAGE}/data.csv?${new URLSearchParams({
+                        component_id: CARD.component_id,
+                        revision: String(CARD.revision),
+                        ...DATASET_FRAME,
+                    })}`,
+                },
+            ],
+            complete: true,
+        },
+    ],
+    [
+        "a live card share a published artifact holds links to its Library page and that page's current CSV",
+        'live',
+        'library-page',
+        drawn,
+        {
+            lines: [SOURCE_LINE],
+            links: [
+                { ...LATEST_LINK, href: LIBRARY_PAGE },
+                { label: 'CSV', href: `${LIBRARY_PAGE}/data.csv` },
+            ],
+            complete: true,
+        },
+    ],
+    [
         'a card share whose read fails gives the links alone and is not complete',
         'live',
+        null,
         () => Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
         {
             lines: [],
@@ -978,6 +1290,7 @@ for (const [label, mode, reply, body] of [
     [
         'a snapshot card share whose frame dfo-apis dropped gives the page link alone and is not complete',
         'snapshot',
+        null,
         refusal(410, 'frame_expired'),
         { lines: [], links: [PAGE_LINK], complete: false },
     ],
@@ -986,14 +1299,14 @@ for (const [label, mode, reply, body] of [
         t.mock.method(console, 'warn', () => {});
         t.mock.method(console, 'error', () => {});
 
-        assert.deepEqual(await fallbackOf(recordOf({ kind: 'card', mode }), reply), {
-            status: 200,
-            body,
-        });
+        assert.deepEqual(
+            await fallbackOf(recordOf({ kind: 'card', mode }), reply, { cited: citedBy(slug) }),
+            { status: 200, headers: FALLBACK_HEADERS, body },
+        );
     });
 }
 
-test("a note card share's fallback is complete with no text", async () => {
+test("a note card share's fallback is complete with the page link alone", async () => {
     const record = recordOf({
         kind: 'card',
         slots: [],
@@ -1002,7 +1315,8 @@ test("a note card share's fallback is complete with no text", async () => {
 
     assert.deepEqual(await fallbackOf(record, () => assert.fail('a note reads no slot')), {
         status: 200,
-        body: { lines: [], links: [], complete: true },
+        headers: FALLBACK_HEADERS,
+        body: { lines: [], links: [PAGE_LINK], complete: true },
     });
 });
 
@@ -1035,6 +1349,7 @@ for (const [mode, page] of [
 
         assert.deepEqual(await fallbackOf(record, reply, { deadlineMs: 20 }), {
             status: 200,
+            headers: FALLBACK_HEADERS,
             body: { lines: [], links: [page], complete: false },
         });
 
@@ -1042,6 +1357,7 @@ for (const [mode, page] of [
 
         assert.deepEqual(await fallbackOf(record, reply, { deadlineMs: 1_000 }), {
             status: 200,
+            headers: FALLBACK_HEADERS,
             body: { lines: ['Sources: OECD CRS and IMF WEO.'], links: [page], complete: true },
         });
     });
@@ -1058,18 +1374,21 @@ test('a snapshot canvas with a card whose frame dfo-apis dropped names no publis
 
     assert.deepEqual(await fallbackOf(record, reply), {
         status: 200,
+        headers: FALLBACK_HEADERS,
         body: { lines: [], links: [PAGE_LINK], complete: false },
     });
 });
 
 test('a snapshot two-slot card share reads the one slot its embed draws, and no history', async () => {
     const record = recordOf({ kind: 'card', slots: [1, 2], payload: null });
+    const library = citedBy('library-page');
     const { deps, asked } = apisOf({
         record,
         reply: () => Response.json(slotBody(1, DATASET_FRAME)),
     });
     const fetched: string[] = [];
     const counted = {
+        cited: library,
         shares: {
             ...deps.shares,
             fetch: (input: string | URL | Request, init?: RequestInit) => {
@@ -1080,14 +1399,69 @@ test('a snapshot two-slot card share reads the one slot its embed draws, and no 
         },
     };
     const response = await embedFallbackResponse(counted, SHARE);
+    const body = await response.json();
 
     assert.equal(response.status, 200);
-    assert.deepEqual((await response.json()).lines, [LEAD, SOURCE_LINE]);
+    assert.deepEqual(body.lines, [LEAD, SOURCE_LINE]);
     assert.deepEqual(asked, [`${SHARE_PATH}/slots/1`]);
     assert.deepEqual(
         fetched.filter((path) => path.endsWith('/history')),
         [],
     );
+
+    // Its CSV link, on the Library page, serves the file of that same slot.
+    const csv = body.links.find(({ label }: { label: string }) => label === 'CSV');
+    const { citeAs } = await library();
+
+    assert.equal(csv?.href.split('?')[0], `${LIBRARY_PAGE}/data.csv`);
+
+    const files = csvApis(record);
+    const file = await libraryCsvResponse(
+        files.deps.shares,
+        { slug: 'library-page', shareId: SHARE },
+        new URL(csv.href, SITE_ORIGIN).searchParams,
+        { open: true, citeAs },
+    );
+
+    assert.equal(file.status, 200);
+    assert.ok(files.reads.length > 0);
+    assert.deepEqual(
+        files.reads.filter((read) => !read.startsWith('/slots/1')),
+        [],
+    );
+});
+
+test("the embed text of a card at the size cap makes no values table, from a read or from the cache, while the card's page draws one", async (t) => {
+    const tables = t.mock.method(valuesTable, 'of');
+    const record = recordOf({ kind: 'card', mode: 'live' });
+    const { deps, asked } = apisOf({
+        record,
+        reply: () => Response.json(largeSlotRead(CARD.component_id, CARD.revision)),
+    });
+
+    for (const read of ['cold', 'cached']) {
+        const response = await embedFallbackResponse({ ...deps, cited: citedBy(null) }, SHARE);
+        const { links, complete } = await response.json();
+
+        assert.deepEqual(
+            { read, links, complete },
+            {
+                read,
+                links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+                complete: true,
+            },
+        );
+    }
+
+    assert.equal(asked.length, 1);
+    assert.equal(tables.mock.callCount(), 0);
+
+    // The page draws the card from the same entry, with its table.
+    const view = await readRecordView(deps, record, { readLive: true });
+
+    assert.deepEqual(view.drawn, ['c1']);
+    assert.equal(asked.length, 1);
+    assert.equal(tables.mock.callCount(), 1);
 });
 
 test('a live card whose read throws a fault of its own is logged and gives the links alone, not complete', async (t) => {
@@ -1107,6 +1481,7 @@ test('a live card whose read throws a fault of its own is logged and gives the l
 
     assert.deepEqual(await fallbackOf(recordOf({ kind: 'card', mode: 'live' }), () => broken), {
         status: 200,
+        headers: FALLBACK_HEADERS,
         body: {
             lines: [],
             links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
@@ -1130,12 +1505,365 @@ test('the embed fallback of an unknown share or a search share is 404', async ()
         reply: () => assert.fail('a search share reads no slot'),
     });
     const answers = await Promise.all([
-        embedFallbackResponse({ shares: unknown }, SHARE),
-        embedFallbackResponse(search.deps, SHARE),
+        embedFallbackResponse({ shares: unknown, cited: citedBy(null) }, SHARE),
+        embedFallbackResponse({ ...search.deps, cited: citedBy(null) }, SHARE),
     ]);
 
     assert.deepEqual(
         answers.map(({ status }) => status),
         [404, 404],
     );
+});
+
+// The two ways a canvas card can credit nothing of its own: a slot read
+// refused for good, and one whose card draws nothing (`absent`).
+const undrawn = [
+    refusal(410, 'frame_expired'),
+    () =>
+        Response.json(
+            slotBody(2, DATASET_FRAME, {
+                component: { ...describedChart.component, type: 'bar_chart', series: [] },
+            }),
+        ),
+];
+const LIBRARY_LATEST = { label: 'Latest data', href: LIBRARY_PAGE };
+
+test("a canvas's embed text credits a card it cannot draw by its stored credits, in page order", async (t) => {
+    t.mock.method(console, 'warn', () => {});
+
+    const record = recordOf({
+        mode: 'live',
+        slots: [1, 2],
+        widgets: [slotted('c1', 1), slotted('c2', 2)],
+    });
+    const WDI = 'dc/base/WorldDevelopmentIndicators';
+    const rows = {
+        sources: ['World Development Indicators'],
+        title: 'Spending by country',
+        credits: [{ key: WDI, name: 'World Development Indicators' }],
+    };
+    const title = 'Health ODA';
+
+    // `credited` says whether the first card's citation credits a source,
+    // without which a refused first card leaves the answer incomplete.
+    for (const [cardCites, line, credited] of [
+        // The refused card comes first, and the source both cards credit
+        // keeps the first name and the drawn card's licence.
+        [
+            [
+                {
+                    sources: ['OECD CRS', 'WDI'],
+                    title,
+                    credits: [
+                        { key: 'OECD CRS', name: 'OECD CRS' },
+                        { key: WDI, name: 'World Development Indicators' },
+                    ],
+                },
+                rows,
+            ],
+            'Sources: OECD CRS and World Development Indicators (CC BY 4.0).',
+            true,
+        ],
+        // A citation in the source's words credits its stored credits.
+        [
+            [
+                {
+                    text: 'OECD (2026), Creditor Reporting System.',
+                    title,
+                    sources: ['OECD CRS'],
+                    credits: [{ key: 'OECD CRS', name: 'OECD CRS', licence: 'CC BY 4.0' }],
+                },
+                rows,
+            ],
+            'Sources: OECD CRS (CC BY 4.0) and World Development Indicators (CC BY 4.0).',
+            true,
+        ],
+        // One name under two keys is printed once.
+        [
+            [
+                {
+                    sources: ['World Development Indicators'],
+                    title,
+                    credits: [{ key: 'old/WDI', name: 'World Development Indicators' }],
+                },
+                rows,
+            ],
+            SOURCE_LINE,
+            true,
+        ],
+        // A computed card that credits no source credits DFO's calculation,
+        // as its drawn copy does, and its inputs nowhere.
+        [
+            [{ sources: ['Gross ODA', 'GNI'], title, credits: [], computed: true }, rows],
+            'Sources: DFO calculation and World Development Indicators (CC BY 4.0).',
+            true,
+        ],
+        // A citation that credits no source, and an artifact that holds none,
+        // leave the line to the drawn card.
+        [[{ sources: [], title, credits: [] }, rows], SOURCE_LINE, false],
+        [[], SOURCE_LINE, false],
+        // A citation stored before its credits were credits none, as a
+        // missing citation does, so no sentence stands as a source name.
+        [[{ text: 'OECD (2026), Creditor Reporting System.', title }, rows], SOURCE_LINE, false],
+        [[{ sources: ['OECD CRS'], title }, rows], SOURCE_LINE, false],
+    ] satisfies [LibraryCardCite[], string, boolean][]) {
+        for (const [first, refused] of undrawn.map(
+            (reply, index) => [reply, index === 0] as const,
+        )) {
+            nextCache.clear();
+
+            const reply = (slot: number) =>
+                slot === 1 ? first() : Response.json(slotBody(slot, DATASET_FRAME));
+
+            assert.deepEqual(
+                await fallbackOf(record, reply, { cited: citedBy('library-page', cardCites) }),
+                {
+                    status: 200,
+                    headers: FALLBACK_HEADERS,
+                    body:
+                        refused && !credited
+                            ? { lines: [], links: [LIBRARY_LATEST], complete: false }
+                            : { lines: [line], links: [LIBRARY_LATEST], complete: true },
+                },
+            );
+        }
+    }
+});
+
+test("a canvas's embed text credits a stored card by its stored credits, by card id or else in page order", async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const record = recordOf({
+        slots: [1],
+        widgets: [
+            { id: 'stored', kind: 'chart', turn: 1, title: 'Debt service' },
+            slotted('c1', 1),
+        ],
+    });
+    const debt = {
+        sources: ['World Bank IDS'],
+        title: 'Debt service',
+        credits: [{ key: 'World Bank IDS', name: 'World Bank IDS' }],
+    };
+    const spend = { sources: ['World Development Indicators'], title: 'Spending', credits: [] };
+    const both = 'Sources: World Bank IDS and World Development Indicators (CC BY 4.0).';
+
+    for (const [cardCites, line] of [
+        // Citations stored in page order, naming no card.
+        [[debt, spend], both],
+        // Citations naming their cards are read by id, whatever their order.
+        [
+            [
+                { ...spend, card: 'c1' },
+                { ...debt, card: 'stored' },
+            ],
+            both,
+        ],
+        // A row where only some citations name a card is read by position.
+        [[{ ...debt, card: 'c1' }, spend], both],
+        // A row naming every card credits none for a card it does not name.
+        [
+            [
+                { ...debt, card: 'c1' },
+                { ...spend, card: 'gone' },
+            ],
+            SOURCE_LINE,
+        ],
+    ] satisfies [LibraryCardCite[], string][]) {
+        nextCache.clear();
+
+        const { body } = await fallbackOf(record, () => Response.json(slotBody(1, DATASET_FRAME)), {
+            cited: citedBy('library-page', cardCites),
+        });
+
+        assert.deepEqual(body.lines, [line]);
+    }
+});
+
+test("a card share's embed text credits a refused card by its stored citation, and its own card otherwise", async (t) => {
+    t.mock.method(console, 'warn', () => {});
+
+    const oecd = {
+        sources: ['OECD CRS'],
+        title: 'Health ODA',
+        credits: [{ key: 'OECD CRS', name: 'OECD CRS' }],
+    };
+    const storedOnly = recordOf({
+        kind: 'card',
+        slots: [],
+        widgets: [{ id: 'stored', kind: 'chart', turn: 1 }],
+    });
+    const live = recordOf({ kind: 'card', mode: 'live' });
+    const [refused, absent] = undrawn;
+    const pageOnly = (page: object, complete: boolean) => ({ lines: [], links: [page], complete });
+
+    for (const [label, record, reply, cardCites, body] of [
+        [
+            'a stored card that states nothing',
+            storedOnly,
+            () => assert.fail('a stored card reads no slot'),
+            [oecd],
+            pageOnly({ ...PAGE_LINK, href: LIBRARY_PAGE }, true),
+        ],
+        ['a card that draws nothing', live, absent, [oecd], pageOnly(LIBRARY_LATEST, true)],
+        [
+            'a refused card whose citation credits a source',
+            live,
+            refused,
+            [oecd],
+            { lines: ['Source: OECD CRS.'], links: [LIBRARY_LATEST], complete: true },
+        ],
+        [
+            'a refused card by the citation naming it',
+            live,
+            refused,
+            [{ ...oecd, card: 'c1' }],
+            { lines: ['Source: OECD CRS.'], links: [LIBRARY_LATEST], complete: true },
+        ],
+        [
+            'a refused card in an artifact with no citations',
+            live,
+            refused,
+            [],
+            pageOnly(LIBRARY_LATEST, false),
+        ],
+        [
+            'a refused card whose citation names another card',
+            live,
+            refused,
+            [{ ...oecd, card: 'gone' }],
+            pageOnly(LIBRARY_LATEST, false),
+        ],
+    ] satisfies [string, ShareRecord, () => Response, LibraryCardCite[], object][]) {
+        nextCache.clear();
+
+        assert.deepEqual(
+            (await fallbackOf(record, reply, { cited: citedBy('library-page', cardCites) })).body,
+            body,
+            label,
+        );
+    }
+});
+
+// The Library page reads the text after the embed frame from its own card
+// loads (`libraryPageData`), so its Embed panel's first code carries the
+// route's text (`embedTextFor`). A card whose read fails leaves both short
+// and not complete, and the panel asks the route for the rest.
+test('the Library page builds the embed text the route answers, from its own card loads', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+
+    const oecd = {
+        sources: ['OECD CRS'],
+        title: 'Health ODA',
+        credits: [{ key: 'OECD CRS', name: 'OECD CRS' }],
+    };
+    const libraryCsv = `${LIBRARY_PAGE}/data.csv`;
+    const [refused] = undrawn;
+    const failed = () =>
+        Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 });
+    const withStored = recordOf({
+        slots: [1],
+        widgets: [stored('kept', 7), slotted('c1', 1)],
+    });
+
+    for (const [label, record, reply, cited, text] of [
+        [
+            'a snapshot card share on an open Library',
+            recordOf({ kind: 'card' }),
+            drawn,
+            citedBy('library-page'),
+            {
+                lines: [LEAD, SOURCE_LINE],
+                links: [
+                    { ...PAGE_LINK, href: LIBRARY_PAGE },
+                    {
+                        label: 'CSV',
+                        href: `${libraryCsv}?${new URLSearchParams({
+                            component_id: CARD.component_id,
+                            revision: String(CARD.revision),
+                            ...DATASET_FRAME,
+                        })}`,
+                    },
+                ],
+                complete: true,
+            },
+        ],
+        [
+            "a live card share in an admin's preview",
+            recordOf({ kind: 'card', mode: 'live' }),
+            drawn,
+            citedBy(null),
+            {
+                lines: [SOURCE_LINE],
+                links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+                complete: true,
+            },
+        ],
+        [
+            'a live canvas whose refused card a stored citation credits',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? refused() : drawn()),
+            citedBy('library-page', [oecd, oecd]),
+            {
+                lines: ['Sources: OECD CRS and World Development Indicators (CC BY 4.0).'],
+                links: [LIBRARY_LATEST],
+                complete: true,
+            },
+        ],
+        [
+            'a card share whose read fails',
+            recordOf({ kind: 'card', mode: 'live' }),
+            failed,
+            citedBy('library-page'),
+            {
+                lines: [],
+                links: [LIBRARY_LATEST, { label: 'CSV', href: libraryCsv }],
+                complete: false,
+            },
+        ],
+        [
+            'a canvas with a stored card, which the page knows from the share',
+            withStored,
+            drawn,
+            citedBy('library-page'),
+            {
+                lines: [SOURCE_LINE],
+                links: [{ ...PAGE_LINK, href: LIBRARY_PAGE }],
+                complete: true,
+            },
+        ],
+    ] satisfies [
+        string,
+        ShareRecord,
+        (slot: number) => Response,
+        ReturnType<typeof citedBy>,
+        object,
+    ][]) {
+        nextCache.clear();
+
+        const { embedText } = await libraryPageData(
+            apisOf({ record, reply }).deps.shares,
+            {
+                slug: 'library-page',
+                shareId: SHARE,
+                title: 'Health spending',
+                description: '',
+                sources: [],
+            },
+            SITE_ORIGIN,
+            await cited(),
+        );
+
+        nextCache.clear();
+
+        assert.deepEqual(
+            { page: embedText, route: (await fallbackOf(record, reply, { cited })).body },
+            { page: text, route: text },
+            label,
+        );
+    }
 });

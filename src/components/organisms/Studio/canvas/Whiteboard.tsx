@@ -28,7 +28,6 @@ import {
     isSparkline,
     type Rect,
     resolveCardView,
-    widgetTitle,
 } from './layout';
 import ReadableImage, { type ReadableImageRequest } from './ReadableImage';
 import { moveTo, rectsOf, step } from './rows';
@@ -58,6 +57,7 @@ import { cardUnitOffer } from '@/lib/studio/cardUnit';
 import { cardLiveOf, type LiveCanvas } from '@/lib/studio/liveCards';
 import { flyTarget } from '@/lib/studio/promptShell';
 import { type ThemeDerived, themeVars } from '@/lib/studio/theme';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import type { UnitChoice } from '@/lib/studio/wire';
 
 // The board's own actions, for the workspace toolbar and the chat.

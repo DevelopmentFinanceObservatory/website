@@ -10,9 +10,15 @@ import { embedDataView } from '@/lib/events/dataView';
 import { refererHost } from '@/lib/events/referer';
 import { shareViewEvent } from '@/lib/events/shareView';
 import { track } from '@/lib/events/track';
+import { citableAddressOf } from '@/lib/library/citableAddress';
 import { requestCaller } from '@/lib/proxy/caller';
-import { EMBED_FOOT_HOST, EMBED_FOOT_PARAM } from '@/lib/studio/embedHost';
-import { sharedViewOfRecord } from '@/lib/studio/slotCards';
+import {
+    EMBED_FOOT_HOST,
+    EMBED_FOOT_PARAM,
+    EMBED_PIN_PARAM,
+    embedPinsOfQuery,
+} from '@/lib/studio/embedHost';
+import { readEmbedView } from '@/lib/studio/slotCards';
 
 type EmbedPageProps = {
     params: Promise<{ id: string }>;
@@ -31,11 +37,19 @@ export const generateMetadata = async ({ params }: EmbedPageProps): Promise<Meta
 };
 
 // The iframe view of a share: just the read-only sheet, or the one card,
-// edge to edge. A search share has no sheet to embed. A live share's data
-// cards leave the server held and are filled in the browser
-// (src/lib/studio/slotCards). `?foot=host` offers the live strip to the
-// site's own page framing the embed, which takes it over with a handshake
-// (src/lib/studio/embedHost).
+// edge to edge. A search share has no sheet to embed. Its data cards are
+// drawn here from their slots through the card cache, as on /s/<id>, and a
+// card not drawn in time is filled in the browser (src/lib/studio/slotCards).
+// `?foot=host` offers the live strip to the site's own page framing the
+// embed, which takes it over with a handshake (src/lib/studio/embedHost).
+// `?pin=` names, card by card, the frame a live card is drawn on: the
+// Library's artifact page names the frame its data table and download
+// serve, and the server reads a pinned card on that frame when the share's
+// record holds the pin's card, component and revision. A value that is not
+// a whole pin is ignored. Beside `?foot=host`, the page framing the embed
+// shows that frame's values, so a pin the slot no longer serves shows its
+// card as moved on, with a reload (`hold`). Without it, the embed stands
+// alone and a lost pin draws the card live (`follow`).
 const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const { id } = await params;
     const row = await getShare(id);
@@ -56,7 +70,16 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const incoming = await headers();
     const host = refererHost(incoming.get('referer'));
     const caller = requestCaller(incoming) ?? null;
-    const sharedView = sharedViewOfRecord(slotDepsFor(incoming), row);
+    const query = await searchParams;
+    const footHost = query?.[EMBED_FOOT_PARAM] === EMBED_FOOT_HOST;
+    const pins = embedPinsOfQuery(query?.[EMBED_PIN_PARAM]);
+    // A live card read that misses the page runs on after the response to
+    // fill the cache the next view reads.
+    const sharedView = readEmbedView(slotDepsFor(incoming), row, {
+        pins,
+        pinPolicy: footHost ? 'hold' : 'follow',
+        waitUntil: after,
+    });
 
     after(async () => {
         // The session is read here, after the response, so the render does not wait on it.
@@ -73,7 +96,10 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
 
         // One data.view per embed served, of the frames dfo-apis last recorded
         // for the share, so the count rests on the site's own render and on
-        // nothing a browser reports. It uses the same anonymous `who` and
+        // nothing a browser reports. The record names them because `?pin=` is
+        // the caller's to choose: a Library preview pinned to an earlier
+        // frame within the page's cache window is counted on the slot's
+        // recorded frame. It uses the same anonymous `who` and
         // carries no share id, which beside the caller digest would tie an
         // owner's address to their account.
         const shown = await sharedView.catch(() => null);
@@ -91,9 +117,9 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
         }
     });
 
-    const footHost = (await searchParams)?.[EMBED_FOOT_PARAM] === EMBED_FOOT_HOST;
+    const [view, citeAs] = await Promise.all([sharedView, citableAddressOf(row.id)]);
 
-    return <EmbedView shared={await sharedView} footHost={footHost} />;
+    return <EmbedView shared={{ ...view, citeAs }} footHost={footHost} revision={row.revision} />;
 };
 
 export default EmbedPage;
