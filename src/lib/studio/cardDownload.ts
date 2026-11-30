@@ -17,7 +17,7 @@
  * slots, exports its own revision.
  */
 
-import type { CardRef, Widget } from '../chat/widgets.ts';
+import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
 import type { DatasetFormat } from '../search/searchClient.ts';
 
 export type CardDataOptions = { format: DatasetFormat; bundle: boolean };
@@ -56,27 +56,65 @@ export const restoreCardRevisions = (saved?: {
 const componentDataPath = (componentId: string, revision: string | number): string =>
     `/api/presentation/components/${encodeURIComponent(componentId)}/revisions/${encodeURIComponent(String(revision))}/data`;
 
-/** A card of a share, as its data route names it: the share, the card, and
- *  the slot that draws it (from 1). */
-export type SharedCardAddress = { shareId: string; cardId: string; slot: number };
+/** A card of a share, as its data route names it: the share, the card, the
+ *  slot that draws it (from 1), and, where a page drew the card on a known
+ *  frame, that card and frame (`pin`), so the file holds the page's values
+ *  whatever the slot serves by then. `live` is the share's mode, which picks
+ *  the sentence a refused pin shows (`cardDownloadMessage`). */
+export type SharedCardAddress = {
+    shareId: string;
+    cardId: string;
+    slot: number;
+    live: boolean;
+    pin?: { card: CardRef; frame: FrameRef };
+};
 
 /** The address of a card on `share`, or null when no slot of the share
- *  draws it, or there is no share: the card then exports its own revision. */
+ *  draws it, or there is no share: the card then exports its own revision.
+ *  A share is live unless its `live` is false, as Studio reads it. A live
+ *  share's card that `pins` names is drawn on that card and frame (the
+ *  Library's artifact page pins them, `withEmbedPins`), so the address
+ *  carries it as `pin`. A snapshot's slot serves its pinned frame itself. */
 export const sharedCardAddress = (
-    share: { id: string; slots?: Record<string, number> } | undefined,
+    share:
+        | {
+              id: string;
+              live?: boolean;
+              slots?: Record<string, number>;
+              pins?: Record<string, { card: CardRef; frame: FrameRef }>;
+          }
+        | undefined,
     cardId: string,
 ): SharedCardAddress | null => {
     const slot = share?.slots?.[cardId];
 
-    return share && slot !== undefined ? { shareId: share.id, cardId, slot } : null;
+    if (!share || slot === undefined) {
+        return null;
+    }
+
+    const live = share.live !== false;
+    const pin = live ? share.pins?.[cardId] : undefined;
+
+    return { shareId: share.id, cardId, slot, live, ...(pin ? { pin } : {}) };
 };
 
-const dataQuery = ({ format, bundle }: CardDataOptions, slot?: number): string =>
+const dataQuery = (
+    { format, bundle }: CardDataOptions,
+    shared?: Pick<SharedCardAddress, 'slot' | 'pin'>,
+): string =>
     String(
         new URLSearchParams({
-            ...(slot === undefined ? {} : { slot: String(slot) }),
+            ...(shared ? { slot: String(shared.slot) } : {}),
             format,
             bundle: String(bundle),
+            ...(shared?.pin
+                ? {
+                      component_id: shared.pin.card.component_id,
+                      revision: String(shared.pin.card.revision),
+                      spec_id: shared.pin.frame.spec_id,
+                      content_version: shared.pin.frame.content_version,
+                  }
+                : {}),
         }),
     );
 
@@ -84,12 +122,32 @@ const dataQuery = ({ format, bundle }: CardDataOptions, slot?: number): string =
 export const cardDataUrl = (ref: CardRef, options: CardDataOptions): string =>
     `${componentDataPath(ref.component_id, ref.revision)}?${dataQuery(options)}`;
 
-/** The share route for the rows a shared card's slot serves. */
+/** The share route for the rows a shared card's slot serves, on the card
+ *  and frame of `pin` when the address names one. With `name`, the route
+ *  names the file `name` with the format's extension. */
 export const sharedCardDataUrl = (
-    { shareId, cardId, slot }: SharedCardAddress,
+    { shareId, cardId, slot, pin }: SharedCardAddress,
+    options: CardDataOptions,
+    name?: string,
+): string =>
+    `/api/share/${encodeURIComponent(shareId)}/cards/${encodeURIComponent(cardId)}/data?${dataQuery(options, { slot, pin })}${name ? `&name=${encodeURIComponent(name)}` : ''}`;
+
+/** A Library card's choices before the reader picks any: a bare CSV, so the
+ *  hydrated link names the pinned CSV the server-rendered link names. */
+export const LIBRARY_FIRST_CHOICE: CardDataOptions = { format: 'csv', bundle: false };
+
+/** The address a Library card's Download link fetches for the file
+ *  `options` name: the Library's pinned CSV (`csvHref`) for a bare CSV, and
+ *  otherwise the share's data route on the same card, frame and slot, named
+ *  `fileBase` with the format's extension. Both answer a plain GET with the
+ *  file as an attachment, so the browser downloads it from the link. */
+export const pinnedDownloadHref = (
+    { csvHref, shared, fileBase }: { csvHref: string; shared: SharedCardAddress; fileBase: string },
     options: CardDataOptions,
 ): string =>
-    `/api/share/${encodeURIComponent(shareId)}/cards/${encodeURIComponent(cardId)}/data?${dataQuery(options, slot)}`;
+    options.format === 'csv' && !options.bundle
+        ? csvHref
+        : sharedCardDataUrl(shared, options, fileBase);
 
 /** The export route the proxy forwards to; `search` is the caller's query
  *  string, passed as it came. */
@@ -105,26 +163,45 @@ export const componentDataTarget = (
 export const attachmentName = (header: string | null, fallback: string): string =>
     header?.match(/filename="([^"]+)"/)?.[1] ?? fallback;
 
+const UNAVAILABLE = 'The data behind this card is no longer available.';
+
 // The export route's refusals, in the user's terms.
 const REFUSALS: Record<string, string> = {
     not_found: 'This card has no rows to download.',
-    frame_unavailable: 'The data behind this card is no longer available.',
+    frame_unavailable: UNAVAILABLE,
     request_invalid:
         "This card's data cannot be written as Excel. Download it as CSV or Parquet instead.",
     internal_error: 'The file did not match the card, so it was not served. Try again later.',
     backend_timeout: 'The data took too long to prepare. Try again.',
 };
 
-/** The sentence shown when a card's download fails, by refusal code. */
-export const cardDownloadMessage = (code: string | null): string =>
-    (code && REFUSALS[code]) || 'Download unavailable right now. Try again.';
+// A pinned frame the slot has stopped serving. A live share's page draws
+// the slot's newest frame after a reload, so its sentence offers one. A
+// snapshot's frame, and the frame a Studio card's own export names, have no
+// newer version to reload into.
+const STALE_CODES = new Set(['frame_expired', 'frame_not_served']);
+const STALE_LIVE =
+    "This version of the card's data is no longer available. Reload the page for the newest data.";
+
+/** The sentence shown when a card's download fails, by refusal code. `live`
+ *  is true for a card of a live share. */
+export const cardDownloadMessage = (
+    code: string | null,
+    { live = false }: { live?: boolean } = {},
+): string => {
+    if (code && STALE_CODES.has(code)) {
+        return live ? STALE_LIVE : UNAVAILABLE;
+    }
+
+    return (code && REFUSALS[code]) || 'Download unavailable right now. Try again.';
+};
 
 /** A refused download, with the route's machine-readable code. */
 export class CardDownloadError extends Error {
     readonly code: string | null;
 
-    constructor(code: string | null) {
-        super(cardDownloadMessage(code));
+    constructor(code: string | null, { live = false }: { live?: boolean } = {}) {
+        super(cardDownloadMessage(code, { live }));
         this.name = 'CardDownloadError';
         this.code = code;
     }
@@ -137,15 +214,24 @@ const extensionOf = ({ format, bundle }: CardDataOptions): string => (bundle ? '
  * `shared` names the card on a share, the rows its slot serves. The file is
  * read whole, since a card is capped at 24 series of 500 points or 2,000
  * table rows. Any answer but a served file throws `CardDownloadError`, so a
- * refusal's body cannot be saved as the file.
+ * refusal's body cannot be saved as the file. A body that stops before its
+ * end, as a streamed share file does when the connection drops, throws one
+ * with no code, the failure a retry can outlive. The file is named as the
+ * answer's `Content-Disposition` names it. With `fileBase`, a shared card's
+ * route names the file `fileBase` with the format's extension, as a Library
+ * card's Download link names it (`pinnedDownloadHref`).
  */
 export const fetchCardData = async (
     ref: CardRef,
     options: CardDataOptions,
-    { shared, signal }: { shared?: SharedCardAddress | null; signal?: AbortSignal } = {},
+    {
+        shared,
+        signal,
+        fileBase,
+    }: { shared?: SharedCardAddress | null; signal?: AbortSignal; fileBase?: string } = {},
 ): Promise<{ blob: Blob; fileName: string }> => {
     const res = await fetch(
-        shared ? sharedCardDataUrl(shared, options) : cardDataUrl(ref, options),
+        shared ? sharedCardDataUrl(shared, options, fileBase) : cardDataUrl(ref, options),
         {
             signal,
         },
@@ -154,11 +240,25 @@ export const fetchCardData = async (
     if (!res.ok) {
         const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
 
-        throw new CardDownloadError(typeof body?.['code'] === 'string' ? body['code'] : null);
+        throw new CardDownloadError(typeof body?.['code'] === 'string' ? body['code'] : null, {
+            live: shared?.live ?? false,
+        });
+    }
+
+    let blob: Blob;
+
+    try {
+        blob = await res.blob();
+    } catch (error) {
+        if (signal?.aborted) {
+            throw error;
+        }
+
+        throw new CardDownloadError(null, { live: shared?.live ?? false });
     }
 
     return {
-        blob: await res.blob(),
+        blob,
         fileName: attachmentName(
             res.headers.get('content-disposition'),
             `${ref.component_id}.r${ref.revision}.${extensionOf(options)}`,

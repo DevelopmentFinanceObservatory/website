@@ -1,4 +1,5 @@
 import {
+    bodyBytes,
     readShareHistory,
     readSlotCard,
     readSlotFile,
@@ -7,6 +8,7 @@ import {
     type ServedEntry,
     type ShareRecord,
     type SharesBackend,
+    type SlotCard,
     type SlotPin,
 } from '../chat/apisShares.ts';
 import { type CanvasCard, type CanvasState, savedCanvasWidgetsOf } from '../chat/canvas.ts';
@@ -17,10 +19,11 @@ import type { CanvasBaseline } from './composition.ts';
 import type { OwedRemoval } from './owedRemovals.ts';
 import { asRecord } from '../asRecord.ts';
 import { dropEncodedLength, pick } from '../proxy/headers.ts';
-import { problem, type ProblemStatus } from '../proxy/problem.ts';
+import { problem, type ProblemStatus, requestInvalidProblem } from '../proxy/problem.ts';
 import {
     cachedCardLoad,
     type CardLoad,
+    isReadFailure,
     loadCards,
     readSlotTarget,
     servesTarget,
@@ -92,6 +95,10 @@ const LIVE_FILL_DEADLINE_MS = 10_000;
 
 // One export call: dfo-apis stops a component route at 30 seconds.
 const EXPORT_DEADLINE_MS = 35_000;
+
+// The longest a streamed export may run from the first read of its body,
+// however steadily the body comes.
+const STREAM_CEILING_MS = 10 * 60_000;
 
 // One deadline covers the component reads that check a new live share. 20
 // cards read four at a time are five rounds of reads of about 25 milliseconds.
@@ -579,7 +586,8 @@ export const readRecordView = async (
 
         // The browser fills every live data card outside `drawn` and
         // `unreadable` from the slot's current card, so a live card left
-        // undrawn here needs no name or pin.
+        // undrawn here needs no name, and no pin from the record. The embed
+        // adds the pins the Library's artifact page names (`withEmbedPins`).
         if (live) {
             if (load.state === 'absent') {
                 unreadable.push(id);
@@ -690,6 +698,26 @@ export const slotPinOfQuery = (query: URLSearchParams): { pin: SlotPin | null } 
     };
 };
 
+// A file name `slotDataResponse` takes in `name`: an artifact slug, with the
+// card's position after a hyphen where the artifact has more than one.
+const FILE_NAME = /^[a-z0-9][a-z0-9-]{0,127}$/;
+
+// The `bundle` values dfo-apis reads as a boolean, in any case: FastAPI
+// parses a `bool` query parameter through pydantic, which takes these.
+const BUNDLE_VALUES = new Map([
+    ...['1', 'true', 't', 'yes', 'y', 'on'].map((value) => [value, true] as const),
+    ...['0', 'false', 'f', 'no', 'n', 'off'].map((value) => [value, false] as const),
+]);
+
+/** The 400 `request_invalid` of a query that names some of the pin values
+ *  and not the others (`slotPinOfQuery` null). */
+export const pinInvalidResponse = (): Response =>
+    requestInvalidProblem(
+        'Pin the file with component_id, revision, spec_id and content_version, or with none.',
+        undefined,
+        NO_STORE,
+    );
+
 // dfo-apis' answer for a share id or slot it does not have, an empty slot,
 // or a note's slot.
 const isNoSlot = (error: unknown): boolean =>
@@ -703,13 +731,24 @@ const isNoSlot = (error: unknown): boolean =>
  * and `redrawn` when dfo-apis drew it on another, under dfo-apis' `ETag`
  * and `Cache-Control`; 304 when `ifNoneMatch` names that ETag; or 200 with
  * `{status: 'error', code, retryable?}`, so one failing card leaves the rest
- * of the page standing. With `pin`, the card and frame the page rendered
- * into a snapshot card's URL (`SharedView.pins`), the slot must answer that
- * card on that frame (`servesTarget`, as the page's own reads check), and
- * any other reply is `{status: 'error', code: 'backend_invalid'}`. The card
- * id names the card to its reader only, and the share record is not read.
- * Without `pin` the slot's answer is served as it comes, which for a
- * snapshot slot is the frame dfo-apis pinned.
+ * of the page standing. The card id names the card to its reader only, and
+ * the share record is not read.
+ *
+ * `pin` is the card and frame the page rendered into the card's URL
+ * (`SharedView.pins`). Without `liveFallback`, as for a snapshot's record
+ * pin or no pin, the route makes one read of the slot as it serves, which
+ * for a snapshot slot is the frame dfo-apis pinned, and names no pin to
+ * dfo-apis. With a pin, that answer must be the pin's card on the pin's
+ * frame (`servesTarget`, as the page's own reads check), and any other is
+ * `{status: 'error', code: 'backend_invalid'}`.
+ *
+ * With `liveFallback` and a pin, which a live card's URL carries for a pin
+ * the Library's artifact page names (`withEmbedPins`), the first read names
+ * the pin (`readSlotCard`), and an answer that serves it is the card. When
+ * that read fails for any reason, or answers another card or frame, the
+ * route reads the slot once more without the pin and answers that reply as
+ * the live card, current or redrawn, so the card draws live data. Only a
+ * failure of that second read is the card's error.
  */
 export const slotRefreshResponse = async (
     deps: SlotDeps,
@@ -717,6 +756,7 @@ export const slotRefreshResponse = async (
     slot: number | null,
     ifNoneMatch: string | null = null,
     pin: SlotPin | null = null,
+    { liveFallback = false }: { liveFallback?: boolean } = {},
 ): Promise<Response> => {
     const shares = { ...deps.shares, signal: AbortSignal.timeout(REFRESH_DEADLINE_MS) };
 
@@ -724,8 +764,7 @@ export const slotRefreshResponse = async (
         return notFound();
     }
 
-    try {
-        const served = await readSlotCard(shares, shareId, slot, { ifNoneMatch });
+    const answer = (served: SlotCard): Response => {
         const headers = new Headers({ 'Cache-Control': served.cacheControl ?? 'no-cache' });
 
         if (served.etag) {
@@ -737,16 +776,40 @@ export const slotRefreshResponse = async (
         }
 
         const { card, frame } = componentReadOf(served.body);
-
-        if (pin && !servesTarget({ slot, ...pin }, served, card)) {
-            return Response.json({ status: 'error', code: 'backend_invalid' } satisfies CardError, {
-                headers: NO_STORE,
-            });
-        }
-
         const status = sameFrame(frame, drawnFrame(card)) ? 'current' : 'redrawn';
 
         return Response.json({ status, card }, { headers });
+    };
+    const serves = (served: SlotCard): boolean =>
+        !pin ||
+        !served.body ||
+        servesTarget({ slot, ...pin }, served, componentReadOf(served.body).card);
+
+    try {
+        if (pin && liveFallback) {
+            try {
+                const named = await readSlotCard(shares, shareId, slot, { ifNoneMatch, pin });
+
+                if (serves(named)) {
+                    return answer(named);
+                }
+            } catch (error) {
+                // A failed pinned read falls back to the live card.
+                if (!isReadFailure(error)) {
+                    throw error;
+                }
+            }
+
+            return answer(await readSlotCard(shares, shareId, slot, { ifNoneMatch }));
+        }
+
+        const served = await readSlotCard(shares, shareId, slot, { ifNoneMatch });
+
+        return serves(served)
+            ? answer(served)
+            : Response.json({ status: 'error', code: 'backend_invalid' } satisfies CardError, {
+                  headers: NO_STORE,
+              });
     } catch (error) {
         return isNoSlot(error) ? notFound() : Response.json(errorOf(error), { headers: NO_STORE });
     }
@@ -758,62 +821,318 @@ const EXPORT_HEADERS = ['content-type', 'content-disposition', 'content-length']
 // format it cannot write, or rows that are gone.
 export const REQUEST_REFUSALS = [400, 404, 422] as const satisfies readonly ProblemStatus[];
 
-const noFile = (
-    { code, retryable }: { code: string; retryable?: boolean },
-    status: ProblemStatus = 502,
-): Response =>
-    problem({
-        status,
-        code,
-        detail: 'The card has no data file to serve.',
-        retryable: retryable === true,
-        headers: NO_STORE,
-    });
+// The statuses a data file's refusal answers under as dfo-apis gave them:
+// the request refusals, and 410, a slot or frame gone for good.
+export const PASSED_REFUSALS = [
+    ...REQUEST_REFUSALS,
+    410,
+] as const satisfies readonly ProblemStatus[];
+
+type Failure = { code: string; retryable?: boolean; status?: number; retryAfterS?: number };
 
 /**
- * `GET /api/share/[id]/cards/[cardId]/data?slot=&format=&bundle=`. 404
- * without a slot. The rows of the card slot `slot` draws, on the frame the
- * slot serves (for a live share, the newest; for a snapshot, the one
- * pinned), in every format and as a bundle or a bare file, from dfo-apis'
- * slot data route. The route's
+ * A data file route's answer to a failed read: a refusal dfo-apis made of
+ * the request itself (`PASSED_REFUSALS`), `frame_not_served` (404) and
+ * `frame_expired` (410) among them, under its own status, a 429 with its
+ * `Retry-After`, and 502 for any other fault. Never stored, so a browser
+ * does not save it as the file.
+ */
+export const readFailureResponse = ({
+    code,
+    status,
+    retryable,
+    retryAfterS,
+}: Failure): Response => {
+    const answer =
+        status === 429 ? 429 : (PASSED_REFUSALS.find((refusal) => refusal === status) ?? 502);
+
+    return problem({
+        status: answer,
+        code,
+        detail:
+            answer === 429
+                ? 'Too many downloads. Try again shortly.'
+                : answer === 502
+                  ? "The card's data file could not be read."
+                  : 'The card has no data file to serve.',
+        retryable: retryable === true,
+        headers: {
+            ...NO_STORE,
+            ...(answer === 429 && retryAfterS !== undefined
+                ? { 'Retry-After': String(retryAfterS) }
+                : {}),
+        },
+    });
+};
+
+/**
+ * A pinned data file's check, run before the file is read: null when slot
+ * `slot` of the share serves `pin`'s card on the pin's frame, else the
+ * failure the data route answers (`readFailureResponse`). A failed read may
+ * throw its `SharesError` or `BackendError` instead. The data route's file
+ * carries no frame of its own, so this check is what holds dfo-apis to the
+ * pin.
+ */
+export type PinCheck = (
+    shares: SharesBackend,
+    slot: number,
+    pin: SlotPin,
+) => Promise<Failure | null>;
+
+/** The `PinCheck` a card's load on the pin gives: null for a load that
+ *  draws rows, 404 `not_found` for one that draws none (a note, or no
+ *  values on the pin's frame), as the share's CSV route answers it, and the
+ *  failure otherwise. A refusal keeps its status when it is one of
+ *  `PASSED_REFUSALS` and is 404 `not_found` otherwise, `backend_invalid`
+ *  with no status included, since the card has no data to serve and asking
+ *  again will not change that. A reply of another card or frame is
+ *  `unavailable` with `backend_invalid` (`servesTarget`). */
+export const pinLoadFailure = (load: CardLoad): Failure | null => {
+    switch (load.state) {
+        case 'refused':
+            return PASSED_REFUSALS.some((status) => status === load.status)
+                ? { code: load.code, status: load.status, retryable: false }
+                : { code: 'not_found', status: 404 };
+        case 'unavailable':
+            return load;
+        case 'absent':
+            return { code: 'not_found', status: 404 };
+        case 'drawn':
+            return load.facts.rows.length ? null : { code: 'not_found', status: 404 };
+    }
+};
+
+/** The `PinCheck` of share `shareId` by an uncached read of the slot's card
+ *  on the pin: 502 `backend_invalid` for a reply of another card or frame
+ *  (`servesTarget`). */
+export const slotPinCheck =
+    (shareId: string): PinCheck =>
+    async (shares, slot, pin) => {
+        const read = await readSlotCard(shares, shareId, slot, { pin });
+
+        return read.body !== null &&
+            servesTarget({ slot, ...pin }, read, componentReadOf(read.body).card)
+            ? null
+            : { code: 'backend_invalid' };
+    };
+
+/** `body` as it streams, read from upstream only as its reader asks, and
+ *  erroring with a `TimeoutError` when a read waits `idleMs` for the next
+ *  chunk or the stream runs `ceilingMs` from its first read, either of
+ *  which also calls `abort` to stop the read upstream. Each chunk starts
+ *  the idle wait afresh, and a reader that reads slowly never trips it. */
+const timeBounded = (
+    body: ReadableStream<Uint8Array>,
+    { idleMs, ceilingMs }: { idleMs: number; ceilingMs: number },
+    abort: (reason: unknown) => void,
+): ReadableStream<Uint8Array> => {
+    const reader = body.getReader();
+    let ceiling: ReturnType<typeof setTimeout> | undefined;
+    let ended = false;
+    const end = () => {
+        ended = true;
+        clearTimeout(ceiling);
+    };
+    const timeOut = (controller: ReadableStreamDefaultController<Uint8Array>, reason: unknown) => {
+        if (ended) {
+            return;
+        }
+
+        end();
+        controller.error(reason);
+        abort(reason);
+        reader.cancel(reason).catch(() => {});
+    };
+
+    return new ReadableStream<Uint8Array>(
+        {
+            pull: async (controller) => {
+                // The ceiling starts with the first read, so a body nobody
+                // reads holds no timer.
+                ceiling ??= setTimeout(
+                    () =>
+                        timeOut(
+                            controller,
+                            new DOMException('The export ran too long.', 'TimeoutError'),
+                        ),
+                    ceilingMs,
+                );
+
+                const stall = new DOMException('The export stalled.', 'TimeoutError');
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                const stalled = new Promise<never>((_resolve, reject) => {
+                    timer = setTimeout(() => reject(stall), idleMs);
+                });
+
+                try {
+                    const next = await Promise.race([reader.read(), stalled]);
+
+                    // The ceiling errored the stream while this read waited.
+                    if (ended) {
+                        return;
+                    }
+
+                    if (next.done) {
+                        end();
+                        controller.close();
+                    } else {
+                        controller.enqueue(next.value);
+                    }
+                } catch (error) {
+                    if (error === stall) {
+                        timeOut(controller, stall);
+                    } else if (!ended) {
+                        end();
+                        controller.error(error);
+                    }
+                } finally {
+                    clearTimeout(timer);
+                }
+            },
+            cancel: (reason) => {
+                end();
+
+                return reader.cancel(reason);
+            },
+        },
+        // Nothing is read from dfo-apis before the reader asks for it.
+        { highWaterMark: 0 },
+    );
+};
+
+/**
+ * `GET /api/share/[id]/cards/[cardId]/data?slot=&format=&bundle=[&component_id=&revision=&spec_id=&content_version=][&name=]`.
+ * 404 without a slot. The rows of the card slot `slot` draws, in every
+ * format and as a bundle or a bare file, from dfo-apis' slot data route: on
+ * the frame the slot serves (for a live share, the newest; for a snapshot,
+ * the one pinned), or, with all four pin values, on that card and frame,
+ * which dfo-apis serves only when the slot served the card on it (404
+ * `frame_not_served` otherwise, 410 `frame_expired` for a frame DFO no
+ * longer holds). A pinned request first runs `checkPin`, which the route
+ * gives, and a refusal answers as `readFailureResponse` maps it, with no file
+ * read: 502 `backend_invalid` for a slot that serves another card or frame.
+ * Some of the four without the others, or a revision that
+ * is not a whole number from 1, is 400 `request_invalid` (`pinInvalidResponse`). The route's
  * defaults are the component export's (a CSV bundle), and the request names
  * both explicitly, so the file is the one the browser asked for. dfo-apis
  * refuses a format or bundle it cannot write (JSON as a bundle, or an
- * unknown format) with 400. A download that cannot be served answers a
- * problem document under an error status, so a browser does not save it as
- * the file.
+ * unknown format) with 400, and any refusal answers as `readFailureResponse`
+ * maps it. `bundle` takes the values dfo-apis reads as a boolean
+ * (`1`, `true`, `yes`, `on` and their opposites, in any case) and goes on as
+ * `true` or `false`; any other value is 400 `request_invalid`. With `name`,
+ * the file is served as an attachment named `name`
+ * with the format's extension, or `.zip` for a bundle, so a Library page's
+ * link saves every format under its CSV's name; a `name` outside
+ * lower-case letters, digits and hyphens is 400 `request_invalid`. The file
+ * streams through as dfo-apis sends it, since a bundle can hold 250,000 rows: `EXPORT_DEADLINE_MS` covers the pin check and the wait
+ * for dfo-apis' headers, and then bounds each wait for the body's next chunk
+ * (`timeBounded`), so a body that stalls errors and its read is aborted. A
+ * body that keeps coming streams for up to `STREAM_CEILING_MS`, ten
+ * minutes from its first read, and then errors and its read is aborted. With `whole`,
+ * the deadline covers the whole file, read before it is served, and one cut
+ * off answers an error: /library/<slug>/data.csv serves through this so,
+ * since its file may be cached publicly.
  */
 export const slotDataResponse = async (
     deps: SlotDeps,
     shareId: string,
     query: URLSearchParams,
+    checkPin: PinCheck,
+    { whole = false }: { whole?: boolean } = {},
 ): Promise<Response> => {
-    const shares = { ...deps.shares, signal: AbortSignal.timeout(EXPORT_DEADLINE_MS) };
     const slot = slotOfQuery(query.get('slot'));
+    const pinned = slotPinOfQuery(query);
 
     if (slot === null) {
         return notFound();
     }
 
+    if (!pinned) {
+        return pinInvalidResponse();
+    }
+
+    const { pin } = pinned;
+    const name = query.get('name');
+
+    if (name !== null && !FILE_NAME.test(name)) {
+        return requestInvalidProblem(
+            'Name the file with lower-case letters, digits and hyphens.',
+            undefined,
+            NO_STORE,
+        );
+    }
+
+    const bundle = BUNDLE_VALUES.get((query.get('bundle') ?? 'true').toLowerCase());
+
+    if (bundle === undefined) {
+        return requestInvalidProblem('Give bundle as true or false.', undefined, NO_STORE);
+    }
+
+    const format = query.get('format') ?? 'csv';
+    // A streamed file's deadline is a timer cleared once its headers arrive,
+    // and its controller stops the body's read once the body stalls.
+    const streamed = whole ? null : new AbortController();
+    const timer =
+        streamed &&
+        setTimeout(
+            () => streamed.abort(new DOMException('The export timed out.', 'TimeoutError')),
+            EXPORT_DEADLINE_MS,
+        );
+    const shares = {
+        ...deps.shares,
+        signal: streamed?.signal ?? AbortSignal.timeout(EXPORT_DEADLINE_MS),
+    };
+
     try {
+        const refused = pin && (await checkPin(shares, slot, pin));
+
+        if (refused) {
+            return readFailureResponse(refused);
+        }
+
         const upstream = await readSlotFile(shares, shareId, slot, {
-            format: query.get('format') ?? 'csv',
-            bundle: query.get('bundle') ?? 'true',
+            format,
+            bundle: String(bundle),
+            pin,
+            stream: streamed !== null,
         });
         const headers = new Headers(NO_STORE);
 
         pick(upstream.headers, EXPORT_HEADERS, headers);
         dropEncodedLength(upstream.headers, headers);
 
-        return new Response(upstream.body, { headers });
+        if (name !== null) {
+            headers.set(
+                'content-disposition',
+                `attachment; filename="${name}.${bundle ? 'zip' : format}"`,
+            );
+        }
+
+        if (!streamed) {
+            return new Response(await bodyBytes(upstream), { headers });
+        }
+
+        return new Response(
+            upstream.body &&
+                timeBounded(
+                    upstream.body,
+                    { idleMs: EXPORT_DEADLINE_MS, ceilingMs: STREAM_CEILING_MS },
+                    (reason) => streamed.abort(reason),
+                ),
+            { headers },
+        );
     } catch (error) {
         if (!(error instanceof BackendError || error instanceof SharesError)) {
             throw error;
         }
 
-        const status = REQUEST_REFUSALS.find((refusal) => refusal === error.status) ?? 502;
-
-        return noFile(error, status);
+        return readFailureResponse(error);
+    } finally {
+        // The headers are in hand, or the read failed: the body streams on,
+        // bounded by `timeBounded`.
+        if (timer) {
+            clearTimeout(timer);
+        }
     }
 };
 

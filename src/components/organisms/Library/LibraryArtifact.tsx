@@ -6,7 +6,7 @@ import ArtifactEmbed from './ArtifactEmbed';
 import ArtifactToc from './ArtifactToc';
 import EditArtifact from './EditArtifact';
 import styles from './LibraryArtifact.module.scss';
-import { LibraryChartData } from './LibraryChartData';
+import { downloadName, LibraryChartData } from './LibraryChartData';
 import { KIND_ICONS, StatusBadge, TopicTags } from './parts';
 import ShareButton from './ShareButton';
 
@@ -30,6 +30,7 @@ import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
 import { libraryEmbedText, libraryEmbedTextPath } from '@/lib/library/embedCode';
 import { parseProse } from '@/lib/library/prose';
 import { dataThroughText } from '@/lib/studio/dataThrough';
+import { embedPinsOf } from '@/lib/studio/embedHost';
 
 const pad = (index: number) => String(index + 1).padStart(2, '0');
 
@@ -142,6 +143,14 @@ const LibraryArtifact = ({
             : null;
     const studioHref =
         artifact.kind === 'data' ? `/data?share=${artifact.shareId}` : `/s/${artifact.shareId}`;
+    // A page of one card shows its data download in the bar under it, and a
+    // page of several shows each card's in its data section.
+    const single = artifact.kind !== 'canvas' && artifact.kind !== 'data' && chartData.length === 1;
+    const [first] = chartData;
+    const rowDownload =
+        single && first?.download && first.csvHref
+            ? { data: first.download, href: first.csvHref, name: downloadName(first) }
+            : null;
     const sections = [
         { id: 'artifact', label: 'Artifact' },
         ...(artifact.content
@@ -187,6 +196,8 @@ const LibraryArtifact = ({
                             shareId={artifact.shareId}
                             title={artifact.title}
                             canvas={artifact.kind === 'canvas'}
+                            pins={embedPinsOf(chartData)}
+                            download={rowDownload}
                             fallback={libraryEmbedText(artifact, chartData, {
                                 complete: chartsComplete,
                                 credits: chartCredits,
@@ -195,7 +206,7 @@ const LibraryArtifact = ({
                         />
                     )}
                     {chartData.map((data) => (
-                        <LibraryChartData key={data.id} data={data} />
+                        <LibraryChartData key={data.id} data={data} downloadInRow={single} />
                     ))}
                 </div>
 

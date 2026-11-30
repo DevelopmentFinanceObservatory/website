@@ -1,16 +1,26 @@
 import type { NextRequest } from 'next/server';
 
 import { slotDepsFor } from '@/lib/chat/shareStore';
+import { cachedPinCheck } from '@/lib/library/chartData';
 import { slotDataResponse } from '@/lib/studio/slotCards';
 
 type Context = { params: Promise<{ id: string; cardId: string }> };
 
-// GET /api/share/<id>/cards/<cardId>/data?slot=<n>&format=&bundle= → a file
-// The rows behind the card slot n of a share draws, on the frame the slot
-// serves now, streamed from dfo-apis. Public, like the link itself; 404
-// without a slot. See src/lib/studio/slotCards.
+// GET /api/share/<id>/cards/<cardId>/data?slot=<n>&format=&bundle=
+//     [&component_id=&revision=&spec_id=&content_version=][&name=] → a file
+// The rows behind the card slot n of a share draws, streamed from dfo-apis as
+// they arrive: on the frame the slot serves now, or, with all four
+// pin values, on that card and frame, checked through the share's cached
+// card loads (`cachedPinCheck` in src/lib/library/chartData). Public, like
+// the link itself; 404 without a slot. See `slotDataResponse` in
+// src/lib/studio/slotCards.
 export const GET = async (request: NextRequest, { params }: Context) => {
     const { id } = await params;
 
-    return slotDataResponse(slotDepsFor(request.headers), id, request.nextUrl.searchParams);
+    return slotDataResponse(
+        slotDepsFor(request.headers),
+        id,
+        request.nextUrl.searchParams,
+        cachedPinCheck(id),
+    );
 };

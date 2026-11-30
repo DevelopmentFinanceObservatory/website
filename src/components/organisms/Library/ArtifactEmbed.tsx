@@ -4,10 +4,13 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import styles from './ArtifactEmbed.module.scss';
 import EmbedFrame from './EmbedFrame';
+import { LibraryCardDownload } from './LibraryCardDownload';
 
 import Button from '@/components/atoms/Button/Button';
 import CodeBox from '@/components/molecules/CodeBox/CodeBox';
 import { useEmbedFallback } from '@/hooks/useEmbedFallback';
+import type { SlotPin } from '@/lib/chat/apisShares';
+import type { LibraryChartData } from '@/lib/library/chartData';
 import {
     type EmbedFoot,
     embedFootAck,
@@ -51,11 +54,15 @@ const useFrameHeight = (frameRef: React.RefObject<HTMLIFrameElement | null>) => 
 
 /**
  * A chart, table, key number or canvas artifact, drawn by its share's embed
- * with a bar under it. The bar says how recent a live artifact's data is,
+ * with a bar under it. `pins` names the frame the page served for each live
+ * card, which the embed draws, so the chart shows the values the page's
+ * table and download hold (lib/studio/embedHost). The bar says how recent a live artifact's data is,
  * the line the embed draws at its own foot on any other page. The embed
  * hides that line once this page answers its foot (lib/studio/embedHost).
- * Download image writes a card's PNG as Studio's card download does. A
- * canvas has no one card to photograph and offers none. Embed shows the code
+ * `download`, a single card's data download, comes first in the bar, then
+ * Download image, which writes a card's PNG as Studio's card download does.
+ * A canvas has no one card to download or photograph and offers neither;
+ * each card's data section carries its download. Embed shows the code
  * that puts the share on another page, at its content's natural height plus
  * the embed's live strip, followed by `fallback`: the text and links a host
  * page keeps in its own HTML (lib/library/embedCode). While `fallback` is
@@ -67,6 +74,8 @@ const ArtifactEmbed = ({
     shareId,
     title,
     canvas,
+    pins,
+    download,
     fallback,
     fallbackPath,
     className,
@@ -74,6 +83,12 @@ const ArtifactEmbed = ({
     shareId: string;
     title: string;
     canvas: boolean;
+    pins: Record<string, SlotPin>;
+    download: {
+        data: NonNullable<LibraryChartData['download']>;
+        href: string;
+        name: string;
+    } | null;
     fallback: EmbedFallback;
     fallbackPath: string;
     className: string;
@@ -140,7 +155,7 @@ const ArtifactEmbed = ({
         <>
             <EmbedFrame
                 className={className}
-                src={hostEmbedPath(shareId)}
+                src={hostEmbedPath(shareId, pins)}
                 title={title}
                 frameRef={frameRef}
                 onHeight={setContentHeight}
@@ -157,6 +172,15 @@ const ArtifactEmbed = ({
                     )}
                 </p>
                 <div className={styles.actions}>
+                    {download && (
+                        <LibraryCardDownload
+                            download={download.data}
+                            href={download.href}
+                            name={download.name}
+                            bordered
+                            buttonClassName={styles.action}
+                        />
+                    )}
                     {!canvas && (
                         <Button
                             variant="bordered"

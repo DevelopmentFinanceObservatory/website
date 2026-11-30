@@ -51,8 +51,11 @@ const settledOf = (held: Widget | undefined, outcome: LiveCardOutcome): Settled 
  * own read would leave it; neither is asked for. Each
  * card to fill is asked for
  * through `GET /api/share/[id]/cards/[cardId]/refresh?slot=`, from the slot
- * `share.slots` names for it, with the pin `share.pins` names for an
- * undrawn snapshot card, and drawn as soon as its own answer arrives.
+ * `share.slots` names for it, with the pin `share.pins` names for it (an
+ * undrawn snapshot card's record pin, or, in an embed the Library's
+ * artifact page frames, the frame the page served for a live card), and
+ * drawn as soon as its own answer arrives. A live card whose pin dfo-apis
+ * refuses is drawn on the slot's current card.
  *
  * Returns the widgets to render, with every filled card drawn in place of
  * its held one, and the canvas's state for the card components, whose
@@ -82,6 +85,7 @@ export const useLiveCards = (
     const unreadableIds = fill?.unreadableIds ?? [];
     const slots = share?.slots;
     const pins = share?.pins;
+    const live = fill?.snapshot === false;
     const [settled, setSettled] = useState<Record<string, Settled>>({});
     // The effect follows which cards are on the canvas, not the array's
     // identity, which changes on every render.
@@ -109,12 +113,13 @@ export const useLiveCards = (
             cardIds: JSON.parse(cardKey) as string[],
             slots,
             pins,
+            live,
             signal: controller.signal,
             onSettled: settle,
         });
 
         return () => controller.abort();
-    }, [shareId, cardKey, slots, pins]);
+    }, [shareId, cardKey, slots, pins, live]);
 
     if (!shareId) {
         return { widgets, live: undefined };
@@ -137,6 +142,7 @@ export const useLiveCards = (
             cardIds: [cardId],
             slots,
             pins,
+            live,
             signal,
             onSettled: (id, outcome) =>
                 setSettled((prev) => ({ ...prev, [id]: settledOf(held, outcome) })),

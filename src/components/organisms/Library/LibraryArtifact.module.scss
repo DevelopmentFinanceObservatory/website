@@ -165,7 +165,7 @@
         cursor: pointer;
     }
 
-    // The lead, source line and CSV link, a step under the summary.
+    // The lead, source line and note, a step under the summary.
     p {
         @include font-size(13px, 1.45);
 
@@ -173,10 +173,15 @@
         color: var(--color-stone);
     }
 
-    a {
+    p a {
         color: var(--color-charcoal);
         text-decoration: underline;
     }
+}
+
+// A canvas card's download, drawn as the action row draws it.
+.dataDownload {
+    margin-top: rem(10);
 }
 
 .dataBox {

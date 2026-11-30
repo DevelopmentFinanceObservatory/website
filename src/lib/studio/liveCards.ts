@@ -35,9 +35,13 @@ import type { FactSummary } from './wire.ts';
 /** What a share page hands `Studio` or `EmbedView`. `undrawn` names the
  *  snapshot cards the server could not draw, which the browser asks the
  *  refresh route for. It is empty for a live share. `pins` names the card
- *  and frame the share's record pins for each undrawn card, which its
- *  refresh URL carries, so the route checks the slot's answer against what
- *  the page rendered. `drawn` names the live cards the server drew on
+ *  and frame each pinned card is drawn on, which its refresh URL carries,
+ *  so the route checks the slot's answer against what the page rendered:
+ *  for a snapshot, the frame the share's record pins for each undrawn card,
+ *  and for a live share's embed, the frame the Library's artifact page
+ *  served for each live card it names (`withEmbedPins` in embedHost). A
+ *  live card's refused pin draws the slot's current card, and a snapshot's
+ *  shows its error. `drawn` names the live cards the server drew on
  *  current data, which the browser leaves as they are. `unreadable` names
  *  the live cards the server read whose slot's card draws nothing, which
  *  the canvas shows as failed (`card_unreadable`) with no read of its own.
@@ -341,14 +345,22 @@ const readAnswer = (ok: boolean, answer: unknown): LiveCardOutcome => {
     return failure(LIVE_CLIENT_CODES.invalid);
 };
 
+/** The refresh route's query that has a refused pin of a live card drawn on
+ *  the slot's current card (`slotRefreshResponse`'s `liveFallback`). */
+export const LIVE_FALLBACK_PARAM = 'fallback';
+export const LIVE_FALLBACK_VALUE = 'live';
+
 /** The refresh route for one card, with the slot that draws it when the
- *  page knows one, and the card and frame a snapshot card must be drawn on
- *  (`pin`). The route answers 404 without a slot. */
+ *  page knows one, and the card and frame the card must be drawn on
+ *  (`pin`). A pinned card of a live share (`live`) also names the fallback,
+ *  so a pin dfo-apis refuses draws the slot's current card. The route
+ *  answers 404 without a slot. */
 export const refreshUrl = (
     shareId: string,
     cardId: string,
     slot?: number,
     pin?: SlotPin,
+    { live = false }: { live?: boolean } = {},
 ): string => {
     const query = new URLSearchParams({
         ...(slot === undefined ? {} : { slot: String(slot) }),
@@ -358,6 +370,7 @@ export const refreshUrl = (
                   revision: String(pin.card.revision),
                   spec_id: pin.frame.spec_id,
                   content_version: pin.frame.content_version,
+                  ...(live ? { [LIVE_FALLBACK_PARAM]: LIVE_FALLBACK_VALUE } : {}),
               }
             : {}),
     }).toString();
@@ -385,7 +398,7 @@ const askOnce = async (
 };
 
 /**
- * Refresh the named cards of a live share, each from the slot `slots` names
+ * Refresh the named cards of a share, each from the slot `slots` names
  * for it and on the pin `pins` names for it, if any, `LIVE_REFRESH_CONCURRENCY` requests at a time, and report each card through `onSettled` as soon as
  * its own answer arrives. Every failure, and any answer outside the route's
  * contract, is that card's `error` outcome. After `signal` aborts nothing
@@ -398,6 +411,7 @@ export const refreshLiveCards = async (
         cardIds,
         slots = {},
         pins = {},
+        live = false,
         signal,
         onSettled,
     }: {
@@ -405,6 +419,9 @@ export const refreshLiveCards = async (
         cardIds: string[];
         slots?: Record<string, number>;
         pins?: Record<string, SlotPin>;
+        // The share is live, so a pinned card's refused pin draws the
+        // slot's current card (`refreshUrl`).
+        live?: boolean;
         signal: AbortSignal;
         onSettled: (cardId: string, outcome: LiveCardOutcome) => void;
     },
@@ -414,7 +431,11 @@ export const refreshLiveCards = async (
     await Promise.all(
         cardIds.map(async (cardId) => {
             const outcome = await gate(() =>
-                askOnce(deps, refreshUrl(shareId, cardId, slots[cardId], pins[cardId]), signal),
+                askOnce(
+                    deps,
+                    refreshUrl(shareId, cardId, slots[cardId], pins[cardId], { live }),
+                    signal,
+                ),
             );
 
             if (!signal.aborted) {

@@ -3,23 +3,39 @@ import test, { beforeEach } from 'node:test';
 
 // Before chartData.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
-import { ownerShareWrite, SharesError, type SharesBackend } from '../../chat/apisShares.ts';
+import { ownerShareWrite, readShareRecord, type SharesBackend } from '../../chat/apisShares.ts';
 import type { ShareTokenDb } from '../../chat/shareTokens.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from '../../studio/test/fixtures/component-read.ts';
 import describedChart from '../../studio/test/fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 import computedCredited from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
 import computedOlder from '../../studio/test/fixtures/descriptions/description-computed-quotient.json' with { type: 'json' };
 import { recentRows, withRowBudget } from '../../share/cardFacts.ts';
+import {
+    embedPinsOf,
+    embedPinsOfQuery,
+    hostEmbedPath,
+    withEmbedPins,
+} from '../../studio/embedHost.ts';
+import {
+    LIVE_FALLBACK_PARAM,
+    LIVE_FALLBACK_VALUE,
+    refreshLiveCards,
+    type LiveCardOutcome,
+} from '../../studio/liveCards.ts';
+import {
+    sharedViewOfRecord,
+    slotOfQuery,
+    slotPinOfQuery,
+    slotRefreshResponse,
+} from '../../studio/slotCards.ts';
 import type { LibraryCardCite } from '../artifact.ts';
 import {
     chartDataOf,
     libraryChartData,
     libraryChartRead,
-    libraryCsvQuery,
     libraryCsvResponse,
     libraryEmbedTextResponse,
     libraryShareTag,
-    readFailureResponse,
 } from '../chartData.ts';
 
 const artifact = {
@@ -41,17 +57,9 @@ const CARD = { component_id: 'cmp_test', revision: 2 };
 const pinned = (frame: Frame, query: Record<string, string> = {}) =>
     `${CSV}?${new URLSearchParams({ ...query, component_id: CARD.component_id, revision: String(CARD.revision), ...frame })}`;
 
-// The CSV route's arguments for a link of the page.
-const csvQuery = (href: string) => {
-    const query = libraryCsvQuery(new URL(href, ORIGIN).searchParams);
-
-    assert.ok(query, href);
-
-    return query;
-};
-
-// A CSV request pinned to `frame` and the test's card.
-const pinOn = (frame: Frame) => ({ card: CARD, frame });
+// The CSV route's answer to `href`, a link of the page.
+const csvOf = (shares: SharesBackend, href: string, { open = true }: { open?: boolean } = {}) =>
+    libraryCsvResponse(shares, artifact, new URL(href, ORIGIN).searchParams, { open });
 const countries = [
     { ref: 'country/KEN', label: 'Kenya', value: 91.127 },
     { ref: 'country/LBR', label: 'Liberia', value: 0 },
@@ -403,11 +411,20 @@ const shownChart = (sources: { name: string; url: string | null; licence: string
     slot: 1,
     card: CARD,
     frame: DATASET_FRAME,
+    held: {
+        kind: 'chart' as const,
+        id: 'a',
+        chartType: 'line' as const,
+        title: '',
+        categories: [],
+        series: [],
+    },
     title: 'Chart',
     measure: null,
     lead: null,
     dataDate: null,
     dateModified: null,
+    live: true,
     rows: [{ series: 'Kenya', period: '2023', value: 1, unit: 'USD' }],
     seriesHeading: 'Country' as const,
     sources: sources.map((source) => ({ key: source.name, ...source })),
@@ -576,8 +593,7 @@ test('the pinned CSV serves the frame the page showed from any server after the 
         },
     };
     const [page] = await libraryChartData(shares, artifact, ORIGIN);
-    const csv = (href: string) =>
-        libraryCsvResponse(shares, artifact, { ...csvQuery(href), open: true });
+    const csv = (href: string) => csvOf(shares, href);
 
     assert.ok(page?.csvHref && page.dataset);
     assert.equal(page.csvHref, pinned(DATASET_FRAME));
@@ -598,27 +614,31 @@ test('the pinned CSV serves the frame the page showed from any server after the 
             response.headers.get('content-type'),
             response.headers.get('cache-control'),
             response.headers.get('link'),
+            response.headers.get('content-disposition'),
         ],
         [
             'text/csv; charset=utf-8',
             'public, max-age=300, must-revalidate',
             `<${ORIGIN}/library/health-expenditure>; rel="cite-as"`,
+            // The page's download saves under the same name.
+            `attachment; filename="${page.download?.fileBase}.csv"`,
         ],
     );
     assert.equal(
         await response.text(),
         `slot 2 on ${DATASET_FRAME.spec_id}@${DATASET_FRAME.content_version}\r\n`,
     );
-    assert.deepEqual(reads, [DATASET_FRAME]);
-
-    // The card read and the file read name the card and frame of the link.
+    // The share's data route reads the card and then the file, each naming
+    // the card and frame of the link.
     const pin = `component_id=cmp_test&revision=2&spec_id=${DATASET_FRAME.spec_id}&content_version=${DATASET_FRAME.content_version}`;
 
+    assert.deepEqual(reads, [DATASET_FRAME]);
     assert.deepEqual(queries, [`2?${pin}`, `2/data?format=csv&bundle=false&${pin}`]);
 
-    // The frame entry the pinned read filled serves the next request.
-    await (await csv(page.csvHref)).text();
-    assert.deepEqual(reads, [DATASET_FRAME]);
+    // A second download of the card on the same frame reads only the file.
+    queries.length = 0;
+    assert.equal((await csv(page.csvHref)).status, 200);
+    assert.deepEqual(queries, [`2/data?format=csv&bundle=false&${pin}`]);
 
     // The unpinned address reads the file on the frame the slot serves now.
     const current = await csv(CSV);
@@ -626,9 +646,98 @@ test('the pinned CSV serves the frame the page showed from any server after the 
     assert.equal(await current.text(), 'slot 2 on none\r\n');
 });
 
-for (const [label, refusal, expected] of [
-    ['a frame the slot never served answers 404', 404, 'frame_not_served'],
-    ['a frame DFO no longer holds answers 410', 410, 'frame_expired'],
+test("the page's embed draws the frame its download serves after the slot moves on", async () => {
+    let moved = false;
+    const shares = backend('live', (frame) =>
+        Response.json(
+            frame
+                ? slotBody('2023', 'unknown', barChart('2023'), frame)
+                : moved
+                  ? slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME)
+                  : slotBody('2023', 'unknown'),
+        ),
+    );
+    const [page] = await libraryChartData(shares, artifact, ORIGIN);
+    const pin = page?.download?.shared.pin;
+
+    assert.deepEqual(pin, { card: CARD, frame: DATASET_FRAME });
+
+    // The slot moves on before the browser loads the page's embed.
+    moved = true;
+
+    const src = new URL(hostEmbedPath(artifact.shareId, embedPinsOf([page])), ORIGIN);
+    const view = withEmbedPins(
+        await sharedViewOfRecord({ shares }, await readShareRecord(shares, artifact.shareId)),
+        embedPinsOfQuery(src.searchParams.getAll('pin')),
+    );
+    // The embed's browser, whose refresh route reads dfo-apis.
+    const asked: URLSearchParams[] = [];
+    const outcomes: LiveCardOutcome[] = [];
+
+    await refreshLiveCards(
+        {
+            fetch: async (input) => {
+                const query = new URL(String(input), ORIGIN).searchParams;
+
+                asked.push(query);
+
+                return slotRefreshResponse(
+                    { shares },
+                    artifact.shareId,
+                    slotOfQuery(query.get('slot')),
+                    null,
+                    slotPinOfQuery(query)?.pin ?? null,
+                    { liveFallback: query.get(LIVE_FALLBACK_PARAM) === LIVE_FALLBACK_VALUE },
+                );
+            },
+        },
+        {
+            shareId: view.id,
+            cardIds: ['health'],
+            slots: view.slots,
+            pins: view.pins,
+            live: view.live,
+            signal: new AbortController().signal,
+            onSettled: (_cardId, outcome) => outcomes.push(outcome),
+        },
+    );
+
+    assert.deepEqual(
+        asked.map((query) => slotPinOfQuery(query)?.pin),
+        [pin],
+    );
+
+    const [outcome] = outcomes;
+
+    assert.ok(outcome?.status === 'ready' && 'card' in outcome, JSON.stringify(outcome));
+    assert.equal(
+        (outcome.card.payload['component'] as { category_axis: { period: string } }).category_axis
+            .period,
+        '2023',
+    );
+});
+
+for (const [label, answer, refusal, expected] of [
+    [
+        'a frame the slot never served answers 404',
+        () => Response.json({ code: 'frame_not_served', retryable: false }, { status: 404 }),
+        404,
+        'frame_not_served',
+    ],
+    [
+        'a frame DFO no longer holds answers 410',
+        () => Response.json({ code: 'frame_expired', retryable: false }, { status: 410 }),
+        410,
+        'frame_expired',
+    ],
+    // A refusal with no status of dfo-apis' own (`backend_invalid`) means the
+    // card has no data to serve, as the unpinned CSV answers it.
+    [
+        "a reply outside dfo-apis' shape answers 404 not_found",
+        () => new Response('<html>Bad gateway</html>'),
+        404,
+        'not_found',
+    ],
 ] as const) {
     test(`the pinned CSV: ${label}`, async () => {
         let refused = 0;
@@ -636,24 +745,25 @@ for (const [label, refusal, expected] of [
             if (frame) {
                 refused += 1;
 
-                return Response.json({ code: expected, retryable: false }, { status: refusal });
+                return answer();
             }
 
             return Response.json(slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME));
         });
-        const csv = () =>
-            libraryCsvResponse(shares, artifact, {
-                card: null,
-                pin: pinOn(DATASET_FRAME),
-                open: true,
-            });
+        const csv = () => csvOf(shares, pinned(DATASET_FRAME));
         const response = await csv();
         const again = await csv();
 
         // A pin comes from a link, so its refusal is not kept.
         assert.deepEqual(
-            [response.status, (await response.json()).code, again.status, refused],
-            [refusal, expected, refusal, 2],
+            [
+                response.status,
+                (await response.json()).code,
+                response.headers.get('cache-control'),
+                again.status,
+                refused,
+            ],
+            [refusal, expected, 'no-store', refusal, 2],
         );
     });
 }
@@ -705,9 +815,10 @@ const switchingShare = () => {
         },
     };
     const shown = async () =>
-        (await libraryChartData(shares, artifact, ORIGIN)).map(({ rows, csvHref }) => [
+        (await libraryChartData(shares, artifact, ORIGIN)).map(({ rows, csvHref, download }) => [
             rows.map(({ period }) => period),
             csvHref,
+            download?.shared.live,
         ]);
 
     return { state, shares, shown };
@@ -722,7 +833,13 @@ const tokenDb = {
 } as unknown as ShareTokenDb;
 
 for (const [label, action, takenDown, answer, after] of [
-    ['snapshot', 'snapshot', false, 'done', [[['2024', '2024', '2024'], pinned(MOVED_FRAME)]]],
+    [
+        'snapshot',
+        'snapshot',
+        false,
+        'done',
+        [[['2024', '2024', '2024'], pinned(MOVED_FRAME), false]],
+    ],
     ['delete', 'delete', false, 'done', []],
     ['delete of a share dfo-apis already took down', 'delete', true, 'not_found', []],
 ] as const) {
@@ -730,7 +847,7 @@ for (const [label, action, takenDown, answer, after] of [
         const { state, shares, shown } = switchingShare();
 
         // Control: the live share fills its entries on the frame its slot serves.
-        assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
+        assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]]);
 
         state.gone = takenDown;
 
@@ -751,18 +868,18 @@ for (const [label, action, takenDown, answer, after] of [
 test('a share made a snapshot directly through dfo-apis draws on its pinned frame once its record entry expires, never a live entry', async () => {
     const { state, shown } = switchingShare();
 
-    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
+    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]]);
 
     // Made a snapshot pinning the newer frame, which its slot serves. Until
     // the share's entry expires the page shows what it showed.
     state.mode = 'snapshot';
     state.reply = MOVED_FRAME;
-    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME)]]);
+    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]]);
 
     // The share's entry, stored before its card's, expires first. The live
     // card entry is still fresh, and the snapshot does not read it.
     nextCache.expire('library-share-cards');
-    assert.deepEqual(await shown(), [[['2024', '2024', '2024'], pinned(MOVED_FRAME)]]);
+    assert.deepEqual(await shown(), [[['2024', '2024', '2024'], pinned(MOVED_FRAME), false]]);
 
     // A slot that answers the old frame under the snapshot draws nothing and
     // stores nothing.
@@ -840,7 +957,8 @@ test('two page cards of one slot each keep the facts their own kind draws', asyn
     ]);
 });
 
-test("a pinned CSV of another card is a snapshot's local 404, and a live share's question for dfo-apis", async () => {
+test('a pinned CSV of another card is refused before any slot read for a snapshot, and by dfo-apis for a live share, and stores nothing', async () => {
+    // A snapshot's slot keeps its card, so the route refuses the pin itself.
     for (const [mode, expectedReads] of [
         ['snapshot', []],
         ['live', ['cmp_test@9']],
@@ -867,11 +985,10 @@ test("a pinned CSV of another card is a snapshot's local 404, and a live share's
                     : Promise.resolve(Response.json({ code: 'frame_not_served' }, { status: 404 }));
             },
         };
-        const response = await libraryCsvResponse(bound, artifact, {
-            card: null,
-            pin: { card: { ...CARD, revision: 9 }, frame: DATASET_FRAME },
-            open: true,
-        });
+        const response = await csvOf(
+            bound,
+            `${CSV}?${new URLSearchParams({ component_id: CARD.component_id, revision: '9', ...DATASET_FRAME })}`,
+        );
 
         assert.deepEqual(
             [response.status, (await response.json()).code, reads],
@@ -882,24 +999,25 @@ test("a pinned CSV of another card is a snapshot's local 404, and a live share's
     }
 });
 
-test('the CSV route takes a pin of all four values or none', () => {
-    const pin = {
-        component_id: 'cmp_test',
-        revision: '2',
-        spec_id: 'spec_aid',
-        content_version: 'cv_1',
-    };
-    const parsed = (query: Record<string, string>) =>
-        libraryCsvQuery(new URLSearchParams({ card: 'spend', ...query }));
+test('the CSV route takes a pin of all four values or none, and makes no read otherwise', async () => {
+    const reads: string[] = [];
+    const files: string[] = [];
+    const served = backend('snapshot', () => Response.json(slotBody('2023', 'unknown')));
+    const shares: SharesBackend = {
+        ...served,
+        fetch: (input, init) => {
+            const url = new URL(String(input));
 
-    assert.deepEqual(parsed(pin), {
-        card: 'spend',
-        pin: {
-            card: { component_id: 'cmp_test', revision: 2 },
-            frame: { spec_id: 'spec_aid', content_version: 'cv_1' },
+            reads.push(url.pathname);
+
+            if (url.pathname.endsWith('/data')) {
+                files.push(url.search);
+            }
+
+            return served.fetch(input, init);
         },
-    });
-    assert.deepEqual(parsed({}), { card: 'spend', pin: null });
+    };
+    const pin = { component_id: 'cmp_test', revision: '2', ...DATASET_FRAME };
 
     for (const query of [
         { spec_id: pin.spec_id, content_version: pin.content_version },
@@ -907,12 +1025,49 @@ test('the CSV route takes a pin of all four values or none', () => {
         { ...pin, revision: '0' },
         { ...pin, revision: '2.5' },
         { component_id: pin.component_id, revision: pin.revision },
+        // A card the share does not show, which a whole pin would answer 404.
+        { card: 'cmp_none', component_id: pin.component_id },
+        { card: 'cmp_none', ...pin, revision: 'x' },
     ] as Record<string, string>[]) {
-        assert.equal(parsed(query), null, JSON.stringify(query));
+        const response = await csvOf(shares, `${CSV}?${new URLSearchParams(query)}`);
+
+        assert.deepEqual(
+            [response.status, (await response.json()).code],
+            [400, 'request_invalid'],
+            JSON.stringify(query),
+        );
     }
+
+    assert.deepEqual(reads, []);
+    assert.equal((await csvOf(shares, `${CSV}?${new URLSearchParams(pin)}`)).status, 200);
+    assert.equal((await csvOf(shares, CSV)).status, 200);
+    assert.deepEqual(files, [
+        `?format=csv&bundle=false&${new URLSearchParams(pin)}`,
+        '?format=csv&bundle=false',
+    ]);
 });
 
-const csvFile = () => Response.json(slotBody('2023', 'unknown'));
+test('the CSV route answers 502 for a file cut off before its end, since it may be cached', async () => {
+    const cut = () =>
+        new Response(
+            new ReadableStream({
+                start: (controller) => {
+                    controller.enqueue(new TextEncoder().encode('Country,Year\r\n'));
+                    controller.error(new Error('connection reset'));
+                },
+            }),
+        );
+    const shares = backend(
+        'snapshot',
+        () => Response.json(slotBody('2023', 'unknown')),
+        undefined,
+        cut,
+    );
+    const response = await csvOf(shares, pinned(DATASET_FRAME));
+
+    assert.deepEqual([response.status, (await response.json()).code], [502, 'backend_unreachable']);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+});
 
 // The bar chart with every value missing: a card that draws no rows.
 const valueless = (period: string) => {
@@ -927,97 +1082,65 @@ const valueless = (period: string) => {
     };
 };
 
-for (const [label, slot, file, expected] of [
-    [
-        'a rate-limited card read answers 429 with its wait, and is read again',
-        () =>
-            new Response(JSON.stringify({ code: 'rate_limited', retryable: true }), {
-                status: 429,
-                headers: { 'retry-after': '30' },
-            }),
-        exported,
-        { status: 429, code: 'rate_limited', retryAfter: '30', reads: 2 },
-    ],
-    [
-        'a card dfo-apis cannot draw answers 422, and is kept',
-        () => Response.json({ code: 'constraint_violation' }, { status: 422 }),
-        exported,
-        { status: 422, code: 'constraint_violation', retryAfter: null, reads: 1 },
-    ],
-    [
-        'a slot dfo-apis has taken away answers 410, and is kept',
-        () => Response.json({ code: 'gone' }, { status: 410 }),
-        exported,
-        { status: 410, code: 'gone', retryAfter: null, reads: 1 },
-    ],
+for (const [label, slot, expected] of [
     [
         "a slot answer outside dfo-apis' shape answers 404, and is kept",
         () => Response.json({ not: 'a card' }),
-        exported,
-        { status: 404, code: 'not_found', retryAfter: null, reads: 1 },
+        { status: 404, code: 'not_found', reads: 1 },
     ],
     [
         'a card that holds no value answers 404',
         () => Response.json(slotBody('2023', 'unknown', valueless('2023'))),
-        exported,
-        { status: 404, code: 'not_found', retryAfter: null, reads: 1 },
-    ],
-    [
-        'a rate-limited export answers 429 with its wait',
-        csvFile,
-        () =>
-            new Response(JSON.stringify({ code: 'rate_limited', retryable: true }), {
-                status: 429,
-                headers: { 'retry-after': '12' },
-            }),
-        { status: 429, code: 'rate_limited', retryAfter: '12', reads: 1 },
-    ],
-    [
-        'an export dfo-apis cannot draw answers 422',
-        csvFile,
-        () => Response.json({ code: 'constraint_violation' }, { status: 422 }),
-        { status: 422, code: 'constraint_violation', retryAfter: null, reads: 1 },
-    ],
-    [
-        'an export cut off before its end answers 502',
-        csvFile,
-        () =>
-            new Response(
-                new ReadableStream({
-                    start: (controller) => {
-                        controller.enqueue(new TextEncoder().encode('Country,Year\r\n'));
-                        controller.error(new Error('connection reset'));
-                    },
-                }),
-            ),
-        { status: 502, code: 'backend_unreachable', retryAfter: null, reads: 1 },
+        { status: 404, code: 'not_found', reads: 1 },
     ],
 ] as const) {
     test(`the CSV route: ${label}`, async () => {
         let reads = 0;
-        const shares = backend(
-            'snapshot',
-            () => {
+        const shares = backend('snapshot', () => {
+            reads += 1;
+
+            return slot();
+        });
+        const response = await csvOf(shares, CSV);
+
+        await csvOf(shares, CSV);
+        assert.deepEqual(
+            { status: response.status, code: (await response.json()).code, reads },
+            expected,
+        );
+    });
+}
+
+for (const [label, share, expected] of [
+    [
+        'under its status',
+        () => Response.json({ code: 'gone', retryable: false }, { status: 410 }),
+        [410, 'gone'],
+    ],
+    ["outside dfo-apis' shape as 404", () => Response.json({ not: 'a share' }), [404, 'not_found']],
+] as const) {
+    test(`the CSV route answers the share's refusal ${label}, and keeps it`, async () => {
+        let reads = 0;
+        const shares: SharesBackend = {
+            base: 'https://apis.example',
+            nameCaller: () => {},
+            fetch: async () => {
                 reads += 1;
 
-                return slot();
+                return share();
             },
-            undefined,
-            file,
-        );
-        const csv = () =>
-            libraryCsvResponse(shares, artifact, { card: null, pin: null, open: true });
-        const response = await csv();
+        };
+        const response = await csvOf(shares, CSV);
 
-        await csv();
+        await csvOf(shares, CSV);
         assert.deepEqual(
-            {
-                status: response.status,
-                code: (await response.json()).code,
-                retryAfter: response.headers.get('retry-after'),
+            [
+                response.status,
+                (await response.json()).code,
+                response.headers.get('cache-control'),
                 reads,
-            },
-            expected,
+            ],
+            [...expected, 'no-store', 1],
         );
     });
 }
@@ -1086,11 +1209,11 @@ test('a canvas serves each card it shows, under its own name and CSV address', a
     assert.deepEqual(reads.toSorted(), [1, 2]);
 
     const csv = async (card: string | null) => {
-        const response = await libraryCsvResponse(shares, artifact, {
-            card,
-            pin: null,
-            open: false,
-        });
+        const response = await csvOf(
+            shares,
+            card === null ? CSV : `${CSV}?${new URLSearchParams({ card })}`,
+            { open: false },
+        );
 
         return [response.status, (await response.text()).split(' on ')[0]];
     };
@@ -1132,11 +1255,7 @@ test('a canvas card whose read fails leaves the other cards their tables', async
     );
 
     // A CSV that names no card passes over the failing card.
-    const first = await libraryCsvResponse(shares, artifact, {
-        card: null,
-        pin: null,
-        open: true,
-    });
+    const first = await csvOf(shares, CSV);
 
     assert.deepEqual([first.status, await first.text()], [200, 'slot 2 on none\r\n']);
 
@@ -1169,32 +1288,6 @@ test("a canvas of one chart keeps the chart's own name and card address", async 
         [data?.label, data?.dataset?.name, data?.dataset?.distribution.contentUrl],
         [null, 'Spending as a chart', `${ORIGIN}${pinned(DATASET_FRAME, { card: 'spend' })}`],
     );
-});
-
-test('the CSV route answers a failed read under the status it calls for', () => {
-    const answers = [
-        new SharesError('not_found', { status: 404 }),
-        new SharesError('request_invalid', { status: 400 }),
-        new SharesError('unprocessable', { status: 422 }),
-        new SharesError('frame_expired', { status: 410 }),
-        new SharesError('rate_limited', { status: 429, retryable: true, retryAfterS: 30 }),
-        new SharesError('upstream_error', { status: 500 }),
-        new SharesError('backend_unreachable', { retryable: true }),
-    ].map((error) => {
-        const response = readFailureResponse(error);
-
-        return [response.status, response.headers.get('retry-after')];
-    });
-
-    assert.deepEqual(answers, [
-        [404, null],
-        [400, null],
-        [422, null],
-        [410, null],
-        [429, '30'],
-        [502, null],
-        [502, null],
-    ]);
 });
 
 const plotted = countries.map(({ label, value }) => ({
@@ -1250,11 +1343,7 @@ test("a key number's card shows its lead, source line, CSV link, headings and Da
 
     const shares = backend('snapshot', () => Response.json(body), { kind: 'key_number' });
     const [data] = await libraryChartData(shares, artifact, ORIGIN);
-    const csv = await libraryCsvResponse(shares, artifact, {
-        card: null,
-        pin: pinOn(DATASET_FRAME),
-        open: true,
-    });
+    const csv = await csvOf(shares, pinned(DATASET_FRAME));
 
     assert.ok(data);
     assert.deepEqual(
@@ -1385,18 +1474,18 @@ test('a pinned read dfo-apis answers on another frame is refused and not kept', 
 
         return Response.json(slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME));
     });
-    const csv = () =>
-        libraryCsvResponse(shares, artifact, {
-            card: null,
-            pin: pinOn(DATASET_FRAME),
-            open: true,
-        });
+    const csv = () => csvOf(shares, pinned(DATASET_FRAME));
     const response = await csv();
 
     await csv();
     assert.deepEqual(
-        [response.status, (await response.json()).code, reads],
-        [502, 'backend_invalid', 2],
+        [
+            response.status,
+            (await response.json()).code,
+            response.headers.get('cache-control'),
+            reads,
+        ],
+        [502, 'backend_invalid', 'no-store', 2],
     );
     assert.ok(![...nextCache.stored.keys()].some((key) => isCardEntry(key)));
 });

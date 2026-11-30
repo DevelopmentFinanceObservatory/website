@@ -394,6 +394,7 @@ const settle = async (
     signal = new AbortController().signal,
     slots: Record<string, number> = {},
     pins: Record<string, SlotPin> = {},
+    live = false,
 ) => {
     const outcomes: Record<string, LiveCardOutcome> = {};
     const order: string[] = [];
@@ -403,6 +404,7 @@ const settle = async (
         cardIds,
         slots,
         pins,
+        live,
         signal,
         onSettled: (cardId, outcome) => {
             outcomes[cardId] = outcome;
@@ -468,25 +470,31 @@ test("a request is a bare GET to the share-gated route for the card's slot, left
         return fetcher(input, init);
     };
 
+    const pins = {
+        snap: {
+            card: { component_id: 'cmp_a', revision: 2 },
+            frame: { spec_id: 'spec_aid', content_version: 'cv 1' },
+        },
+    };
+
     await settle(
         deps,
         ['cmp a/b', 'unslotted', 'snap'],
         undefined,
         { 'cmp a/b': 3, snap: 1 },
-        {
-            snap: {
-                card: { component_id: 'cmp_a', revision: 2 },
-                frame: { spec_id: 'spec_aid', content_version: 'cv 1' },
-            },
-        },
+        pins,
     );
+    // A live share's pinned card, as the Library's artifact page names it.
+    await settle(deps, ['snap'], undefined, { snap: 1 }, pins, true);
 
-    // A card with no slot asks with none, which the route answers 404. An
-    // undrawn snapshot card names the card and frame its page rendered.
+    // A card with no slot asks with none, which the route answers 404. A
+    // pinned card names the card and frame its page rendered, and a live
+    // share's names the fallback to the slot's current card.
     assert.deepEqual(seen, [
         '/api/share/Ab12Cd34/cards/cmp%20a%2Fb/refresh?slot=3',
         '/api/share/Ab12Cd34/cards/unslotted/refresh',
         '/api/share/Ab12Cd34/cards/snap/refresh?slot=1&component_id=cmp_a&revision=2&spec_id=spec_aid&content_version=cv+1',
+        '/api/share/Ab12Cd34/cards/snap/refresh?slot=1&component_id=cmp_a&revision=2&spec_id=spec_aid&content_version=cv+1&fallback=live',
     ]);
     // A GET under the default cache mode, so the browser revalidates the
     // card with the route's ETag.

@@ -2,7 +2,7 @@ import classNames from 'classnames';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useStudioModel } from '../../../../hooks/studioContext';
-import CardDownload from '../../../../modals/CardDownload';
+import CardDownload from '@/components/organisms/CardDownload/CardDownload';
 import { useEscape, usePromptShell } from '../../shellContext';
 import { usePanelNav } from '../panelNav';
 import { CardChip, Chips } from '../parts/CardChip';

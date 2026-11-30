@@ -1,3 +1,6 @@
+import type { SlotPin } from '../chat/apisShares.ts';
+import type { SharedView } from './liveCards.ts';
+
 /*
  * An embed (/embed/<id>) framed by one of the site's own pages that draws
  * the embed's foot itself, the Library's artifact page (LibraryArtifact's
@@ -6,7 +9,9 @@
  * `dfo:embed-foot`, with the line the strip shows, the strip's height and
  * whether it can photograph its card. The page draws that line under the
  * frame and answers `dfo:embed-foot-ack`, and only then does the embed hide
- * the strip. The page asks for the picture with `dfo:embed-image-request`,
+ * the strip. The page also names, in `?pin=`, the frame it served for each
+ * live card, so the embed draws the card its data table and download show
+ * (`withEmbedPins`). The page asks for the picture with `dfo:embed-image-request`,
  * and the embed writes the PNG (lib/studio/cardImage) and answers
  * `dfo:embed-image-result`. Both sides post only to the site's own origin
  * and read only messages from it. A third-party page that frames an embed,
@@ -18,9 +23,110 @@
 export const EMBED_FOOT_PARAM = 'foot';
 export const EMBED_FOOT_HOST = 'host';
 
-/** The embed of share `id` for a page of the site that draws its foot. */
-export const hostEmbedPath = (id: string): string =>
-    `/embed/${encodeURIComponent(id)}?${EMBED_FOOT_PARAM}=${EMBED_FOOT_HOST}`;
+/** The query that names the frame a live card of the embed is drawn on,
+ *  once per card (`embedPinValue`). */
+export const EMBED_PIN_PARAM = 'pin';
+
+// The separator of a `pin` value's five parts. Each part is
+// percent-encoded (`encodeURIComponent`), which always escapes a comma, so
+// no part can hold one.
+const PIN_SEPARATOR = ',';
+
+// One `pin` value: the page card id, then the four values of its pin,
+// `card,component_id,revision,spec_id,content_version`. A canvas at the
+// live card cap keeps its embed URL a few KiB long, well under the request
+// header limit its Referer counts against.
+const embedPinValue = (cardId: string, { card, frame }: SlotPin): string =>
+    [cardId, card.component_id, String(card.revision), frame.spec_id, frame.content_version]
+        .map(encodeURIComponent)
+        .join(PIN_SEPARATOR);
+
+/** The embed of share `id` for a page of the site that draws its foot, with
+ *  each live card `pins` names drawn on its pin, the frame the page served. */
+export const hostEmbedPath = (id: string, pins: Record<string, SlotPin> = {}): string => {
+    const query = new URLSearchParams({ [EMBED_FOOT_PARAM]: EMBED_FOOT_HOST });
+
+    for (const [cardId, pin] of Object.entries(pins)) {
+        query.append(EMBED_PIN_PARAM, embedPinValue(cardId, pin));
+    }
+
+    return `/embed/${encodeURIComponent(id)}?${query}`;
+};
+
+/** The pin of each live card whose download `charts` carry, by page card id,
+ *  for `hostEmbedPath`, so the embed draws the frame the download serves. */
+export const embedPinsOf = (
+    charts: readonly {
+        download: { shared: { cardId: string; live: boolean; pin?: SlotPin } } | null;
+    }[],
+): Record<string, SlotPin> =>
+    Object.fromEntries(
+        charts.flatMap(({ download }) =>
+            download?.shared.live && download.shared.pin
+                ? [[download.shared.cardId, download.shared.pin]]
+                : [],
+        ),
+    );
+
+// One part of a `pin` value, decoded, or null when it is empty or not
+// percent-encoded text.
+const pinPart = (part: string): string | null => {
+    try {
+        return decodeURIComponent(part) || null;
+    } catch {
+        return null;
+    }
+};
+
+// One `pin` value as `[cardId, pin]`, or null when it is not one.
+const readEmbedPin = (value: string): [string, SlotPin] | null => {
+    const parts = value.split(PIN_SEPARATOR);
+
+    if (parts.length !== 5) {
+        return null;
+    }
+
+    const [cardId, componentId, revisionText, specId, contentVersion] = parts.map(pinPart);
+    const revision = Number(revisionText);
+
+    return cardId &&
+        componentId &&
+        specId &&
+        contentVersion &&
+        revisionText === String(revision) &&
+        Number.isSafeInteger(revision) &&
+        revision >= 1
+        ? [
+              cardId,
+              {
+                  card: { component_id: componentId, revision },
+                  frame: { spec_id: specId, content_version: contentVersion },
+              },
+          ]
+        : null;
+};
+
+/** The pins an embed's `pin` query names, by page card id. A value that is
+ *  not a whole pin is left out, so its card is drawn live. */
+export const embedPinsOfQuery = (values: string | string[] | undefined): Record<string, SlotPin> =>
+    Object.fromEntries(
+        (typeof values === 'string' ? [values] : (values ?? [])).flatMap((value) => {
+            const pin = readEmbedPin(value);
+
+            return pin ? [pin] : [];
+        }),
+    );
+
+/** `view` with each card `pins` names drawn on its pin by the refresh route
+ *  (`SharedView.pins`), for a live share's cards that a slot draws. A
+ *  snapshot keeps the pins its record names. */
+export const withEmbedPins = (view: SharedView, pins: Record<string, SlotPin>): SharedView => {
+    const named = Object.entries(pins).filter(([cardId]) => Object.hasOwn(view.slots, cardId));
+
+    return view.live && named.length
+        ? { ...view, pins: { ...view.pins, ...Object.fromEntries(named) } }
+        : view;
+};
 
 export const EMBED_FOOT_MESSAGE = 'dfo:embed-foot';
 export const EMBED_FOOT_ACK = 'dfo:embed-foot-ack';

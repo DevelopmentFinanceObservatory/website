@@ -11,7 +11,13 @@ import { refererHost } from '@/lib/events/referer';
 import { shareViewEvent } from '@/lib/events/shareView';
 import { track } from '@/lib/events/track';
 import { requestCaller } from '@/lib/proxy/caller';
-import { EMBED_FOOT_HOST, EMBED_FOOT_PARAM } from '@/lib/studio/embedHost';
+import {
+    EMBED_FOOT_HOST,
+    EMBED_FOOT_PARAM,
+    EMBED_PIN_PARAM,
+    embedPinsOfQuery,
+    withEmbedPins,
+} from '@/lib/studio/embedHost';
 import { sharedViewOfRecord } from '@/lib/studio/slotCards';
 
 type EmbedPageProps = {
@@ -35,7 +41,10 @@ export const generateMetadata = async ({ params }: EmbedPageProps): Promise<Meta
 // cards leave the server held and are filled in the browser
 // (src/lib/studio/slotCards). `?foot=host` offers the live strip to the
 // site's own page framing the embed, which takes it over with a handshake
-// (src/lib/studio/embedHost).
+// (src/lib/studio/embedHost). `?pin=` names, card by card, the frame a live
+// card is drawn on: the Library's artifact page names the frame its data
+// table and download serve. A value that is not a whole pin is ignored, and
+// its card is drawn live.
 const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const { id } = await params;
     const row = await getShare(id);
@@ -56,7 +65,12 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const incoming = await headers();
     const host = refererHost(incoming.get('referer'));
     const caller = requestCaller(incoming) ?? null;
-    const sharedView = sharedViewOfRecord(slotDepsFor(incoming), row);
+    const query = await searchParams;
+    const footHost = query?.[EMBED_FOOT_PARAM] === EMBED_FOOT_HOST;
+    const pins = embedPinsOfQuery(query?.[EMBED_PIN_PARAM]);
+    const sharedView = sharedViewOfRecord(slotDepsFor(incoming), row).then((view) =>
+        withEmbedPins(view, pins),
+    );
 
     after(async () => {
         // The session is read here, after the response, so the render does not wait on it.
@@ -73,7 +87,10 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
 
         // One data.view per embed served, of the frames dfo-apis last recorded
         // for the share, so the count rests on the site's own render and on
-        // nothing a browser reports. It uses the same anonymous `who` and
+        // nothing a browser reports. The record names them because `?pin=` is
+        // the caller's to choose: a Library preview pinned to an earlier
+        // frame within the page's cache window is counted on the slot's
+        // recorded frame. It uses the same anonymous `who` and
         // carries no share id, which beside the caller digest would tie an
         // owner's address to their account.
         const shown = await sharedView.catch(() => null);
@@ -90,8 +107,6 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
             await track('data.view', dataView, { ...who, headers: incoming });
         }
     });
-
-    const footHost = (await searchParams)?.[EMBED_FOOT_PARAM] === EMBED_FOOT_HOST;
 
     return <EmbedView shared={await sharedView} footHost={footHost} />;
 };
