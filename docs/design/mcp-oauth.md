@@ -95,7 +95,7 @@ What the authorization server would have to do for these clients:
 - Match loopback redirects with the port ignored, for both `localhost` and `127.0.0.1`. Claude Code, Codex and VS Code list portless loopback URLs and call back on an ephemeral port. Exact matching broke every CIMD provider for Claude Code in [claude-code#37747][cc-37747]. Whether Better Auth ignores the port is unknown, and it is the most likely blocker for Claude Code.
 - Accept ChatGPT's preferred `private_key_jwt` with its `jwks_uri`, or advertise only `none`.
 - List `offline_access` in the authorization server's `scopes_supported` and nowhere else. Claude and Claude Code request refresh tokens only when it is listed there. The specification says it does not belong in the protected resource metadata or the challenge.
-- Accept a request without `resource`. Codex sends it only when the user configures it.
+- Accept a request without `resource`, since not every client or version sends it. Claude Code, Gemini CLI and Codex sent it in the local checks under [Verification before the build][].
 
 Gemini CLI and Le Chat have no CIMD, so CIMD alone would leave out two of the four committed clients. An admin would register one public client (no secret, PKCE, `none`) with their redirect URIs, and the connect docs would publish its ID. Gemini CLI takes it through `oauth.clientId` in `settings.json`, which is documented. Le Chat's equivalent is only reported, which is why decision 6 is open.
 
@@ -238,6 +238,29 @@ A stub server would answer anonymously until a set number of calls, then with th
 - whether the model relays the refusal text to the user.
 
 The clients: claude.ai, Claude Desktop, Claude Code (interactive and `-p`), ChatGPT developer mode, Gemini CLI and Le Chat, with Codex, Cursor and VS Code where time allows.
+
+`scripts/mcp-oauth-stub/` holds the stub server and a runbook for each client. The stub logs every request, so one run shows how a client registers, which redirect URI and scope it asks for, and what it does after a 401.
+
+### Local checks
+
+The three command-line clients were run against the stub on localhost: Claude Code 2.1.332, Gemini CLI 0.71.0 and Codex 0.172.0. The stub accepts any client and any redirect URI, so the checks show what each client sends and does. They do not show whether Better Auth accepts it.
+
+| Client | Connects anonymously with discovery published | Sign-in route | Redirect URI and scope sent | After a 401 mid-session | Connect-time 401 |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code | Yes. It shows the server as connected, "not signed in", with an Authenticate option, and fetches the discovery documents only after a 401. | CIMD, `client_id` `https://claude.ai/oauth/claude-code-client-metadata` | `http://localhost:<port>/callback`, scope `mcp offline_access`, `resource` sent | A tool error "needs you to sign in again (run /mcp to re-authenticate)", replacing the response body's text. After `/mcp` sign-in, the next call arrives with the token. | "Needs authentication", after fetching the discovery documents |
+| Gemini CLI | Yes. `/mcp auth` works without `oauth.enabled`. | No CIMD. Fails with "No client ID provided and dynamic registration not supported" unless a client ID is set in `oauth.clientId` or the server offers DCR. With DCR it registers `Gemini CLI MCP Client` with its exact loopback URI. | `http://localhost:<port>/oauth/callback`, scope `mcp offline_access`, `resource` sent | Not run (needs a model call) | "Disconnected", with no discovery fetch until `/mcp auth` |
+| Codex | Yes. `codex mcp add` detects the published discovery documents and starts sign-in at once. | CIMD, `client_id` `https://chatgpt.com/oauth/codex/client.json` | `http://127.0.0.1:<port>/callback`, scope `mcp offline_access`, `resource` sent | Not run (needs a model call) | Not run |
+
+What follows:
+
+- All three send `resource` to the authorization and token endpoints, so Better Auth would issue each a JWT. The opaque-token lookup stays a fallback.
+- The loopback port differs on every sign-in. Claude Code's metadata document lists only the portless `http://localhost/callback` and `http://127.0.0.1/callback`, and Codex uses `127.0.0.1` where Claude Code and Gemini CLI use `localhost`. The authorization server has to ignore the port for CIMD clients and for a pre-registered public client, and match `localhost` and `127.0.0.1` separately.
+- Claude Code speaks protocol 2026-07-28: it sends `server/discover` instead of `initialize`, with `Mcp-Method` and `Mcp-Name` headers on each request. The anonymous allowance has to leave `server/discover` free.
+- Gemini CLI sends a `HEAD /mcp` before it fetches the discovery documents, so the proxy must answer `HEAD` without an error.
+- Publishing the discovery documents makes Codex offer sign-in when a user adds the server, before any limit is reached.
+- Codex's `--no-browser` option prints the authorization URL and takes the callback URL pasted back, which suits users without a local browser.
+
+Not yet run: claude.ai, Claude Desktop, ChatGPT and Le Chat, which call the server from the vendor's network and need a public URL (the runbook uses a `cloudflared` tunnel), and a call after a 401 in Gemini CLI and Codex, which needs a model call.
 
 ## Rollout
 
