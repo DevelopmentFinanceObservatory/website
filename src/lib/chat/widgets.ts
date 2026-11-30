@@ -257,10 +257,10 @@ export const describedCredit = (
 
 /** The sources a card credits to a reader, named as its More Info panel
  *  names them (`cardSources`). A card whose description the reader refuses
- *  credits, of its legacy sources, those the description names
- *  (`describedCredit`), so a computed card's inputs stay out there too. When
- *  none of its legacy sources carries one of those names, it credits the
- *  names alone, each known by its name (`sourceKey`). */
+ *  credits each name the description gives (`describedCredit`), once and in
+ *  its order, so a computed card's inputs stay out there too. Each name
+ *  resolves on its own: to the legacy sources that carry it, else to the
+ *  name alone, known by its name (`sourceKey`). */
 export const creditedSources = (info: CardInfo): CardSourceEntry[] => {
     const entries = cardSources(info);
     const credit = describedCredit(info.description);
@@ -269,17 +269,21 @@ export const creditedSources = (info: CardInfo): CardSourceEntry[] => {
         return entries;
     }
 
-    const named = entries.filter(({ name }) => credit.names.includes(name));
+    return [...new Set(credit.names)].flatMap((name) => {
+        const named = entries.filter((entry) => entry.name === name);
 
-    return named.length > 0
-        ? named
-        : credit.names.map((name) => ({
-              key: sourceKey({ page: null, lookup: null, name }),
-              name,
-              page: null,
-              url: null,
-              licence: null,
-          }));
+        return named.length > 0
+            ? named
+            : [
+                  {
+                      key: sourceKey({ page: null, lookup: null, name }),
+                      name,
+                      page: null,
+                      url: null,
+                      licence: null,
+                  },
+              ];
+    });
 };
 
 /** The name of the first source a card credits (`creditedSources`), else

@@ -280,6 +280,33 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
             { lead: 'Source:', first: 'OECD CRS', more: 0 },
             { label: 'Source', value: 'OECD CRS' },
         ],
+        // Each credited name resolves on its own, in the description's
+        // order: a name no stored source carries stays credited beside one
+        // that a stored source carries.
+        [
+            {
+                ...info(['IMF WEO']),
+                description: stored('card_revision', 'spec_1', ['OECD CRS', 'IMF WEO']),
+            },
+            { lead: 'Sources:', first: 'OECD CRS', more: 1 },
+            { label: 'Sources', value: '2 sources' },
+        ],
+        [
+            {
+                ...info(['Old name']),
+                description: stored('card_revision', 'spec_1', ['OECD CRS', 'IMF WEO']),
+            },
+            { lead: 'Sources:', first: 'OECD CRS', more: 1 },
+            { label: 'Sources', value: '2 sources' },
+        ],
+        [
+            {
+                ...info(['IMF WEO', 'OECD CRS']),
+                description: stored('card_revision', 'spec_1', ['OECD CRS', 'IMF WEO']),
+            },
+            { lead: 'Sources:', first: 'OECD CRS', more: 1 },
+            { label: 'Sources', value: '2 sources' },
+        ],
         [{ ...info([]), description: stored('card_revision', 'spec_1', []) }, null, null],
         // A computed card credits its inputs' sources as any card credits its
         // own, else DFO's calculation, and never the inputs, which a card saved
