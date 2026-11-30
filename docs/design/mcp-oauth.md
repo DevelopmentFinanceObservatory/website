@@ -1,7 +1,7 @@
 # Signed-in MCP Access With OAuth: Early Design and Requirements
 
 [Issue #176][issue] · [Development Finance Observatory][DFO] \
-Last modified: 2026-11-29 \
+Last modified: 2026-11-30 \
 Author: Claude (Claude Code) for Sef Kloninger \<<sefklon@gmail.com>\>
 
 This document explores how the MCP server could let users sign in. It's aim is to explore a few requirements and implementation decisions to inform a more thorough design. It records what the main MCP clients support, proposes a direction, and lists the decisions and checks needed before a full design. The sizing is an estimate to plan against, not a commitment. This is a follow-in project after [API keys][api-keys].
@@ -92,8 +92,8 @@ MCP specification revision 2026-07-28 makes CIMD the recommended method and depr
 What the authorization server would have to do for these clients:
 
 - Advertise `client_id_metadata_document_supported: true`, `none` in `token_endpoint_auth_methods_supported`, `S256`, and `authorization_response_iss_parameter_supported: true`. Claude and Codex use CIMD only when `none` is listed, and Codex and ChatGPT keep one stable redirect only when `iss` is supported. Better Auth adds `none` once `cimd()` is installed and advertises `iss` support by default.
-- Match loopback redirects with the port ignored, for both `localhost` and `127.0.0.1`. Claude Code, Codex and VS Code list portless loopback URLs and call back on an ephemeral port. Exact matching broke every CIMD provider for Claude Code in [claude-code#37747][cc-37747]. Whether Better Auth ignores the port is unknown, and it is the most likely blocker for Claude Code.
-- Accept ChatGPT's preferred `private_key_jwt` with its `jwks_uri`, or advertise only `none`.
+- Match loopback redirects with the port ignored, for both `localhost` and `127.0.0.1`. Claude Code, Codex and VS Code list portless loopback URLs and call back on an ephemeral port. Exact matching broke every CIMD provider for Claude Code in [claude-code#37747][cc-37747]. Better Auth 1.7.28 ignores the port for any client whose `application_type` is not `web` (`findRegisteredRedirectUri` in `@better-auth/oauth-provider`, after RFC 8252 section 7.3), and matches `localhost` and `127.0.0.1` separately. A CIMD client that omits `application_type` is validated as native and stored without one, so it gets port-free matching. A pre-registered client defaults to `web`, which matches exactly and rejects `http://localhost`, so the public client must be registered with `application_type: "native"`.
+- Accept ChatGPT's preferred `private_key_jwt` with its `jwks_uri`, or advertise only `none`. Better Auth refuses a cross-origin `jwks_uri` unless `isCrossOriginJwksUriAllowed` is set on `cimd()`.
 - List `offline_access` in the authorization server's `scopes_supported` and nowhere else. Claude and Claude Code request refresh tokens only when it is listed there. The specification says it does not belong in the protected resource metadata or the challenge.
 - Accept a request without `resource`, since not every client or version sends it. Claude Code, Gemini CLI and Codex sent it in the local checks under [Verification before the build][].
 
@@ -105,7 +105,7 @@ The single URL relies on a client starting sign-in when a 401 arrives after it h
 
 | Client | Starts sign-in on a later 401 | Repeats the call | What the user sees | Evidence |
 | --- | --- | --- | --- | --- |
-| claude.ai, Claude Desktop, mobile | Yes, on an HTTP 401 with `WWW-Authenticate` only; a 200 tool error starts nothing | Yes | An inline Connect card, then the answer | Documented ([lazy authentication][claude-lazy]) |
+| claude.ai, Claude Desktop, mobile | Yes, on an HTTP 401 with `WWW-Authenticate` only; a 200 tool error starts nothing | In "Sign in when needed", yes. In "No sign-in", reported both ways | An inline Connect card, then the answer. In "No sign-in", one report says the user has to ask again | Documented for the retry ([lazy authentication][claude-lazy]); "No sign-in" reported to work ([claude-ai-mcp#1064][cai-1064]) and to skip the retry ([claude-ai-mcp#1210][cai-1210]) |
 | Claude Code | No. It marks the server as needing sign-in | No | Tool result: "needs you to sign in again (run /mcp to re-authenticate)" | Documented ([lazy authentication][claude-lazy]) |
 | ChatGPT | No on a bare 401, which shows "Internal error" until the user reconnects. Its documented trigger is a 200 tool result with `isError: true` and `_meta["mcp/www_authenticate"]`, with `securitySchemes` of `noauth` and `oauth2` on each tool | Unknown | ChatGPT's linking prompt, per its documentation | 401 failure reported ([forum][openai-401]); `_meta` route documented ([OpenAI auth][openai-auth]), untested |
 | Gemini CLI | No. Sign-in runs only while connecting, and only with `oauth.enabled` set or after a 401 at connect time | No | The 401 response body, as a tool error; the user runs `/mcp auth` | Documented ([source][gemini-401]) |
@@ -119,6 +119,7 @@ What follows from the table:
 - The 401 would be the default signal. It is what the specification requires and the only signal Claude's hosted clients act on.
 - Every client that cannot act on it shows text, so the 401 body would carry a short sign-in sentence with steps per client, and the connect docs would repeat them. Gemini CLI passes the body to the model verbatim.
 - The challenge would apply to every request once an address is over its allowance, `initialize` included. A client that connects after that point would be challenged at connect time, which Gemini CLI, Claude Code, Codex and Cursor all handle.
+- Claude's custom connector has an authentication mode, and the reports disagree on which mode shows the sign-in card and retries the call. The cloud checks in the verification section should try each mode, and the setup guide would name the one that works.
 - ChatGPT would get its own form of the challenge (decision 4).
 - Elicitation in URL mode cannot sign a client in. The specification forbids it for authorizing the client, and the client's token is unchanged by it ([spec: elicitation][spec-elicit]).
 - Publishing the discovery documents on an anonymous endpoint can ask for sign-in at connect time. `codex mcp add` opens a browser sign-in once it finds them (documented). Claude Code once showed such a server as needing authentication (reported, [claude-code#46879][cc-46879]). Both would be checked before the build.
@@ -153,7 +154,7 @@ A kill switch, `MCP_OAUTH_ENABLED`, would work as `API_KEYS_ENABLED` does. Off, 
 
 ### The anonymous allowance
 
-Anonymous `/mcp` has a per-minute limit per address and no daily allowance. It would gain a daily allowance per address on `tools/call`, in the 00:00 UTC window that Studio and the API use: the MCP equivalent of Studio's five guest prompts. `initialize`, `tools/list` and notifications would stay free, so a refusal never breaks a client's connection or empties its tool list. The 300-a-minute per-address limit would stay as the abuse backstop on every method.
+Anonymous `/mcp` has a per-minute limit per address and no daily allowance. It would gain a daily allowance per address on `tools/call`, in the 00:00 UTC window that Studio and the API use: the MCP equivalent of Studio's five guest prompts. `initialize`, `server/discover`, `tools/list` and notifications would stay free, so a refusal never breaks a client's connection or empties its tool list. The 300-a-minute per-address limit would stay as the abuse backstop on every method.
 
 The shared egress range is the open problem (decision 1). The options:
 
@@ -179,17 +180,17 @@ Each limit refusal would carry:
 - Machine fields in `_meta["org.developmentfinance/limit"]`: `code` (`rate_limited`, one of the API's problem codes), `scope` (`address` or `account`), `retryable` and `retry_after_seconds`.
 - `Retry-After` and the `RateLimit-*` headers.
 
-The proxy would build these results itself, so they would follow the protocol version the client negotiated. Revision 2026-07-28 results carry `resultType`, and some clients accept only `text/event-stream`. A request the proxy cannot read as a single `tools/call` would keep the 429 problem document.
+The proxy would build these results itself, so they would follow the protocol version the client negotiated. Revision 2026-07-28 results carry `resultType`, and some clients accept only `text/event-stream`. A request the proxy cannot read as a single `tools/call` would keep the 429 problem document. Under revision 2026-07-28 the `Mcp-Method` and `Mcp-Name` headers carry the method and the tool name, so the proxy could classify a request without parsing its body; clients on older revisions need the body.
 
 ### Authorization server
 
 The website would run the authorization server with Better Auth 1.7.28:
 
-- `@better-auth/mcp`'s `mcp()` plugin, built on `@better-auth/oauth-provider`, with `resource` set to `https://developmentfinance.org/mcp`. It links every new client to the resource, serves the protected resource metadata (RFC 9728) and rotates refresh tokens.
-- The `jwt()` plugin from `better-auth/plugins` for signed access tokens (EdDSA, `typ: at+jwt`), with `disableSettingJwtHeader: true` and `/token` added to `disabledPaths`, so no session JWTs are minted beside them.
+- `@better-auth/mcp`'s `mcp()` plugin, built on `@better-auth/oauth-provider`, with `resource` set to `https://developmentfinance.org/mcp`. It links every new client to the resource, serves the protected resource metadata (RFC 9728) and rotates refresh tokens. The plugin's `scopes` include `mcp`, which is what makes the metadata and the challenge advertise `scope="mcp"`.
+- The `jwt()` plugin from `better-auth/plugins` for signed access tokens (EdDSA, `typ: at+jwt`), with `disableSettingJwtHeader: true` and `/token` added to `disabledPaths`, so no session JWTs are minted beside them. Keys rotate only when `jwks.rotationInterval` is set, and a rotated key stays in the key set for `jwks.gracePeriod` (30 days by default) after it expires.
 - `@better-auth/cimd` with `metadataProfile: "mcp-2026-07-28"` and the SSRF-safe fetch from `@better-auth/cimd/node`, which resolves DNS once, rejects special-use addresses, pins the connection and follows no redirects.
 - The issuer would be `https://developmentfinance.org/api/auth`. The metadata documents live at root `.well-known` paths outside the `/api/auth/[...all]` route, so Next routes under `src/app/.well-known/` would serve them: `oauth-authorization-server/api/auth` through `oauthProviderAuthServerMetadata(auth)`, and `oauth-protected-resource` and `oauth-protected-resource/mcp` by forwarding to `auth.handler`. Both resource metadata paths would be served, because ChatGPT reads the path-suffixed one.
-- Access tokens would last 15 minutes, which bounds how long a revoked grant keeps working. The proxy's account lookup, cached for 60 seconds as `keyVerifier.ts` caches keys, would catch deleted users sooner.
+- Access tokens would last 15 minutes (`accessTokenExpiresIn: 900`; the default is 3,600 seconds), which bounds how long a revoked grant keeps working. The proxy's account lookup, cached for 60 seconds as `keyVerifier.ts` caches keys, would catch deleted users sooner.
 - New tables in `db/auth-schema.ts`: `jwks`, `oauthClient`, `oauthResource`, `oauthClientResource`, `oauthAccessToken`, `oauthRefreshToken`, `oauthConsent` and `oauthClientAssertion`, with their migration.
 - A consent page that resumes the authorize request after the site's email-code sign-in, through `safeNext` in `src/lib/auth/nextPath.ts`.
 - A "Connected apps" panel to list and revoke grants, beside the API keys panel, and an admin view.
@@ -198,7 +199,7 @@ The website would run the authorization server with Better Auth 1.7.28:
 
 A new `src/lib/proxy/oauthToken.ts` would verify the token with `jose` and return a verdict shaped like `keyVerifier.ts`'s: `none`, `valid`, `invalid` or `unavailable`. It would check the signature against the keys from `auth.api.getJwks()`, read in-process with no HTTP call and refreshed once when a key ID is unknown. It would also check `iss`, `aud` (the `/mcp` URL), `exp`, `typ: at+jwt` and `azp`, and refuse a sender-constrained token (`cnf`), since the proxy would not check DPoP proofs.
 
-Better Auth issues a JWT only when the client sends `resource`; otherwise the token is opaque. The specification requires `resource`, and Codex omits it unless configured. Because the proxy runs in the same process as Better Auth, it could look up an opaque token in `oauthAccessToken`, cached as keys are. The client tests would decide whether this path is needed.
+Better Auth issues a JWT only when the client sends `resource`; otherwise the token is opaque. The specification requires `resource`, and Claude Code, Gemini CLI and Codex sent it in the local checks. The proxy would accept JWTs only, and treat an opaque token as anonymous, as the table above says. If a committed client turns out to omit `resource`, the proxy could look up its opaque token in `oauthAccessToken`, cached as keys are, since it runs in the same process as Better Auth.
 
 ## Stories
 
@@ -276,7 +277,7 @@ Not yet run: claude.ai, Claude Desktop, ChatGPT and Le Chat, which call the serv
 4. Production with the switch on, watching sign-in starts and completions, `oauth` identity counts, 401 challenges by outcome, and limit refusals.
 5. The connect docs would carry a setup guide for each committed client, with its sign-in steps.
 
-The runbook would cover turning the switch off, revoking a grant from the admin view, and rotating the signing key (the `jwt()` plugin keeps old keys for 30 days).
+The runbook would cover turning the switch off, revoking a grant from the admin view, and rotating the signing key (the `jwt()` plugin keeps a rotated key for its `gracePeriod`, 30 days by default).
 
 ## Sizing
 
@@ -291,7 +292,6 @@ The runbook would cover turning the switch off, revoking a grant from the admin 
 | Anonymous daily allowance on `/mcp`, with its number from the logs | website | 1.5 |
 | Limit refusals as tool results, version-aware, and ChatGPT's form of the challenge | website, ai | 2.5 |
 | Public client for Gemini CLI and Le Chat | website | 0.5 |
-| Opaque-token lookup, if the client tests need it | website | 0.5 |
 | Confirm the `user:` caller reaches dfo-ai, with a test | ai | 0.5 |
 | Connected apps panel and admin view | website | 3 |
 | Per-user MCP usage record, with usage and limit controls in the User management view (#142) | website | 2 |
@@ -301,6 +301,7 @@ The runbook would cover turning the switch off, revoking a grant from the admin 
 | Rollout, Cloudflare checks, runbook, monitoring | website | 1.5 |
 | **Total** | | **about 29 (25 to 33), size L** |
 | DCR, if Le Chat needs it: registration limits and cleanup | website | 2 |
+| Opaque-token lookup, if a committed client omits `resource` | website | 0.5 |
 
 Against the issue's 22 days: the upgrade and the CIMD fetch hardening shrink, since the type check, the tests and Better Auth's SSRF-safe fetch cover most of them. The single URL adds work: the token check sits on the anonymous path, `/mcp` needs a daily anonymous allowance, and refusals become tool results. Client verification and the public client are new.
 
@@ -313,7 +314,7 @@ A first slice of about 20 days would cover client verification, the upgrade, the
 - **Le Chat.** Its registration method, redirect URI and 401 handling are documented only in part, and supporting it may mean turning on DCR (decision 6).
 - **ChatGPT.** It needs a form of its own, recognised by an unreliable hint, and its CIMD detection has failed in one reported case.
 - **The number of clients.** MCP clients are many and change quickly: beyond the four committed ones there are Codex, Cursor, VS Code, opencode, pi, Goose, Zed, Windsurf and others, each with its own OAuth support. Testing every one is not feasible. Open questions: which of them, such as opencode and pi, must be tested; whether a client that follows the specification, or that takes the public client, counts as supported without a test; and how the connect docs mark clients as tested or untested.
-- **Loopback redirects.** If Better Auth matches redirects exactly, Claude Code and Gemini CLI would fail to sign in until it is patched or wrapped.
+- **Loopback redirects.** Port-free matching depends on the client's `application_type`. A public client registered as `web`, which is the default, would reject Gemini CLI's loopback redirect.
 - **Sign-in at connect time.** Codex, and possibly Claude Code, offer sign-in as soon as they find the discovery documents, before any limit is reached.
 - **Cloudflare.** Edge rules that treat the vendors' ranges as bot traffic would break sign-in. Checked on dev.
 
@@ -334,6 +335,8 @@ A first slice of about 20 days would cover client verification, the upgrade, the
 [codex-reg]: https://github.com/openai/codex/blob/main/codex-rs/rmcp-client/src/oauth_client_registration.rs
 [codex-401]: https://github.com/openai/codex/blob/main/codex-rs/rmcp-client/src/rmcp_client.rs
 [vscode-auth]: https://github.com/microsoft/vscode/blob/main/src/vs/workbench/api/browser/mainThreadAuthentication.ts
+[cai-1064]: https://github.com/anthropics/claude-ai-mcp/issues/1064
+[cai-1210]: https://github.com/anthropics/claude-ai-mcp/issues/1210
 [vscode-retry]: https://github.com/microsoft/vscode/blob/main/src/vs/workbench/api/common/extHostMcp.ts
 [gemini-oauth]: https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/mcp/oauth-provider.ts
 [gemini-401]: https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/tools/mcp-client.ts
