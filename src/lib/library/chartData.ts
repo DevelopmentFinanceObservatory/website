@@ -33,22 +33,15 @@
 import { unstable_cache } from 'next/cache.js';
 
 import { asRecord } from '../asRecord.ts';
-import {
-    readShare,
-    type ShareRecord,
-    type SharesBackend,
-    type SlotPin,
-} from '../chat/apisShares.ts';
+import { readShare, type ShareRecord, type SharesBackend } from '../chat/apisShares.ts';
 import { type CardRef, type FrameRef, type Widget } from '../chat/widgets.ts';
+import { type CardFacts, type ChartTable, isoDate, listOf } from '../share/cardFacts.ts';
 import {
-    type CardFacts,
-    type ChartTable,
-    chartTableOf,
-    isoDate,
-    listOf,
-    sourceLineOf,
-    withRowBudget,
-} from '../share/cardFacts.ts';
+    type CardCredit,
+    type CardDisclosure,
+    cardDisclosureOf,
+    type DisclosedCard,
+} from '../share/cardDisclosure.ts';
 import {
     cachedCardLoad,
     type CardLoad,
@@ -183,27 +176,21 @@ export type SlotChart = CardFacts & {
  *  making when the card names no date, and `live` is the share's mode. */
 export type ShownChart = SlotChart & { dateModified: string | null; live: boolean };
 
+/** A source a card credits, as `CardCredit`. `stored` marks a credit read
+ *  from the artifact's stored citation (`storedCreditsOf`), whose name the
+ *  Library cut (`sourceName`). */
+type LibraryCredit = CardCredit & { stored?: true };
+
 /**
- * What the page shows of one data card. A card whose values make rows shows
- * their table (`ChartTable`), cut to `withRowBudget`'s budget, and its
- * pinned download; a card with no rows shows neither, `window` null. The
- * Dataset block describes the CSV, so it stands only where the CSV holds
- * the table's periods and no others.
+ * What the page shows of one data card: its disclosure (`cardDisclosureOf`)
+ * with the Library's name, download and Dataset block on top. The Dataset
+ * block describes the CSV, so it stands only where the CSV holds the table's
+ * periods and no others.
  */
-export type LibraryChartData = Omit<ChartTable, 'window'> & {
-    id: string;
+export type LibraryChartData = Omit<CardDisclosure, 'credits'> & {
     // The chart's name, which the page shows beside its table when it shows
     // more than one; null otherwise.
     label: string | null;
-    // What the values measure, else the chart's name: the table's caption
-    // and the Dataset's `variableMeasured`.
-    measure: string;
-    // The periods all rows span; null when the card has none.
-    window: ChartTable['window'] | null;
-    // The CSV route's address that the Dataset block and the embed code
-    // name, pinned to the card and frame the rows are drawn on; null when the
-    // card has no rows or its read named no frame.
-    csvHref: string | null;
     // The card's kind and revision, and its address on the artifact's share
     // pinned to the card and frame the rows are drawn on, for the page's
     // data download (`LibraryCardDownload`), which serves those rows in
@@ -216,23 +203,8 @@ export type LibraryChartData = Omit<ChartTable, 'window'> & {
         shared: SharedCardAddress;
         fileBase: string;
     } | null;
-    // A sentence beside the download when the file holds more than the
-    // table: a key number's change basis periods (`rowsCoverFile`).
-    fileNote: string | null;
     dataset: Dataset | null;
-    // The card's lead sentence, null when it has none.
-    lead: string | null;
-    // "Source: <name> (<licence>)." or "Sources: <a> (<licence>), <b>.", with
-    // a licence only where one is stated; "Source: DFO calculation." for a
-    // computed card that credits none; null otherwise (`sourceLineOf`).
-    sourceLine: string | null;
-    // The sources the source line names, with "DFO calculation" for a
-    // computed card that credits none, so the lines of several cards merge
-    // into one (`sourceLineOf`). `key` is the source's `sourceKey`, where the
-    // card or its stored citation knows it. `stored` marks a credit read from
-    // the artifact's stored citation (`storedCreditsOf`), whose name the
-    // Library cut (`sourceName`).
-    credits: { name: string; key?: string; license?: Licence; stored?: true }[];
+    credits: LibraryCredit[];
 };
 
 // Quarter and half-year labels become ISO 8601 month bounds in the metadata.
@@ -470,50 +442,18 @@ const datasetDescription = (
 const csvFileBase = (slug: string, position: number, { single }: { single: boolean }): string =>
     single ? slug : `${slug}-${position}`;
 
-/**
- * The CSV route's address for `chart`, pinned to the card and frame the rows
- * are drawn on: `data.csv` for an artifact of one chart, and
- * `data.csv?card=<id>` for each chart of an artifact with more, with the
- * card in `component_id` and `revision` and the frame in `spec_id` and
- * `content_version`, as dfo-apis' slot routes name them.
- */
-const csvHrefOf = (
-    slug: string,
-    chart: SlotChart,
-    pin: SlotPin,
-    { single }: { single: boolean },
-): string => {
-    const query = new URLSearchParams({
-        ...(single ? {} : { card: chart.id }),
-        component_id: pin.card.component_id,
-        revision: String(pin.card.revision),
-        spec_id: pin.frame.spec_id,
-        content_version: pin.frame.content_version,
-    });
-
-    return `${artifactPath(slug)}/data.csv?${query}`;
-};
-
-/**
- * What the page shows of a Library chart drawn from `chart`: its lead and
- * source line, and, where its values make rows, their table, and, where its
- * read named a frame, its pinned download and Dataset block (`LibraryChartData`). The chart of a card share (`single`)
- * names its Dataset by the artifact's title. Each chart of a canvas is named
- * by its own title, or by the artifact's title and its place on the page
- * when it has none. With `labelled`, the table carries that name too.
- */
-export const chartDataOf = (
+// The sources `chart` credits: its own; else the artifact's, when the
+// artifact is that one chart and DFO did not compute it, since a computed
+// artifact's stored sources can name its inputs; else none. The line, the
+// description, `isBasedOn` and the licence all read this one list. A
+// source's page on this site is named on `origin`.
+const chartSourcesOf = (
     chart: ShownChart,
     artifact: ChartArtifact,
     origin: string,
-    { single = true, labelled = false }: { single?: boolean; labelled?: boolean } = {},
-): LibraryChartData => {
-    const table = chartTableOf(chart);
+    { single }: { single: boolean },
+): { source: Source; key?: string }[] => {
     const storedSources = new Map(artifact.sources.map(({ name, url }) => [name, url]));
-    // The chart's own sources; else the artifact's, when the artifact is that
-    // one chart and DFO did not compute it, since a computed artifact's
-    // stored sources can name its inputs; else none. The line, the
-    // description, `isBasedOn` and the licence all read this one list.
     const chartSources: {
         key?: string;
         name: string;
@@ -524,127 +464,142 @@ export const chartDataOf = (
         : single && !chart.computed
           ? artifact.sources.map((source) => ({ ...source, licence: null }))
           : [];
-    const sources: Source[] = chartSources.map(({ name, url, licence }) => {
+
+    return chartSources.map(({ key, name, url, licence }) => {
         const sourceUrl = url ?? storedSources.get(name);
 
         return {
-            '@type': 'Dataset',
-            name,
-            url: sourceUrl?.startsWith('/data/sources/')
-                ? new URL(sourceUrl, origin).href
-                : httpUrl(sourceUrl),
-            license: licenceOf(licence),
+            key,
+            source: {
+                '@type': 'Dataset',
+                name,
+                url: sourceUrl?.startsWith('/data/sources/')
+                    ? new URL(sourceUrl, origin).href
+                    : httpUrl(sourceUrl),
+                license: licenceOf(licence),
+            },
         };
     });
-    const title =
-        chart.title.trim() ||
-        (single ? artifact.title : `${artifact.title}, chart ${chart.position}`);
-    const name = single ? artifact.title : title;
-    const measure = chart.measure?.trim() || title;
-    const shown = {
-        id: chart.id,
-        label: labelled ? name : null,
-        measure,
-        lead: chart.lead,
-        sourceLine: sourceLineOf(sources, { computed: chart.computed }),
-        credits: sources.length
-            ? sources.map(({ name, license }, index) => {
-                  const { key } = chartSources[index];
+};
 
-                  return key ? { name, key, license } : { name, license };
-              })
-            : chart.computed
-              ? [{ name: 'DFO calculation' }]
-              : [],
-    };
+// The Dataset block of `chart`, shown as `data` under `name`, whose CSV
+// `data.csvHref` names; null where the CSV holds more than the table's
+// periods (`rowsCoverFile`) or the card has no CSV.
+const datasetOf = (
+    data: CardDisclosure,
+    chart: ShownChart,
+    artifact: ChartArtifact,
+    origin: string,
+    { name, sources, single }: { name: string; sources: Source[]; single: boolean },
+): Dataset | null => {
+    const { csvHref, window, measure } = data;
 
-    if (!table) {
-        return {
-            ...shown,
-            rows: [],
-            totalRows: 0,
-            shownWindow: null,
-            window: null,
-            seriesHeading: chart.seriesHeading,
-            periodHeading: 'Year',
-            csvHref: null,
-            download: null,
-            fileNote: null,
-            dataset: null,
-        };
+    if (!csvHref || !window || !chart.rowsCoverFile) {
+        return null;
     }
 
-    if (!chart.frame) {
-        return { ...shown, ...table, csvHref: null, download: null, fileNote: null, dataset: null };
-    }
-
-    const { window } = table;
     const start = monthBound(window.start, false);
     const end = monthBound(window.end, true);
-    const csvHref = csvHrefOf(
-        artifact.slug,
-        chart,
-        { card: chart.card, frame: chart.frame },
-        { single },
-    );
     const [source] = sources;
 
     return {
-        ...shown,
-        ...table,
-        csvHref,
-        // A held card is never a text card, which no slot draws.
-        download:
-            chart.held.kind === 'text'
-                ? null
-                : {
-                      kind: chart.held.kind,
-                      ref: chart.card,
-                      shared: {
+        '@context': 'https://schema.org',
+        '@type': 'Dataset',
+        name,
+        description: datasetDescription(artifact, chart, { measure, window, sources, single }),
+        url: new URL(artifactPath(artifact.slug), origin).href,
+        temporalCoverage: start === end ? start : `${start}/${end}`,
+        variableMeasured: measure,
+        creator: DFO_ORGANIZATION,
+        publisher: DFO_ORGANIZATION,
+        isAccessibleForFree: true,
+        dateModified: chart.dateModified ?? undefined,
+        includedInDataCatalog: {
+            '@type': 'DataCatalog',
+            name: `${SITE_NAME} Library`,
+            url: new URL('/library', origin).href,
+        },
+        isBasedOn: sources.length ? sources : undefined,
+        license: sources.length === 1 ? source.license : undefined,
+        distribution: {
+            '@type': 'DataDownload',
+            encodingFormat: 'text/csv',
+            contentUrl: new URL(csvHref, origin).href,
+        },
+    };
+};
+
+/**
+ * What the page shows of the Library charts drawn from `charts`, in their
+ * order (`cardDisclosureOf`): each chart's lead and source line, and, where
+ * its values make rows, their table, cut to the page's row budget, and,
+ * where its read named a frame, its pinned download and Dataset block. A
+ * chart with nothing to show is left out. The CSV route's address is
+ * `data.csv` for an artifact of one chart (`single`), and
+ * `data.csv?card=<id>` for each chart of an artifact with more, pinned to
+ * the card and frame the rows are drawn on. The chart of a card share names
+ * its Dataset by the artifact's title. Each chart of a canvas is named by
+ * its own title, or by the artifact's title and its place on the page when
+ * it has none. With `labelled`, the table carries that name too.
+ */
+export const libraryChartsOf = (
+    charts: readonly ShownChart[],
+    artifact: ChartArtifact,
+    origin: string,
+    { single = true, labelled = false }: { single?: boolean; labelled?: boolean } = {},
+): LibraryChartData[] => {
+    const sourcesOf = charts.map((chart) => chartSourcesOf(chart, artifact, origin, { single }));
+    const disclosures = cardDisclosureOf(
+        charts.map((chart, index): DisclosedCard => ({
+            id: chart.id,
+            facts: chart,
+            fallbackTitle: single ? artifact.title : `${artifact.title}, chart ${chart.position}`,
+            sources: sourcesOf[index].map(({ key, source: { name, license } }) => ({
+                name,
+                key,
+                license,
+            })),
+            slot: chart.frame
+                ? {
+                      address: {
                           shareId: artifact.shareId,
                           cardId: chart.id,
                           slot: chart.slot,
                           live: chart.live,
                           pin: { card: chart.card, frame: chart.frame },
                       },
-                      fileBase: csvFileBase(artifact.slug, chart.position, { single }),
-                  },
-        fileNote: chart.rowsCoverFile
-            ? null
-            : 'The file also holds the values for the periods the change compares.',
-        dataset: chart.rowsCoverFile
-            ? {
-                  '@context': 'https://schema.org',
-                  '@type': 'Dataset',
-                  name,
-                  description: datasetDescription(artifact, chart, {
-                      measure,
-                      window,
-                      sources,
-                      single,
-                  }),
-                  url: new URL(artifactPath(artifact.slug), origin).href,
-                  temporalCoverage: start === end ? start : `${start}/${end}`,
-                  variableMeasured: measure,
-                  creator: DFO_ORGANIZATION,
-                  publisher: DFO_ORGANIZATION,
-                  isAccessibleForFree: true,
-                  dateModified: chart.dateModified ?? undefined,
-                  includedInDataCatalog: {
-                      '@type': 'DataCatalog',
-                      name: `${SITE_NAME} Library`,
-                      url: new URL('/library', origin).href,
-                  },
-                  isBasedOn: sources.length ? sources : undefined,
-                  license: sources.length === 1 ? source.license : undefined,
-                  distribution: {
-                      '@type': 'DataDownload',
-                      encodingFormat: 'text/csv',
-                      contentUrl: new URL(csvHref, origin).href,
-                  },
-              }
-            : null,
-    };
+                      csv: {
+                          path: `${artifactPath(artifact.slug)}/data.csv`,
+                          query: single ? {} : { card: chart.id },
+                      },
+                  }
+                : null,
+        })),
+    );
+
+    return disclosures.flatMap((data) => {
+        const chart = charts[data.index];
+        const sources = sourcesOf[data.index].map(({ source }) => source);
+        const name = single ? artifact.title : data.title;
+
+        return [
+            {
+                ...data,
+                label: labelled ? name : null,
+                // A held card is never a text card, which no slot draws.
+                download:
+                    data.address && chart.held.kind !== 'text'
+                        ? {
+                              kind: chart.held.kind,
+                              ref: chart.card,
+                              shared: data.address,
+                              fileBase: csvFileBase(artifact.slug, chart.position, { single }),
+                          }
+                        : null,
+                dataset: datasetOf(data, chart, artifact, origin, { name, sources, single }),
+            },
+        ];
+    });
 };
 
 // The citation the artifact stored for the data card `id`, at place `place`
@@ -665,7 +620,7 @@ const storedCiteOf = (
 // credits by the credits the artifact stored for it at publish
 // (`storedCiteOf`, `publishedCite`), which are those its drawn copy credits
 // (`cardCreditsOf`), with "DFO calculation" for a computed card that credits
-// none, as `chartDataOf` gives it. A card with no citation, in an artifact
+// none, as `cardDisclosureOf` gives it. A card with no citation, in an artifact
 // published before `cardCites`, and a citation stored before `credits`
 // credit none, so the line names the other cards' sources: holding the
 // whole line back for such a card would leave the canvas with no source
@@ -694,7 +649,7 @@ const storedCreditsOf = (
 };
 
 /**
- * What the page shows of each data card a Library artifact shows (`chartDataOf`), from each card's
+ * What the page shows of each data card a Library artifact shows (`libraryChartsOf`), from each card's
  * load (`cachedCardLoad`), in page order. Each table is cut to the rows `withRowBudget` keeps. A
  * card with no rows, no lead and no source line has nothing to show and is left out. The result is
  * empty when the share shows no data card, the share's read fails, or it is not done in
@@ -793,15 +748,11 @@ export const libraryChartRead = async (
         // From the cards the share shows, so a card that failed or was late
         // leaves the others' names in place.
         const labelled = share.cards.length > 1;
-        const charts = withRowBudget(
-            shown
-                .map((chart) =>
-                    chartDataOf(shownChart(chart, share), artifact, origin, {
-                        single,
-                        labelled,
-                    }),
-                )
-                .filter(({ rows, lead, sourceLine }) => rows.length || lead || sourceLine),
+        const charts = libraryChartsOf(
+            shown.map((chart) => shownChart(chart, share)),
+            artifact,
+            origin,
+            { single, labelled },
         );
         const drawnCredits = new Map(charts.map(({ id, credits }) => [id, credits]));
         // A card share's page reads its one chart's line alone, so only a

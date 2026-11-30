@@ -31,14 +31,13 @@ import {
     type SlotPin,
 } from '../chat/apisShares.ts';
 import type { Widget } from '../chat/widgets.ts';
+import { type CardFacts, cardFactsOf } from '../share/cardFacts.ts';
 import {
-    type CardFacts,
-    cardFactsOf,
-    type ChartTable,
-    chartTableOf,
-    sourceLineOf,
-    withRowBudget,
-} from '../share/cardFacts.ts';
+    type CardDisclosure,
+    cardDisclosureOf,
+    type DisclosedCard,
+    pinnedCsvHref,
+} from '../share/cardDisclosure.ts';
 import {
     cachedCardLoad,
     type CardLoad,
@@ -48,7 +47,6 @@ import {
 } from '../share/cardLoad.ts';
 import { EXPORT_DEADLINE_MS } from '../share/readBudgets.ts';
 import { problem, requestInvalidProblem } from '../proxy/problem.ts';
-import { licenceOf } from '../structuredData.ts';
 import { dataCardsOf, type SharedView } from './liveCards.ts';
 import {
     pageCards,
@@ -59,128 +57,74 @@ import {
     type SlotDeps,
 } from './slotCards.ts';
 
-// The note beside the CSV link of a key number whose file holds the periods
-// its change compares beside its table's row (`rowsCoverFile`).
-const FILE_NOTE = 'The file also holds the values for the periods the change compares.';
-
-/**
- * One data card of a share's page, as its data section shows it. A card
- * whose values make rows shows their table, cut to `withRowBudget`'s
- * budget; a card with none shows its lead and source line alone, `window`
- * null.
- */
-export type ShareChartData = Omit<ChartTable, 'window'> & {
-    id: string;
-    // The title the share saved for the card, else its own, else "Card <n>".
-    title: string;
-    // What the table's values measure, else the title.
-    caption: string;
-    // The periods all rows span; null when the card has none.
-    window: ChartTable['window'] | null;
-    lead: string | null;
-    sourceLine: string | null;
-    // The card's slot CSV, pinned to the card and frame the table is drawn
-    // on; null for a stored card, which has no slot, and a card with no rows.
-    csvHref: string | null;
-    // A sentence beside the CSV link when the file holds more than the
-    // table, as `FILE_NOTE` says; null otherwise.
-    fileNote: string | null;
-};
+/** One data card of a share's page as `cardDisclosureOf` shows it. */
+export type ShareChartData = CardDisclosure;
 
 /** The address of share `shareId`'s page. */
 export const sharePath = (shareId: string): string => `/s/${encodeURIComponent(shareId)}`;
 
+// The CSV route of share `shareId`'s slot `slot`, before its pin.
+const csvRouteOf = (shareId: string, slot: number) => ({
+    path: `${sharePath(shareId)}/data.csv`,
+    query: { slot: String(slot) },
+});
+
 /** The CSV route's address for slot `slot` of share `shareId`, pinned to
  *  `pin`'s card and frame. */
-export const shareCsvHref = (shareId: string, slot: number, { card, frame }: SlotPin): string =>
-    `${sharePath(shareId)}/data.csv?${new URLSearchParams({
-        slot: String(slot),
-        component_id: card.component_id,
-        revision: String(card.revision),
-        spec_id: frame.spec_id,
-        content_version: frame.content_version,
-    })}`;
+export const shareCsvHref = (shareId: string, slot: number, pin: SlotPin): string => {
+    const { path, query } = csvRouteOf(shareId, slot);
 
-// What the section shows of a card with `facts`, or null when it shows
-// nothing: no rows, no lead and no source line.
-const shownCard = (
-    { id, position, savedTitle }: { id: string; position: number; savedTitle?: string },
-    facts: CardFacts,
-    csvHref: string | null,
-): ShareChartData | null => {
-    const table = chartTableOf(facts);
-    const sourceLine = sourceLineOf(
-        facts.sources.map(({ name, licence }) => ({ name, license: licenceOf(licence) })),
-        { computed: facts.computed },
-    );
-
-    if (!table && !facts.lead && !sourceLine) {
-        return null;
-    }
-
-    const title = savedTitle?.trim() || facts.title.trim() || `Card ${position}`;
-    const shown = {
-        id,
-        title,
-        caption: facts.measure?.trim() || title,
-        lead: facts.lead,
-        sourceLine,
-    };
-
-    return table
-        ? {
-              ...shown,
-              ...table,
-              csvHref,
-              fileNote: csvHref && !facts.rowsCoverFile ? FILE_NOTE : null,
-          }
-        : {
-              ...shown,
-              rows: [],
-              totalRows: 0,
-              shownWindow: null,
-              window: null,
-              seriesHeading: facts.seriesHeading,
-              periodHeading: 'Year',
-              csvHref: null,
-              fileNote: null,
-          };
+    return pinnedCsvHref(path, query, pin);
 };
 
 // The data cards `view`'s Studio draws, with their place among them (from 1).
 const disclosedCards = (view: SharedView): { widget: Widget; position: number }[] =>
     dataCardsOf(view.saved).map((widget, index) => ({ widget, position: index + 1 }));
 
-// The CSV link of card `id`, pinned to the card and frame its read served
-// (`served`), or null for a card with no slot or no such read.
-const csvHrefOf = (
+// The slot of card `id`, with its address pinned to the card and frame its
+// read served (`served`), or null for a card with no slot or no such read.
+const slotOf = (
     record: ShareRecord,
     view: SharedView,
     served: Readonly<Record<string, SlotPin>>,
     id: string,
-): string | null => {
+): DisclosedCard['slot'] => {
     const slot = view.slots[id];
     const pin = served[id];
 
-    return slot !== undefined && pin ? shareCsvHref(record.id, slot, pin) : null;
+    return slot !== undefined && pin
+        ? {
+              address: {
+                  shareId: record.id,
+                  cardId: id,
+                  slot,
+                  live: record.mode === 'live',
+                  pin,
+              },
+              csv: csvRouteOf(record.id, slot),
+          }
+        : null;
 };
 
 /**
  * The data section of a share's page, from the view the page hands its
  * Studio (`readRecordView`, with `readLive`): every data card the Studio
- * draws with values (`cardFactsOf`), in page order. A slotted card links to
- * its CSV pinned to the card and frame its read served (`served`); a stored
- * card has no slot and no link. A card the page could not draw holds no
- * values and is left out, as are a note and a card with nothing to show. A card whose facts cannot be read, such as a stored card
- * with malformed data, is logged as `share_chart_data_failed` and left out,
- * so the others stand. Pure apart from that log: it makes no reads.
+ * draws with values (`cardFactsOf`), in page order, as `cardDisclosureOf`
+ * shows it under the title the share saved for it, else its own, else
+ * "Card <n>". A slotted card links to its CSV pinned to the card and frame
+ * its read served (`served`); a stored card has no slot and no link. A card
+ * the page could not draw holds no values and is left out, as are a note and
+ * a card with nothing to show. A card whose facts cannot be read, such as a
+ * stored card with malformed data, is logged as `share_chart_data_failed`
+ * and left out, so the others stand. Pure apart from that log: it makes no
+ * reads.
  */
 export const disclosureOfView = (
     record: ShareRecord,
     view: SharedView,
     served: Readonly<Record<string, SlotPin>>,
 ): ShareChartData[] =>
-    withRowBudget(
+    cardDisclosureOf(
         disclosedCards(view).flatMap(({ widget, position }) => {
             let facts: CardFacts | null;
 
@@ -196,17 +140,17 @@ export const disclosureOfView = (
                 return [];
             }
 
-            if (!facts) {
-                return [];
-            }
-
-            return (
-                shownCard(
-                    { id: widget.id, position, savedTitle: view.saved.titles?.[widget.id] },
-                    facts,
-                    csvHrefOf(record, view, served, widget.id),
-                ) ?? []
-            );
+            return facts
+                ? [
+                      {
+                          id: widget.id,
+                          facts,
+                          savedTitle: view.saved.titles?.[widget.id],
+                          fallbackTitle: `Card ${position}`,
+                          slot: slotOf(record, view, served, widget.id),
+                      },
+                  ]
+                : [];
         }),
     );
 

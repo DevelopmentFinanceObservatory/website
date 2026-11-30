@@ -472,9 +472,9 @@ export const readShareHistory = async (
  *  read names a frame without its card. */
 export type SlotPin = { card: CardRef; frame: FrameRef };
 
-// A slot route's query naming `pin`: `component_id` and `revision` beside
-// `spec_id` and `content_version`, as dfo-apis takes them together.
-const pinQuery = (pin: SlotPin | null): Record<string, string> =>
+/** A slot route's query naming `pin`: `component_id` and `revision` beside
+ *  `spec_id` and `content_version`, as dfo-apis takes them together. */
+export const pinQuery = (pin: SlotPin | null): Record<string, string> =>
     pin
         ? {
               component_id: pin.card.component_id,

@@ -5,7 +5,7 @@ import test from 'node:test';
 import '../../test/nextCacheStub.ts';
 import { DATASET_FRAME } from '../../studio/test/fixtures/component-read.ts';
 import type { ArtifactKind, ArtifactMode } from '../artifact.ts';
-import { chartDataOf } from '../chartData.ts';
+import { libraryChartsOf } from '../chartData.ts';
 import { embedSnippet } from '../../studio/embedSnippet.ts';
 import { libraryEmbedText } from '../embedCode.ts';
 
@@ -90,12 +90,10 @@ const code = (
         title: shown.title,
         fallback: libraryEmbedText(
             shown,
-            charts.map((each) =>
-                chartDataOf(each, shown, ORIGIN, {
-                    single: shown.kind !== 'canvas',
-                    labelled: charts.length > 1,
-                }),
-            ),
+            libraryChartsOf(charts, shown, ORIGIN, {
+                single: shown.kind !== 'canvas',
+                labelled: charts.length > 1,
+            }),
             { complete },
         ),
     });
