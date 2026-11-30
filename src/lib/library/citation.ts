@@ -3,7 +3,7 @@
  * Reference list forms the card's More Info panel gives, built by the panel's
  * `citeForms`, with the page's address added for a live artifact as well as
  * a snapshot. Pure, so `node --test` reaches it; the page passes its own
- * address (`citableAddress`) and the cards it drew (`libraryChartData`).
+ * address (`citableAddress`) and the cards it drew (`libraryPageData`).
  */
 
 import { LIBRARY_AUTHOR, type LibraryArtifact } from './artifact.ts';
