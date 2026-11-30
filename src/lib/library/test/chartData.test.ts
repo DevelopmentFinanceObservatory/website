@@ -3,13 +3,19 @@ import test, { beforeEach } from 'node:test';
 
 // Before chartData.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
-import { ownerShareWrite, readShareRecord, type SharesBackend } from '../../chat/apisShares.ts';
+import {
+    ownerShareWrite,
+    readShareRecord,
+    SharesError,
+    type SharesBackend,
+} from '../../chat/apisShares.ts';
 import type { ShareTokenDb } from '../../chat/shareTokens.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from '../../studio/test/fixtures/component-read.ts';
 import describedChart from '../../studio/test/fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 import computedCredited from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
 import computedOlder from '../../studio/test/fixtures/descriptions/description-computed-quotient.json' with { type: 'json' };
 import { recentRows, withRowBudget } from '../../share/cardFacts.ts';
+import { SHARE_CARDS_MAX_AGE_MS } from '../../share/readBudgets.ts';
 import {
     embedPinsOf,
     embedPinsOfQuery,
@@ -31,6 +37,7 @@ import {
 import { shareCacheTag } from '../../share/cardLoad.ts';
 import type { LibraryCardCite } from '../artifact.ts';
 import {
+    cachedPinCheck,
     libraryChartsOf,
     libraryChartData,
     libraryChartRead,
@@ -786,13 +793,14 @@ for (const [label, answer, refusal, expected] of [
 }
 
 // A share that holds slot 2 for one card, live until it is made a snapshot
-// pinning `MOVED_FRAME`, whose slot answers `reply`, and gone once taken
-// down. The site's owner writes reach dfo-apis through `shares`.
+// pinning `MOVED_FRAME`, whose slot answers `reply`, gone once taken down,
+// and answering 503 while `down`. The site's owner writes reach dfo-apis through `shares`.
 const switchingShare = () => {
     const state = {
         mode: 'live' as 'live' | 'snapshot',
         reply: DATASET_FRAME as Frame,
         gone: false,
+        down: false,
     };
     const shape = (mode: 'live' | 'snapshot') =>
         shareBackend(
@@ -824,6 +832,13 @@ const switchingShare = () => {
                 state.gone = true;
 
                 return new Response(null, { status: 204 });
+            }
+
+            if (state.down) {
+                return Response.json(
+                    { code: 'service_unavailable', retryable: true },
+                    { status: 503 },
+                );
             }
 
             return state.gone
@@ -905,6 +920,85 @@ test('a share made a snapshot directly through dfo-apis draws on its pinned fram
     assert.deepEqual(await shown(), []);
     assert.ok(![...nextCache.stored.keys()].some(isCardEntry));
 });
+
+// A refresh that finds no share stores nothing, so only the entry's age
+// lets a share deleted directly through dfo-apis drop out. A check that
+// fails any other way leaves the cached cards answering.
+const drawnLive = [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]];
+
+for (const [label, fault, after] of [
+    ['a share dfo-apis deleted shows nothing', 'gone', []],
+    ['a dfo-apis outage shows the cached cards', 'down', drawnLive],
+] as const) {
+    test(`a share's cached cards past their maximum age are read again: ${label}`, async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-29T00:00:00Z') });
+        t.mock.method(console, 'warn', () => {});
+
+        const { state, shown } = switchingShare();
+
+        assert.deepEqual(await shown(), drawnLive);
+        state[fault] = true;
+        t.mock.timers.tick(SHARE_CARDS_MAX_AGE_MS);
+        assert.deepEqual(await shown(), drawnLive);
+        t.mock.timers.tick(1);
+        assert.deepEqual(await shown(), after);
+    });
+}
+
+// The share's read, then the card's on the pin, each held in turn.
+for (const [label, held, entry] of [
+    ["the share's", `/api/presentation/shares/${artifact.shareId}`, 'library-share-cards'],
+    ["the pinned card's", `/api/presentation/shares/${artifact.shareId}/slots/2`, '-share-card,'],
+] as const) {
+    test(`a pin check stops at its caller's deadline while ${label} read runs on to fill the cache`, async () => {
+        const caller = new AbortController();
+        const base = backend('snapshot', () => Response.json(slotBody('2023', 'unknown')));
+        let release = () => {};
+        const holding = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        let heldSignal: AbortSignal | undefined;
+        const shares: SharesBackend = {
+            ...base,
+            signal: caller.signal,
+            fetch: async (input, init) => {
+                if (new URL(String(input)).pathname === held) {
+                    heldSignal = init?.signal ?? undefined;
+                    await holding;
+                }
+
+                return base.fetch(input, init);
+            },
+        };
+        const settled = cachedPinCheck(artifact.shareId, 'shown')(shares, 2, {
+            card: CARD,
+            frame: DATASET_FRAME,
+        }).catch((error: unknown) => error);
+
+        for (let turn = 0; turn < 100 && !heldSignal; turn += 1) {
+            await new Promise((resolve) => setImmediate(resolve));
+        }
+
+        assert.ok(heldSignal, 'the held read starts');
+        caller.abort();
+        // The held read runs under its own deadline, so the abort leaves it.
+        assert.equal(heldSignal.aborted, false);
+
+        const error = await settled;
+
+        assert.ok(error instanceof SharesError, String(error));
+        assert.equal(error.code, 'backend_timeout');
+        release();
+
+        const stored = () => [...nextCache.stored.keys()].some((key) => key.includes(entry));
+
+        for (let turn = 0; turn < 100 && !stored(); turn += 1) {
+            await new Promise((resolve) => setImmediate(resolve));
+        }
+
+        assert.ok(stored());
+    });
+}
 
 test('a snapshot slot that answers another revision than the share names draws nothing and stores nothing', async () => {
     const answer = (revision: number) =>
@@ -1128,15 +1222,21 @@ for (const [label, slot, expected] of [
     });
 }
 
+// Only a refusal under a permanent status is kept. A reply outside dfo-apis'
+// shape names none, so it is a failed read, and the next request reads again.
 for (const [label, share, expected] of [
     [
-        'under its status',
+        'under its status, and keeps it',
         () => Response.json({ code: 'gone', retryable: false }, { status: 410 }),
-        [410, 'gone'],
+        [410, 'gone', 'no-store', 1],
     ],
-    ["outside dfo-apis' shape as 404", () => Response.json({ not: 'a share' }), [404, 'not_found']],
+    [
+        "outside dfo-apis' shape as a failed read, and keeps nothing",
+        () => Response.json({ not: 'a share' }),
+        [502, 'backend_invalid', 'no-store', 2],
+    ],
 ] as const) {
-    test(`the CSV route answers the share's refusal ${label}, and keeps it`, async () => {
+    test(`the CSV route answers the share's refusal ${label}`, async () => {
         let reads = 0;
         const shares: SharesBackend = {
             base: 'https://apis.example',
@@ -1157,7 +1257,7 @@ for (const [label, share, expected] of [
                 response.headers.get('cache-control'),
                 reads,
             ],
-            [...expected, 'no-store', 1],
+            expected,
         );
     });
 }
