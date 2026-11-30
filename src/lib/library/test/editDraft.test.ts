@@ -83,6 +83,14 @@ const CONFLICT = run(SAVING, {
     answer: changed(stored({ title: 'Aid totals' }, 4)),
 });
 const UNKNOWN = run(SAVING, { type: 'saveAnswered', request: REQUEST, answer: changed() });
+const PICKED = run(CONFLICT, { type: 'choose', field: 'title', side: 'theirs' });
+const RESOLUTION = resolutionSave(PICKED) ?? assert.fail('the picked conflict saves');
+const RESOLVING = run(PICKED, { type: 'saveStarted' });
+// Typed while the resolution was out.
+const TYPED_RESOLVING = run(RESOLVING, {
+    type: 'edit',
+    update: (current) => ({ ...current, description: 'Aid to health, by donor.' }),
+});
 
 const rows: { name: string; from: EditDraft; actions: EditAction[]; expect: Partial<EditDraft> }[] =
     [
@@ -367,6 +375,78 @@ const rows: { name: string; from: EditDraft; actions: EditAction[]; expect: Part
             },
         },
         {
+            name: 'an overtaken resolution keeps a field typed while it was out',
+            from: TYPED_RESOLVING,
+            actions: [
+                {
+                    type: 'saveAnswered',
+                    request: RESOLUTION,
+                    answer: changed(stored({ title: 'Aid totals', content: 'Aid fell.' }, 5)),
+                },
+            ],
+            expect: {
+                text: text({
+                    title: 'Aid totals',
+                    description: 'Aid to health, by donor.',
+                    content: 'Aid fell.',
+                }),
+                revision: 5,
+                conflict: null,
+                merged: { taken: ['content'], matches: false },
+            },
+        },
+        {
+            name: 'an overtaken resolution whose typed field the other editor changed is a conflict',
+            from: run(
+                PICKED,
+                { type: 'edit', update: text({ title: 'Aid flows', content: 'Typed.' }) },
+                { type: 'saveStarted' },
+                {
+                    type: 'edit',
+                    update: (current) => ({ ...current, description: 'Aid to health, by donor.' }),
+                },
+            ),
+            actions: [
+                {
+                    type: 'saveAnswered',
+                    request: {
+                        draft: text({ title: 'Aid totals', content: 'Typed.' }),
+                        revision: 4,
+                        base: text({ title: 'Aid totals' }),
+                    },
+                    answer: changed(
+                        stored({ title: 'Aid totals', description: 'Aid, by donor.' }, 5),
+                    ),
+                },
+            ],
+            expect: {
+                text: text({
+                    title: 'Aid totals',
+                    description: 'Aid to health, by donor.',
+                    content: 'Typed.',
+                }),
+                conflict: {
+                    latest: stored({ title: 'Aid totals', description: 'Aid, by donor.' }, 5),
+                    fields: ['description'],
+                },
+                revision: 5,
+            },
+        },
+        {
+            name: 'a saved resolution keeps a picked field typed over while it was out',
+            from: run(RESOLVING, {
+                type: 'edit',
+                update: (current) => ({ ...current, title: 'Aid sums' }),
+            }),
+            actions: [{ type: 'saveAnswered', request: RESOLUTION, answer: ok({ revision: 5 }) }],
+            expect: {
+                text: text({ title: 'Aid sums' }),
+                draftFrom: text({ title: 'Aid totals' }),
+                conflict: null,
+                revision: 5,
+            },
+        },
+        {
             name: 'a saved resolution puts the picks in the draft and keeps text typed meanwhile',
             from: run(
                 CONFLICT,
@@ -521,16 +601,7 @@ test('resolutionSave sends the picked merge from the latest revision', () => {
         'Typed title',
         'Mine is what the editor sees',
     );
-    assert.equal(
-        resolutionSave(
-            run(
-                CONFLICT,
-                { type: 'choose', field: 'title', side: 'theirs' },
-                { type: 'saveStarted' },
-            ),
-        ),
-        null,
-    );
+    assert.equal(resolutionSave(RESOLVING), null);
 });
 
 test('isUnsaved tells a draft an opening keeps', () => {

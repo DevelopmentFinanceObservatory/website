@@ -7,9 +7,11 @@
  * against the text the draft started from (`mergeEdit`). A field both editors
  * changed to different values is a conflict. The editor picks a side for each
  * before the merge is saved from the latest revision, or takes the latest
- * version whole. Closing the dialog keeps an unsaved draft for the next
- * opening, and Cancel discards it. A save that answers after the dialog was
- * closed leaves it shut and leaves a notice for the page.
+ * version whole. The fields stay editable while a save is out: an answer
+ * keeps what was typed meanwhile, as an unsaved change after a save and in
+ * the merge after a refusal. Closing the dialog keeps an unsaved draft for
+ * the next opening, and Cancel discards it. A save that answers after the
+ * dialog was closed leaves it shut and leaves a notice for the page.
  */
 
 import type { LibraryArtifact } from './artifact.ts';
@@ -51,6 +53,9 @@ export type EditDraft = {
      *  refusal of one, for a reopening before the page's refresh lands. */
     saved: StoredText | null;
     busy: 'save' | 'load' | 'delete' | null;
+    /** The form's text when the save in flight went out. A field that
+     *  differs from it when the save answers was typed meanwhile. */
+    sent: ArtifactText | null;
     /** Whether Delete asks its question. */
     confirming: boolean;
     replacedBy: string | null;
@@ -116,6 +121,7 @@ export const initialDraft = (artifact: LibraryArtifact): EditDraft => {
         revision,
         saved: null,
         busy: null,
+        sent: null,
         confirming: false,
         replacedBy: null,
         error: null,
@@ -188,6 +194,24 @@ const meet = (
           };
 };
 
+// The draft as it stands when a save answers: the draft sent, with each
+// field typed while the save was out taken from the form. A resolution sends
+// the picked sides, which the form does not show, so the form alone would
+// drop the picks and the sent draft alone would drop the typing.
+const current = (state: EditDraft, draft: ArtifactText): ArtifactText => {
+    if (!state.sent) {
+        return state.text;
+    }
+
+    const next = { ...draft };
+
+    for (const field of differingFields(state.text, state.sent)) {
+        put(next, field, state.text[field]);
+    }
+
+    return next;
+};
+
 const answered = (
     state: EditDraft,
     { draft, base }: SaveRequest,
@@ -196,16 +220,16 @@ const answered = (
     // The dialog's state when the save answered: what was typed while it was
     // out goes into a merge, and a closed dialog leaves a notice.
     const shown = state.open;
-    const settled = { ...state, busy: null, error: null, errorOf: null };
+    const now = current(state, draft);
+    const settled = { ...state, busy: null, sent: null, error: null, errorOf: null };
 
     if (answer.ok) {
         const flagged = readEvergreenWarnings(answer.value);
         const revision = readRevision(answer.value);
         const saved: EditDraft = {
             ...settled,
-            // The picks made on a conflict go into the draft once saved; text
-            // typed while the save was out stays as typed.
-            ...(state.conflict ? { text: resolvedText(state) ?? state.text } : {}),
+            // Text typed while the save was out stays as an unsaved change.
+            text: now,
             conflict: null,
             draftFrom: draft,
             ...(revision === null ? {} : { revision, saved: { text: draft, revision } }),
@@ -229,9 +253,7 @@ const answered = (
         // so a stale revision is never sent again.
         const latest = readLatest(answer.problem);
 
-        next = latest
-            ? meet(settled, latest, state.conflict ? draft : state.text, base)
-            : { ...settled, conflict: 'unknown' };
+        next = latest ? meet(settled, latest, now, base) : { ...settled, conflict: 'unknown' };
     } else {
         const outcome = evergreenOutcome(answer.problem, answer.detail, draft);
 
@@ -282,6 +304,7 @@ export const editDraftReducer = (state: EditDraft, action: EditAction): EditDraf
             return {
                 ...state,
                 busy: 'save',
+                sent: state.text,
                 error: null,
                 errorOf: null,
                 refusals: null,
@@ -342,7 +365,11 @@ export const resolvedText = (state: EditDraft): ArtifactText | null => {
     return next;
 };
 
-const put = <F extends EvergreenField>(text: ArtifactText, field: F, value: ArtifactText[F]) => {
+const put = <F extends keyof ArtifactText>(
+    text: ArtifactText,
+    field: F,
+    value: ArtifactText[F],
+) => {
     text[field] = value;
 };
 
