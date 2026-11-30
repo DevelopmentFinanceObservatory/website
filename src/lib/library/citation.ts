@@ -35,7 +35,8 @@ const utcDay = (moment: string | Date): string => new Date(moment).toISOString()
  *
  * A card whose source gives a citation cites it, as `World Bank (2026).
  * "World Development Indicators" [dataset].`. Any other card cites its own
- * sources with its title, else the artifact's sources, else its title alone.
+ * sources with its title, else its title alone, since the artifact's sources
+ * may belong to a sibling card.
  * An artifact that holds no card's citation gives one, of the artifact's
  * sources, or of the Observatory when it lists none, with the artifact's
  * title. Sources are listed as a source line lists them (`listOf`). A
@@ -73,10 +74,7 @@ export const cardCitations = (
     const cites =
         cardCites.length > 0
             ? cardCites.map((stored, place) => ({
-                  text:
-                      'text' in stored
-                          ? stored.text
-                          : (named(stored.sources) ?? artifactSources ?? ''),
+                  text: 'text' in stored ? stored.text : (named(stored.sources) ?? ''),
                   title: stored.title,
                   label: labelOf(keyed ? stored.card : drawn.dataIds[place], place),
               }))

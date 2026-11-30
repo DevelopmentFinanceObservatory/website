@@ -129,7 +129,7 @@ test('each citation gives the Short and Reference list forms, in page order, und
             ],
         ],
         [
-            'a card with no citation and no sources cites the artifact’s sources',
+            'a card with no citation and no sources is its title alone, whatever the artifact lists',
             cite(
                 [
                     { sources: [], title: 'Notes', card: 'c1' },
@@ -138,23 +138,30 @@ test('each citation gives the Short and Reference list forms, in page order, und
                 { sources: twoSources },
             ),
             [
-                live('Debt service', 'OECD CRS and World Bank', 'Notes'),
-                live('Health spending', wdi.text, wdi.title),
-            ],
-        ],
-        [
-            'a card with no citation and no sources in an artifact with none is its title alone',
-            cite([
-                { sources: [], title: 'Notes', card: 'c1' },
-                { ...wdi, card: 'c3' },
-            ]),
-            [
                 {
                     label: 'Debt service',
                     short: `"Notes". ${page}`,
                     full: `"Notes". Retrieved 27 January 2027 from ${page}.`,
                 },
                 live('Health spending', wdi.text, wdi.title),
+            ],
+        ],
+        [
+            'a calculated card beside a sourced sibling is not credited to the sibling’s publisher',
+            cite(
+                [
+                    { ...crs, card: 'c1' },
+                    { sources: [], title: 'Debt per head', card: 'c3' },
+                ],
+                { sources: [{ name: 'OECD', url: null }] },
+            ),
+            [
+                live('Debt service', crs.text, crs.title),
+                {
+                    label: 'Health spending',
+                    short: `"Debt per head". ${page}`,
+                    full: `"Debt per head". Retrieved 27 January 2027 from ${page}.`,
+                },
             ],
         ],
         [
