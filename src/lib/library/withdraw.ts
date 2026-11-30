@@ -10,16 +10,18 @@ import type { ArtifactShare } from './store.ts';
 /** A share the Library made, with its owner token. */
 export type TokenShare = { shareId: string; writeToken: string };
 
-/** Takes down a share with its write token. Answers `done` once dfo-apis
- *  holds no such share, one it had already lost included, and otherwise the
- *  code of the failure (`SharesError`), so the caller can keep the token for
- *  another try or for an operator. */
+/** Takes down a share with its write token, through the backend
+ *  `backendOf` builds. Answers `done` once dfo-apis holds no such share, one
+ *  it had already lost included, and otherwise the code of the failure
+ *  (`SharesError`) or the error's text, a failure to build the backend
+ *  included, so the caller can keep the token for another try or for an
+ *  operator. */
 export const takeDownShare = async (
-    backend: SharesBackend,
+    backendOf: () => SharesBackend,
     { shareId, writeToken }: TokenShare,
 ): Promise<string> => {
     try {
-        await takeDown(backend, shareId, writeToken);
+        await takeDown(backendOf(), shareId, writeToken);
 
         return 'done';
     } catch (error) {

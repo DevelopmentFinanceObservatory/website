@@ -458,48 +458,69 @@ test('library admin handlers', async (t) => {
         );
     });
 
-    await t.test(
-        'a failed cleanup is logged and the publish fails with its own error',
-        async (st) => {
-            const quiet = st.mock.method(console, 'error', () => {});
-            const { deps } = depsFor({
-                insertArtifact: async () => {
-                    throw new Error('connection refused');
-                },
-            });
+    // The publish's store write fails, and from then on the dfo-apis
+    // backend cannot be built, so the take-down fails before any request.
+    // The share is recorded for cleanup with that failure as its reason, or,
+    // when the record fails too, logged as not recorded; either way the
+    // publish fails with its own error.
+    for (const recordFails of [false, true]) {
+        await t.test(
+            `a take-down whose backend cannot be built ${recordFails ? 'is logged when its cleanup record fails' : 'records the share for cleanup'}`,
+            async (st) => {
+                const quiet = st.mock.method(console, 'error', () => {});
+                let broken = false;
+                const { deps, apis } = depsFor({
+                    insertArtifact: async () => {
+                        broken = true;
+                        throw new Error('connection refused');
+                    },
+                });
+                const shares = deps.shares;
+                const recorded: { shareId: string; reason: string }[] = [];
 
-            // The publish makes its share in its first three calls; the take-down
-            // is the fourth and throws.
-            const shares = deps.shares;
-            let reached = 0;
+                deps.shares = (headers) => {
+                    if (broken) {
+                        throw new Error('backend unavailable');
+                    }
 
-            deps.shares = (headers) => {
-                if ((reached += 1) > 3) {
-                    throw new Error('cache unavailable');
-                }
+                    return shares(headers);
+                };
+                deps.keepForCleanup = async ({ shareId, reason }) => {
+                    if (recordFails) {
+                        throw new Error('database unavailable');
+                    }
 
-                return shares(headers);
-            };
+                    recorded.push({ shareId, reason });
+                };
 
-            await assert.rejects(
-                admin.publish(
-                    call('POST', '/api/library/artifacts', publishBody({ key: nextKey() })),
-                    deps,
-                ),
-                /connection refused/,
-            );
-            assert.equal(
-                quiet.mock.calls.some(
-                    (one) =>
-                        one.arguments[0] === 'share_cleanup_failed' &&
-                        String((one.arguments[1] as { error: string }).error).includes(
-                            'cache unavailable',
-                        ),
-                ),
-                true,
-            );
-        },
-    );
+                await assert.rejects(
+                    admin.publish(
+                        call('POST', '/api/library/artifacts', publishBody({ key: nextKey() })),
+                        deps,
+                    ),
+                    /connection refused/,
+                );
+
+                const [share] = apis.created;
+
+                assert.ok(share);
+                assert.deepEqual(apis.takenDown, []);
+                assert.deepEqual(
+                    recorded.map(({ shareId, reason }) => [
+                        shareId,
+                        reason.includes('backend unavailable'),
+                    ]),
+                    recordFails ? [] : [[share.id, true]],
+                );
+                assert.deepEqual(
+                    quiet.mock.calls
+                        .map((one) => one.arguments[0])
+                        .filter((line) => String(line).startsWith('share_cleanup')),
+                    recordFails ? ['share_cleanup_not_recorded'] : [],
+                );
+            },
+        );
+    }
 
     await t.test('an edit from an older revision answers 409 with the latest text', async () => {
         const { deps } = depsFor();

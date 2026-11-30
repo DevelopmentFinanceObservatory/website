@@ -205,7 +205,7 @@ const artifactWithdrawn = (): Response =>
 // or CSV served after the take-down reads dfo-apis again.
 const settling = (deps: LibraryAdminDeps, headers: Headers): ShareSettling => ({
     takeDown: async (share) => {
-        const outcome = await takeDownShare(deps.shares(headers), share);
+        const outcome = await takeDownShare(() => deps.shares(headers), share);
 
         // A cache that fails to expire must not stop `settleShare` recording
         // the outcome, so the failure is logged and the outcome returned.
