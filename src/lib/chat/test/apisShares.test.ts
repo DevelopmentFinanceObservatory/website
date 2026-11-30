@@ -283,7 +283,7 @@ test("a refusal throws dfo-apis' code, retryable and Retry-After", async () => {
     assert.ok(!refused.message.includes('secret'));
 });
 
-test('a read maps the record, its empty slots, and slots with no recorded frame', async () => {
+test('a read maps the record, its revision, its empty slots, and slots with no recorded frame', async () => {
     const { backend } = backendOf(() => Response.json(RECORD));
 
     assert.deepEqual(await readShare(backend, 'Ab3dEf7h'), {
@@ -291,6 +291,7 @@ test('a read maps the record, its empty slots, and slots with no recorded frame'
         kind: 'canvas',
         mode: 'live',
         title: 'Live aid',
+        revision: 1,
         slots: [
             {
                 slot: 1,
@@ -306,6 +307,13 @@ test('a read maps the record, its empty slots, and slots with no recorded frame'
         payload: { widgets: [] },
         createdAt: '2026-10-28T10:00:00Z',
     });
+
+    // A reply that names no whole revision from 1 has none.
+    for (const revision of [undefined, 0, 1.5, '2']) {
+        const { backend: other } = backendOf(() => Response.json({ ...RECORD, revision }));
+
+        assert.equal((await readShare(other, 'Ab3dEf7h'))?.revision, null, String(revision));
+    }
 });
 
 test('no share is null: a 404, and an id not in dfo-apis form without a request', async () => {

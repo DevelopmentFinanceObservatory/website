@@ -30,7 +30,15 @@
 
 import type { SharesBackend } from '../chat/apisShares.ts';
 import { type CardRef, type FrameRef, type Widget } from '../chat/widgets.ts';
-import { type CardFacts, type ChartTable, isoDate, listOf } from '../share/cardFacts.ts';
+import {
+    type CardFacts,
+    cardFactsOf,
+    type ChartTable,
+    hasRows,
+    holdsData,
+    isoDate,
+    listOf,
+} from '../share/cardFacts.ts';
 import {
     type CardCredit,
     type CardDisclosure,
@@ -176,19 +184,22 @@ const shownChart = (chart: SlotChart, share: ShareCards): ShownChart => ({
 
 // The chart `card`'s load draws, under the title the share saved for it,
 // or null for a load that draws none.
-const chartOf = (card: ShareCard, load: CardLoad): SlotChart | null =>
-    load.state === 'drawn'
+const chartOf = (card: ShareCard, load: CardLoad): SlotChart | null => {
+    const facts = load.state === 'drawn' ? cardFactsOf(load.widget) : null;
+
+    return load.state === 'drawn' && facts
         ? {
-              ...load.facts,
+              ...facts,
               id: card.id,
               position: card.position,
               slot: card.target.slot,
               card: load.target.card,
               frame: load.frame,
               held: card.held,
-              title: card.title ?? load.facts.title,
+              title: card.title ?? facts.title,
           }
         : null;
+};
 
 // Card `card`'s load, cached (`cachedCardLoad`), with every call bounded by
 // `signal`.
@@ -668,7 +679,7 @@ const requestedCard = async (
     for (const shown of share.cards) {
         const load = await cachedCardLoad(backend, shareId, shown.target, shown.held);
 
-        if (load.state === 'drawn' && load.facts.rows.length) {
+        if (load.state === 'drawn' && holdsData(load.widget) && hasRows(load.widget.data)) {
             return { shown, load };
         }
 

@@ -555,6 +555,9 @@ test('a retryable refusal leaves the last good rows in the cache', async () => {
     const shares = backend('live', () => answer());
 
     await libraryChartData(shares, artifact, ORIGIN);
+
+    const good = [...nextCache.stored].filter(([key]) => isCardEntry(key));
+
     nextCache.expire();
     answer = () => Response.json({ code: 'frame_unavailable', retryable: true }, { status: 404 });
 
@@ -563,7 +566,8 @@ test('a retryable refusal leaves the last good rows in the cache', async () => {
     const current = [...nextCache.stored].filter(([key]) => isCardEntry(key));
 
     assert.equal(current.length, 1);
-    assert.deepEqual(JSON.parse(current[0][1].data.body).facts.rows, plotted);
+    assert.equal(current[0][1].data.body, good[0]?.[1].data.body);
+    assert.equal(JSON.parse(current[0][1].data.body).state, 'read');
 
     answer = () => Response.json(slotBody('2024', 'unknown'));
 
@@ -682,6 +686,7 @@ test("the page's embed draws the frame its download serves after the slot moves 
     // The embed page's read: each card on the pin its URL names.
     const view = await readEmbedView({ shares }, await readShareRecord(shares, artifact.shareId), {
         pins: embedPinsOfQuery(src.searchParams.getAll('pin')),
+        pinPolicy: 'hold',
     });
     const [chart] = embedCardsOf(view);
 

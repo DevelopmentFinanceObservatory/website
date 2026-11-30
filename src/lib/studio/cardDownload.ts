@@ -19,6 +19,7 @@
 
 import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
 import type { DatasetFormat } from '../search/searchClient.ts';
+import { type ServedCard, servedPin } from '../share/servedCard.ts';
 
 export type CardDataOptions = { format: DatasetFormat; bundle: boolean };
 
@@ -72,19 +73,22 @@ export type SharedCardAddress = {
 /** The address of a card on `share`, or null when no slot of the share
  *  draws it, or there is no share: the card then exports its own revision.
  *  A share is live unless its `live` is false, as Studio reads it. A live
- *  share's card that `pins` names is drawn on that card and frame (the
- *  Library's artifact page pins them, `withEmbedPins`), so the address
- *  carries it as `pin`. A snapshot's slot serves its pinned frame itself. */
+ *  share's card is downloaded on the card and frame it was drawn from, its
+ *  reference in `served` (the browser's fills) or else in `share.served`
+ *  (the server's reads), so the file holds the values the card shows; a
+ *  card not drawn yet has none and downloads what the slot serves. A
+ *  snapshot's slot serves its pinned frame itself. */
 export const sharedCardAddress = (
     share:
         | {
               id: string;
               live?: boolean;
               slots?: Record<string, number>;
-              pins?: Record<string, { card: CardRef; frame: FrameRef }>;
+              served?: Record<string, ServedCard>;
           }
         | undefined,
     cardId: string,
+    served?: Record<string, ServedCard>,
 ): SharedCardAddress | null => {
     const slot = share?.slots?.[cardId];
 
@@ -93,9 +97,15 @@ export const sharedCardAddress = (
     }
 
     const live = share.live !== false;
-    const pin = live ? share.pins?.[cardId] : undefined;
+    const reference = live ? (served ?? share.served)?.[cardId] : undefined;
 
-    return { shareId: share.id, cardId, slot, live, ...(pin ? { pin } : {}) };
+    return {
+        shareId: share.id,
+        cardId,
+        slot,
+        live,
+        ...(reference ? { pin: servedPin(reference) } : {}),
+    };
 };
 
 const dataQuery = (

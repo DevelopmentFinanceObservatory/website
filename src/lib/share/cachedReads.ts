@@ -29,12 +29,13 @@ import {
 } from '../studio/slotCards.ts';
 import {
     cachedCardLoad,
+    holdsPin,
     isReadFailure,
     PERMANENT_STATUSES,
+    readSlotTarget,
     shareCacheTag,
     type SlotTarget,
     slotTargetOf,
-    snapshotHoldsPin,
 } from './cardLoad.ts';
 import { REVALIDATE_SECONDS, SHARE_CARDS_MAX_AGE_MS } from './readBudgets.ts';
 
@@ -316,16 +317,20 @@ const untilAborted = <T>(pending: Promise<T>, signal: AbortSignal | undefined): 
  * serves the cards `served` names, through the share's cache entries. The
  * share's cards (`cachedShareCards`) give the served card that draws the
  * slot: 404 `not_found` for a slot none draws, or a share dfo-apis does not
- * have, and a refusal the entry holds as `refusalFailure` maps it. A
- * snapshot pin of another card than the slot holds, or on a slot that
- * recorded no frame (`snapshotHoldsPin`), is 404 `frame_not_served`, with no
- * read. Otherwise the card's load on the pin (`cachedCardLoad`, with a read
- * that names the pin) answers as `pinLoadFailure` maps it, 404 `not_found`
- * for a card that draws no rows among them, so a repeat download of a card
- * and frame reads no card. Both entries fill under `FILL_DEADLINE_MS`
- * (`filling`), and the check stops waiting for either once `shares`' signal
- * aborts, as a `backend_timeout`, so a stalled streamed body cannot abort a
- * fill.
+ * have, and a refusal the entry holds as `refusalFailure` maps it. The
+ * card's load on the pin, read with the pin named, answers as
+ * `pinLoadFailure` maps it, 404 `not_found` for a card that draws no rows
+ * among them. The load comes from the cache (`cachedCardLoad`) only when the
+ * share's entry holds the pin's card, component and revision (`holdsPin`),
+ * so a repeat download of a card and frame reads no card and a cached frame
+ * of a card the slot no longer holds serves nothing. A snapshot's slots keep
+ * their cards, so a snapshot pin of another card, or on a slot that recorded
+ * no frame, is 404 `frame_not_served`, with no read. A live slot's card can
+ * be newer than the share's entry, so a live pin of another card is read
+ * from dfo-apis uncached (`readSlotTarget`), which serves it only when the
+ * slot holds it. Both entries fill under `FILL_DEADLINE_MS` (`filling`),
+ * and the check stops waiting for any read once `shares`' signal aborts, as
+ * a `backend_timeout`, so a stalled streamed body cannot abort a fill.
  */
 export const cachedPinCheck =
     (shareId: string, served: ServedCards): PinCheck =>
@@ -342,13 +347,17 @@ export const cachedPinCheck =
             return { code: 'not_found', status: 404 };
         }
 
-        if (share.snapshot && !snapshotHoldsPin(card.target, pin)) {
+        const held = holdsPin(card.target, pin);
+
+        if (share.snapshot && !held) {
             return { code: 'frame_not_served', status: 404 };
         }
 
+        const read = held ? cachedCardLoad : readSlotTarget;
+
         return pinLoadFailure(
             await untilAborted(
-                cachedCardLoad(
+                read(
                     filling(shares),
                     shareId,
                     { slot, card: pin.card, frame: pin.frame },

@@ -41,13 +41,15 @@ export const generateMetadata = async ({ params }: EmbedPageProps): Promise<Meta
 // drawn here from their slots through the card cache, as on /s/<id>, and a
 // card not drawn in time is filled in the browser (src/lib/studio/slotCards).
 // `?foot=host` offers the live strip to the site's own page framing the
-// embed, which takes it over with a handshake (src/lib/studio/embedHost). `?pin=` names, card by card, the frame a live
-// card is drawn on: the Library's artifact page names the frame its data
-// table and download serve, and the server reads a pinned card on that
-// frame. A pin is honoured only when it names the component the share's
-// record holds in the card's slot, at any revision, and a pin the slot
-// refuses draws the card live. A value that is not a whole pin, or names
-// another component, is ignored, and its card is drawn live.
+// embed, which takes it over with a handshake (src/lib/studio/embedHost).
+// `?pin=` names, card by card, the frame a live card is drawn on: the
+// Library's artifact page names the frame its data table and download
+// serve, and the server reads a pinned card on that frame when the share's
+// record holds the pin's card, component and revision. A value that is not
+// a whole pin is ignored. Beside `?foot=host`, the page framing the embed
+// shows that frame's values, so a pin the slot no longer serves shows its
+// card as moved on, with a reload (`hold`). Without it, the embed stands
+// alone and a lost pin draws the card live (`follow`).
 const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const { id } = await params;
     const row = await getShare(id);
@@ -73,7 +75,11 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const pins = embedPinsOfQuery(query?.[EMBED_PIN_PARAM]);
     // A live card read that misses the page runs on after the response to
     // fill the cache the next view reads.
-    const sharedView = readEmbedView(slotDepsFor(incoming), row, { pins, waitUntil: after });
+    const sharedView = readEmbedView(slotDepsFor(incoming), row, {
+        pins,
+        pinPolicy: footHost ? 'hold' : 'follow',
+        waitUntil: after,
+    });
 
     after(async () => {
         // The session is read here, after the response, so the render does not wait on it.

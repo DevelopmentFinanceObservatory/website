@@ -72,7 +72,9 @@ const liveView = {
     undrawn: [],
     drawn: [],
     unreadable: [],
+    lost: [],
     slots: { c1: 1, c2: 2 },
+    served: {},
     servedAt: {},
 } as unknown as SharedView;
 
@@ -130,6 +132,7 @@ test('the embed draws each live card on the pin its path names, and a malformed 
         [liveView, { c3: PIN, toString: PIN }],
         [{ ...liveView, drawn: ['c1'] }, { c1: PIN }],
         [{ ...liveView, unreadable: ['c1'] }, { c1: PIN }],
+        [{ ...liveView, lost: ['c1'] }, { c1: PIN }],
         [{ ...liveView, live: false }, { c1: PIN }],
     ];
 

@@ -99,6 +99,8 @@ const READY: LiveCardState = {
         payload: {},
         fact_summary: { series: [], series_cut: 0, window: null, unit: null },
     },
+    frame: null,
+    freshness: null,
 };
 const LOADING: LiveCardState = { status: 'loading' };
 const FAILED: LiveCardState = { status: 'error', code: 'backend_timeout' };
@@ -161,6 +163,7 @@ test('a live canvas names a period only once every data card has filled and name
             shareId: 'Ab3dEf7h',
             snapshot: false,
             createdAt: undefined,
+            served: {},
             states: Object.fromEntries(
                 cards.flatMap(([, state], index) => (state ? [[`c${index}`, state]] : [])),
             ),

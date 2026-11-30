@@ -394,10 +394,13 @@ const SingleCard = ({
  * (`embedCardsOf`) laid out as saved (panning and card
  * tooltips work; nothing can be changed). Either way a card's
  * source line opens its More Info panel. A live share's data cards arrive
- * drawn by the server, each with the card and frame it was drawn on as its
- * pin, and a card the server did not draw in time arrives held and is filled
- * here from the refresh route (see useLiveCards), and
- * the frame says once that its data is live and when its text was written,
+ * drawn by the server, each with the card and frame it was drawn from
+ * (`SharedView.served`), and a card the server did not draw in time arrives
+ * held and is filled here from the refresh route (see useLiveCards). A
+ * card's More Info download names the card and frame it was drawn from,
+ * the server's or the fill's. In a Library artifact's frame, a card whose
+ * pinned frame the slot no longer serves says so and asks for a reload. The
+ * frame says once that its data is live and when its text was written,
  * on a strip under the sheet or the one card. Once every data card has
  * filled and named a period, the strip names it too: the one period they
  * share, or the earliest and latest for a canvas whose cards differ
@@ -540,7 +543,7 @@ const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?
                 autoFocus
                 returnFocus={sourceLineOf}
                 onOpenChange={(next) => !next && setInfoCardId(null)}
-                shared={infoWidget && sharedCardAddress(shared, infoWidget.id)}
+                shared={infoWidget && sharedCardAddress(shared, infoWidget.id, live?.served)}
                 snapshot={
                     shared.live
                         ? undefined

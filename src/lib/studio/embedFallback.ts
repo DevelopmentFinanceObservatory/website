@@ -32,7 +32,7 @@ import { readShare, SHARE_ID, SharesError, type ShareRecord } from '../chat/apis
 import { sharesReadFailure } from '../chat/shareRefusal.ts';
 import type { Widget } from '../chat/widgets.ts';
 import { missingProblem } from '../proxy/problem.ts';
-import { type CardFacts, cardFactsOf, sourceLineOf } from '../share/cardFacts.ts';
+import { type CardText, cardTextOf, hasRows, holdsData, sourceLineOf } from '../share/cardFacts.ts';
 import {
     cachedCardLoad,
     type CardLoad,
@@ -52,12 +52,13 @@ import { readRecordView, type SlotDeps } from './slotCards.ts';
 const FALLBACK_DEADLINE_MS = 8_000;
 const FILL_DEADLINE_MS = 15_000;
 
-/** What the fallback knows of one card the embed draws: its facts, with the
- *  slot it reads (null for a stored card); nothing to state, as for a note
- *  or a card with no data; or facts it does not have, from a read that
- *  failed, ran late or was refused. */
+/** What the fallback knows of one card the embed draws: what it states
+ *  beside its rows (`CardText`) and whether it has rows, with the slot it
+ *  reads (null for a stored card); nothing to state, as for a note or a card
+ *  with no data; or what it does not have, from a read that failed, ran late
+ *  or was refused. The rows themselves are never built here. */
 export type EmbedCard =
-    | { state: 'drawn'; facts: CardFacts; target: SlotTarget | null }
+    | { state: 'drawn'; text: CardText; rows: boolean; target: SlotTarget | null }
     | { state: 'settled' }
     | { state: 'unavailable'; target: SlotTarget | null; refused?: true };
 
@@ -78,11 +79,19 @@ const targetOf = (
     return slot === undefined ? null : slotTargetOf(record, slot);
 };
 
-// A drawn or stored card's facts, or null. A stored card whose data cannot
-// be read is logged and states nothing.
-const factsOf = (record: ShareRecord, widget: Widget): CardFacts | null => {
+// What a drawn or stored card states, or null. A stored card whose data
+// cannot be read is logged and states nothing.
+const drawnOf = (
+    record: ShareRecord,
+    widget: Widget,
+    target: SlotTarget | null,
+): EmbedCard | null => {
     try {
-        return cardFactsOf(widget);
+        const text = cardTextOf(widget);
+
+        return text && holdsData(widget)
+            ? { state: 'drawn', text, rows: hasRows(widget.data), target }
+            : null;
     } catch (error) {
         console.error('embed_fallback_card_failed', {
             share: record.id,
@@ -117,7 +126,7 @@ const embedCards = async (
     deadlineMs: number,
 ): Promise<EmbedCard[]> => {
     // Every card stays held, and the cards the embed draws are read below.
-    const { view } = await readRecordView(deps, record, { read: false });
+    const view = await readRecordView(deps, record, { read: false });
     const shown = embedCardsOf(view).map((widget) => ({
         widget,
         target: isLiveDataCard(widget) ? targetOf(record, view.slots, widget) : null,
@@ -161,9 +170,7 @@ const embedCards = async (
         }
 
         if (!target) {
-            const facts = factsOf(record, widget);
-
-            return facts ? { state: 'drawn', facts, target: null } : SETTLED;
+            return drawnOf(record, widget, null) ?? SETTLED;
         }
 
         const load = byId.get(widget.id);
@@ -177,7 +184,7 @@ const embedCards = async (
 
         switch (load.state) {
             case 'drawn':
-                return { state: 'drawn', facts: load.facts, target };
+                return drawnOf(record, load.widget, target) ?? SETTLED;
             case 'absent':
                 return SETTLED;
             case 'refused':
@@ -190,7 +197,7 @@ const embedCards = async (
 
 // The sources a card credits for a source line, with DFO's calculation for
 // a card DFO computed that credits none.
-const creditsOf = ({ sources, computed }: CardFacts) =>
+const creditsOf = ({ sources, computed }: CardText) =>
     sources.length
         ? sources.map(({ name, licence }) => ({ name, license: licenceOf(licence) }))
         : computed
@@ -212,7 +219,7 @@ const csvLinksOf = (record: ShareRecord, card: EmbedCard): EmbedFallback['links'
         return [];
     }
 
-    if (card.state === 'drawn' && !card.facts.rows.length) {
+    if (card.state === 'drawn' && !card.rows) {
         return [];
     }
 
@@ -239,7 +246,7 @@ export const embedFallbackFor = (
     if (record.kind !== 'card') {
         const line = complete
             ? sourceLineOf(
-                  cards.flatMap((card) => (card.state === 'drawn' ? creditsOf(card.facts) : [])),
+                  cards.flatMap((card) => (card.state === 'drawn' ? creditsOf(card.text) : [])),
               )
             : null;
 
@@ -254,9 +261,7 @@ export const embedFallbackFor = (
 
     const lines =
         card.state === 'drawn'
-            ? [snapshot ? card.facts.lead : null, sourceLineOf(creditsOf(card.facts))].filter(
-                  isText,
-              )
+            ? [snapshot ? card.text.lead : null, sourceLineOf(creditsOf(card.text))].filter(isText)
             : [];
 
     return { lines, links: [page, ...csvLinksOf(record, card)], complete };

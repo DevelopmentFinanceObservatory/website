@@ -76,11 +76,11 @@ const SharePage = async ({ params }: SharePageProps) => {
     const deps = slotDepsFor(incoming);
     // A live card read that misses the page runs on after the response to
     // fill the cache the next view reads.
-    const [{ view, served }, citeAs] = await Promise.all([
+    const [view, citeAs] = await Promise.all([
         readRecordView(deps, row, { readLive: true, waitUntil: after }),
         citableAddressOf(row.id),
     ]);
-    const cards = disclosureOfView(row, view, served);
+    const cards = disclosureOfView(row, view);
 
     return (
         <>

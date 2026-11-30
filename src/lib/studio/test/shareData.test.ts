@@ -10,6 +10,7 @@ import { studioShareBody } from '../../chat/sharePayload.ts';
 import { savedCanvasWidgetsOf } from '../../chat/canvas.ts';
 import type { Widget } from '../../chat/widgets.ts';
 import { drawSlotCard } from '../../share/cardLoad.ts';
+import { sharedCardAddress } from '../cardDownload.ts';
 import { cardsToFill, dataCardsOf, refreshLiveCards } from '../liveCards.ts';
 import { readRecordView } from '../slotCards.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from './fixtures/component-read.ts';
@@ -123,6 +124,7 @@ const recordOf = ({
     kind,
     mode,
     title: 'Health spending',
+    revision: 1,
     slots: slots.map((slot) => ({ slot, card: { ...CARD, frame } })),
     payload:
         payload === undefined
@@ -178,9 +180,9 @@ const pageOf = async (
         waitUntil?: (pending: Promise<unknown>) => void;
     } = {},
 ) => {
-    const { view, served } = await readRecordView(deps, record, { ...options, readLive: true });
+    const view = await readRecordView(deps, record, { ...options, readLive: true });
 
-    return { view, section: disclosureOfView(record, view, served) };
+    return { view, section: disclosureOfView(record, view) };
 };
 
 const pageSection = async (deps: { shares: SharesBackend }, record: ShareRecord) =>
@@ -389,8 +391,8 @@ for (const [label, record, ids] of [
 ] as const) {
     test(`${label} discloses the data cards its Studio draws`, async () => {
         const { deps } = apisOf({ record, reply: () => Response.json(slotBody(1, DATASET_FRAME)) });
-        const { view, served } = await readRecordView(deps, record);
-        const section = disclosureOfView(record, view, served);
+        const view = await readRecordView(deps, record);
+        const section = disclosureOfView(record, view);
 
         assert.deepEqual(
             section.map(({ id }) => id),
@@ -467,10 +469,14 @@ test('a live card read that misses the page fills the cache, so the next view dr
         ['quick'],
     );
     assert.deepEqual(first.view.drawn, ['quick']);
-    // The drawn card names the frame it was drawn on, so its download
-    // serves that frame; the late card reads the slot's current card, with
-    // no pin.
-    assert.deepEqual(first.view.pins, { quick: { card: CARD, frame: DATASET_FRAME } });
+    // The drawn card names the card and frame it was drawn from, so its
+    // download serves that frame; the late card reads the slot's current
+    // card, with no pin.
+    assert.equal(first.view.pins, undefined);
+    assert.deepEqual(sharedCardAddress(first.view, 'quick')?.pin, {
+        card: CARD,
+        frame: DATASET_FRAME,
+    });
     assert.deepEqual(
         warn.mock.calls.map(({ arguments: [, fields] }) => [fields?.slot, fields?.error]),
         [[2, 'page_deadline']],

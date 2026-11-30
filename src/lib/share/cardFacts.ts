@@ -81,6 +81,40 @@ const NAMES_LISTED = 8;
 
 const VALUE_KEYS = new Set(['value', 'unit', 'period']);
 
+// One row per valued cell, in order, read by column key (`rowsOf`).
+function* rowsIn({ columns, rows }: CardData): Generator<Row> {
+    const keys = columns.map(({ key }) => key);
+    const valueAt = keys.indexOf('value');
+    const periodAt = keys.indexOf('period');
+    const unitAt = keys.indexOf('unit');
+
+    if (valueAt < 0 || periodAt < 0) {
+        return;
+    }
+
+    const labels = keys.flatMap((key, index) => (VALUE_KEYS.has(key) ? [] : [index]));
+    const varying = labels.filter((index) => new Set(rows.map((row) => row[index])).size > 1);
+    const named = varying.length ? varying : labels;
+
+    for (const row of rows) {
+        const series = named
+            .flatMap((index) => (row[index] == null ? [] : [String(row[index])]))
+            .join(' · ');
+        const period = row[periodAt];
+        const value = row[valueAt];
+        const unit = unitAt < 0 ? null : row[unitAt];
+
+        if (
+            series &&
+            typeof period === 'string' &&
+            typeof value === 'number' &&
+            Number.isFinite(value)
+        ) {
+            yield { series, period, value, unit: typeof unit === 'string' ? unit : null };
+        }
+    }
+}
+
 /**
  * One row per valued cell, read by column key, so a chart's columns (series,
  * period, value, unit), a key number's (its label, period, value, unit) and
@@ -89,36 +123,11 @@ const VALUE_KEYS = new Set(['value', 'unit', 'period']);
  * names its bars (`chartFromTable`), or every label column when none
  * varies.
  */
-export const rowsOf = ({ columns, rows }: CardData): Row[] => {
-    const keys = columns.map(({ key }) => key);
-    const valueAt = keys.indexOf('value');
-    const periodAt = keys.indexOf('period');
-    const unitAt = keys.indexOf('unit');
+export const rowsOf = (data: CardData): Row[] => [...rowsIn(data)];
 
-    if (valueAt < 0 || periodAt < 0) {
-        return [];
-    }
-
-    const labels = keys.flatMap((key, index) => (VALUE_KEYS.has(key) ? [] : [index]));
-    const varying = labels.filter((index) => new Set(rows.map((row) => row[index])).size > 1);
-    const named = varying.length ? varying : labels;
-
-    return rows.flatMap((row) => {
-        const series = named
-            .flatMap((index) => (row[index] == null ? [] : [String(row[index])]))
-            .join(' · ');
-        const period = row[periodAt];
-        const value = row[valueAt];
-        const unit = unitAt < 0 ? null : row[unitAt];
-
-        return series &&
-            typeof period === 'string' &&
-            typeof value === 'number' &&
-            Number.isFinite(value)
-            ? [{ series, period, value, unit: typeof unit === 'string' ? unit : null }]
-            : [];
-    });
-};
+/** Whether `data` makes at least one row (`rowsOf`), found without building
+ *  the rest. */
+export const hasRows = (data: CardData): boolean => !rowsIn(data).next().done;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?)?$/;
 
@@ -182,6 +191,37 @@ export const cardCreditsOf = (info: CardInfo): Pick<CardFacts, 'sources' | 'comp
     computed: describedCredit(info.description)?.computed ?? false,
 });
 
+/** What a drawn card states beside its rows: everything of `CardFacts`
+ *  but the rows and what they decide, which a caller that only names the
+ *  card and its sources reads without building them (`cardTextOf`). */
+export type CardText = Omit<CardFacts, 'rows' | 'seriesHeading' | 'rowsCoverFile'>;
+
+/** Whether `widget` holds data, so its facts can be read: any card but a
+ *  note, with `data`. */
+export const holdsData = (
+    widget: Widget,
+): widget is Exclude<Widget, { kind: 'text' }> & { data: CardData } =>
+    widget.kind !== 'text' && !!widget.data;
+
+/** What `widget` states beside its rows (`CardText`), or null for a note or
+ *  a card that holds no data. */
+export const cardTextOf = (widget: Widget): CardText | null => {
+    if (!holdsData(widget)) {
+        return null;
+    }
+
+    const description = widget.info && cardDescription(widget.info);
+    const credited = widget.info ? cardCreditsOf(widget.info) : { sources: [], computed: false };
+
+    return {
+        title: widgetTitle(widget),
+        measure: description?.about.measure?.label ?? null,
+        lead: clip(description?.lead?.trim() ?? '', LEAD_MAX) || null,
+        ...credited,
+        dataDate: dataDateOf(widget.info, description),
+    };
+};
+
 /**
  * What `widget` states about its values, or null for a note or a card that
  * holds no data. A chart, a table in any view and a key number carry their
@@ -190,13 +230,14 @@ export const cardCreditsOf = (info: CardInfo): Pick<CardFacts, 'sources' | 'comp
  * sources with `rows` empty.
  */
 export const cardFactsOf = (widget: Widget): CardFacts | null => {
-    if (widget.kind === 'text' || !widget.data) {
+    const text = cardTextOf(widget);
+
+    if (!text || !holdsData(widget)) {
         return null;
     }
 
     const rows = rowsOf(widget.data);
     const description = widget.info && cardDescription(widget.info);
-    const credited = widget.info ? cardCreditsOf(widget.info) : { sources: [], computed: false };
     const countries = new Set(
         (description?.about.drawn?.dimensions ?? [])
             .flatMap(({ values }) => values ?? [])
@@ -205,11 +246,7 @@ export const cardFactsOf = (widget: Widget): CardFacts | null => {
     );
 
     return {
-        title: widgetTitle(widget),
-        measure: description?.about.measure?.label ?? null,
-        lead: clip(description?.lead?.trim() ?? '', LEAD_MAX) || null,
-        ...credited,
-        dataDate: dataDateOf(widget.info, description),
+        ...text,
         rows,
         seriesHeading:
             rows.length && rows.every(({ series }) => countries.has(series.toLowerCase()))
