@@ -394,6 +394,20 @@ test('coverageSentence names the scope of every count, with singular nouns for o
             sentence:
                 '2020 is the latest year with data in the years asked: 157 values from 34 providers.',
         },
+        {
+            spec: partialSpec({
+                headline: {
+                    year: 2024,
+                    year_named: false,
+                    observations: 157,
+                    series: 157,
+                    role_counts: { financingExtender: 34, financingRecipient: 1 },
+                },
+                entities: nigeria,
+                coverage: { dimensions: [] },
+            }),
+            sentence: '2024 is the latest year with data: 157 values from 34 providers.',
+        },
     ];
 
     // With a named recipient and no open role, the line ends at the year. A
