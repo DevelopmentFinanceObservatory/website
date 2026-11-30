@@ -5,6 +5,7 @@ import DownloadOptions from './DownloadOptions';
 import type { DatasetDownloadState } from './useDatasetDownload';
 
 import Button from '@/components/atoms/Button/Button';
+import { followsNatively } from '@/lib/download';
 import { operationProgressText } from '@/lib/search/view';
 
 /** What the sheet and its dialog read: Search's useDatasetDownload and a
@@ -39,12 +40,16 @@ export type DownloadSheetState = Pick<
  *
  * `bordered` draws both buttons small and bordered at their content width,
  * as the buttons of a row of actions, each with `buttonClassName`. `href`
- * makes the Download button a link with `download` to that file, which the
- * browser fetches and saves itself on any click, with or without
- * JavaScript, so `href` names the file of the format chosen. `onFollow`
- * runs on a click or middle-click of the link. `hydrated` false disables
- * the chevron, whose dialog needs the page hydrated. `name` names the data
- * the button downloads in its accessible name.
+ * makes the Download button a link with `download` to the file of the
+ * format chosen, the same element before and after hydration, so a focused
+ * control keeps its focus. Before hydration the browser follows the link on
+ * any click. Once hydrated, a plain primary click runs `state.download()`,
+ * which reports a refusal on the page, and a modifier-click or middle-click
+ * is left to the browser (`followsNatively`) and runs `onFollow`. While a
+ * download runs the link is `aria-disabled` and ignores plain clicks.
+ * `hydrated` false disables the chevron, whose dialog needs the page
+ * hydrated. `name` names the data the button downloads in its accessible
+ * name.
  */
 const DatasetDownload = ({
     state,
@@ -90,7 +95,20 @@ const DatasetDownload = ({
                         // Next's Link leaves a click on a link with
                         // `download` to the browser.
                         download=""
-                        onClick={onFollow}
+                        aria-disabled={state.downloading || undefined}
+                        onClick={(event) => {
+                            if (followsNatively(event)) {
+                                onFollow?.();
+
+                                return;
+                            }
+
+                            event.preventDefault();
+
+                            if (!state.downloading) {
+                                state.download();
+                            }
+                        }}
                         onAuxClick={(event) => {
                             if (event.button === 1) {
                                 onFollow?.();

@@ -9,13 +9,14 @@ export const downloadBlob = (blob: Blob, filename: string) => {
     URL.revokeObjectURL(url);
 };
 
-// Download the file at a same-origin URL that answers with it as an
-// attachment, as a click on a link with `download` does: the browser streams
-// it to disk and shows it among its downloads.
-export const downloadUrl = (url: string) => {
-    const anchor = document.createElement('a');
-
-    anchor.href = url;
-    anchor.download = '';
-    anchor.click();
-};
+/** Whether a click on a download link is left to the browser: any button but
+ *  the primary one, or any modifier key, opens, saves or copies the link as
+ *  the reader asked. A plain primary click is the page's to handle. */
+export const followsNatively = (event: {
+    button: number;
+    metaKey: boolean;
+    ctrlKey: boolean;
+    shiftKey: boolean;
+    altKey: boolean;
+}): boolean =>
+    event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;

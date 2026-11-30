@@ -235,11 +235,16 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
         },
     });
 
+    // A Library page's in-page download asks the route to name the file as
+    // its link does.
+    await fetchCardData(REF, options, { shared: SHARED, fileBase: 'aid-flows-2' });
+
     assert.deepEqual(asked, [
         '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false',
         '/api/presentation/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
         '/api/presentation/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
         '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false&component_id=cmp_9f8e&revision=4&spec_id=spec_aid&content_version=cv+2',
+        '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false&name=aid-flows-2',
     ]);
 });
 
@@ -357,11 +362,22 @@ test('cardDownloadMessage: a stale pin asks a live share to reload, and reads as
             }),
     );
 
-    for (const live of [true, false]) {
+    // A Library page's plain click fetches with the file's name, and shows
+    // the same sentence.
+    for (const [live, fileBase] of [
+        [true, undefined],
+        [false, undefined],
+        [true, 'aid-flows-2'],
+    ] as const) {
         await assert.rejects(
-            fetchCardData(REF, { format: 'csv', bundle: true }, { shared: { ...SHARED, live } }),
+            fetchCardData(
+                REF,
+                { format: 'csv', bundle: false },
+                { shared: { ...SHARED, live }, fileBase },
+            ),
             (error: unknown) =>
                 error instanceof CardDownloadError &&
+                error.code === 'frame_expired' &&
                 error.message === cardDownloadMessage('frame_expired', { live }),
         );
     }

@@ -217,15 +217,21 @@ const extensionOf = ({ format, bundle }: CardDataOptions): string => (bundle ? '
  * refusal's body cannot be saved as the file. A body that stops before its
  * end, as a streamed share file does when the connection drops, throws one
  * with no code, the failure a retry can outlive. The file is named as the
- * answer's `Content-Disposition` names it.
+ * answer's `Content-Disposition` names it. With `fileBase`, a shared card's
+ * route names the file `fileBase` with the format's extension, as a Library
+ * card's Download link names it (`pinnedDownloadHref`).
  */
 export const fetchCardData = async (
     ref: CardRef,
     options: CardDataOptions,
-    { shared, signal }: { shared?: SharedCardAddress | null; signal?: AbortSignal } = {},
+    {
+        shared,
+        signal,
+        fileBase,
+    }: { shared?: SharedCardAddress | null; signal?: AbortSignal; fileBase?: string } = {},
 ): Promise<{ blob: Blob; fileName: string }> => {
     const res = await fetch(
-        shared ? sharedCardDataUrl(shared, options) : cardDataUrl(ref, options),
+        shared ? sharedCardDataUrl(shared, options, fileBase) : cardDataUrl(ref, options),
         {
             signal,
         },
