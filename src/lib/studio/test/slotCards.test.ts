@@ -14,7 +14,8 @@ import {
 } from '../../chat/apisShares.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import { studioShareBody } from '../../chat/sharePayload.ts';
-import { cachedPinCheck } from '../../share/cachedReads.ts';
+import { cachedSlotCheck } from '../../share/cachedReads.ts';
+import { shareCacheTag } from '../../share/cardLoad.ts';
 import { type ServedCard, servedPin } from '../../share/servedCard.ts';
 import { sharedCardAddress } from '../cardDownload.ts';
 import { cardsToFill } from '../liveCards.ts';
@@ -39,7 +40,7 @@ type Call = { method: string; path: string; headers: Headers; signal?: AbortSign
 beforeEach(nextCache.clear);
 
 // The data route's pin check, as the share's card-data route gives it.
-const checkPin = cachedPinCheck('Ab3dEf7h', 'page');
+const checkSlot = cachedSlotCheck('Ab3dEf7h');
 
 const NOTE = { kind: 'text', id: 'n1', turn: 1, title: 'Mine', body: 'Words' };
 
@@ -544,6 +545,43 @@ test("an SDK share's page draws one card per filled slot, titled by the slot's c
     assert.deepEqual(live.slots, { 'slot-1': 1 });
 });
 
+test("a share's page draws the cards the share shows: a card share's first alone", async () => {
+    const slots = [1, 2].map((slot) => ({
+        slot,
+        card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+    }));
+    const chart = (id: string, slot: number) => ({
+        kind: 'chart',
+        id,
+        turn: 1,
+        chartType: 'line',
+        slot,
+    });
+    const saved = {
+        ...(recordOf('snapshot').payload as object),
+        widgets: [chart('c1', 0), chart('c2', 1), NOTE],
+    };
+    // Slotted under an older rule: a card the canvas no longer shows holds a
+    // slot.
+    const hidden = { ...saved, removedIds: ['c2'] };
+    const rows = [
+        // What the SDK makes: one card per filled slot, and no payload.
+        ['card SDK', 'card', null, { 'slot-1': 1 }, ['slot-1']],
+        ['canvas SDK', 'canvas', null, { 'slot-1': 1, 'slot-2': 2 }, ['slot-1', 'slot-2']],
+        ['canvas', 'canvas', saved, { c1: 1, c2: 2 }, ['c1', 'c2', 'n1']],
+        ['conversation', 'conversation', saved, { c1: 1, c2: 2 }, ['c1', 'c2', 'n1']],
+        ['canvas, hidden card', 'canvas', hidden, { c1: 1, c2: 2 }, ['c1', 'c2', 'n1']],
+        ['conversation, hidden card', 'conversation', hidden, { c1: 1, c2: 2 }, ['c1', 'c2', 'n1']],
+    ] as const;
+
+    for (const [label, kind, payload, drawn, ids] of rows) {
+        const record: ShareRecord = { ...recordOf('snapshot', { kind }), slots, payload };
+        const view = await readRecordView(depsOf(record).deps, record, { read: false });
+
+        assert.deepEqual([view.slots, view.saved.widgets.map(({ id }) => id)], [drawn, ids], label);
+    }
+});
+
 test("a conversation share's cards name no slot, so they export their own revisions", async () => {
     const record: ShareRecord = {
         ...recordOf('snapshot'),
@@ -915,7 +953,7 @@ test("a live card is its slot's card from dfo-apis, under the slot's ETag and ca
         [MOVED_FRAME, 'redrawn'],
     ] as const) {
         const { deps, calls } = depsOf(recordOf('live'), served);
-        const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1);
+        const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, checkSlot);
         const answer = await response.json();
 
         assert.equal(answer.status, status);
@@ -923,9 +961,9 @@ test("a live card is its slot's card from dfo-apis, under the slot's ETag and ca
         assert.deepEqual(answer.card.payload.provenance.inputs, [served]);
         assert.equal(response.headers.get('etag'), ETAG);
         assert.equal(response.headers.get('cache-control'), 'no-cache');
-        // The one slot card read, with no read of the share, and no credential.
+        // The one slot card read, with no credential.
         assert.deepEqual(
-            calls.map(({ path }) => path),
+            slotReads(calls).map(({ path }) => path),
             ['/api/presentation/shares/Ab3dEf7h/slots/1'],
         );
         assert.ok(calls.every(({ headers }) => !headers.has('x-dfo-principal')));
@@ -952,7 +990,7 @@ test("a live card's refresh joins the page's read of its slot that ran past the 
     // page's read runs on.
     assert.deepEqual(view.drawn, []);
 
-    const answer = await (await slotRefreshResponse(deps, 'Ab3dEf7h', 1)).json();
+    const answer = await (await slotRefreshResponse(deps, 'Ab3dEf7h', 1, checkSlot)).json();
 
     await Promise.all(pending);
 
@@ -964,14 +1002,14 @@ test("a live card's refresh joins the page's read of its slot that ran past the 
     assert.deepEqual(answer.card.payload.provenance.inputs, [MOVED_FRAME]);
 
     // Once the read has settled, a refresh reads the slot itself.
-    await slotRefreshResponse(deps, 'Ab3dEf7h', 1);
+    await slotRefreshResponse(deps, 'Ab3dEf7h', 1, checkSlot);
 
     assert.equal(slotReads(calls).length, 2);
 });
 
 test("the browser's If-None-Match reaches dfo-apis, and its 304 comes back", async () => {
     const { deps, calls } = depsOf(recordOf('live'));
-    const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, ETAG);
+    const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, checkSlot, ETAG);
 
     assert.equal(response.status, 304);
     assert.equal(response.headers.get('etag'), ETAG);
@@ -983,7 +1021,7 @@ test("a slot card refusal is the card's error, not stored", async () => {
     const { deps } = depsOf(recordOf('live'), DATASET_FRAME, () =>
         Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
     );
-    const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1);
+    const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, checkSlot);
 
     assert.deepEqual(await response.json(), {
         status: 'error',
@@ -997,16 +1035,22 @@ test("a slot card refusal is the card's error, not stored", async () => {
 test('a card route with no slot, or a slot dfo-apis does not have, is 404', async () => {
     const { deps, calls } = depsOf(recordOf('live'));
     const cases: [string, Response][] = [
-        ['no slot', await slotRefreshResponse(deps, 'Ab3dEf7h', null)],
-        ['no slot', await slotDataResponse(deps, 'Ab3dEf7h', new URLSearchParams(), checkPin)],
+        ['no slot', await slotRefreshResponse(deps, 'Ab3dEf7h', null, checkSlot)],
+        ['no slot', await slotDataResponse(deps, 'Ab3dEf7h', new URLSearchParams(), checkSlot)],
         [
             'slot 0',
-            await slotDataResponse(deps, 'Ab3dEf7h', new URLSearchParams({ slot: '0' }), checkPin),
+            await slotDataResponse(deps, 'Ab3dEf7h', new URLSearchParams({ slot: '0' }), checkSlot),
         ],
-        // dfo-apis answers 404 not_found for a slot the share has not had.
-        ['slot 2', await slotRefreshResponse(deps, 'Ab3dEf7h', 2)],
-        ['no such share', await slotRefreshResponse(deps, 'Zz9yXx8w', 1)],
-        ['share id not in form', await slotRefreshResponse(deps, '../x', 1)],
+        // The share shows no card from slot 2.
+        ['slot 2', await slotRefreshResponse(deps, 'Ab3dEf7h', 2, checkSlot)],
+        [
+            'no such share',
+            await slotRefreshResponse(deps, 'Zz9yXx8w', 1, cachedSlotCheck('Zz9yXx8w')),
+        ],
+        [
+            'share id not in form',
+            await slotRefreshResponse(deps, '../x', 1, cachedSlotCheck('../x')),
+        ],
     ];
 
     for (const [name, response] of cases) {
@@ -1014,8 +1058,201 @@ test('a card route with no slot, or a slot dfo-apis does not have, is 404', asyn
         assert.equal((await response.json()).code, 'not_found', name);
     }
 
-    // No route reads the share record.
-    assert.ok(calls.every(({ path }) => path.includes('/slots/')));
+    // The share shows no card from slot 2, and the other shares hold none,
+    // so no slot is read.
+    assert.deepEqual(slotReads(calls), []);
+});
+
+test("a card share's later slot is served by neither card route, pinned or not", async () => {
+    const record: ShareRecord = {
+        ...sdkRecordOf('live'),
+        slots: [1, 2].map((slot) => ({
+            slot,
+            card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+        })),
+    };
+    const { deps, calls } = depsOf(record);
+    // dfo-apis serves slot 2's card and rows as it serves slot 1's.
+    const shares: SharesBackend = {
+        ...deps.shares,
+        fetch: async (input, init) => {
+            const url = new URL(String(input));
+
+            if (url.pathname === `/api/presentation/shares/${record.id}/slots/2`) {
+                calls.push({ method: 'GET', path: url.pathname, headers: new Headers() });
+
+                return Response.json(slotCard(DATASET_FRAME));
+            }
+
+            return deps.shares.fetch(input, init);
+        },
+    };
+    const twoSlots = { shares };
+    const check = cachedSlotCheck(record.id);
+    const pin = new URLSearchParams({ component_id: 'cmp_a', revision: '2', ...DATASET_FRAME });
+    const answers = [
+        await slotRefreshResponse(twoSlots, record.id, 2, check),
+        await slotDataResponse(twoSlots, record.id, new URLSearchParams({ slot: '2' }), check),
+        await slotDataResponse(twoSlots, record.id, new URLSearchParams(`slot=2&${pin}`), check),
+    ];
+
+    assert.deepEqual(
+        await Promise.all(
+            answers.map(async (response) => [response.status, (await response.json()).code]),
+        ),
+        [
+            [404, 'not_found'],
+            [404, 'not_found'],
+            [404, 'not_found'],
+        ],
+    );
+    assert.deepEqual(slotReads(calls), []);
+
+    // Control: slot 1, which the share shows, is served.
+    const shown = await slotRefreshResponse(twoSlots, record.id, 1, check);
+
+    assert.equal(shown.status, 200);
+});
+
+test('a slot the cached share lacks is checked against a fresh read of the share', async () => {
+    const record: ShareRecord = {
+        ...sdkRecordOf('live'),
+        kind: 'canvas',
+        slots: [1, 2].map((slot) => ({
+            slot,
+            card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+        })),
+    };
+    const { deps, calls } = depsOf(record);
+    const shares: SharesBackend = {
+        ...deps.shares,
+        fetch: async (input, init) => {
+            const url = new URL(String(input));
+
+            if (url.pathname === `/api/presentation/shares/${record.id}/slots/3`) {
+                calls.push({ method: 'GET', path: url.pathname, headers: new Headers() });
+
+                return Response.json(slotCard(DATASET_FRAME));
+            }
+
+            return deps.shares.fetch(input, init);
+        },
+    };
+    const expired: string[] = [];
+    const check = cachedSlotCheck(record.id, (id) => {
+        expired.push(id);
+        nextCache.revalidateTag(shareCacheTag(id));
+    });
+
+    // The cache holds the share with slots 1 and 2.
+    assert.equal(await check(shares, 1, null), null);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    // dfo-apis' share gains slot 3 after the cache read it.
+    record.slots.push({
+        slot: 3,
+        card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+    });
+
+    const response = await slotRefreshResponse({ shares }, record.id, 3, check);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+        slotReads(calls).map(({ path }) => path),
+        [`/api/presentation/shares/${record.id}/slots/3`],
+    );
+    // The fresh read found the slot, so the share's entries expire once.
+    assert.deepEqual(expired, [record.id]);
+});
+
+test("a card share's other slots, and a slot past the most a share holds, make no share read", async () => {
+    const record: ShareRecord = {
+        ...sdkRecordOf('live'),
+        slots: [1, 2].map((slot) => ({
+            slot,
+            card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+        })),
+    };
+    const { deps, calls } = depsOf(record);
+    const check = cachedSlotCheck(record.id, () => assert.fail('nothing expires'));
+
+    // A slot past 24 reads nothing, cached or not.
+    assert.deepEqual(await check(deps.shares, 999, null), { code: 'not_found', status: 404 });
+    assert.deepEqual(calls, []);
+
+    // The cache holds the card share; its slot 2 answers from the cache.
+    assert.equal(await check(deps.shares, 1, null), null);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    calls.length = 0;
+
+    assert.deepEqual(await check(deps.shares, 2, null), { code: 'not_found', status: 404 });
+    assert.deepEqual(calls, []);
+
+    // A card share whose slot 1 is empty draws its first filled slot, slot 2,
+    // on its page and embed. The check passes slot 2 and answers slots 1 and
+    // 3 from the cache.
+    nextCache.clear();
+
+    const emptyFirst: ShareRecord = {
+        ...record,
+        slots: [
+            { slot: 1, card: null },
+            ...[2, 3].map((slot) => ({
+                slot,
+                card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+            })),
+        ],
+    };
+    const later = depsOf(emptyFirst);
+    const view = await readRecordView(later.deps, emptyFirst, { read: false });
+
+    assert.deepEqual(view.slots, { 'slot-2': 2 });
+    assert.equal(await check(later.deps.shares, 2, null), null);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    later.calls.length = 0;
+
+    for (const slot of [1, 3]) {
+        assert.deepEqual(
+            await check(later.deps.shares, slot, null),
+            { code: 'not_found', status: 404 },
+            `slot ${slot}`,
+        );
+    }
+
+    assert.deepEqual(later.calls, []);
+});
+
+test('a share read that fails passes an unpinned slot read and refuses a pinned one', async (t) => {
+    const warned = t.mock.method(console, 'warn', () => {});
+    const record = recordOf('live');
+    const { deps, calls } = depsOf(record);
+    const shares: SharesBackend = {
+        ...deps.shares,
+        fetch: async (input, init) =>
+            new URL(String(input)).pathname === `/api/presentation/shares/${record.id}`
+                ? Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 })
+                : deps.shares.fetch(input, init),
+    };
+    const failing = { shares };
+    const pin = new URLSearchParams({ component_id: 'cmp_a', revision: '2', ...DATASET_FRAME });
+    const query = new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false' });
+    const refreshed = await slotRefreshResponse(failing, record.id, 1, checkSlot);
+    const file = await slotDataResponse(failing, record.id, query, checkSlot);
+
+    assert.deepEqual([refreshed.status, file.status], [200, 200]);
+    assert.equal(warned.mock.callCount(), 2);
+    assert.equal(slotReads(calls).length, 2);
+
+    const pinned = await slotDataResponse(
+        failing,
+        record.id,
+        new URLSearchParams(`${query}&${pin}`),
+        checkSlot,
+    );
+
+    assert.deepEqual(
+        [pinned.status, (await pinned.json()).code, slotReads(calls).length],
+        [502, 'service_unavailable', 2],
+    );
 });
 
 test("a pinned card's refresh reads a snapshot pin's slot once without naming it, and a live pin's slot on the pin, falling back to the live card", async () => {
@@ -1130,13 +1367,13 @@ test("a pinned card's refresh reads a snapshot pin's slot once without naming it
         ],
     ] as const) {
         const { deps, calls } = depsOf(recordOf('live'), DATASET_FRAME, reply);
-        const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, null, pin, {
+        const response = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, checkSlot, null, pin, {
             pinPolicy,
         });
         const answer = await response.json();
 
         assert.deepEqual(
-            calls.map(({ path }) => path),
+            slotReads(calls).map(({ path }) => path),
             reads,
             label,
         );
@@ -1158,6 +1395,12 @@ test("a pinned card's refresh reads a snapshot pin's slot once without naming it
     // A fault of the site's own in the pinned read is thrown, with no
     // fallback read.
     const { deps, calls } = depsOf(recordOf('live'));
+
+    // The share's cards are cached, so the pinned read is the first to name
+    // its caller.
+    assert.equal(await checkSlot(deps.shares, 1, null), null);
+    calls.length = 0;
+
     const fault = new TypeError('broken');
     let named = 0;
     const faulty: SlotDeps = {
@@ -1174,7 +1417,7 @@ test("a pinned card's refresh reads a snapshot pin's slot once without naming it
     };
 
     await assert.rejects(
-        slotRefreshResponse(faulty, 'Ab3dEf7h', 1, null, pin, { pinPolicy: 'follow' }),
+        slotRefreshResponse(faulty, 'Ab3dEf7h', 1, checkSlot, null, pin, { pinPolicy: 'follow' }),
         (error) => error === fault,
     );
     assert.deepEqual([named, calls.length], [1, 0]);
@@ -1200,7 +1443,7 @@ test('a slot query is a whole number from 1', () => {
 test("a snapshot card's refresh and rows come from its slot, on the frame the slot recorded", async () => {
     const record = pinnedTo(recordOf('snapshot'), MOVED_FRAME);
     const { deps, calls } = depsOf(record, MOVED_FRAME);
-    const refreshed = await slotRefreshResponse(deps, 'Ab3dEf7h', 1);
+    const refreshed = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, checkSlot);
 
     assert.equal(refreshed.status, 200);
     assert.deepEqual((await refreshed.json()).card.payload.provenance.inputs, [MOVED_FRAME]);
@@ -1209,7 +1452,7 @@ test("a snapshot card's refresh and rows come from its slot, on the frame the sl
         deps,
         'Ab3dEf7h',
         new URLSearchParams({ slot: '1' }),
-        checkPin,
+        checkSlot,
     );
 
     assert.equal(file.status, 200);
@@ -1238,7 +1481,7 @@ test("a live card's rows come from the slot data route in the format and bundle 
                 deps,
                 'Ab3dEf7h',
                 new URLSearchParams({ slot: '1', ...query }),
-                checkPin,
+                checkSlot,
             );
             const name = `${served.content_version} ${JSON.stringify(query)}`;
 
@@ -1278,7 +1521,7 @@ test("dfo-apis' refusal of a live card's format or bundle comes back as a proble
         refusing,
         'Ab3dEf7h',
         new URLSearchParams({ slot: '1', format: 'json', bundle: 'true' }),
-        checkPin,
+        checkSlot,
     );
 
     assert.equal(response.status, 400);
@@ -1327,7 +1570,7 @@ for (const [label, file, expected] of [
             fileDeps(file),
             'Ab3dEf7h',
             new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false' }),
-            checkPin,
+            checkSlot,
         );
 
         assert.deepEqual(
@@ -1368,7 +1611,7 @@ test("a card's data file with `name` is an attachment of that name and the forma
             fileDeps(file),
             'Ab3dEf7h',
             new URLSearchParams({ slot: '1', ...query }),
-            checkPin,
+            checkSlot,
         );
 
         assert.equal(response.status, 200, JSON.stringify(query));
@@ -1380,7 +1623,7 @@ test("a card's data file with `name` is an attachment of that name and the forma
             fileDeps(file),
             'Ab3dEf7h',
             new URLSearchParams({ slot: '1', name }),
-            checkPin,
+            checkSlot,
         );
 
         assert.equal(response.status, 400, name);
@@ -1411,7 +1654,7 @@ test("a card's data file with `name` is an attachment of that name and the forma
             },
             'Ab3dEf7h',
             new URLSearchParams({ slot: '1', name: 'aid-flows', bundle }),
-            checkPin,
+            checkSlot,
         );
 
         if (forwarded === null) {
@@ -1461,7 +1704,7 @@ test("a share's data file streams dfo-apis' body, unread until the response is",
             fileDeps(file),
             'Ab3dEf7h',
             new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false' }),
-            checkPin,
+            checkSlot,
         );
 
         assert.equal(response.status, 200, String(cut));
@@ -1493,6 +1736,8 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
     const settle = () => new Promise((resolve) => setImmediate(resolve));
     const query = new URLSearchParams({ slot: '1', format: 'csv', bundle: 'true' });
     const signals: AbortSignal[] = [];
+    // Every slot passes, so the only reads are the file's.
+    const shown = async () => null;
     let body: ReadableStreamDefaultController<Uint8Array> | undefined;
     const streaming: SlotDeps = {
         shares: {
@@ -1510,7 +1755,7 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
     };
 
     // A body that sends a chunk every 30 seconds for 9.5 minutes completes.
-    const steady = await slotDataResponse(streaming, 'Ab3dEf7h', query, checkPin);
+    const steady = await slotDataResponse(streaming, 'Ab3dEf7h', query, shown);
     const steadyText = steady.text();
 
     for (let chunk = 0; chunk < 19; chunk += 1) {
@@ -1525,7 +1770,7 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
 
     // A body that stalls after its headers errors once the wait runs out,
     // and its read upstream is aborted.
-    const stalled = await slotDataResponse(streaming, 'Ab3dEf7h', query, checkPin);
+    const stalled = await slotDataResponse(streaming, 'Ab3dEf7h', query, shown);
     let failed: unknown;
 
     void stalled.text().catch((error: unknown) => {
@@ -1543,7 +1788,7 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
 
     // A body that keeps coming errors at ten minutes, and its read upstream
     // is aborted.
-    const endless = await slotDataResponse(streaming, 'Ab3dEf7h', query, checkPin);
+    const endless = await slotDataResponse(streaming, 'Ab3dEf7h', query, shown);
     let cut: unknown;
 
     void endless.text().catch((error: unknown) => {
@@ -1578,9 +1823,11 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
         },
         'Ab3dEf7h',
         query,
-        checkPin,
+        shown,
     );
 
+    // The check runs before the file's read starts.
+    await settle();
     t.mock.timers.tick(36_000);
 
     const timedOut = await late;
@@ -1593,7 +1840,7 @@ test('a data file read whole answers 502 for a body cut off before its end', asy
         fileDeps(recordedBody(true).file),
         'Ab3dEf7h',
         new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false' }),
-        checkPin,
+        checkSlot,
         { whole: true },
     );
 
@@ -1607,7 +1854,7 @@ test("a live pin's check uses a cached frame only of the card the share's entry 
     // The check reads the card on the pin, and the cache keeps it.
     const before = depsOf(record);
 
-    assert.equal(await checkPin(before.deps.shares, 1, pin), null);
+    assert.equal(await checkSlot(before.deps.shares, 1, pin), null);
     assert.equal(slotReads(before.calls).length, 1);
 
     // A replace puts revision 3 in the slot. Once the share's entry is read
@@ -1625,7 +1872,7 @@ test("a live pin's check uses a cached frame only of the card the share's entry 
     );
 
     // The cached frame of revision 2 serves nothing: dfo-apis answers.
-    assert.deepEqual(await checkPin(after.deps.shares, 1, pin), {
+    assert.deepEqual(await checkSlot(after.deps.shares, 1, pin), {
         code: 'frame_not_served',
         status: 404,
         retryable: false,
@@ -1649,7 +1896,7 @@ test("a card's data file names a pin of all four values to dfo-apis, reads the c
             deps,
             'Ab3dEf7h',
             new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false', ...pin }),
-            checkPin,
+            checkSlot,
         );
     const fileRead = `/api/presentation/shares/Ab3dEf7h/slots/1/data?format=csv&bundle=false&${new URLSearchParams(pin)}`;
 
@@ -1684,7 +1931,7 @@ test("a card's data file names a pin of all four values to dfo-apis, reads the c
             deps,
             'Ab3dEf7h',
             new URLSearchParams({ slot: '1', ...query }),
-            checkPin,
+            checkSlot,
         );
 
         assert.deepEqual(
@@ -1753,7 +2000,7 @@ for (const [label, mode, served, revision, expected, slotReply] of [
             deps,
             'Ab3dEf7h',
             new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false', ...pin }),
-            checkPin,
+            checkSlot,
         );
 
         assert.deepEqual(

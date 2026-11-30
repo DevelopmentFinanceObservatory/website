@@ -11,7 +11,7 @@ import { cardCreditsOf } from '@/lib/share/cardFacts';
 import { shareCacheTag } from '@/lib/share/cardLoad';
 import { cardDataDates } from '@/lib/studio/dataThrough';
 import { cardDescription, panelViewOf } from '@/lib/studio/infoPanel';
-import { createdDataCardIds } from '@/lib/studio/slotCards';
+import { createdDataCardIds, shownPageCards } from '@/lib/studio/slotCards';
 
 import { gate, NO_STORE, notFound, type UserLookup } from './access';
 import { artifactPath } from './artifact';
@@ -626,9 +626,9 @@ export const edit = async (
                     throw new SharesError('not_found', { status: 404 });
                 }
 
-                return share.slots.map(({ card }) =>
-                    card ? { component_id: card.component_id, revision: card.revision } : null,
-                );
+                // The cards the artifact shows: a card share's later
+                // slots draw nowhere.
+                return shownPageCards(share).map(({ ref }) => ref);
             }),
         },
     );

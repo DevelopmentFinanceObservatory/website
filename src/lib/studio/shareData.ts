@@ -31,7 +31,7 @@ import {
     type DisclosedCard,
     pinnedCsvHref,
 } from '../share/cardDisclosure.ts';
-import { cachedPinCheck } from '../share/cachedReads.ts';
+import { cachedSlotCheck } from '../share/cachedReads.ts';
 import { servedPin } from '../share/servedCard.ts';
 import { dataCardsOf, type ReadView } from './liveCards.ts';
 import { slotDataResponse, type SlotDeps } from './slotCards.ts';
@@ -140,12 +140,13 @@ export const disclosureOfView = (record: ShareRecord, view: ReadView): ShareChar
  * `GET /s/<id>/data.csv?slot=<n>[&component_id=&revision=&spec_id=&content_version=]`:
  * the share's data route (`slotDataResponse`) for slot `n` of share `id`, as an
  * unbundled CSV read whole before it is served, so a file cut off at the
- * call's deadline answers an error. The four pin values, as the page's link
- * names them, are checked against every card the share's page draws from a
- * slot, through the share's cache entries (`cachedPinCheck` over `page`),
- * under the call's export deadline. Every
- * refusal answers as `slotDataResponse` gives it, 404 `not_found` for a
- * missing or malformed `slot` among them. A served file keeps dfo-apis'
+ * call's deadline answers an error. The slot must be one the share shows a
+ * card from, a card share's first card alone, and the four pin values, as
+ * the page's link names them, must match that card, checked through the
+ * share's cache entries (`cachedSlotCheck`) under the call's export
+ * deadline. Every refusal answers as `slotDataResponse` gives it, 404
+ * `not_found` for a missing or malformed `slot`, or one the share does not
+ * show, among them. A served file keeps dfo-apis'
  * name, is not stored, since an unpinned file follows what the slot serves,
  * and its `Link` header names the address `citeAs` answers: the share's one
  * citable address (`citableAddressOf` in src/lib/library/citableAddress.ts).
@@ -168,7 +169,7 @@ export const shareCsvAlias = async (
     fileQuery.set('format', 'csv');
     fileQuery.set('bundle', 'false');
 
-    const file = await slotDataResponse(deps, shareId, fileQuery, cachedPinCheck(shareId, 'page'), {
+    const file = await slotDataResponse(deps, shareId, fileQuery, cachedSlotCheck(shareId), {
         whole: true,
         onAccepted: () => {
             citation = citeAs();
