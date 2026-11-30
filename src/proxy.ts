@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { PUBLISHED_GALLERY_ITEMS } from '@/components/organisms/Gallery/galleryData';
 import { dataPageNoindex, NOINDEX_HEADER } from '@/lib/crawl';
 import { isGraphExplorerPath, withRequestPath } from '@/lib/graphExplorer/signIn';
-import { issueVisitorCookie } from '@/lib/proxy/visitor';
+import { issueVisitorCookie, secureCookieFor } from '@/lib/proxy/visitor';
+import { variantRedirect } from '@/lib/studio/variant';
 
 /** A Graph Explorer request carries its path and query (withRequestPath). */
 const graphExplorer = (request: NextRequest) =>
@@ -11,14 +11,13 @@ const graphExplorer = (request: NextRequest) =>
 
 /**
  * `X-Robots-Tag` on a /data response the page's metadata keeps out of
- * search (dataPageRobots): a version link, or a search share no gallery
- * item opens. The header holds whatever the render does, redirects and
- * errors included.
+ * search (dataPageRobots): a version link or a search share. The header
+ * holds whatever the render does, redirects and errors included.
  */
 const dataPage = (request: NextRequest) => {
     const response = NextResponse.next();
 
-    if (dataPageNoindex(request.nextUrl.searchParams, PUBLISHED_GALLERY_ITEMS)) {
+    if (dataPageNoindex(request.nextUrl.searchParams)) {
         response.headers.set(NOINDEX_HEADER.key, NOINDEX_HEADER.value);
     }
 
@@ -27,8 +26,41 @@ const dataPage = (request: NextRequest) => {
 
 const DATA_PATH = '/data';
 
+/**
+ * A Studio page carrying `?studio=prompt|classic` answers 307 to itself
+ * without the parameter and sets the session cookie the page reads
+ * (variantRedirect).
+ */
+const studioVariant = (request: NextRequest) => {
+    const { pathname, search } = request.nextUrl;
+    const redirect = variantRedirect(pathname, search, {
+        secure: secureCookieFor(request.nextUrl),
+    });
+
+    if (!redirect) {
+        return null;
+    }
+
+    const response = NextResponse.redirect(new URL(redirect.location, request.nextUrl), 307);
+
+    // The answer carries one visitor's cookie choice, so no shared cache
+    // may keep it.
+    response.headers.set('Cache-Control', 'private, no-store');
+
+    if (redirect.cookie) {
+        response.cookies.set(redirect.cookie);
+    }
+
+    return response;
+};
+
 const pageResponse = (request: NextRequest) => {
     const { pathname } = request.nextUrl;
+    const variant = studioVariant(request);
+
+    if (variant) {
+        return variant;
+    }
 
     if (isGraphExplorerPath(pathname)) {
         return graphExplorer(request);
@@ -38,8 +70,8 @@ const pageResponse = (request: NextRequest) => {
 };
 
 /**
- * Every page request, document load or RSC fetch, gets its Graph Explorer
- * or /data handling, then a `dfo_v` visitor cookie when one is due
+ * Every page request, document load or RSC fetch, gets its Studio variant,
+ * Graph Explorer or /data handling, then a `dfo_v` visitor cookie when one is due
  * (issueVisitorCookie).
  */
 export const proxy = (request: NextRequest) => {

@@ -117,6 +117,7 @@ The table is partitioned by day on `created_at`:
 | `user_hash`    | STRING    | HMAC-SHA256 hex of `user_id`, null without one                                  |
 | `props`        | JSON      | the event's allow-listed props, `shareId` as its HMAC-SHA256 hex                |
 | `export_rules` | STRING    | the digest of the rules the row was exported under                              |
+| `day_visitor`  | STRING    | `event.day_visitor`, the daily visitor key, copied as it is; null without one   |
 
 `page` keeps a path only when it is a slash followed by letters, digits and `_ - . : /`, up to 300 characters, the characters the site's routes use (`PAGE_PATH` in `db/event-export.ts`). Any other text the browser posts as its page exports as null. The id in `/s/<id>`, `/embed/<id>` and the pages under them exports as `:id`, since a share id opens its share.
 
@@ -164,6 +165,10 @@ gcloud run jobs execute "$SHARE_MIGRATE_JOB_WEBSITE" --region <region> --wait
 
 It exits 0 when every share is imported or unchanged. On exit 1, read the `share <id>: <code>` lines in its log, fix what they name, and run it again; a run again is safe. `docs/share-export.md` lists the codes. infra defines the Job. It runs as the runtime service account with the `WEBSITE_DB_*` settings, since it writes `share_token`, and has `SEARCH_API_BASE` and the secret `PRESENTATION_SHARE_IMPORT_PRINCIPAL`, which dfo-apis' share import route checks.
 
+## Library share check
+
+A Cloud Run Job named by `LIBRARY_SHARE_CHECK_JOB_WEBSITE` (`dfo-dev-website-staging-library-share-check` in dev, `dfo-prod-website-library-share-check` in production) reads every published Library artifact's share from dfo-apis once a day. It runs the website image with the command `node dist/check-library-shares.cjs` (`db/check-library-shares.ts`, bundled by `pnpm build:check-library-shares`). infra defines the Job in both environments, with its Scheduler trigger and the alert on its failure line, so `build-migrate-deploy.yml` points it at each new image after the service update and fails when the variable is empty. It runs as the runtime service account with the `WEBSITE_DB_*` settings and `SEARCH_API_BASE`. `docs/development.md` ("Library share check") lists what it reads and logs.
+
 ## Shares left for cleanup
 
 Each signed-in owner's share in dfo-apis has its write token in `share_token`. When the website cannot take such a share down, it writes the share id, the owner, the token and dfo-apis' refusal code to `share_cleanup` and logs `share_cleanup_recorded` with the share id at error level. Two paths write a row: an account deletion whose take-down dfo-apis refuses with a `write_token_*` code (`takeDownUserShares` in `src/lib/chat/apisShares.ts`), and a new share whose token could not be stored and whose take-down failed too (`createOwnedShare`). The share stays public until an operator takes it down. The rows outlive the user. `share_cleanup_recorded` is the alert hook, so alert on that text and keep it unchanged in the code. A row the website could not write is logged as `share_cleanup_not_recorded`, with the share id, and needs the same take-down.
@@ -196,20 +201,32 @@ doesn't change between environments, only the environment it targets does.
 These are the same names `ai` uses, except the service and migration Job
 vars, so the `infra` foundation outputs slot into both repos the same way.
 
-| Name                        | Kind   | Example value                                                                               | Who provides it                                 |
-| --------------------------- | ------ | ------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `WIF_PROVIDER`              | secret | `projects/123456789/locations/global/workloadIdentityPools/github/providers/github-actions` | infra (WIF pool/provider)                       |
-| `WIF_SA`                    | secret | `dfo-website-staging-deployer@dev-fin-observatory.iam.gserviceaccount.com`                  | infra (deployer service account)                |
-| `REGION`                    | var    | `northamerica-northeast1` (dev), `europe-west1` (production)                                | infra                                           |
-| `PROJECT_ID`                | var    | `dev-fin-observatory` (dev)                                                                 | infra                                           |
-| `AR_REPO`                   | var    | `dfo-website-staging` (dev)                                                                 | infra (Artifact Registry repo, per environment) |
-| `SERVICE_WEBSITE`           | var    | `dfo-dev-website-staging` (dev)                                                             | infra                                           |
-| `MIGRATE_JOB_WEBSITE`       | var    | `dfo-dev-website-staging-migrate` (dev)                                                     | infra (migration Cloud Run Job)                 |
-| `EXPORT_JOB_WEBSITE`        | var    | `dfo-prod-website-export` (production only)                                                 | infra (event export Cloud Run Job)              |
-| `SHARE_MIGRATE_JOB_WEBSITE` | var    | `dfo-dev-website-staging-share-migrate` (dev)                                               | infra (share migration Cloud Run Job)           |
+| Name                              | Kind   | Example value                                                                               | Who provides it                                 |
+| --------------------------------- | ------ | ------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `WIF_PROVIDER`                    | secret | `projects/123456789/locations/global/workloadIdentityPools/github/providers/github-actions` | infra (WIF pool/provider)                       |
+| `WIF_SA`                          | secret | `dfo-website-staging-deployer@dev-fin-observatory.iam.gserviceaccount.com`                  | infra (deployer service account)                |
+| `REGION`                          | var    | `northamerica-northeast1` (dev), `europe-west1` (production)                                | infra                                           |
+| `PROJECT_ID`                      | var    | `dev-fin-observatory` (dev)                                                                 | infra                                           |
+| `AR_REPO`                         | var    | `dfo-website-staging` (dev)                                                                 | infra (Artifact Registry repo, per environment) |
+| `SERVICE_WEBSITE`                 | var    | `dfo-dev-website-staging` (dev)                                                             | infra                                           |
+| `MIGRATE_JOB_WEBSITE`             | var    | `dfo-dev-website-staging-migrate` (dev)                                                     | infra (migration Cloud Run Job)                 |
+| `EXPORT_JOB_WEBSITE`              | var    | `dfo-prod-website-export` (production only)                                                 | infra (event export Cloud Run Job)              |
+| `SHARE_MIGRATE_JOB_WEBSITE`       | var    | `dfo-dev-website-staging-share-migrate` (dev)                                               | infra (share migration Cloud Run Job)           |
+| `LIBRARY_SHARE_CHECK_JOB_WEBSITE` | var    | `dfo-dev-website-staging-library-share-check` (dev)                                         | infra (Library share check Cloud Run Job)       |
 
 The service names above are the ones infra defines; whatever appears in
 its `website` stack outputs goes in this var verbatim.
+
+### Studio examples
+
+Each run, as a phase of its own beside the event export, keeps the BigQuery table `studio_examples` (`db/example-export.ts`): one row per question the build offers as a pick, the Studio landing examples (`EXAMPLE_PROMPTS` in `src/lib/studio/examples.ts`) and the "What data is available?" question (`DATA_AVAILABILITY_PROMPT` in `src/lib/studio/examples.ts`). The run creates the table when it is missing, then sends one `MERGE` query, bounded as every BigQuery query is, that sets `last_seen_at` on each offered row and inserts a row for each new text. A text production offered before the export first ran (`OFFERED_BEFORE_EXPORT`) is inserted with the times of the releases that shipped and dropped it. Rows for texts a later build drops stay as they were. The run holds a Postgres advisory lock from the table check to the end of the merge, so a second execution waits for the first, up to five minutes, and finds its rows. Two overlapping merges would otherwise each insert the same new text. The merge runs at the same time as the event days. A failed merge fails the Job under its own `example export` step, and the event phase reports only events.
+
+| Column          | Type      | Value                                                                     |
+| --------------- | --------- | ------------------------------------------------------------------------- |
+| `kind`          | STRING    | `example` for a landing example, `availability` for the drawer's question |
+| `text`          | STRING    | the question as the build offers it                                       |
+| `first_seen_at` | TIMESTAMP | the release that first shipped the text, or the run that first found it   |
+| `last_seen_at`  | TIMESTAMP | the latest run that found it                                              |
 
 ## GCP prerequisites (infra)
 
@@ -264,6 +281,7 @@ The app defines the definitive contract once it exists. Known so far:
 | `RATE_LIMIT_ANON_DAILY_ADDRESS_API`      | Anonymous calls per UTC day per address on `/api`, with a visitor cookie or without; default 5000. 0 turns the cap off                                                                                                                                                                       |
 | `RATE_LIMIT_ANON_DAILY_ADDRESS_DATASETS` | The same for the Datasets API's routes; default 5000                                                                                                                                                                                                                                         |
 | `VISITOR_LIMITS_ENABLED`                 | Set to `false` to issue no `dfo_v` cookie and count every anonymous call per address at `RATE_LIMIT_API` and `RATE_LIMIT_DATASETS`; default on                                                                                                                                               |
+| `STUDIO_ROUTING_ENABLED`                 | Set to `true` (or `1`, `on`, `yes`) to let Get Data send `studio_routing` and so move questions to Studio; default off. Turn it on in an environment only after the search API that serves `studio_routing` is live there, and off before rolling the API back past that change              |
 | `RATE_LIMIT_KEYED`                       | Calls per window per account for an API call (`/api/v1/*`, `/openapi.json`, `/codes`) with a valid API key, for an account with no limit of its own (`user.api_rate_limit`); default 600. The Datasets API's routes count apart at the same limit. `/mcp` and the Studio ignore keys         |
 | `API_KEY_DAILY_LIMIT`                    | API calls per UTC day per account, all its keys together and refused calls included, for an account with no quota of its own (`user.api_daily_limit`); default 10000. An operator may cap one key lower (`apikey.daily_limit`)                                                               |
 | `API_KEY_CACHE_S`                        | Seconds the proxy caches a key's lookup, so a limit change or a deletion takes up to this long to apply; default 60, and 0 turns the cache off                                                                                                                                               |
@@ -271,6 +289,8 @@ The app defines the definitive contract once it exists. Known so far:
 | `API_KEY_TAG_SECRETS`                    | Comma-separated secrets, each at least 32 characters, that sign and verify the tag on every API key; the first signs new keys. A production server with keys on refuses to start without them, and one with `API_KEYS_ENABLED` off starts and logs a warning; secret set by infra            |
 | `API_KEYS_MAX_PER_ACCOUNT`               | How many API keys one account may hold in the API keys panel; default 5. Housekeeping, not security, since limits are per account                                                                                                                                                            |
 | `ADMIN_EMAILS`                           | Comma-separated emails, matched case-insensitively against a signed-in user with a verified email, who may open `/admin/api-keys` (every account's keys, quotas and limits; create and delete). Everyone else gets a 404; unset or empty means no admins; secret set by infra                |
+| `LIBRARY_ENABLED`                        | Exactly `true` makes the Library public; any other value, or none, limits `/library` and its footer link to Library admins (`ADMIN_EMAILS`), who see it unindexed; plain env var set by the infra repository's `library_enabled`                                                             |
+| `TYPESAFE_API_KEY`                       | TypeSafe API key for the Library's evergreen check on each publish and text edit (`src/lib/library/evergreen.ts`). Unset, each publish and text edit answers 503 and logs `library_evergreen_unavailable` with cause `missing_key`, and the rest of the site works; secret set by infra      |
 | `OPENAI_APPS_CHALLENGE`                  | OpenAI's domain-verification token; `/.well-known/openai-apps-challenge` serves it as plain text, 404 while unset                                                                                                                                                                            |
 | `TRUSTED_PROXY_HOPS`                     | Which `X-Forwarded-For` entry is the client, counted from the right; keys the `/api` and `/mcp` limits, the guest Studio allowance and the caller digest; default 0 (Cloud Run's); +1 per load balancer                                                                                      |
 | `WEBSITE_DB_INSTANCE_CONNECTION_NAME`    | Cloud SQL instance the connector dials over PSC; set by infra                                                                                                                                                                                                                                |

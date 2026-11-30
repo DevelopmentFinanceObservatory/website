@@ -2,13 +2,13 @@ import classNames from 'classnames';
 import { useEffect, useState } from 'react';
 
 import styles from './BeaconLayer.module.scss';
-import type { Beacon } from './beacons';
+import type { Beacon, BeaconEdge } from './beacons';
 
-// The arrow glyph (shaft + head), spun straight toward the card.
-const Arrow = ({ deg }: { deg: number }) => (
+// The arrow glyph (shaft + head), turned up or down toward the card.
+const Arrow = ({ edge }: { edge: BeaconEdge }) => (
     <svg
         className={styles.beaconArrow}
-        style={{ rotate: `${deg}deg` }}
+        style={{ rotate: edge === 'top' ? '-90deg' : '90deg' }}
         viewBox="0 0 10 10"
         aria-hidden="true"
     >
@@ -17,15 +17,13 @@ const Arrow = ({ deg }: { deg: number }) => (
 );
 
 const EDGE_CLASS = {
-    left: styles.beaconLeft,
-    right: styles.beaconRight,
     top: styles.beaconTop,
     bottom: styles.beaconBottom,
 };
 
 /**
- * Zero-size sticky anchor pinned to the view's corner — beacons inside are
- * positioned in VIEW space, so scrolling/panning never moves them.
+ * Zero-size sticky anchor pinned to the view's top-left corner. Beacons
+ * inside are positioned in VIEW space, so scrolling/panning never moves them.
  * Collapsed: an arrow in a circle; hover expands to the list, one clickable
  * row per card. A finger has no hover: its first tap opens the list, a
  * row's tap flies (two taps, always), a tap anywhere else closes it.
@@ -33,9 +31,13 @@ const EDGE_CLASS = {
 const BeaconLayer = ({
     beacons,
     onFly,
+    clearPrompt = false,
 }: {
     beacons: Beacon[];
-    onFly: (cx: number, cy: number) => void;
+    onFly: (cy: number) => void;
+    // The bottom edge's beacons stand above the floating prompt, by the
+    // resting height the dock writes as --dock-rest.
+    clearPrompt?: boolean;
 }) => {
     const [openKey, setOpenKey] = useState<string | null>(null);
 
@@ -58,7 +60,7 @@ const BeaconLayer = ({
     }, [openKey]);
 
     return (
-        <div className={styles.beaconLayer}>
+        <div className={classNames(styles.beaconLayer, clearPrompt && styles.beaconLayerPrompt)}>
             {beacons.map((beacon) => (
                 <div
                     key={beacon.key}
@@ -89,11 +91,11 @@ const BeaconLayer = ({
                         }
 
                         setOpenKey(null);
-                        onFly(beacon.cx, beacon.cy);
+                        onFly(beacon.cy);
                     }}
                 >
                     <span className={styles.beaconBadge}>
-                        <Arrow deg={beacon.deg} />
+                        <Arrow edge={beacon.edge} />
                         {beacon.items.length > 1 && (
                             <span className={styles.beaconCount}>{beacon.items.length}</span>
                         )}
@@ -107,10 +109,10 @@ const BeaconLayer = ({
                                 onPointerUp={(event) => {
                                     event.stopPropagation();
                                     setOpenKey(null);
-                                    onFly(item.cx, item.cy);
+                                    onFly(item.cy);
                                 }}
                             >
-                                <Arrow deg={item.deg} />
+                                <Arrow edge={beacon.edge} />
                                 <span className={styles.beaconTitle}>{item.title}</span>
                             </button>
                         ))}

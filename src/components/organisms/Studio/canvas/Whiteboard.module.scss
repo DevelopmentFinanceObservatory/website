@@ -1,10 +1,12 @@
 @use "variables" as *;
 @use "mixins" as *;
+@use "../shells/prompt/textFloor" as *;
+@use "slotMotion" as *;
 
 // The whiteboard sheet: carries its own grid pattern (so lines scroll with
-// the cards) and hosts absolutely-placed cards pinned to exact cells. It
-// sizes itself to the content (inline width/height, never below the window)
-// and grabbing it pans the view.
+// the cards) and hosts absolutely-placed cards pinned to exact cells. It is
+// as wide as the view and as tall as its rows (inline height, never below
+// the window), and grabbing it pans the view.
 .board {
     position: relative;
     min-width: 100%;
@@ -50,42 +52,57 @@
     left: 0;
 }
 
-// The vacated slot: an empty outline that stays put while its card is being
-// dragged (the pattern shows through).
-.ghost {
+// Where a held card lands if it is let go now. A sage tint in its previewed
+// place, over the pattern and under every card (z-index 0). It moves on the
+// slots' translate curve, so it travels with the cards parting around it.
+.marker {
     position: absolute;
+    top: 0;
+    left: 0;
     z-index: 0;
     pointer-events: none;
-    border: 1px solid var(--th-line, var(--color-sage-light));
+    background-color: color-mix(in sRGB, var(--color-sage-dark) 18%, transparent);
+    border: 1px solid var(--color-sage-dark);
     border-radius: rem(6);
+    transition:
+        translate $slot-dur $slot-ease,
+        width 0.2s $ease-out,
+        height 0.2s $ease-out;
+    animation: marker-in 0.15s ease-out;
+
+    @media (prefers-reduced-motion: reduce) {
+        transition: none;
+    }
 }
 
-// The landing preview — same visual language as the vacated slot, just
-// stronger (darker border + a filled face). Only shown over a free spot, so
-// its absence reads as "drop rejected, the card will glide back".
-.ghostTarget {
-    position: absolute;
-    z-index: 0;
-    pointer-events: none;
-    background-color: rgb(28 27 26 / 6%);
-    border: 1px solid var(--th-muted, var(--color-sage));
-    border-radius: rem(6);
+@keyframes marker-in {
+    from {
+        opacity: 0;
+    }
 }
 
-// A placed card: cell-exact box; dropping animates the settle (left/top and
-// the drag translate resolve on the same curve, so it glides into the cells).
-// The same left/top transition carries the live swap preview. The curve
-// launches fast and decelerates long — a moving drop reads as carried
-// momentum easing out, not a snap.
+// A placed card is a cell-exact box positioned by its inline `translate`
+// from the sheet's corner. A move, a rewrap and a drop all run on the
+// translate transition, which retargets from where the card is when
+// interrupted. No slot-level animation may touch `translate`, because a
+// running animation outranks the inline value and would hold the card at
+// the corner.
 .slot {
     position: absolute;
+    top: 0;
+    left: 0;
     transition:
-        left 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-        top 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-        translate 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+        translate $slot-dur $slot-ease,
         width 0.2s $ease-out,
         height 0.2s $ease-out,
         opacity 0.3s ease;
+
+    // Under reduced motion a card jumps to its place and its size, and
+    // keeps the fade it enters and leaves by.
+
+    @media (prefers-reduced-motion: reduce) {
+        transition: opacity 0.3s ease;
+    }
 }
 
 // Filtered out by the card-type tabs: faded down, never fully gone, and
@@ -108,8 +125,9 @@
     transition: none;
 }
 
-// Taken off the canvas: fades away in place, inert, then its slot is
-// pruned (LEAVE_MS in the component).
+// A card taken off the canvas fades away in place under its neighbours (its
+// inline z-index is 0), inert, then its slot is pruned (LEAVE_MS in
+// useSlots).
 .slotLeaving {
     pointer-events: none;
     opacity: 0;
@@ -127,6 +145,10 @@
         rotate: var(--tilt, 0deg);
         scale: 0.9;
         transition: scale 0.3s $ease-out;
+
+        @media (prefers-reduced-motion: reduce) {
+            transition: none;
+        }
     }
 
     // (The lifted card's sage tint lives in Card.module.scss, off the
@@ -138,9 +160,10 @@
 }
 
 // The resize grip: a corner glyph at the card's bottom-right, hover-only.
-// Dragging it resizes the card cell by cell within its kind's range. On a
-// table, a ranking or a text card it changes the width alone (the height
-// follows the rows); on a bar or line chart it sets the plot's ratio too.
+// Dragging it resizes the card cell by cell within the widths its view reads
+// at and the heights the card reported. On a note, and on a table that shows
+// every row at one height, it changes the width alone (the height follows
+// the content).
 .resizeGrip {
     @include flex(row, center, center);
 
@@ -189,34 +212,27 @@
     // set after release too, so the settle spins around the same point.
     transform-origin: var(--grab-x, 50%) var(--grab-y, 50%);
 
-    // The release settle: angle and scale ease back on the same
-    // curve/duration as the slot's position, so the drop is one motion.
+    // The release settle: angle and scale ease back on the slot's clock, so
+    // the drop is one motion. Under reduced motion they snap back.
     transition:
-        rotate 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-        scale 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+        rotate $slot-dur $slot-ease,
+        scale $slot-dur $slot-ease;
+
+    @media (prefers-reduced-motion: reduce) {
+        transition: none;
+    }
 }
 
-// An editable card moves by its frame (the card's padding and the gaps
-// between its rows) and its head row; the content clicks and selects text
-// (cardPress.ts). The board's touch-action covers the box. Mid-drag the
-// whole card shows the grabbing cursor (.slotDragging).
+// An editable card moves by a press anywhere but its controls, which keep
+// their own cursors (cardPress.ts). A double click selects a word of its
+// content. The board's touch-action covers the box. Mid-drag the whole
+// card shows the grabbing cursor (.slotDragging).
 .slot:not(.slotDragging) .cardBox[data-draggable] {
     article {
         cursor: grab;
 
         > * {
-            cursor: auto;
             user-select: text;
-        }
-
-        // A layout wrapper such as TextCard's textInner is frame in its gaps;
-        // its rows keep the text cursor and inherit its text selection.
-        > [data-card-frame] {
-            cursor: grab;
-
-            > :not([data-drag-handle]) {
-                cursor: auto;
-            }
         }
     }
 
@@ -240,4 +256,191 @@
     .resizeGrip {
         opacity: 1;
     }
+}
+
+// The clock a card on the Prompt canvas fades in on, and the outline of the
+// placeholder it lands in fades out on.
+$prompt-arrive: 240ms;
+
+// A card the running turn has announced stands as a dashed outline with no
+// fill, a member of the rows at the size its card will take, so the card
+// lands in its place. It is placed by its inline `translate` as a slot is,
+// on the slot's curve, so it moves with the cards around it. Its radius is
+// the card's own. The border is the scrollbar grey, 3.6:1 against the
+// canvas. Under its neighbours (z-index 0), as a leaving card is.
+.coming {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 0;
+    box-sizing: border-box;
+    pointer-events: none;
+    border: 1px dashed var(--color-scrollbar);
+    border-radius: rem(6);
+
+    // The opacity is a transition, so an outline that leaves while it fades
+    // in turns back from the opacity it has reached.
+    transition:
+        translate $slot-dur $slot-ease,
+        width 0.2s $ease-out,
+        height 0.2s $ease-out,
+        opacity 200ms $ease-out;
+
+    @starting-style {
+        opacity: 0;
+    }
+
+    // Under reduced motion an outline jumps to its place and keeps its fade.
+
+    @media (prefers-reduced-motion: reduce) {
+        transition: opacity 200ms $ease-out;
+    }
+}
+
+.comingLeaving {
+    opacity: 0;
+    transition-duration: $prompt-arrive;
+}
+
+// The card's own title takes the label's line, so a leaving placeholder's
+// label goes at once while its outline fades.
+.comingLeaving .comingLabel {
+    visibility: hidden;
+}
+
+.comingLabel {
+    position: absolute;
+    top: rem(14);
+    right: rem(16);
+    left: rem(16);
+    margin: 0;
+    font-family: var(--font-dm-mono);
+    font-size: rem-floor(11);
+    line-height: rem(16);
+    letter-spacing: -0.02em;
+    color: var(--color-stone);
+}
+
+.comingKind,
+.comingTitle {
+    display: block;
+}
+
+.comingTitle {
+    margin-top: rem(4);
+    font-family: var(--font-outfit);
+    font-size: rem-floor(13);
+    line-height: rem(18);
+    letter-spacing: 0;
+}
+
+// Heard once per batch of placeholders, out of sight.
+.comingStatus {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+// A card on the Prompt canvas fades in place, with no rise. The fade sits on
+// the card's box, which mounts once per card, so a change of view that
+// remounts the card's content does not replay it.
+.boardPrompt .cardBox {
+    animation: prompt-card-in $prompt-arrive $ease-out both;
+}
+
+.boardPrompt .cardBox > article {
+    animation: none;
+}
+
+@keyframes prompt-card-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    // A card on the Prompt canvas appears at once.
+    .boardPrompt .cardBox {
+        animation: none;
+    }
+
+    // On the Prompt canvas an outline also appears and goes at once.
+    .boardPrompt .coming {
+        transition: none;
+    }
+}
+
+// --- The Prompt layout ------------------------------------------------------
+
+// The floating prompt's foot, defined once: the sheet runs on below its last
+// row by it, so the last row can be scrolled clear above the prompt, and the
+// arrival and held-card scrolls keep cards above it (they measure
+// .footProbe). It is the gap under the prompt, the prompt's taller height
+// (resting, or with a sheet open), and two cells of air. The dock writes both
+// heights on the shell root; the bottom beacons rise by the gap and the
+// resting height (BeaconLayer.module.scss).
+.boardPrompt {
+    --prompt-gap: #{rem(20)};
+    --prompt-air: #{rem(40)};
+    --board-foot: calc(
+        var(--prompt-gap) + max(var(--dock-rest, 0px), var(--dock-current, 0px)) + var(--prompt-air)
+    );
+}
+
+// Sized to the foot so the scroll arithmetic reads the stylesheet's number.
+.footProbe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: var(--board-foot);
+    pointer-events: none;
+    visibility: hidden;
+}
+
+// The card's selection toggle: in the tab order and read by screen readers,
+// drawn as the focus ring around the whole card (below).
+.selectToggle {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    border: 0;
+    clip-path: inset(50%);
+}
+
+// Outlines, weakest first so a later one wins on the same card: a plan
+// sibling of the pointed card, then the selected card and the card the
+// session panel holds.
+.cardBox[data-lit] {
+    border-radius: rem(8);
+    outline: 2px solid color-mix(in sRGB, var(--color-sage-dark) 55%, transparent);
+    outline-offset: 3px;
+}
+
+// In the sage of the site's borders, a tone no chart series takes, so the
+// outline reads as the page's mark on the card and not as part of its data.
+.cardBox[data-selected],
+.cardBox[data-held] {
+    border-radius: rem(8);
+    outline: 2px solid var(--color-sage-dark);
+    outline-offset: 3px;
+}
+
+// Keyboard focus on the card's toggle rings the whole card, outside any
+// selection outline.
+.cardBox:has(> .selectToggle:focus-visible)::after {
+    position: absolute;
+    inset: -8px;
+    pointer-events: none;
+    content: "";
+    border: 2px solid var(--color-charcoal);
+    border-radius: rem(12);
 }

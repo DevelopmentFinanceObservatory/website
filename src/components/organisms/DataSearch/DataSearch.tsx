@@ -1,8 +1,19 @@
 'use client';
 
 import classNames from 'classnames';
+// router.prefetch takes its kind only as this enum, which next/navigation
+// does not export.
+import { PrefetchKind } from 'next/dist/client/components/router-reducer/router-reducer-types';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import {
+    useCallback,
+    useDeferredValue,
+    useEffect,
+    useEffectEvent,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from 'react';
 
 import styles from './DataSearch.module.scss';
 import ReadingCards from './ReadingCards';
@@ -22,8 +33,10 @@ import {
     type RefineOpen,
 } from './SearchSentence';
 import SearchTable from './SearchTable';
+import StudioMove from './StudioMove';
+import StudioOffer from './StudioOffer';
 import type { DatasetDownloaded } from './useDatasetDownload';
-import { useSearchRun } from './useSearchRun';
+import { type RunRoute, useSearchRun } from './useSearchRun';
 import type { ChangeAction } from './WhyPanel';
 
 import Button from '@/components/atoms/Button/Button';
@@ -34,7 +47,6 @@ import { revealIndex, useReveal } from '@/hooks/useReveal';
 import {
     catalogueChips,
     catalogueTiles,
-    roundedCount,
     STARTING_POINT_QUERY,
     type SearchCatalogue,
 } from '@/lib/search/catalogue';
@@ -44,7 +56,6 @@ import { track } from '@/lib/events/client';
 import { shareCopyProps } from '@/lib/events/shareCopy';
 import {
     createSearchShare,
-    createSuggestionSlot,
     fetchSearchShare,
     fetchVersionLink,
     type OpenedSearchShare,
@@ -62,8 +73,11 @@ import {
     studioHandoffParts,
 } from '@/lib/search/resultNotes';
 import {
-    HANDOFF_SOURCE_PARAM,
-    handoffSource,
+    dataSearchHref,
+    HANDOFF_ROUTING_PARAM,
+    handoffArrival,
+    moveBackHref,
+    routingOffFor,
     searchEventProps,
     startSearchAction,
     type SearchSource,
@@ -71,19 +85,33 @@ import {
 import { earlySentenceTokens, tokenPart } from '@/lib/search/sentencePlan';
 import {
     handoffEdited,
+    handoffFromExample,
     handoffQuestion,
     handoffSeeds,
+    handoffVia,
+    ROUTE_TO_STUDIO,
     studioHref,
+    type HandoffTrigger,
 } from '@/lib/search/studioHandoff';
+import { optsIntoStudioRouting } from '@/lib/search/studioRoutingSetting';
 import {
-    hasDefiniteSpec,
-    isKnownPart,
-    type ResolveResponse,
-    type SentenceToken,
-} from '@/lib/search/types';
+    clickLeavesPage,
+    guestPromptsSeen,
+    routeMove,
+    type RouteStayTrigger,
+} from '@/lib/search/studioRoute';
+import { hasDefiniteSpec, isKnownPart, type SentenceToken } from '@/lib/search/types';
 import { parseVersionLink, type VersionLink, versionLinkHref } from '@/lib/search/versionLink';
 import { observationsPendingText } from '@/lib/search/view';
+import { handoffPromptSource } from '@/lib/studio/examples';
+import {
+    addGuestPrompts,
+    GUEST_PROMPTS_KEY,
+    guestOutOfPrompts,
+} from '@/lib/studio/promptAllowance';
 import { writeSeeds } from '@/lib/studio/seedStore';
+import { handoffExtras, type HeldTurnStart, startHeldTurn } from '@/lib/studio/studioClient';
+import { uuid } from '@/lib/uuid';
 
 /** The early, pre-response heading's own tokens, read-only (see
  *  lib/search/sentencePlan.ts's earlySentenceTokens): the heading segment
@@ -135,20 +163,47 @@ type SearchAction =
     | ({ action: 'download'; partIndex: number } & DatasetDownloaded)
     | { action: 'share'; mode: SearchShareMode; shareId: string };
 
-// `lead` is the server's summary of a gallery search, shown while the URL
-// still names its share. Its title is the page's <h1> then, so the query
-// heading drops to <h2>.
+// Studio's guest prompt count lives in localStorage. Another tab's Studio
+// changes it through the `storage` event.
+const subscribeStorage = (listener: () => void) => {
+    window.addEventListener('storage', listener);
+
+    return () => window.removeEventListener('storage', listener);
+};
+
+// Adds the prompt of a turn the move started (startHeldTurn) that Studio
+// did not adopt to the guest count, since the proxy spent it and no
+// transcript counts it. The `storage` event lets this tab's readers
+// (subscribeStorage) see it.
+const countSpentHold = () => {
+    addGuestPrompts(() => window.localStorage, 1);
+    window.dispatchEvent(new StorageEvent('storage', { key: GUEST_PROMPTS_KEY }));
+};
+
+// What the loading view's live region says as the automatic move's hold
+// starts, and when the reader stays out of the move.
+const HOLD_NOTE = 'Taking this to Studio. Press Escape to stay.';
+const STAY_NOTE = 'Staying on Get Data. Searching the data.';
+
+// Whether the address bar keeps the Studio router off for `query`.
+const routingOffHere = (query: string): boolean =>
+    routingOffFor(new URLSearchParams(window.location.search), query);
+
 const DataSearch = ({
     catalogue,
-    lead,
+    guest,
+    studioRouting,
 }: {
     catalogue: SearchCatalogue | null;
-    lead?: ReactNode;
+    // The server's STUDIO_ROUTING_ENABLED setting. Off, no run sends
+    // `studio_routing`, so the search API never routes.
+    studioRouting: boolean;
+    // True when signed out. Studio answers a guest only while a free prompt
+    // is left.
+    guest: boolean;
 }) => {
     const router = useRouter();
     const searchParams = useSearchParams();
-    const leadShown = Boolean(lead) && searchParams.has('share');
-    const QueryHeading = leadShown ? 'h2' : 'h1';
     // The URL is the state: `q` is the query text, `s` the permalink's
     // `{query, edits}` payload once the user has edited a part (see
     // lib/search/permalink). A refresh, or a pasted link, replays the same
@@ -167,6 +222,7 @@ const DataSearch = ({
         partSentencePlans,
         response,
         answer,
+        route,
         parts,
         expectedParts,
         edits,
@@ -188,6 +244,7 @@ const DataSearch = ({
         editShared,
         editFacet,
         searchIds,
+        searchIsExample,
     } = useSearchRun();
     // A version link runs with no question of its own: the resolved sentence
     // stands in for it wherever the page needs text (the Studio handoff, a
@@ -242,22 +299,28 @@ const DataSearch = ({
         return null;
     };
 
-    const [suggestionSlot] = useState(createSuggestionSlot);
-
     // A query as text: the starting point's own question shows the catalogue
     // the page holds, with no search call, and records `search.start_point`.
-    // Other text is a search, whose events useSearchRun sends. Every run
-    // keeps only the live suggestion stream for the same text.
+    // Other text is a search, whose events useSearchRun sends, opted in to
+    // the search API's Studio router while the `studioRouting` prop
+    // (STUDIO_ROUTING_ENABLED) is on, unless the URL holds `routing=off` for
+    // the same text (routingOffFor): Studio's way back, the entry an
+    // automatic move leaves, a stay on the data search, and a retry or edit
+    // of any of them.
     const runQuery = useCallback(
         (text: string, source: SearchSource) => {
-            suggestionSlot.keepOnly(text);
             if (text === STARTING_POINT_QUERY) {
                 showStartingPoint(text, source);
             } else {
-                run({ kind: 'raw_text', query: text }, text, source);
+                run({ kind: 'raw_text', query: text }, text, source, {
+                    studioRouting: optsIntoStudioRouting({
+                        enabled: studioRouting,
+                        routingOff: routingOffHere(text),
+                    }),
+                });
             }
         },
-        [suggestionSlot, run, showStartingPoint],
+        [run, showStartingPoint, studioRouting],
     );
 
     // Latest `runQuery`/`replay`/`openShare`/`reset`, read (not watched) by the
@@ -297,8 +360,6 @@ const DataSearch = ({
     // remounted — swapped-in DOM nodes the initial observer never saw.
     const sectionRef = useReveal<HTMLElement>(12, [phase, promptEpoch]);
     const [draft, setDraft] = useState('');
-    const [suggest, setSuggest] = useState<ResolveResponse | null>(null);
-    const [suggestPending, setSuggestPending] = useState(false);
     const [linkCopied, setLinkCopied] = useState(false);
     const [shareOpen, setShareOpen] = useState(false);
     // The share link this view was opened from (?share=<id>), while the user
@@ -313,6 +374,18 @@ const DataSearch = ({
         link: VersionLink;
         result: Exclude<VersionLinkResult, { kind: 'opened' }>;
     } | null>(null);
+    // The route of a move the reader stayed out of during its hold (Escape
+    // or the callout's button), kept as an offer while the page searches the
+    // same question as data. Only that search shows it. The out-of-prompts
+    // card's data action keeps none, since its Studio card would lead a
+    // guest with no free prompt left to Studio's refusal. Every other
+    // search, Start New and an opened share or link drop it. `trigger` is
+    // how the reader stayed.
+    const [stayed, setStayed] = useState<{
+        query: string;
+        route: RunRoute;
+        trigger: RouteStayTrigger;
+    } | null>(null);
     const leaveShare = useCallback(() => {
         openedShareRef.current = null;
         setOpenedShare(null);
@@ -321,14 +394,26 @@ const DataSearch = ({
     // Opens a share, or a link read as one, and keeps it as the view's
     // origin until the user moves on from it.
     const enterShare = useCallback((shared: OpenedSearchShare, source: SearchSource) => {
+        setStayed(null);
         openedShareRef.current = shared;
         setOpenedShare(shared);
         openShareRef.current(shared, source);
     }, []);
 
+    // The page opened on a URL with the Studio router off (`routing=off`:
+    // Studio's way back, Back to the entry a move leaves, a reload or a
+    // copied link), whose heading is in place as the page arrives, with no
+    // rise. The reader's next search rises as any other. A URL write on the
+    // mounted page changes nothing here.
+    const [arrivedRouteOff, setArrivedRouteOff] = useState(
+        () => searchParams.get(HANDOFF_ROUTING_PARAM) === 'off',
+    );
+
     const submitQuery = useCallback(
         (text: string, source: SearchSource) => {
             leaveShare();
+            setStayed(null);
+            setArrivedRouteOff(false);
             runQuery(text, source);
         },
         [runQuery, leaveShare],
@@ -349,46 +434,378 @@ const DataSearch = ({
     const answerKind = answer?.kind ?? 'resolution';
     const answerReason = answer?.kind === 'declined' ? answer.reason : null;
 
-    // Every Studio action (a declined answer's, an operation_not_applied
-    // departure's, the side panel's, a no_data part's callout) opens Studio
-    // on the question, with a seed for each definite part, stored in this
-    // tab's sessionStorage. When the seeds cannot be stored, Studio opens on
-    // the question alone.
-    const openStudio = useCallback(() => {
-        const edited = handoffEdited({ editCount: edits.length, fromShare: openedShare !== null });
-        const question = handoffQuestion({
-            query,
-            edited,
-            sentence: sentenceHeadingText(response),
-        });
-        const seeds = handoffSeeds(parts);
-        const token = writeSeeds(() => window.sessionStorage, seeds);
-        const { searchId, traceId } = searchIds();
+    // The search API's Studio route for this run: `auto` moves the reader
+    // to Studio once the run is done, and `offer` shows the Studio card. A
+    // guest with no free prompt left is offered Studio instead of moved,
+    // on a card that also searches the question as data (`out_of_prompts`).
+    const guestUsed = useSyncExternalStore(
+        subscribeStorage,
+        () => guestPromptsSeen({ guest, storage: () => window.localStorage }),
+        () => 0,
+    );
+    const guestOut = guestOutOfPrompts({ guest, used: guestUsed });
+    const move = routeMove({
+        route,
+        kind: answer?.kind ?? (response ? 'resolution' : null),
+        guestOutOfPrompts: guestOut,
+    });
+    // A guest the stay's spent prompt left with none gets no stayed card,
+    // which would lead to Studio's wall.
+    const stayedRoute = stayed?.query === query && !guestOut ? stayed.route : null;
+    // The route a click on the Studio card hands over: the run's own offer,
+    // or the move the reader stayed out of.
+    const offerRoute = move === 'offer' || move === 'out_of_prompts' ? route : stayedRoute;
+    // The Studio card stands in for every other Studio action on the
+    // answer, from the route's early frame on.
+    const studioOffered = offerRoute !== null;
+    // A requires_analysis decline under the run's own Studio card shows one
+    // callout, the decline's, which carries the card's actions.
+    const declineOffers =
+        studioOffered &&
+        !stayedRoute &&
+        answer?.kind === 'declined' &&
+        answer.reason === 'requires_analysis';
 
-        track(
-            'search.studio_handoff',
-            searchEventProps({
+    // Every Studio action (a declined answer's, an operation_not_applied
+    // departure's, the side panel's, a no_data part's callout, the route's
+    // offer card, the route's automatic move) opens Studio on the question,
+    // with a seed for each definite part, stored in this tab's
+    // sessionStorage. When the seeds cannot be stored, Studio opens on the
+    // question alone. `handoffTarget` stores the seeds and makes Studio's
+    // URL, with the question and members Studio's arrival sends (`message`,
+    // `extras`). `holdToken` is the token of the turn the automatic move
+    // starts during its hold (HANDOFF_HOLD_PARAM), which carries the same
+    // question and members. A routed handoff carries the trace id of the
+    // route's early frame, or of the answer when the frame carried none.
+    const handoffTarget = useCallback(
+        (trigger: HandoffTrigger, routed: RunRoute | null = null, holdToken?: string) => {
+            const edited = handoffEdited({
+                editCount: edits.length,
+                fromShare: openedShare !== null,
+            });
+            const question = handoffQuestion({
                 query,
                 edited,
-                kind: answerKind,
-                reason: answerReason,
-                parts,
-                seeds: token ? seeds.length : 0,
-                run: { ...(searchId && { searchId }), traceId },
-            }),
-        );
-        router.push(studioHref(question, token));
-    }, [
-        router,
-        query,
-        edits.length,
-        openedShare,
-        response,
-        parts,
-        answerKind,
-        answerReason,
-        searchIds,
-    ]);
+                sentence: sentenceHeadingText(response),
+            });
+            const seeds = handoffSeeds(parts);
+            const seedToken = writeSeeds(() => window.sessionStorage, seeds);
+            const ids = searchIds();
+            const traceId = routed?.traceId ?? ids.traceId;
+            const fromExample = handoffFromExample({ fromExample: searchIsExample(), edited });
+            const href = studioHref(question, seedToken, {
+                via: handoffVia({ trigger, fromExample }),
+                traceId,
+                fromExample,
+                holdToken,
+            });
+
+            return {
+                href,
+                edited,
+                seedToken,
+                seedCount: seedToken ? seeds.length : 0,
+                searchId: ids.searchId,
+                traceId,
+                message: question.trim(),
+                // What Studio's arrival reads from `href` and the seeds
+                // stored under `seedToken`.
+                extras: handoffExtras(
+                    seedToken ? seeds : null,
+                    handoffPromptSource(new URL(href, window.location.origin).searchParams),
+                ),
+            };
+        },
+        [query, edits.length, openedShare, response, parts, searchIds, searchIsExample],
+    );
+    // A handoff to `target`: its `go` records the handoff and opens Studio
+    // as a new history entry with the route-to-studio transition type, so
+    // Studio slides in over the page. The automatic move opens it once the
+    // entry it leaves holds the question's `routing=off` URL (the move's
+    // effect below), at the target its hold started with.
+    const studioHandoff = useCallback(
+        (
+            trigger: HandoffTrigger,
+            routed: RunRoute | null = null,
+            target: ReturnType<typeof handoffTarget> = handoffTarget(trigger, routed),
+        ) => ({
+            href: target.href,
+            go: () => {
+                const { searchId, traceId } = target;
+
+                track(
+                    'search.studio_handoff',
+                    searchEventProps({
+                        query,
+                        edited: target.edited,
+                        kind: answerKind,
+                        reason: answerReason,
+                        parts,
+                        seeds: target.seedCount,
+                        trigger,
+                        ...(routed && { probability: routed.probability }),
+                        run: { ...(searchId && { searchId }), traceId },
+                    }),
+                );
+                router.push(target.href, { transitionTypes: [ROUTE_TO_STUDIO] });
+            },
+        }),
+        [handoffTarget, router, query, parts, answerKind, answerReason],
+    );
+    const openStudio = useCallback(
+        (trigger: HandoffTrigger, routed: RunRoute | null = null) =>
+            studioHandoff(trigger, routed).go(),
+        [studioHandoff],
+    );
+    // A click on a Studio action. While the route's offer is on screen, the
+    // click is the offer's, or the out-of-prompts card's.
+    const studioClick = useCallback(
+        () =>
+            offerRoute
+                ? openStudio(move === 'out_of_prompts' ? 'out_of_prompts' : 'offer', offerRoute)
+                : openStudio('button'),
+        [openStudio, offerRoute, move],
+    );
+
+    // False until the page's first deferred render commits. React gives
+    // every useDeferredValue in one render the same deferred lane, so this
+    // flips in the commit that also finishes the App Router's own deferred
+    // render of the page (its layout router and head), which a hard load
+    // leaves pending after hydration. React holds view transition types on
+    // the root and hands them to the next commit made only of transition
+    // lanes, so a move started before that commit would lose
+    // `route-to-studio` to it and run with no slide.
+    const pageSettled = useDeferredValue(true, false);
+
+    // The automatic move, once per search, after the run's `done` so the
+    // search settles (its usage event, the API's cached answer) first. It
+    // runs in two commits. The first rewrites this history entry to the
+    // question's `routing=off` URL marked `via=move_back` (moveBackHref), so
+    // Back lands on the data search of the question, run once without the
+    // router, as source `move_back`. The rewrite keeps the run's `q`, so the
+    // permalink effect reads no arrival in it. The second, once
+    // `searchParams` shows the rewrite, arms the hold (`moveArmed`). By then
+    // the App Router has stored its own state for the rewritten entry, which
+    // Back needs to restore it in place, and the rewrite's commit cannot
+    // take the move's transition type. The hold also fetches Studio's page
+    // in full, which loads its client code. A navigation whose page code is
+    // still loading commits twice, the router state and then the page, and
+    // the first commit takes the transition type, so the page would swap
+    // with no slide.
+    //
+    // StudioMove runs the hold's clock, MOVE_HOLD_MS from the end of its
+    // entrance, and pauses it while the pointer is over the callout, focus
+    // is inside it or the tab is hidden. The clock's start runs
+    // onHoldStart, and its end onHoldEnd, which opens Studio. During the
+    // hold, Escape or the callout's "Stay on Get Data" keeps the reader here
+    // (stayOnData). A plain click on a link to another page
+    // (clickLeavesPage) stops the move with no search and no event, so the
+    // link's navigation wins. A new search ends the hold too, before any
+    // navigation.
+    //
+    // Studio's turn (startHeldTurn) starts as soon as the run's route makes
+    // the move `auto`, before the callout's entrance and whether or not the
+    // tab shows, so Studio opens with the answer under way: the turn
+    // Studio's arrival would send, under a token the move's URL carries
+    // (HANDOFF_HOLD_PARAM). It starts once per search, with the handoff
+    // target the move opens Studio at, so Studio's seeds are the turn's.
+    // Its prompt is spent as it starts. A paused hold leaves the turn
+    // running, and the move hands it over with all it has streamed. Every
+    // other end of the move cancels it so it stops working: a stay, a link
+    // click, a new search, the page unmounting. The registry cancels it too
+    // when Studio does not take it and when the page goes. Studio counts a
+    // turn it adopts as its own prompt, and the registry's `onSpent` adds
+    // any other to a guest's count (countSpentHold).
+    const movedSearchRef = useRef<string | null>(null);
+    // The hold's handlers for the callout, set while the move's effect runs.
+    const moveHoldRef = useRef<{ go: () => void; stay: () => void } | null>(null);
+    // The turn the move started, until the move hands it over or ends
+    // without it.
+    const heldRef = useRef<HeldTurnStart | null>(null);
+    const cancelHeld = (options?: { keepalive?: boolean }) => {
+        void heldRef.current?.cancel(options);
+        heldRef.current = null;
+    };
+    // The handoff target of the last search's held turn, set once per
+    // search when the turn starts, so every run of the move's effect opens
+    // the same Studio URL.
+    const holdTargetRef = useRef<{
+        searchId: string;
+        target: ReturnType<typeof handoffTarget>;
+    } | null>(null);
+    const moveArmed =
+        move === 'auto' && phase === 'done' && pageSettled && routingOffFor(searchParams, query);
+    const moving = move === 'auto';
+    // What the loading view's live region says about the move. Each note
+    // mounts a new node, so a note the same as the last is announced again.
+    const [moveNote, setMoveNote] = useState({ text: '', id: 0 });
+    const noteMove = (text: string) => setMoveNote(({ id }) => ({ text, id: id + 1 }));
+    // The search whose hold has started. onHoldStart runs once per search,
+    // from the fill's first play.
+    const holdStartedRef = useRef<string | null>(null);
+    const onHoldStart = () => {
+        const { searchId } = searchIds();
+
+        if (!searchId || holdStartedRef.current === searchId) {
+            return;
+        }
+
+        holdStartedRef.current = searchId;
+        noteMove(HOLD_NOTE);
+    };
+    // Starts Studio's turn for search `searchId`, once, unless the reader
+    // has stayed or the move has gone.
+    const startHold = useEffectEvent((searchId: string) => {
+        if (holdTargetRef.current?.searchId === searchId || movedSearchRef.current === searchId) {
+            return;
+        }
+
+        const token = uuid();
+        const target = handoffTarget('auto', route, token);
+
+        holdTargetRef.current = { searchId, target };
+        heldRef.current = startHeldTurn({
+            token,
+            message: target.message,
+            extras: target.extras,
+            seedToken: target.seedToken,
+            ...(guest && { onSpent: countSpentHold }),
+        });
+    });
+    const onHoldEnd = () => moveHoldRef.current?.go();
+    const readyMove = useEffectEvent((searchId: string) => {
+        const held = holdTargetRef.current;
+
+        return held?.searchId === searchId
+            ? studioHandoff('auto', route, held.target)
+            : studioHandoff('auto', route);
+    });
+    // Keeps the reader on the data search of a question the router sent to
+    // Studio: the move's hold, or the out-of-prompts card's data action.
+    // It records `search.route_stay`, turns the move's callout into the
+    // Studio card (the out-of-prompts card leaves none), writes the
+    // question's `routing=off` URL with no `via`, and searches the question
+    // as data (`route_stay`). The event names the trigger, so each way of
+    // staying counts apart from Studio's way back (`studio.route_back`).
+    const stayOnData = (trigger: RouteStayTrigger) => {
+        // The card and the event carry the routed search's trace id, which
+        // the search about to run replaces.
+        const traceId = route?.traceId ?? searchIds().traceId;
+
+        track('search.route_stay', { traceId, trigger });
+
+        if (route && trigger !== 'out_of_prompts') {
+            setStayed({ query, route: { ...route, traceId }, trigger });
+        }
+
+        // Drops the move's `via=move_back` too, so a reload of the data
+        // search records `routing_off`.
+        window.history.replaceState(null, '', dataSearchHref({ query, routingOff: true }));
+
+        runQuery(query, 'route_stay');
+    };
+    // Once the move has started (or a link click has stopped it), a stay
+    // comes too late and does nothing.
+    const stay = useEffectEvent((searchId: string, trigger: RouteStayTrigger) => {
+        if (movedSearchRef.current === searchId) {
+            return;
+        }
+
+        movedSearchRef.current = searchId;
+        cancelHeld();
+        noteMove(STAY_NOTE);
+        stayOnData(trigger);
+    });
+    // An unmount or a new search ends the move, which cancels the turn it
+    // started. Strict Mode's rehearsal of the unmount mounts the page again
+    // at once, which clears the timer.
+    const holdEndRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    useEffect(() => {
+        if (!moving) {
+            return;
+        }
+
+        clearTimeout(holdEndRef.current);
+
+        return () => {
+            holdEndRef.current = setTimeout(() => cancelHeld(), 0);
+        };
+    }, [moving]);
+    // The move's turn starts once the route makes the move `auto`, for a
+    // search with an id.
+    useEffect(() => {
+        const { searchId } = searchIds();
+
+        if (moving && searchId) {
+            startHold(searchId);
+        }
+    }, [moving, phase, searchIds]);
+    useEffect(() => {
+        if (move !== 'auto' || phase !== 'done' || !pageSettled) {
+            return;
+        }
+
+        const { searchId } = searchIds();
+
+        if (!searchId || movedSearchRef.current === searchId) {
+            return;
+        }
+
+        if (!routingOffFor(searchParams, query)) {
+            window.history.replaceState(null, '', moveBackHref(query));
+
+            return;
+        }
+
+        const handoff = readyMove(searchId);
+
+        router.prefetch(handoff.href, { kind: PrefetchKind.FULL });
+
+        // Opens Studio, with its turn, unless the move has stopped.
+        const go = () => {
+            if (movedSearchRef.current === searchId) {
+                return;
+            }
+
+            movedSearchRef.current = searchId;
+            heldRef.current?.moved();
+            heldRef.current = null;
+            handoff.go();
+        };
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                stay(searchId, 'escape');
+            }
+        };
+        const onClick = (event: MouseEvent) => {
+            const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+
+            if (
+                clickLeavesPage(
+                    event,
+                    link instanceof HTMLAnchorElement
+                        ? { href: link.href, target: link.target }
+                        : null,
+                    window.location.href,
+                )
+            ) {
+                movedSearchRef.current = searchId;
+                // The link's navigation may unload the page before the
+                // cancel answers.
+                cancelHeld({ keepalive: true });
+            }
+        };
+
+        moveHoldRef.current = { go, stay: () => stay(searchId, 'button') };
+        document.addEventListener('keydown', onKey, true);
+        document.addEventListener('click', onClick, true);
+
+        return () => {
+            moveHoldRef.current = null;
+            document.removeEventListener('keydown', onKey, true);
+            document.removeEventListener('click', onClick, true);
+        };
+    }, [move, phase, pageSettled, searchIds, searchParams, query, router]);
 
     // A visitor's action on the answer on screen (docs/analytics.md): the
     // ids are read as the visitor acts, and the returned sender records it.
@@ -397,63 +814,13 @@ const DataSearch = ({
         [searchIds],
     );
 
-    // Live suggestions: a debounced background resolve renders interpretation
-    // cards under the prompt while the user is still typing. It posts the
-    // submit's own request (see createSuggestionSlot), so submitting the same
-    // text can be served from the search API's response cache.
-    const handleDraft = useCallback((value: string) => {
-        setDraft(value);
-        setSuggest(null);
-        setSuggestPending(false);
-    }, []);
-
-    // Empties the prompt and drops its suggestions. A draft left over from a
-    // submitted question would otherwise bring idle back in typing mode,
-    // which hides a link refusal and asks for suggestions again.
+    // Empties the prompt. A draft left over from a submitted question would
+    // otherwise bring idle back in typing mode, which hides a link refusal.
     const clearPrompt = useCallback(() => {
         setDraft('');
         setPrefill('');
-        setSuggest(null);
-        setSuggestPending(false);
         setPromptEpoch((epoch) => epoch + 1);
     }, []);
-
-    useEffect(() => {
-        const text = draft.trim();
-
-        // Other text supersedes the live suggestion. Leaving idle does not:
-        // a submit of the same text is answered by that stream.
-        suggestionSlot.keepOnly(text);
-
-        if (phase !== 'idle' || text.length < 8) {
-            return;
-        }
-
-        let current = true;
-        const timer = window.setTimeout(() => {
-            setSuggestPending(true);
-            suggestionSlot
-                .suggest(text)
-                .then((body) => {
-                    if (current) {
-                        setSuggest(body);
-                        setSuggestPending(false);
-                    }
-                })
-                .catch(() => {
-                    if (current) {
-                        setSuggestPending(false);
-                    }
-                });
-        }, 900);
-
-        return () => {
-            window.clearTimeout(timer);
-            current = false;
-        };
-    }, [draft, phase, suggestionSlot]);
-
-    useEffect(() => () => suggestionSlot.keepOnly(null), [suggestionSlot]);
 
     // A share link (/s/<id> lands here as ?share=<id>): load its references
     // and replay them — live, or over the snapshot's captured data.
@@ -508,6 +875,7 @@ const DataSearch = ({
         // submitted question included, so a refusal shows on the idle view
         // with nothing stale beside it.
         leaveShare();
+        setStayed(null);
         resetRef.current();
         clearPrompt();
 
@@ -546,9 +914,9 @@ const DataSearch = ({
     );
 
     // Permalink / homepage handoff: ?q= (and ?s=) auto-runs once per value.
-    // The homepage prompt adds `via` (typed or example). It is read here and
-    // stripped at once, so the address bar never offers it for copying and a
-    // pasted link records `permalink`.
+    // The homepage prompt adds `via` (typed or example), read here and
+    // stripped at once, so the address bar never offers it for copying and
+    // a pasted link records `permalink`. `routing=off` stays (runQuery).
     useEffect(() => {
         const q = searchParams.get('q');
         const s = searchParams.get('s') ?? '';
@@ -559,14 +927,12 @@ const DataSearch = ({
         }
 
         startedRef.current = key;
+        setStayed(null);
 
-        const source = handoffSource(searchParams.get(HANDOFF_SOURCE_PARAM));
+        const { source, href } = handoffArrival(searchParams);
 
-        if (searchParams.has(HANDOFF_SOURCE_PARAM)) {
-            const rest = new URLSearchParams(searchParams);
-
-            rest.delete(HANDOFF_SOURCE_PARAM);
-            window.history.replaceState(null, '', `/data?${rest}`);
+        if (href) {
+            window.history.replaceState(null, '', href);
         }
 
         if (!s) {
@@ -658,7 +1024,11 @@ const DataSearch = ({
             }
 
             startedRef.current = key;
-            window.history.replaceState(null, '', `/data?q=${encodeURIComponent(query)}`);
+            window.history.replaceState(
+                null,
+                '',
+                dataSearchHref({ query, routingOff: routingOffHere(query) }),
+            );
 
             return;
         }
@@ -682,7 +1052,7 @@ const DataSearch = ({
             window.history.replaceState(
                 null,
                 '',
-                `/data?q=${encodeURIComponent(query)}&s=${encoded}`,
+                dataSearchHref({ query, state: encoded, routingOff: routingOffHere(query) }),
             );
         });
 
@@ -697,9 +1067,10 @@ const DataSearch = ({
 
     const startNew = useCallback(() => {
         leaveShare();
+        setStayed(null);
         reset();
         // The typing-mode trio must clear too, or idle comes back raised, with
-        // the Try row hidden and the previous suggestions still on screen.
+        // the Try row hidden.
         clearPrompt();
         // Clears the permalink effect's "already started this key" guard, so
         // a genuine later navigation back to the same `?q=` (browser back, a
@@ -762,18 +1133,18 @@ const DataSearch = ({
 
             setDraft(value);
             setPrefill(value);
-            setSuggest(null);
-            setSuggestPending(false);
             setPromptEpoch((epoch) => epoch + 1);
         },
         [phase, reset, leaveShare],
     );
 
     const shareView = useCallback(async () => {
-        const url =
-            edits.length > 0
-                ? `${location.origin}/data?q=${encodeURIComponent(query)}&s=${await encodePermalinkState({ query, edits })}`
-                : `${location.origin}/data?q=${encodeURIComponent(query)}`;
+        const href = dataSearchHref({
+            query,
+            state: edits.length > 0 ? await encodePermalinkState({ query, edits }) : undefined,
+            routingOff: routingOffHere(query),
+        });
+        const url = `${location.origin}${href}`;
 
         await navigator.clipboard.writeText(url);
         track('share.copy', shareCopyProps({ kind: 'search', copied: 'query_link', share: null }));
@@ -794,7 +1165,7 @@ const DataSearch = ({
             : refusalVersion
               ? 'This version of the dataset is no longer available.'
               : 'This dataset is not available.';
-    const tiles = catalogueTiles(catalogue);
+    const tiles = catalogueTiles(catalogue, 'publishers');
 
     // The one preview table's rows: every definite part, in part order, spec
     // deduped by spec_id (a folded part shares its representative's spec_id
@@ -877,7 +1248,11 @@ const DataSearch = ({
     // Collapses to the first no_data part whose callout is the generic
     // 'studio' hand-off panel (identical text per part). Flagged/alternate
     // callouts and an ambiguous part's own picker still render once each.
-    const noDataPartsToRender = studioHandoffParts(noDataCardParts(parts, isSlotted), query);
+    const noDataPartsToRender = studioHandoffParts(
+        noDataCardParts(parts, isSlotted),
+        query,
+        studioOffered,
+    );
 
     const unsupportedPartsToRender = parts.filter(
         (part) => part.part?.status === 'unsupported' && !isSlotted(part.index),
@@ -905,8 +1280,12 @@ const DataSearch = ({
     const loadingProgress = progressSuffix(sharedSteps, partSteps, expectedParts.length);
 
     return (
-        <section ref={sectionRef} className={styles.section} data-nav-dark="true">
-            {leadShown && lead}
+        <section
+            ref={sectionRef}
+            className={styles.section}
+            data-nav-dark="true"
+            data-arrival={arrivedRouteOff ? 'route' : undefined}
+        >
             {phase === 'idle' && (
                 <div className={styles.idle} data-typing={typing || undefined}>
                     <div className={styles.idlePrompt}>
@@ -919,7 +1298,7 @@ const DataSearch = ({
                             suggestions={catalogueChips(catalogue)}
                             suggestionsHidden={typing}
                             onSubmit={submitQuery}
-                            onChange={handleDraft}
+                            onChange={setDraft}
                             autoFocus={focusPrompt}
                         />
                         {linkRefusal && !typing && (
@@ -955,34 +1334,13 @@ const DataSearch = ({
                             </div>
                         )}
                     </div>
-                    {typing ? (
-                        <div className={classNames(styles.idleBottom, styles.idleBottomTyping)}>
-                            {suggestPending && (
-                                <p className={styles.stepsLine} aria-live="polite">
-                                    Generating suggestions…
-                                </p>
-                            )}
-                            {suggest && (
-                                <SearchCards
-                                    part={
-                                        suggest.kind === 'resolution'
-                                            ? (suggest.parts[0] ?? null)
-                                            : null
-                                    }
-                                    onPick={applySuggestion}
-                                />
-                            )}
-                        </div>
-                    ) : (
+                    {!typing && (
                         <div className={styles.idleBottom} data-reveal-group="trigger">
                             <div className={styles.buildBox} data-reveal style={revealIndex(0)}>
                                 <h2 className={styles.buildTitle}>Build a Dataset</h2>
                                 <p className={styles.buildText}>
                                     Describe the data you need, tune the parameters, and export a
-                                    structured dataset drawn from{' '}
-                                    {catalogue &&
-                                        `${roundedCount(catalogue.counts.indicators)} indicators in `}
-                                    the DFO knowledge graph.
+                                    structured dataset from the DFO knowledge graph.
                                 </p>
                             </div>
                             {tiles.length > 0 && <StatTiles stats={tiles} />}
@@ -996,7 +1354,7 @@ const DataSearch = ({
                     <div className={classNames(styles.hero, styles.heroBare)}>
                         <div className={styles.heroMain}>
                             <p className={styles.eyebrow}>Your Query</p>
-                            <QueryHeading className={styles.query}>{query}</QueryHeading>
+                            <h1 className={styles.query}>{query}</h1>
                             <p className={styles.errorLine}>{error}</p>
                             <div className={styles.actions}>
                                 <Button variant="outline" onClick={retry}>
@@ -1013,7 +1371,13 @@ const DataSearch = ({
 
             {(phase === 'loading' || phase === 'done') && (
                 <div className={styles.result}>
-                    {phase === 'done' && (
+                    {/* Mounted before the move's hold starts and kept through
+                        a stay's search, since a live region that mounts
+                        with its text is announced unreliably. */}
+                    <p className={styles.moveNote} aria-live="polite">
+                        <span key={moveNote.id}>{moveNote.text}</span>
+                    </p>
+                    {phase === 'done' && move !== 'auto' && (
                         <div className={styles.resultToolbar}>
                             {/* Only while the view is still the link's own: an
                                 edit turns it into live data. */}
@@ -1069,13 +1433,20 @@ const DataSearch = ({
                         </div>
                     )}
 
-                    {answer ? (
+                    {answer && move !== 'auto' ? (
                         // A catalogue or declined answer: no parts, no
                         // dataset, the query as the heading.
                         <div className={classNames(styles.hero, styles.heroBare)}>
                             <div className={styles.heroMain}>
                                 <p className={styles.eyebrow}>Your Query</p>
-                                <QueryHeading className={styles.query}>{query}</QueryHeading>
+                                <h1 className={styles.query}>{query}</h1>
+                                {stayedRoute && studioOffered && (
+                                    <StudioOffer
+                                        onStudio={studioClick}
+                                        inPlace
+                                        focusOnMount={stayed?.trigger === 'button'}
+                                    />
+                                )}
                                 <SearchAnswer
                                     answer={answer}
                                     catalogue={catalogue}
@@ -1084,8 +1455,25 @@ const DataSearch = ({
                                     onShowCatalogue={() =>
                                         submitQuery(STARTING_POINT_QUERY, 'catalogue')
                                     }
-                                    onStudio={openStudio}
+                                    onStudio={
+                                        studioOffered && !declineOffers ? undefined : studioClick
+                                    }
+                                    onData={
+                                        declineOffers && move === 'out_of_prompts'
+                                            ? () => stayOnData('out_of_prompts')
+                                            : undefined
+                                    }
                                 />
+                                {studioOffered && !stayedRoute && !declineOffers && (
+                                    <StudioOffer
+                                        onStudio={studioClick}
+                                        onData={
+                                            move === 'out_of_prompts'
+                                                ? () => stayOnData('out_of_prompts')
+                                                : undefined
+                                        }
+                                    />
+                                )}
                             </div>
                         </div>
                     ) : (
@@ -1117,7 +1505,6 @@ const DataSearch = ({
                                 {definiteParts.length > 0 && <SearchHint />}
 
                                 <SearchSentenceHeading
-                                    headingTag={QueryHeading}
                                     response={response}
                                     parts={parts}
                                     optionsBySpec={optionsBySpec}
@@ -1132,7 +1519,7 @@ const DataSearch = ({
                                     onEditParsed={editParsed}
                                     onEditShared={editShared}
                                     onRefine={(text) => submitQuery(text, 'refine')}
-                                    onStudio={openStudio}
+                                    onStudio={studioOffered ? undefined : studioClick}
                                     refine={refine}
                                     onRefineOpen={setRefineOpen}
                                     openMenu={openMenu}
@@ -1151,7 +1538,29 @@ const DataSearch = ({
                                     newTokenTexts={earlyHeadingTexts}
                                 />
 
-                                {!response ? (
+                                {/* The automatic move holds the loading view, its
+                                    callout in the status line's place, and a
+                                    move the reader stayed out of leaves the
+                                    Studio card there. */}
+                                {move === 'auto' ? (
+                                    <StudioMove
+                                        armed={moveArmed}
+                                        onStart={onHoldStart}
+                                        onElapsed={onHoldEnd}
+                                        onStay={() => moveHoldRef.current?.stay()}
+                                    />
+                                ) : (
+                                    stayedRoute &&
+                                    studioOffered && (
+                                        <StudioOffer
+                                            onStudio={studioClick}
+                                            inPlace
+                                            focusOnMount={stayed?.trigger === 'button'}
+                                        />
+                                    )
+                                )}
+
+                                {move === 'auto' ? null : !response ? (
                                     <>
                                         <p className={styles.stepsLine} aria-live="polite">
                                             Resolving
@@ -1179,13 +1588,19 @@ const DataSearch = ({
                                         changeAction={changeAction}
                                     />
                                 )}
+
+                                {studioOffered && !stayedRoute && (
+                                    <StudioOffer onStudio={studioClick} />
+                                )}
                             </div>
                             {response && definiteParts.length === 1 && (
                                 <SearchPanel
                                     spec={definiteParts[0].hydratedSpec}
                                     note={downloadNote(definiteParts[0].part?.warnings)}
                                     createShare={createShare}
-                                    onStudio={studioDeparture ? undefined : openStudio}
+                                    onStudio={
+                                        studioDeparture || studioOffered ? undefined : studioClick
+                                    }
                                     onDownloadStart={() => {
                                         const sendAction = startAction();
                                         const partIndex = definiteParts[0].index;
@@ -1211,7 +1626,7 @@ const DataSearch = ({
                                     partIndex={part.index}
                                     onPick={applySuggestion}
                                     onEditParsed={editParsed}
-                                    onStudio={openStudio}
+                                    onStudio={studioClick}
                                     question={query}
                                 />
                             ))}

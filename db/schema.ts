@@ -3,6 +3,8 @@ import { sql } from 'drizzle-orm';
 import {
     bigint,
     check,
+    customType,
+    date,
     index,
     integer,
     jsonb,
@@ -10,6 +12,8 @@ import {
     primaryKey,
     text,
     timestamp,
+    uniqueIndex,
+    type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 import { user } from './auth-schema.ts';
@@ -232,7 +236,9 @@ export type FeedbackRow = typeof feedback.$inferSelect;
  * turn produced, a sign-in… `name` is dotted (`search.query`), `props` the
  * event's own fields. Identity is loose on purpose: `userId` when signed
  * in (no FK — the row outlives the account), `visitorId` a random
- * browser id otherwise. No IPs, no prompt text.
+ * browser id otherwise, stored only with consent. `dayVisitor` is the
+ * request's daily visitor key (src/lib/events/dayVisitor), null for an event
+ * with no browser request or no client address. No IPs, no prompt text.
  */
 export const event = pgTable(
     'event',
@@ -242,6 +248,7 @@ export const event = pgTable(
         name: text('name').notNull(),
         userId: text('user_id'),
         visitorId: text('visitor_id'),
+        dayVisitor: text('day_visitor'),
         page: text('page'),
         props: jsonb('props').$type<Record<string, unknown>>().default({}).notNull(),
     },
@@ -281,6 +288,20 @@ export const limitCounter = pgTable(
     ],
 );
 
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
+
+/**
+ * The random salt of one UTC day's visitor keys (src/lib/events/dayVisitor).
+ * The row for a day is created by the first event of that day, which also
+ * deletes every earlier day's row, so once its day has passed a key cannot be
+ * recomputed from the live database or linked to another day's. Backups keep
+ * a deleted row until they expire.
+ */
+export const daySalt = pgTable('day_salt', {
+    day: date('day', { mode: 'string' }).primaryKey(),
+    salt: bytea('salt').notNull(),
+});
+
 /**
  * The webmail and disposable email domains, lower case, from the
  * `free-email-domains` package. Every migration run rewrites the table to
@@ -291,3 +312,174 @@ export const limitCounter = pgTable(
 export const webmailDomain = pgTable('webmail_domain', {
     domain: text('domain').primaryKey(),
 });
+
+/** A source a Library artifact credits, with its page when it has one. */
+export type LibrarySource = { name: string; url: string | null };
+
+/** One step of how a Library artifact was built: what was done, and the
+ *  detail of it when there is more to say. `verb` and `object` are the two
+ *  halves of `title` as the card's info panel shows them ("Get", "Gross
+ *  national income"); a row that lacks them shows `title` alone. */
+export type LibraryStep = {
+    title: string;
+    detail: string | null;
+    verb?: string | null;
+    object?: string;
+};
+
+/** How recent one published card's data was when it was published, as the
+ *  platform wrote it: `dataThrough` is the latest period the data holds
+ *  ("2024", "2025-Q2"), and `lastRefreshed` the day its source was last
+ *  read. Either is null when the card did not say. */
+export type LibraryCardDates = { dataThrough: string | null; lastRefreshed: string | null };
+
+/** One source a published card credits, as its drawn copy credits it
+ *  (`cardCreditsOf` in src/lib/share/cardFacts.ts): the key a drawn card
+ *  knows it by (`sourceKey` in src/lib/studio/infoPanel.ts), its name as the
+ *  Library keeps it, and its stated licence where it has one. */
+export type LibraryCardCredit = { key: string; name: string; licence?: string };
+
+/** How one published card is cited. A card whose description gives a
+ *  citation holds it: `text`, the source's own attribution, and `title`, the
+ *  dataset's title. Any other
+ *  card holds the names of the sources its panel view lists (`sources`) and
+ *  its own `title`. Every card also holds the sources it credits (`credits`)
+ *  and, when DFO computed it, `computed`, which the embed's source line reads
+ *  for a card it cannot draw. A row published before `credits` was stored
+ *  lacks both. `card` is the id of the card cited, as the share's page
+ *  names it (`shownDataCardIds`). A row's entries all hold one or none
+ *  does: a row published before `card` was stored lacks it, and is read
+ *  by position. */
+export type LibraryCardCite = (
+    { text: string; title: string } | { sources: string[]; title: string }
+) & { credits?: LibraryCardCredit[]; computed?: true; card?: string };
+
+/**
+ * The Library: Studio and search outputs that DFO staff publish under a
+ * citable URL, `/library/<slug>`. `share_id` names the share in dfo-apis that
+ * draws the artifact, which the Library creates and owns. `share_write_token`
+ * is its owner token, kept in this table. `kind` (`chart`,
+ * `table`, `key_number`, `canvas` or `data`) and `mode` (`live` or
+ * `snapshot`) follow the share. `publish_key` is the id the publish dialog
+ * sends with every try of one publish, so a retry finds the artifact the
+ * first try made. `content_title` and `content` are the optional text
+ * section the publisher writes. `sources` and `steps` are copied from the
+ * published cards' descriptions, `card_dates` holds each published
+ * card's data dates in the order the publisher's cards came in, and
+ * `card_cites` each card's citation (`LibraryCardCite`) in the share's page
+ * order (`shownDataCardIds`), one per shown data card, so the Library's
+ * list, filters and pages read this table alone. `published_by` is null once the publisher's account
+ * is deleted, and the artifact stays.
+ *
+ * A withdrawn artifact keeps its row, so its slug stays taken and its URL
+ * shows a withdrawn notice. `withdrawn_at` marks it, and the share is taken
+ * down in dfo-apis. The `library_artifact_erase_withdrawn` trigger
+ * (migrations 0033 and 0035) erases the publisher's text from any row
+ * written with `withdrawn_at` set: `title` and `description` become the
+ * empty string, `content_title` and `content` null, `sources`, `steps` and
+ * `card_cites` empty, and the topic links are deleted. The slug, kind,
+ * mode, dates, `published_by`,
+ * `share_id`, `publish_key`, `card_dates` and `replaced_by` stay. An
+ * artifact is withdrawn only once its share is gone from dfo-apis or
+ * recorded in `share_cleanup`, and the same write clears
+ * `share_write_token`.
+ *
+ * `revision` counts the edits to the text and topics. An edit names the
+ * revision it was made from and applies only while the row is at that revision,
+ * so an edit from an older read cannot overwrite a newer one.
+ *
+ * `replaced_by` names the artifact a withdrawn one's address points readers
+ * to. Only a withdrawn row holds one, it names another row, and it is null
+ * once the replacement's row is deleted. The replacement was published when the
+ * pointer was written, and the page follows the chain of replacements to
+ * the first published one.
+ */
+export const libraryArtifact = pgTable(
+    'library_artifact',
+    {
+        id: text('id').primaryKey(),
+        slug: text('slug').notNull(),
+        publishKey: text('publish_key').notNull(),
+        shareId: text('share_id').notNull(),
+        shareWriteToken: text('share_write_token'),
+        kind: text('kind').notNull(),
+        mode: text('mode').notNull(),
+        title: text('title').notNull(),
+        description: text('description').notNull(),
+        contentTitle: text('content_title'),
+        content: text('content'),
+        sources: jsonb('sources')
+            .$type<LibrarySource[]>()
+            .notNull()
+            .default(sql`'[]'::jsonb`),
+        steps: jsonb('steps')
+            .$type<LibraryStep[]>()
+            .notNull()
+            .default(sql`'[]'::jsonb`),
+        cardDates: jsonb('card_dates')
+            .$type<LibraryCardDates[]>()
+            .notNull()
+            .default(sql`'[]'::jsonb`),
+        cardCites: jsonb('card_cites')
+            .$type<LibraryCardCite[]>()
+            .notNull()
+            .default(sql`'[]'::jsonb`),
+        publishedBy: text('published_by').references(() => user.id, { onDelete: 'set null' }),
+        publishedAt: timestamp('published_at', { withTimezone: true }).defaultNow().notNull(),
+        updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+        revision: integer('revision').notNull().default(0),
+        withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
+        replacedBy: text('replaced_by').references((): AnyPgColumn => libraryArtifact.id, {
+            onDelete: 'set null',
+        }),
+    },
+    (table) => [
+        uniqueIndex('library_artifact_slug_idx').on(table.slug),
+        uniqueIndex('library_artifact_publish_key_idx').on(table.publishKey),
+        uniqueIndex('library_artifact_share_id_idx').on(table.shareId),
+        check(
+            'library_artifact_kind',
+            sql`${table.kind} IN ('chart', 'table', 'key_number', 'canvas', 'data')`,
+        ),
+        check('library_artifact_mode', sql`${table.mode} IN ('live', 'snapshot')`),
+        check(
+            'library_artifact_replaced_by_withdrawn',
+            sql`${table.replacedBy} IS NULL OR ${table.withdrawnAt} IS NOT NULL`,
+        ),
+        check(
+            'library_artifact_replaced_by_other',
+            sql`${table.replacedBy} IS NULL OR ${table.replacedBy} <> ${table.id}`,
+        ),
+        index('library_artifact_published_at_idx').on(table.publishedAt.desc()),
+    ],
+);
+
+export type LibraryArtifactRow = typeof libraryArtifact.$inferSelect;
+
+/** A topic tag the Library's artifacts are filed under. Admins add topics,
+ *  and publishers pick from them. A label is unique in any case. */
+export const libraryTopic = pgTable(
+    'library_topic',
+    {
+        id: text('id').primaryKey(),
+        label: text('label').notNull(),
+    },
+    (table) => [uniqueIndex('library_topic_label_idx').on(sql`lower(${table.label})`)],
+);
+
+/** Which topics each artifact is filed under. */
+export const libraryArtifactTopic = pgTable(
+    'library_artifact_topic',
+    {
+        artifactId: text('artifact_id')
+            .notNull()
+            .references(() => libraryArtifact.id, { onDelete: 'cascade' }),
+        topicId: text('topic_id')
+            .notNull()
+            .references(() => libraryTopic.id, { onDelete: 'cascade' }),
+    },
+    (table) => [
+        primaryKey({ columns: [table.artifactId, table.topicId] }),
+        index('library_artifact_topic_topic_idx').on(table.topicId),
+    ],
+);

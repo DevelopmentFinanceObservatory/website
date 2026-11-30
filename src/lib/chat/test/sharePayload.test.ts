@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import gallery from '../../../content/gallery/index.ts';
 import type { SavedConversation } from '../history.ts';
-import { LIVE_CARD_TITLE, liveSlotsOf, studioShareBody } from '../sharePayload.ts';
+import { LIVE_CARD_TITLE, slotCanvas, studioShareBody } from '../sharePayload.ts';
 
 const FRAME = { spec_id: 'spec_aid', content_version: 'cv_1' };
 
@@ -19,6 +17,8 @@ const chart = (id: string, extra: Record<string, unknown> = {}) => ({
     ...extra,
 });
 
+const ACTIVITY = [{ id: 'a1', turn: 1, kind: 'tool', label: 'Read the data' }];
+
 const saved = (widgets: unknown[]): SavedConversation =>
     ({
         id: 'conv-1',
@@ -28,7 +28,7 @@ const saved = (widgets: unknown[]): SavedConversation =>
         updatedAt: 1,
         messages: [{ role: 'user', text: 'aid' }],
         widgets,
-        activity: [],
+        activity: ACTIVITY,
         turnCount: 1,
         pinnedIds: [],
         removedIds: [],
@@ -74,7 +74,19 @@ test('a share of a save whose baseline predates manifest pins slots the pinned c
         canvas: { compositionId: 'cps_1', revision: 3, ids: ['c2'] },
     };
 
-    assert.deepEqual(liveSlotsOf(old), { c1: 1, c2: 2 });
+    const slotted = slotCanvas(old, 'live');
+
+    assert.ok('widgets' in slotted);
+    assert.deepEqual(
+        Object.fromEntries(
+            slotted.widgets.map((widget) => {
+                const { id, slot } = widget as { id: string; slot?: number };
+
+                return [id, slot];
+            }),
+        ),
+        { c1: 0, c2: 1 },
+    );
 });
 
 test('a live share is refused with the shown data cards that have no ref', () => {
@@ -86,37 +98,6 @@ test('a live share is refused with the shown data cards that have no ref', () =>
     assert.deepEqual(studioShareBody({ saved: canvas, kind: 'canvas', mode: 'live' }), {
         unslotted: ['c2'],
     });
-    assert.throws(() => liveSlotsOf(canvas));
-});
-
-// The slots each live gallery item's prod share holds in dfo-apis, as the
-// share migration gives them (`slotCanvas` on the stored canvas, read from
-// the prod share pages). A card the canvas does not show has none.
-const GALLERY_SLOTS: Record<string, Record<string, number>> = {
-    upYQIqiL: { cmp_01M4R52ZWTCTQZM7Q2B6PYXJJB: 1, cmp_01M4R5306ZSAZTXVG7W6E2N51D: 2 },
-    yvuDeHc4: { cmp_01M4RD1ZV835QM8N6KBM0APJEC: 1 },
-    kng5T7HJ: { cmp_01M4R69BAF1F0P3DPX21F5ZVGX: 1 },
-    '4M8WwZFV': { cmp_01M4RBGGH9Q0BAM1EN9GPTK1W1: 1, cmp_01M4RBRR2XE6TRP8HTAZH3WQNH: 2 },
-};
-
-test('a live gallery item refreshes each card from the slot its prod share holds', () => {
-    const live = gallery.filter((item) => 'live' in item && item.live);
-
-    assert.deepEqual(
-        live.map((item) => item.sharedFrom).toSorted(),
-        Object.keys(GALLERY_SLOTS).toSorted(),
-    );
-
-    for (const item of live) {
-        const session = JSON.parse(
-            readFileSync(
-                new URL(`../../../content/gallery/${item.slug}.json`, import.meta.url),
-                'utf8',
-            ),
-        ) as SavedConversation;
-
-        assert.deepEqual(liveSlotsOf(session), GALLERY_SLOTS[item.sharedFrom], item.slug);
-    }
 });
 
 test('a snapshot keeps a card with no ref as stored, with its numbers', () => {
@@ -133,18 +114,47 @@ test('a snapshot keeps a card with no ref as stored, with its numbers', () => {
     assert.deepEqual((body.payload['widgets'] as unknown[])[1], stored);
 });
 
-test('a conversation sends no cards and its viewer copy, transcript included', () => {
-    const body = studioShareBody({
-        saved: saved([chart('c1', { ref: { component_id: 'cmp_a', revision: 2 } })]),
-        kind: 'conversation',
-        mode: 'snapshot',
-    });
+test('a conversation slots its data cards as a snapshot canvas does and keeps its prose', () => {
+    const stored = chart('c2');
+    const widgets = [chart('c1', { ref: { component_id: 'cmp_a', revision: 2 } }), stored];
+    const body = studioShareBody({ saved: saved(widgets), kind: 'conversation', mode: 'snapshot' });
+    const canvas = studioShareBody({ saved: saved(widgets), kind: 'canvas', mode: 'snapshot' });
 
-    assert.ok(!('unslotted' in body));
-    assert.deepEqual(body.cards, []);
+    assert.ok(!('unslotted' in body) && !('unslotted' in canvas));
     assert.equal(body.title, 'Aid to Kenya');
+    assert.deepEqual(body.cards, canvas.cards);
+    assert.deepEqual(body.cards, [{ component_id: 'cmp_a', revision: 2 }]);
+    // The card with no ref stays stored, as on a snapshot canvas.
+    assert.deepEqual(body.payload['widgets'], canvas.payload['widgets']);
+    assert.deepEqual((body.payload['widgets'] as unknown[])[1], stored);
     assert.deepEqual(body.payload['messages'], [{ role: 'user', text: 'aid' }]);
+    assert.deepEqual(body.payload['activity'], ACTIVITY);
+    assert.deepEqual(canvas.payload['activity'], []);
     assert.equal(body.payload['sessionId'], null);
+    assert.deepEqual(body.payload['componentRefs'], []);
+});
+
+test('a new snapshot slots its first 24 shown cards and keeps the 25th; an export slots all', () => {
+    const widgets = Array.from({ length: 25 }, (_card, index) =>
+        chart(`c${index}`, { ref: { component_id: `cmp_${index}`, revision: 1 } }),
+    );
+
+    for (const kind of ['conversation', 'canvas'] as const) {
+        const body = studioShareBody({ saved: saved(widgets), kind, mode: 'snapshot' });
+
+        assert.ok(!('unslotted' in body));
+        assert.equal(body.cards.length, 24, kind);
+        assert.deepEqual(body.cards.at(-1), { component_id: 'cmp_23', revision: 1 });
+        assert.equal((body.payload['widgets'] as { slot?: number }[])[23]?.slot, 23);
+        assert.deepEqual((body.payload['widgets'] as unknown[])[24], widgets[24]);
+    }
+
+    // db/share-export.ts keeps every slot, so a re-run export matches the
+    // share dfo-apis imported.
+    const exported = slotCanvas(saved(widgets), 'snapshot');
+
+    assert.ok('slots' in exported);
+    assert.equal(exported.slots.length, 25);
 });
 
 test("a live card share's title is the sharer's own, never the card's", () => {

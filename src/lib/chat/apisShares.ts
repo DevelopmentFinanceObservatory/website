@@ -1,4 +1,5 @@
 import { asRecord } from '../asRecord.ts';
+import { SHARE_CALL_DEADLINE_MS } from '../share/readBudgets.ts';
 import type { ShareMode } from './shareMode.ts';
 import type { ShareKind } from './sharePrune.ts';
 import {
@@ -20,7 +21,8 @@ import type { CardRef, FrameRef } from './widgets.ts';
  * knows their paths, bodies, and headers:
  *
  *   POST   {apis}/api/presentation/shares                         createShare
- *   GET    {apis}/api/presentation/shares/{id}                    readShare
+ *   GET    {apis}/api/presentation/shares/{id}                    readShare,
+ *                                                                  readShareRecord
  *   GET    {apis}/api/presentation/shares/{id}/history            readShareHistory
  *   POST   {apis}/api/presentation/shares/{id}/snapshot           (token) ownerShareWrite
  *   DELETE {apis}/api/presentation/shares/{id}                    (token) ownerShareWrite,
@@ -37,8 +39,10 @@ import type { CardRef, FrameRef } from './widgets.ts';
  * it stays as made. Every call names the browser's caller to dfo-apis
  * (`SharesBackend.nameCaller`), which counts the share allowance by it.
  *
- * Every call has 35 seconds (`CALL_DEADLINE_MS`), within any deadline the
- * backend's own `signal` sets. Every failure is a `SharesError` whose `code`
+ * Every call has 35 seconds (`SHARE_CALL_DEADLINE_MS`), within any deadline the
+ * backend's own `signal` sets. The deadline covers the whole answer, except
+ * for a data file read with `stream` (`readSlotFile`), whose body streams on
+ * once its headers arrive, within the backend's `signal`. Every failure is a `SharesError` whose `code`
  * is machine-readable: the code of dfo-apis' refusal, or one of
  * `backend_unreachable`, `backend_timeout`, `backend_refused`,
  * `backend_invalid`. No free text of a refusal leaves this module.
@@ -60,6 +64,8 @@ export class SharesError extends Error {
     readonly status?: number;
     readonly retryable: boolean;
     readonly retryAfterS?: number;
+    /** The problem body's `cause.code`, such as `expired` on a `frame_unavailable`. */
+    readonly causeCode?: string;
 
     constructor(
         code: string,
@@ -67,7 +73,8 @@ export class SharesError extends Error {
             status,
             retryable = false,
             retryAfterS,
-        }: { status?: number; retryable?: boolean; retryAfterS?: number } = {},
+            causeCode,
+        }: { status?: number; retryable?: boolean; retryAfterS?: number; causeCode?: string } = {},
     ) {
         super(`dfo-apis shares: ${code}`);
         this.name = 'SharesError';
@@ -75,6 +82,7 @@ export class SharesError extends Error {
         this.status = status;
         this.retryable = retryable;
         this.retryAfterS = retryAfterS;
+        this.causeCode = causeCode;
     }
 }
 
@@ -85,12 +93,15 @@ export type RecordSlot = {
     card: (CardRef & { frame: FrameRef | null }) | null;
 };
 
-/** A share as dfo-apis holds it (`GET /api/presentation/shares/{id}`). */
+/** A share as dfo-apis holds it (`GET /api/presentation/shares/{id}`).
+ *  `revision` is the share's latest revision, which each write to the share
+ *  mints, or null when the reply names none. */
 export type ShareRecord = {
     id: string;
     kind: ShareKind;
     mode: ShareMode;
     title: string | null;
+    revision: number | null;
     slots: RecordSlot[];
     payload: unknown;
     createdAt: string;
@@ -105,12 +116,15 @@ export type ServedEntry = {
     firstServedAt: string;
 };
 
-/** A slot's card as dfo-apis drew it on the frame the slot serves: the
- *  component read's body, with `freshness`, and the reply's `ETag` and
- *  `Cache-Control`. `body` is null when dfo-apis answered 304 to the
- *  `If-None-Match` it was sent. */
+/** A slot's card as dfo-apis drew it on the frame the slot serves, or on
+ *  the frame the read named: the component read's body, with `freshness`,
+ *  the frame the card is drawn on (the body's `frame`, the identity the
+ *  share's history lists, null for a note), and the reply's `ETag` and
+ *  `Cache-Control`. `body` and `frame` are null when dfo-apis answered 304
+ *  to the `If-None-Match` it was sent. */
 export type SlotCard = {
     body: Record<string, unknown> | null;
+    frame: FrameRef | null;
     etag: string | null;
     cacheControl: string | null;
 };
@@ -124,11 +138,6 @@ export type CreateShareBody = {
 };
 
 export const SHARE_ID = /^[A-Za-z0-9]{8}$/;
-
-// One call's deadline. dfo-apis stops a Presentation route at 30 seconds
-// (`PRESENTATION_COMPONENTS_TIMEOUT_SECONDS`), as the slot data route's
-// `EXPORT_DEADLINE_MS` allows for.
-const CALL_DEADLINE_MS = 35_000;
 
 const WRITE_TOKEN_HEADER = 'x-dfo-write-token';
 const WRITE_TOKEN_PREFIX = 'shw_';
@@ -159,10 +168,12 @@ const refusalOf = async (res: Response): Promise<SharesError> => {
     const body = asRecord(await res.json().catch(() => null));
     const code = body?.['code'];
     const wait = Number(res.headers.get('retry-after'));
+    const cause = asRecord(body?.['cause'])?.['code'];
 
     return new SharesError(typeof code === 'string' && CODE.test(code) ? code : 'backend_refused', {
         status: res.status,
         retryable: body?.['retryable'] === true,
+        ...(typeof cause === 'string' && CODE.test(cause) ? { causeCode: cause } : {}),
         ...(Number.isFinite(wait) && wait > 0 ? { retryAfterS: wait } : {}),
     });
 };
@@ -170,7 +181,15 @@ const refusalOf = async (res: Response): Promise<SharesError> => {
 const send = async (
     backend: SharesBackend,
     path: string,
-    init: { method?: string; body?: unknown; token?: string; ifNoneMatch?: string | null } = {},
+    init: {
+        method?: string;
+        body?: unknown;
+        token?: string;
+        ifNoneMatch?: string | null;
+        // The deadline ends once a served answer's headers arrive, so its
+        // body streams on. A refusal's body is read within it.
+        streamed?: boolean;
+    } = {},
 ): Promise<Response> => {
     const headers = new Headers({ accept: 'application/json' });
 
@@ -188,39 +207,77 @@ const send = async (
         headers.set(WRITE_TOKEN_HEADER, init.token);
     }
 
+    // A deadline per call, so a create's second try starts afresh. A streamed
+    // call's deadline is a timer cleared once the answer is in hand.
+    const streamDeadline = init.streamed ? new AbortController() : null;
+    const timer =
+        streamDeadline &&
+        setTimeout(
+            () => streamDeadline.abort(new DOMException('The call timed out.', 'TimeoutError')),
+            SHARE_CALL_DEADLINE_MS,
+        );
     let res: Response;
 
     try {
-        res = await backend.fetch(`${backend.base}${path}`, {
-            method: init.method ?? 'GET',
-            headers,
-            body: init.body === undefined ? undefined : JSON.stringify(init.body),
-            cache: 'no-store',
-            redirect: 'manual',
-            // A deadline per call, so a create's second try starts afresh.
-            signal: AbortSignal.any([
-                AbortSignal.timeout(CALL_DEADLINE_MS),
-                ...(backend.signal ? [backend.signal] : []),
-            ]),
-        });
-    } catch (error) {
-        const timedOut =
-            error instanceof Error &&
-            (error.name === 'TimeoutError' || error.name === 'AbortError');
+        try {
+            res = await backend.fetch(`${backend.base}${path}`, {
+                method: init.method ?? 'GET',
+                headers,
+                body: init.body === undefined ? undefined : JSON.stringify(init.body),
+                cache: 'no-store',
+                redirect: 'manual',
+                signal: AbortSignal.any([
+                    streamDeadline?.signal ?? AbortSignal.timeout(SHARE_CALL_DEADLINE_MS),
+                    ...(backend.signal ? [backend.signal] : []),
+                ]),
+            });
+        } catch (error) {
+            throw new SharesError(timedOut(error) ? 'backend_timeout' : 'backend_unreachable');
+        }
 
-        throw new SharesError(timedOut ? 'backend_timeout' : 'backend_unreachable');
-    }
-
-    // A 304 answers a request that sent `If-None-Match`.
-    if (!res.ok && !(init.ifNoneMatch && res.status === 304)) {
-        throw await refusalOf(res);
+        // A 304 answers a request that sent `If-None-Match`.
+        if (!res.ok && !(init.ifNoneMatch && res.status === 304)) {
+            throw await refusalOf(res);
+        }
+    } finally {
+        if (timer) {
+            clearTimeout(timer);
+        }
     }
 
     return res;
 };
 
+const timedOut = (error: unknown): boolean =>
+    error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+
+// An answer's body as `read` gives it. A body that stops arriving, at the
+// call's deadline or when the connection drops, is `backend_timeout` or
+// `backend_unreachable`, as a call with no answer is.
+const drained = async <T>(read: () => Promise<T>): Promise<T> => {
+    try {
+        return await read();
+    } catch (error) {
+        throw new SharesError(timedOut(error) ? 'backend_timeout' : 'backend_unreachable');
+    }
+};
+
+/** The text of an answer's body, which fails as a call with no answer does
+ *  when the body stops arriving. */
+export const bodyText = (res: Response): Promise<string> => drained(() => res.text());
+
+/** The bytes of an answer's body, which fail as `bodyText` does. */
+export const bodyBytes = (res: Response): Promise<ArrayBuffer> => drained(() => res.arrayBuffer());
+
 const json = async (res: Response): Promise<Record<string, unknown>> => {
-    const body = asRecord(await res.json().catch(() => null));
+    const text = await bodyText(res);
+    let body: Record<string, unknown> | undefined;
+
+    try {
+        body = asRecord(JSON.parse(text));
+    } catch {
+        // A body that is not JSON, such as a proxy's page, is refused below.
+    }
 
     if (!body) {
         throw new SharesError('backend_invalid');
@@ -346,23 +403,20 @@ export const createShare = async (
 };
 
 /** A share, or null when no share has this id. */
-export const readShare = async (
-    backend: SharesBackend,
-    id: string,
-): Promise<ShareRecord | null> => {
-    let body: Record<string, unknown>;
-
-    try {
-        body = await json(await send(backend, sharePath(id)));
-    } catch (error) {
+export const readShare = (backend: SharesBackend, id: string): Promise<ShareRecord | null> =>
+    readShareRecord(backend, id).catch((error: unknown) => {
         if (error instanceof SharesError && error.status === 404) {
             return null;
         }
 
         throw error;
-    }
+    });
 
-    const { kind, mode, title, slots, payload, created_at: createdAt } = body;
+/** A share. No share under this id is a 404 SharesError with dfo-apis'
+ *  code. */
+export const readShareRecord = async (backend: SharesBackend, id: string): Promise<ShareRecord> => {
+    const body = await json(await send(backend, sharePath(id)));
+    const { kind, mode, title, slots, payload, created_at: createdAt, revision } = body;
 
     if (
         body['id'] !== id ||
@@ -381,6 +435,10 @@ export const readShare = async (
         kind: kind as ShareKind,
         mode,
         title,
+        revision:
+            Number.isSafeInteger(revision) && (revision as number) >= 1
+                ? (revision as number)
+                : null,
         slots: slots.map(slotOf),
         payload: payload ?? null,
         createdAt,
@@ -416,43 +474,89 @@ export const readShareHistory = async (
     return { served: body['served'].map(servedOf), next };
 };
 
+/** A named read of a slot: the card the reader drew and the frame it was
+ *  drawn on, which dfo-apis checks together. One value holds both, so no
+ *  read names a frame without its card. */
+export type SlotPin = { card: CardRef; frame: FrameRef };
+
+/** A slot route's query naming `pin`: `component_id` and `revision` beside
+ *  `spec_id` and `content_version`, as dfo-apis takes them together. */
+export const pinQuery = (pin: SlotPin | null): Record<string, string> =>
+    pin
+        ? {
+              component_id: pin.card.component_id,
+              revision: String(pin.card.revision),
+              spec_id: pin.frame.spec_id,
+              content_version: pin.frame.content_version,
+          }
+        : {};
+
 /** Slot `slot` (from 1) of a share: its card drawn on the frame the slot
  *  serves. Reading it is what has dfo-apis check a live slot for newer data,
  *  at most once per 15 minutes, and record the frame in the share's history.
- *  `ifNoneMatch` goes to dfo-apis as it came. */
+ *  With `pin`, dfo-apis draws the card on the pinned frame without the
+ *  check, when the slot holds the pinned card and served it on that frame.
+ *  Any other pin is 404 `frame_not_served`, and a frame DFO no longer holds
+ *  is 410 `frame_expired`. `ifNoneMatch` goes to dfo-apis as it came. */
 export const readSlotCard = async (
     backend: SharesBackend,
     id: string,
     slot: number,
-    ifNoneMatch: string | null = null,
+    { ifNoneMatch = null, pin = null }: { ifNoneMatch?: string | null; pin?: SlotPin | null } = {},
 ): Promise<SlotCard> => {
-    const res = await send(backend, `${sharePath(id)}/slots/${slot}`, { ifNoneMatch });
+    const query = new URLSearchParams(pinQuery(pin));
+    const res = await send(
+        backend,
+        `${sharePath(id)}/slots/${slot}${query.size ? `?${query}` : ''}`,
+        {
+            ifNoneMatch,
+        },
+    );
     const etag = res.headers.get('etag');
     const cacheControl = res.headers.get('cache-control');
 
-    return { body: res.status === 304 ? null : await json(res), etag, cacheControl };
+    if (res.status === 304) {
+        return { body: null, frame: null, etag, cacheControl };
+    }
+
+    const body = await json(res);
+
+    return { body, frame: frameOf(body['frame']), etag, cacheControl };
 };
 
-/** The rows behind slot `slot`'s card on the frame the slot serves, as a
- *  file. dfo-apis' slot data route takes the same `format` and `bundle` as
- *  the component export (a bundle is refused for JSON) and refuses a value
- *  it cannot write with 400, so both go through as given. */
+/** The rows behind slot `slot`'s card on the frame the slot serves, or on
+ *  `pin` as `readSlotCard` names one, as a file. dfo-apis' slot data route
+ *  takes the same `format` and `bundle` as the component export (a bundle is
+ *  refused for JSON) and refuses a value it cannot write with 400, so both
+ *  go through as given. The call's deadline covers the whole body, unless
+ *  `stream` is set: the deadline then ends with the headers, and the body
+ *  streams on, bounded only by the backend's `signal`, which the caller
+ *  aborts once the body stalls (`slotDataResponse`). */
 export const readSlotFile = async (
     backend: SharesBackend,
     id: string,
     slot: number,
-    { format, bundle }: { format: string; bundle: string },
+    {
+        format,
+        bundle,
+        pin = null,
+        stream = false,
+    }: { format: string; bundle: string; pin?: SlotPin | null; stream?: boolean },
 ): Promise<Response> =>
-    send(backend, `${sharePath(id)}/slots/${slot}/data?${new URLSearchParams({ format, bundle })}`);
+    send(
+        backend,
+        `${sharePath(id)}/slots/${slot}/data?${new URLSearchParams({ format, bundle, ...pinQuery(pin) })}`,
+        { streamed: stream },
+    );
 
-// Take down the share `id` with its write token.
-const takeDown = (backend: SharesBackend, id: string, token: string): Promise<Response> =>
+/** Take down the share `id` with its write token. */
+export const takeDown = (backend: SharesBackend, id: string, token: string): Promise<Response> =>
     send(backend, sharePath(id), { method: 'DELETE', token });
 
-// Keep a share its take-down could not remove in `share_cleanup`, for an
-// operator. The log line is the alert hook: a log-based alert matches its
-// first argument, `share_cleanup_recorded`, so that text stays as it is.
-const keepForCleanup = async (
+/** Keep a share its take-down could not remove in `share_cleanup`, for an
+ *  operator. The log line is the alert hook. A log-based alert matches its
+ *  first argument, `share_cleanup_recorded`, so that text stays as it is. */
+export const keepForCleanup = async (
     db: ShareTokenDb,
     row: { shareId: string; userId: string; writeToken: string; reason: string },
 ): Promise<void> => {
@@ -545,10 +649,16 @@ const SWITCHABLE_KINDS: readonly ShareKind[] = ['canvas', 'card'];
  * refuses (`not_found`, `write_token_*`), so the answer does not reveal
  * which ids are taken. The stored token is dropped only in those cases.
  * `unsupported_kind` answers a switch of a search or conversation share.
- * Any other refusal throws with its code, and the token stays.
+ * Any other refusal throws with its code, and the token stays. A write that
+ * is `done` calls `expire` with the share's id, so the site's caches of the
+ * share read dfo-apis again.
  */
 export const ownerShareWrite = async (
-    { db, backend }: { db: ShareTokenDb; backend: SharesBackend },
+    {
+        db,
+        backend,
+        expire,
+    }: { db: ShareTokenDb; backend: SharesBackend; expire: (shareId: string) => void },
     { shareId, userId, action }: { shareId: string; userId: string; action: 'snapshot' | 'delete' },
 ): Promise<'done' | 'not_found' | 'unsupported_kind'> => {
     if (!SHARE_ID.test(shareId)) {
@@ -585,6 +695,7 @@ export const ownerShareWrite = async (
         }
 
         await deleteShareToken(db, { shareId, userId });
+        expire(shareId);
 
         return 'not_found';
     }
@@ -592,6 +703,8 @@ export const ownerShareWrite = async (
     if (action === 'delete') {
         await deleteShareToken(db, { shareId, userId });
     }
+
+    expire(shareId);
 
     return 'done';
 };

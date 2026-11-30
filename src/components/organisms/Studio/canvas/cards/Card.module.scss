@@ -1,6 +1,7 @@
 @use "variables" as *;
 @use "mixins" as *;
 @use "breakpoints" as *;
+@use "../slotMotion" as *;
 
 // A card on the whiteboard: the shared shell (face, head, title) plus the
 // stat and note bodies. Charts, tables and the chrome bar have their own
@@ -19,11 +20,12 @@
     border-radius: rem(6);
     animation: widget-in 0.45s $ease-out both;
 
-    // Tint and shadow settle on the same curve as the box's transform.
+    // A dropped card's tint and shadow settle on the slot's clock, as its
+    // box's angle and scale do (Whiteboard.module.scss).
     transition:
-        background-color 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-        border-color 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-        box-shadow 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+        background-color $slot-dur $slot-ease,
+        border-color $slot-dur $slot-ease,
+        box-shadow $slot-dur $slot-ease;
 }
 
 @keyframes widget-in {
@@ -45,6 +47,18 @@
         box-shadow 0.3s $ease-out;
 }
 
+// A table's body and a note's text select with a mouse on a card the reader
+// can move (cardPress.ts), so they show the text cursor over the grab hand
+// that Whiteboard.module.scss sets on the article. Mid-drag the grabbing
+// cursor holds.
+[data-draggable] .card [data-selectable] {
+    cursor: text;
+}
+
+[data-dragging] .card [data-selectable] {
+    cursor: grabbing;
+}
+
 [data-dimmed] .card {
     pointer-events: none;
 }
@@ -56,18 +70,23 @@
     gap: rem(12);
 }
 
+// The card's title, in the card's own ink, so it reads as the card's name
+// above the body. tableFit.ts estimates a table card's head from these
+// figures (TITLE_WEIGHT, TITLE_TYPE, TITLE_LINE).
 .cardTitle {
-    @include font-size(12px, 1.1);
+    @include font-size(14px, 1.2);
 
     font-family: var(--font-outfit);
-    font-weight: 300;
-    color: var(--th-muted, var(--color-stone));
+    font-weight: 500;
+    color: var(--th-text, var(--color-charcoal));
     letter-spacing: -0.01em;
 }
 
 // The stat card: rem(20) between title and number (others keep the base
-// gap), and its text caps at rem(188) so it wraps clear of the pin.
+// gap). It is the `stat-card` container whose width decides how its foot
+// wraps (CardChrome.module.scss).
 .cardStat {
+    container: stat-card / inline-size;
     gap: rem(20);
 
     .cardTitle {
@@ -109,13 +128,9 @@
     letter-spacing: -0.01em;
 }
 
-// The user note: title (Outfit 500 12) over free text (Outfit 300 12). The
+// The user note: title (Outfit 500 14) over free text (Outfit 300 12). The
 // inner stack is content-sized (the card's own height follows it, cell by
 // cell, via TextCard's measurement) — nothing scrolls or clips.
-.cardText .cardTitle {
-    font-weight: 500;
-}
-
 .textInner {
     @include flex(column, flex-start, stretch);
 

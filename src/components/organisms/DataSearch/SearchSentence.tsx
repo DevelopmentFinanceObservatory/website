@@ -510,10 +510,9 @@ type SearchSentenceHeadingProps = Pick<
     // What the <h1> shows before the response lands: the query, or the
     // early heading's tokens.
     fallback: ReactNode;
-    // The heading's tag: an <h2> while a gallery lead holds the page's <h1>.
-    headingTag: 'h1' | 'h2';
-    // A departure's Studio action (operation_not_applied).
-    onStudio: () => void;
+    // A departure's Studio action (operation_not_applied). Without it the
+    // departure shows its text alone.
+    onStudio?: () => void;
     // What Refine offers (answerRefineItems), and a departure's way to open
     // it at one of those entries.
     refine: RefineItem[];
@@ -764,7 +763,6 @@ export const SearchSentenceHeading = ({
     onEditShared,
     onRefine,
     fallback,
-    headingTag: Heading,
     onStudio,
     newTokenTexts,
     refine,
@@ -2086,6 +2084,8 @@ export const SearchSentenceHeading = ({
     // binding.
     const runAction = (action: DepartureAction, asked: string | null | undefined) => {
         if (action.kind === 'studio') {
+            if (!onStudio) return null;
+
             const operations = parts[action.partIndex]?.part?.operations ?? [];
             const operation =
                 operations.find((candidate) => candidate.phrase.trim() === asked?.trim()) ??
@@ -2173,12 +2173,12 @@ export const SearchSentenceHeading = ({
         <>
             {coverageLead && <p className={styles.coverageLead}>{coverageLead}</p>}
             {closestLead && <p className={styles.closestLead}>{closestLead}</p>}
-            <Heading
+            <h1
                 className={styles.sentence}
                 aria-label={(response && planSentenceText(rawPlan)) || undefined}
             >
                 {response ? headingNodes : fallback}
-            </Heading>
+            </h1>
             {bylineNodes.length > 0 && <p className={styles.byline}>{bylineNodes}</p>}
             {departureItems.length > 0 && <DepartureList items={departureItems} />}
             {clauses.length > 0 && (

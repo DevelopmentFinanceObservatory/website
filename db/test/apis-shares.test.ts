@@ -18,6 +18,10 @@ const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
 type Call = { url: string; method: string; token: string | null };
 
+// The site's cache expiry, which these tests leave to
+// src/lib/library/test/chartData.test.ts.
+const expire = (): void => {};
+
 // A dfo-apis that answers each call with `answer`, recording the method,
 // path, and the write token it was sent.
 const backendOf = (answer: (call: Call) => Response | Promise<Response>) => {
@@ -150,7 +154,7 @@ test('owner writes to shares held in dfo-apis', async (t) => {
         const write = { shareId: 'Ab3dEf7h', userId: 'owner' };
 
         assert.equal(
-            await ownerShareWrite({ db, backend }, { ...write, action: 'snapshot' }),
+            await ownerShareWrite({ db, backend, expire }, { ...write, action: 'snapshot' }),
             'done',
         );
         assert.deepEqual(calls, [
@@ -172,7 +176,10 @@ test('owner writes to shares held in dfo-apis', async (t) => {
                 const write = { shareId: 'Ab3dEf7h', userId: 'owner' };
 
                 assert.equal(
-                    await ownerShareWrite({ db, backend }, { ...write, action: 'snapshot' }),
+                    await ownerShareWrite(
+                        { db, backend, expire },
+                        { ...write, action: 'snapshot' },
+                    ),
                     'unsupported_kind',
                     kind,
                 );
@@ -198,7 +205,7 @@ test('owner writes to shares held in dfo-apis', async (t) => {
             const write = { shareId: 'Ab3dEf7h', userId: 'owner' };
 
             await assert.rejects(
-                ownerShareWrite({ db, backend }, { ...write, action: 'snapshot' }),
+                ownerShareWrite({ db, backend, expire }, { ...write, action: 'snapshot' }),
                 {
                     name: 'SharesError',
                     code: 'frame_unavailable',
@@ -213,7 +220,7 @@ test('owner writes to shares held in dfo-apis', async (t) => {
 
         assert.equal(
             await ownerShareWrite(
-                { db, backend },
+                { db, backend, expire },
                 { shareId: 'Ab3dEf7h', userId: 'other', action: 'delete' },
             ),
             'not_found',
@@ -226,7 +233,7 @@ test('owner writes to shares held in dfo-apis', async (t) => {
         const write = { shareId: 'Ab3dEf7h', userId: 'owner' };
 
         assert.equal(
-            await ownerShareWrite({ db, backend }, { ...write, action: 'delete' }),
+            await ownerShareWrite({ db, backend, expire }, { ...write, action: 'delete' }),
             'done',
         );
         assert.deepEqual(calls, [
@@ -253,7 +260,7 @@ test('owner writes to shares held in dfo-apis', async (t) => {
             const write = { shareId: 'Ab3dEf7h', userId: 'owner' };
 
             assert.equal(
-                await ownerShareWrite({ db, backend }, { ...write, action: 'snapshot' }),
+                await ownerShareWrite({ db, backend, expire }, { ...write, action: 'snapshot' }),
                 'not_found',
             );
             assert.equal(await readShareToken(db, write), null, code);
@@ -268,10 +275,13 @@ test('owner writes to shares held in dfo-apis', async (t) => {
         );
         const write = { shareId: 'Ab3dEf7h', userId: 'owner' };
 
-        await assert.rejects(ownerShareWrite({ db, backend }, { ...write, action: 'delete' }), {
-            name: 'SharesError',
-            code: 'service_unavailable',
-        });
+        await assert.rejects(
+            ownerShareWrite({ db, backend, expire }, { ...write, action: 'delete' }),
+            {
+                name: 'SharesError',
+                code: 'service_unavailable',
+            },
+        );
         assert.equal(await readShareToken(db, write), 'shw_made');
     });
 

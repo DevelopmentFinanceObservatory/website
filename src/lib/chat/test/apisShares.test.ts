@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+    bodyText,
     createOwnedShare,
     createShare,
     readShare,
@@ -282,7 +283,7 @@ test("a refusal throws dfo-apis' code, retryable and Retry-After", async () => {
     assert.ok(!refused.message.includes('secret'));
 });
 
-test('a read maps the record, its empty slots, and slots with no recorded frame', async () => {
+test('a read maps the record, its revision, its empty slots, and slots with no recorded frame', async () => {
     const { backend } = backendOf(() => Response.json(RECORD));
 
     assert.deepEqual(await readShare(backend, 'Ab3dEf7h'), {
@@ -290,6 +291,7 @@ test('a read maps the record, its empty slots, and slots with no recorded frame'
         kind: 'canvas',
         mode: 'live',
         title: 'Live aid',
+        revision: 1,
         slots: [
             {
                 slot: 1,
@@ -305,6 +307,13 @@ test('a read maps the record, its empty slots, and slots with no recorded frame'
         payload: { widgets: [] },
         createdAt: '2026-10-28T10:00:00Z',
     });
+
+    // A reply that names no whole revision from 1 has none.
+    for (const revision of [undefined, 0, 1.5, '2']) {
+        const { backend: other } = backendOf(() => Response.json({ ...RECORD, revision }));
+
+        assert.equal((await readShare(other, 'Ab3dEf7h'))?.revision, null, String(revision));
+    }
 });
 
 test('no share is null: a 404, and an id not in dfo-apis form without a request', async () => {
@@ -317,7 +326,8 @@ test('no share is null: a 404, and an id not in dfo-apis form without a request'
     assert.equal(calls.length, 1);
 });
 
-test('a slot card read passes If-None-Match on and gives the body, ETag and caching', async () => {
+test('a slot card read passes If-None-Match on and gives the body, frame, ETag and caching', async () => {
+    const frame = { spec_id: 'spec_aid', content_version: 'cv_1' };
     const { backend, calls } = backendOf((call) =>
         call.headers.get('if-none-match') === '"e1"'
             ? new Response(null, {
@@ -325,22 +335,34 @@ test('a slot card read passes If-None-Match on and gives the body, ETag and cach
                   headers: { etag: '"e1"', 'cache-control': 'no-cache' },
               })
             : Response.json(
-                  { component_id: 'cmp_a', freshness: 'current' },
+                  { component_id: 'cmp_a', frame, freshness: 'current' },
                   { headers: { etag: '"e1"', 'cache-control': 'no-cache' } },
               ),
     );
 
     assert.deepEqual(await readSlotCard(backend, 'Ab3dEf7h', 1), {
-        body: { component_id: 'cmp_a', freshness: 'current' },
+        body: { component_id: 'cmp_a', frame, freshness: 'current' },
+        frame,
         etag: '"e1"',
         cacheControl: 'no-cache',
     });
-    assert.deepEqual(await readSlotCard(backend, 'Ab3dEf7h', 1, '"e1"'), {
+    assert.deepEqual(await readSlotCard(backend, 'Ab3dEf7h', 1, { ifNoneMatch: '"e1"' }), {
         body: null,
+        frame: null,
         etag: '"e1"',
         cacheControl: 'no-cache',
     });
-    assert.equal(calls[0]?.url, `${APIS}/api/presentation/shares/Ab3dEf7h/slots/1`);
+    await readSlotCard(backend, 'Ab3dEf7h', 1, {
+        pin: { card: { component_id: 'cmp_a', revision: 3 }, frame },
+    });
+    assert.deepEqual(
+        calls.map(({ url }) => url),
+        [
+            `${APIS}/api/presentation/shares/Ab3dEf7h/slots/1`,
+            `${APIS}/api/presentation/shares/Ab3dEf7h/slots/1`,
+            `${APIS}/api/presentation/shares/Ab3dEf7h/slots/1?component_id=cmp_a&revision=3&spec_id=spec_aid&content_version=cv_1`,
+        ],
+    );
     assert.equal(calls[0]?.headers.get('if-none-match'), null);
 });
 
@@ -354,11 +376,63 @@ test("a slot file read asks dfo-apis' slot data route for the format and bundle 
         'year,value\n',
     );
     await readSlotFile(backend, 'Ab3dEf7h', 2, { format: 'xlsx', bundle: 'false' });
+    await readSlotFile(backend, 'Ab3dEf7h', 2, {
+        format: 'csv',
+        bundle: 'false',
+        pin: {
+            card: { component_id: 'cmp_a', revision: 3 },
+            frame: { spec_id: 'spec_aid', content_version: 'cv_1' },
+        },
+    });
     assert.deepEqual(
         calls.map(({ url }) => url),
         [
             `${APIS}/api/presentation/shares/Ab3dEf7h/slots/2/data?format=csv&bundle=true`,
             `${APIS}/api/presentation/shares/Ab3dEf7h/slots/2/data?format=xlsx&bundle=false`,
+            `${APIS}/api/presentation/shares/Ab3dEf7h/slots/2/data?format=csv&bundle=false&component_id=cmp_a&revision=3&spec_id=spec_aid&content_version=cv_1`,
         ],
     );
+});
+
+test("a slot file's call deadline covers its whole body unless the read streams it", async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    // `AbortSignal.timeout` on the mocked clock, so the call deadline ticks.
+    t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+        const controller = new AbortController();
+
+        setTimeout(() => controller.abort(new DOMException('late', 'TimeoutError')), ms);
+
+        return controller.signal;
+    });
+
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    // A body that sends its headers and then stalls, and errors when the
+    // call's signal aborts, as fetch's does.
+    const { backend, calls } = backendOf(
+        ({ signal }) =>
+            new Response(
+                new ReadableStream<Uint8Array>({
+                    start: (body) =>
+                        signal?.addEventListener('abort', () => body.error(signal.reason)),
+                }),
+            ),
+    );
+
+    for (const stream of [false, true]) {
+        const res = await readSlotFile(backend, 'Ab3dEf7h', 2, {
+            format: 'json',
+            bundle: 'false',
+            stream,
+        });
+        let failed: unknown;
+
+        void bodyText(res).catch((error: unknown) => {
+            failed = error;
+        });
+        t.mock.timers.tick(36_000);
+        await settle();
+
+        assert.equal(calls.at(-1)?.signal?.aborted, !stream, String(stream));
+        assert.equal(failed instanceof SharesError && failed.code, !stream && 'backend_timeout');
+    }
 });

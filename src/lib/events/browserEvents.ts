@@ -1,6 +1,7 @@
 // The browser's event names, in their own module (no db or server-only
 // imports) so src/lib/test/events-browser.test.ts can run it under plain node.
 
+import { LAYOUT_EVENT_NAMES } from './studioLayoutEvents.ts';
 import type { EventName } from './track.ts';
 
 /**
@@ -18,13 +19,16 @@ export const BROWSER_EVENT_NAMES = [
     'search.action',
     'search.start_point',
     'search.studio_handoff',
+    'search.route_stay',
     'studio.prompt',
     'studio.card',
     'studio.session_end',
+    'studio.route_back',
     'studio.download',
     'share.copy',
     'guest.wall_hit',
-    'gallery.open',
+    'page.view',
+    ...LAYOUT_EVENT_NAMES,
 ] as const satisfies readonly EventName[];
 
 export type BrowserEventName = (typeof BROWSER_EVENT_NAMES)[number];

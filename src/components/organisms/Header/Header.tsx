@@ -14,7 +14,6 @@ import AccountMenu from '@/components/molecules/AccountMenu/AccountMenu';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { useSiteNavigate } from '@/hooks/useSiteNavigate';
 import { DOCS_MENU } from '@/lib/docs/nav';
-import { GALLERY_PUBLISHED } from '@/lib/gallery/published';
 import { IS_SITE, siteHref } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
 
@@ -32,21 +31,13 @@ const navItems: {
     action?: NavMenuEntry;
 }[] = [
     {
-        label: 'Insights',
-        href: '/insights',
-        menu: [
-            ...(GALLERY_PUBLISHED ? [{ label: 'Gallery', href: '/insights/gallery' }] : []),
-            { label: 'Publications', href: '/insights/publications' },
-        ],
-        action: { label: 'Open Studio', href: '/studio' },
-    },
-    {
         label: 'Data',
         href: '/data/sources',
         section: '/data',
         // Coverage is deliberately absent: it isn't being built yet, so it
         // stays out of both menus until it is (DFO's own call). Whatever
-        // lands here has to land in the footer's Data column too.
+        // lands here lands in the footer's Data column too, which also
+        // lists Studio, and Library while LIBRARY_ENABLED is on.
         menu: [
             { label: 'Sources', href: '/data/sources' },
             { label: 'Roadmap', href: '/data/roadmap' },
@@ -87,6 +78,11 @@ export type HeaderProps = {
     fixed?: boolean;
     /** Studio: extra actions rendered before the divider + account button. */
     children?: React.ReactNode;
+    /** Studio: drawn after the title, in the left group (the Prompt
+     *  layout's session title). */
+    titleAfter?: React.ReactNode;
+    /** Studio: icon buttons at the start of the actions, kept on a phone. */
+    tools?: React.ReactNode;
 };
 
 const Header = ({
@@ -99,6 +95,8 @@ const Header = ({
     account = true,
     fixed = false,
     children,
+    titleAfter,
+    tools,
 }: HeaderProps) => {
     const studio = variant === 'studio';
     const pathname = usePathname();
@@ -391,6 +389,7 @@ const Header = ({
                         className={classNames(
                             styles.studioTitle,
                             titleWrapped && styles.studioTitleWrapped,
+                            titleAfter !== undefined && styles.studioTitleHeld,
                         )}
                         title={title}
                     >
@@ -406,8 +405,10 @@ const Header = ({
                             </button>
                         )}
                     </p>
+                    {titleAfter}
                 </div>
                 <div className={styles.actions}>
+                    {tools && <span className={styles.tools}>{tools}</span>}
                     {children}
                     {/* The divider separates the bar's actions from the account —
                         nothing to separate when there are none. */}
@@ -457,7 +458,7 @@ const Header = ({
                         </DropdownMenu.Item>
                     ))}
                     <DropdownMenu.Separator className={styles.menuSeparator} />
-                    {/* The three sections as headings, their pages indented
+                    {/* The sections as headings, their pages indented
                         under each (the actions above already cover Get Data /
                         Open Studio, so only the plain rows repeat here). */}
                     {navItems.map(({ label, href, menu }) => (

@@ -211,6 +211,41 @@
       "when": 1795621271546,
       "tag": "0030_limit_counter_expires_at",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795676266698,
+      "tag": "0031_day_visitor",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795777078948,
+      "tag": "0032_library",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795788972857,
+      "tag": "0033_library_erase_withdrawn",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795800441587,
+      "tag": "0034_library_dates_and_replacement",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1795857588445,
+      "tag": "0035_library_card_cites",
+      "breakpoints": true
     }
   ]
 }

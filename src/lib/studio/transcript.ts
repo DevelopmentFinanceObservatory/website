@@ -1,6 +1,9 @@
 import type { ChatMessage } from '@/components/organisms/Studio/hooks/useChat';
 import type { ShareMark } from '@/lib/chat/history';
 
+import { editOfMark, type ChangeEdit } from './cardChange.ts';
+import type { CardChangeMark } from './wire.ts';
+
 /**
  * A user message that opens a turn. A user's answer to a paused turn (a
  * clarify choice, typed text, a plan amendment) continues that turn, so it
@@ -174,8 +177,13 @@ const unkeyedPrompts = (messages: readonly ChatMessage[]): number[] => {
 export const isUnkeyedSave = (messages: readonly ChatMessage[]): boolean =>
     unkeyedPrompts(messages).length > 0;
 
-/** One harness turn as a state read words its prompt. */
-export type RecordedPrompt = { turn_index: number; user_message: string };
+/** One harness turn as a state read words its prompt, and the card change
+ *  it made in place (`card_change`), when it made one. */
+export type RecordedPrompt = {
+    turn_index: number;
+    user_message: string;
+    card_change?: CardChangeMark | null;
+};
 
 // Whether the harness recorded `recorded` for a prompt of `text`: the text
 // itself, followed by the `(then: …)` lines a paused turn's answers add.
@@ -201,6 +209,22 @@ const recordsPrompt = (recorded: string, text: string): boolean =>
     recordsText(recorded, text) ||
     chipLabels(text).some((label) => recordsText(recorded, `count ${label}`));
 
+const sameEdit = (a: ChangeEdit, b: ChangeEdit): boolean =>
+    a.card === b.card && a.row === b.row && a.role === b.role;
+
+// Whether `turn` records the page prompt `message`. A card change prompt
+// shows the pick (`Uganda`) while the harness records a sentence of its own,
+// so a turn that marks a card change is the edit prompt's when it names the
+// same card, row and role. Any other prompt or turn matches on its text
+// (recordsPrompt).
+const recordsOwnPrompt = (
+    turn: RecordedPrompt,
+    message: Extract<ChatMessage, { role: 'user' }>,
+): boolean =>
+    message.edit && turn.card_change
+        ? sameEdit(message.edit, editOfMark(turn.card_change))
+        : recordsPrompt(turn.user_message, message.text);
+
 // The message after a recap, when `recorded` opens with one.
 export const afterRecap = (recorded: string): string | null => {
     if (!recorded.startsWith(RECAP_HEAD)) {
@@ -221,7 +245,9 @@ export const afterRecap = (recorded: string): string | null => {
  *
  * - A turn whose recorded prompt matches one page prompt, and that prompt no
  *   other turn, pairs them, in order. A chip's turn, recorded as
- *   `count {label}`, matches the prompt that shows the chip (recordsPrompt).
+ *   `count {label}`, matches the prompt that shows the chip (recordsPrompt),
+ *   and a card change turn the edit prompt of the same change
+ *   (recordsOwnPrompt).
  *   A fork's first turn matches on its recap, which is the recap of the
  *   messages before the prompt (forkRecap) followed by the prompt's text, or
  *   else the text after the recap when only one prompt has it.
@@ -278,7 +304,7 @@ export const keyUnkeyedSave = (
         }
 
         return prompts.flatMap(([, message], k) =>
-            recordsPrompt(turn.user_message, message.text) ? [k] : [],
+            message.role === 'user' && recordsOwnPrompt(turn, message) ? [k] : [],
         );
     });
 
@@ -382,13 +408,15 @@ export const withHarnessTurn = (
  * already holds it, else with `userMessage` as the turn's prompt, stamped
  * page turn `turn`, and an empty reply, placed by index before the first
  * prompt of a later turn (one another tab's turn went ahead of), else after
- * the last message.
+ * the last message. A turn the record marks as a card change (`cardChange`)
+ * gets the prompt's `edit` mark, as the page that sent it wrote it.
  */
 export const ensureTurn = (
     messages: ChatMessage[],
     index: number,
     userMessage: string,
     turn: number,
+    cardChange?: CardChangeMark | null,
 ): ChatMessage[] => {
     const turns = [...promptTurns(messages)];
 
@@ -400,7 +428,13 @@ export const ensureTurn = (
 
     return [
         ...messages.slice(0, at),
-        { role: 'user', text: userMessage, harnessTurn: index, turn },
+        {
+            role: 'user',
+            text: userMessage,
+            harnessTurn: index,
+            turn,
+            ...(cardChange ? { edit: editOfMark(cardChange) } : {}),
+        },
         { role: 'bot', text: '' },
         ...messages.slice(at),
     ];
@@ -415,14 +449,15 @@ export const UNSENT_NOTE = '_This message was not sent._';
  * `turns`. The page's own prompts saved before their streams named their
  * turns are matched, in order, against the turns after the latest the
  * transcript holds: each takes the first turn after the one the prompt
- * before it took whose recorded text is its own (recordsPrompt, or the text
- * after a fork's recap on turn 1). A turn a prompt passes over is another
- * tab's, which the merge inserts (mergeClosedTurns), and a turn from another
- * tab with the same text can pair with the page's prompt, which then shows
- * that turn's reply under the same words. Every other own prompt with no
- * turn is one the read shows the harness lacks: it is marked `unkeyed`, so
- * it numbers no turn, and an empty reply says it was not sent. The turns it
- * may have been come in from the harness's record (ensureTurn).
+ * before it took whose record is its own (recordsOwnPrompt: the same card
+ * change for an edit prompt, else the text, or the text after a fork's recap
+ * on turn 1). A turn a prompt passes over is another tab's, which the merge
+ * inserts (mergeClosedTurns), and a turn from another tab with the same
+ * text, or the same card change, can pair with the page's prompt, which then
+ * shows that turn's reply under the page's words. Every other own prompt
+ * with no turn is one the read shows the harness lacks: it is marked
+ * `unkeyed`, so it numbers no turn, and an empty reply says it was not sent.
+ * The turns it may have been come in from the harness's record (ensureTurn).
  */
 export const withReadPrompts = (
     messages: ChatMessage[],
@@ -450,7 +485,7 @@ export const withReadPrompts = (
                 ? later.findIndex(
                       (turn, k) =>
                           k >= from &&
-                          (recordsPrompt(turn.user_message, message.text) ||
+                          (recordsOwnPrompt(turn, message) ||
                               (turn.turn_index === 1 &&
                                   recordsText(afterRecap(turn.user_message) ?? '', message.text))),
                   )
@@ -560,14 +595,16 @@ export const withReplyAt = (
 /**
  * The transcript with the user's answer to a paused turn. It goes before the
  * turn's reply, at `at` (pageTurnReplyAt) and by default the last message,
- * which the resumed stream goes on writing into.
+ * which the resumed stream goes on writing into. An answer to a clarifying
+ * question carries the question it answered (`asked`).
  */
 export const withAnswer = (
     messages: ChatMessage[],
     text: string,
     at: number = messages.length - 1,
+    asked?: string,
 ): ChatMessage[] => {
-    const answer: ChatMessage = { role: 'user', text, answer: true };
+    const answer: ChatMessage = { role: 'user', text, answer: true, ...(asked && { asked }) };
 
     return messages[at]?.role === 'bot'
         ? [...messages.slice(0, at), answer, ...messages.slice(at)]

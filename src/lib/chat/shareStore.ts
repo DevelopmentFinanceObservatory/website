@@ -1,8 +1,10 @@
+import { revalidateTag } from 'next/cache';
 import { headers } from 'next/headers';
 import { cache } from 'react';
 
 import {
     createOwnedShare,
+    keepForCleanup,
     ownerShareWrite,
     readShare,
     takeDownUserShares,
@@ -16,6 +18,7 @@ import { ownsShare } from './shareTokens';
 import { apisFetch } from '@/lib/apisAuth';
 import { db } from '@/lib/db';
 import { setApisCaller } from '@/lib/proxy/caller';
+import { shareCacheTag } from '@/lib/share/cardLoad';
 import { searchApiBase } from '@/lib/searchApi';
 import type { SlotDeps } from '@/lib/studio/slotCards';
 
@@ -66,12 +69,30 @@ export const makeShare = (
 ): Promise<{ id: string }> =>
     createOwnedShare({ db, backend: sharesBackendFor(incoming) }, userId, body);
 
-/** Switch the caller's live share to snapshot, or take it down. */
+/** Keep a share no take-down removed in `share_cleanup`, for an operator,
+ *  with the alerted `share_cleanup_recorded` line. */
+export const keepShareForCleanup = (row: {
+    shareId: string;
+    userId: string;
+    writeToken: string;
+    reason: string;
+}): Promise<void> => keepForCleanup(db, row);
+
+/** Switch the caller's live share to snapshot, or take it down. A write
+ *  that is done, or that finds the share already gone, expires the share's
+ *  cached entries (`shareCacheTag`) on this instance. */
 export const writeOwnShare = (
     incoming: Headers,
     write: { shareId: string; userId: string; action: 'snapshot' | 'delete' },
 ): ReturnType<typeof ownerShareWrite> =>
-    ownerShareWrite({ db, backend: sharesBackendFor(incoming) }, write);
+    ownerShareWrite(
+        {
+            db,
+            backend: sharesBackendFor(incoming),
+            expire: (shareId) => revalidateTag(shareCacheTag(shareId), { expire: 0 }),
+        },
+        write,
+    );
 
 /** Take down every share `userId` keeps a token for, before their account
  *  is deleted. Throws when one cannot be taken down. */

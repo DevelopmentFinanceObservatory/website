@@ -8,7 +8,7 @@ import type { ShareKind } from '../chat/sharePrune.ts';
  * What a `share.copy` put on the clipboard:
  * - `link`: a share's `/s/<id>` link, from the Studio Share dialog or the
  *   search Share box.
- * - `embed_code`: a share's `<iframe>` snippet, from the Studio Share
+ * - `embed_code`: a share's copied embed code (frame, fallback text and host script), from the Studio Share
  *   dialog's Canvas or Embed tab.
  * - `download_link`: a search share's download link for its datasets.
  * - `query_link`: a search's `/data?q=` link, from the Share button of a

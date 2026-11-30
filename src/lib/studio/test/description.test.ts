@@ -791,6 +791,18 @@ test('a moment is read as the calendar day it falls on where the reader is', () 
     assert.equal(localDay(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
 });
 
+test('a lead reads through as a string, and any other value is left out', () => {
+    const input = vectorInput('description-card-revision.json');
+
+    assert.equal(
+        described({ ...input, lead: 'Health spending, 2023.' }).lead,
+        'Health spending, 2023.',
+    );
+    assert.equal(described({ ...input, lead: null }).lead, null);
+    assert.equal('lead' in described({ ...input, lead: 7 }), false);
+    assert.equal('lead' in described(input), false);
+});
+
 test('a rendering without its frame, or a frame without its rendering, is refused', () => {
     const live = vectorInput('description-card-live-rendering.json');
     const withoutFrame = { ...live };
@@ -1510,14 +1522,11 @@ test('an undescribed card renders the legacy rows', () => {
     assert.deepEqual(rowsOf(view, 'facts'), { Years: '2010–2024', Indicators: '3' });
 });
 
-test('a saved gallery card without a description renders the legacy rows', () => {
-    const gallery = JSON.parse(
-        readFileSync(
-            new URL('../../../content/gallery/ghana-debt-indicators.json', import.meta.url),
-            'utf8',
-        ),
-    ) as { widgets: { info?: CardInfo }[] };
-    const infos = gallery.widgets.flatMap((widget) => (widget.info ? [widget.info] : []));
+test('a saved card without a description renders the legacy rows', () => {
+    // The info of eight cards saved before descriptions existed.
+    const infos = JSON.parse(
+        readFileSync(new URL('./fixtures/legacy-card-infos.json', import.meta.url), 'utf8'),
+    ) as CardInfo[];
 
     assert.equal(infos.length, 8);
 
@@ -1580,6 +1589,32 @@ test("the card face reads a described card's coverage gaps and a legacy card's l
         'No 2024 value for Ghana.',
     ]);
     assert.deepEqual(leftOutOf(null), []);
+});
+
+test('the card face adds the label of a served partial or projected period, and none for a held-back one', () => {
+    const entry = {
+        status: 'partial' as const,
+        start: '2025',
+        end: '2025',
+        served: true,
+        source_name: null,
+        share: 0.001,
+        basis: 'value' as const,
+        against: '2024',
+    };
+
+    assert.deepEqual(
+        leftOutOf({ leftOut: ['No 2024 value for Ghana.'], held: [entry], dataThrough: '2024' }),
+        ['2025 partial: 0.1% of 2024 value reported', 'No 2024 value for Ghana.'],
+    );
+    assert.deepEqual(
+        leftOutOf({
+            held: [{ ...entry, status: 'projected', start: '2026', end: '2030' }],
+            dataThrough: '2025',
+        }),
+        ['Reported to 2025 · projected 2026 to 2030'],
+    );
+    assert.deepEqual(leftOutOf({ held: [{ ...entry, served: false }], dataThrough: '2024' }), []);
 });
 
 test('a saved card whose description the reader refuses shows the legacy panel', () => {

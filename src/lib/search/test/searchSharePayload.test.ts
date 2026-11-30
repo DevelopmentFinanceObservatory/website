@@ -22,6 +22,7 @@ const record = (payload: unknown, mode: 'live' | 'snapshot' = 'snapshot'): Share
     kind: 'search',
     mode,
     title: 'aid to Kenya',
+    revision: 1,
     slots: [],
     payload,
     createdAt: '2026-10-28T10:00:00Z',

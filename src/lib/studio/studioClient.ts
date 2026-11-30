@@ -10,6 +10,7 @@
  */
 
 import type {
+    ApplyChange,
     ApplyChoice,
     ApplyUnit,
     CancelRequest,
@@ -19,17 +20,26 @@ import type {
     ConversationRead,
     InterruptResponse,
     MutationOperation,
+    CardChanges,
+    PlaceOption,
+    PlacesLabel,
+    PlacesOffer,
+    PlacesOptions,
     PlanRevisionStaleError,
+    PromptSource,
     ResumeRequest,
+    Seed,
     StudioFrame,
     ToolError,
     TurnRequest,
+    WindowOffer,
 } from './wire';
 
 import { asRecord } from '../asRecord.ts';
 import { SIGN_IN_REQUIRED } from './studioAccess.ts';
 import { isTextTooLong, TEXT_TOO_LONG_MESSAGE } from './interruptText.ts';
 import type { LiveCard } from './liveBackend.ts';
+import { uuid } from '../uuid.ts';
 
 /**
  * How long the page waits on a stop: a cancelled stream may run on this long
@@ -104,7 +114,8 @@ export type StreamHandlers = {
     onKeepAlive?: () => void;
     onBusyWait?: (seconds: number | null) => void;
     onRefusal?: (refusal: StreamRefusal) => boolean;
-    onUnreachable?: () => boolean;
+    // `detail` is the failed fetch's message.
+    onUnreachable?: (detail: string) => boolean;
     // A state read found the conversation begun afresh under its id, so the
     // stream's turn belongs to a session the harness dropped (carryOnTurn).
     onSessionGone?: () => void;
@@ -156,7 +167,7 @@ const streamStudio = async (
             throw error;
         }
 
-        if (!onUnreachable?.()) {
+        if (!onUnreachable?.((error as Error).message)) {
             onFrame(transportError((error as Error).message));
         }
 
@@ -256,26 +267,63 @@ const streamStudio = async (
 /** The question forms the Studio renders, sent on every turn and answer. */
 export const CLIENT_FEATURES: ClientFeature[] = ['unit_question', 'multi_select'];
 
+/** What a page asks of every stream it starts. `holdRemovals` asks the
+ *  harness to hold a removal's `composition.updated` until after the turn's
+ *  next drawing line. A page that leaves it out sends the body without the
+ *  member. */
+export type StreamAsk = { holdRemovals?: boolean };
+
+const askOf = ({ holdRemovals }: StreamAsk = {}) => (holdRemovals ? { hold_removals: true } : {});
+
+/** The members a message turn may carry beside its message. */
+export type TurnExtras = Partial<
+    Pick<
+        TurnRequest,
+        'component_ref' | 'auto_add' | 'surface' | 'seed_spec' | 'after_turn' | 'prompt_source'
+    >
+>;
+
+/** The members a question handed over from Get Data carries: the seeds
+ *  of the datasets the reader saw there, and the example its text came
+ *  from (handoffPromptSource). Studio's arrival (useChat's send) and the
+ *  turn Get Data starts for Studio to adopt (startHeldTurn) both build
+ *  them here. */
+export const handoffExtras = (
+    seeds: Seed[] | null | undefined,
+    source: PromptSource | undefined,
+): TurnExtras => ({
+    ...(seeds && { seed_spec: seeds }),
+    ...(source && { prompt_source: source }),
+});
+
+/** The request body of a message turn. Studio's own turns (runTurn) and a
+ *  turn Get Data starts for Studio to adopt (startHeldTurn) both build it
+ *  here, so an adopted turn is the turn Studio would have sent. */
+export const turnRequest = (
+    conversationId: string,
+    message: string,
+    extras?: TurnExtras,
+): TurnRequest => ({
+    kind: 'turn.request',
+    schema_version: 1,
+    conversation_id: conversationId,
+    message,
+    ...extras,
+    client_features: CLIENT_FEATURES,
+});
+
 /** Start (or continue) a turn. */
 export const runTurn = (
     conversationId: string,
     message: string,
     handlers: StreamHandlers,
     signal?: AbortSignal,
-    extras?: Partial<
-        Pick<TurnRequest, 'component_ref' | 'auto_add' | 'surface' | 'seed_spec' | 'after_turn'>
-    >,
+    extras?: TurnExtras,
+    ask?: StreamAsk,
 ): Promise<void> =>
     streamStudio(
         'turn',
-        {
-            kind: 'turn.request',
-            schema_version: 1,
-            conversation_id: conversationId,
-            message,
-            ...extras,
-            client_features: CLIENT_FEATURES,
-        },
+        { ...turnRequest(conversationId, message, extras), ...askOf(ask) },
         handlers,
         signal,
     );
@@ -287,6 +335,7 @@ export const runApplyChoice = (
     { choice_id, option_id, turn, spec_id }: ApplyChoice,
     handlers: StreamHandlers,
     signal?: AbortSignal,
+    ask?: StreamAsk,
 ): Promise<void> =>
     streamStudio(
         'turn',
@@ -296,6 +345,7 @@ export const runApplyChoice = (
             conversation_id: conversationId,
             apply_choice: { choice_id, option_id, turn, spec_id },
             client_features: CLIENT_FEATURES,
+            ...askOf(ask),
         },
         handlers,
         signal,
@@ -308,6 +358,7 @@ export const runApplyUnit = (
     { component_id, spec_id, turn, unit }: ApplyUnit,
     handlers: StreamHandlers,
     signal?: AbortSignal,
+    ask?: StreamAsk,
 ): Promise<void> =>
     streamStudio(
         'turn',
@@ -317,6 +368,30 @@ export const runApplyUnit = (
             conversation_id: conversationId,
             apply_unit: { component_id, spec_id, turn, unit },
             client_features: CLIENT_FEATURES,
+            ...askOf(ask),
+        },
+        handlers,
+        signal,
+    );
+
+/** Run a turn that changes a card's years or places: the card, the reading
+ *  its offer names and the change, and no message. */
+export const runApplyChange = (
+    conversationId: string,
+    { component_id, spec_id, change }: ApplyChange,
+    handlers: StreamHandlers,
+    signal?: AbortSignal,
+    ask?: StreamAsk,
+): Promise<void> =>
+    streamStudio(
+        'turn',
+        {
+            kind: 'turn.request',
+            schema_version: 1,
+            conversation_id: conversationId,
+            apply_change: { component_id, spec_id, change },
+            client_features: CLIENT_FEATURES,
+            ...askOf(ask),
         },
         handlers,
         signal,
@@ -332,6 +407,7 @@ export const runInterrupt = (
     >,
     handlers: StreamHandlers,
     signal?: AbortSignal,
+    ask?: StreamAsk,
 ): Promise<void> =>
     streamStudio(
         'interrupt',
@@ -342,6 +418,7 @@ export const runInterrupt = (
             interrupt_id: interruptId,
             ...reply,
             client_features: CLIENT_FEATURES,
+            ...askOf(ask),
         },
         handlers,
         signal,
@@ -354,6 +431,7 @@ export const runResume = (
     turnIndex: number,
     handlers: StreamHandlers,
     signal?: AbortSignal,
+    ask?: StreamAsk,
 ): Promise<void> =>
     streamStudio(
         'resume',
@@ -362,6 +440,7 @@ export const runResume = (
             schema_version: 1,
             conversation_id: conversationId,
             turn_index: turnIndex,
+            ...askOf(ask),
         },
         handlers,
         signal,
@@ -684,6 +763,242 @@ export const readState = async (
     }
 };
 
+/** The places a card's role can change to (`options`), or why they could not
+ *  be read: `retry` says a later read may succeed (the harness or the proxy
+ *  was unavailable, or no answer came), and `detail` is the harness's words
+ *  for a refusal it gave. */
+export type PlaceOptionsRead =
+    | { kind: 'options'; options: PlaceOption[]; truncated: boolean }
+    | {
+          kind: 'failed';
+          status: number | null;
+          code: string | null;
+          detail: string | null;
+          retry: boolean;
+      };
+
+/** The places answer of GET /api/studio/places for `componentId` and `role`,
+ *  narrowed: its options with a non-empty id and a label, and whether the
+ *  list is cut. Null for an answer about another card or role, or without an
+ *  options list. */
+export const placesOptionsOf = (
+    body: unknown,
+    componentId: string,
+    role: string,
+): PlacesOptions | null => {
+    const record = asRecord(body);
+    const options = record?.['options'];
+
+    if (
+        !record ||
+        record['component_id'] !== componentId ||
+        record['role'] !== role ||
+        !Array.isArray(options)
+    ) {
+        return null;
+    }
+
+    return {
+        component_id: componentId,
+        role,
+        options: options.flatMap((entry: unknown): PlaceOption[] => {
+            const option = asRecord(entry);
+            const id = option?.['id'];
+            const label = option?.['label'];
+
+            return typeof id === 'string' && id !== '' && typeof label === 'string'
+                ? [{ id, label }]
+                : [];
+        }),
+        truncated: record['truncated'] === true,
+    };
+};
+
+// The span a years offer may cover. A year outside it is a fault in the
+// frame, and a wider span would make the years picker list thousands of years.
+const FIRST_OFFER_YEAR = 1900;
+const LAST_OFFER_YEAR = 2200;
+
+const isWhole = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isInteger(value);
+
+const isYear = (value: unknown): value is number =>
+    isWhole(value) && value >= FIRST_OFFER_YEAR && value <= LAST_OFFER_YEAR;
+
+const windowOfferOf = (value: unknown): WindowOffer | null => {
+    const record = asRecord(value);
+    const start = record?.['start_year'];
+    const end = record?.['end_year'];
+    const first = record?.['first_year'];
+    const last = record?.['last_year'];
+    const missing: unknown = record?.['missing_years'] ?? [];
+    const missingYears = Array.isArray(missing) ? missing.filter(isWhole) : [];
+
+    if (
+        !isYear(start) ||
+        !isYear(end) ||
+        !isYear(first) ||
+        !isYear(last) ||
+        first > last ||
+        start < first ||
+        end > last ||
+        start > end ||
+        (record?.['single'] === true && start !== end) ||
+        !Array.isArray(missing) ||
+        missingYears.length !== missing.length
+    ) {
+        return null;
+    }
+
+    return {
+        start_year: start,
+        end_year: end,
+        first_year: first,
+        last_year: last,
+        ...(missingYears.length > 0 && { missing_years: missingYears }),
+        ...(record?.['single'] === true && { single: true }),
+    };
+};
+
+const placesOfferOf = (value: unknown): PlacesOffer[] => {
+    const record = asRecord(value);
+    const role = record?.['role'];
+    const multiple = record?.['multiple'];
+    const chosen = record?.['chosen'];
+
+    if (typeof role !== 'string' || typeof multiple !== 'boolean' || !Array.isArray(chosen)) {
+        return [];
+    }
+
+    const places = chosen.flatMap((entry: unknown): PlaceOption[] => {
+        const place = asRecord(entry);
+        const id = place?.['id'];
+        const label = place?.['label'];
+
+        return typeof id === 'string' && typeof label === 'string' ? [{ id, label }] : [];
+    });
+
+    if (places.length !== chosen.length) return [];
+
+    const max = record?.['max'];
+    const label = asRecord(record?.['label']);
+    const word = (form: keyof PlacesLabel): string | undefined => {
+        const value = label?.[form];
+
+        return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+    };
+    const singular = word('singular');
+    const plural = word('plural');
+
+    return [
+        {
+            role,
+            multiple,
+            chosen: places,
+            ...(typeof max === 'number' && Number.isInteger(max) && max >= 1 && { max }),
+            ...((singular || plural) && {
+                label: { ...(singular && { singular }), ...(plural && { plural }) },
+            }),
+        },
+    ];
+};
+
+/** A frame's or stored card's `card_changes`, narrowed: a `window` with whole
+ *  years inside 1900 to 2200, the drawn range inside the data's, one year
+ *  when `single`, and `missing_years` whole years; each `places` entry with a
+ *  string `role`, a boolean `multiple` and `chosen` places of string `id` and
+ *  `label`, keeping a whole `max` of 1 or more and the non-blank forms of
+ *  `label`. A part that fails is dropped and the others stand. Null without a
+ *  `spec_id`. */
+export const cardChangesOf = (value: unknown): CardChanges | null => {
+    const record = asRecord(value);
+    const specId = record?.['spec_id'];
+
+    if (!record || typeof specId !== 'string' || specId === '') return null;
+
+    const window = record['window'] == null ? null : windowOfferOf(record['window']);
+    const places = Array.isArray(record['places']) ? record['places'].flatMap(placesOfferOf) : [];
+
+    return {
+        spec_id: specId,
+        ...(window && { window }),
+        ...(places.length > 0 && { places }),
+    };
+};
+
+// A read the caller aborted, which ends in silence. A timeout aborts with a
+// TimeoutError, which reads as no answer.
+const isAbort = (error: unknown): boolean => error instanceof Error && error.name === 'AbortError';
+
+/**
+ * Read the places role `role` of card `componentId` can change to. The read
+ * spends no prompt. A 5xx, a 429 or no answer may succeed later, unless the
+ * refusal says `do_not_retry` (`capability_unavailable` from a deployment
+ * that lists no places); the harness's 4xx refusals (`scope_choice_stale`
+ * for a card off the canvas, `change_not_offered` for a role it does not
+ * offer, `not_found` for the conversation) will not.
+ */
+export const runPlaceOptions = async (
+    conversationId: string,
+    componentId: string,
+    role: string,
+    signal?: AbortSignal,
+): Promise<PlaceOptionsRead> => {
+    const query = new URLSearchParams({
+        conversation_id: conversationId,
+        component_id: componentId,
+        role,
+    });
+    let res: Response;
+
+    try {
+        res = await fetch(`/api/studio/places?${query}`, { signal });
+    } catch (error) {
+        if (isAbort(error)) throw error;
+
+        // No answer, or none before the signal's timeout.
+        console.warn('places read failed', { componentId, role, error });
+
+        return { kind: 'failed', status: null, code: null, detail: null, retry: true };
+    }
+
+    if (res.ok) {
+        let body: unknown;
+
+        try {
+            body = await res.json();
+        } catch (error) {
+            if (isAbort(error)) throw error;
+
+            body = null;
+        }
+
+        const read = placesOptionsOf(body, componentId, role);
+
+        if (!read) {
+            console.warn('places read answered outside the contract', {
+                componentId,
+                role,
+                members: Object.keys(asRecord(body) ?? {}),
+            });
+        }
+
+        return read
+            ? { kind: 'options', options: read.options, truncated: read.truncated }
+            : { kind: 'failed', status: res.status, code: null, detail: null, retry: true };
+    }
+
+    const { error, proxy } = await readRefusal(res);
+
+    return {
+        kind: 'failed',
+        status: res.status,
+        code: error?.constraint_id ?? error?.error ?? proxy?.code ?? null,
+        detail: error?.detail ?? null,
+        retry: error?.retry !== 'do_not_retry' && (res.status >= 500 || res.status === 429),
+    };
+};
+
 /** A canvas edit the harness or the proxy refused: the response's status,
  *  and its body as readRefusal reads it. */
 export class CompositionRefusal extends Error {
@@ -781,12 +1096,14 @@ const refusesTurnIndex = (body: unknown): boolean => {
  * whatever turn the conversation runs. A harness from before `turn_index`
  * refuses the member 422 (refusesTurnIndex), and the cancel goes again
  * without it. Best-effort and bounded: it always settles, within
- * `timeoutMs` in all, because queued turns wait on it.
+ * `timeoutMs` in all, because queued turns wait on it. `keepalive` lets
+ * the request outlive the page.
  */
 export const cancelTurn = async (
     conversationId: string,
     turnIndex: number | null = null,
     timeoutMs: number = STOP_GRACE_MS,
+    keepalive = false,
 ): Promise<CancelAnswer> => {
     const signal = AbortSignal.timeout(timeoutMs);
     const send = (index: number | null) => {
@@ -802,6 +1119,7 @@ export const cancelTurn = async (
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
             signal,
+            ...(keepalive && { keepalive }),
         });
     };
 
@@ -845,6 +1163,403 @@ export const cancelTurn = async (
         // stream also stops the turn.
         return 'unanswered';
     }
+};
+
+// One report of a held turn's stream from before Studio adopted it.
+type HeldEvent =
+    | { kind: 'turn-index'; index: number }
+    | { kind: 'frame'; frame: StudioFrame }
+    | { kind: 'keep-alive' }
+    | { kind: 'refusal'; refusal: StreamRefusal }
+    | { kind: 'unreachable'; detail: string };
+
+type HeldEntry = {
+    conversationId: string;
+    message: string;
+    // The seed token and prompt source of the handoff the turn was started
+    // for, which Studio's arrival must match to adopt it.
+    seedToken: string | null;
+    promptSource: PromptSource | null;
+    // Studio has taken the turn (takeHeldTurn) and has not yet run it.
+    taken: boolean;
+    // Studio's stream runs the turn (HeldTurn's `run`).
+    adopted: boolean;
+    // Runs once when the turn is cancelled before Studio adopts it.
+    onSpent: (() => void) | undefined;
+    // The reports no stream has heard yet, in the order they came.
+    events: HeldEvent[];
+    turnIndex: number | null;
+    // The adopting stream's handlers, which hear every report after adoption.
+    listener: StreamHandlers | null;
+    controller: AbortController;
+    request: Promise<void>;
+    // The turn index once the harness names it, or null once the request
+    // ends without one.
+    named: Promise<number | null>;
+    cancelling: Promise<void> | null;
+    // Whether the cancel goes with `keepalive`, set by a cancel that asks
+    // for it and by a pagehide while the cancel waits on the turn index.
+    keepalive: boolean;
+    // Whether Get Data has moved to Studio (HeldTurnStart's `moved`).
+    moved: boolean;
+    // The timer that cancels the turn when Studio does not take it.
+    deadline: ReturnType<typeof setTimeout> | undefined;
+};
+
+// What stays of a turn Studio took once it is done with it: the time until
+// which a second take answers `adopted`.
+type AdoptedMark = { adoptedUntil: number };
+
+/** How long after Get Data moves to Studio a held turn waits for Studio to
+ *  adopt it before it cancels itself. */
+export const HELD_ADOPT_LIMIT_MS = 30_000;
+
+/** How long a second take of a turn Studio is done with answers `adopted`,
+ *  which covers Strict Mode's second run of Studio's arrival effect. */
+export const ADOPTED_MARK_MS = 10_000;
+
+// The held turns of this page load by token, and the marks of turns Studio
+// took and is done with.
+const heldTurns = new Map<string, HeldEntry | AdoptedMark>();
+
+/** A turn started with startHeldTurn: the token Studio takes it by, a
+ *  cancel for every way out of the hold except the move, and `moved` for
+ *  the move itself. `cancel` asks the harness to cancel the turn once it
+ *  has named the turn, within STOP_GRACE_MS, and closes the stream. The
+ *  turn's prompt stays spent, and the first cancel runs startHeldTurn's
+ *  `onSpent`. Cancelling a turn Studio adopted does nothing. `keepalive`
+ *  sends the cancel so that it outlives the page (pagehide). */
+export type HeldTurnStart = {
+    token: string;
+    cancel: (options?: { keepalive?: boolean }) => Promise<void>;
+    moved: () => void;
+};
+
+/** A held turn Studio took (takeHeldTurn). `run` is the turn's stream for
+ *  useChat, and adopts the turn: it replays what the stream reported so
+ *  far through `handlers`, then passes on the rest, and settles as the
+ *  request does. Aborting `signal` closes the request. `cancel` cancels a
+ *  turn Studio took and will not run, as HeldTurnStart's cancel does, and
+ *  does nothing once `run` has started. */
+export type HeldTurn = {
+    conversationId: string;
+    message: string;
+    run: (handlers: StreamHandlers, signal: AbortSignal) => Promise<void>;
+    cancel: () => Promise<void>;
+};
+
+const replayHeld = (event: HeldEvent, handlers: StreamHandlers) => {
+    switch (event.kind) {
+        case 'turn-index':
+            handlers.onTurnIndex?.(event.index);
+            break;
+        case 'frame':
+            handlers.onFrame(event.frame);
+            break;
+        case 'keep-alive':
+            handlers.onKeepAlive?.();
+            break;
+        // A refusal or a failed request the handlers leave is an error
+        // frame, as streamStudio makes it.
+        case 'refusal':
+            if (!handlers.onRefusal?.(event.refusal)) {
+                handlers.onFrame(
+                    transportError(event.refusal.detail ?? `HTTP ${event.refusal.status}`),
+                );
+            }
+            break;
+        case 'unreachable':
+            if (!handlers.onUnreachable?.(event.detail)) {
+                handlers.onFrame(transportError(event.detail));
+            }
+            break;
+    }
+};
+
+// Drops `entry` and what it holds once its stream is over. A turn Studio
+// took leaves its mark, so a second take answers `adopted`.
+const releaseHeld = (token: string, entry: HeldEntry) => {
+    clearTimeout(entry.deadline);
+    entry.listener = null;
+    entry.events = [];
+
+    if (heldTurns.get(token) !== entry) {
+        return;
+    }
+
+    if (entry.adopted) {
+        heldTurns.set(token, { adoptedUntil: Date.now() + ADOPTED_MARK_MS });
+    } else {
+        heldTurns.delete(token);
+    }
+};
+
+// The cancel goes at once when the turn is named, so a pagehide sends it
+// before the page goes.
+const sendHeldCancel = async (entry: HeldEntry): Promise<void> => {
+    let index = entry.turnIndex;
+
+    if (index === null) {
+        // Undefined when the harness names no turn within the grace.
+        const grace = new AbortController();
+        const unnamed = abortableSleep(STOP_GRACE_MS, grace.signal).then(
+            () => undefined,
+            () => undefined,
+        );
+
+        index = (await Promise.race([entry.named, unnamed])) ?? null;
+        grace.abort();
+    }
+
+    if (index !== null) {
+        await cancelTurn(entry.conversationId, index, STOP_GRACE_MS, entry.keepalive);
+    }
+
+    entry.controller.abort();
+};
+
+// The cancel of every held turn, run once per turn, which does nothing to
+// a turn Studio adopted. A turn cancelled before Studio adopted it stays in
+// heldTurns until its cancel settles, for a pagehide to see, and
+// takeHeldTurn answers null for it, so Studio posts its own on arrival. The
+// first cancel runs `onSpent` before it sends anything.
+const cancelHeld = (
+    token: string,
+    entry: HeldEntry,
+    { keepalive = false }: { keepalive?: boolean } = {},
+): Promise<void> => {
+    if (entry.adopted) {
+        return Promise.resolve();
+    }
+
+    clearTimeout(entry.deadline);
+    entry.keepalive ||= keepalive;
+
+    if (entry.cancelling === null) {
+        entry.cancelling = sendHeldCancel(entry).then(() => releaseHeld(token, entry));
+        entry.onSpent?.();
+    }
+
+    return entry.cancelling;
+};
+
+// A page that goes (a reload, a hard navigation, a closed tab) cancels
+// every held turn Studio has not taken, with requests that outlive it. A
+// cancel already waiting on the turn index goes with `keepalive` once the
+// index arrives, if the page is still there to send it.
+let watchingPageHide = false;
+const cancelOnPageHide = () => {
+    for (const [token, entry] of heldTurns) {
+        if ('controller' in entry) {
+            void cancelHeld(token, entry, { keepalive: true });
+        }
+    }
+};
+
+/**
+ * Start the turn `message` for Studio to adopt (takeHeldTurn) under
+ * `token`, under a fresh conversation id. It is an ordinary turn, and
+ * spends its prompt when the harness admits it, whether or not Studio
+ * adopts it. The stream's reports are kept until Studio adopts it.
+ * `extras` are the turn's members as Studio would send them (turnRequest),
+ * and `seedToken` the token its seeds are stored under, which Studio's
+ * arrival matches with `extras`' prompt source before it adopts the turn.
+ * `onSpent` runs once, synchronously, when the turn is cancelled before
+ * Studio adopts it, for whatever reason: the prompt is spent and no
+ * transcript counts it.
+ *
+ * The turn cancels itself when Studio has not taken it `adoptLimitMs`
+ * after the move (HeldTurnStart's `moved`), and when the page goes
+ * (`pagehide`) before Studio takes it. A pagehide before the harness has
+ * named the turn sends nothing, since a cancel names its turn. That window
+ * lasts from the request until its response headers arrive.
+ */
+export const startHeldTurn = ({
+    token = uuid(),
+    message,
+    extras,
+    seedToken = null,
+    onSpent,
+    adoptLimitMs = HELD_ADOPT_LIMIT_MS,
+}: {
+    token?: string;
+    message: string;
+    extras?: TurnExtras;
+    seedToken?: string | null;
+    onSpent?: () => void;
+    adoptLimitMs?: number;
+}): HeldTurnStart => {
+    let name: (index: number | null) => void = () => {};
+    const entry: HeldEntry = {
+        conversationId: uuid(),
+        message,
+        seedToken,
+        promptSource: extras?.prompt_source ?? null,
+        taken: false,
+        adopted: false,
+        onSpent,
+        events: [],
+        turnIndex: null,
+        listener: null,
+        controller: new AbortController(),
+        request: Promise.resolve(),
+        named: new Promise((resolve) => {
+            name = resolve;
+        }),
+        cancelling: null,
+        keepalive: false,
+        moved: false,
+        deadline: undefined,
+    };
+    // Each report goes to the adopting stream, or waits for it.
+    const report = (event: HeldEvent) => {
+        entry.events.push(event);
+
+        return true;
+    };
+
+    entry.request = streamStudio(
+        'turn',
+        turnRequest(entry.conversationId, message, extras),
+        {
+            onTurnIndex: (index) => {
+                entry.turnIndex = index;
+                name(index);
+
+                if (entry.listener) {
+                    entry.listener.onTurnIndex?.(index);
+                } else {
+                    report({ kind: 'turn-index', index });
+                }
+            },
+            onFrame: (frame) =>
+                entry.listener ? entry.listener.onFrame(frame) : report({ kind: 'frame', frame }),
+            onKeepAlive: () =>
+                entry.listener ? entry.listener.onKeepAlive?.() : report({ kind: 'keep-alive' }),
+            onRefusal: (refusal) =>
+                entry.listener
+                    ? (entry.listener.onRefusal?.(refusal) ?? false)
+                    : report({ kind: 'refusal', refusal }),
+            onUnreachable: (detail) =>
+                entry.listener
+                    ? (entry.listener.onUnreachable?.(detail) ?? false)
+                    : report({ kind: 'unreachable', detail }),
+        },
+        entry.controller.signal,
+    );
+    // Nobody may adopt the turn, so its rejection is handled here too.
+    entry.request.then(
+        () => name(null),
+        () => name(null),
+    );
+    heldTurns.set(token, entry);
+
+    if (!watchingPageHide && typeof window !== 'undefined') {
+        watchingPageHide = true;
+        window.addEventListener('pagehide', cancelOnPageHide);
+    }
+
+    return {
+        token,
+        cancel: (options) => cancelHeld(token, entry, options),
+        moved: () => {
+            if (entry.moved || entry.adopted || entry.cancelling) {
+                return;
+            }
+
+            entry.moved = true;
+            entry.deadline = setTimeout(() => void cancelHeld(token, entry), adoptLimitMs);
+        },
+    };
+};
+
+/**
+ * The held turn under `token` (startHeldTurn), taken once, for the handoff
+ * with seed token `seedToken` and prompt source `source`. A later take
+ * answers `adopted`, and a token this page load never started, or one
+ * cancelled before Studio took it, answers null, for Studio to post its own
+ * turn. A turn started for another seed token or prompt source is
+ * cancelled, and answers null too. Taking a turn reserves it: its deadline
+ * runs on until HeldTurn's `run` starts, which adopts it. The registry lets
+ * go of a taken turn once its stream settles, or once Studio cancels it.
+ */
+export const takeHeldTurn = (
+    token: string,
+    { seedToken = null, source }: { seedToken?: string | null; source?: PromptSource } = {},
+): HeldTurn | 'adopted' | null => {
+    const entry = heldTurns.get(token);
+
+    if (entry && 'adoptedUntil' in entry) {
+        if (entry.adoptedUntil > Date.now()) {
+            return 'adopted';
+        }
+
+        heldTurns.delete(token);
+
+        return null;
+    }
+
+    if (!entry || entry.cancelling) {
+        return null;
+    }
+
+    if (entry.taken || entry.adopted) {
+        return 'adopted';
+    }
+
+    if (entry.seedToken !== seedToken || entry.promptSource !== (source ?? null)) {
+        void cancelHeld(token, entry);
+
+        return null;
+    }
+
+    entry.taken = true;
+
+    return {
+        conversationId: entry.conversationId,
+        message: entry.message,
+        run: (handlers, signal) => {
+            // Cancelled between the take and the run (the deadline, a
+            // pagehide): the stream is over.
+            if (entry.cancelling) {
+                return entry.cancelling;
+            }
+
+            entry.adopted = true;
+            clearTimeout(entry.deadline);
+
+            const settled = entry.request.finally(() => releaseHeld(token, entry));
+
+            if (signal.aborted) {
+                entry.controller.abort();
+
+                return settled;
+            }
+
+            signal.addEventListener('abort', () => entry.controller.abort(), { once: true });
+
+            const events = entry.events;
+
+            entry.events = [];
+            entry.listener = handlers;
+
+            for (const event of events) {
+                replayHeld(event, handlers);
+            }
+
+            return settled;
+        },
+        cancel: () => cancelHeld(token, entry),
+    };
+};
+
+/** The handlers the stream of the held turn under `token` reports to, or
+ *  null when none do: before Studio adopts it, and once the registry lets
+ *  go of it. Tests read it. */
+export const heldTurnListener = (token: string): StreamHandlers | null => {
+    const entry = heldTurns.get(token);
+
+    return entry && 'listener' in entry ? entry.listener : null;
 };
 
 /** One component revision as the Presentation API's read route answers it:
