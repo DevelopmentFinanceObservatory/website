@@ -13,13 +13,14 @@ import Whiteboard from '@/components/organisms/Studio/canvas/Whiteboard';
 import { useLiveCards } from '@/components/organisms/Studio/hooks/useLiveCards';
 import CardInfoPanel from '@/components/organisms/Studio/modals/CardInfoPanel';
 import { GRID_CELL } from '@/components/atoms/GridPattern/GridPattern';
-import { useGridCell } from '@/hooks/useGridCell';
+import { gridCell, useGridCell } from '@/hooks/useGridCell';
 import type { SavedConversation } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 import { sharedCardAddress } from '@/lib/studio/cardDownload';
 import { cardImageName, downloadCardImage } from '@/lib/studio/cardImage';
 import { liveDataThrough } from '@/lib/studio/dataThrough';
 import {
+    embedContentOf,
     embedHeightMessage,
     embedHeightToSend,
     isEmbedHeightRequest,
@@ -92,7 +93,25 @@ const contentBottom = (root: HTMLElement, liftHeight: boolean): number => {
 // (lib/studio/embedHeight): when the frame or what it holds changes size, and
 // when the host asks. The message carries one number and goes to any origin,
 // since any site may frame a share and the height says nothing private.
-const useReportHeight = (rootRef: React.RefObject<HTMLDivElement | null>, liftHeight: boolean) => {
+// `liftHeight` measures a table card's rows and `contentMin` is the least
+// height a chart card needs (0 for any other content), both from the view
+// drawn (embedContentOf). A change to either measures again and keeps the
+// height last posted, so a content that shrinks posts its smaller height.
+const useReportHeight = (
+    rootRef: React.RefObject<HTMLDivElement | null>,
+    liftHeight: boolean,
+    contentMin: number,
+) => {
+    const liftRef = useRef(liftHeight);
+    const minRef = useRef(contentMin);
+    const rescheduleRef = useRef<(() => void) | null>(null);
+
+    useEffect(() => {
+        liftRef.current = liftHeight;
+        minRef.current = contentMin;
+        rescheduleRef.current?.();
+    }, [liftHeight, contentMin]);
+
     useEffect(() => {
         const root = rootRef.current;
 
@@ -108,9 +127,10 @@ const useReportHeight = (rootRef: React.RefObject<HTMLDivElement | null>, liftHe
         const report = () => {
             const height = embedHeightToSend({
                 natural: naturalEmbedHeight({
-                    contentBottom: contentBottom(root, liftHeight),
+                    contentBottom: contentBottom(root, liftRef.current),
                     boxHeight: parseFloat(getComputedStyle(root).height),
                     viewportHeight: window.innerHeight,
+                    contentMin: minRef.current,
                 }),
                 viewportHeight: window.innerHeight,
                 sent,
@@ -144,6 +164,8 @@ const useReportHeight = (rootRef: React.RefObject<HTMLDivElement | null>, liftHe
             });
         };
         const resized = new ResizeObserver(schedule);
+
+        rescheduleRef.current = schedule;
         const observeAll = () => {
             resized.disconnect();
             resized.observe(root);
@@ -186,12 +208,13 @@ const useReportHeight = (rootRef: React.RefObject<HTMLDivElement | null>, liftHe
         window.addEventListener('message', onRequest);
 
         return () => {
+            rescheduleRef.current = null;
             resized.disconnect();
             changed.disconnect();
             cancelAnimationFrame(frame);
             window.removeEventListener('message', onRequest);
         };
-    }, [rootRef, liftHeight]);
+    }, [rootRef]);
 };
 
 // Sets `--note-strip` on the root to the live strip's height in CSS pixels:
@@ -328,25 +351,65 @@ const useHostFoot = ({
     return enabled && drawn;
 };
 
+// The root's width in CSS pixels, 0 until it has laid out.
+const useWidth = (rootRef: React.RefObject<HTMLDivElement | null>): number => {
+    const [width, setWidth] = useState(0);
+
+    useEffect(() => {
+        const root = rootRef.current;
+
+        if (!root) {
+            return undefined;
+        }
+
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry) {
+                setWidth(entry.contentRect.width);
+            }
+        });
+
+        observer.observe(root);
+
+        return () => observer.disconnect();
+    }, [rootRef]);
+
+    return width;
+};
+
 // A one-card share: the card alone, filling the iframe. Read-only — no pin,
 // no menu; the legend, tooltips and the source line still work.
+//
+// A chart card measures its fit at the frame's width (`frameWidth`), so its
+// least height there, its chrome and its flattest plot (ChartCard's
+// `flex.min`), reaches `onContentMin` in CSS pixels. Its form, sparkline or
+// readable, follows its saved width as before.
 const SingleCard = ({
     widget,
     saved,
     theme,
     onCardInfo,
     live,
+    frameWidth,
+    onContentMin,
 }: {
     widget: Widget;
     saved: SavedConversation;
     theme: ThemeDerived;
     onCardInfo: (id: string) => void;
     live: LiveCanvas | undefined;
+    frameWidth: number;
+    onContentMin: (height: number) => void;
 }) => {
     // Chart.js px ride the same fluid factor as on the whiteboard.
-    const scale = useGridCell() / GRID_CELL;
+    const cell = useGridCell();
+    const scale = cell / GRID_CELL;
     const isText = widget.kind === 'text';
     const { view, choices, chartSource } = resolveCardView(widget, saved.views?.[widget.id]);
+    const savedWidth = saved.layout?.[widget.id]?.w ?? 0;
+    const chart =
+        embedContentOf({ kind: widget.kind, view }) === 'chart' &&
+        chartSource !== null &&
+        frameWidth > 0;
     const extras: CardExtras = {
         pinned: saved.pinnedIds.includes(widget.id),
         title: saved.titles?.[widget.id] ?? widgetTitle(widget),
@@ -378,8 +441,9 @@ const SingleCard = ({
             theme={theme}
             // A text card's fit-to-content only sizes a whiteboard slot;
             // here the card grows by CSS and the frame scrolls (.singleText).
-            widthCells={saved.layout?.[widget.id]?.w ?? 0}
-            onFit={noop}
+            widthCells={chart ? frameWidth / cell : savedWidth}
+            ownWidth={chart ? savedWidth : undefined}
+            onFit={chart ? (report) => onContentMin(report.flex.min * gridCell()) : noop}
             ratio={saved.ratios?.[widget.id]}
             pitch={saved.pitches?.[widget.id]}
             shown={saved.shownRows?.[widget.id]}
@@ -470,7 +534,16 @@ const EmbedView = ({
     const dataThrough = noted ? liveDataThrough(widgets, live) : null;
     const singleState = single && cardLiveOf(live, single.id)?.state;
 
-    useReportHeight(rootRef, single?.kind === 'table');
+    const width = useWidth(rootRef);
+    const [contentMin, setContentMin] = useState(0);
+    const content = single
+        ? embedContentOf({
+              kind: single.kind,
+              view: resolveCardView(single, saved.views?.[single.id]).view,
+          })
+        : 'other';
+
+    useReportHeight(rootRef, content === 'table', content === 'chart' ? contentMin : 0);
 
     const hostDraws = useHostFoot({
         enabled: footHost,
@@ -506,6 +579,8 @@ const EmbedView = ({
                         theme={theme}
                         onCardInfo={openInfo}
                         live={live}
+                        frameWidth={width}
+                        onContentMin={setContentMin}
                     />
                 )
             ) : (

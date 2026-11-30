@@ -20,7 +20,7 @@ import {
     readEmbedImageResult,
     withShareRevision,
 } from '@/lib/studio/embedHost';
-import { clampEmbedHeight } from '@/lib/studio/embedHeight';
+import { embedCodeHeight } from '@/lib/studio/embedHeight';
 import {
     type EmbedFallback,
     embedFallbackPath,
@@ -168,10 +168,11 @@ const ArtifactEmbed = ({
         setEmbedOpen((open) => !open);
     };
 
-    // The embed's own height is held to the range a host frame takes, as
-    // EmbedFrame holds it on this page, so a long table gives a frame that
-    // scrolls.
-    const snippetHeight = clampEmbedHeight(contentHeight ?? frameHeight) + (foot?.strip ?? 0);
+    // A long table gives a frame that scrolls at the range's maximum.
+    const snippetHeight = embedCodeHeight({
+        content: contentHeight ?? frameHeight,
+        strip: foot?.strip ?? 0,
+    });
 
     return (
         <>
