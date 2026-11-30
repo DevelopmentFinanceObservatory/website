@@ -72,7 +72,9 @@ test('limiter: counts an address and an account apart, per surface, at the limit
     });
 
     await t.test('a daily counter is counted in a one-day window under its own key', async () => {
+        const before = Date.now();
         const first = await limiter.hitDaily('apiday:user:k1', 2);
+        const after = Date.now();
         const second = await limiter.hitDaily('apiday:user:k1', 2);
         const third = await limiter.hitDaily('apiday:user:k1', 2);
 
@@ -84,8 +86,20 @@ test('limiter: counts an address and an account apart, per surface, at the limit
                 [false, 0],
             ],
         );
-        // The window is a UTC day, whatever window the per-minute counts use.
-        assert.ok(first.reset > 3600 && first.reset <= 86_400);
+        // The window is a UTC day, whatever window the per-minute counts use, so the
+        // reset is the seconds left until the next UTC midnight.
+        const untilMidnight = (at: number): number => {
+            const day = new Date(at);
+            const midnight = Date.UTC(
+                day.getUTCFullYear(),
+                day.getUTCMonth(),
+                day.getUTCDate() + 1,
+            );
+            return Math.ceil((midnight - at) / 1000);
+        };
+        assert.ok(
+            first.reset >= untilMidnight(after) - 1 && first.reset <= untilMidnight(before) + 1,
+        );
 
         const { rows } = await pool.query(
             "select count from limit_counter where key = 'apiday:user:k1'",
