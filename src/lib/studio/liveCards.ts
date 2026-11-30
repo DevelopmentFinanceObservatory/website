@@ -1,9 +1,9 @@
 import { asRecord } from '../asRecord.ts';
 import type { SlotPin } from '../chat/apisShares.ts';
-import { savedCanvasWidgetsOf } from '../chat/canvas.ts';
+import { savedCanvasWidgetsOf, shownCardsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import { isLiveStudioShare, type StudioShareKind } from '../chat/shareMode.ts';
-import type { CardInfo, Widget } from '../chat/widgets.ts';
+import type { CardInfo, CardRef, TextWidget, Widget } from '../chat/widgets.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
@@ -70,30 +70,39 @@ export type SharedView = {
 
 type StoredWidget = SavedConversation['widgets'][number];
 
-// A data card with everything it showed left out. The kind and the chart
-// type stay because they are the card's shape (its footprint on the sheet
-// and its natural view), and `ref` because it names what the card draws.
-const heldCard = (widget: StoredWidget): StoredWidget => {
+/**
+ * A data card with everything it showed left out, under `ref`. The kind and
+ * the chart's type and orientation stay because they are the card's shape
+ * (its footprint on the sheet, its natural view, and the cache key of its
+ * load, `heldKey` in src/lib/share/cardLoad.ts), and `ref` because it names
+ * what the card draws. A kind other than a chart or a key number is held as
+ * a table, as a share made through the SDK holds every slot's card. A stored
+ * share and a payload's held card (src/lib/studio/slotCards.ts) are both
+ * held here.
+ */
+export const heldDataCard = (
+    widget: { kind: string; id: string; turn: number; chartType?: unknown; horizontal?: unknown },
+    ref: CardRef | undefined,
+): Exclude<StoredWidget, TextWidget> => {
     const { id, turn } = widget;
 
     switch (widget.kind) {
-        case 'text':
-            return widget;
         case 'key_number':
-            return { kind: 'key_number', id, turn, label: '', value: '', ref: widget.ref };
+            return { kind: 'key_number', id, turn, label: '', value: '', ref };
         case 'chart':
             return {
                 kind: 'chart',
                 id,
                 turn,
-                chartType: widget.chartType,
+                chartType: widget.chartType === 'bar' ? 'bar' : 'line',
+                ...(widget.horizontal === true ? { horizontal: true } : {}),
                 title: '',
                 categories: [],
                 series: [],
-                ref: widget.ref,
+                ref,
             };
-        case 'table':
-            return { kind: 'table', id, turn, title: '', columns: [], rows: [], ref: widget.ref };
+        default:
+            return { kind: 'table', id, turn, title: '', columns: [], rows: [], ref };
     }
 };
 
@@ -101,7 +110,9 @@ const heldCard = (widget: StoredWidget): StoredWidget => {
  *  source, or info a card showed when the share was made. */
 export const withholdCardData = (saved: SavedConversation): SavedConversation => ({
     ...saved,
-    widgets: (saved.widgets ?? []).map(heldCard),
+    widgets: (saved.widgets ?? []).map((widget) =>
+        widget.kind === 'text' ? widget : heldDataCard(widget, widget.ref),
+    ),
 });
 
 /**
@@ -638,17 +649,15 @@ export const cardsToFill = (
 };
 
 /** The cards of a shared canvas that draw data: every card the canvas shows
- *  (`savedCanvasWidgetsOf`) other than a text card. */
+ *  (`savedCanvasWidgetsOf`) other than a text card. The Studio a share page
+ *  draws shows its whole canvas, a card share's included, so this takes no
+ *  share kind; the embed and the Library page show a card share's first
+ *  card alone (`shownCardsOf`). */
 export const dataCardsOf = (saved: SavedConversation): Widget[] =>
     savedCanvasWidgetsOf(saved).filter(isLiveDataCard);
 
-/** The cards `/embed/<id>` draws for `view`: the one card of a card share,
- *  the first its canvas shows, and every card a canvas or conversation
- *  share's canvas shows (`savedCanvasWidgetsOf`). The embed and the text its
- *  code carries after the frame (src/lib/studio/embedFallback.ts) both read
- *  them here. */
-export const embedCardsOf = (view: Pick<SharedView, 'kind' | 'saved'>): Widget[] => {
-    const shown = savedCanvasWidgetsOf(view.saved);
-
-    return view.kind === 'card' ? shown.slice(0, 1) : shown;
-};
+/** The cards `/embed/<id>` draws for `view`, the cards the share shows
+ *  (`shownCardsOf`). The embed and the text its code carries after the frame
+ *  (src/lib/studio/embedFallback.ts) both read them here. */
+export const embedCardsOf = (view: Pick<SharedView, 'kind' | 'saved'>): Widget[] =>
+    shownCardsOf(view);

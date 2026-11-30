@@ -11,7 +11,7 @@ import {
     type SlotCard,
     type SlotPin,
 } from '../chat/apisShares.ts';
-import { type CanvasCard, type CanvasState, savedCanvasWidgetsOf } from '../chat/canvas.ts';
+import { type CanvasCard, type CanvasState, shownCardsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import type { StudioShareKind } from '../chat/shareMode.ts';
 import {
@@ -45,7 +45,7 @@ import {
     readComponent,
     type LiveBackend,
 } from './liveBackend.ts';
-import { type SharedView } from './liveCards.ts';
+import { heldDataCard, type SharedView } from './liveCards.ts';
 
 /**
  * The cards of a share held in dfo-apis, as the share pages draw them, and
@@ -143,34 +143,6 @@ const slotCardOf = (
         : null;
 };
 
-type TurnWidget = SavedConversation['widgets'][number];
-
-// A payload's held card in the shape the card components draw: the kind,
-// id, turn, and chart shape it keeps, empty values, and its slot's `ref`.
-const heldWidget = (widget: PayloadWidget, ref: CardRef | undefined): TurnWidget => {
-    const { id } = widget;
-    const turn = widget['turn'] as number;
-
-    switch (widget.kind) {
-        case 'key_number':
-            return { kind: 'key_number', id, turn, label: '', value: '', ref };
-        case 'chart':
-            return {
-                kind: 'chart',
-                id,
-                turn,
-                chartType: widget['chartType'] === 'bar' ? 'bar' : 'line',
-                horizontal: widget['horizontal'] === true ? true : undefined,
-                title: '',
-                categories: [],
-                series: [],
-                ref,
-            };
-        default:
-            return { kind: 'table', id, turn, title: '', columns: [], rows: [], ref };
-    }
-};
-
 // Held in the payload: every slotted card, and in a live share every data
 // card, slotted or not (`slotCanvas`).
 const isHeld = (record: ShareRecord, widget: PayloadWidget): boolean =>
@@ -213,7 +185,7 @@ const pageCardOf = (record: ShareRecord, widget: PayloadWidget): PageCard | null
         id: widget.id,
         slot: Number.isSafeInteger(index) ? (index as number) + 1 : null,
         ref: slotted?.ref ?? null,
-        held: heldWidget(widget, slotted?.ref),
+        held: heldDataCard({ ...widget, turn: widget['turn'] as number }, slotted?.ref),
     };
 };
 
@@ -223,26 +195,23 @@ export const pageCards = (record: ShareRecord): PageCard[] =>
     pageWidgets(record).flatMap((widget) => pageCardOf(record, widget) ?? []);
 
 // The widgets the share's page shows, in the order its canvas shows them
-// (`savedCanvasWidgetsOf`, as the embed reads the saved canvas): a card
-// share's first, and every one a canvas shows.
-const shownWidgets = (record: ShareRecord) => {
-    const shown = savedCanvasWidgetsOf(
-        savedOf(
+// (`shownCardsOf`), each with its payload kind.
+const shownWidgets = (record: ShareRecord) =>
+    shownCardsOf({
+        kind: record.kind,
+        saved: savedOf(
             record,
-            pageWidgets(record).map(({ id, turn }) => ({
+            pageWidgets(record).map(({ id, kind, turn }) => ({
                 id,
+                kind,
                 turn: typeof turn === 'number' ? turn : 0,
             })),
         ),
-    );
-
-    return record.kind === 'card' ? shown.slice(0, 1) : shown;
-};
+    });
 
 /** The cards of `pageCards` the share's page shows, in the order its canvas
- *  shows them (`savedCanvasWidgetsOf`, as the embed reads the saved canvas).
- *  A card share shows the first card its canvas shows, and none when that
- *  card is a note. */
+ *  shows them (`shownCardsOf`). A card share shows the first card its canvas
+ *  shows, and none when that card is a note. */
 export const shownPageCards = (record: ShareRecord): PageCard[] => {
     const held = new Map(pageCards(record).map((card) => [card.id, card]));
 
@@ -252,15 +221,8 @@ export const shownPageCards = (record: ShareRecord): PageCard[] => {
 /** The ids of the data cards the share's page shows, held or stored, in the
  *  order of `shownPageCards`. A Library artifact keeps one citation per
  *  such card, in this order, from its publish (`LibraryArtifact.cardCites`). */
-export const shownDataCardIds = (record: ShareRecord): string[] => {
-    const data = new Set(
-        pageWidgets(record).flatMap(({ id, kind }) => (kind === 'text' ? [] : [id])),
-    );
-
-    return shownWidgets(record).flatMap(({ id }) => (data.has(id) ? [id] : []));
-};
-
-export { drawSlotCard } from '../share/cardLoad.ts';
+export const shownDataCardIds = (record: ShareRecord): string[] =>
+    shownWidgets(record).flatMap(({ id, kind }) => (kind === 'text' ? [] : [id]));
 
 const stringsOf = (value: unknown): string[] | undefined =>
     Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : undefined;

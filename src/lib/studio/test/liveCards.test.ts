@@ -292,6 +292,23 @@ test('a live share reaches the client with no data card value, title, source or 
             ref: { component_id: 'cmp_table', revision: 1 },
         },
     ]);
+
+    // A horizontal bar chart keeps its orientation, as the share's payload
+    // holds it, so its held card has the shape the server's has.
+    const bars = sharedViewOf({
+        ...row('canvas', 'live'),
+        data: {
+            ...saved,
+            widgets: saved.widgets.map((widget) =>
+                widget.kind === 'chart'
+                    ? { ...widget, chartType: 'bar', horizontal: true }
+                    : widget,
+            ),
+        },
+    });
+    const [held] = bars.saved.widgets;
+
+    assert.deepEqual(held?.kind === 'chart' && [held.chartType, held.horizontal], ['bar', true]);
 });
 
 test("a live share keeps the user's text, notes, titles, views, layout and pins as stored", () => {
