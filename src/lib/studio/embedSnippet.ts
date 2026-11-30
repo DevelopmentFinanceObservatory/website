@@ -155,3 +155,18 @@ export const embedFallbackOf = (body: unknown): EmbedFallback | null => {
  *  last answer: after a failed ask (null) and an answer that is not
  *  `complete`. */
 export const asksAgain = (fallback: EmbedFallback | null): boolean => !fallback?.complete;
+
+/** What a panel showing text `shown` says of it: nothing for `complete`
+ *  text; `asking` while an ask of the route is in flight or none has ended
+ *  yet, which covers the first render before the ask starts; `unread` once
+ *  an ask has ended, failed or answered short, and none is in flight. */
+export const embedTextNotice = (
+    shown: EmbedFallback,
+    ask: { asking: boolean; settled: boolean },
+): 'asking' | 'unread' | null => {
+    if (shown.complete) {
+        return null;
+    }
+
+    return ask.asking || !ask.settled ? 'asking' : 'unread';
+};

@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { asksAgain, type EmbedFallback, embedFallbackOf, embedSnippet } from '../embedSnippet.ts';
+import {
+    asksAgain,
+    type EmbedFallback,
+    embedFallbackOf,
+    embedSnippet,
+    embedTextNotice,
+} from '../embedSnippet.ts';
 
 const ORIGIN = 'https://developmentfinance.org';
 const FRAME_START = `<iframe src="${ORIGIN}/embed/Ab3dEf7h" width="100%" height="640" style="border:0" title=`;
@@ -126,5 +132,24 @@ for (const [label, fallback, again] of [
 ] satisfies [string, EmbedFallback | null, boolean][]) {
     test(`the dialog asks again after ${label}: ${again}`, () => {
         assert.equal(asksAgain(fallback), again);
+    });
+}
+
+const SHORT = { lines: [], links: [], complete: false };
+
+for (const [label, shown, ask, notice] of [
+    ['short text before its first ask starts', SHORT, { asking: false, settled: false }, 'asking'],
+    ['short text while an ask is in flight', SHORT, { asking: true, settled: false }, 'asking'],
+    ['short text after an ask ended', SHORT, { asking: false, settled: true }, 'unread'],
+    ['short text while a retry is in flight', SHORT, { asking: true, settled: true }, 'asking'],
+    ['complete text', { ...SHORT, complete: true }, { asking: false, settled: false }, null],
+] satisfies [
+    string,
+    EmbedFallback,
+    { asking: boolean; settled: boolean },
+    'asking' | 'unread' | null,
+][]) {
+    test(`the Embed panel's notice for ${label}: ${notice}`, () => {
+        assert.equal(embedTextNotice(shown, ask), notice);
     });
 }

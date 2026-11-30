@@ -21,7 +21,12 @@ import {
     withShareRevision,
 } from '@/lib/studio/embedHost';
 import { clampEmbedHeight } from '@/lib/studio/embedHeight';
-import { type EmbedFallback, embedFallbackPath, embedSnippet } from '@/lib/studio/embedSnippet';
+import {
+    type EmbedFallback,
+    embedFallbackPath,
+    embedSnippet,
+    embedTextNotice,
+} from '@/lib/studio/embedSnippet';
 
 type ImageState = 'idle' | 'writing' | 'written' | 'failed';
 
@@ -111,6 +116,7 @@ const ArtifactEmbed = ({
         embedOpen,
     );
     const shown = asked.fallback ?? embedText;
+    const notice = embedTextNotice(shown, asked);
 
     useEffect(() => {
         if (image !== 'writing' && image !== 'written') {
@@ -244,9 +250,9 @@ const ArtifactEmbed = ({
                         copyLabel={shown.complete ? undefined : 'Copy the short form'}
                     />
                 )}
-                {embedOpen && !shown.complete && (
+                {embedOpen && notice && (
                     <p className={styles.embedText} role="status">
-                        {asked.asking
+                        {notice === 'asking'
                             ? 'Adding the source line. Until it arrives, this is the short form, with the links alone.'
                             : 'The sources could not be read yet, so this is the short form, with the links alone.'}
                     </p>
