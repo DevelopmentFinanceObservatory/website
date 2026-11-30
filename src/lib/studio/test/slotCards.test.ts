@@ -1164,7 +1164,7 @@ test('a slot the cached share lacks is checked against a fresh read of the share
     assert.deepEqual(expired, [record.id]);
 });
 
-test("a card share's later slot, and a slot past the most a share holds, make no share read", async () => {
+test("a card share's other slots, and a slot past the most a share holds, make no share read", async () => {
     const record: ShareRecord = {
         ...sdkRecordOf('live'),
         slots: [1, 2].map((slot) => ({
@@ -1186,6 +1186,39 @@ test("a card share's later slot, and a slot past the most a share holds, make no
 
     assert.deepEqual(await check(deps.shares, 2, null), { code: 'not_found', status: 404 });
     assert.deepEqual(calls, []);
+
+    // A card share whose slot 1 is empty draws its first filled slot, slot 2,
+    // on its page and embed. The check passes slot 2 and answers slots 1 and
+    // 3 from the cache.
+    nextCache.clear();
+
+    const emptyFirst: ShareRecord = {
+        ...record,
+        slots: [
+            { slot: 1, card: null },
+            ...[2, 3].map((slot) => ({
+                slot,
+                card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+            })),
+        ],
+    };
+    const later = depsOf(emptyFirst);
+    const view = await readRecordView(later.deps, emptyFirst, { read: false });
+
+    assert.deepEqual(view.slots, { 'slot-2': 2 });
+    assert.equal(await check(later.deps.shares, 2, null), null);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    later.calls.length = 0;
+
+    for (const slot of [1, 3]) {
+        assert.deepEqual(
+            await check(later.deps.shares, slot, null),
+            { code: 'not_found', status: 404 },
+            `slot ${slot}`,
+        );
+    }
+
+    assert.deepEqual(later.calls, []);
 });
 
 test('a share read that fails passes an unpinned slot read and refuses a pinned one', async (t) => {

@@ -85,12 +85,13 @@ type SlotRefusal = { card: string | null; status: number | undefined; code: stri
  * shows, held or stored, in page order (`shownDataCardIds`), which find
  * each card's citation in the artifact's `cardCites`. `single` says whether
  * the share is a card share, whose one chart stands for the whole artifact
- * and whose page draws from slot 1 alone, true for a share of no cards,
- * `snapshot` whether it is a snapshot, and `snapshotAt`, for a snapshot,
- * whose slots keep their frames, the time it was made. `embed` is the plan
- * of the text after the share's embed frame (`embedPlanOf`), null for a
- * share the Library does not publish. `revision` is the revision of the
- * share record read (0 for no share), and `readAt` when it was read, in
+ * and whose page draws its one card alone (`pageCards`), the card of its
+ * first filled slot for a share made through the SDK, true for a share of
+ * no cards, `snapshot` whether it is a snapshot, and `snapshotAt`, for a
+ * snapshot, whose slots keep their frames, the time it was made. `embed` is
+ * the plan of the text after the share's embed frame (`embedPlanOf`), null
+ * for a share the Library does not publish. `revision` is the revision of
+ * the share record read (0 for no share), and `readAt` when it was read, in
  * milliseconds since the epoch. Plain JSON, so the cache can hold it.
  */
 export type ShareCards = {
@@ -357,11 +358,13 @@ const freshShareCards = async (backend: SharesBackend, shareId: string): Promise
  * slot. A slot the cached entry lacks is checked against the share read
  * once more, outside the cache, since a share replaced in dfo-apis can have
  * gained slots since the entry was read, unless the entry was read during
- * this check or is a card share (`single`), whose kind never changes and
- * whose page draws from slot 1 alone. When that read has the slot, `expire`
- * expires the share's entries, so the next request reads the new entry. A
- * slot neither read has, such as a card share's later slots, or a share
- * dfo-apis does not have, is 404 `not_found`, and a refusal the entry holds
+ * this check or is a card share (`single`) whose entry holds its one card:
+ * the share's kind never changes, and its page, its embed and every card
+ * route draw that card alone (`pageCards`), whichever slot holds it. When
+ * that read has the slot, `expire` expires the share's entries, so the next
+ * request reads the new entry. A slot neither read has, such as a card
+ * share's other slots, or a share dfo-apis does not have, is 404
+ * `not_found`, and a refusal the entry holds
  * answers as `refusalFailure` maps it. A read of the share that fails
  * throws for a pinned request; an unpinned request is logged as
  * `share_slot_check_unavailable` and passes, so an outage leaves a slot's
@@ -401,7 +404,7 @@ export const cachedSlotCheck =
                 !share.refused &&
                 !slotCardOf(share) &&
                 share.readAt < started &&
-                !(share.single && slot > 1);
+                !(share.single && share.slotCards.length > 0);
 
             if (stale) {
                 share = await untilAborted(freshShareCards(shares, shareId), shares.signal);

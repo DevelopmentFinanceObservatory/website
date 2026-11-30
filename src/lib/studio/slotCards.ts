@@ -229,7 +229,7 @@ export const shownPageCards = (record: ShareRecord): PageCard[] => {
  *  served nowhere, and every card a conversation or canvas share holds for a
  *  slot, a share slotted under an older rule included. The share page, the
  *  embed and every route that serves a slot read a share's slots through
- *  these cards alone (`sharedViewOfRecord`, `cachedSlotCheck`). */
+ *  these cards alone (`readRecordView`, `cachedSlotCheck`). */
 export const pageCards = (record: ShareRecord): PageCard[] =>
     record.kind === 'card' ? shownPageCards(record) : heldPageCards(record);
 
@@ -421,11 +421,13 @@ const drawnWidget = (load: CardLoad): Widget | null =>
     load.state === 'drawn' || load.state === 'absent' ? (load.widget ?? null) : null;
 
 /**
- * A Studio share from dfo-apis, as its page passes it to the client. Every
- * held card has its slot's revision as `ref`, and `slots` names each one's
- * slot. A share whose payload holds no widgets shows one card per filled
- * slot. The view holds only the slotted cards of `pageCards`, so a card
- * share's page draws its first card alone.
+ * A Studio share from dfo-apis, as its page passes it to the client before
+ * it adds the address the share is cited by. Every held card of a filled
+ * slot has that slot's card as `ref`, and `slots` names each one's slot. A
+ * share whose payload holds no widgets has one card per filled slot. Of the
+ * cards that name a slot, the view holds only those of `pageCards`, so a
+ * card share's page and embed draw its one card, the card of its first
+ * filled slot for a share made through the SDK, and no other slot's card.
  * `served` names the card each slot read drew (`ServedCard`): the
  * component, revision and frame the slot served, which the card's download
  * and data link name, so the file holds the values the card shows.
@@ -440,12 +442,13 @@ const drawnWidget = (load: CardLoad): Widget | null =>
  * time; a card is left out when no entry matches or a page it needs cannot
  * be read. A snapshot's reads share `deadlineMs`, and a read not done by
  * then is stopped, so a queued read that has not started makes no request.
- * A snapshot card whose read fails or is not done by then stays held and is
- * named in `undrawn`, so the browser asks the refresh route for it, and the
- * failure is logged. `pins` names the card and frame the record pins for
- * each undrawn card, which its refresh URL carries for the route to check
- * the slot's answer against. With `read: false` a snapshot's cards stay
- * held too and no history is read, for a caller that reads the slots itself.
+ * A snapshot card whose read fails, is not done by then or draws nothing,
+ * such as a slot that recorded no frame, stays held and is named in
+ * `undrawn`, so the browser asks the refresh route for it, and a failure is
+ * logged. `pins` names the card and frame the record pins for each undrawn
+ * card, which its refresh URL carries for the route to check the slot's
+ * answer against. With `read: false` a snapshot's cards stay held too and
+ * no history is read, for a caller that reads the slots itself.
  * A snapshot's frames never change, so a second view within the cache's
  * period makes no slot read.
  *
@@ -460,12 +463,13 @@ const drawnWidget = (load: CardLoad): Widget | null =>
  * under `waitUntil` to fill the cache until `fillMs` after the reads
  * started, and is stopped then.
  *
- * A card `pins` names, by payload id, as an embed's `?pin=` does, asks for
- * that card and frame. `record` is read fresh for each view, and the pin is
- * read (`named`, keyed by its card, revision and frame) only when it names
- * the card the record holds in the card's slot, component and revision
- * (`holdsPin`), so no cached frame of a card the slot has since replaced is
- * drawn. A pin the record does not hold, or that the slot refuses or
+ * A live card `pins` names, by payload id, as an embed's `?pin=` does, asks
+ * for that card and frame; a snapshot's cards draw the frames its record
+ * pins and take no pin. `record` is the caller's fresh read of the share,
+ * and the pin is read (`named`, keyed by its card, revision and frame) only
+ * when it names the card the record holds in the card's slot, component and
+ * revision (`holdsPin`), so no cached frame of a card the slot has since
+ * replaced is drawn. A pin the record does not hold, or that the slot refuses or
  * answers with another card or frame, is lost and logged as a warning, and
  * `pinPolicy` says what the card shows: `follow` draws the slot's live
  * card, as the refresh route's fallback does; `hold` names the card in
@@ -518,8 +522,8 @@ export const readRecordView = async (
             return [widget as unknown as Widget];
         }
 
-        // A card share shows its first card alone, so the page draws no
-        // other slot's card.
+        // A card share shows its one card alone (`pageCards`), so the page
+        // draws no other slot's card.
         if (page.slot !== null && !paged.has(page.id)) {
             return [];
         }
