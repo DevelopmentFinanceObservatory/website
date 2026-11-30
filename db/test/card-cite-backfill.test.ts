@@ -212,3 +212,28 @@ test('a row whose citations change after they are read is left as the other writ
     assert.deepEqual([code, outcomes], [1, { raced: 'changed' }]);
     assert.deepEqual((await stored(admin, 'raced'))?.card_cites, theirs);
 });
+
+test('only dfo-apis not_found counts as a missing share; any other 404 is retried', async (t) => {
+    const { admin, runtime, insert } = await setUp(t);
+    const answers: Record<string, () => Response> = {
+        Shgone00: () => Response.json({ code: 'not_found' }, { status: 404 }),
+        Shproxy0: () => new Response('<html>Not Found</html>', { status: 404 }),
+        Shother0: () => Response.json({ code: 'no_route' }, { status: 404 }),
+    };
+    const ids = { gone: 'Shgone00', proxy: 'Shproxy0', other: 'Shother0' };
+
+    for (const id of Object.keys(ids)) {
+        await insert(id, [cite('Debt')]);
+    }
+
+    const { backend } = backendOf(answers);
+    const { code, outcomes, lines } = await run(runtime, backend, true);
+
+    assert.deepEqual(outcomes, { gone: 'share_gone', proxy: 'unreadable', other: 'unreadable' });
+    assert.equal(code, 1);
+    assert.equal(lines.at(-1)?.faults, 2);
+
+    for (const id of Object.keys(ids)) {
+        assert.deepEqual((await stored(admin, id))?.card_cites, [cite('Debt')]);
+    }
+});

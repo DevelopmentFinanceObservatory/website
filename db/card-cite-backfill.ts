@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import { readShare, SharesError, type SharesBackend } from '../src/lib/chat/apisShares.ts';
+import { readShareRecord, SharesError, type SharesBackend } from '../src/lib/chat/apisShares.ts';
 import { shownDataCardIds } from '../src/lib/studio/slotCards.ts';
 import { type LibraryCardCite, libraryArtifact } from './schema.ts';
 
@@ -41,7 +41,7 @@ export type CiteRow = {
  * their cards. `would_write`: a dry run that would write them. `keyed`:
  * every citation names its card already. `empty`: it holds no citation.
  * `mixed`: some citations name a card and some do not. `share_gone`:
- * dfo-apis holds no share under its id. `unreadable`: its share or the cards
+ * dfo-apis answers `not_found` for its share's id. `unreadable`: its share or the cards
  * its page shows could not be read. `count_mismatch`: its share shows a
  * different number of data cards than it holds citations. `duplicate_ids`:
  * its share's page shows one card id more than once, so a place does not
@@ -144,14 +144,14 @@ const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
     let ids: string[];
 
     try {
-        const share = await readShare(backend, row.shareId);
-
-        if (!share) {
+        ids = shownDataCardIds(await readShareRecord(backend, row.shareId));
+    } catch (error) {
+        // Only dfo-apis' own `not_found` answer means the share is gone; a 404
+        // from a proxy or a wrong base URL carries another code and is retried.
+        if (error instanceof SharesError && error.status === 404 && error.code === 'not_found') {
             return { outcome: 'share_gone' };
         }
 
-        ids = shownDataCardIds(share);
-    } catch (error) {
         return {
             outcome: 'unreadable',
             detail: {
