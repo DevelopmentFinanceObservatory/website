@@ -752,11 +752,43 @@ test('library store', async (t) => {
             const sharePage = pageAt(`/s/${made.shareId}`);
             const cited = (shareId: string) => citableAddressOf(shareId);
 
+            // The SQL each read sends, from src/lib/db's bounded lookup pool.
+            const { libraryLookupPool } = globalThis as unknown as { libraryLookupPool: Pool };
+            const query = sub.mock.method(libraryLookupPool, 'query');
+            const sent = async (read: () => Promise<unknown>) => {
+                query.mock.resetCalls();
+                await read();
+
+                return query.mock.calls.map(({ arguments: [config] }) =>
+                    typeof config === 'string' ? config : (config as { text: string }).text,
+                );
+            };
+
             process.env.LIBRARY_ENABLED = 'true';
-            assert.equal(await cited(made.shareId), libraryPage);
+            // The address reads the slug alone, and the embed text reads the
+            // artifact's stored citations in the same read as its slug.
+            const addressSql = await sent(async () =>
+                assert.equal(await cited(made.shareId), libraryPage),
+            );
+            const embedSql = await sent(async () =>
+                assert.deepEqual(await citedShareOf(made.shareId), {
+                    citeAs: libraryPage,
+                    cardCites,
+                }),
+            );
+
+            assert.deepEqual(
+                [addressSql, embedSql].map((texts) => [
+                    texts.length,
+                    texts.some((text) => text.includes('"card_cites"')),
+                ]),
+                [
+                    [1, false],
+                    [1, true],
+                ],
+            );
+            query.mock.restore();
             assert.equal(await cited('ShareNone'), pageAt('/s/ShareNone'));
-            // The embed text reads the artifact's stored citations in the same read.
-            assert.deepEqual(await citedShareOf(made.shareId), { citeAs: libraryPage, cardCites });
             assert.deepEqual(await citedShareOf('ShareNone'), {
                 citeAs: pageAt('/s/ShareNone'),
                 cardCites: null,
@@ -815,34 +847,39 @@ test('library store', async (t) => {
         },
     );
 
-    // The lookup runs on the bounded lookup pool, so Postgres stops it while
-    // the table is locked, before the page's deadline, and the connection
-    // returns to the pool.
-    await t.test(
-        'an artifact lookup on a locked table stops at the statement timeout',
-        async () => {
-            const locker = await database.adminPool().connect();
+    // The lookups run on the bounded lookup pool, so Postgres stops each
+    // while the table is locked, before the page's deadline, and the
+    // connection returns to the pool.
+    for (const [name, lookup] of [
+        ['slug', (shareId: string) => store.publishedSlugOfShare(shareId)],
+        ['artifact', (shareId: string) => store.publishedArtifactOfShare(shareId)],
+    ] as const) {
+        await t.test(
+            `a ${name} lookup on a locked table stops at the statement timeout`,
+            async () => {
+                const locker = await database.adminPool().connect();
 
-            try {
-                await locker.query('begin');
-                await locker.query('lock table library_artifact in access exclusive mode');
+                try {
+                    await locker.query('begin');
+                    await locker.query('lock table library_artifact in access exclusive mode');
 
-                const outcome = await Promise.race([
-                    store.publishedArtifactOfShare('ShareLocked').then(
-                        () => 'answered',
-                        (error: unknown) =>
-                            error instanceof Error
-                                ? Reflect.get(Reflect.get(error, 'cause') ?? error, 'code')
-                                : error,
-                    ),
-                    new Promise((resolve) => setTimeout(() => resolve('still waiting'), 5_000)),
-                ]);
+                    const outcome = await Promise.race([
+                        lookup('ShareLocked').then(
+                            () => 'answered',
+                            (error: unknown) =>
+                                error instanceof Error
+                                    ? Reflect.get(Reflect.get(error, 'cause') ?? error, 'code')
+                                    : error,
+                        ),
+                        new Promise((resolve) => setTimeout(() => resolve('still waiting'), 5_000)),
+                    ]);
 
-                assert.equal(outcome, '57014');
-            } finally {
-                await locker.query('rollback');
-                locker.release();
-            }
-        },
-    );
+                    assert.equal(outcome, '57014');
+                } finally {
+                    await locker.query('rollback');
+                    locker.release();
+                }
+            },
+        );
+    }
 });

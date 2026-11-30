@@ -31,6 +31,7 @@ import { type CardStatement, cardStatementOf, hasRows, sourceLineOf } from '../s
 import { type CardCredit, pinnedCsvHref } from '../share/cardDisclosure.ts';
 import {
     cachedCardValues,
+    type CardLoad,
     type FailedLoad,
     isReadFailure,
     loadCards,
@@ -86,17 +87,18 @@ const targetOf = (
     return slot === undefined ? null : slotTargetOf(record, slot);
 };
 
-// What a card with `info` and `values` states, or null. A card whose info
-// or values cannot be read is logged and states nothing.
+// What card `id` of share `shareId` states from its `info` and `values`,
+// or null. A card whose info or values cannot be read is logged and states
+// nothing.
 const drawnOf = (
-    record: ShareRecord,
-    widget: Widget,
+    shareId: string,
+    id: string,
     { info, values }: { info: CardInfo | undefined; values: CardValues },
     target: SlotTarget | null,
 ): EmbedCard | null => {
     try {
         return {
-            id: widget.id,
+            id,
             state: 'drawn',
             text: cardStatementOf(info),
             rows: hasRows(values),
@@ -104,8 +106,8 @@ const drawnOf = (
         };
     } catch (error) {
         console.error('embed_fallback_card_failed', {
-            share: record.id,
-            card: widget.id,
+            share: shareId,
+            card: id,
             error: String(error),
         });
 
@@ -123,6 +125,49 @@ const failedDraw = (record: ShareRecord, widget: Widget, error: unknown): Failed
     });
 
     return { state: 'unavailable', code: 'draw_failed' };
+};
+
+// The info and values a drawn or stored card holds, or null for a note or a
+// card with no data (`holdsData`).
+const heldValuesOf = (widget: Widget): { info: CardInfo | undefined; values: CardValues } | null =>
+    widget.kind !== 'text' && widget.data ? { info: widget.info, values: widget.data } : null;
+
+// Whether `load` is a read that missed its batch's deadline.
+const isLate = (load: CardLoad | ValuesLoad): boolean =>
+    load.state === 'unavailable' && load.code === 'page_deadline';
+
+/** What the text knows of data card `id` of share `shareId`, which reads
+ *  `target`, from its load: the Library page's drawn card (`cachedCardLoad`)
+ *  or the route's info and values (`cachedCardValues`). It gives what the
+ *  card states (`drawnOf`), nothing to state, a refusal for good, or nothing
+ *  yet, for a read that failed, ran late or was never made (`load`
+ *  undefined). The route and the Library page both read a card's load
+ *  through it. */
+export const embedCardOf = (
+    shareId: string,
+    id: string,
+    target: SlotTarget,
+    load: CardLoad | ValuesLoad | undefined,
+): EmbedCard => {
+    if (!load || isLate(load)) {
+        return { id, state: 'unavailable', target };
+    }
+
+    switch (load.state) {
+        case 'drawn': {
+            const held = heldValuesOf(load.widget);
+
+            return (held && drawnOf(shareId, id, held, target)) ?? { id, state: 'settled' };
+        }
+        case 'valued':
+            return drawnOf(shareId, id, load, target) ?? { id, state: 'settled' };
+        case 'absent':
+            return { id, state: 'settled' };
+        case 'refused':
+            return { id, state: 'refused' };
+        case 'unavailable':
+            return { id, state: 'unavailable', target };
+    }
 };
 
 // The cards `record`'s embed draws (`embedCardsOf`), each slotted one read
@@ -183,40 +228,25 @@ const embedCards = async (
     return shown.map(({ widget, target }): EmbedCard => {
         const { id } = widget;
         const settled = { id, state: 'settled' } as const;
-        const unavailable = { id, state: 'unavailable', target } as const;
 
         if (!isLiveDataCard(widget)) {
             return settled;
         }
 
         if (!target) {
-            return (
-                (widget.kind !== 'text' &&
-                    widget.data &&
-                    drawnOf(record, widget, { info: widget.info, values: widget.data }, null)) ||
-                settled
-            );
+            const held = heldValuesOf(widget);
+
+            return (held && drawnOf(record.id, id, held, null)) ?? settled;
         }
 
         const load = byId.get(widget.id);
 
-        if (!load || (load.state === 'unavailable' && load.code === 'page_deadline')) {
-            // A late read: `lateLoad` logs what it gives.
-            return unavailable;
+        // A late read is logged by `lateLoad` when it ends.
+        if (load && !isLate(load)) {
+            logged({ widget, target }, load);
         }
 
-        logged({ widget, target }, load);
-
-        switch (load.state) {
-            case 'valued':
-                return drawnOf(record, widget, load, target) ?? settled;
-            case 'absent':
-                return settled;
-            case 'refused':
-                return { id, state: 'refused' };
-            case 'unavailable':
-                return unavailable;
-        }
+        return embedCardOf(record.id, id, target, load);
     });
 };
 

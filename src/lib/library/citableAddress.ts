@@ -3,7 +3,7 @@ import 'server-only';
 import type { LibraryCardCite } from './artifact.ts';
 import { artifactPath } from './artifact.ts';
 import { libraryEnabled } from './enabled.ts';
-import { publishedArtifactOfShare, type PublishedShare } from './store.ts';
+import { publishedArtifactOfShare, publishedSlugOfShare, type PublishedShare } from './store.ts';
 import { CITE_LOOKUP_DEADLINE_MS } from '../share/readBudgets.ts';
 import { SITE_ORIGIN } from '../site.ts';
 import { sharePath } from '../studio/shareData.ts';
@@ -18,6 +18,7 @@ import { sharePath } from '../studio/shareData.ts';
  */
 
 type ArtifactOf = (shareId: string) => Promise<PublishedShare | null>;
+type SlugOf = (shareId: string) => Promise<string | null>;
 
 /** The address share `shareId` is cited by: its Library page
  *  (`/library/<slug>`) when `slug` names the artifact on show that holds the
@@ -30,22 +31,20 @@ export const citableAddress = (shareId: string, slug: string | null): string =>
  *  null when no artifact stands for it. */
 export type CitedShare = { citeAs: string; cardCites: readonly LibraryCardCite[] | null };
 
-/**
- * How share `shareId` is cited, read from the Library's table: its Library
- * page and the artifact's stored citations when a published artifact holds
- * the share and the Library is open to everyone (LIBRARY_ENABLED), else its
- * own page and no citations. A closed Library's page answers 404 to a
- * reader, so it is no address to cite. A read that fails or runs past
- * `CITE_LOOKUP_DEADLINE_MS` logs one warning and answers the share's own
- * page, so a database fault leaves `/s/<id>`, `/embed/<id>`,
- * `/s/<id>/data.csv` and the embed text up and on time. The answer never
- * rejects.
- */
-export const citedShareOf = async (
-    shareId: string,
-    artifactOf: ArtifactOf = publishedArtifactOfShare,
-): Promise<CitedShare> => {
-    const own = { citeAs: citableAddress(shareId, null), cardCites: null };
+/** How share `shareId` is cited when `artifact`, the artifact on show that
+ *  holds it, stands for it, and when none does (null). */
+export const citedBy = (shareId: string, artifact: PublishedShare | null): CitedShare =>
+    artifact === null
+        ? { citeAs: citableAddress(shareId, null), cardCites: null }
+        : { citeAs: citableAddress(shareId, artifact.slug), cardCites: artifact.cardCites };
+
+// What `read` answers for share `shareId` while the Library is open to
+// everyone (LIBRARY_ENABLED), else `own`. A closed Library's page answers
+// 404 to a reader, so it is no address to cite. A read that fails or runs
+// past `CITE_LOOKUP_DEADLINE_MS` logs one warning and answers `own`, so a
+// database fault leaves `/s/<id>`, `/embed/<id>`, `/s/<id>/data.csv` and
+// the embed text up and on time. The answer never rejects.
+const whileOpen = async <T>(shareId: string, read: () => Promise<T>, own: T): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
         timer = setTimeout(
@@ -55,13 +54,9 @@ export const citedShareOf = async (
     });
 
     try {
-        // A lookup that settles after the deadline settles unobserved: the
+        // A read that settles after the deadline settles unobserved: the
         // race has already handled its rejection.
-        const artifact = libraryEnabled() ? await Promise.race([artifactOf(shareId), late]) : null;
-
-        return artifact === null
-            ? own
-            : { citeAs: citableAddress(shareId, artifact.slug), cardCites: artifact.cardCites };
+        return libraryEnabled() ? await Promise.race([read(), late]) : own;
     } catch (error) {
         console.warn('library_citable_address_unavailable', {
             share: shareId,
@@ -74,8 +69,31 @@ export const citedShareOf = async (
     }
 };
 
-/** The address share `shareId` is cited by (`citedShareOf`). */
-export const citableAddressOf = async (
+/**
+ * How share `shareId` is cited (`citedBy`), read from the Library's table:
+ * its Library page and the artifact's stored citations when a published
+ * artifact holds the share and the Library is open, else its own page and
+ * no citations (`whileOpen`). For the embed text, which credits a card by
+ * its stored citation.
+ */
+export const citedShareOf = async (
     shareId: string,
     artifactOf: ArtifactOf = publishedArtifactOfShare,
-): Promise<string> => (await citedShareOf(shareId, artifactOf)).citeAs;
+): Promise<CitedShare> =>
+    whileOpen(
+        shareId,
+        async () => citedBy(shareId, await artifactOf(shareId)),
+        citedBy(shareId, null),
+    );
+
+/** The address share `shareId` is cited by (`citableAddress`), read from the
+ *  Library's table as `citedShareOf` reads it, by the artifact's slug alone. */
+export const citableAddressOf = async (
+    shareId: string,
+    slugOf: SlugOf = publishedSlugOfShare,
+): Promise<string> =>
+    whileOpen(
+        shareId,
+        async () => citableAddress(shareId, await slugOf(shareId)),
+        citableAddress(shareId, null),
+    );

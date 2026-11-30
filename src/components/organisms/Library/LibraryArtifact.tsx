@@ -110,9 +110,9 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
  * when published, one period for a card and the earliest and latest for a
  * canvas.
  *
- * `pageFallback` is the embed code's text until its route answers: the link
- * to the page the share is cited by alone (`embedPageFallback`). `origin` is
- * the site's own, for the citation.
+ * `embedText` is the text after the embed frame the page read from its card
+ * loads (`libraryPageData`), which the Embed panel completes from its route
+ * when it is not `complete`. `origin` is the site's own, for the citation.
  * `accessed` is the day the page was rendered, which the citation names. `replacements` gives an admin
  * the Edit button under the two actions, with the artifacts on show its
  * Delete can name as the replacement.
@@ -120,14 +120,14 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
 const LibraryArtifact = ({
     artifact,
     chartData,
-    pageFallback,
+    embedText,
     origin,
     accessed,
     replacements,
 }: {
     artifact: Artifact;
     chartData: readonly ChartData[];
-    pageFallback: EmbedFallback;
+    embedText: EmbedFallback;
     origin: string;
     accessed: Date;
     replacements?: readonly ReplacementChoice[];
@@ -193,7 +193,7 @@ const LibraryArtifact = ({
                             canvas={artifact.kind === 'canvas'}
                             pins={embedPinsOf(chartData)}
                             download={rowDownload}
-                            pageFallback={pageFallback}
+                            embedText={embedText}
                         />
                     )}
                     {chartData.map((data) => (

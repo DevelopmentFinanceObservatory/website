@@ -20,7 +20,7 @@ import { DATASET_FRAME, MOVED_FRAME, slotRead } from './fixtures/component-read.
 import describedChart from './fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 
 const { disclosureOfView, shareCsvAlias } = await import('../shareData.ts');
-const { libraryCsvResponse } = await import('../../library/chartData.ts');
+const { libraryCsvResponse, libraryPageData } = await import('../../library/chartData.ts');
 const { embedFallbackResponse } = await import('../embedFallback.ts');
 const { citableAddress } = await import('../../library/citableAddress.ts');
 const { SITE_ORIGIN } = await import('../../site.ts');
@@ -1713,6 +1713,135 @@ test("a card share's embed text credits a refused card by its stored citation, a
         assert.deepEqual(
             (await fallbackOf(record, reply, { cited: citedBy('library-page', cardCites) })).body,
             body,
+            label,
+        );
+    }
+});
+
+// The Library page reads the text after the embed frame from its own card
+// loads (`libraryPageData`), so its Embed panel's first code carries the
+// route's text. A card the page reads no slot for leaves the page's text
+// short and not complete, and the panel asks the route for the rest.
+test('the Library page builds the embed text the route answers, from its own card loads', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+
+    const oecd = {
+        sources: ['OECD CRS'],
+        title: 'Health ODA',
+        credits: [{ key: 'OECD CRS', name: 'OECD CRS' }],
+    };
+    const libraryCsv = `${LIBRARY_PAGE}/data.csv`;
+    const [refused] = undrawn;
+    const failed = () =>
+        Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 });
+    const withStored = recordOf({
+        slots: [1],
+        widgets: [stored('kept', 7), slotted('c1', 1)],
+    });
+
+    for (const [label, record, reply, cited, page, route] of [
+        [
+            'a snapshot card share on an open Library',
+            recordOf({ kind: 'card' }),
+            drawn,
+            citedBy('library-page'),
+            {
+                lines: [LEAD, SOURCE_LINE],
+                links: [
+                    { ...PAGE_LINK, href: LIBRARY_PAGE },
+                    {
+                        label: 'CSV',
+                        href: `${libraryCsv}?${new URLSearchParams({
+                            component_id: CARD.component_id,
+                            revision: String(CARD.revision),
+                            ...DATASET_FRAME,
+                        })}`,
+                    },
+                ],
+                complete: true,
+            },
+            null,
+        ],
+        [
+            "a live card share in an admin's preview",
+            recordOf({ kind: 'card', mode: 'live' }),
+            drawn,
+            citedBy(null),
+            {
+                lines: [SOURCE_LINE],
+                links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+                complete: true,
+            },
+            null,
+        ],
+        [
+            'a live canvas whose refused card a stored citation credits',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? refused() : drawn()),
+            citedBy('library-page', [oecd, oecd]),
+            {
+                lines: ['Sources: OECD CRS and World Development Indicators (CC BY 4.0).'],
+                links: [LIBRARY_LATEST],
+                complete: true,
+            },
+            null,
+        ],
+        [
+            'a card share whose read fails',
+            recordOf({ kind: 'card', mode: 'live' }),
+            failed,
+            citedBy('library-page'),
+            {
+                lines: [],
+                links: [LIBRARY_LATEST, { label: 'CSV', href: libraryCsv }],
+                complete: false,
+            },
+            null,
+        ],
+        [
+            'a canvas with a stored card, which the page reads no slot for',
+            withStored,
+            drawn,
+            citedBy('library-page'),
+            { lines: [], links: [{ ...PAGE_LINK, href: LIBRARY_PAGE }], complete: false },
+            {
+                lines: [SOURCE_LINE],
+                links: [{ ...PAGE_LINK, href: LIBRARY_PAGE }],
+                complete: true,
+            },
+        ],
+    ] satisfies [
+        string,
+        ShareRecord,
+        (slot: number) => Response,
+        ReturnType<typeof citedBy>,
+        object,
+        object | null,
+    ][]) {
+        nextCache.clear();
+
+        const { embedText } = await libraryPageData(
+            apisOf({ record, reply }).deps.shares,
+            {
+                slug: 'library-page',
+                shareId: SHARE,
+                title: 'Health spending',
+                description: '',
+                sources: [],
+            },
+            SITE_ORIGIN,
+            await cited(),
+        );
+
+        nextCache.clear();
+
+        assert.deepEqual(
+            { page: embedText, route: (await fallbackOf(record, reply, { cited })).body },
+            { page, route: route ?? page },
             label,
         );
     }

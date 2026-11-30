@@ -68,13 +68,14 @@ const useFrameHeight = (frameRef: React.RefObject<HTMLIFrameElement | null>) => 
  * A canvas has no one card to download or photograph and offers neither;
  * each card's data section carries its download. Embed shows the code
  * that puts the share on another page, at its content's natural height plus
- * the embed's live strip. Opening Embed asks the share's embed text route
- * (`embedFallbackPath`, lib/studio/embedFallback) for the text and links a
- * host page keeps in its own HTML, shows `pageFallback` (the link to the
- * artifact's page alone, `embedPageFallback`) meanwhile and when the route
- * fails, and swaps in the answer when it lands. A failed or incomplete
- * answer is asked again on the next opening and after a few seconds
- * (`useEmbedFallback`).
+ * the embed's live strip, then `embedText`, the text and links a host page
+ * keeps in its own HTML, which the page read from its card loads. When
+ * `embedText` is not `complete`, opening Embed asks the share's embed text
+ * route (`embedFallbackPath`, lib/studio/embedFallback) for it and swaps in
+ * the answer when it lands. A failed or incomplete answer is asked again on
+ * the next opening and after a few seconds (`useEmbedFallback`). While the
+ * text is not complete, the code is its short form, the links without the
+ * source line, and the panel and the Copy button say so.
  */
 const ArtifactEmbed = ({
     shareId,
@@ -82,7 +83,7 @@ const ArtifactEmbed = ({
     canvas,
     pins,
     download,
-    pageFallback,
+    embedText,
     className,
 }: {
     shareId: string;
@@ -94,7 +95,7 @@ const ArtifactEmbed = ({
         href: string;
         name: string;
     } | null;
-    pageFallback: EmbedFallback;
+    embedText: EmbedFallback;
     className: string;
 }) => {
     const frameRef = useRef<HTMLIFrameElement>(null);
@@ -105,7 +106,11 @@ const ArtifactEmbed = ({
     const [contentHeight, setContentHeight] = useState<number | null>(null);
     const frameHeight = useFrameHeight(frameRef);
     const embedId = useId();
-    const asked = useEmbedFallback(embedFallbackPath(shareId), embedOpen);
+    const asked = useEmbedFallback(
+        embedText.complete ? null : embedFallbackPath(shareId),
+        embedOpen,
+    );
+    const shown = asked.fallback ?? embedText;
 
     useEffect(() => {
         if (image !== 'writing' && image !== 'written') {
@@ -233,13 +238,18 @@ const ArtifactEmbed = ({
                             origin,
                             id: shareId,
                             title,
-                            fallback: asked.fallback ?? pageFallback,
+                            fallback: shown,
                             height: snippetHeight,
                         })}
+                        copyLabel={shown.complete ? undefined : 'Copy the short form'}
                     />
                 )}
-                {embedOpen && asked.asking && (
-                    <p className={styles.embedText}>Adding the source and links…</p>
+                {embedOpen && !shown.complete && (
+                    <p className={styles.embedText} role="status">
+                        {asked.asking
+                            ? 'Adding the source line. Until it arrives, this is the short form, with the links alone.'
+                            : 'The sources could not be read yet, so this is the short form, with the links alone.'}
+                    </p>
                 )}
             </div>
         </>

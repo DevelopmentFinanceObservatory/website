@@ -56,6 +56,9 @@ import {
 import { cachedCardLoad, type CardLoad, isReadFailure, loadCards } from '../share/cardLoad.ts';
 import { REVALIDATE_SECONDS } from '../share/readBudgets.ts';
 import { formatPeriod } from '../studio/period.ts';
+import type { EmbedFallback } from '../studio/embedSnippet.ts';
+import { type EmbedCard, embedCardOf, embedFallbackFor } from '../studio/embedFallback.ts';
+import type { CitedShare } from './citableAddress.ts';
 import { problem } from '../proxy/problem.ts';
 import {
     pinInvalidResponse,
@@ -407,6 +410,48 @@ export const libraryChartsOf = (
     });
 };
 
+/** What the Library page reads of its artifact (`libraryPageData`): what it
+ *  shows of each data card (`libraryChartData`), and the text after the
+ *  share's embed frame, or null when the share's read failed or ran late. */
+export type LibraryPageData = { charts: LibraryChartData[]; embedText: EmbedFallback | null };
+
+// The text after the embed frame of the share `cards` reads, cited as
+// `cited` says, from each card's `loads` (`embedFallbackFor`, as the share's
+// embed text route answers it). The embed draws the data cards
+// `cards.dataIds` names; a text card states nothing. A data card the page
+// reads no slot for, such as a stored card, counts as unread, so the text
+// is not `complete` and the browser asks the route.
+const shareEmbedText = (
+    shareId: string,
+    cards: ShareCards,
+    loads: readonly CardLoad[],
+    cited: CitedShare,
+): EmbedFallback | null => {
+    if (cards.refused) {
+        return null;
+    }
+
+    const read = new Map(cards.cards.map((card, index) => [card.id, { card, load: loads[index] }]));
+    const embedCards = cards.dataIds.map((id): EmbedCard => {
+        const found = read.get(id);
+
+        return found
+            ? embedCardOf(shareId, id, found.card.target, found.load)
+            : { id, state: 'unavailable', target: null };
+    });
+
+    return embedFallbackFor(
+        {
+            id: shareId,
+            kind: cards.single ? 'card' : 'canvas',
+            mode: cards.snapshot ? 'snapshot' : 'live',
+            dataIds: cards.dataIds,
+        },
+        embedCards,
+        cited,
+    );
+};
+
 /**
  * What the page shows of each data card a Library artifact shows (`libraryChartsOf`), from each card's
  * load (`cachedCardLoad`), in page order. Each table is cut to the rows `withRowBudget` keeps. A
@@ -422,18 +467,36 @@ export const libraryChartData = async (
     backend: SharesBackend,
     artifact: ChartArtifact,
     origin: string,
+    options: PageReadOptions = {},
+): Promise<LibraryChartData[]> =>
+    (await libraryPageData(backend, artifact, origin, null, options)).charts;
+
+type PageReadOptions = {
+    deadlineMs?: number;
+    fillMs?: number;
+    waitUntil?: (pending: Promise<unknown>) => void;
+    seenRevision?: number;
+};
+
+/**
+ * `libraryChartData`, and from the same card loads the text after the
+ * share's embed frame, cited as `cited` says, which the share's embed text
+ * route answers for those loads (`embedFallbackFor`). A card whose read
+ * failed or ran late leaves the text short and not `complete`. The text is
+ * null without `cited`, and when the share's read failed or ran late.
+ */
+export const libraryPageData = async (
+    backend: SharesBackend,
+    artifact: ChartArtifact,
+    origin: string,
+    cited: CitedShare | null,
     {
         deadlineMs = PAGE_DEADLINE_MS,
         fillMs = FILL_DEADLINE_MS,
         waitUntil,
         seenRevision,
-    }: {
-        deadlineMs?: number;
-        fillMs?: number;
-        waitUntil?: (pending: Promise<unknown>) => void;
-        seenRevision?: number;
-    } = {},
-): Promise<LibraryChartData[]> => {
+    }: PageReadOptions = {},
+): Promise<LibraryPageData> => {
     const { shareId } = artifact;
     const started = Date.now();
     const unavailable = (code: string, card?: string) => {
@@ -474,7 +537,7 @@ export const libraryChartData = async (
             );
             unavailable('page_deadline');
 
-            return [];
+            return { charts: [], embedText: null };
         }
 
         const loads = await loadCards(share.cards, read, {
@@ -499,12 +562,16 @@ export const libraryChartData = async (
         // From the cards the share shows, so a card that failed or was late
         // leaves the others' names in place.
         const labelled = share.cards.length > 1;
-        return libraryChartsOf(
-            shown.map((chart) => shownChart(chart, share)),
-            artifact,
-            origin,
-            { single, labelled },
-        );
+
+        return {
+            charts: libraryChartsOf(
+                shown.map((chart) => shownChart(chart, share)),
+                artifact,
+                origin,
+                { single, labelled },
+            ),
+            embedText: cited && shareEmbedText(shareId, share, loads, cited),
+        };
     } catch (error) {
         if (!isReadFailure(error)) {
             throw error;
@@ -512,7 +579,7 @@ export const libraryChartData = async (
 
         unavailable(error.code);
 
-        return [];
+        return { charts: [], embedText: null };
     } finally {
         clearTimeout(timer);
     }
