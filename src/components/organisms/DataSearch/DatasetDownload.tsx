@@ -39,20 +39,19 @@ export type DownloadSheetState = Pick<
  *
  * `bordered` draws both buttons small and bordered at their content width,
  * as the buttons of a row of actions, each with `buttonClassName`. `href`
- * makes the Download button a link to that file, the same element before
- * and after hydration, so a focused control keeps its focus. Before
- * hydration the link serves a reader without JavaScript; once hydrated, a
- * plain primary click runs the download instead, and a click with a
- * modifier key follows the link. While a download runs the link is
- * `aria-disabled` and ignores clicks. `hydrated` false disables the
- * chevron, whose dialog needs the page hydrated. `name` names the data the
- * button downloads in its accessible name.
+ * makes the Download button a link with `download` to that file, which the
+ * browser fetches and saves itself on any click, with or without
+ * JavaScript, so `href` names the file of the format chosen. `onFollow`
+ * runs on a click or middle-click of the link. `hydrated` false disables
+ * the chevron, whose dialog needs the page hydrated. `name` names the data
+ * the button downloads in its accessible name.
  */
 const DatasetDownload = ({
     state,
     bordered = false,
     buttonClassName,
     href,
+    onFollow,
     hydrated = true,
     name,
 }: {
@@ -60,6 +59,7 @@ const DatasetDownload = ({
     bordered?: boolean;
     buttonClassName?: string;
     href?: string;
+    onFollow?: () => void;
     hydrated?: boolean;
     name?: string | null;
 }) => {
@@ -87,22 +87,13 @@ const DatasetDownload = ({
                         {...main}
                         href={href}
                         prefetch={false}
-                        aria-disabled={state.downloading || undefined}
-                        onClick={(event) => {
-                            if (
-                                event.button !== 0 ||
-                                event.metaKey ||
-                                event.ctrlKey ||
-                                event.shiftKey ||
-                                event.altKey
-                            ) {
-                                return;
-                            }
-
-                            event.preventDefault();
-
-                            if (!state.downloading) {
-                                state.download();
+                        // Next's Link leaves a click on a link with
+                        // `download` to the browser.
+                        download=""
+                        onClick={onFollow}
+                        onAuxClick={(event) => {
+                            if (event.button === 1) {
+                                onFollow?.();
                             }
                         }}
                     >

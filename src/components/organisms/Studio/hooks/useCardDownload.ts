@@ -22,24 +22,15 @@ import {
  * route, or over the share's data route when `shared` names the card on a
  * share. Either route takes a format and the bundle flag only, so the
  * sheet offers no extra columns, and keeps its choices for this card only.
- * A saved file records `studio.download` with the card's `kind` and
- * `source`, the page the sheet is on: `card` for Studio and its shares, with
- * the Studio layout, and `library` for a Library artifact page. With
- * `fileBase`, every file saves under that name with its format's extension.
+ * A saved file records `studio.download` with the card's `kind`.
  */
 export const useCardDownload = (
     ref: CardRef,
     kind: Widget['kind'],
     shared: SharedCardAddress | null = null,
-    source: 'card' | 'library' = 'card',
-    fileBase?: string,
 ): DownloadSheetState => {
     const [format, setFormat] = useState<DatasetFormat>('csv');
-    // Before hydration a Library page's Download button links to the card's
-    // pinned CSV on the Library's CSV route. The hydrated button reads the
-    // share's data route, so its first download is a bare CSV too, of the
-    // same pinned rows, saved under the Library route's name (`fileBase`).
-    const [bundle, setBundle] = useState(source !== 'library');
+    const [bundle, setBundle] = useState(true);
     const [optionsOpen, setOptionsOpen] = useState(false);
     const [downloading, setDownloading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -50,27 +41,18 @@ export const useCardDownload = (
         setError(null);
 
         try {
-            const { blob, fileName } = await fetchCardData(
-                ref,
-                { format, bundle },
-                { shared, fileBase },
-            );
+            const { blob, fileName } = await fetchCardData(ref, { format, bundle }, { shared });
 
             downloadBlob(blob, fileName);
-            const props = {
+            track('studio.download', {
                 format,
                 bundle,
                 kind,
                 cardId: ref.component_id,
                 shared: shared !== null,
-            };
-
-            track(
-                'studio.download',
-                (source === 'library'
-                    ? { ...props, source }
-                    : { ...props, source, variant }) satisfies StudioDownloadProps,
-            );
+                source: 'card',
+                variant,
+            } satisfies StudioDownloadProps);
         } catch (caught) {
             setError(
                 caught instanceof CardDownloadError ? caught.message : cardDownloadMessage(null),

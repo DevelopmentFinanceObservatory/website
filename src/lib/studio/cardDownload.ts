@@ -123,12 +123,31 @@ export const cardDataUrl = (ref: CardRef, options: CardDataOptions): string =>
     `${componentDataPath(ref.component_id, ref.revision)}?${dataQuery(options)}`;
 
 /** The share route for the rows a shared card's slot serves, on the card
- *  and frame of `pin` when the address names one. */
+ *  and frame of `pin` when the address names one. With `name`, the route
+ *  names the file `name` with the format's extension. */
 export const sharedCardDataUrl = (
     { shareId, cardId, slot, pin }: SharedCardAddress,
     options: CardDataOptions,
+    name?: string,
 ): string =>
-    `/api/share/${encodeURIComponent(shareId)}/cards/${encodeURIComponent(cardId)}/data?${dataQuery(options, { slot, pin })}`;
+    `/api/share/${encodeURIComponent(shareId)}/cards/${encodeURIComponent(cardId)}/data?${dataQuery(options, { slot, pin })}${name ? `&name=${encodeURIComponent(name)}` : ''}`;
+
+/** A Library card's choices before the reader picks any: a bare CSV, so the
+ *  hydrated link names the pinned CSV the server-rendered link names. */
+export const LIBRARY_FIRST_CHOICE: CardDataOptions = { format: 'csv', bundle: false };
+
+/** The address a Library card's Download link fetches for the file
+ *  `options` name: the Library's pinned CSV (`csvHref`) for a bare CSV, and
+ *  otherwise the share's data route on the same card, frame and slot, named
+ *  `fileBase` with the format's extension. Both answer a plain GET with the
+ *  file as an attachment, so the browser downloads it from the link. */
+export const pinnedDownloadHref = (
+    { csvHref, shared, fileBase }: { csvHref: string; shared: SharedCardAddress; fileBase: string },
+    options: CardDataOptions,
+): string =>
+    options.format === 'csv' && !options.bundle
+        ? csvHref
+        : sharedCardDataUrl(shared, options, fileBase);
 
 /** The export route the proxy forwards to; `search` is the caller's query
  *  string, passed as it came. */
@@ -197,18 +216,13 @@ const extensionOf = ({ format, bundle }: CardDataOptions): string => (bundle ? '
  * table rows. Any answer but a served file throws `CardDownloadError`, so a
  * refusal's body cannot be saved as the file. A body that stops before its
  * end, as a streamed share file does when the connection drops, throws one
- * with no code, the failure a retry can outlive. The file is named
- * `fileBase` with the format's extension when one is given, else as the
+ * with no code, the failure a retry can outlive. The file is named as the
  * answer's `Content-Disposition` names it.
  */
 export const fetchCardData = async (
     ref: CardRef,
     options: CardDataOptions,
-    {
-        shared,
-        signal,
-        fileBase,
-    }: { shared?: SharedCardAddress | null; signal?: AbortSignal; fileBase?: string } = {},
+    { shared, signal }: { shared?: SharedCardAddress | null; signal?: AbortSignal } = {},
 ): Promise<{ blob: Blob; fileName: string }> => {
     const res = await fetch(
         shared ? sharedCardDataUrl(shared, options) : cardDataUrl(ref, options),
@@ -239,11 +253,9 @@ export const fetchCardData = async (
 
     return {
         blob,
-        fileName: fileBase
-            ? `${fileBase}.${extensionOf(options)}`
-            : attachmentName(
-                  res.headers.get('content-disposition'),
-                  `${ref.component_id}.r${ref.revision}.${extensionOf(options)}`,
-              ),
+        fileName: attachmentName(
+            res.headers.get('content-disposition'),
+            `${ref.component_id}.r${ref.revision}.${extensionOf(options)}`,
+        ),
     };
 };

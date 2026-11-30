@@ -922,6 +922,52 @@ for (const [label, file, expected] of [
     });
 }
 
+test("a card's data file with `name` is an attachment of that name and the format's extension", async () => {
+    const file = () =>
+        new Response('Country,Year\r\n', {
+            headers: {
+                'content-type': 'application/zip',
+                'content-disposition': 'attachment; filename="cmp_a.r2.zip"',
+            },
+        });
+
+    for (const [query, disposition] of [
+        [{}, 'attachment; filename="cmp_a.r2.zip"'],
+        [{ name: 'aid-flows-2' }, 'attachment; filename="aid-flows-2.zip"'],
+        [{ name: 'aid-flows', bundle: 'false' }, 'attachment; filename="aid-flows.csv"'],
+        [
+            { name: 'aid-flows', format: 'xlsx', bundle: 'false' },
+            'attachment; filename="aid-flows.xlsx"',
+        ],
+        [
+            { name: 'aid-flows', format: 'xlsx', bundle: 'true' },
+            'attachment; filename="aid-flows.zip"',
+        ],
+    ] as const) {
+        const response = await slotDataResponse(
+            fileDeps(file),
+            'Ab3dEf7h',
+            new URLSearchParams({ slot: '1', ...query }),
+            checkPin,
+        );
+
+        assert.equal(response.status, 200, JSON.stringify(query));
+        assert.equal(response.headers.get('content-disposition'), disposition);
+    }
+
+    for (const name of ['', '../x', 'a"b', 'Aid', `a${'b'.repeat(128)}`]) {
+        const response = await slotDataResponse(
+            fileDeps(file),
+            'Ab3dEf7h',
+            new URLSearchParams({ slot: '1', name }),
+            checkPin,
+        );
+
+        assert.equal(response.status, 400, name);
+        assert.equal((await response.json()).code, 'request_invalid', name);
+    }
+});
+
 // An export body that records each pull and ends after `chunks`, or with
 // a reset when `cut`. A high-water mark of 0 keeps it from pulling before
 // anything reads it.

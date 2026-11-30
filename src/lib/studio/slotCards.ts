@@ -698,6 +698,10 @@ export const slotPinOfQuery = (query: URLSearchParams): { pin: SlotPin | null } 
     };
 };
 
+// A file name `slotDataResponse` takes in `name`: an artifact slug, with the
+// card's position after a hyphen where the artifact has more than one.
+const FILE_NAME = /^[a-z0-9][a-z0-9-]{0,127}$/;
+
 /** The 400 `request_invalid` of a query that names some of the pin values
  *  and not the others (`slotPinOfQuery` null). */
 export const pinInvalidResponse = (): Response =>
@@ -990,7 +994,7 @@ const timeBounded = (
 };
 
 /**
- * `GET /api/share/[id]/cards/[cardId]/data?slot=&format=&bundle=[&component_id=&revision=&spec_id=&content_version=]`.
+ * `GET /api/share/[id]/cards/[cardId]/data?slot=&format=&bundle=[&component_id=&revision=&spec_id=&content_version=][&name=]`.
  * 404 without a slot. The rows of the card slot `slot` draws, in every
  * format and as a bundle or a bare file, from dfo-apis' slot data route: on
  * the frame the slot serves (for a live share, the newest; for a snapshot,
@@ -1006,8 +1010,11 @@ const timeBounded = (
  * both explicitly, so the file is the one the browser asked for. dfo-apis
  * refuses a format or bundle it cannot write (JSON as a bundle, or an
  * unknown format) with 400, and any refusal answers as `readFailureResponse`
- * maps it. The file streams through as dfo-apis sends it, since a bundle can
- * hold 250,000 rows: `EXPORT_DEADLINE_MS` covers the pin check and the wait
+ * maps it. With `name`, the file is served as an attachment named `name`
+ * with the format's extension, or `.zip` for a bundle, so a Library page's
+ * link saves every format under its CSV's name; a `name` outside
+ * lower-case letters, digits and hyphens is 400 `request_invalid`. The file
+ * streams through as dfo-apis sends it, since a bundle can hold 250,000 rows: `EXPORT_DEADLINE_MS` covers the pin check and the wait
  * for dfo-apis' headers, and then bounds each wait for the body's next chunk
  * (`timeBounded`), so a body that stalls errors and its read is aborted. A
  * body that keeps coming streams for up to `STREAM_CEILING_MS`, ten
@@ -1035,6 +1042,18 @@ export const slotDataResponse = async (
     }
 
     const { pin } = pinned;
+    const name = query.get('name');
+
+    if (name !== null && !FILE_NAME.test(name)) {
+        return requestInvalidProblem(
+            'Name the file with lower-case letters, digits and hyphens.',
+            undefined,
+            NO_STORE,
+        );
+    }
+
+    const format = query.get('format') ?? 'csv';
+    const bundle = query.get('bundle') ?? 'true';
     // A streamed file's deadline is a timer cleared once its headers arrive,
     // and its controller stops the body's read once the body stalls.
     const streamed = whole ? null : new AbortController();
@@ -1057,8 +1076,8 @@ export const slotDataResponse = async (
         }
 
         const upstream = await readSlotFile(shares, shareId, slot, {
-            format: query.get('format') ?? 'csv',
-            bundle: query.get('bundle') ?? 'true',
+            format,
+            bundle,
             pin,
             stream: streamed !== null,
         });
@@ -1066,6 +1085,13 @@ export const slotDataResponse = async (
 
         pick(upstream.headers, EXPORT_HEADERS, headers);
         dropEncodedLength(upstream.headers, headers);
+
+        if (name !== null) {
+            headers.set(
+                'content-disposition',
+                `attachment; filename="${name}.${bundle === 'true' ? 'zip' : format}"`,
+            );
+        }
 
         if (!streamed) {
             return new Response(await bodyBytes(upstream), { headers });

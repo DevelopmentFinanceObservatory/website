@@ -17,6 +17,8 @@ import {
     restoreCardRevisions,
     componentDataTarget,
     fetchCardData,
+    LIBRARY_FIRST_CHOICE,
+    pinnedDownloadHref,
     sharedCardAddress,
 } from '../cardDownload.ts';
 
@@ -135,17 +137,6 @@ test('fetchCardData: names the file as Content-Disposition does', async (t) => {
     assert.equal(fileName, 'cmp_9f8e.r3.zip');
     assert.equal(blob.type, 'application/zip');
     assert.equal(blob.size, 4);
-
-    // A Library card's file takes the Library CSV route's name in every format.
-    for (const [options, named] of [
-        [{ format: 'csv', bundle: true }, 'aid-flows-2.zip'],
-        [{ format: 'csv', bundle: false }, 'aid-flows-2.csv'],
-        [{ format: 'parquet', bundle: false }, 'aid-flows-2.parquet'],
-    ] as const) {
-        const library = await fetchCardData(REF, options, { fileBase: 'aid-flows-2' });
-
-        assert.equal(library.fileName, named);
-    }
 });
 
 test('fetchCardData: without Content-Disposition the file is named for the revision', async (t) => {
@@ -250,6 +241,39 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
         '/api/presentation/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
         '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false&component_id=cmp_9f8e&revision=4&spec_id=spec_aid&content_version=cv+2',
     ]);
+});
+
+test("pinnedDownloadHref: a Library card's link fetches the file of the choice on the page's pin", () => {
+    const csvHref =
+        '/library/aid-flows/data.csv?card=cmp_9f8e&component_id=cmp_9f8e&revision=4&spec_id=spec_aid&content_version=cv+2';
+    const link = {
+        csvHref,
+        shared: {
+            ...SHARED,
+            pin: {
+                card: { component_id: 'cmp_9f8e', revision: 4 },
+                frame: { spec_id: 'spec_aid', content_version: 'cv 2' },
+            },
+        },
+        fileBase: 'aid-flows-2',
+    };
+    const pinQuery = 'component_id=cmp_9f8e&revision=4&spec_id=spec_aid&content_version=cv+2';
+    const share = (file: string) =>
+        `/api/share/shr%201/cards/cmp_9f8e/data?slot=2&${file}&${pinQuery}&name=aid-flows-2`;
+
+    // Before hydration and before any choice, the link a reader without
+    // JavaScript follows.
+    assert.equal(pinnedDownloadHref(link, LIBRARY_FIRST_CHOICE), csvHref);
+
+    for (const [options, expected] of [
+        [{ format: 'csv', bundle: false }, csvHref],
+        [{ format: 'csv', bundle: true }, share('format=csv&bundle=true')],
+        [{ format: 'xlsx', bundle: false }, share('format=xlsx&bundle=false')],
+        [{ format: 'xlsx', bundle: true }, share('format=xlsx&bundle=true')],
+        [{ format: 'parquet', bundle: false }, share('format=parquet&bundle=false')],
+    ] as const) {
+        assert.equal(pinnedDownloadHref(link, options), expected, JSON.stringify(options));
+    }
 });
 
 // The share route's answers that are not a file: none may be saved as one.

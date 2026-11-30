@@ -7,7 +7,7 @@ import { slotDataResponse } from '@/lib/studio/slotCards';
 type Context = { params: Promise<{ id: string; cardId: string }> };
 
 // GET /api/share/<id>/cards/<cardId>/data?slot=<n>&format=&bundle=
-//     [&component_id=&revision=&spec_id=&content_version=] → a file
+//     [&component_id=&revision=&spec_id=&content_version=][&name=] → a file
 // The rows behind the card slot n of a share draws, streamed from dfo-apis as
 // they arrive: on the frame the slot serves now, or, with all four
 // pin values, on that card and frame, checked through the share's cached
