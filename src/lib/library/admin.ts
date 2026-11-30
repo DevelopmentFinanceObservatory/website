@@ -207,7 +207,16 @@ const settling = (deps: LibraryAdminDeps, headers: Headers): ShareSettling => ({
     takeDown: async (share) => {
         const outcome = await takeDownShare(deps.shares(headers), share);
 
-        deps.expireTag(shareCacheTag(share.shareId));
+        // A cache that fails to expire must not stop `settleShare` recording
+        // the outcome, so the failure is logged and the outcome returned.
+        try {
+            deps.expireTag(shareCacheTag(share.shareId));
+        } catch (error) {
+            console.warn('share_cache_expiry_failed', {
+                share: share.shareId,
+                error: String(error),
+            });
+        }
 
         return outcome;
     },

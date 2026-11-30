@@ -259,6 +259,7 @@ test('library admin handlers', async (t) => {
             kind: share.kind,
             mode: 'snapshot',
             title: share.title,
+            revision: 1,
             slots: share.cards.map((card, index) => ({
                 slot: index + 1,
                 card: { ...card, frame: null },
@@ -318,8 +319,10 @@ test('library admin handlers', async (t) => {
             assert.notEqual(await store.withdrawArtifact(gone.id, null), 'not_found');
 
             // An earlier try, a held slug or a missing topic seen at the
-            // first read refuses before a share is made. The same met only at
-            // the insert, as a publish racing another meets it, refuses after.
+            // first read refuses before a share is made, as do cards that
+            // differ from the cards the share shows. The first three met only
+            // at the insert, as a publish racing another meets them, refuse
+            // after.
             const noEarlier = {
                 publishTarget: async () => ({ earlier: null, slugHeld: false }),
             };
@@ -392,7 +395,7 @@ test('library admin handlers', async (t) => {
                         widgets: [chart('debt', 2, 'IDS'), chart('debt', 4, 'IDS')],
                     }),
                     answer: { status: 409, body: { code: 'cards_mismatch' } },
-                    shared: true,
+                    shared: false,
                 },
             ];
 
@@ -465,9 +468,17 @@ test('library admin handlers', async (t) => {
                 },
             });
 
-            // The take-down throws once its request is made.
-            deps.expireTag = () => {
-                throw new Error('cache unavailable');
+            // The publish makes its share in its first three calls; the take-down
+            // is the fourth and throws.
+            const shares = deps.shares;
+            let reached = 0;
+
+            deps.shares = (headers) => {
+                if ((reached += 1) > 3) {
+                    throw new Error('cache unavailable');
+                }
+
+                return shares(headers);
             };
 
             await assert.rejects(
@@ -667,6 +678,53 @@ test('library admin handlers', async (t) => {
             }
         }
     });
+
+    await t.test(
+        'a cache that fails to expire cannot stop a removal settling its share',
+        async (st) => {
+            const cases = [
+                { slug: 'expiry-refused', takeDownStatus: 503, recorded: true },
+                { slug: 'expiry-taken', takeDownStatus: 204, recorded: false },
+            ];
+
+            for (const one of cases) {
+                const { deps, apis, cleanup } = depsFor();
+
+                await admin.publish(
+                    call(
+                        'POST',
+                        '/api/library/artifacts',
+                        publishBody({ key: nextKey(), title: one.slug, slug: one.slug }),
+                    ),
+                    deps,
+                );
+
+                const row = await rowOf(one.slug);
+
+                assert.ok(row);
+
+                apis.state.takeDownStatus = one.takeDownStatus;
+                deps.expireTag = () => {
+                    throw new Error('cache unavailable');
+                };
+
+                const warned = st.mock.method(console, 'warn', () => {});
+                const answer = await answerOf(
+                    await admin.remove(
+                        call('DELETE', `/api/library/artifacts/${row.id}`),
+                        row.id,
+                        deps,
+                    ),
+                );
+
+                warned.mock.restore();
+
+                assert.equal(answer.status, 204, one.slug);
+                assert.deepEqual(cleanup, one.recorded ? [row.share_id] : [], one.slug);
+                assert.equal((await rowOf(one.slug))?.withdrawn, true, one.slug);
+            }
+        },
+    );
 
     await t.test("a withdrawn artifact's replacement is set, changed or refused", async () => {
         const { deps } = depsFor();
