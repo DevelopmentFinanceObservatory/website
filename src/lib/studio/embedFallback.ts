@@ -1,7 +1,8 @@
 /**
  * `GET /api/share/<id>/embed-fallback`: the text after a share's embed frame
- * (`embedTextOf` in src/lib/share/embedText.ts), from the cards `/embed/<id>`
- * draws (`embedCardsOf`) and the address the share is cited by (`citeAs`).
+ * (`embedTextFor`, over `embedTextOf` in src/lib/share/embedText.ts), from
+ * the cards `/embed/<id>` draws (`embedPlanOf` in src/lib/share/embedPlan.ts)
+ * and the address the share is cited by (`citeAs`).
  * The Studio Share dialog and a Library artifact's Embed both ask it.
  *
  * Only the cards the embed draws are read, each through the loader's cache
@@ -25,9 +26,7 @@
 import { readShare, SHARE_ID, SharesError, type ShareRecord } from '../chat/apisShares.ts';
 import { sharesReadFailure } from '../chat/shareRefusal.ts';
 import { missingProblem } from '../proxy/problem.ts';
-import type { ShareKind } from '../chat/sharePrune.ts';
-import type { CardInfo, CardValues, Widget } from '../chat/widgets.ts';
-import { type CardStatement, cardStatementOf, hasRows, sourceLineOf } from '../share/cardFacts.ts';
+import { type CardStatement, sourceLineOf } from '../share/cardFacts.ts';
 import { type CardCredit, pinnedCsvHref } from '../share/cardDisclosure.ts';
 import {
     cachedCardValues,
@@ -36,38 +35,29 @@ import {
     isReadFailure,
     loadCards,
     type SlotTarget,
-    slotTargetOf,
     type ValuesLoad,
 } from '../share/cardLoad.ts';
+import {
+    drawnOf,
+    type EmbedCard,
+    type EmbedPlan,
+    embedPlanOf,
+    heldValuesOf,
+} from '../share/embedPlan.ts';
 import { type EmbedTextCard, embedTextOf } from '../share/embedText.ts';
 import { CARD_READ_DEADLINE_MS } from '../share/readBudgets.ts';
 import { storedCreditsOf } from '../share/storedCredits.ts';
 import type { CitedShare } from '../library/citableAddress.ts';
 import { licenceOf } from '../structuredData.ts';
 import type { EmbedFallback } from './embedSnippet.ts';
-import { embedCardsOf, isLiveDataCard } from './liveCards.ts';
 import { sharePath } from './shareData.ts';
-import { readRecordView, shownDataCardIds, type SlotDeps } from './slotCards.ts';
+import { readRecordView, type SlotDeps } from './slotCards.ts';
 
 // How long the route waits for the cards' reads, and how long after the
 // batch starts a live share's late read may run on to fill the cache, the
 // longest a shared card read runs.
 const FALLBACK_DEADLINE_MS = 8_000;
 const FILL_DEADLINE_MS = CARD_READ_DEADLINE_MS;
-
-/** What the fallback knows of one card the embed draws, by its payload id:
- *  what its info states (`CardStatement`) and whether its values make a
- *  row, with the slot it reads (null for a stored card); nothing to state,
- *  as for a note or a card with no data; what dfo-apis refused for good; or
- *  what it does not have, from a read that failed or ran late, with the slot
- *  it reads. A slot card's drawing and values table are never made here
- *  (`cachedCardValues`). */
-export type EmbedCard = { id: string } & (
-    | { state: 'drawn'; text: CardStatement; rows: boolean; target: SlotTarget | null }
-    | { state: 'settled' }
-    | { state: 'refused' }
-    | { state: 'unavailable'; target: SlotTarget | null }
-);
 
 /** The route's reads: the share's, its slots', and how the share is cited
  *  (`cited`, `citedShareOf` in src/lib/library/citableAddress.ts). */
@@ -76,74 +66,29 @@ export type EmbedFallbackDeps = SlotDeps & {
     waitUntil?: (pending: Promise<unknown>) => void;
 };
 
-// The slot `widget` reads in `view`, or null for a card with none.
-const targetOf = (
-    record: ShareRecord,
-    slots: Readonly<Record<string, number>>,
-    widget: Widget,
-): SlotTarget | null => {
-    const slot = slots[widget.id];
-
-    return slot === undefined ? null : slotTargetOf(record, slot);
-};
-
-// What card `id` of share `shareId` states from its `info` and `values`,
-// or null. A card whose info or values cannot be read is logged and states
-// nothing.
-const drawnOf = (
-    shareId: string,
-    id: string,
-    { info, values }: { info: CardInfo | undefined; values: CardValues },
-    target: SlotTarget | null,
-): EmbedCard | null => {
-    try {
-        return {
-            id,
-            state: 'drawn',
-            text: cardStatementOf(info),
-            rows: hasRows(values),
-            target,
-        };
-    } catch (error) {
-        console.error('embed_fallback_card_failed', {
-            share: shareId,
-            card: id,
-            error: String(error),
-        });
-
-        return null;
-    }
-};
-
 // The load a read gives when reading the card throws an error other than a
 // failed read, logged as `embed_fallback_failed`.
-const failedDraw = (record: ShareRecord, widget: Widget, error: unknown): FailedLoad => {
+const failedDraw = (shareId: string, cardId: string, error: unknown): FailedLoad => {
     console.error('embed_fallback_failed', {
-        share: record.id,
-        card: widget.id,
+        share: shareId,
+        card: cardId,
         error: String(error),
     });
 
     return { state: 'unavailable', code: 'draw_failed' };
 };
 
-// The info and values a drawn or stored card holds, or null for a note or a
-// card with no data (`holdsData`).
-const heldValuesOf = (widget: Widget): { info: CardInfo | undefined; values: CardValues } | null =>
-    widget.kind !== 'text' && widget.data ? { info: widget.info, values: widget.data } : null;
-
 // Whether `load` is a read that missed its batch's deadline.
 const isLate = (load: CardLoad | ValuesLoad): boolean =>
     load.state === 'unavailable' && load.code === 'page_deadline';
 
-/** What the text knows of data card `id` of share `shareId`, which reads
- *  `target`, from its load: the Library page's drawn card (`cachedCardLoad`)
- *  or the route's info and values (`cachedCardValues`). It gives what the
- *  card states (`drawnOf`), nothing to state, a refusal for good, or nothing
- *  yet, for a read that failed, ran late or was never made (`load`
- *  undefined). The route and the Library page both read a card's load
- *  through it. */
-export const embedCardOf = (
+// What the text knows of data card `id` of share `shareId`, which reads
+// `target`, from its load: the Library page's drawn card (`cachedCardLoad`)
+// or the route's info and values (`cachedCardValues`). It gives what the
+// card states (`drawnOf`), nothing to state, a refusal for good, or nothing
+// yet, for a read that failed, ran late or was never made (`load`
+// undefined).
+const embedCardOf = (
     shareId: string,
     id: string,
     target: SlotTarget,
@@ -170,29 +115,22 @@ export const embedCardOf = (
     }
 };
 
-// The cards `record`'s embed draws (`embedCardsOf`), each slotted one read
+// The loads of the cards `plan` reads, by card id, each slotted one read
 // through the loader's cache (`cachedCardValues`): on the frame its record
-// pins for a snapshot, under `live` for a live share. A stored card gives
-// its payload's facts.
-// A late read runs on under `waitUntil` to fill the cache, and `lateLoad`
-// logs what it gives.
-const embedCards = async (
+// pins for a snapshot, under `live` for a live share. A late read runs on
+// under `waitUntil` to fill the cache, and `lateLoad` logs what it gives.
+const embedLoads = async (
     deps: EmbedFallbackDeps,
-    record: ShareRecord,
+    plan: EmbedPlan,
     deadlineMs: number,
-): Promise<EmbedCard[]> => {
-    // Every card stays held, and the cards the embed draws are read below.
-    const view = await readRecordView(deps, record, { read: false });
-    const shown = embedCardsOf(view).map((widget) => ({
-        widget,
-        target: isLiveDataCard(widget) ? targetOf(record, view.slots, widget) : null,
-    }));
-    const reads = shown.flatMap(({ widget, target }) => (target ? [{ widget, target }] : []));
-    const logged = ({ widget }: (typeof reads)[number], load: ValuesLoad) => {
+): Promise<Map<string, ValuesLoad>> => {
+    const shareId = plan.share.id;
+    const reads = plan.cards.flatMap((card) => ('target' in card ? [card] : []));
+    const logged = ({ id }: (typeof reads)[number], load: ValuesLoad) => {
         if (load.state === 'unavailable' || load.state === 'refused') {
             console.warn('embed_fallback_card_unavailable', {
-                share: record.id,
-                card: widget.id,
+                share: shareId,
+                card: id,
                 code: load.code,
                 status: load.status,
             });
@@ -200,20 +138,15 @@ const embedCards = async (
     };
     const loads = await loadCards<(typeof reads)[number], ValuesLoad>(
         reads,
-        async ({ widget, target }, signal) => {
+        async ({ id, target, held }, signal) => {
             try {
-                return await cachedCardValues(
-                    { ...deps.shares, signal },
-                    record.id,
-                    target,
-                    widget,
-                );
+                return await cachedCardValues({ ...deps.shares, signal }, shareId, target, held);
             } catch (error) {
                 if (isReadFailure(error)) {
                     throw error;
                 }
 
-                return failedDraw(record, widget, error);
+                return failedDraw(shareId, id, error);
             }
         },
         {
@@ -223,31 +156,19 @@ const embedCards = async (
             lateLoad: logged,
         },
     );
-    const byId = new Map(reads.map(({ widget }, index) => [widget.id, loads[index]]));
 
-    return shown.map(({ widget, target }): EmbedCard => {
-        const { id } = widget;
-        const settled = { id, state: 'settled' } as const;
+    return new Map(
+        reads.map((read, index) => {
+            const load = loads[index] as ValuesLoad;
 
-        if (!isLiveDataCard(widget)) {
-            return settled;
-        }
+            // A late read is logged by `lateLoad` when it ends.
+            if (!isLate(load)) {
+                logged(read, load);
+            }
 
-        if (!target) {
-            const held = heldValuesOf(widget);
-
-            return (held && drawnOf(record.id, id, held, null)) ?? settled;
-        }
-
-        const load = byId.get(widget.id);
-
-        // A late read is logged by `lateLoad` when it ends.
-        if (load && !isLate(load)) {
-            logged({ widget, target }, load);
-        }
-
-        return embedCardOf(record.id, id, target, load);
-    });
+            return [read.id, load];
+        }),
+    );
 };
 
 // The sources a card credits, each with the key a Library artifact's stored
@@ -298,22 +219,17 @@ const textCardOf = (
         : null;
 };
 
-/**
- * The text after the embed frame of share `share`, cited as `cited` says
- * (`embedTextOf`), from the cards its embed draws, `cards`. A card with no
- * slot or no rows has no CSV link, and a card share's card whose read failed
- * or ran late keeps its slot's CSV link. A card refused for good is credited
- * by the citation a published artifact stored for it (`storedCreditsOf`),
- * found by its id or by its place among `share.dataIds`, the data cards the
- * share's page shows (`shownDataCardIds`), and counts as read only when that
- * citation credits a source. On a canvas or conversation, a card that draws
- * nothing or draws no credits is credited by its stored citation too.
- */
-export const embedFallbackFor = (
-    share: Pick<ShareRecord, 'id' | 'mode'> & {
-        kind: Exclude<ShareKind, 'search'>;
-        dataIds: readonly string[];
-    },
+// The text after the embed frame of share `share`, cited as `cited` says
+// (`embedTextOf`), from the cards its embed draws, `cards`. A card with no
+// slot or no rows has no CSV link, and a card share's card whose read failed
+// or ran late keeps its slot's CSV link. A card refused for good is credited
+// by the citation a published artifact stored for it (`storedCreditsOf`),
+// found by its id or by its place among `share.dataIds`, the data cards the
+// share's page shows (`shownDataCardIds`), and counts as read only when that
+// citation credits a source. On a canvas or conversation, a card that draws
+// nothing or draws no credits is credited by its stored citation too.
+const embedFallbackFor = (
+    share: EmbedPlan['share'],
     cards: readonly EmbedCard[],
     { citeAs, cardCites }: CitedShare,
 ): EmbedFallback => {
@@ -362,6 +278,30 @@ export const embedFallbackFor = (
     });
 };
 
+/**
+ * The text after the embed frame of the share `plan` names, cited as `cited`
+ * says, from `loads`, the loads of the cards it reads by card id (the
+ * route's info and values, or the Library page's drawn cards): each card
+ * the plan reads drawn from its load (`embedCardOf`), unavailable when
+ * `loads` holds none, and each card the plan knows as it knows it. The
+ * share's embed text route and the Library page (`libraryPageData`) both
+ * build the text here.
+ */
+export const embedTextFor = (
+    plan: EmbedPlan,
+    loads: ReadonlyMap<string, CardLoad | ValuesLoad>,
+    cited: CitedShare,
+): EmbedFallback =>
+    embedFallbackFor(
+        plan.share,
+        plan.cards.map((card) =>
+            'known' in card
+                ? card.known
+                : embedCardOf(plan.share.id, card.id, card.target, loads.get(card.id)),
+        ),
+        cited,
+    );
+
 const noSuchShare = (): Response => missingProblem('There is no such share.');
 
 /**
@@ -392,16 +332,17 @@ export const embedFallbackResponse = async (
         return noSuchShare();
     }
 
-    const [cards, cited] = await Promise.all([
-        embedCards(deps, record, deadlineMs),
+    // Every card stays held, and the cards the embed draws are read below.
+    const view = await readRecordView(deps, record, { read: false });
+    const plan = embedPlanOf({ ...record, kind: record.kind }, view);
+    const [loads, cited] = await Promise.all([
+        embedLoads(deps, plan, deadlineMs),
         deps.cited(record.id),
     ]);
 
     // A host page's copy is what search engines read, so they leave this
     // answer unindexed.
-    const share = { ...record, kind: record.kind, dataIds: shownDataCardIds(record) };
-
-    return Response.json(embedFallbackFor(share, cards, cited), {
+    return Response.json(embedTextFor(plan, loads, cited), {
         headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
     });
 };

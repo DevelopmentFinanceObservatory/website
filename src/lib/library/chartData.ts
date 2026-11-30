@@ -57,7 +57,7 @@ import { cachedCardLoad, type CardLoad, isReadFailure, loadCards } from '../shar
 import { REVALIDATE_SECONDS } from '../share/readBudgets.ts';
 import { formatPeriod } from '../studio/period.ts';
 import type { EmbedFallback } from '../studio/embedSnippet.ts';
-import { type EmbedCard, embedCardOf, embedFallbackFor } from '../studio/embedFallback.ts';
+import { embedTextFor } from '../studio/embedFallback.ts';
 import type { CitedShare } from './citableAddress.ts';
 import { problem } from '../proxy/problem.ts';
 import {
@@ -411,65 +411,9 @@ export const libraryChartsOf = (
 };
 
 /** What the Library page reads of its artifact (`libraryPageData`): what it
- *  shows of each data card (`libraryChartData`), and the text after the
- *  share's embed frame, or null when the share's read failed or ran late. */
+ *  shows of each data card, and the text after the share's embed frame, or
+ *  null when the share's read failed or ran late. */
 export type LibraryPageData = { charts: LibraryChartData[]; embedText: EmbedFallback | null };
-
-// The text after the embed frame of the share `cards` reads, cited as
-// `cited` says, from each card's `loads` (`embedFallbackFor`, as the share's
-// embed text route answers it). The embed draws the data cards
-// `cards.dataIds` names; a text card states nothing. A data card the page
-// reads no slot for, such as a stored card, counts as unread, so the text
-// is not `complete` and the browser asks the route.
-const shareEmbedText = (
-    shareId: string,
-    cards: ShareCards,
-    loads: readonly CardLoad[],
-    cited: CitedShare,
-): EmbedFallback | null => {
-    if (cards.refused) {
-        return null;
-    }
-
-    const read = new Map(cards.cards.map((card, index) => [card.id, { card, load: loads[index] }]));
-    const embedCards = cards.dataIds.map((id): EmbedCard => {
-        const found = read.get(id);
-
-        return found
-            ? embedCardOf(shareId, id, found.card.target, found.load)
-            : { id, state: 'unavailable', target: null };
-    });
-
-    return embedFallbackFor(
-        {
-            id: shareId,
-            kind: cards.single ? 'card' : 'canvas',
-            mode: cards.snapshot ? 'snapshot' : 'live',
-            dataIds: cards.dataIds,
-        },
-        embedCards,
-        cited,
-    );
-};
-
-/**
- * What the page shows of each data card a Library artifact shows (`libraryChartsOf`), from each card's
- * load (`cachedCardLoad`), in page order. Each table is cut to the rows `withRowBudget` keeps. A
- * card with no rows, no lead and no source line has nothing to show and is left out. The result is
- * empty when the share shows no data card, the share's read fails, or it is not done in
- * `deadlineMs`, and leaves out a card whose own read fails or is not done by then. A read that
- * misses the deadline goes on to fill the cache, until `fillMs` after its batch started, and
- * `waitUntil` receives it so the server keeps running it after the response. A read still queued
- * at `fillMs` makes no request. `seenRevision` is a revision of the share's record a caller has
- * seen, and the cards come from a share entry no older (`cachedShareCards`).
- */
-export const libraryChartData = async (
-    backend: SharesBackend,
-    artifact: ChartArtifact,
-    origin: string,
-    options: PageReadOptions = {},
-): Promise<LibraryChartData[]> =>
-    (await libraryPageData(backend, artifact, origin, null, options)).charts;
 
 type PageReadOptions = {
     deadlineMs?: number;
@@ -479,11 +423,18 @@ type PageReadOptions = {
 };
 
 /**
- * `libraryChartData`, and from the same card loads the text after the
- * share's embed frame, cited as `cited` says, which the share's embed text
- * route answers for those loads (`embedFallbackFor`). A card whose read
- * failed or ran late leaves the text short and not `complete`. The text is
- * null without `cited`, and when the share's read failed or ran late.
+ * What the page shows of each data card a Library artifact shows (`libraryChartsOf`), from each card's
+ * load (`cachedCardLoad`), in page order, and from the same loads the text after the share's embed
+ * frame, cited as `cited` says (`embedTextFor`, which the share's embed text route answers too). Each
+ * table is cut to the rows `withRowBudget` keeps. A card with no rows, no lead and no source line has
+ * nothing to show and is left out. The charts are empty when the share shows no data card, the
+ * share's read fails, or it is not done in `deadlineMs`, and leave out a card whose own read fails or
+ * is not done by then. A card whose read failed or ran late leaves the text short and not
+ * `complete`. The text is null without `cited`, and when the share's read failed or ran late. A read
+ * that misses the deadline goes on to fill the cache, until `fillMs` after its batch started, and
+ * `waitUntil` receives it so the server keeps running it after the response. A read still queued at
+ * `fillMs` makes no request. `seenRevision` is a revision of the share's record a caller has seen,
+ * and the cards come from a share entry no older (`cachedShareCards`).
  */
 export const libraryPageData = async (
     backend: SharesBackend,
@@ -570,7 +521,14 @@ export const libraryPageData = async (
                 origin,
                 { single, labelled },
             ),
-            embedText: cited && shareEmbedText(shareId, share, loads, cited),
+            embedText:
+                cited &&
+                share.embed &&
+                embedTextFor(
+                    share.embed,
+                    new Map(share.cards.map((card, index) => [card.id, loads[index] as CardLoad])),
+                    cited,
+                ),
         };
     } catch (error) {
         if (!isReadFailure(error)) {

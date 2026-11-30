@@ -1720,8 +1720,8 @@ test("a card share's embed text credits a refused card by its stored citation, a
 
 // The Library page reads the text after the embed frame from its own card
 // loads (`libraryPageData`), so its Embed panel's first code carries the
-// route's text. A card the page reads no slot for leaves the page's text
-// short and not complete, and the panel asks the route for the rest.
+// route's text (`embedTextFor`). A card whose read fails leaves both short
+// and not complete, and the panel asks the route for the rest.
 test('the Library page builds the embed text the route answers, from its own card loads', async (t) => {
     t.mock.method(console, 'warn', () => {});
 
@@ -1739,7 +1739,7 @@ test('the Library page builds the embed text the route answers, from its own car
         widgets: [stored('kept', 7), slotted('c1', 1)],
     });
 
-    for (const [label, record, reply, cited, page, route] of [
+    for (const [label, record, reply, cited, text] of [
         [
             'a snapshot card share on an open Library',
             recordOf({ kind: 'card' }),
@@ -1760,7 +1760,6 @@ test('the Library page builds the embed text the route answers, from its own car
                 ],
                 complete: true,
             },
-            null,
         ],
         [
             "a live card share in an admin's preview",
@@ -1772,7 +1771,6 @@ test('the Library page builds the embed text the route answers, from its own car
                 links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
                 complete: true,
             },
-            null,
         ],
         [
             'a live canvas whose refused card a stored citation credits',
@@ -1788,7 +1786,6 @@ test('the Library page builds the embed text the route answers, from its own car
                 links: [LIBRARY_LATEST],
                 complete: true,
             },
-            null,
         ],
         [
             'a card share whose read fails',
@@ -1800,14 +1797,12 @@ test('the Library page builds the embed text the route answers, from its own car
                 links: [LIBRARY_LATEST, { label: 'CSV', href: libraryCsv }],
                 complete: false,
             },
-            null,
         ],
         [
-            'a canvas with a stored card, which the page reads no slot for',
+            'a canvas with a stored card, which the page knows from the share',
             withStored,
             drawn,
             citedBy('library-page'),
-            { lines: [], links: [{ ...PAGE_LINK, href: LIBRARY_PAGE }], complete: false },
             {
                 lines: [SOURCE_LINE],
                 links: [{ ...PAGE_LINK, href: LIBRARY_PAGE }],
@@ -1820,7 +1815,6 @@ test('the Library page builds the embed text the route answers, from its own car
         (slot: number) => Response,
         ReturnType<typeof citedBy>,
         object,
-        object | null,
     ][]) {
         nextCache.clear();
 
@@ -1841,7 +1835,7 @@ test('the Library page builds the embed text the route answers, from its own car
 
         assert.deepEqual(
             { page: embedText, route: (await fallbackOf(record, reply, { cited })).body },
-            { page, route: route ?? page },
+            { page: text, route: text },
             label,
         );
     }
