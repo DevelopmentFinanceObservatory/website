@@ -18,7 +18,8 @@ import { backfillCardCites, readCiteRows } from './card-cite-backfill.ts';
 // from dfo-apis at SEARCH_API_BASE through `apisFetch`, which adds the
 // runtime service account's ID token on Cloud Run. It exits 0 when no
 // artifact was left unnamed for a fault, 1 otherwise, and 2 on a usage
-// error.
+// error. It reads no share, and exits 1, unless dfo-apis' Presentation API
+// health route answers at SEARCH_API_BASE (`CONTROL_PATH`).
 
 // How long the run waits for the pool to close, and then for its log lines
 // to reach the reader, before it exits.

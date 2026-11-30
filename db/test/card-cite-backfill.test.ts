@@ -6,7 +6,12 @@ import type { Pool } from 'pg';
 
 import type { SharesBackend } from '../../src/lib/chat/apisShares.ts';
 import { applyMigrations } from '../apply-migrations.ts';
-import { backfillCardCites, readCiteRows } from '../card-cite-backfill.ts';
+import {
+    backfillCardCites,
+    CONTROL_PATH,
+    readCiteRows,
+    REFUSED_EVENT,
+} from '../card-cite-backfill.ts';
 import { createTestDatabase } from './harness.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
@@ -34,14 +39,27 @@ const shareOf = (id: string, ids: string[]) => ({
     created_at: '2026-11-01T10:00:00Z',
 });
 
-// dfo-apis answering each share by `answers`, recording the shares read.
-const backendOf = (answers: Record<string, () => Promise<Response> | Response>) => {
+const HEALTHY = () =>
+    Response.json({ status: 'ok', build: 'abc1234', capability_version: 'presentation-1' });
+
+// dfo-apis answering each share by `answers`, and its health route by
+// `control`, recording the shares read.
+const backendOf = (
+    answers: Record<string, () => Promise<Response> | Response>,
+    control: () => Response = HEALTHY,
+) => {
     const read: string[] = [];
     const backend: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
         fetch: async (input) => {
-            const id = new URL(String(input)).pathname.split('/')[4] ?? '';
+            const { pathname } = new URL(String(input));
+
+            if (pathname === CONTROL_PATH) {
+                return control();
+            }
+
+            const id = pathname.split('/')[4] ?? '';
 
             read.push(id);
 
@@ -236,4 +254,34 @@ test('only dfo-apis not_found counts as a missing share; any other 404 is retrie
     for (const id of Object.keys(ids)) {
         assert.deepEqual((await stored(admin, id))?.card_cites, [cite('Debt')]);
     }
+});
+
+test('a run whose base URL misses the Presentation API refuses before reading any share', async (t) => {
+    const { admin, runtime, insert } = await setUp(t);
+
+    await insert('ok', [cite('Debt'), cite('Spend')]);
+
+    const shares = { Shok0000: () => Response.json(shareOf('Shok0000', ['c1', 'c2'])) };
+
+    // dfo-apis' answer for a path it has no route for, and a proxy's page.
+    for (const control of [
+        () => Response.json({ code: 'not_found' }, { status: 404 }),
+        () => new Response('<html>OK</html>', { status: 200 }),
+    ]) {
+        const { backend, read } = backendOf(shares, control);
+        const { code, lines } = await run(runtime, backend, true);
+
+        assert.equal(code, 1);
+        assert.deepEqual(
+            lines.map((line) => line.event),
+            [REFUSED_EVENT],
+        );
+        assert.deepEqual(read, []);
+        assert.deepEqual((await stored(admin, 'ok'))?.card_cites, [cite('Debt'), cite('Spend')]);
+    }
+
+    // A healthy control lets the same run write.
+    const { backend } = backendOf(shares);
+
+    assert.deepEqual((await run(runtime, backend, true)).outcomes, { ok: 'written' });
 });

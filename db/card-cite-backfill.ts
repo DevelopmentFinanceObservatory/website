@@ -2,6 +2,7 @@ import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { readShareRecord, SharesError, type SharesBackend } from '../src/lib/chat/apisShares.ts';
+import { SHARE_CALL_DEADLINE_MS } from '../src/lib/share/readBudgets.ts';
 import { shownDataCardIds } from '../src/lib/studio/slotCards.ts';
 import { type LibraryCardCite, libraryArtifact } from './schema.ts';
 
@@ -21,12 +22,55 @@ import { type LibraryCardCite, libraryArtifact } from './schema.ts';
  * citations, and only while its citations equal the ones read. The write sets
  * `card_cites` alone, so `updated_at`, the page's last text change, and
  * `revision` stay as they are.
+ *
+ * dfo-apis answers 404 `not_found` both for a share it does not hold and for
+ * a path it has no route for, so a base URL that misses the Presentation API
+ * would read every share as gone. The run therefore reads the Presentation
+ * API's health route (`CONTROL_PATH`) first, and refuses to read any share
+ * unless it answers 200 with `status` `ok`.
  */
 
 /** The event name of each artifact's line. */
 export const ARTIFACT_EVENT = 'library_card_cites_backfill';
 /** The event name of the run's last line, its counts. */
 export const SUMMARY_EVENT = 'library_card_cites_backfill_summary';
+/** The event name of the one line of a run that the control refused. */
+export const REFUSED_EVENT = 'library_card_cites_backfill_refused';
+
+/** The Presentation API's health route, which answers 200 with `status`
+ *  `ok` only where the base URL reaches the Presentation API. */
+export const CONTROL_PATH = '/api/presentation/healthz';
+
+// What the control read found wrong, or null when the base URL reaches the
+// Presentation API.
+const controlFailure = async (backend: SharesBackend): Promise<object | null> => {
+    const headers = new Headers({ accept: 'application/json' });
+
+    backend.nameCaller(headers);
+
+    try {
+        const res = await backend.fetch(`${backend.base}${CONTROL_PATH}`, {
+            headers,
+            signal: AbortSignal.timeout(SHARE_CALL_DEADLINE_MS),
+        });
+        const body: unknown = await res.json().catch(() => null);
+        const fields = (typeof body === 'object' && body !== null ? body : {}) as Record<
+            string,
+            unknown
+        >;
+
+        if (res.ok && fields['status'] === 'ok') {
+            return null;
+        }
+
+        return {
+            status: res.status,
+            code: typeof fields['code'] === 'string' ? fields['code'] : null,
+        };
+    } catch (error) {
+        return { error: error instanceof Error ? error.name : 'unknown' };
+    }
+};
 
 /** A published artifact's citations as stored. */
 export type CiteRow = {
@@ -146,8 +190,9 @@ const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
     try {
         ids = shownDataCardIds(await readShareRecord(backend, row.shareId));
     } catch (error) {
-        // Only dfo-apis' own `not_found` answer means the share is gone; a 404
-        // from a proxy or a wrong base URL carries another code and is retried.
+        // The control read showed the base URL reaches the Presentation API,
+        // so its `not_found` here names a missing share. A 404 from a proxy
+        // carries another code and is retried.
         if (error instanceof SharesError && error.status === 404 && error.code === 'not_found') {
             return { outcome: 'share_gone' };
         }
@@ -189,7 +234,9 @@ const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
  * `CiteOutcome`, then one `SUMMARY_EVENT` line counting the outcomes, the
  * faults (`unreadable`, `count_mismatch`, `duplicate_ids`, `changed`) and
  * the permanent states (`share_gone`, `mixed`). 0 when no row was left
- * unnamed for a fault, else 1.
+ * unnamed for a fault, else 1. When the control read (`CONTROL_PATH`)
+ * fails, it logs one `REFUSED_EVENT` line, reads no share, writes no row,
+ * and returns 1.
  */
 export const backfillCardCites = async ({
     db,
@@ -204,6 +251,22 @@ export const backfillCardCites = async ({
     write: boolean;
     log: (line: string) => void;
 }): Promise<0 | 1> => {
+    const refused = await controlFailure(backend);
+
+    if (refused) {
+        log(
+            JSON.stringify({
+                severity: 'ERROR',
+                event: REFUSED_EVENT,
+                message: `${REFUSED_EVENT}: ${backend.base}${CONTROL_PATH} did not answer as the Presentation API, so no share was read; check SEARCH_API_BASE`,
+                artifacts: rows.length,
+                ...refused,
+            }),
+        );
+
+        return 1;
+    }
+
     const counts = Object.fromEntries(OUTCOMES.map((outcome) => [outcome, 0])) as Record<
         CiteOutcome,
         number
