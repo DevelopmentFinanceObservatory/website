@@ -404,13 +404,35 @@
     height: rem(12);
 }
 
-.citationLabel {
-    @include font-size(13px, 1.3);
+// One data card's citation, its Short then its Reference list form.
+.citation + .citation {
+    margin-top: rem(24);
+}
 
-    margin-bottom: rem(8);
+// The label under it (`.citationLabel`) sets the gap below.
+.citationCard {
+    @include font-size(15px, 1.3);
+
     font-family: var(--font-outfit);
     font-weight: 500;
     color: var(--color-charcoal);
+}
+
+// A citation form's name, small and secondary as the details' labels
+// (`.fact dt`) are, under the card's name.
+.citationLabel {
+    @include font-size(11px, 1.3);
+
+    margin-bottom: rem(6);
+    font-family: var(--font-dm-mono);
+    font-weight: 400;
+    color: var(--color-stone);
+    letter-spacing: -0.02em;
+
+    // A form's label after the card's name or the form above it.
+    * + & {
+        margin-top: rem(14);
+    }
 }
 
 // A tablet drops the sections' list and keeps the details beside the

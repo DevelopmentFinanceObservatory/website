@@ -411,9 +411,15 @@ export const libraryChartsOf = (
 };
 
 /** What the Library page reads of its artifact (`libraryPageData`): what it
- *  shows of each data card, and the text after the share's embed frame, or
- *  null when the share's read failed or ran late. */
-export type LibraryPageData = { charts: LibraryChartData[]; embedText: EmbedFallback | null };
+ *  shows of each data card, the ids of the data cards the share shows in
+ *  page order (`shownDataCardIds`), and the text after the share's embed
+ *  frame. The ids are empty, and the text null, when the share's read failed
+ *  or ran late. */
+export type LibraryPageData = {
+    charts: LibraryChartData[];
+    dataIds: string[];
+    embedText: EmbedFallback | null;
+};
 
 type PageReadOptions = {
     deadlineMs?: number;
@@ -434,7 +440,9 @@ type PageReadOptions = {
  * that misses the deadline goes on to fill the cache, until `fillMs` after its batch started, and
  * `waitUntil` receives it so the server keeps running it after the response. A read still queued at
  * `fillMs` makes no request. `seenRevision` is a revision of the share's record a caller has seen,
- * and the cards come from a share entry no older (`cachedShareCards`).
+ * and the cards come from a share entry no older (`cachedShareCards`). `dataIds` are the ids of the
+ * data cards the share shows, in page order (`shownDataCardIds`), empty when the share's read
+ * failed or was late.
  */
 export const libraryPageData = async (
     backend: SharesBackend,
@@ -488,7 +496,7 @@ export const libraryPageData = async (
             );
             unavailable('page_deadline');
 
-            return { charts: [], embedText: null };
+            return { charts: [], dataIds: [], embedText: null };
         }
 
         const loads = await loadCards(share.cards, read, {
@@ -521,6 +529,7 @@ export const libraryPageData = async (
                 origin,
                 { single, labelled },
             ),
+            dataIds: share.dataIds,
             embedText:
                 cited &&
                 share.embed &&
@@ -537,7 +546,7 @@ export const libraryPageData = async (
 
         unavailable(error.code);
 
-        return { charts: [], embedText: null };
+        return { charts: [], dataIds: [], embedText: null };
     } finally {
         clearTimeout(timer);
     }

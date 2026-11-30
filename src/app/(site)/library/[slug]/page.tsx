@@ -9,7 +9,7 @@ import { sharesBackendFor } from '@/lib/chat/shareStore';
 import { libraryAdmin, libraryView } from '@/lib/library/server';
 import { artifactPath } from '@/lib/library/artifact';
 import { libraryPageData } from '@/lib/library/chartData';
-import { citedBy } from '@/lib/library/citableAddress';
+import { citableAddress, citedBy } from '@/lib/library/citableAddress';
 import { artifactBySlug, replacementChoices } from '@/lib/library/store';
 import { NOT_FOUND_METADATA, pageOpenGraph, SITE_ORIGIN } from '@/lib/site';
 import { SHARE_REVISION_PARAM, shareRevisionOfQuery } from '@/lib/studio/embedHost';
@@ -101,11 +101,15 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
     const cited = citedBy(found.artifact.shareId, view === 'open' ? found.artifact : null);
     // Each data card the artifact shows (`cachedCardLoad`), with its lead,
     // source line and, where its values make rows, its table, Dataset block
-    // and ./data.csv address; and the text after the embed frame from the
-    // same loads. `share_revision` is the share record's revision the
-    // artifact's embed found a card moved on under (ArtifactEmbed), and the
-    // cards come from a record no older.
-    const { charts: chartData, embedText } = await libraryPageData(
+    // and ./data.csv address; the ids of the data cards the share shows; and
+    // the text after the embed frame from the same loads. `share_revision`
+    // is the share record's revision the artifact's embed found a card moved
+    // on under (ArtifactEmbed), and the cards come from a record no older.
+    const {
+        charts: chartData,
+        dataIds,
+        embedText,
+    } = await libraryPageData(
         sharesBackendFor(await headers()),
         found.artifact,
         SITE_ORIGIN,
@@ -115,6 +119,10 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
             seenRevision: shareRevisionOfQuery((await searchParams)?.[SHARE_REVISION_PARAM]),
         },
     );
+    // The page cites itself, in preview too. The embed text cites the share
+    // by its citable address (`cited`), which is this page only while the
+    // Library is open.
+    const citeAs = citableAddress(found.artifact.shareId, found.artifact.slug);
 
     return (
         <main>
@@ -128,6 +136,8 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
                     embedPageFallback(found.artifact.mode, new URL(cited.citeAs).pathname)
                 }
                 origin={SITE_ORIGIN}
+                citeAs={citeAs}
+                dataIds={dataIds}
                 accessed={new Date()}
                 replacements={replacements}
             />

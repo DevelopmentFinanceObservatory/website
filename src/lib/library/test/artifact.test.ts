@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-    citation,
     filterArtifacts,
     filterOptions,
     type LibraryArtifact,
@@ -140,51 +139,7 @@ test('a list param keeps names with commas, each once', () => {
     assert.equal(serializeList([]), null);
 });
 
-test("the citation gives one line per card's own citation, merged when alike, from the page", () => {
-    const wdi = { text: 'World Bank (2026)', title: 'World Development Indicators' };
-    const crs = { text: 'OECD (2026)', title: 'Creditor Reporting System' };
-    const uncited = { sources: ['OECD CRS'], title: 'Health ODA to Ethiopia' };
-    const accessed = new Date('2027-01-27T09:00:00Z');
-    const page = 'https://developmentfinance.org/library/eth-health-oda';
-    const from = `Retrieved 27 January 2027 from ${page}.`;
-    const cite = (
-        cardCites: LibraryArtifact['cardCites'],
-        mode: LibraryArtifact['mode'] = 'live',
-    ) =>
-        citation(
-            { ...ethiopia, mode, cardCites },
-            'https://developmentfinance.org',
-            accessed,
-        ).split('\n');
-
-    assert.deepEqual(cite([wdi, crs, wdi]), [
-        `World Bank (2026). "World Development Indicators" [dataset]. ${from}`,
-        `OECD (2026). "Creditor Reporting System" [dataset]. ${from}`,
-    ]);
-
-    // A card without its source's citation names its own sources and title.
-    assert.deepEqual(cite([wdi, uncited, uncited, { sources: [], title: 'Notes' }]), [
-        `World Bank (2026). "World Development Indicators" [dataset]. ${from}`,
-        `OECD CRS. "Health ODA to Ethiopia". ${from}`,
-        `"Notes". ${from}`,
-    ]);
-
-    // A snapshot names the day its data was captured, as Studio does.
-    assert.deepEqual(cite([wdi], 'snapshot'), [
-        `World Bank (2026). "World Development Indicators" [dataset]. Retrieved 27 January 2027 from ${page} (snapshot, data as of 12 Dec 2026).`,
-    ]);
-
-    // An artifact that holds no card's citation is cited to the Observatory.
-    assert.deepEqual(cite([]), [
-        `Development Finance Observatory (2026). "Health ODA to Ethiopia, 2016–2024". ${from} Data: OECD CRS, World Bank IDS, 2024.`,
-    ]);
-    assert.equal(
-        citation(climate, '', accessed),
-        `Development Finance Observatory (2026). "climate-finance". Retrieved 27 January 2027 from /library/climate-finance.`,
-    );
-});
-
-test('a date prints as its UTC day, as the citation prints it', () => {
+test('libraryDate prints a moment as its UTC day', () => {
     assert.equal(libraryDate('2026-12-12T23:30:00.000-05:00'), '13 December 2026');
     assert.equal(libraryDate(new Date('2027-01-27T09:00:00Z')), '27 January 2027');
 });

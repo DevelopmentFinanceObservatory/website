@@ -1380,9 +1380,12 @@ test('a canvas card whose read fails leaves the other cards their tables', async
                   ),
     );
 
+    // The failing card keeps its place among the share's data card ids.
+    const { charts, dataIds } = await libraryPageData(shares, artifact, ORIGIN, null);
+
     assert.deepEqual(
-        (await pageCharts(shares, artifact, ORIGIN)).map(({ id, label }) => [id, label]),
-        [['rows', 'Spending by country']],
+        [charts.map(({ id, label }) => [id, label]), dataIds],
+        [[['rows', 'Spending by country']], ['spend', 'rows']],
     );
 
     // A CSV that names no card passes over the failing card.
