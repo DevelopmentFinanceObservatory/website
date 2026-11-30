@@ -14,7 +14,7 @@ import {
     useSyncExternalStore,
 } from 'react';
 
-import { effectiveKind, widgetTitle } from '../canvas/layout';
+import { effectiveKind } from '../canvas/layout';
 import type { BoardActions } from '../canvas/Whiteboard';
 import type { CiteAsk, CitedSnapshot } from '../modals/CardInfoPanel';
 import type { ShareDatum } from '../modals/ShareModal';
@@ -75,6 +75,7 @@ import { type HeldTurn, takeHeldTurn } from '@/lib/studio/studioClient';
 import { deriveTheme, type ThemeDerived } from '@/lib/studio/theme';
 import { isPrompt, isRefundedPrompt } from '@/lib/studio/transcript';
 import type { StudioVariant } from '@/lib/studio/variant';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import type { PlaceOption, PromptSource, Seed, UnitChoice } from '@/lib/studio/wire';
 import { uuid } from '@/lib/uuid';
 

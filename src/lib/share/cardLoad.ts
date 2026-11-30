@@ -11,7 +11,7 @@
  * read takes the card its reply names.
  *
  * `cachedCardLoad` keeps a load's facts for `REVALIDATE_SECONDS` under the
- * share's tag (`libraryShareTag`), keyed by share, slot, card and frame, with
+ * share's tag (`shareCacheTag`), keyed by share, slot, card and frame, with
  * `live` in the frame's place for a live slot, and by the page card that
  * draws it. A snapshot's target always
  * names its frame, so a snapshot read never reaches a live entry.
@@ -30,22 +30,18 @@ import {
     type SlotCard,
     type SlotPin,
 } from '../chat/apisShares.ts';
-import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
+import { type CardRef, type FrameRef, sameFrame, type Widget } from '../chat/widgets.ts';
 import { gateOf } from '../studio/gate.ts';
 import { BackendError, componentReadOf, type LiveCard } from '../studio/liveBackend.ts';
 import { widgetFromLiveCard } from '../studio/liveCards.ts';
 import { type CardFacts, cardFactsOf } from './cardFacts.ts';
-
-const REVALIDATE_SECONDS = 300;
-
-// How many slot reads one batch has in flight at once: the dfo-apis default
-// for `PRESENTATION_COMPONENTS_MAX_CONCURRENCY`.
-const READ_CONCURRENCY = 4;
+import { READ_CONCURRENCY, REVALIDATE_SECONDS } from './readBudgets.ts';
 
 // dfo-apis statuses that say the share or its slot is gone or cannot be
-// drawn. A refusal under one of them is permanent unless dfo-apis marks it
-// `retryable`, as it marks a frame that is pending.
-const PERMANENT_STATUSES = new Set([404, 410, 422]);
+// drawn, for a slot load here and a share read in chartData.ts. A refusal
+// under one of them is permanent unless dfo-apis marks it `retryable`, as it
+// marks a frame that is pending.
+export const PERMANENT_STATUSES: ReadonlySet<number> = new Set([404, 410, 422]);
 
 /** One slot read's target: the slot (from 1), the card the share record
  *  says it holds, and, for a snapshot or a pinned link, the frame the card
@@ -84,7 +80,7 @@ export type CardLoad =
 
 /** The cache tag of a share's entries, which a take-down or a switch to
  *  snapshot made through the site expires. */
-export const libraryShareTag = (shareId: string): string => `library-share:${shareId}`;
+export const shareCacheTag = (shareId: string): string => `library-share:${shareId}`;
 
 /** Whether `error` is a failed dfo-apis read, which `code` names. */
 export const isReadFailure = (error: unknown): error is SharesError | BackendError =>
@@ -126,9 +122,6 @@ export const snapshotHoldsPin = (target: SlotTarget | null, pin: SlotPin): boole
     (target.frame === null ||
         (target.card.component_id === pin.card.component_id &&
             target.card.revision === pin.card.revision));
-
-const sameFrame = (a: FrameRef, b: FrameRef): boolean =>
-    a.spec_id === b.spec_id && a.content_version === b.content_version;
 
 // The load a failed read gives: a permanent refusal, else `unavailable`.
 const failedLoad = (error: SharesError | BackendError): CardLoad =>
@@ -241,7 +234,7 @@ const heldKey = (held: Widget): string =>
 const CARD_LOAD_VERSION = 'v2';
 
 /**
- * `readSlotTarget`, cached for `REVALIDATE_SECONDS` under `libraryShareTag`,
+ * `readSlotTarget`, cached for `REVALIDATE_SECONDS` under `shareCacheTag`,
  * keyed by the entry's version (`CARD_LOAD_VERSION`), share, slot, card, the
  * target's frame (`live` for none), and the page card `held` stands for: its
  * payload id and shape (`heldKey`). The
@@ -284,7 +277,7 @@ export const cachedCardLoad = async (
                 return load;
             },
             key,
-            { revalidate: REVALIDATE_SECONDS, tags: [libraryShareTag(shareId)] },
+            { revalidate: REVALIDATE_SECONDS, tags: [shareCacheTag(shareId)] },
         )();
     } catch (error) {
         if (error instanceof Unstored) {

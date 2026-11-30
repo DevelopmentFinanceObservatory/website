@@ -1,4 +1,5 @@
 import { asRecord } from '../asRecord.ts';
+import { SHARE_CALL_DEADLINE_MS } from '../share/readBudgets.ts';
 import type { ShareMode } from './shareMode.ts';
 import type { ShareKind } from './sharePrune.ts';
 import {
@@ -38,7 +39,7 @@ import type { CardRef, FrameRef } from './widgets.ts';
  * it stays as made. Every call names the browser's caller to dfo-apis
  * (`SharesBackend.nameCaller`), which counts the share allowance by it.
  *
- * Every call has 35 seconds (`CALL_DEADLINE_MS`), within any deadline the
+ * Every call has 35 seconds (`SHARE_CALL_DEADLINE_MS`), within any deadline the
  * backend's own `signal` sets. The deadline covers the whole answer, except
  * for a data file read with `stream` (`readSlotFile`), whose body streams on
  * once its headers arrive, within the backend's `signal`. Every failure is a `SharesError` whose `code`
@@ -135,11 +136,6 @@ export type CreateShareBody = {
 
 export const SHARE_ID = /^[A-Za-z0-9]{8}$/;
 
-// One call's deadline. dfo-apis stops a Presentation route at 30 seconds
-// (`PRESENTATION_COMPONENTS_TIMEOUT_SECONDS`), as the slot data route's
-// `EXPORT_DEADLINE_MS` allows for.
-const CALL_DEADLINE_MS = 35_000;
-
 const WRITE_TOKEN_HEADER = 'x-dfo-write-token';
 const WRITE_TOKEN_PREFIX = 'shw_';
 // dfo-apis' form of a write token: 16 random bytes as unpadded url-safe
@@ -215,7 +211,7 @@ const send = async (
         streamDeadline &&
         setTimeout(
             () => streamDeadline.abort(new DOMException('The call timed out.', 'TimeoutError')),
-            CALL_DEADLINE_MS,
+            SHARE_CALL_DEADLINE_MS,
         );
     let res: Response;
 
@@ -228,7 +224,7 @@ const send = async (
                 cache: 'no-store',
                 redirect: 'manual',
                 signal: AbortSignal.any([
-                    streamDeadline?.signal ?? AbortSignal.timeout(CALL_DEADLINE_MS),
+                    streamDeadline?.signal ?? AbortSignal.timeout(SHARE_CALL_DEADLINE_MS),
                     ...(backend.signal ? [backend.signal] : []),
                 ]),
             });

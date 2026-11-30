@@ -20,11 +20,11 @@ import { anonymousWho } from '@/lib/events/internalEng';
 import { track } from '@/lib/events/track';
 import { problem, requestInvalidProblem, unreachableProblem } from '@/lib/proxy/problem';
 import { cardCreditsOf } from '@/lib/share/cardFacts';
+import { shareCacheTag } from '@/lib/share/cardLoad';
 import { cardDataDates } from '@/lib/studio/dataThrough';
 import { cardDescription, panelViewOf } from '@/lib/studio/infoPanel';
 
 import { artifactPath } from './artifact';
-import { libraryShareTag } from './chartData';
 import { libraryEnabled } from './enabled';
 import { evergreenCheck, type PeriodLookup } from './evergreen';
 import { changedText } from './evergreenRule';
@@ -215,7 +215,7 @@ const settling = (headers: Headers): ShareSettling => ({
     takeDown: async (share) => {
         const outcome = await takeDownTokenShare(headers, share);
 
-        revalidateTag(libraryShareTag(share.shareId), { expire: 0 });
+        revalidateTag(shareCacheTag(share.shareId), { expire: 0 });
 
         return outcome;
     },

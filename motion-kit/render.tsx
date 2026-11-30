@@ -25,11 +25,11 @@ import {
     GAP,
     resolveCardView,
     spawnSpan,
-    widgetTitle,
 } from '@/components/organisms/Studio/canvas/layout';
 import boardStyles from '@/components/organisms/Studio/canvas/Whiteboard.module.scss';
 import type { useChat } from '@/components/organisms/Studio/hooks/useChat';
 import studioStyles from '@/components/organisms/Studio/Studio.module.scss';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import activityStyles from '@/components/organisms/Studio/workspace/ActivityLog.module.scss';
 import pillStyles from '@/components/organisms/Studio/workspace/ApprovedPlanPill.module.scss';
 import ChatPanel from '@/components/organisms/Studio/workspace/ChatPanel';
