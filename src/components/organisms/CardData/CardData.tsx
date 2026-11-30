@@ -6,13 +6,17 @@ import {
 } from '@/components/molecules/ChartRowsTable/ChartRowsTable';
 import { CardDataDownload } from '@/components/organisms/CardDataDownload/CardDataDownload';
 import type { PageDownloadSource } from '@/lib/events/studioDownload';
-import type { CardDisclosure, CardDownload } from '@/lib/share/cardDisclosure';
-import { formatWindow } from '@/lib/studio/period';
+import {
+    type CardDisclosure,
+    cardDataSummary,
+    type CardDownload,
+} from '@/lib/share/cardDisclosure';
 
 /**
  * One shared card's data, under a share's page and a Library artifact's
  * page, as server HTML: a disclosure headed `heading` and the periods the
- * table spans, holding the card's lead, source line, a note, its download
+ * table spans where `heading` names other years or none (`cardDataSummary`),
+ * holding the card's lead, source line, a note, its download
  * and its table, where it has each. A table cut to the page's row budget
  * says so in the note, since it can run to thousands of pixels, and that
  * the download has every row. With `downloadInRow`, the page shows the
@@ -42,7 +46,7 @@ export const CardData = ({
 
     return (
         <details className={styles.card}>
-            <summary>{data.window ? `${heading} (${formatWindow(data.window)})` : heading}</summary>
+            <summary>{cardDataSummary(heading, data.window)}</summary>
             {data.lead ? <p>{data.lead}</p> : null}
             {data.sourceLine ? <p>{data.sourceLine}</p> : null}
             {note ? <p>{note}</p> : null}

@@ -14,6 +14,7 @@ import { pinQuery, type SlotPin } from '../chat/apisShares.ts';
 import type { CardRef, Widget } from '../chat/widgets.ts';
 import { licenceOf, type Licence } from '../structuredData.ts';
 import type { SharedCardAddress } from '../studio/cardDownload.ts';
+import { formatWindow } from '../studio/period.ts';
 import {
     type CardFacts,
     type ChartTable,
@@ -106,6 +107,75 @@ export type CardDisclosure = Omit<ChartTable, 'window'> & {
  *  frame. */
 export const pinnedCsvHref = (path: string, query: Record<string, string>, pin: SlotPin): string =>
     `${path}?${new URLSearchParams({ ...query, ...pinQuery(pin) })}`;
+
+// Every four-digit run in a heading, a decade's ("2010s") and a fiscal
+// year's ("2024-25") included.
+const YEARS = /(?<!\d)\d{4}(?!\d)/g;
+const YEAR = /^\d{4}$/;
+
+// A year beside a price base ("constant 2024 prices", "2024 US$", "base
+// 2015") names the prices, not the period.
+const PRICE_BASE_WORD = String.raw`(?:\b(?:constant|prices|usd|dollars|base)\b|\bus\$)`;
+const PRICE_BASE = new RegExp(
+    String.raw`${PRICE_BASE_WORD}\W{0,3}\d{4}(?!\d)|(?<!\d)\d{4}\W{0,3}${PRICE_BASE_WORD}`,
+    'i',
+);
+
+// What may come right before a period that ends the heading: a comma, or
+// "in" or "for" ("Aid, 2015", "Aid in 2015", "Aid for 2015 to 2024").
+const LEAD = String.raw`(?:,\s*|\s+(?:in|for)\s+)`;
+// What may join a span's two years: "to", "through" or a dash.
+const JOIN = String.raw`(?:\s+(?:to|through)\s+|\s*[-–—]\s*)`;
+// A word after a leading year that makes the year a boundary or one end of
+// a range ("2015 onwards", "2015 and after", "2015 to date").
+const RANGE_WORD = String.raw`(?:onwards?|and|or|to|through|thru|until|till|up|on|before|after)\b`;
+
+// The pattern of a heading that states exactly `start` to `end`, or `start`
+// alone when they are the same year, as its observation period, in one of a
+// few fixed forms. A single year ends the heading after a lead
+// ("Aid, 2015", "Aid in 2015", "Aid for 2015"), stands in brackets at its
+// end ("Aid (2015)"), or opens it before a word that bounds no range
+// ("2015 grants"). A span ends the heading after a lead or in brackets
+// ("Aid, 2015 to 2024", "Aid (2015–2024)"), or as "from 2015 to 2024" or
+// "between 2015 and 2024". Both years are four digits.
+const namedPeriod = (start: string, end: string): RegExp =>
+    new RegExp(
+        start === end
+            ? String.raw`(?:(?:^|${LEAD})${start}|\(${start}\))\s*$|^${start}\s+(?!${RANGE_WORD})[a-z]`
+            : String.raw`(?:(?:^|${LEAD})${start}${JOIN}${end}|\(${start}${JOIN}${end}\)|\bfrom\s+${start}\s+to\s+${end}|\bbetween\s+${start}\s+and\s+${end})\s*$`,
+        'i',
+    );
+
+/**
+ * The summary line of a card's data disclosure: `heading`, then the periods
+ * the table spans in brackets. The brackets are left out when the card has
+ * none, or when the years in `heading`, all of them, are the window's
+ * and the heading states them as its period in a form `namedPeriod`
+ * accepts. Any other year or form keeps them ("since 2015", "2015 onwards",
+ * "FY 2015", a decade, a price base), since a repeat costs the reader
+ * little and a dropped period costs the only one. The check reads the heading's
+ * text, since a title is free text the share or the card wrote, with no
+ * period field behind it.
+ */
+export const cardDataSummary = (
+    heading: string,
+    window: { start: string; end: string } | null,
+): string => {
+    if (!window) {
+        return heading;
+    }
+
+    const { start, end } = window;
+    const years = heading.match(YEARS) ?? [];
+    const named =
+        YEAR.test(start) &&
+        YEAR.test(end) &&
+        years.join(' ') === (start === end ? start : `${start} ${end}`) &&
+        !PRICE_BASE.test(heading) &&
+        namedPeriod(start, end).test(heading);
+
+    return named ? heading : `${heading} (${formatWindow(window)})`;
+};
 
 const creditsOf = (sources: readonly CardCredit[], computed: boolean): CardCredit[] =>
     sources.length
