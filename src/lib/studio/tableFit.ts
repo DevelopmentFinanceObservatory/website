@@ -15,7 +15,7 @@
  */
 
 import { type CardData, sourceLine, type TableWidget } from '../chat/widgets.ts';
-import { leftOutOf } from './liveCards.ts';
+import { faceCaveatsOf } from './liveCards.ts';
 import { OUTFIT_ADVANCES, OUTFIT_CHARS } from './outfitAdvances.ts';
 import { tableView, type TableUnit, type TableView } from './tableView.ts';
 
@@ -454,7 +454,7 @@ export const shownFit = (
 const footPx = (widget: Pick<TableWidget, 'info' | 'source'>, inner: number): number => {
     const { info } = widget;
 
-    if (leftOutOf(info).length > 0) {
+    if (faceCaveatsOf(info).length > 0) {
         return FOOT_LINE + LEFT_OUT_GAP + FOOT_LINE;
     }
 
