@@ -3,6 +3,7 @@ import {
     readShareHistory,
     readSlotCard,
     readSlotFile,
+    SHARE_ID,
     SharesError,
     type CreateShareBody,
     type ServedEntry,
@@ -995,7 +996,10 @@ const timeBounded = (
  * body that keeps coming streams for up to `STREAM_CEILING_MS`, ten
  * minutes from its first read, and then errors and its read is aborted. With `whole`,
  * the deadline covers the whole file, read before it is served, and one cut
- * off answers an error. Two routes serve through `whole`:
+ * off answers an error. A share id outside dfo-apis' form (`SHARE_ID`) is
+ * 404 `not_found` with no read. `onAccepted` runs once the request passes
+ * these checks, as the file's reads start, so a caller starts a read of its
+ * own beside them and none for a refused request. Two routes serve through `whole`:
  * /library/<slug>/data.csv, since its file may be cached publicly, and
  * /s/<id>/data.csv (`shareCsvAlias`), whose file a reader saves as the
  * share's data.
@@ -1005,12 +1009,12 @@ export const slotDataResponse = async (
     shareId: string,
     query: URLSearchParams,
     checkPin: PinCheck,
-    { whole = false }: { whole?: boolean } = {},
+    { whole = false, onAccepted }: { whole?: boolean; onAccepted?: () => void } = {},
 ): Promise<Response> => {
     const slot = slotOfQuery(query.get('slot'));
     const pinned = slotPinOfQuery(query);
 
-    if (slot === null) {
+    if (slot === null || !SHARE_ID.test(shareId)) {
         return notFound();
     }
 
@@ -1049,6 +1053,8 @@ export const slotDataResponse = async (
         ...deps.shares,
         signal: streamed?.signal ?? AbortSignal.timeout(EXPORT_DEADLINE_MS),
     };
+
+    onAccepted?.();
 
     try {
         const refused = pin && (await checkPin(shares, slot, pin));

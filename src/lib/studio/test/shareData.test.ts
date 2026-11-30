@@ -890,22 +890,35 @@ for (const [label, file, status, code] of [
     });
 }
 
-for (const [label, query] of [
-    ['no slot', ''],
-    ['slot 0', 'slot=0'],
-    ['a slot that is not a number', 'slot=two'],
+// A request the route refuses on its own reads neither the file nor the
+// citable address, whose lookup pool share pages and embeds share.
+for (const [label, id, query, status, code] of [
+    ['no slot', SHARE, '', 404, 'not_found'],
+    ['slot 0', SHARE, 'slot=0', 404, 'not_found'],
+    ['a slot that is not a number', SHARE, 'slot=two', 404, 'not_found'],
+    ['a malformed share id', 'not-an-id', 'slot=1', 404, 'not_found'],
+    [
+        'a pin missing its frame',
+        SHARE,
+        'slot=1&component_id=cmp_1&revision=1',
+        400,
+        'request_invalid',
+    ],
 ] as const) {
-    test(`the CSV alias answers ${label} with 404 not_found and no read`, async () => {
+    test(`the CSV alias answers ${label} with ${status} ${code} and no read`, async () => {
         const shares: SharesBackend = {
             base: 'https://apis.example',
             nameCaller: () => {},
             fetch: async (input) => assert.fail(`no read: ${String(input)}`),
         };
-        const response = await shareCsvAlias({ shares }, SHARE, csvRequest(query), async () =>
-            citableAddress(SHARE, null),
+        const response = await shareCsvAlias(
+            { shares },
+            id,
+            new Request(`${ORIGIN}/s/${id}/data.csv?${query}`),
+            () => assert.fail('a refused request reads no address'),
         );
 
-        assert.deepEqual([response.status, (await response.json()).code], [404, 'not_found']);
+        assert.deepEqual([response.status, (await response.json()).code], [status, code]);
     });
 }
 
