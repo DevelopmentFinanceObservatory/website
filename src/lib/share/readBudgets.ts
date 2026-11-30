@@ -1,6 +1,6 @@
 /**
- * The budgets the share and Library reads of dfo-apis run under. Pure, so
- * `node --test` loads it.
+ * The budgets the share and Library reads of dfo-apis, and the Library
+ * lookups of a share's pages, run under. Pure, so `node --test` loads it.
  */
 
 // How long a cached card load or share read lives, in seconds, and the public
@@ -27,3 +27,8 @@ export const SHARE_CALL_DEADLINE_MS = 35_000;
 // The longest a streamed export may run from the first read of its body,
 // however steadily the body comes.
 export const STREAM_CEILING_MS = 10 * 60_000;
+
+// The longest a share's page, embed or CSV waits for the Library lookup of
+// its citable address (`citableAddressOf`) before it cites the share's own
+// page: the lookup pool's 1 s wait for a connection and 500 ms query bound.
+export const CITE_LOOKUP_DEADLINE_MS = 1_500;

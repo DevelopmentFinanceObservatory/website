@@ -765,9 +765,14 @@ for (const [label, mode, query, reads] of [
 ] as const) {
     test(`the CSV alias serves the unbundled CSV on ${label}`, async () => {
         const apis = csvApis(recordOf({ mode }));
-        const response = await shareCsvAlias(apis.deps, SHARE, csvRequest(query), async () =>
-            citableAddress(SHARE, null),
-        );
+        // The citable address is looked up before the file is read, so the
+        // two run at once.
+        let readsAtLookup: number | null = null;
+        const response = await shareCsvAlias(apis.deps, SHARE, csvRequest(query), async () => {
+            readsAtLookup = apis.reads.length;
+
+            return citableAddress(SHARE, null);
+        });
 
         assert.equal(response.status, 200);
         assert.deepEqual(
@@ -778,6 +783,7 @@ for (const [label, mode, query, reads] of [
         );
         assert.equal(await response.text(), 'country,period,value\r\nKenya,2023,1\r\n');
         assert.deepEqual(apis.reads, reads);
+        assert.equal(readsAtLookup, 0);
     });
 }
 
@@ -873,8 +879,8 @@ for (const [label, file, status, code] of [
             card: () => assert.fail('no card is read'),
             file,
         });
-        const response = await shareCsvAlias(deps, SHARE, csvRequest('slot=1'), () =>
-            assert.fail('a refusal reads no address'),
+        const response = await shareCsvAlias(deps, SHARE, csvRequest('slot=1'), async () =>
+            citableAddress(SHARE, null),
         );
 
         assert.deepEqual(
@@ -895,8 +901,8 @@ for (const [label, query] of [
             nameCaller: () => {},
             fetch: async (input) => assert.fail(`no read: ${String(input)}`),
         };
-        const response = await shareCsvAlias({ shares }, SHARE, csvRequest(query), () =>
-            assert.fail('a refused request reads no address'),
+        const response = await shareCsvAlias({ shares }, SHARE, csvRequest(query), async () =>
+            citableAddress(SHARE, null),
         );
 
         assert.deepEqual([response.status, (await response.json()).code], [404, 'not_found']);
@@ -919,7 +925,7 @@ test('a pin on a missing or malformed share id stores no share entry', async () 
             { shares: counted },
             id,
             new Request(`${ORIGIN}/s/${id}/data.csv?slot=1&${pinQuery()}`),
-            () => assert.fail('a refusal reads no address'),
+            async () => citableAddress(SHARE, null),
         );
 
         assert.equal(response.status, 404, id);

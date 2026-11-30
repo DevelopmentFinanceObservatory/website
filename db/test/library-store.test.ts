@@ -23,9 +23,13 @@ test('library store', async (t) => {
     // src/lib/db caches its pools on globalThis. They end before the
     // database goes.
     t.after(async () => {
-        const pools = globalThis as unknown as { pool?: Pool; counterPool?: Pool; keyPool?: Pool };
+        const pools = globalThis as unknown as Record<string, Pool | undefined>;
 
-        await Promise.all([pools.pool?.end(), pools.counterPool?.end(), pools.keyPool?.end()]);
+        await Promise.all(
+            ['pool', 'counterPool', 'keyPool', 'libraryLookupPool'].map((name) =>
+                pools[name]?.end(),
+            ),
+        );
         await database.teardown();
     });
 
@@ -761,6 +765,62 @@ test('library store', async (t) => {
                 sharePage,
             );
             assert.equal(warn.mock.callCount(), 1);
+
+            // A lookup that never settles cites the share's own page at the
+            // deadline, and one that rejects after it logs no second warning.
+            const { CITE_LOOKUP_DEADLINE_MS } = await import('../../src/lib/share/readBudgets.ts');
+
+            for (const [label, settleLate] of [
+                ['never settles', () => {}],
+                ['rejects late', (reject: (error: Error) => void) => reject(new Error('late'))],
+            ] as const) {
+                warn.mock.resetCalls();
+                sub.mock.timers.enable({ apis: ['setTimeout'] });
+
+                let rejectLookup: (error: Error) => void = () => {};
+                const answer = citableAddressOf(
+                    made.shareId,
+                    () =>
+                        new Promise((_, reject) => {
+                            rejectLookup = reject;
+                        }),
+                );
+
+                sub.mock.timers.tick(CITE_LOOKUP_DEADLINE_MS);
+                sub.mock.timers.reset();
+                assert.equal(await answer, sharePage, label);
+                settleLate(rejectLookup);
+                await new Promise((resolve) => setImmediate(resolve));
+                assert.equal(warn.mock.callCount(), 1, label);
+            }
         },
     );
+
+    // The lookup runs on the bounded lookup pool, so Postgres stops it while
+    // the table is locked, before the page's deadline, and the connection
+    // returns to the pool.
+    await t.test('a slug lookup on a locked table stops at the statement timeout', async () => {
+        const locker = await database.adminPool().connect();
+
+        try {
+            await locker.query('begin');
+            await locker.query('lock table library_artifact in access exclusive mode');
+
+            const outcome = await Promise.race([
+                store.publishedSlugOfShare('ShareLocked').then(
+                    () => 'answered',
+                    (error: unknown) =>
+                        error instanceof Error
+                            ? Reflect.get(Reflect.get(error, 'cause') ?? error, 'code')
+                            : error,
+                ),
+                new Promise((resolve) => setTimeout(() => resolve('still waiting'), 5_000)),
+            ]);
+
+            assert.equal(outcome, '57014');
+        } finally {
+            await locker.query('rollback');
+            locker.release();
+        }
+    });
 });

@@ -156,8 +156,10 @@ export const disclosureOfView = (
  * missing or malformed `slot` among them. A served file keeps dfo-apis'
  * name, is not stored, since an unpinned file follows what the slot serves,
  * and its `Link` header names the address `citeAs` answers: the share's one
- * citable address (`citableAddressOf` in src/lib/library/citableAddress.ts),
- * read after the file has been read, so a refusal makes no read for it.
+ * citable address (`citableAddressOf` in src/lib/library/citableAddress.ts).
+ * `citeAs` is called before the file is read, so the two reads run at once
+ * and a finished file waits at most for the lookup's deadline. It answers
+ * without rejecting, since a refusal leaves its answer unread.
  */
 export const shareCsvAlias = async (
     deps: SlotDeps,
@@ -165,6 +167,7 @@ export const shareCsvAlias = async (
     request: Request,
     citeAs: () => Promise<string>,
 ): Promise<Response> => {
+    const citation = citeAs();
     const query = new URL(request.url).searchParams;
     const fileQuery = new URLSearchParams(query);
 
@@ -185,7 +188,7 @@ export const shareCsvAlias = async (
         headers.set('Content-Type', 'text/csv; charset=utf-8');
     }
 
-    headers.set('Link', `<${await citeAs()}>; rel="cite-as"`);
+    headers.set('Link', `<${await citation}>; rel="cite-as"`);
 
     return new Response(file.body, { headers });
 };

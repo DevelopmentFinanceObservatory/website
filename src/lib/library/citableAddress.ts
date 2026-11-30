@@ -3,6 +3,7 @@ import 'server-only';
 import { artifactPath } from './artifact.ts';
 import { libraryEnabled } from './enabled.ts';
 import { publishedSlugOfShare } from './store.ts';
+import { CITE_LOOKUP_DEADLINE_MS } from '../share/readBudgets.ts';
 import { SITE_ORIGIN } from '../site.ts';
 import { sharePath } from '../studio/shareData.ts';
 
@@ -35,15 +36,29 @@ export const libraryAddressOf = async (
 };
 
 /** The address share `shareId` is cited by (`citableAddress`), read from the
- *  Library's table. A failed read logs one warning and answers the share's
- *  own page, so a database fault leaves `/s/<id>`, `/embed/<id>` and
- *  `/s/<id>/data.csv` up. */
+ *  Library's table. A read that fails or runs past `CITE_LOOKUP_DEADLINE_MS`
+ *  logs one warning and answers the share's own page, so a database fault
+ *  leaves `/s/<id>`, `/embed/<id>` and `/s/<id>/data.csv` up and on time.
+ *  The answer never rejects. */
 export const citableAddressOf = async (
     shareId: string,
     slugOf: (shareId: string) => Promise<string | null> = publishedSlugOfShare,
 ): Promise<string> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+            () => reject(new Error(`no answer in ${CITE_LOOKUP_DEADLINE_MS} ms`)),
+            CITE_LOOKUP_DEADLINE_MS,
+        );
+    });
+
     try {
-        return (await libraryAddressOf(shareId, slugOf)) ?? citableAddress(shareId, null);
+        // A lookup that settles after the deadline settles unobserved: the
+        // race has already handled its rejection.
+        return (
+            (await Promise.race([libraryAddressOf(shareId, slugOf), late])) ??
+            citableAddress(shareId, null)
+        );
     } catch (error) {
         console.warn('library_citable_address_unavailable', {
             share: shareId,
@@ -51,5 +66,7 @@ export const citableAddressOf = async (
         });
 
         return citableAddress(shareId, null);
+    } finally {
+        clearTimeout(timer);
     }
 };
