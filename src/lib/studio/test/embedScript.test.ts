@@ -52,7 +52,7 @@ type Frame = ReturnType<typeof frame>;
 // A host page holding `frames`, with the script run `runs` times from `src`,
 // its tag carrying `dataOrigin` in `data-origin` when given. A run that
 // throws is caught. `send` delivers a message to every listener the script
-// added.
+// added, and `run` runs the script once more.
 const host = (
     frames: Frame[],
     {
@@ -77,16 +77,20 @@ const host = (
         querySelectorAll: (selector: string) => (selector === 'iframe' ? frames : []),
     };
     const context = vm.createContext({ window, document, URL });
-
-    for (let run = 0; run < runs; run += 1) {
+    const run = () => {
         try {
             vm.runInContext(embedHostScript(), context);
         } catch {
             // A frame that throws when asked, as `frame({ throws: true })` does.
         }
+    };
+
+    for (let each = 0; each < runs; each += 1) {
+        run();
     }
 
     return {
+        run,
         listeners,
         send: (event: { origin: string; source: unknown; data: unknown }) =>
             listeners.forEach((listener) => listener(event)),
@@ -211,11 +215,12 @@ for (const [label, options, resizes] of [
     });
 }
 
-test('a frame that throws when asked leaves the listener installed', () => {
+test('a frame that throws when asked leaves the listener installed and the next frame asked', () => {
     const broken = frame(`${ORIGIN}/embed/Ab3dEf7h`, { throws: true });
     const embed = frame(`${ORIGIN}/embed/Zz9yXw8v`);
-    const page = host([broken, embed], { runs: 2 });
+    const page = host([broken, embed], { runs: 1 });
 
+    assert.equal(embed.posted.length, 1);
     page.send({ origin: ORIGIN, source: embed.contentWindow, data: embedHeightMessage(900) });
 
     assert.equal(page.listeners.length, 1);
@@ -228,6 +233,26 @@ test('a script included twice installs one listener and watches each load once',
 
     assert.equal(page.listeners.length, 1);
     assert.equal(embed.loads.length, 1);
+});
+
+test('twenty tags run after twenty embeds ask each embed once, a later one once, and on load', () => {
+    const embeds = Array.from({ length: 20 }, (_, index) => frame(`${ORIGIN}/embed/card${index}`));
+    const page = host(embeds, { runs: 20 });
+    const requests = () => embeds.reduce((sum, embed) => sum + embed.posted.length, 0);
+
+    assert.equal(requests(), 20);
+
+    const later = frame(`${ORIGIN}/embed/later`);
+
+    embeds.push(later);
+    page.run();
+    page.run();
+    assert.equal(later.posted.length, 1);
+    assert.equal(requests(), 21);
+
+    later.loads.forEach((listener) => listener({}));
+    assert.equal(later.posted.length, 2);
+    assert.equal(requests(), 22);
 });
 
 for (const [label, message] of [

@@ -58,6 +58,34 @@ export const naturalEmbedHeight = ({
     contentMin?: number;
 }): number => Math.ceil(viewportHeight + (Math.max(contentBottom, contentMin) - boxHeight));
 
+/**
+ * What a one-card embed draws, which decides how its height is measured. A
+ * `chart` fills its container and holds its content to the chart's least
+ * height (`contentMin` above); a `table` grows with its rows, so the embed
+ * lifts the card's height to measure them; anything else (a key number, a
+ * text card) measures as laid out. `kind` is the card's kind and `view` the
+ * view it is drawn in (layout's resolveCardView, null for a card with no
+ * chart form), so a chart shown as a table measures as a table and a table
+ * shown as a chart as a chart.
+ */
+export const embedContentOf = ({
+    kind,
+    view,
+}: {
+    kind: 'chart' | 'table' | 'key_number' | 'text';
+    view: 'chart-bar' | 'chart-line' | 'chart-table' | null;
+}): 'chart' | 'table' | 'other' => {
+    if (kind === 'key_number' || kind === 'text') {
+        return 'other';
+    }
+
+    if (view === 'chart-table' || (view === null && kind === 'table')) {
+        return 'table';
+    }
+
+    return view === null ? 'other' : 'chart';
+};
+
 /** How far, in CSS pixels, the content must fall below the height last
  *  posted before the embed posts a smaller one. A table card's natural
  *  height moves by a pixel as its frame's height changes, and without the

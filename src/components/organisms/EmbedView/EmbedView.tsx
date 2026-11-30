@@ -20,6 +20,7 @@ import { sharedCardAddress } from '@/lib/studio/cardDownload';
 import { cardImageName, downloadCardImage } from '@/lib/studio/cardImage';
 import { liveDataThrough } from '@/lib/studio/dataThrough';
 import {
+    embedContentOf,
     embedHeightMessage,
     embedHeightToSend,
     isEmbedHeightRequest,
@@ -92,20 +93,24 @@ const contentBottom = (root: HTMLElement, liftHeight: boolean): number => {
 // (lib/studio/embedHeight): when the frame or what it holds changes size, and
 // when the host asks. The message carries one number and goes to any origin,
 // since any site may frame a share and the height says nothing private.
-// `contentMin` is the least height a chart card needs (0 for any other
-// content), which a change measures again.
+// `liftHeight` measures a table card's rows and `contentMin` is the least
+// height a chart card needs (0 for any other content), both from the view
+// drawn (embedContentOf). A change to either measures again and keeps the
+// height last posted, so a content that shrinks posts its smaller height.
 const useReportHeight = (
     rootRef: React.RefObject<HTMLDivElement | null>,
     liftHeight: boolean,
     contentMin: number,
 ) => {
+    const liftRef = useRef(liftHeight);
     const minRef = useRef(contentMin);
     const rescheduleRef = useRef<(() => void) | null>(null);
 
     useEffect(() => {
+        liftRef.current = liftHeight;
         minRef.current = contentMin;
         rescheduleRef.current?.();
-    }, [contentMin]);
+    }, [liftHeight, contentMin]);
 
     useEffect(() => {
         const root = rootRef.current;
@@ -122,7 +127,7 @@ const useReportHeight = (
         const report = () => {
             const height = embedHeightToSend({
                 natural: naturalEmbedHeight({
-                    contentBottom: contentBottom(root, liftHeight),
+                    contentBottom: contentBottom(root, liftRef.current),
                     boxHeight: parseFloat(getComputedStyle(root).height),
                     viewportHeight: window.innerHeight,
                     contentMin: minRef.current,
@@ -209,7 +214,7 @@ const useReportHeight = (
             cancelAnimationFrame(frame);
             window.removeEventListener('message', onRequest);
         };
-    }, [rootRef, liftHeight]);
+    }, [rootRef]);
 };
 
 // Sets `--note-strip` on the root to the live strip's height in CSS pixels:
@@ -402,10 +407,7 @@ const SingleCard = ({
     const { view, choices, chartSource } = resolveCardView(widget, saved.views?.[widget.id]);
     const savedWidth = saved.layout?.[widget.id]?.w ?? 0;
     const chart =
-        widget.kind !== 'text' &&
-        widget.kind !== 'key_number' &&
-        view !== null &&
-        view !== 'chart-table' &&
+        embedContentOf({ kind: widget.kind, view }) === 'chart' &&
         chartSource !== null &&
         frameWidth > 0;
     const extras: CardExtras = {
@@ -534,8 +536,14 @@ const EmbedView = ({
 
     const width = useWidth(rootRef);
     const [contentMin, setContentMin] = useState(0);
+    const content = single
+        ? embedContentOf({
+              kind: single.kind,
+              view: resolveCardView(single, saved.views?.[single.id]).view,
+          })
+        : 'other';
 
-    useReportHeight(rootRef, single?.kind === 'table', contentMin);
+    useReportHeight(rootRef, content === 'table', content === 'chart' ? contentMin : 0);
 
     const hostDraws = useHostFoot({
         enabled: footHost,

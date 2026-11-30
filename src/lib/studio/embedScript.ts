@@ -23,18 +23,20 @@
  * One listener serves every frame from one origin however often the code is
  * pasted. A flag on `window` keyed by origin marks it installed, and the flag
  * is set only once the listener is added. The listener finds the frame at
- * message time, so a frame added later is covered. On each run, and on each
- * matching frame's `load`, the script asks every matching frame for its
- * height, which covers an embed that posted before the script ran.
+ * message time, so a frame added later is covered. Each run scans the page
+ * for matching frames and registers each frame it has not seen, in a WeakSet
+ * on the same per-origin entry, asking it for its height once; a later run
+ * skips a registered frame. The script asks again on each registered frame's
+ * `load`. The request covers an embed that posted before the script ran.
  *
  * Pure, with no React or `@/` imports, so `node --test` loads it.
  */
 
 import { EMBED_HEIGHT_MESSAGE, EMBED_HEIGHT_RANGE, EMBED_HEIGHT_REQUEST } from './embedHeight.ts';
 
-/** The `window` property holding, for each origin, the starting height of
- *  each frame the script watches. An origin's entry also marks its listener
- *  installed. */
+/** The `window` property holding, for each origin, the frames the script
+ *  has registered and the starting height of each. An origin's entry also
+ *  marks its listener installed. */
 export const EMBED_SCRIPT_FLAG = '__dfoEmbedHeight';
 
 /** The text of the host script. */
@@ -86,8 +88,11 @@ export const embedHostScript = (): string => `(function () {
     return state.floors.get(frame);
   }
 
+  // A frame that throws when asked leaves the rest of the scan to run.
   function ask(frame) {
-    if (frame.contentWindow) frame.contentWindow.postMessage({ type: REQUEST }, origin);
+    try {
+      if (frame.contentWindow) frame.contentWindow.postMessage({ type: REQUEST }, origin);
+    } catch (error) {}
   }
 
   var state = installed[origin];
@@ -109,14 +114,15 @@ export const embedHostScript = (): string => `(function () {
     state = installed[origin] = own;
   }
 
+  // Each run scans the page, and a frame is asked once, when a run first
+  // finds it, so twenty pasted copies of the code send one request a frame.
   embeds().forEach(function (frame) {
+    if (state.watched.has(frame)) return;
+    state.watched.add(frame);
     floorOf(state, frame);
-    if (!state.watched.has(frame)) {
-      state.watched.add(frame);
-      frame.addEventListener('load', function () {
-        ask(frame);
-      });
-    }
+    frame.addEventListener('load', function () {
+      ask(frame);
+    });
     ask(frame);
   });
 })();
