@@ -27,10 +27,10 @@ import {
     textUpdated,
 } from '@/lib/library/artifact';
 import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
-import { libraryEmbedText, libraryEmbedTextPath } from '@/lib/library/embedCode';
 import { parseProse } from '@/lib/library/prose';
 import { dataThroughText } from '@/lib/studio/dataThrough';
 import { embedPinsOf } from '@/lib/studio/embedHost';
+import type { EmbedFallback } from '@/lib/studio/embedSnippet';
 
 const pad = (index: number) => String(index + 1).padStart(2, '0');
 
@@ -110,12 +110,9 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
  * when published, one period for a card and the earliest and latest for a
  * canvas.
  *
- * `chartsComplete` is false when a card's read failed for a reason a later
- * read can change or was late, so the embed code leaves out the source line
- * and asks again; a card dfo-apis refused for good leaves it true.
- * `chartCredits` are the sources every data card credits, in page order, a
- * stored card's and a refused canvas card's from its stored citation, which the embed code's
- * source line names. `origin` is the site's own, for the citation.
+ * `embedText` is the text after the embed frame the page read from its card
+ * loads (`libraryPageData`), which the Embed panel completes from its route
+ * when it is not `complete`. `origin` is the site's own, for the citation.
  * `accessed` is the day the page was rendered, which the citation names. `replacements` gives an admin
  * the Edit button under the two actions, with the artifacts on show its
  * Delete can name as the replacement.
@@ -123,16 +120,14 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
 const LibraryArtifact = ({
     artifact,
     chartData,
-    chartsComplete,
-    chartCredits,
+    embedText,
     origin,
     accessed,
     replacements,
 }: {
     artifact: Artifact;
     chartData: readonly ChartData[];
-    chartsComplete: boolean;
-    chartCredits: ChartData['credits'];
+    embedText: EmbedFallback;
     origin: string;
     accessed: Date;
     replacements?: readonly ReplacementChoice[];
@@ -198,11 +193,7 @@ const LibraryArtifact = ({
                             canvas={artifact.kind === 'canvas'}
                             pins={embedPinsOf(chartData)}
                             download={rowDownload}
-                            fallback={libraryEmbedText(artifact, chartData, {
-                                complete: chartsComplete,
-                                credits: chartCredits,
-                            })}
-                            fallbackPath={libraryEmbedTextPath(artifact.slug)}
+                            embedText={embedText}
                         />
                     )}
                     {chartData.map((data) => (

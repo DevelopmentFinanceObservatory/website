@@ -485,11 +485,11 @@ export const publishedCite = (
  * The citations an artifact stores (`cardCites`): one for each id of `ids`,
  * the data cards its share's page shows in page order (`shownDataCardIds`),
  * each `citeOf` the card of `cards`, the publisher's cards, with that id,
- * and naming it as `card`. The page reads a card's citation by its id
- * (`storedCreditsOf`), so the order `cards` come in does not decide which
- * card a citation credits. An id none of `cards` holds gets no citation, so
- * the publish refuses cards that `sameCardIds` rejects before it stores
- * these.
+ * and naming it as `card`. The embed text reads a card's citation by its
+ * id (`storedCreditsOf` in src/lib/share/storedCredits.ts), so the order
+ * `cards` come in does not decide which card a citation credits. An id none
+ * of `cards` holds gets no citation, so the publish refuses cards that
+ * `sameCardIds` rejects before it stores these.
  */
 export const keyedCites = <Card extends { id: string }>(
     ids: readonly string[],

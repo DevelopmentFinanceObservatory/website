@@ -22,14 +22,15 @@ import { embedPinsOf, embedPinsOfQuery, hostEmbedPath } from '../../studio/embed
 import { cardsToFill, embedCardsOf } from '../../studio/liveCards.ts';
 import { readEmbedView } from '../../studio/slotCards.ts';
 import { shareCacheTag } from '../../share/cardLoad.ts';
-import type { LibraryCardCite } from '../artifact.ts';
-import {
-    libraryChartsOf,
-    libraryChartData,
-    libraryChartRead,
-    libraryCsvResponse,
-    libraryEmbedTextResponse,
-} from '../chartData.ts';
+import { libraryChartsOf, libraryCsvResponse, libraryPageData } from '../chartData.ts';
+
+// The charts `libraryPageData` reads for a page that cites nothing.
+const pageCharts = async (
+    backend: Parameters<typeof libraryPageData>[0],
+    page: Parameters<typeof libraryPageData>[1],
+    origin: string,
+    options?: Parameters<typeof libraryPageData>[4],
+) => (await libraryPageData(backend, page, origin, null, options)).charts;
 
 const artifact = {
     slug: 'health-expenditure',
@@ -37,7 +38,6 @@ const artifact = {
     title: 'Health expenditure per capita',
     description: 'Health expenditure per person across three countries.',
     sources: [{ name: 'World Development Indicators', url: '/data/sources/wdi' }],
-    cardCites: [] as LibraryCardCite[],
 };
 const ORIGIN = 'https://developmentfinance.org';
 const CSV = '/library/health-expenditure/data.csv';
@@ -242,7 +242,7 @@ test('a pinned country chart publishes only its plotted year, exact values and i
         prepared: '2026-11-20',
     };
 
-    const [data] = await libraryChartData(
+    const [data] = await pageCharts(
         backend('snapshot', () => Response.json(body)),
         artifact,
         ORIGIN,
@@ -306,7 +306,7 @@ test('a pinned country chart publishes only its plotted year, exact values and i
 });
 
 test('a live chart reports the served period and leaves an unknown licence out', async () => {
-    const [data] = await libraryChartData(
+    const [data] = await pageCharts(
         backend('live', () => Response.json(slotBody('2025-Q2', 'unknown'))),
         artifact,
         ORIGIN,
@@ -341,7 +341,7 @@ const leadAndSources = async (
         description['lead'] = lead;
     }
 
-    const [data] = await libraryChartData(
+    const [data] = await pageCharts(
         backend('live', () => Response.json(body)),
         page,
         ORIGIN,
@@ -473,7 +473,7 @@ test("a computed card credits its inputs' sources, else DFO, and never its input
         nextCache.clear();
         body.resolved_payload.description = description as typeof body.resolved_payload.description;
 
-        const [data] = await libraryChartData(
+        const [data] = await pageCharts(
             backend('live', () => Response.json(body)),
             artifact,
             ORIGIN,
@@ -519,7 +519,7 @@ test('the lead follows the current read, not an earlier one', async () => {
         return Response.json(body);
     });
 
-    assert.equal((await libraryChartData(shares, artifact, ORIGIN))[0]?.lead, 'First wording.');
+    assert.equal((await pageCharts(shares, artifact, ORIGIN))[0]?.lead, 'First wording.');
 
     for (const key of nextCache.stored.keys()) {
         if (isCardEntry(key)) {
@@ -528,7 +528,7 @@ test('the lead follows the current read, not an earlier one', async () => {
     }
 
     lead = 'Second wording.';
-    assert.equal((await libraryChartData(shares, artifact, ORIGIN))[0]?.lead, 'Second wording.');
+    assert.equal((await pageCharts(shares, artifact, ORIGIN))[0]?.lead, 'Second wording.');
 });
 
 for (const [label, answer, retryable, readsAfterTwo] of [
@@ -544,8 +544,8 @@ for (const [label, answer, retryable, readsAfterTwo] of [
             return Response.json({ code: 'frame_unavailable', retryable }, { status: answer });
         });
 
-        assert.deepEqual(await libraryChartData(shares, artifact, ORIGIN), []);
-        assert.deepEqual(await libraryChartData(shares, artifact, ORIGIN), []);
+        assert.deepEqual(await pageCharts(shares, artifact, ORIGIN), []);
+        assert.deepEqual(await pageCharts(shares, artifact, ORIGIN), []);
         assert.equal(reads, readsAfterTwo);
     });
 }
@@ -554,14 +554,14 @@ test('a retryable refusal leaves the last good rows in the cache', async () => {
     let answer = (): Response => Response.json(slotBody('2023', 'unknown'));
     const shares = backend('live', () => answer());
 
-    await libraryChartData(shares, artifact, ORIGIN);
+    await pageCharts(shares, artifact, ORIGIN);
 
     const good = [...nextCache.stored].filter(([key]) => isCardEntry(key));
 
     nextCache.expire();
     answer = () => Response.json({ code: 'frame_unavailable', retryable: true }, { status: 404 });
 
-    assert.deepEqual(await libraryChartData(shares, artifact, ORIGIN), []);
+    assert.deepEqual(await pageCharts(shares, artifact, ORIGIN), []);
 
     const current = [...nextCache.stored].filter(([key]) => isCardEntry(key));
 
@@ -571,7 +571,7 @@ test('a retryable refusal leaves the last good rows in the cache', async () => {
 
     answer = () => Response.json(slotBody('2024', 'unknown'));
 
-    const [recovered] = await libraryChartData(shares, artifact, ORIGIN);
+    const [recovered] = await pageCharts(shares, artifact, ORIGIN);
 
     assert.deepEqual(
         recovered?.rows.map(({ period }) => period),
@@ -609,7 +609,7 @@ test('the pinned CSV serves the frame the page showed from any server after the 
             return served.fetch(input, init);
         },
     };
-    const [page] = await libraryChartData(shares, artifact, ORIGIN);
+    const [page] = await pageCharts(shares, artifact, ORIGIN);
     const csv = (href: string) => csvOf(shares, href);
 
     assert.ok(page?.csvHref && page.dataset);
@@ -674,7 +674,7 @@ test("the page's embed draws the frame its download serves after the slot moves 
                   : slotBody('2023', 'unknown'),
         ),
     );
-    const [page] = await libraryChartData(shares, artifact, ORIGIN);
+    const [page] = await pageCharts(shares, artifact, ORIGIN);
     const pin = page?.download?.shared.pin;
 
     assert.deepEqual(pin, { card: CARD, frame: DATASET_FRAME });
@@ -735,7 +735,7 @@ test('a page reloaded at the share revision its embed found a card moved on unde
     };
     // The page at `seenRevision`, and the lost cards of the embed it frames.
     const reload = async (seenRevision?: number) => {
-        const { charts } = await libraryChartRead(shares, artifact, ORIGIN, { seenRevision });
+        const charts = await pageCharts(shares, artifact, ORIGIN, { seenRevision });
         const pins = embedPinsOf(charts);
         const view = await readEmbedView(
             { shares },
@@ -861,7 +861,7 @@ const switchingShare = () => {
         },
     };
     const shown = async () =>
-        (await libraryChartData(shares, artifact, ORIGIN)).map(({ rows, csvHref, download }) => [
+        (await pageCharts(shares, artifact, ORIGIN)).map(({ rows, csvHref, download }) => [
             rows.map(({ period }) => period),
             csvHref,
             download?.shared.live,
@@ -1019,14 +1019,14 @@ test('a snapshot slot that answers another revision than the share names draws n
         backend('snapshot', () => Response.json({ ...slotBody('2023', 'unknown'), revision }));
 
     // Control: the revision the share names.
-    assert.equal((await libraryChartData(answer(2), artifact, ORIGIN)).length, 1);
+    assert.equal((await pageCharts(answer(2), artifact, ORIGIN)).length, 1);
     nextCache.clear();
-    assert.deepEqual(await libraryChartData(answer(3), artifact, ORIGIN), []);
+    assert.deepEqual(await pageCharts(answer(3), artifact, ORIGIN), []);
     assert.ok(![...nextCache.stored.keys()].some(isCardEntry));
 });
 
 test('a live slot that moved to a newer revision than the cached share names is drawn, and its link names it', async () => {
-    const [data] = await libraryChartData(
+    const [data] = await pageCharts(
         backend('live', () => Response.json({ ...slotBody('2023', 'unknown'), revision: 3 })),
         artifact,
         ORIGIN,
@@ -1041,7 +1041,7 @@ test('a live slot that moved to a newer revision than the cached share names is 
 
 test('two page cards of one slot each keep the facts their own kind draws', async () => {
     const page = (widgets: { id: string; kind: string }[]) =>
-        libraryChartData(
+        pageCharts(
             shareBackend(
                 'live',
                 {
@@ -1306,7 +1306,7 @@ test('a canvas serves each card it shows, under its own name and CSV address', a
             );
         },
     );
-    const data = await libraryChartData(shares, artifact, ORIGIN);
+    const data = await pageCharts(shares, artifact, ORIGIN);
 
     assert.deepEqual(
         data.map(({ id, label, dataset, csvHref }) => [
@@ -1381,7 +1381,7 @@ test('a canvas card whose read fails leaves the other cards their tables', async
     );
 
     assert.deepEqual(
-        (await libraryChartData(shares, artifact, ORIGIN)).map(({ id, label }) => [id, label]),
+        (await pageCharts(shares, artifact, ORIGIN)).map(({ id, label }) => [id, label]),
         [['rows', 'Spending by country']],
     );
 
@@ -1393,13 +1393,13 @@ test('a canvas card whose read fails leaves the other cards their tables', async
     failing = false;
 
     assert.deepEqual(
-        (await libraryChartData(shares, artifact, ORIGIN)).map(({ id }) => id),
+        (await pageCharts(shares, artifact, ORIGIN)).map(({ id }) => id),
         ['spend', 'rows'],
     );
 });
 
 test("a canvas of one chart keeps the chart's own name and card address", async () => {
-    const [data, ...rest] = await libraryChartData(
+    const [data, ...rest] = await pageCharts(
         shareBackend(
             'live',
             {
@@ -1451,7 +1451,7 @@ for (const [label, component, card, rows] of [
     ],
 ] as const) {
     test(`${label} serves the rows its values make, whatever view the share saved`, async () => {
-        const [data] = await libraryChartData(
+        const [data] = await pageCharts(
             backend(
                 'snapshot',
                 () => Response.json(slotBody('2023', 'CC BY 4.0', component('2023'))),
@@ -1473,7 +1473,7 @@ test("a key number's card shows its lead, source line, CSV link, headings and Da
     description['lead'] = 'Kenya spent US$91 per person on health in 2023.';
 
     const shares = backend('snapshot', () => Response.json(body), { kind: 'key_number' });
-    const [data] = await libraryChartData(shares, artifact, ORIGIN);
+    const [data] = await pageCharts(shares, artifact, ORIGIN);
     const csv = await csvOf(shares, pinned(DATASET_FRAME));
 
     assert.ok(data);
@@ -1508,7 +1508,7 @@ test('a key number with a change keeps its row and CSV link, and no Dataset clai
             ),
         { kind: 'key_number' },
     );
-    const [data] = await libraryChartData(shares, artifact, ORIGIN);
+    const [data] = await pageCharts(shares, artifact, ORIGIN);
 
     assert.ok(data);
     assert.deepEqual(
@@ -1552,7 +1552,7 @@ for (const [label, lead, bare, expected] of [
 ] as const) {
     test(`a card whose values make no rows ${label}`, async () => {
         const { body, artifact: shown } = rowless(lead, bare);
-        const data = await libraryChartData(
+        const data = await pageCharts(
             backend('snapshot', () => Response.json(body)),
             shown,
             ORIGIN,
@@ -1582,7 +1582,7 @@ test('the page shows the wording of its current read on an unmoved frame', async
         return Response.json(body);
     });
 
-    await libraryChartData(shares, artifact, ORIGIN);
+    await pageCharts(shares, artifact, ORIGIN);
 
     // The current read's entry runs out while the frame's entry is kept.
     for (const key of nextCache.stored.keys()) {
@@ -1593,7 +1593,7 @@ test('the page shows the wording of its current read on an unmoved frame', async
 
     measure = 'health expenditure per person';
 
-    const [data] = await libraryChartData(shares, artifact, ORIGIN);
+    const [data] = await pageCharts(shares, artifact, ORIGIN);
 
     assert.equal(data?.dataset?.variableMeasured, 'health expenditure per person');
 });
@@ -1626,7 +1626,7 @@ test('a live chart whose read names no frame keeps its lead, source line and tab
 
     Object.assign(body.resolved_payload.description, { lead: 'Health spending, 2023.' });
 
-    const [data, ...rest] = await libraryChartData(
+    const [data, ...rest] = await pageCharts(
         backend('live', () => Response.json(body)),
         artifact,
         ORIGIN,
@@ -1654,7 +1654,7 @@ test('a slot read that fails after the page gave up is logged', async (t) => {
         return Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 });
     });
 
-    await libraryChartData(slow, artifact, ORIGIN, {
+    await pageCharts(slow, artifact, ORIGIN, {
         deadlineMs: 5,
         waitUntil: (read) => {
             pending = read;
@@ -1680,7 +1680,7 @@ test('a slow slot read leaves the page without the table, then fills the cache',
         return Response.json(slotBody('2023', 'unknown'));
     });
 
-    const late = await libraryChartData(slow, artifact, ORIGIN, {
+    const late = await pageCharts(slow, artifact, ORIGIN, {
         deadlineMs: 10,
         waitUntil: (read) => {
             pending = read;
@@ -1691,7 +1691,7 @@ test('a slow slot read leaves the page without the table, then fills the cache',
     assert.ok(pending);
     await pending;
 
-    const [cached] = await libraryChartData(slow, artifact, ORIGIN, { deadlineMs: 10 });
+    const [cached] = await pageCharts(slow, artifact, ORIGIN, { deadlineMs: 10 });
 
     assert.deepEqual(cached?.rows, plotted);
     assert.equal(reads, 1);
@@ -1740,7 +1740,7 @@ test("the page's reads start four at a time, and none after the batch's fill win
         },
     };
 
-    const data = await libraryChartData(shares, artifact, ORIGIN, {
+    const data = await pageCharts(shares, artifact, ORIGIN, {
         deadlineMs: 5,
         fillMs: 30,
         waitUntil: (read) => pending.push(read),
@@ -1783,7 +1783,7 @@ for (const [label, description, check] of [
     ],
 ] as const) {
     test(label, async () => {
-        const [data] = await libraryChartData(
+        const [data] = await pageCharts(
             backend('snapshot', () => Response.json(slotBody('2023', 'unknown'))),
             { ...artifact, description },
             ORIGIN,
@@ -1835,7 +1835,7 @@ test('a table over its limit keeps the newest whole periods in their own order',
 });
 
 test('the page spends its row budget across cards in page order', async () => {
-    const [data] = await libraryChartData(
+    const [data] = await pageCharts(
         backend('snapshot', () => Response.json(slotBody('2023', 'unknown'))),
         artifact,
         ORIGIN,
@@ -1900,7 +1900,7 @@ test('a page cuts a large table to its newest periods and links the whole frame'
             })),
         ),
     };
-    const [data] = await libraryChartData(
+    const [data] = await pageCharts(
         backend('snapshot', () => Response.json(slotBody('2023', 'unknown', table)), {
             kind: 'table',
         }),
@@ -1915,255 +1915,4 @@ test('a page cuts a large table to its newest periods and links the whole frame'
     );
     assert.equal(data.dataset.temporalCoverage, '2014/2023');
     assert.equal(data.dataset.distribution.contentUrl, `${ORIGIN}${pinned(DATASET_FRAME)}`);
-});
-
-test("the embed text route answers a snapshot chart's full text, and 404 without an embed", async () => {
-    const shares = backend('snapshot', () => Response.json(slotBody('2023', 'unknown')));
-    const chart = { ...artifact, kind: 'chart', mode: 'snapshot' } as const;
-    const answer = async (shown: Parameters<typeof libraryEmbedTextResponse>[1]) => {
-        const response = await libraryEmbedTextResponse(shares, shown, ORIGIN);
-
-        return {
-            status: response.status,
-            cache: response.headers.get('cache-control'),
-            body: await response.json(),
-        };
-    };
-    const full = await answer(chart);
-
-    assert.deepEqual([full.status, full.cache], [200, 'no-store']);
-    assert.equal(full.body.complete, true);
-    const [shown] = await libraryChartData(shares, artifact, ORIGIN);
-
-    assert.ok(shown?.sourceLine);
-    assert.deepEqual(full.body.lines, [shown.lead, shown.sourceLine].filter(Boolean));
-    assert.deepEqual(full.body.links, [
-        { label: 'Data and sources', href: '/library/health-expenditure' },
-        { label: 'CSV', href: pinned(DATASET_FRAME) },
-    ]);
-
-    for (const shown of [null, { ...chart, kind: 'data' } as const]) {
-        const missing = await answer(shown);
-
-        assert.deepEqual(
-            [missing.status, missing.cache, missing.body.code],
-            [404, 'no-store', 'not_found'],
-        );
-    }
-});
-
-// `body` with its one source documented at the source page `WDI`, the key
-// the drawn card and a stored citation know it by (`sourceKey`).
-const WDI = 'dc/base/WorldDevelopmentIndicators';
-const documented = (body: ReturnType<typeof slotBody>) => ({
-    ...body,
-    resolved_payload: {
-        ...body.resolved_payload,
-        description: {
-            ...body.resolved_payload.description,
-            sources: body.resolved_payload.description.sources.map((source: object) => ({
-                ...source,
-                documentation: `/api/graph/documentation/${WDI}`,
-            })),
-        },
-    },
-});
-
-// A canvas whose first card's slot answers `first` and whose second card
-// draws `documented` rows.
-const undrawnFirst = (first: () => Response) =>
-    shareBackend(
-        'live',
-        {
-            kind: 'canvas',
-            slots: [1, 2],
-            widgets: [
-                { id: 'spend', kind: 'chart', turn: 1, slot: 0 },
-                { id: 'rows', kind: 'table', turn: 1, slot: 1 },
-            ],
-        },
-        (n) =>
-            n === 1
-                ? first()
-                : Response.json(documented(slotBody('2023', 'CC BY 4.0', countryTable('2022')))),
-    );
-
-// A slot read refused for good, and one whose card draws nothing (`absent`).
-const undrawn = [
-    () => Response.json({ code: 'frame_unavailable', retryable: false }, { status: 404 }),
-    () => Response.json(slotBody('2023', 'CC BY 4.0', { type: 'bar_chart' })),
-];
-
-test("a canvas's embed text credits a card it cannot draw by its stored credits, in page order", async () => {
-    const canvas = { ...artifact, kind: 'canvas', mode: 'live' } as const;
-    const rows = {
-        sources: ['World Development Indicators'],
-        title: 'Spending by country',
-        credits: [{ key: WDI, name: 'World Development Indicators' }],
-    };
-    const title = 'Health ODA';
-    const lines = (line: string) => ({
-        lines: [line],
-        links: [{ label: 'Latest data', href: '/library/health-expenditure' }],
-        complete: true,
-    });
-
-    for (const [cardCites, text] of [
-        // The refused card comes first, and the source both cards credit, by
-        // one key, keeps the first name and the drawn card's licence.
-        [
-            [
-                {
-                    sources: ['OECD CRS', 'WDI'],
-                    title,
-                    credits: [
-                        { key: 'OECD CRS', name: 'OECD CRS' },
-                        { key: WDI, name: 'World Development Indicators' },
-                    ],
-                },
-                rows,
-            ],
-            lines('Sources: OECD CRS and World Development Indicators (CC BY 4.0).'),
-        ],
-        // A citation in the source's words credits its stored credits.
-        [
-            [
-                {
-                    text: 'OECD (2026), Creditor Reporting System.',
-                    title,
-                    sources: ['OECD CRS'],
-                    credits: [{ key: 'OECD CRS', name: 'OECD CRS', licence: 'CC BY 4.0' }],
-                },
-                rows,
-            ],
-            lines('Sources: OECD CRS (CC BY 4.0) and World Development Indicators (CC BY 4.0).'),
-        ],
-        // One name under two keys is printed once.
-        [
-            [
-                {
-                    sources: ['World Development Indicators'],
-                    title,
-                    credits: [{ key: 'old/WDI', name: 'World Development Indicators' }],
-                },
-                rows,
-            ],
-            lines('Source: World Development Indicators (CC BY 4.0).'),
-        ],
-        // A computed card that credits no source credits DFO's calculation,
-        // as its drawn copy does, and its inputs nowhere.
-        [
-            [{ sources: ['Gross ODA', 'GNI'], title, credits: [], computed: true }, rows],
-            lines('Sources: DFO calculation and World Development Indicators (CC BY 4.0).'),
-        ],
-        // A citation that credits no source, and an artifact that holds none,
-        // leave the line to the drawn card.
-        [
-            [{ sources: [], title, credits: [] }, rows],
-            lines('Source: World Development Indicators (CC BY 4.0).'),
-        ],
-        [[], lines('Source: World Development Indicators (CC BY 4.0).')],
-        // A citation stored before its credits were credits none, as a
-        // missing citation does, so no sentence stands as a source name.
-        [
-            [{ text: 'OECD (2026), Creditor Reporting System.', title }, rows],
-            lines('Source: World Development Indicators (CC BY 4.0).'),
-        ],
-        [
-            [{ sources: ['OECD CRS'], title }, rows],
-            lines('Source: World Development Indicators (CC BY 4.0).'),
-        ],
-    ] satisfies [LibraryCardCite[], unknown][]) {
-        for (const first of undrawn) {
-            nextCache.clear();
-
-            const response = await libraryEmbedTextResponse(
-                undrawnFirst(first),
-                { ...canvas, cardCites },
-                ORIGIN,
-            );
-
-            assert.deepEqual(await response.json(), text);
-        }
-    }
-});
-
-test("a card share's read credits its one chart alone, whatever its citation stores", async () => {
-    const cardCites = [
-        {
-            sources: ['OECD CRS'],
-            title: 'Health ODA',
-            credits: [{ key: 'OECD CRS', name: 'OECD CRS' }],
-        },
-    ];
-    const stored = shareBackend(
-        'snapshot',
-        { kind: 'card', slots: [], widgets: [{ id: 'stored', kind: 'chart', turn: 1 }] },
-        () => assert.fail('a stored card reads no slot'),
-    );
-
-    for (const shares of [stored, ...undrawn.map((first) => backend('live', first))]) {
-        nextCache.clear();
-
-        const read = await libraryChartRead(shares, { ...artifact, cardCites }, ORIGIN);
-
-        assert.deepEqual([read.credits, read.complete], [[], true]);
-    }
-});
-
-test("a canvas's embed text credits a stored card by its stored credits, by card id or else in page order", async () => {
-    const shares = shareBackend(
-        'snapshot',
-        {
-            kind: 'canvas',
-            slots: [1],
-            widgets: [
-                { id: 'stored', kind: 'chart', turn: 1, title: 'Debt service' },
-                { id: 'spend', kind: 'chart', turn: 1, slot: 0 },
-            ],
-        },
-        () => Response.json(slotBody('2023', 'CC BY 4.0')),
-    );
-    const debt = {
-        sources: ['World Bank IDS'],
-        title: 'Debt service',
-        credits: [{ key: 'World Bank IDS', name: 'World Bank IDS' }],
-    };
-    const spend = { sources: ['World Development Indicators'], title: 'Spending', credits: [] };
-    const both = 'Sources: World Bank IDS and World Development Indicators (CC BY 4.0).';
-
-    for (const [cardCites, line] of [
-        // Citations stored in page order, naming no card.
-        [[debt, spend], both],
-        // Citations naming their cards are read by id, whatever their order.
-        [
-            [
-                { ...spend, card: 'spend' },
-                { ...debt, card: 'stored' },
-            ],
-            both,
-        ],
-        // A row where only some citations name a card is read by position.
-        [[{ ...debt, card: 'spend' }, spend], both],
-        // A row naming every card credits none for a card it does not name.
-        [
-            [
-                { ...debt, card: 'spend' },
-                { ...spend, card: 'gone' },
-            ],
-            'Source: World Development Indicators (CC BY 4.0).',
-        ],
-    ] satisfies [LibraryCardCite[], string][]) {
-        nextCache.clear();
-
-        const canvas = {
-            ...artifact,
-            kind: 'canvas',
-            mode: 'snapshot',
-            cardCites,
-        } as const satisfies Parameters<typeof libraryEmbedTextResponse>[1];
-        const response = await libraryEmbedTextResponse(shares, canvas, ORIGIN);
-
-        assert.deepEqual((await response.json()).lines, [line]);
-    }
 });

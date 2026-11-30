@@ -14,8 +14,8 @@
  *
  * The page draws each table from its card's load. Its data download
  * reads the share's data route (`slotDataResponse`) pinned to the card and
- * frame that load drew, and its Dataset block and embed code name the CSV
- * route on the same pin, which serves the file through that route. Both
+ * frame that load drew, and its Dataset block names the CSV route on the
+ * same pin, which serves the file through that route. Both
  * routes check the pin through these entries (`cachedPinCheck`), so a
  * snapshot card's download reads only its file once the page has drawn it. Either
  * file holds the page's values from any server, whatever the slot serves by
@@ -40,7 +40,6 @@ import {
     listOf,
 } from '../share/cardFacts.ts';
 import {
-    type CardCredit,
     type CardDisclosure,
     cardDisclosureOf,
     type CardDownload,
@@ -57,6 +56,9 @@ import {
 import { cachedCardLoad, type CardLoad, isReadFailure, loadCards } from '../share/cardLoad.ts';
 import { REVALIDATE_SECONDS } from '../share/readBudgets.ts';
 import { formatPeriod } from '../studio/period.ts';
+import type { EmbedFallback } from '../studio/embedSnippet.ts';
+import { embedTextFor } from '../studio/embedFallback.ts';
+import type { CitedShare } from './citableAddress.ts';
 import { problem } from '../proxy/problem.ts';
 import {
     pinInvalidResponse,
@@ -75,8 +77,7 @@ import {
     type Licence,
     licenceOf,
 } from '../structuredData.ts';
-import { artifactPath, type LibraryArtifact, type LibraryCardCite } from './artifact.ts';
-import { libraryEmbedText } from './embedCode.ts';
+import { artifactPath, type LibraryArtifact } from './artifact.ts';
 
 // The share read, then its slots four at a time through `loadCards`' gate,
 // so a canvas of nine data cards takes the share read and three waves. A slot
@@ -90,7 +91,7 @@ const OPEN_CACHE = `public, max-age=${REVALIDATE_SECONDS}, must-revalidate`;
 
 type ChartArtifact = Pick<
     LibraryArtifact,
-    'slug' | 'shareId' | 'title' | 'description' | 'sources' | 'cardCites'
+    'slug' | 'shareId' | 'title' | 'description' | 'sources'
 >;
 
 type Source = { '@type': 'Dataset'; name: string; url?: string; license?: Licence };
@@ -133,18 +134,13 @@ export type SlotChart = CardFacts & {
  *  making when the card names no date, and `live` is the share's mode. */
 export type ShownChart = SlotChart & { dateModified: string | null; live: boolean };
 
-/** A source a card credits, as `CardCredit`. `stored` marks a credit read
- *  from the artifact's stored citation (`storedCreditsOf`), whose name the
- *  Library cut (`sourceName`). */
-type LibraryCredit = CardCredit & { stored?: true };
-
 /**
  * What the page shows of one data card: its disclosure (`cardDisclosureOf`)
  * with the Library's name, download and Dataset block on top. The Dataset
  * block describes the CSV, so it stands only where the CSV holds the table's
  * periods and no others.
  */
-export type LibraryChartData = Omit<CardDisclosure, 'credits'> & {
+export type LibraryChartData = CardDisclosure & {
     // The chart's name, which the page shows beside its table when it shows
     // more than one; null otherwise.
     label: string | null;
@@ -152,7 +148,6 @@ export type LibraryChartData = Omit<CardDisclosure, 'credits'> & {
     // route gives the card's file (`csvFileBase`); null where `csvHref` is.
     download: CardDownload | null;
     dataset: Dataset | null;
-    credits: LibraryCredit[];
 };
 
 // Quarter and half-year labels become ISO 8601 month bounds in the metadata.
@@ -415,90 +410,44 @@ export const libraryChartsOf = (
     });
 };
 
-// The citation the artifact stored for the data card `id`, at place `place`
-// among those the page shows (`shownDataCardIds`): the one naming `id` when
-// every stored citation names its card (`keyedCites`), else the one at
-// `place`, as a row published before citations named their cards holds them
-// in page order.
-const storedCiteOf = (
-    { cardCites }: ChartArtifact,
-    id: string,
-    place: number,
-): LibraryCardCite | undefined =>
-    cardCites.length && cardCites.every(({ card }) => card !== undefined)
-        ? cardCites.find(({ card }) => card === id)
-        : cardCites[place];
+/** What the Library page reads of its artifact (`libraryPageData`): what it
+ *  shows of each data card, and the text after the share's embed frame, or
+ *  null when the share's read failed or ran late. */
+export type LibraryPageData = { charts: LibraryChartData[]; embedText: EmbedFallback | null };
 
-// The sources the data card `id` at place `place` among those the page shows
-// credits by the credits the artifact stored for it at publish
-// (`storedCiteOf`, `publishedCite`), which are those its drawn copy credits
-// (`cardCreditsOf`), with "DFO calculation" for a computed card that credits
-// none, as `cardDisclosureOf` gives it. A card with no citation, in an artifact
-// published before `cardCites`, and a citation stored before `credits`
-// credit none, so the line names the other cards' sources: holding the
-// whole line back for such a card would leave the canvas with no source
-// line.
-const storedCreditsOf = (
-    artifact: ChartArtifact,
-    id: string,
-    place: number,
-): LibraryChartData['credits'] => {
-    const cite = storedCiteOf(artifact, id, place);
-
-    if (!cite?.credits) {
-        return [];
-    }
-
-    if (cite.credits.length === 0) {
-        return cite.computed ? [{ name: 'DFO calculation' }] : [];
-    }
-
-    return cite.credits.map(({ key, name, licence }) => ({
-        name,
-        key,
-        license: licenceOf(licence),
-        stored: true,
-    }));
+type PageReadOptions = {
+    deadlineMs?: number;
+    fillMs?: number;
+    waitUntil?: (pending: Promise<unknown>) => void;
+    seenRevision?: number;
 };
 
 /**
  * What the page shows of each data card a Library artifact shows (`libraryChartsOf`), from each card's
- * load (`cachedCardLoad`), in page order. Each table is cut to the rows `withRowBudget` keeps. A
- * card with no rows, no lead and no source line has nothing to show and is left out. The result is
- * empty when the share shows no data card, the share's read fails, or it is not done in
- * `deadlineMs`, and leaves out a card whose own read fails or is not done by then. A read that
- * misses the deadline goes on to fill the cache, until `fillMs` after its batch started, and
- * `waitUntil` receives it so the server keeps running it after the response. A read still queued
- * at `fillMs` makes no request. `complete` is false when the share's read or any card's failed or
- * was late, so what the page shows may leave a card out and a later read may give more. `credits`
- * are the sources every data card the page shows credits, in page order (`shownDataCardIds`): a
- * drawn card's from its read, and on a canvas a card that yields no chart (a stored card, which
- * draws from no slot, or a card whose read was refused, absent or late) by the credits the
- * artifact stored for it at publish (`storedCreditsOf`), so the embed's source line credits every
- * card the embed draws. A card share's are its one chart's. A permanent refusal leaves `complete`
- * true. `seenRevision` is a revision of the share's record a caller has seen, and the cards come
- * from a share entry no older (`cachedShareCards`).
+ * load (`cachedCardLoad`), in page order, and from the same loads the text after the share's embed
+ * frame, cited as `cited` says (`embedTextFor`, which the share's embed text route answers too). Each
+ * table is cut to the rows `withRowBudget` keeps. A card with no rows, no lead and no source line has
+ * nothing to show and is left out. The charts are empty when the share shows no data card, the
+ * share's read fails, or it is not done in `deadlineMs`, and leave out a card whose own read fails or
+ * is not done by then. A card whose read failed or ran late leaves the text short and not
+ * `complete`. The text is null without `cited`, and when the share's read failed or ran late. A read
+ * that misses the deadline goes on to fill the cache, until `fillMs` after its batch started, and
+ * `waitUntil` receives it so the server keeps running it after the response. A read still queued at
+ * `fillMs` makes no request. `seenRevision` is a revision of the share's record a caller has seen,
+ * and the cards come from a share entry no older (`cachedShareCards`).
  */
-export const libraryChartRead = async (
+export const libraryPageData = async (
     backend: SharesBackend,
     artifact: ChartArtifact,
     origin: string,
+    cited: CitedShare | null,
     {
         deadlineMs = PAGE_DEADLINE_MS,
         fillMs = FILL_DEADLINE_MS,
         waitUntil,
         seenRevision,
-    }: {
-        deadlineMs?: number;
-        fillMs?: number;
-        waitUntil?: (pending: Promise<unknown>) => void;
-        seenRevision?: number;
-    } = {},
-): Promise<{
-    charts: LibraryChartData[];
-    complete: boolean;
-    credits: LibraryChartData['credits'];
-}> => {
+    }: PageReadOptions = {},
+): Promise<LibraryPageData> => {
     const { shareId } = artifact;
     const started = Date.now();
     const unavailable = (code: string, card?: string) => {
@@ -539,7 +488,7 @@ export const libraryChartRead = async (
             );
             unavailable('page_deadline');
 
-            return { charts: [], complete: false, credits: [] };
+            return { charts: [], embedText: null };
         }
 
         const loads = await loadCards(share.cards, read, {
@@ -564,25 +513,22 @@ export const libraryChartRead = async (
         // From the cards the share shows, so a card that failed or was late
         // leaves the others' names in place.
         const labelled = share.cards.length > 1;
-        const charts = libraryChartsOf(
-            shown.map((chart) => shownChart(chart, share)),
-            artifact,
-            origin,
-            { single, labelled },
-        );
-        const drawnCredits = new Map(charts.map(({ id, credits }) => [id, credits]));
-        // A card share's page reads its one chart's line alone, so only a
-        // canvas reads stored credits.
-        const credits = single
-            ? charts.flatMap((chart) => chart.credits)
-            : share.dataIds.flatMap(
-                  (id, place) => drawnCredits.get(id) ?? storedCreditsOf(artifact, id, place),
-              );
 
         return {
-            charts,
-            complete: loads.every(({ state }) => state !== 'unavailable'),
-            credits,
+            charts: libraryChartsOf(
+                shown.map((chart) => shownChart(chart, share)),
+                artifact,
+                origin,
+                { single, labelled },
+            ),
+            embedText:
+                cited &&
+                share.embed &&
+                embedTextFor(
+                    share.embed,
+                    new Map(share.cards.map((card, index) => [card.id, loads[index] as CardLoad])),
+                    cited,
+                ),
         };
     } catch (error) {
         if (!isReadFailure(error)) {
@@ -591,51 +537,10 @@ export const libraryChartRead = async (
 
         unavailable(error.code);
 
-        return { charts: [], complete: false, credits: [] };
+        return { charts: [], embedText: null };
     } finally {
         clearTimeout(timer);
     }
-};
-
-/** The charts of `libraryChartRead`. */
-export const libraryChartData = async (
-    ...args: Parameters<typeof libraryChartRead>
-): Promise<LibraryChartData[]> => (await libraryChartRead(...args)).charts;
-
-/**
- * The answer of `GET /library/<slug>/embed-text`: `libraryEmbedText` for
- * `artifact` from `libraryChartRead`, which waits `FILL_DEADLINE_MS` for the
- * cards, since the page's Embed shows its own text meanwhile. An answer is
- * not stored, so an incomplete one is read afresh when asked again. No
- * artifact (an unknown or withdrawn one, or one the page would not show) and
- * a data artifact, which has no embed, are 404.
- */
-export const libraryEmbedTextResponse = async (
-    backend: SharesBackend,
-    artifact: (ChartArtifact & Pick<LibraryArtifact, 'kind' | 'mode'>) | null,
-    origin: string,
-    { waitUntil }: { waitUntil?: (pending: Promise<unknown>) => void } = {},
-): Promise<Response> => {
-    if (artifact === null || artifact.kind === 'data') {
-        return problem({
-            status: 404,
-            code: 'not_found',
-            detail: 'There is no Library artifact with an embed at this address.',
-            retryable: false,
-            headers: { 'Cache-Control': 'no-store' },
-        });
-    }
-
-    const { charts, complete, credits } = await libraryChartRead(backend, artifact, origin, {
-        deadlineMs: FILL_DEADLINE_MS,
-        fillMs: FILL_DEADLINE_MS,
-        waitUntil,
-    });
-
-    // Only the page's Embed asks it, so search engines leave it unindexed.
-    return Response.json(libraryEmbedText(artifact, charts, { complete, credits }), {
-        headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
-    });
 };
 
 // 404 for a CSV request naming no card that draws rows.

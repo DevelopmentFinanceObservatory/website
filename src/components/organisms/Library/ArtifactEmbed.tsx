@@ -21,7 +21,12 @@ import {
     withShareRevision,
 } from '@/lib/studio/embedHost';
 import { clampEmbedHeight } from '@/lib/studio/embedHeight';
-import { type EmbedFallback, embedSnippet } from '@/lib/studio/embedSnippet';
+import {
+    type EmbedFallback,
+    embedFallbackPath,
+    embedSnippet,
+    embedTextNotice,
+} from '@/lib/studio/embedSnippet';
 
 type ImageState = 'idle' | 'writing' | 'written' | 'failed';
 
@@ -68,11 +73,14 @@ const useFrameHeight = (frameRef: React.RefObject<HTMLIFrameElement | null>) => 
  * A canvas has no one card to download or photograph and offers neither;
  * each card's data section carries its download. Embed shows the code
  * that puts the share on another page, at its content's natural height plus
- * the embed's live strip, followed by `fallback`: the text and links a host
- * page keeps in its own HTML (lib/library/embedCode). While `fallback` is
- * not `complete`, opening Embed asks `fallbackPath` for the full text, shows
- * the code with `fallback` meanwhile, and swaps in a complete answer. A
- * failed or incomplete answer is asked again on the next opening.
+ * the embed's live strip, then `embedText`, the text and links a host page
+ * keeps in its own HTML, which the page read from its card loads. When
+ * `embedText` is not `complete`, opening Embed asks the share's embed text
+ * route (`embedFallbackPath`, lib/studio/embedFallback) for it and swaps in
+ * the answer when it lands. A failed or incomplete answer is asked again on
+ * the next opening and after a few seconds (`useEmbedFallback`). While the
+ * text is not complete, the code is its short form, the links without the
+ * source line, and the panel and the Copy button say so.
  */
 const ArtifactEmbed = ({
     shareId,
@@ -80,8 +88,7 @@ const ArtifactEmbed = ({
     canvas,
     pins,
     download,
-    fallback,
-    fallbackPath,
+    embedText,
     className,
 }: {
     shareId: string;
@@ -93,8 +100,7 @@ const ArtifactEmbed = ({
         href: string;
         name: string;
     } | null;
-    fallback: EmbedFallback;
-    fallbackPath: string;
+    embedText: EmbedFallback;
     className: string;
 }) => {
     const frameRef = useRef<HTMLIFrameElement>(null);
@@ -105,10 +111,12 @@ const ArtifactEmbed = ({
     const [contentHeight, setContentHeight] = useState<number | null>(null);
     const frameHeight = useFrameHeight(frameRef);
     const embedId = useId();
-    const asked = useEmbedFallback(fallback.complete ? null : fallbackPath, embedOpen);
-    // An answer replaces the page's text only when it is complete, so the
-    // code never loses the page link to a failed read.
-    const shownFallback = asked.fallback?.complete ? asked.fallback : fallback;
+    const asked = useEmbedFallback(
+        embedText.complete ? null : embedFallbackPath(shareId),
+        embedOpen,
+    );
+    const shown = asked.fallback ?? embedText;
+    const notice = embedTextNotice(shown, asked);
 
     useEffect(() => {
         if (image !== 'writing' && image !== 'written') {
@@ -236,13 +244,18 @@ const ArtifactEmbed = ({
                             origin,
                             id: shareId,
                             title,
-                            fallback: shownFallback,
+                            fallback: shown,
                             height: snippetHeight,
                         })}
+                        copyLabel={shown.complete ? undefined : 'Copy the short form'}
                     />
                 )}
-                {embedOpen && asked.asking && (
-                    <p className={styles.embedText}>Adding the source and links…</p>
+                {embedOpen && notice && (
+                    <p className={styles.embedText} role="status">
+                        {notice === 'asking'
+                            ? 'Adding the source line. Until it arrives, this is the short form, with the links alone.'
+                            : 'The sources could not be read yet, so this is the short form, with the links alone.'}
+                    </p>
                 )}
             </div>
         </>

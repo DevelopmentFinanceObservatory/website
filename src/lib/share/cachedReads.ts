@@ -23,6 +23,7 @@ import {
     pageCards,
     type PinCheck,
     pinLoadFailure,
+    readRecordView,
     refusalFailure,
     shownDataCardIds,
     shownPageCards,
@@ -37,6 +38,7 @@ import {
     type SlotTarget,
     slotTargetOf,
 } from './cardLoad.ts';
+import { type EmbedPlan, embedPlanOf } from './embedPlan.ts';
 import { REVALIDATE_SECONDS, SHARE_CARDS_MAX_AGE_MS } from './readBudgets.ts';
 
 // How long after a batch of reads starts a read (`filling`) may run on to fill
@@ -78,12 +80,15 @@ type SlotRefusal = { card: string | null; status: number | undefined; code: stri
  * one chart stands for the whole artifact, and, for a snapshot, whose slots
  * keep their frames, the time it was made. `pageCards` are every card the
  * share's page draws from a slot, of any kind of share, and `snapshot` says
- * whether the share is a snapshot. `revision` is the revision of the share
- * record read (0 for no share), and `readAt` when it was read, in
- * milliseconds since the epoch. Plain JSON, so the cache can hold it.
+ * whether the share is a snapshot. `embed` is the plan of the text after the
+ * share's embed frame (`embedPlanOf`), null for a share the Library does not
+ * publish. `revision` is the revision of the share record read (0 for no
+ * share), and `readAt` when it was read, in milliseconds since the epoch.
+ * Plain JSON, so the cache can hold it.
  */
 export type ShareCards = {
     cards: ShareCard[];
+    embed: EmbedPlan | null;
     pageCards: SlotPageCard[];
     snapshot: boolean;
     dataIds: string[];
@@ -176,6 +181,10 @@ const readShareCards = async (
                 : [];
         }),
         ...slotted,
+        embed: embedPlanOf(
+            { ...record, kind: record.kind },
+            await readRecordView({ shares }, record, { read: false }),
+        ),
         dataIds: shownDataCardIds(record),
         refused: null,
         single: record.kind === 'card',
@@ -189,6 +198,7 @@ const readShareCards = async (
 // kind the Library does not publish.
 const noCards = (): ShareCards => ({
     cards: [],
+    embed: null,
     pageCards: [],
     snapshot: false,
     dataIds: [],
@@ -263,7 +273,7 @@ export const cachedShareCards = async (
     };
 
     try {
-        const cached = await unstable_cache(read, ['library-share-cards-v6'], {
+        const cached = await unstable_cache(read, ['library-share-cards-v7'], {
             revalidate: REVALIDATE_SECONDS,
             tags: [shareCacheTag(shareId)],
         })(shareId);
