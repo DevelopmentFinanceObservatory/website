@@ -402,15 +402,28 @@ for (const [label, record, ids] of [
     });
 }
 
-test('a stored card discloses its table with no CSV link beside a slotted card linked to its pin', async () => {
+test('a stored card discloses its table with no CSV link or download beside a slotted card linked to its pin', async () => {
     const record = recordOf({ widgets: [slotted('c1', 1), stored('kept', 3)] });
     const { deps } = apisOf({ record, reply: () => Response.json(slotBody(1, DATASET_FRAME)) });
+    const section = await pageSection(deps, record);
 
     assert.deepEqual(
-        (await pageSection(deps, record)).map(({ id, rows, csvHref }) => [id, rows, csvHref]),
+        section.map(({ id, rows, csvHref }) => [id, rows, csvHref]),
         [
             ['c1', rowAt(1), pinnedCsv(1, DATASET_FRAME)],
             ['kept', rowAt(3), null],
+        ],
+    );
+    // The slotted card's download reads the card and frame its link pins.
+    assert.deepEqual(
+        section.map(({ address, download }) => [
+            download?.kind,
+            download?.ref,
+            download?.shared === address,
+        ]),
+        [
+            ['chart', CARD, true],
+            [undefined, undefined, false],
         ],
     );
 });

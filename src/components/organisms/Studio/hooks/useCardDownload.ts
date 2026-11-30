@@ -8,13 +8,13 @@ import type { DownloadSheetState } from '@/components/organisms/DataSearch/Datas
 import type { CardRef, Widget } from '@/lib/chat/widgets';
 import { downloadBlob } from '@/lib/download';
 import { track } from '@/lib/events/client';
-import type { StudioDownloadProps } from '@/lib/events/studioDownload';
+import type { PageDownloadSource, StudioDownloadProps } from '@/lib/events/studioDownload';
 import { DATASET_FORMATS, type DatasetFormat } from '@/lib/search/searchClient';
 import {
     CardDownloadError,
     cardDownloadMessage,
     fetchCardData,
-    LIBRARY_FIRST_CHOICE,
+    PINNED_FIRST_CHOICE,
     type SharedCardAddress,
 } from '@/lib/studio/cardDownload';
 
@@ -24,21 +24,20 @@ import {
  * share. Either route takes a format and the bundle flag only, so the
  * sheet offers no extra columns, and keeps its choices for this card only.
  * A saved file records `studio.download` with the card's `kind`, once the
- * file has arrived. With `library`, the sheet is a Library page's: it starts
- * on a bare CSV (`LIBRARY_FIRST_CHOICE`), the file its Download link names
- * before any choice, saves every file under `fileBase` with its format's
- * extension, and records `source` `library` with no Studio layout.
+ * file has arrived. With `page`, the sheet is the Download link of a share
+ * or Library page (`CardDataDownload`): it starts on a bare CSV
+ * (`PINNED_FIRST_CHOICE`), the file the link names before any choice, saves
+ * every file under `fileBase` with its format's extension when one is
+ * given, and records the page's `source`, with no Studio layout.
  */
 export const useCardDownload = (
     ref: CardRef,
     kind: Widget['kind'],
     shared: SharedCardAddress | null = null,
-    library: { fileBase: string } | null = null,
+    page: { source: PageDownloadSource; fileBase?: string } | null = null,
 ): DownloadSheetState => {
-    const [format, setFormat] = useState<DatasetFormat>(
-        library ? LIBRARY_FIRST_CHOICE.format : 'csv',
-    );
-    const [bundle, setBundle] = useState(library ? LIBRARY_FIRST_CHOICE.bundle : true);
+    const [format, setFormat] = useState<DatasetFormat>(page ? PINNED_FIRST_CHOICE.format : 'csv');
+    const [bundle, setBundle] = useState(page ? PINNED_FIRST_CHOICE.bundle : true);
     const [optionsOpen, setOptionsOpen] = useState(false);
     const [downloading, setDownloading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -52,7 +51,7 @@ export const useCardDownload = (
             const { blob, fileName } = await fetchCardData(
                 ref,
                 { format, bundle },
-                { shared, fileBase: library?.fileBase },
+                { shared, fileBase: page?.fileBase },
             );
 
             downloadBlob(blob, fileName);
@@ -66,8 +65,8 @@ export const useCardDownload = (
 
             track(
                 'studio.download',
-                (library
-                    ? { ...props, source: 'library' }
+                (page
+                    ? { ...props, source: page.source }
                     : { ...props, source: 'card', variant }) satisfies StudioDownloadProps,
             );
         } catch (caught) {

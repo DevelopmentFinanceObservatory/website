@@ -17,7 +17,7 @@ import {
     restoreCardRevisions,
     componentDataTarget,
     fetchCardData,
-    LIBRARY_FIRST_CHOICE,
+    PINNED_FIRST_CHOICE,
     pinnedDownloadHref,
     sharedCardAddress,
 } from '../cardDownload.ts';
@@ -248,7 +248,7 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
     ]);
 });
 
-test("pinnedDownloadHref: a Library card's link fetches the file of the choice on the page's pin", () => {
+test("pinnedDownloadHref: a shared card's link fetches the file of the choice on the page's pin", () => {
     const csvHref =
         '/library/aid-flows/data.csv?card=cmp_9f8e&component_id=cmp_9f8e&revision=4&spec_id=spec_aid&content_version=cv+2';
     const link = {
@@ -268,7 +268,7 @@ test("pinnedDownloadHref: a Library card's link fetches the file of the choice o
 
     // Before hydration and before any choice, the link a reader without
     // JavaScript follows.
-    assert.equal(pinnedDownloadHref(link, LIBRARY_FIRST_CHOICE), csvHref);
+    assert.equal(pinnedDownloadHref(link, PINNED_FIRST_CHOICE), csvHref);
 
     for (const [options, expected] of [
         [{ format: 'csv', bundle: false }, csvHref],
@@ -279,6 +279,12 @@ test("pinnedDownloadHref: a Library card's link fetches the file of the choice o
     ] as const) {
         assert.equal(pinnedDownloadHref(link, options), expected, JSON.stringify(options));
     }
+
+    // A share page gives no file name, so the route names the file itself.
+    assert.equal(
+        pinnedDownloadHref({ ...link, fileBase: undefined }, { format: 'xlsx', bundle: true }),
+        `/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=xlsx&bundle=true&${pinQuery}`,
+    );
 });
 
 // The share route's answers that are not a file: none may be saved as one.

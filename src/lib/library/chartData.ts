@@ -46,6 +46,7 @@ import {
     type CardCredit,
     type CardDisclosure,
     cardDisclosureOf,
+    type CardDownload,
     type DisclosedCard,
 } from '../share/cardDisclosure.ts';
 import {
@@ -60,7 +61,6 @@ import {
     snapshotHoldsPin,
 } from '../share/cardLoad.ts';
 import { REVALIDATE_SECONDS, SHARE_CARDS_MAX_AGE_MS } from '../share/readBudgets.ts';
-import type { SharedCardAddress } from '../studio/cardDownload.ts';
 import { formatPeriod } from '../studio/period.ts';
 import { problem } from '../proxy/problem.ts';
 import {
@@ -210,18 +210,9 @@ export type LibraryChartData = Omit<CardDisclosure, 'credits'> & {
     // The chart's name, which the page shows beside its table when it shows
     // more than one; null otherwise.
     label: string | null;
-    // The card's kind and revision, and its address on the artifact's share
-    // pinned to the card and frame the rows are drawn on, for the page's
-    // data download (`LibraryCardDownload`), which serves those rows in
-    // every format; null where `csvHref` is.
-    // `fileBase` is the name, without its extension, that the CSV route
-    // gives the card's file (`csvFileBase`), so every format saves under it.
-    download: {
-        kind: Widget['kind'];
-        ref: CardRef;
-        shared: SharedCardAddress;
-        fileBase: string;
-    } | null;
+    // The card's data download (`CardDataDownload`), with the name the CSV
+    // route gives the card's file (`csvFileBase`); null where `csvHref` is.
+    download: CardDownload | null;
     dataset: Dataset | null;
     credits: LibraryCredit[];
 };

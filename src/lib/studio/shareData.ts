@@ -28,6 +28,7 @@ import { type CardFacts, cardFactsOf } from '../share/cardFacts.ts';
 import {
     type CardDisclosure,
     cardDisclosureOf,
+    type CardDownload,
     type DisclosedCard,
     pinnedCsvHref,
 } from '../share/cardDisclosure.ts';
@@ -35,8 +36,9 @@ import { cachedPinCheck } from '../library/chartData.ts';
 import { dataCardsOf, type SharedView } from './liveCards.ts';
 import { slotDataResponse, type SlotDeps } from './slotCards.ts';
 
-/** One data card of a share's page as `cardDisclosureOf` shows it. */
-export type ShareChartData = CardDisclosure;
+/** One data card of a share's page as `cardDisclosureOf` shows it, with
+ *  its data download where it has a pinned CSV link. */
+export type ShareChartData = CardDisclosure & { download: CardDownload | null };
 
 /** The address of share `shareId`'s page. */
 export const sharePath = (shareId: string): string => `/s/${encodeURIComponent(shareId)}`;
@@ -90,7 +92,9 @@ const slotOf = (
  * draws with values (`cardFactsOf`), in page order, as `cardDisclosureOf`
  * shows it under the title the share saved for it, else its own, else
  * "Card <n>". A slotted card links to its CSV pinned to the card and frame
- * its read served (`served`); a stored card has no slot and no link. A card
+ * its read served (`served`), and its download reads the same pinned rows
+ * through the share's data route; a stored card has no slot, no link and no
+ * download. A card
  * the page could not draw holds no values and is left out, as are a note and
  * a card with nothing to show. A card whose facts cannot be read, such as a
  * stored card with malformed data, is logged as `share_chart_data_failed`
@@ -101,36 +105,45 @@ export const disclosureOfView = (
     record: ShareRecord,
     view: SharedView,
     served: Readonly<Record<string, SlotPin>>,
-): ShareChartData[] =>
-    cardDisclosureOf(
-        disclosedCards(view).flatMap(({ widget, position }) => {
-            let facts: CardFacts | null;
+): ShareChartData[] => {
+    const handed = disclosedCards(view).flatMap(({ widget, position }) => {
+        let facts: CardFacts | null;
 
-            try {
-                facts = cardFactsOf(widget);
-            } catch (error) {
-                console.error('share_chart_data_failed', {
-                    share: record.id,
-                    card: widget.id,
-                    error: String(error),
-                });
+        try {
+            facts = cardFactsOf(widget);
+        } catch (error) {
+            console.error('share_chart_data_failed', {
+                share: record.id,
+                card: widget.id,
+                error: String(error),
+            });
 
-                return [];
-            }
+            return [];
+        }
 
-            return facts
-                ? [
-                      {
+        return facts
+            ? [
+                  {
+                      kind: widget.kind,
+                      card: {
                           id: widget.id,
                           facts,
                           savedTitle: view.saved.titles?.[widget.id],
                           fallbackTitle: `Card ${position}`,
                           slot: slotOf(record, view, served, widget.id),
                       },
-                  ]
-                : [];
-        }),
-    );
+                  },
+              ]
+            : [];
+    });
+
+    return cardDisclosureOf(handed.map(({ card }) => card)).map((data) => ({
+        ...data,
+        download: data.address
+            ? { kind: handed[data.index].kind, ref: data.address.pin.card, shared: data.address }
+            : null,
+    }));
+};
 
 /** The origin `request` was sent to, behind Cloudflare and Cloud Run as
  *  well: the host `requestHost` names, under the first `X-Forwarded-Proto`

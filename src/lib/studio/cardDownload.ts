@@ -132,17 +132,24 @@ export const sharedCardDataUrl = (
 ): string =>
     `/api/share/${encodeURIComponent(shareId)}/cards/${encodeURIComponent(cardId)}/data?${dataQuery(options, { slot, pin })}${name ? `&name=${encodeURIComponent(name)}` : ''}`;
 
-/** A Library card's choices before the reader picks any: a bare CSV, so the
- *  hydrated link names the pinned CSV the server-rendered link names. */
-export const LIBRARY_FIRST_CHOICE: CardDataOptions = { format: 'csv', bundle: false };
+/** A shared card's download choices on a share or Library page before the
+ *  reader picks any: a bare CSV, so the hydrated link names the pinned CSV
+ *  the server-rendered link names. */
+export const PINNED_FIRST_CHOICE: CardDataOptions = { format: 'csv', bundle: false };
 
-/** The address a Library card's Download link fetches for the file
- *  `options` name: the Library's pinned CSV (`csvHref`) for a bare CSV, and
- *  otherwise the share's data route on the same card, frame and slot, named
- *  `fileBase` with the format's extension. Both answer a plain GET with the
- *  file as an attachment, so the browser downloads it from the link. */
+/** The address a shared card's Download link on a page fetches for the file
+ *  `options` name: the page's pinned CSV (`csvHref`) for a bare CSV, and
+ *  otherwise the share's data route on the same card, frame and slot. With
+ *  `fileBase`, that route names the file `fileBase` with the format's
+ *  extension; without it, the route names the file itself. Both answer a
+ *  plain GET with the file as an attachment, so the browser downloads it
+ *  from the link. */
 export const pinnedDownloadHref = (
-    { csvHref, shared, fileBase }: { csvHref: string; shared: SharedCardAddress; fileBase: string },
+    {
+        csvHref,
+        shared,
+        fileBase,
+    }: { csvHref: string; shared: SharedCardAddress; fileBase?: string },
     options: CardDataOptions,
 ): string =>
     options.format === 'csv' && !options.bundle
