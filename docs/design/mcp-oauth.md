@@ -259,6 +259,7 @@ What follows:
 - Gemini CLI sends a `HEAD /mcp` before it fetches the discovery documents, so the proxy must answer `HEAD` without an error.
 - Publishing the discovery documents makes Codex offer sign-in when a user adds the server, before any limit is reached.
 - Codex's `--no-browser` option prints the authorization URL and takes the callback URL pasted back, which suits users without a local browser.
+- Through a Cloudflare quick tunnel, the stub's https metadata URLs resolve and a 401 reaches the caller with `WWW-Authenticate` intact. The production site sits behind a different Cloudflare configuration, which the rollout checks separately.
 
 Not yet run: claude.ai, Claude Desktop, ChatGPT and Le Chat, which call the server from the vendor's network and need a public URL (the runbook uses a `cloudflared` tunnel), and a call after a 401 in Gemini CLI and Codex, which needs a model call.
 

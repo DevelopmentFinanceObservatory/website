@@ -33,6 +33,8 @@ node scripts/mcp-oauth-stub/stub.mjs --gate-after 3 &
 cloudflared tunnel --url http://localhost:8788
 ```
 
+If `~/.cloudflared/config.yml` exists, a quick tunnel applies its ingress rules and answers 404 for every request. Pass `--config` with the path of an empty file to avoid that: `cloudflared tunnel --config /path/to/empty.yml --url http://localhost:8788`. The stub builds the URLs it advertises from `Host` and `X-Forwarded-Proto`, so the tunnel's https URL needs no flag, and the 401 with its `WWW-Authenticate` header crosses the tunnel intact.
+
 `cloudflared` prints a `https://….trycloudflare.com` URL. Add `<that URL>/mcp` as a custom connector with no sign-in (claude.ai: Settings, Connectors, Add custom connector; ChatGPT: developer mode connector; Le Chat: Connectors, Add MCP connector). Stop the tunnel when the run ends.
 
 For each client, ask it to call `ping` until the allowance is spent, then note in the log:
