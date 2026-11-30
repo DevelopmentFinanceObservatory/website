@@ -12,13 +12,14 @@
 
 import type {
     LibraryCardCite,
+    LibraryCardCredit,
     LibraryCardDates,
     LibrarySource,
     LibraryStep,
 } from '../../../db/schema.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 
-export type { LibraryCardCite, LibraryCardDates, LibrarySource, LibraryStep };
+export type { LibraryCardCite, LibraryCardCredit, LibraryCardDates, LibrarySource, LibraryStep };
 
 /** The kinds an artifact can have. The check constraint on
  *  `library_artifact.kind` holds the same values. */

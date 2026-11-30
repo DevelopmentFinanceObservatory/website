@@ -7,9 +7,7 @@ import { refuseCrossOrigin } from '@/lib/apiKeys/sameOrigin';
 import { adminFrom } from '@/lib/apiKeys/settings';
 import { getUser } from '@/lib/auth/session';
 import { readShare, SharesError } from '@/lib/chat/apisShares';
-import { savedCanvasWidgetsOf } from '@/lib/chat/canvas';
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
-import { pruneForShare } from '@/lib/chat/sharePrune';
 import { sharesRefusal } from '@/lib/chat/shareRefusal';
 import {
     keepShareForCleanup,
@@ -21,6 +19,7 @@ import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
 import { anonymousWho } from '@/lib/events/internalEng';
 import { track } from '@/lib/events/track';
 import { problem, requestInvalidProblem, unreachableProblem } from '@/lib/proxy/problem';
+import { cardCreditsOf } from '@/lib/share/cardFacts';
 import { cardDataDates } from '@/lib/studio/dataThrough';
 import { cardDescription, panelViewOf } from '@/lib/studio/infoPanel';
 
@@ -33,6 +32,7 @@ import { allPeriodsFixed, type CardRefs } from './periods';
 import { type LibraryView, libraryViewOf } from './switch';
 import {
     type ArtifactText,
+    publishedCards,
     publishedCite,
     publishedFacts,
     publishedKind,
@@ -329,9 +329,7 @@ export const publish = async (request: Request): Promise<Response> => {
         return publishRefusal(shareRequest, '/share');
     }
 
-    const shown = savedCanvasWidgetsOf(
-        pruneForShare(shareRequest.saved, shareRequest.kind, shareRequest.cardId),
-    );
+    const shown = publishedCards(shareRequest);
     const kind = publishedKind(read.value.share.kind, shown);
 
     if (!kind) {
@@ -407,7 +405,12 @@ export const publish = async (request: Request): Promise<Response> => {
                 ...publishedFacts(kind, views),
                 cardDates: cards.map(({ card }) => cardDataDates(card.info)),
                 cardCites: cards.map(({ card, view, cite }) =>
-                    publishedCite(card.kind === 'key_number' ? card.label : card.title, view, cite),
+                    publishedCite(
+                        card.kind === 'key_number' ? card.label : card.title,
+                        view,
+                        cite,
+                        card.info ? cardCreditsOf(card.info) : null,
+                    ),
                 ),
             },
             admin.id,

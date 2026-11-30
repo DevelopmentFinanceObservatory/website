@@ -61,7 +61,12 @@ import {
 } from '../share/cardLoad.ts';
 import { formatPeriod } from '../studio/period.ts';
 import { problem, type ProblemStatus } from '../proxy/problem.ts';
-import { REQUEST_REFUSALS, shownPageCards, slotPinOfQuery } from '../studio/slotCards.ts';
+import {
+    REQUEST_REFUSALS,
+    shownDataCardIds,
+    shownPageCards,
+    slotPinOfQuery,
+} from '../studio/slotCards.ts';
 import { DFO_ORGANIZATION, SITE_NAME, SITE_ORIGIN } from '../site.ts';
 import {
     clip,
@@ -96,7 +101,7 @@ const OPEN_CACHE = 'public, max-age=300, must-revalidate';
 
 type ChartArtifact = Pick<
     LibraryArtifact,
-    'slug' | 'shareId' | 'title' | 'description' | 'sources'
+    'slug' | 'shareId' | 'title' | 'description' | 'sources' | 'cardCites'
 >;
 
 type Source = { '@type': 'Dataset'; name: string; url?: string; license?: Licence };
@@ -122,9 +127,9 @@ type Dataset = {
 /**
  * A card of a share's page that draws from a slot, as the share's entry
  * keeps it: its payload id, its place among the cards the page shows (from
- * 1), its read's target (`slotTargetOf`), the card the page holds until the
- * slot fills it, and the title the share saved for it. Plain JSON, so the
- * cache can hold it.
+ * 1), its read's target (`slotTargetOf`), the card the page holds until the slot
+ * fills it, and the title the share saved for it. Plain JSON, so the cache
+ * can hold it.
  */
 export type ShareCard = {
     id: string;
@@ -141,12 +146,15 @@ export type SlotRefusal = { card: string | null; status: number | undefined; cod
 /**
  * The cards a card or canvas share's page shows that draw from a slot, in
  * page order, the share's refusal when a later read will not change it,
- * whether the share is a card share (`single`), whose one chart stands for
- * the whole artifact, and, for a snapshot, whose slots keep their frames,
- * the time it was made. Plain JSON, so the cache can hold it.
+ * the ids of every data card the page shows, held or stored, in page order
+ * (`shownDataCardIds`), whose places index the artifact's `cardCites`, whether the share is a card share (`single`), whose
+ * one chart stands for the whole artifact, and, for a snapshot, whose slots
+ * keep their frames, the time it was made. Plain JSON, so the cache can hold
+ * it.
  */
 export type ShareCards = {
     cards: ShareCard[];
+    dataIds: string[];
     refused: SlotRefusal | null;
     single: boolean;
     snapshotAt: string | null;
@@ -203,8 +211,11 @@ export type LibraryChartData = Omit<ChartTable, 'window'> & {
     sourceLine: string | null;
     // The sources the source line names, with "DFO calculation" for a
     // computed card that credits none, so the lines of several cards merge
-    // into one (`sourceLineOf`).
-    credits: { name: string; license?: Licence }[];
+    // into one (`sourceLineOf`). `key` is the source's `sourceKey`, where the
+    // card or its stored citation knows it. `stored` marks a credit read from
+    // the artifact's stored citation (`storedCreditsOf`), whose name the
+    // Library cut (`sourceName`).
+    credits: { name: string; key?: string; license?: Licence; stored?: true }[];
 };
 
 // Quarter and half-year labels become ISO 8601 month bounds in the metadata.
@@ -283,14 +294,14 @@ export const readShareCards = async (
         const refusal = permanentRefusal(error, null);
 
         if (refusal) {
-            return { cards: [], refused: refusal, single: true, snapshotAt: null };
+            return { cards: [], dataIds: [], refused: refusal, single: true, snapshotAt: null };
         }
 
         throw error;
     }
 
     if (share?.kind !== 'card' && share?.kind !== 'canvas') {
-        return { cards: [], refused: null, single: true, snapshotAt: null };
+        return { cards: [], dataIds: [], refused: null, single: true, snapshotAt: null };
     }
 
     const { payload } = share;
@@ -311,6 +322,7 @@ export const readShareCards = async (
                   ]
                 : [];
         }),
+        dataIds: shownDataCardIds(share),
         refused: null,
         single: share.kind === 'card',
         snapshotAt: share.mode === 'snapshot' ? share.createdAt : null,
@@ -343,7 +355,7 @@ const filling = (backend: SharesBackend): SharesBackend => ({
 export const cachedShareCards = (backend: SharesBackend, shareId: string): Promise<ShareCards> =>
     unstable_cache(
         (id: string) => readShareCards(filling(backend), id),
-        ['library-share-cards-v2'],
+        ['library-share-cards-v3'],
         {
             revalidate: REVALIDATE_SECONDS,
             tags: [libraryShareTag(shareId)],
@@ -442,7 +454,12 @@ export const chartDataOf = (
     // one chart and DFO did not compute it, since a computed artifact's
     // stored sources can name its inputs; else none. The line, the
     // description, `isBasedOn` and the licence all read this one list.
-    const chartSources = chart.sources.length
+    const chartSources: {
+        key?: string;
+        name: string;
+        url: string | null;
+        licence: string | null;
+    }[] = chart.sources.length
         ? chart.sources
         : single && !chart.computed
           ? artifact.sources.map((source) => ({ ...source, licence: null }))
@@ -471,7 +488,11 @@ export const chartDataOf = (
         lead: chart.lead,
         sourceLine: sourceLineOf(sources, { computed: chart.computed }),
         credits: sources.length
-            ? sources.map(({ name, license }) => ({ name, license }))
+            ? sources.map(({ name, license }, index) => {
+                  const { key } = chartSources[index];
+
+                  return key ? { name, key, license } : { name, license };
+              })
             : chart.computed
               ? [{ name: 'DFO calculation' }]
               : [],
@@ -549,6 +570,37 @@ export const chartDataOf = (
     };
 };
 
+// The sources the data card at place `place` among those the page shows
+// (`shownDataCardIds`) credits by the credits the artifact stored for it at
+// publish (`publishedCite`), which are those its drawn copy credits
+// (`cardCreditsOf`), with "DFO calculation" for a computed card that credits
+// none, as `chartDataOf` gives it. A card with no citation, in an artifact
+// published before `cardCites`, and a citation stored before `credits`
+// credit none, so the line names the other cards' sources: holding the
+// whole line back for such a card would leave the canvas with no source
+// line.
+const storedCreditsOf = (
+    { cardCites }: ChartArtifact,
+    place: number,
+): LibraryChartData['credits'] => {
+    const cite = cardCites[place];
+
+    if (!cite?.credits) {
+        return [];
+    }
+
+    if (cite.credits.length === 0) {
+        return cite.computed ? [{ name: 'DFO calculation' }] : [];
+    }
+
+    return cite.credits.map(({ key, name, licence }) => ({
+        name,
+        key,
+        license: licenceOf(licence),
+        stored: true,
+    }));
+};
+
 /**
  * What the page shows of each data card a Library artifact shows (`chartDataOf`), from each card's
  * load (`cachedCardLoad`), in page order. Each table is cut to the rows `withRowBudget` keeps. A
@@ -558,7 +610,13 @@ export const chartDataOf = (
  * misses the deadline goes on to fill the cache, until `fillMs` after its batch started, and
  * `waitUntil` receives it so the server keeps running it after the response. A read still queued
  * at `fillMs` makes no request. `complete` is false when the share's read or any card's failed or
- * was late, so what the page shows may leave a card out.
+ * was late, so what the page shows may leave a card out and a later read may give more. `credits`
+ * are the sources every data card the page shows credits, in page order (`shownDataCardIds`): a
+ * drawn card's from its read, and on a canvas a card that yields no chart (a stored card, which
+ * draws from no slot, or a card whose read was refused, absent or late) by the credits the
+ * artifact stored for it at publish (`storedCreditsOf`), so the embed's source line credits every
+ * card the embed draws. A card share's are its one chart's. A permanent refusal leaves `complete`
+ * true.
  */
 export const libraryChartRead = async (
     backend: SharesBackend,
@@ -573,7 +631,11 @@ export const libraryChartRead = async (
         fillMs?: number;
         waitUntil?: (pending: Promise<unknown>) => void;
     } = {},
-): Promise<{ charts: LibraryChartData[]; complete: boolean }> => {
+): Promise<{
+    charts: LibraryChartData[];
+    complete: boolean;
+    credits: LibraryChartData['credits'];
+}> => {
     const { shareId } = artifact;
     const started = Date.now();
     const unavailable = (code: string, card?: string) => {
@@ -614,7 +676,7 @@ export const libraryChartRead = async (
             );
             unavailable('page_deadline');
 
-            return { charts: [], complete: false };
+            return { charts: [], complete: false, credits: [] };
         }
 
         const loads = await loadCards(share.cards, read, {
@@ -639,19 +701,29 @@ export const libraryChartRead = async (
         // From the cards the share shows, so a card that failed or was late
         // leaves the others' names in place.
         const labelled = share.cards.length > 1;
+        const charts = withRowBudget(
+            shown
+                .map((chart) =>
+                    chartDataOf(shownChart(chart, share), artifact, origin, {
+                        single,
+                        labelled,
+                    }),
+                )
+                .filter(({ rows, lead, sourceLine }) => rows.length || lead || sourceLine),
+        );
+        const drawnCredits = new Map(charts.map(({ id, credits }) => [id, credits]));
+        // A card share's page reads its one chart's line alone, so only a
+        // canvas reads stored credits.
+        const credits = single
+            ? charts.flatMap((chart) => chart.credits)
+            : share.dataIds.flatMap(
+                  (id, place) => drawnCredits.get(id) ?? storedCreditsOf(artifact, place),
+              );
 
         return {
-            charts: withRowBudget(
-                shown
-                    .map((chart) =>
-                        chartDataOf(shownChart(chart, share), artifact, origin, {
-                            single,
-                            labelled,
-                        }),
-                    )
-                    .filter(({ rows, lead, sourceLine }) => rows.length || lead || sourceLine),
-            ),
+            charts,
             complete: loads.every(({ state }) => state !== 'unavailable'),
+            credits,
         };
     } catch (error) {
         if (!isReadFailure(error)) {
@@ -660,7 +732,7 @@ export const libraryChartRead = async (
 
         unavailable(error.code);
 
-        return { charts: [], complete: false };
+        return { charts: [], complete: false, credits: [] };
     } finally {
         clearTimeout(timer);
     }
@@ -695,14 +767,14 @@ export const libraryEmbedTextResponse = async (
         });
     }
 
-    const { charts, complete } = await libraryChartRead(backend, artifact, origin, {
+    const { charts, complete, credits } = await libraryChartRead(backend, artifact, origin, {
         deadlineMs: FILL_DEADLINE_MS,
         fillMs: FILL_DEADLINE_MS,
         waitUntil,
     });
 
     // Only the page's Embed asks it, so search engines leave it unindexed.
-    return Response.json(libraryEmbedText(artifact, charts, { complete }), {
+    return Response.json(libraryEmbedText(artifact, charts, { complete, credits }), {
         headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
     });
 };

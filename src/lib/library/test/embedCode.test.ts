@@ -21,6 +21,7 @@ const artifact: {
     title: string;
     description: string;
     sources: { name: string; url: string }[];
+    cardCites: [];
 } = {
     slug: 'life-expectancy-in-kenya',
     shareId: 'Ab3dEf7h',
@@ -29,6 +30,7 @@ const artifact: {
     title: 'Life expectancy in Kenya',
     description: 'Life expectancy at birth.',
     sources: [{ name: 'World Development Indicators', url: '/data/sources/wdi' }],
+    cardCites: [],
 };
 
 // A chart of `artifact`'s share, as the page draws it.
@@ -55,7 +57,7 @@ const chart = ({
     dateModified: null,
     rows,
     seriesHeading: 'Country' as const,
-    sources,
+    sources: sources.map((source) => ({ key: source.name, ...source })),
     computed: false,
     rowsCoverFile: true,
 });
@@ -121,22 +123,74 @@ test('a page that read only some cards gives the page link alone', () => {
     }
 });
 
-test("a canvas's code names each source once and links to the page alone", () => {
+test("a canvas's code names each source once, with any card's licence, and links to the page alone", () => {
     const wdi = { name: 'World Development Indicators', url: null, licence: null };
     const oecd = { name: 'OECD', url: null, licence: null };
 
     assert.equal(
         code({ ...artifact, kind: 'canvas' }, [
             chart({ id: 'a', sources: [wdi, oecd] }),
-            chart({ id: 'b', position: 2, sources: [oecd] }),
+            chart({ id: 'b', position: 2, sources: [oecd, { ...wdi, licence: 'CC BY 4.0' }] }),
         ]),
         [
             FRAME,
-            '<p>Sources: World Development Indicators and OECD.</p>',
+            '<p>Sources: World Development Indicators (CC BY 4.0) and OECD.</p>',
             `<p><a href="${PAGE}">Data and sources</a></p>`,
         ].join('\n'),
     );
 });
+
+for (const [name, credits, line] of [
+    [
+        'one key under two names credits both, as the card face does',
+        [
+            { name: 'WDI', key: 'dc/base/WDI' },
+            { name: 'World Development Indicators', key: 'dc/base/WDI' },
+        ],
+        'Sources: WDI and World Development Indicators.',
+    ],
+    [
+        'one name under two keys keeps the first licence stated',
+        [
+            { name: 'WDI', key: 'old/WDI' },
+            { name: 'WDI' },
+            {
+                name: 'WDI',
+                key: 'dc/base/WDI',
+                license: { '@type': 'CreativeWork', name: 'CC BY 4.0' },
+            },
+        ],
+        'Source: WDI (CC BY 4.0).',
+    ],
+    [
+        "a stored name with '/' for '|' matches the drawn name",
+        [{ name: 'OECD | CRS', key: 'oecd' }, { name: 'OECD / CRS' }],
+        'Source: OECD | CRS.',
+    ],
+    [
+        "a drawn name wins over a stored credit's '/' for '|' that comes first",
+        [
+            { name: 'OECD / CRS', key: 'oecd', stored: true },
+            { name: 'OECD | CRS', key: 'oecd' },
+        ],
+        'Source: OECD | CRS.',
+    ],
+    [
+        'a stored name cut to the limit matches the drawn name',
+        [{ name: `${'x'.repeat(299)} tail`, key: 'long' }, { name: 'x'.repeat(299) }],
+        `Source: ${'x'.repeat(299)} tail.`,
+    ],
+] as const) {
+    test(`a canvas's source line credits one source once: ${name}`, () => {
+        assert.deepEqual(
+            libraryEmbedText({ ...artifact, kind: 'canvas' }, [], {
+                complete: true,
+                credits: [...credits],
+            }).lines,
+            [line],
+        );
+    });
+}
 
 test('a card with no rows gets no CSV link', () => {
     assert.equal(

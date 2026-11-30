@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { CardSource } from '../../chat/widgets.ts';
+import computed from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
 import { cardFactsOf, formatTableValue, type Row, tableColumnsOf } from '../cardFacts.ts';
 
 test('a key number saved with its change as text gives its stored row, and a file holding more', () => {
@@ -28,6 +30,158 @@ test('a key number saved with its change as text gives its stored row, and a fil
         [[{ series: 'Kenya', period: '2023', value: 91.127, unit: 'USD' }], false],
     );
 });
+
+// A key number holding `description` and the stored `sources` beside it.
+const described = (description: unknown, sources: CardSource[]) =>
+    cardFactsOf({
+        kind: 'key_number',
+        id: 'kn',
+        label: 'Kenya',
+        value: '0.3',
+        data: {
+            columns: [
+                { key: 'series', label: 'Series' },
+                { key: 'period', label: 'Period' },
+                { key: 'value', label: 'Value' },
+            ],
+            rows: [['Kenya', '2023', 0.3]],
+        },
+        info: {
+            label: 'OECD CRS',
+            sourceId: null,
+            sourceName: null,
+            sourceCount: sources.length,
+            indicatorCount: 1,
+            years: null,
+            unit: null,
+            licence: null,
+            dataThrough: null,
+            lastRefreshed: null,
+            sources,
+            description,
+        },
+    })?.sources;
+
+const stored = (
+    id: string | null,
+    name: string,
+    url: string | null,
+    licence: string | null,
+): CardSource => ({ id, name, url, licence, retrieved: null });
+
+const [oecd, wdi, oda, gni] = computed.input.sources;
+const STORED = [
+    stored(oecd.ref, oecd.label, 'https://oecd.example/crs', 'OECD stored terms'),
+    stored(null, wdi.label, 'https://worldbank.example/wdi', 'CC BY 4.0'),
+    stored(oda.ref, oda.label, null, null),
+    stored(gni.ref, gni.label, null, null),
+];
+
+for (const [name, description, expected] of [
+    [
+        "a documented source links to its page and an undocumented one to its stored entry's page",
+        {
+            ...computed.input,
+            sources: [
+                { ...oecd, licence: undefined },
+                { ...wdi, documentation: undefined },
+                oda,
+                gni,
+            ],
+        },
+        [
+            {
+                key: 'provenance/OECDCreditorReportingSystem',
+                name: 'OECD Creditor Reporting System (CRS)',
+                url: '/data/sources/provenance/OECDCreditorReportingSystem',
+                licence: 'OECD stored terms',
+            },
+            {
+                key: 'World Bank World Development Indicators',
+                name: 'World Bank World Development Indicators',
+                url: 'https://worldbank.example/wdi',
+                licence: 'CC BY 4.0',
+            },
+        ],
+    ],
+    [
+        'two specs documented under one source page under one name credit it once, and an escaped page links escaped',
+        {
+            ...computed.input,
+            sources: [
+                { ...oecd, documentation: '/api/graph/documentation/dc/d/CRS%23v2' },
+                { ...oecd, ref: 'spec_2', documentation: '/api/graph/documentation/dc/d/CRS%23v2' },
+                oda,
+                gni,
+            ],
+        },
+        [
+            {
+                key: 'dc/d/CRS#v2',
+                name: 'OECD Creditor Reporting System (CRS)',
+                url: '/data/sources/dc/d/CRS%23v2',
+                licence: 'OECD Terms and Conditions',
+            },
+        ],
+    ],
+    [
+        'two specs documented under one source page under two names credit both, as the card face does',
+        {
+            ...computed.input,
+            sources: [
+                { ...oecd, documentation: '/api/graph/documentation/dc/d/CRS%23v2' },
+                {
+                    ...wdi,
+                    label: 'CRS flows',
+                    documentation: '/api/graph/documentation/dc/d/CRS%23v2',
+                },
+                oda,
+                gni,
+            ],
+        },
+        [
+            {
+                key: 'dc/d/CRS#v2',
+                name: 'OECD Creditor Reporting System (CRS)',
+                url: '/data/sources/dc/d/CRS%23v2',
+                licence: 'OECD Terms and Conditions',
+            },
+            {
+                key: 'dc/d/CRS#v2',
+                name: 'World Bank CRS flows',
+                url: '/data/sources/dc/d/CRS%23v2',
+                licence: 'CC BY 4.0',
+            },
+        ],
+    ],
+    [
+        'a computed card whose description is refused credits its stored sources but not its inputs',
+        { ...computed.input, about: null },
+        [
+            {
+                key: oecd.ref,
+                name: oecd.label,
+                url: 'https://oecd.example/crs',
+                licence: 'OECD stored terms',
+            },
+            {
+                key: wdi.label,
+                name: wdi.label,
+                url: 'https://worldbank.example/wdi',
+                licence: 'CC BY 4.0',
+            },
+        ],
+    ],
+    [
+        'a card whose description is refused and names no stored source credits the names it gives',
+        { ...computed.input, about: null, sources: [{ ...oecd, label: 'OECD CRS' }, oda, gni] },
+        [{ key: 'OECD CRS', name: 'OECD CRS', url: null, licence: null }],
+    ],
+] as const) {
+    test(`a card's sources: ${name}`, () => {
+        assert.deepEqual(described(description, STORED), expected);
+    });
+}
 
 const row = (series: string, period: string, unit: string | null): Row => ({
     series,

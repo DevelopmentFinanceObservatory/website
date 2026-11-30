@@ -333,12 +333,23 @@ export type LibraryStep = {
  *  read. Either is null when the card did not say. */
 export type LibraryCardDates = { dataThrough: string | null; lastRefreshed: string | null };
 
+/** One source a published card credits, as its drawn copy credits it
+ *  (`cardCreditsOf` in src/lib/share/cardFacts.ts): the key a drawn card
+ *  knows it by (`sourceKey` in src/lib/studio/infoPanel.ts), its name as the
+ *  Library keeps it, and its stated licence where it has one. */
+export type LibraryCardCredit = { key: string; name: string; licence?: string };
+
 /** How one published card is cited. A card whose description gives a
  *  citation holds it: `text`, the source's own attribution, and `title`, the
- *  dataset's title. Any other card holds the names of the sources it credits
- *  (`sources`) and its own `title`. */
-export type LibraryCardCite =
-    { text: string; title: string } | { sources: string[]; title: string };
+ *  dataset's title. Any other
+ *  card holds the names of the sources its panel view lists (`sources`) and
+ *  its own `title`. Every card also holds the sources it credits (`credits`)
+ *  and, when DFO computed it, `computed`, which the embed's source line reads
+ *  for a card it cannot draw. A row published before `credits` was stored
+ *  lacks both. */
+export type LibraryCardCite = (
+    { text: string; title: string } | { sources: string[]; title: string }
+) & { credits?: LibraryCardCredit[]; computed?: true };
 
 /**
  * The Library: Studio and search outputs that DFO staff publish under a

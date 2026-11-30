@@ -46,7 +46,8 @@ $strip-floor: calc(#{$note-strip} + env(safe-area-inset-bottom));
 }
 
 // Two classes, so the wrap outranks LiveNote's own nowrap.
-.live > .noteStrip {
+.sheet > .noteStrip,
+.single > .noteStrip {
     position: fixed;
     inset: auto 0 0;
     align-items: flex-start;
@@ -60,4 +61,12 @@ $strip-floor: calc(#{$note-strip} + env(safe-area-inset-bottom));
     > :first-child {
         margin-top: calc((1.3em - #{rem(6)}) / 2);
     }
+}
+
+// Where the host page draws the line, the strip stays laid out at the
+// frame's width, so its height follows the line as it changes and wraps, and
+// the embed keeps sending that height with its foot. Hidden and fixed, it
+// draws nothing and takes no space.
+.noteStrip.measured {
+    visibility: hidden;
 }

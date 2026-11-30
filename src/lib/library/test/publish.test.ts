@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { CardInfo } from '../../chat/widgets.ts';
+import { cardCreditsOf } from '../../share/cardFacts.ts';
 import type { PanelView } from '../../studio/descriptionBlocks.ts';
 import {
     freeSlug,
+    LIMITS,
     publishKeySlot,
     publishedCite,
     publishedFacts,
@@ -203,25 +206,120 @@ test("a card's facts are cut to the Library's limits", () => {
 });
 
 test("a card is cited as its source asks, or by its own sources and title, within the Library's limits", () => {
+    // The citation keeps each name its view lists once; the credits keep
+    // each source the card credits once by its key, as its drawn copy names
+    // it, cut as the Library cuts a name.
     const sources = view([
         { name: 'OECD | CRS', url: null, page: null },
         { name: 'OECD | CRS', url: null, page: null },
-        { name: 'World Bank', url: null, page: null },
+        { name: 'World Bank WDI', url: null, page: 'dc/base/WDI' },
     ]);
+    const credited = {
+        sources: [
+            { key: 'OECD | CRS', name: 'OECD | CRS', licence: null },
+            { key: 'OECD | CRS', name: 'OECD / CRS', licence: null },
+            { key: 'OECD | CRS', name: 'OECD CRS', licence: null },
+            { key: 'dc/base/WDI', name: 'World Bank WDI', licence: 'CC BY 4.0' },
+        ],
+        computed: false,
+    };
+    // One key under two names, as two datasets documented under one source
+    // page, keeps both, as the card face credits both.
+    const credits = [
+        { key: 'OECD | CRS', name: 'OECD / CRS' },
+        { key: 'OECD | CRS', name: 'OECD CRS' },
+        { key: 'dc/base/WDI', name: 'World Bank WDI', licence: 'CC BY 4.0' },
+    ];
     const long = { text: `${'t'.repeat(400)}  x`, title: 'd'.repeat(400) };
-    const clipped = publishedCite('Chart', sources, long);
+    const clipped = publishedCite('Chart', sources, long, credited);
 
     assert.ok('text' in clipped);
     assert.deepEqual([clipped.text.length, clipped.title.length], [300, 300]);
-    assert.deepEqual(publishedCite('Health   ODA', sources, null), {
-        sources: ['OECD / CRS', 'World Bank'],
+    assert.deepEqual(clipped.credits, credits);
+    assert.ok(!('sources' in clipped));
+    assert.deepEqual(publishedCite('Health   ODA', sources, null, credited), {
+        sources: ['OECD / CRS', 'World Bank WDI'],
         title: 'Health ODA',
+        credits,
     });
-    // A citation with no text cites the card by its sources instead.
-    assert.deepEqual(publishedCite('Notes', null, { text: ' ', title: 'Dataset' }), {
-        sources: [],
-        title: 'Notes',
+    // A citation with no text cites the card by its sources instead, and a
+    // computed card that credits none is marked computed.
+    assert.deepEqual(
+        publishedCite(
+            'Notes',
+            null,
+            { text: ' ', title: 'Dataset' },
+            { sources: [], computed: true },
+        ),
+        { sources: [], title: 'Notes', credits: [], computed: true },
+    );
+    // The credits keep every source the card credits, past the citation's
+    // cap on its listed names.
+    const many = Array.from({ length: LIMITS.sources + 1 }, (_, index) => ({
+        key: `source/${index}`,
+        name: `Source ${index}`,
+        licence: null,
+    }));
+
+    assert.equal(
+        publishedCite('Chart', null, null, { sources: many, computed: false }).credits?.length,
+        many.length,
+    );
+});
+
+test('a card whose description the reader refuses stores the credits its drawn copy gives, its inputs left out', () => {
+    const info = (names: string[], description: unknown): CardInfo => ({
+        label: 'OECD CRS · 2 indicators',
+        sourceId: null,
+        sourceName: names[0] ?? null,
+        sourceCount: names.length,
+        indicatorCount: 2,
+        years: null,
+        unit: null,
+        licence: null,
+        dataThrough: null,
+        lastRefreshed: null,
+        sources: names.map((name) => ({
+            id: name,
+            name,
+            licence: null,
+            url: null,
+            retrieved: null,
+        })),
+        description,
     });
+    const refused = (kind: string, citeId: string, sources: string[], inputs: string[]) => ({
+        describes: { kind },
+        cite: { id: citeId },
+        sources: [
+            ...sources.map((label) => ({ ref: `provenance/${label}`, label, publisher: 'OECD' })),
+            ...inputs.map((label) => ({ ref: 'spec_1', label, content_version: 'cv_1' })),
+        ],
+    });
+    const citeOf = (card: CardInfo) => {
+        const { credits, computed } = publishedCite('Chart', null, null, cardCreditsOf(card));
+
+        return { credits, computed };
+    };
+
+    for (const [card, cite] of [
+        [
+            info(
+                ['OECD CRS', 'Gross ODA'],
+                refused('card_revision', 'spec_1', ['OECD CRS'], ['Gross ODA']),
+            ),
+            { credits: [{ key: 'OECD CRS', name: 'OECD CRS' }], computed: undefined },
+        ],
+        [
+            info(
+                ['Gross ODA', 'GNI'],
+                refused('computed_version', 'ops_1', [], ['Gross ODA', 'GNI']),
+            ),
+            { credits: [], computed: true },
+        ],
+    ] as const) {
+        assert.deepEqual(citeOf(card), cite);
+    }
 });
 
 test('a retry keeps its publish key until the artifact, mode or chosen slug changes', () => {

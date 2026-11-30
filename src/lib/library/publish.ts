@@ -8,9 +8,18 @@
  * the first one that fails is named by its JSON pointer.
  */
 
-import type { ArtifactKind, LibraryCardCite, LibrarySource, LibraryStep } from './artifact.ts';
+import type {
+    ArtifactKind,
+    LibraryCardCite,
+    LibraryCardCredit,
+    LibrarySource,
+    LibraryStep,
+} from './artifact.ts';
+import { savedCanvasWidgetsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
-import type { ShareMode } from '../chat/shareMode.ts';
+import type { ShareMode, StudioShareRequest } from '../chat/shareMode.ts';
+import { pruneForShare } from '../chat/sharePrune.ts';
+import { sourcePath } from '../sources/url.ts';
 import type { PanelView } from '../studio/descriptionBlocks.ts';
 
 export const LIMITS = {
@@ -348,6 +357,19 @@ export const readPublish = (body: unknown): Read<PublishRequest> => {
 };
 
 /**
+ * The cards a publish of `request` shows, in its canvas's order. The share
+ * it makes holds the same widgets in the same order with the same canvas
+ * fields (`studioShareBody`), so its page reads its data cards back in this
+ * order (`shownDataCardIds`), the order of the artifact's `cardCites`.
+ */
+export const publishedCards = ({
+    saved,
+    kind,
+    cardId,
+}: Pick<StudioShareRequest, 'saved' | 'kind' | 'cardId'>) =>
+    savedCanvasWidgetsOf(pruneForShare(saved, kind, cardId));
+
+/**
  * The artifact's kind: `canvas` for a canvas, and for one card the card's
  * own kind. `shown` is the cards the share shows. Null for a card that is
  * not a chart, a table or a key number, which leaves a text card out.
@@ -402,33 +424,60 @@ export const freeSlug = (base: string, taken: ReadonlySet<string>): string => {
 const clip = (text: string, max: number): string =>
     squeeze(text.replace(/\s+/g, ' ')).slice(0, max);
 
-// A source's name as the Library keeps it, which a list param can carry.
-const sourceName = (name: string): string => clip(name.replaceAll(SEPARATOR, '/'), LIMITS.line);
+/** A source's name as the Library keeps it, which a list param can carry.
+ *  The cut end is trimmed, so a kept name reads back unchanged and a drawn
+ *  credit's name compares with a stored one through it. */
+export const sourceName = (name: string): string =>
+    clip(name.replaceAll(SEPARATOR, '/'), LIMITS.line).trimEnd();
 
 /**
  * How the Library cites one published card titled `title`. A card whose
  * description gives a citation (`cite`) keeps it, and any other card keeps
- * the names of the sources its panel view credits, each once, with its own
- * title. Each value is cut to the Library's limits.
+ * its own title. Every card keeps the names of the sources its panel view
+ * lists, each once, for its citation (`citation` in ./artifact.ts), and the
+ * sources it credits as its drawn copy credits them (`credited`, from
+ * `cardCreditsOf`), each once by key and name, for the embed's source line
+ * when the card cannot be drawn. `computed` marks a card DFO computed. Each
+ * value is cut to the Library's limits, a name as `sourceName` cuts it. The
+ * credits keep every source, as the drawn card's line credits every source.
  */
 export const publishedCite = (
     title: string,
     view: PanelView | null,
     cite: { text: string; title: string } | null,
+    credited: {
+        sources: readonly { key: string; name: string; licence: string | null }[];
+        computed: boolean;
+    } | null,
 ): LibraryCardCite => {
     const text = cite ? clip(cite.text, LIMITS.line) : '';
     const dataset = cite ? clip(cite.title, LIMITS.line) : '';
+    const sources = [...new Set((view?.sources ?? []).map((source) => sourceName(source.name)))]
+        .filter(Boolean)
+        .slice(0, LIMITS.sources);
+    const credits = new Map<string, LibraryCardCredit>();
 
-    if (text && dataset) {
-        return { text, title: dataset };
+    for (const { key, name, licence } of credited?.sources ?? []) {
+        const kept = sourceName(name);
+        const stated = licence ? clip(licence, LIMITS.line) : '';
+
+        const id = JSON.stringify([key, kept]);
+
+        if (key && kept && !credits.has(id)) {
+            credits.set(id, stated ? { key, name: kept, licence: stated } : { key, name: kept });
+        }
     }
 
-    return {
-        sources: [...new Set((view?.sources ?? []).map((source) => sourceName(source.name)))]
-            .filter(Boolean)
-            .slice(0, LIMITS.sources),
-        title: clip(title, LIMITS.line),
+    const facts = {
+        credits: [...credits.values()],
+        ...(credited?.computed ? { computed: true as const } : {}),
     };
+
+    if (text && dataset) {
+        return { text, title: dataset, ...facts };
+    }
+
+    return { sources, title: clip(title, LIMITS.line), ...facts };
 };
 
 /**
@@ -450,9 +499,7 @@ export const publishedFacts = (
             const name = sourceName(source.name);
 
             if (name && !sources.has(name)) {
-                const url = sourceUrl(
-                    source.url ?? (source.page ? `/data/sources/${source.page}` : null),
-                );
+                const url = sourceUrl(source.url ?? (source.page ? sourcePath(source.page) : null));
 
                 sources.set(name, { name, url: url || null });
             }
