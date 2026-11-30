@@ -501,21 +501,44 @@ const LIVE_NOTE = 'A live link can show new numbers later.';
  *  Cited from a snapshot share (`snapshotUrl`), the short form ends `.
  *  {url}` and the full form ` from {url} (snapshot, data as of {date}).`,
  *  the date the snapshot captured its data (`snapshotAsOf`), or
- *  `(snapshot)` alone when that date is unknown. Only the card's owner
- *  (`canShare`), who can make a snapshot, is offered one while the citation
- *  names none. */
+ *  `(snapshot)` alone when that date is unknown. Cited from a live page
+ *  (`pageUrl`), both forms name its address as they name a snapshot's,
+ *  with no snapshot note. Only the card's owner (`canShare`), who can make
+ *  a snapshot, is offered one while the citation names none. A citation
+ *  with no author (`text` empty) gives its quoted title in place of both,
+ *  as `"{title}". Retrieved {date}.`. It reads the description's `cite` and
+ *  `rendering` alone, so a citation the Library stored cites through it
+ *  too. */
 export const citeForms = (
-    description: Description,
-    { retrievedOn, snapshotUrl, snapshotAsOf, canShare }: Required<PanelOptions>,
+    description: {
+        cite: Pick<Description['cite'], 'text' | 'title'>;
+        rendering?: Description['rendering'];
+    },
+    {
+        retrievedOn,
+        snapshotUrl = null,
+        snapshotAsOf = null,
+        pageUrl = null,
+        canShare = false,
+    }: PanelOptions,
 ): PanelCite => {
     const { cite } = description;
     const asOf = snapshotAsOf && calendarDate(snapshotAsOf);
     const snapshot = asOf ? `snapshot, data as of ${shortDateText(asOf)}` : 'snapshot';
-    const from = snapshotUrl ? ` from ${snapshotUrl} (${snapshot})` : '';
+    const url = snapshotUrl || pageUrl;
+    const from = snapshotUrl
+        ? ` from ${snapshotUrl} (${snapshot})`
+        : pageUrl
+          ? ` from ${pageUrl}`
+          : '';
+
+    // A citation that names no author (`text` empty) is its title alone.
+    const lead = cite.text || `"${cite.title}"`;
+    const work = cite.text ? `${cite.text}. "${cite.title}" [dataset]` : lead;
 
     return {
-        short: snapshotUrl ? `${cite.text}. ${snapshotUrl}` : cite.text,
-        full: `${cite.text}. "${cite.title}" [dataset]. Retrieved ${dateWords(retrievedOn)}${from}.`,
+        short: url ? `${lead}. ${url}` : lead,
+        full: `${work}. Retrieved ${dateWords(retrievedOn)}${from}.`,
         offer:
             canShare && !snapshotUrl
                 ? { note: description.rendering === 'live' ? LIVE_NOTE : null }
@@ -665,6 +688,9 @@ export type PanelOptions = {
     snapshotUrl?: string | null;
     // The day that snapshot captured its data (`2026-09-28`), when known.
     snapshotAsOf?: string | null;
+    // The address of the live page the card is cited from, which both
+    // forms name. A snapshot's link (`snapshotUrl`) takes its place.
+    pageUrl?: string | null;
     // Whether the viewer owns the card and can share it, so is told how to
     // get a link to cite.
     canShare?: boolean;

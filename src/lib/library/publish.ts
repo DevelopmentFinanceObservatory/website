@@ -435,7 +435,7 @@ export const sourceName = (name: string): string =>
  * How the Library cites one published card titled `title`. A card whose
  * description gives a citation (`cite`) keeps it, and any other card keeps
  * its own title. Every card keeps the names of the sources its panel view
- * lists, each once, for its citation (`citation` in ./artifact.ts), and the
+ * lists, each once, for its citation (`cardCitations` in ./citation.ts), and the
  * sources it credits as its drawn copy credits them (`credited`, from
  * `cardCreditsOf`), each once by key and name, for the embed's source line
  * when the card cannot be drawn. `computed` marks a card DFO computed. Each
