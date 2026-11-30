@@ -10,14 +10,21 @@ import {
 import { savedCanvasWidgetsOf, shownCardsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import { isLiveStudioShare, type StudioShareKind } from '../chat/shareMode.ts';
-import type { CardInfo, CardRef, FrameRef, TextWidget, Widget } from '../chat/widgets.ts';
+import type {
+    CardInfo,
+    CardRef,
+    CardValues,
+    FrameRef,
+    TextWidget,
+    Widget,
+} from '../chat/widgets.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
 import { gateOf } from './gate.ts';
 import { cardDescription, heldLabels } from './infoPanel.ts';
 import { describedBy, payloadDescription, payloadProvenance } from './payload.ts';
-import { reviseWidget } from './widgets.ts';
+import { revisedValues, reviseWidget } from './widgets.ts';
 import type { FactSummary } from './wire.ts';
 
 /**
@@ -636,6 +643,27 @@ const shapedFor = (held: Widget, card: LiveCard): Widget => {
     }
 };
 
+// The refresh route's card as the `component.revised` frame `reviseWidget`
+// applies, with its payload's description as read. The card is a component
+// revision without the stream's envelope fields, which `reviseWidget` does
+// not read.
+const revisionOf = (card: LiveCard) => {
+    const read = payloadDescription(card.payload);
+
+    return {
+        read,
+        frame: {
+            event: 'component.revised' as const,
+            seq: 0,
+            changed: [],
+            component_id: card.component_id,
+            revision: card.revision,
+            payload: card.payload,
+            fact_summary: factsOf(card, describedBy(read)),
+        },
+    };
+};
+
 /**
  * A held card drawn from the refresh route's card: title, drawing, values,
  * `ref`, `frame`, `source`, and `info` all come from the answer, through
@@ -645,26 +673,29 @@ const shapedFor = (held: Widget, card: LiveCard): Widget => {
  */
 export const widgetFromLiveCard = (held: Widget, card: LiveCard): Widget | null => {
     try {
-        // The route's card is a component revision without the stream's
-        // envelope fields, which `reviseWidget` does not read.
-        const read = payloadDescription(card.payload);
-        const drawn = reviseWidget(
-            shapedFor(held, card),
-            {
-                event: 'component.revised',
-                seq: 0,
-                changed: [],
-                component_id: card.component_id,
-                revision: card.revision,
-                payload: card.payload,
-                fact_summary: factsOf(card, describedBy(read)),
-            },
-            read,
-        );
+        const { frame, read } = revisionOf(card);
+        const drawn = reviseWidget(shapedFor(held, card), frame, read);
 
         return drawn.kind !== 'text' && drawn.data ? drawn : null;
     } catch {
         // A payload or fact summary outside the platform's shape.
+        return null;
+    }
+};
+
+/** The info and values of the card `widgetFromLiveCard` draws from `card`
+ *  (`revisedValues`), with no drawing or values table made, for a reader
+ *  of what the card states and whether its values make a row. Null when the
+ *  answer resolves nothing to draw. */
+export const liveCardValuesOf = (
+    held: Widget,
+    card: LiveCard,
+): { info: CardInfo | undefined; values: CardValues } | null => {
+    try {
+        const { frame, read } = revisionOf(card);
+
+        return revisedValues(shapedFor(held, card), frame, read);
+    } catch {
         return null;
     }
 };

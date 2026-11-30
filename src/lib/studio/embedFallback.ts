@@ -14,10 +14,11 @@
  * gets no text.
  *
  * Only the cards the embed draws are read, each through the loader's cache
- * (`cachedCardLoad`): a snapshot's on the frame its record pins, so a read
- * of another frame states nothing, and a live share's under `live`. The
- * reads share one deadline, longer than a page's, since the dialog shows
- * the bare frame meanwhile. A card whose drawing throws is logged as
+ * (`cachedCardValues`), with no drawing or values table made: a snapshot's
+ * on the frame its record pins, so a read of another frame states nothing,
+ * and a live share's under `live`. The reads share one deadline, longer
+ * than a page's, since the dialog shows the bare frame meanwhile. A card
+ * whose read throws a fault of its own is logged as
  * `embed_fallback_failed` and counts as unavailable, as does a card whose
  * read is refused for good (`refused`, such as dfo-apis' 410 for a frame it
  * does not hold), whose facts are unknown. A note or a card with no rows
@@ -30,17 +31,19 @@
 
 import { readShare, SHARE_ID, SharesError, type ShareRecord } from '../chat/apisShares.ts';
 import { sharesReadFailure } from '../chat/shareRefusal.ts';
-import type { Widget } from '../chat/widgets.ts';
 import { missingProblem } from '../proxy/problem.ts';
-import { type CardText, cardTextOf, hasRows, holdsData, sourceLineOf } from '../share/cardFacts.ts';
+import type { CardInfo, CardValues, Widget } from '../chat/widgets.ts';
+import { type CardStatement, cardStatementOf, hasRows, sourceLineOf } from '../share/cardFacts.ts';
 import {
-    cachedCardLoad,
-    type CardLoad,
+    cachedCardValues,
+    type FailedLoad,
     isReadFailure,
     loadCards,
     type SlotTarget,
     slotTargetOf,
+    type ValuesLoad,
 } from '../share/cardLoad.ts';
+import { CARD_READ_DEADLINE_MS } from '../share/readBudgets.ts';
 import { licenceOf } from '../structuredData.ts';
 import type { EmbedFallback } from './embedSnippet.ts';
 import { embedCardsOf, isLiveDataCard } from './liveCards.ts';
@@ -48,17 +51,19 @@ import { shareCsvHref, sharePath } from './shareData.ts';
 import { readRecordView, type SlotDeps } from './slotCards.ts';
 
 // How long the route waits for the cards' reads, and how long after the
-// batch starts a live share's late read may run on to fill the cache.
+// batch starts a live share's late read may run on to fill the cache, the
+// longest a shared card read runs.
 const FALLBACK_DEADLINE_MS = 8_000;
-const FILL_DEADLINE_MS = 15_000;
+const FILL_DEADLINE_MS = CARD_READ_DEADLINE_MS;
 
-/** What the fallback knows of one card the embed draws: what it states
- *  beside its rows (`CardText`) and whether it has rows, with the slot it
- *  reads (null for a stored card); nothing to state, as for a note or a card
- *  with no data; or what it does not have, from a read that failed, ran late
- *  or was refused. The rows themselves are never built here. */
+/** What the fallback knows of one card the embed draws: what its info
+ *  states (`CardStatement`) and whether its values make a row, with the slot
+ *  it reads (null for a stored card); nothing to state, as for a note or a
+ *  card with no data; or what it does not have, from a read that failed, ran
+ *  late or was refused. A slot card's drawing and values table are never
+ *  made here (`cachedCardValues`). */
 export type EmbedCard =
-    | { state: 'drawn'; text: CardText; rows: boolean; target: SlotTarget | null }
+    | { state: 'drawn'; text: CardStatement; rows: boolean; target: SlotTarget | null }
     | { state: 'settled' }
     | { state: 'unavailable'; target: SlotTarget | null; refused?: true };
 
@@ -79,19 +84,16 @@ const targetOf = (
     return slot === undefined ? null : slotTargetOf(record, slot);
 };
 
-// What a drawn or stored card states, or null. A stored card whose data
-// cannot be read is logged and states nothing.
+// What a card with `info` and `values` states, or null. A card whose info
+// or values cannot be read is logged and states nothing.
 const drawnOf = (
     record: ShareRecord,
     widget: Widget,
+    { info, values }: { info: CardInfo | undefined; values: CardValues },
     target: SlotTarget | null,
 ): EmbedCard | null => {
     try {
-        const text = cardTextOf(widget);
-
-        return text && holdsData(widget)
-            ? { state: 'drawn', text, rows: hasRows(widget.data), target }
-            : null;
+        return { state: 'drawn', text: cardStatementOf(info), rows: hasRows(values), target };
     } catch (error) {
         console.error('embed_fallback_card_failed', {
             share: record.id,
@@ -103,9 +105,9 @@ const drawnOf = (
     }
 };
 
-// The load a read gives when drawing the card throws an error other than a
+// The load a read gives when reading the card throws an error other than a
 // failed read, logged as `embed_fallback_failed`.
-const failedDraw = (record: ShareRecord, widget: Widget, error: unknown): CardLoad => {
+const failedDraw = (record: ShareRecord, widget: Widget, error: unknown): FailedLoad => {
     console.error('embed_fallback_failed', {
         share: record.id,
         card: widget.id,
@@ -116,8 +118,9 @@ const failedDraw = (record: ShareRecord, widget: Widget, error: unknown): CardLo
 };
 
 // The cards `record`'s embed draws (`embedCardsOf`), each slotted one read
-// through the loader's cache: on the frame its record pins for a snapshot,
-// under `live` for a live share. A stored card gives its payload's facts.
+// through the loader's cache (`cachedCardValues`): on the frame its record
+// pins for a snapshot, under `live` for a live share. A stored card gives
+// its payload's facts.
 // A late read runs on under `waitUntil` to fill the cache, and `lateLoad`
 // logs what it gives.
 const embedCards = async (
@@ -132,7 +135,7 @@ const embedCards = async (
         target: isLiveDataCard(widget) ? targetOf(record, view.slots, widget) : null,
     }));
     const reads = shown.flatMap(({ widget, target }) => (target ? [{ widget, target }] : []));
-    const logged = ({ widget }: (typeof reads)[number], load: CardLoad) => {
+    const logged = ({ widget }: (typeof reads)[number], load: ValuesLoad) => {
         if (load.state === 'unavailable' || load.state === 'refused') {
             console.warn('embed_fallback_card_unavailable', {
                 share: record.id,
@@ -142,11 +145,16 @@ const embedCards = async (
             });
         }
     };
-    const loads = await loadCards(
+    const loads = await loadCards<(typeof reads)[number], ValuesLoad>(
         reads,
         async ({ widget, target }, signal) => {
             try {
-                return await cachedCardLoad({ ...deps.shares, signal }, record.id, target, widget);
+                return await cachedCardValues(
+                    { ...deps.shares, signal },
+                    record.id,
+                    target,
+                    widget,
+                );
             } catch (error) {
                 if (isReadFailure(error)) {
                     throw error;
@@ -170,7 +178,12 @@ const embedCards = async (
         }
 
         if (!target) {
-            return drawnOf(record, widget, null) ?? SETTLED;
+            return (
+                (widget.kind !== 'text' &&
+                    widget.data &&
+                    drawnOf(record, widget, { info: widget.info, values: widget.data }, null)) ||
+                SETTLED
+            );
         }
 
         const load = byId.get(widget.id);
@@ -183,8 +196,8 @@ const embedCards = async (
         logged({ widget, target }, load);
 
         switch (load.state) {
-            case 'drawn':
-                return drawnOf(record, load.widget, target) ?? SETTLED;
+            case 'valued':
+                return drawnOf(record, widget, load, target) ?? SETTLED;
             case 'absent':
                 return SETTLED;
             case 'refused':
@@ -197,7 +210,7 @@ const embedCards = async (
 
 // The sources a card credits for a source line, with DFO's calculation for
 // a card DFO computed that credits none.
-const creditsOf = ({ sources, computed }: CardText) =>
+const creditsOf = ({ sources, computed }: CardStatement) =>
     sources.length
         ? sources.map(({ name, licence }) => ({ name, license: licenceOf(licence) }))
         : computed

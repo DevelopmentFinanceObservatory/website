@@ -455,13 +455,13 @@ const drawnWidget = (load: CardLoad): Widget | null =>
  * the card the record holds in the card's slot, component and revision
  * (`holdsPin`), so no cached frame of a card the slot has since replaced is
  * drawn. A pin the record does not hold, or that the slot refuses or
- * answers with another card or frame, is lost, and `pinPolicy` says what
- * the card shows: `follow` draws the slot's live card, as the refresh
- * route's fallback does, with a warning; `hold` names the card in `lost`,
- * which the canvas shows as moved on, with no read of its own. A refusal of
- * a named read is stored nowhere. A pinned card whose named read fails for
- * now stays held with its pin (`withEmbedPins`), and the browser asks for it
- * on its pin under the same policy.
+ * answers with another card or frame, is lost and logged as a warning, and
+ * `pinPolicy` says what the card shows: `follow` draws the slot's live
+ * card, as the refresh route's fallback does; `hold` names the card in
+ * `lost`, which the canvas shows as moved on, with no read of its own. A
+ * refusal of a named read is stored nowhere. A pinned card whose named read
+ * fails for now stays held with its pin (`withEmbedPins`), and the browser
+ * asks for it on its pin under the same policy.
  */
 export const readRecordView = async (
     deps: SlotDeps,
@@ -518,11 +518,20 @@ export const readRecordView = async (
 
         if (pin && holdsPin(slotTargetOf(record, slot), pin)) {
             honoured[widget.id] = pin;
-        } else if (pin && pinPolicy === 'hold') {
+        } else if (pin) {
             // The parent page's frame is of a card the slot no longer holds.
-            lost.push(widget.id);
+            console.warn('share: an embed pin names a card the slot no longer holds', {
+                share: record.id,
+                slot,
+                policy: pinPolicy,
+                pinned: pin.card,
+            });
 
-            return page.held;
+            if (pinPolicy === 'hold') {
+                lost.push(widget.id);
+
+                return page.held;
+            }
         }
 
         if (reading) {
@@ -915,7 +924,7 @@ export const slotRefreshResponse = async (
 
         // A live read of the slot that the page left running is joined, so
         // the slot is read once. A failed one leaves the route its own read.
-        const joined = pin ? null : await liveReadInFlight(shareId, slot);
+        const joined = pin ? null : await liveReadInFlight(shareId, slot, shares.signal);
 
         if (joined?.state === 'read') {
             const { redrawn, card, frame, freshness } = joined;

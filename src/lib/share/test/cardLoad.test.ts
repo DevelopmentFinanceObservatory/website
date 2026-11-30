@@ -100,6 +100,63 @@ test('concurrent cold reads of one card make one request, and a failure reaches 
     assert.equal(reads.length, 3);
 });
 
+test('a joined read runs under its own deadline: a caller that stops waiting leaves it to fill the cache for the others, and the last one to leave stops it', async () => {
+    const reads: AbortSignal[] = [];
+    const backendOf = (signal: AbortSignal): SharesBackend => ({
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        signal,
+        fetch: async (_input, init) => {
+            const upstream = init?.signal as AbortSignal;
+
+            reads.push(upstream);
+            await new Promise((resolve, reject) => {
+                const timer = setTimeout(resolve, 200);
+
+                upstream.addEventListener('abort', () => {
+                    clearTimeout(timer);
+                    reject(upstream.reason);
+                });
+            });
+
+            return Response.json(largeSlotRead(CARD.component_id));
+        },
+    });
+    // A share page's 4 s budget and a Library fill's 10 s, shortened.
+    const [page, fill] = await Promise.all([
+        cachedCardLoad(backendOf(AbortSignal.timeout(50)), SHARE, LIVE, held),
+        cachedCardLoad(backendOf(AbortSignal.timeout(10_000)), SHARE, LIVE, held),
+    ]);
+
+    assert.equal(reads.length, 1);
+    assert.deepEqual(
+        [page.state, page.state === 'unavailable' && page.code],
+        ['unavailable', 'backend_timeout'],
+    );
+    assert.equal(fill.state, 'drawn');
+    assert.equal(reads[0]?.aborted, false);
+    assert.equal(nextCache.stored.size, 1);
+
+    // The entry answers the next view with no read.
+    assert.equal(
+        (await cachedCardLoad(backendOf(AbortSignal.timeout(50)), SHARE, LIVE, held)).state,
+        'drawn',
+    );
+    assert.equal(reads.length, 1);
+
+    // Another card, whose every caller stops waiting: the read is stopped.
+    const other = { ...LIVE, slot: 2 };
+    const loads = await Promise.all([
+        cachedCardLoad(backendOf(AbortSignal.timeout(20)), SHARE, other, held),
+        cachedCardLoad(backendOf(AbortSignal.timeout(40)), SHARE, other, held),
+    ]);
+
+    assert.deepEqual(new Set(loads.map((load) => load.state)), new Set(['unavailable']));
+    assert.equal(reads.length, 2);
+    assert.equal(reads[1]?.aborted, true);
+    assert.equal(nextCache.stored.size, 1);
+});
+
 test('a copy of the module, as each route Next bundles holds one, joins the reads in flight of the others', async () => {
     const { backend, reads } = apisOf(() => Response.json(largeSlotRead(CARD.component_id)), 20);
     const copy = (await import(

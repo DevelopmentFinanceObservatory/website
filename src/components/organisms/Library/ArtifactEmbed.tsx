@@ -18,6 +18,7 @@ import {
     hostEmbedPath,
     readEmbedFoot,
     readEmbedImageResult,
+    withShareRevision,
 } from '@/lib/studio/embedHost';
 import { clampEmbedHeight } from '@/lib/studio/embedHeight';
 import { type EmbedFallback, embedSnippet } from '@/lib/studio/embedSnippet';
@@ -59,6 +60,9 @@ const useFrameHeight = (frameRef: React.RefObject<HTMLIFrameElement | null>) => 
  * table and download hold (lib/studio/embedHost). The bar says how recent a live artifact's data is,
  * the line the embed draws at its own foot on any other page. The embed
  * hides that line once this page answers its foot (lib/studio/embedHost).
+ * A foot that names a share revision, after the embed found a card moved
+ * on, puts that revision in this page's address, so a reload pins the
+ * current cards.
  * `download`, a single card's data download, comes first in the bar, then
  * Download image, which writes a card's PNG as Studio's card download does.
  * A canvas has no one card to download or photograph and offers neither;
@@ -125,6 +129,16 @@ const ArtifactEmbed = ({
         if (next) {
             setFoot(next);
             frameRef.current?.contentWindow?.postMessage(embedFootAck(), window.location.origin);
+
+            // A card the embed found moved on asks for a reload, which reads
+            // the share's record afresh when the page's entry is older.
+            if (next.revision !== null) {
+                window.history.replaceState(
+                    window.history.state,
+                    '',
+                    withShareRevision(window.location.href, next.revision),
+                );
+            }
 
             return;
         }

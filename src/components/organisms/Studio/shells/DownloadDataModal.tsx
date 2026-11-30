@@ -23,7 +23,7 @@ const DownloadDataModal = () => {
                 <CardDownload
                     widget={downloadWidget}
                     details
-                    shared={sharedCardAddress(shared, downloadWidget.id, live?.served)}
+                    shared={sharedCardAddress(shared, downloadWidget.id, live)}
                 />
             )}
         </Modal>

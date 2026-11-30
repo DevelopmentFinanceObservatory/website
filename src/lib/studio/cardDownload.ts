@@ -20,6 +20,7 @@
 import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
 import type { DatasetFormat } from '../search/searchClient.ts';
 import { type ServedCard, servedPin } from '../share/servedCard.ts';
+import { type LiveCardState, liveFailureKind } from './liveCards.ts';
 
 export type CardDataOptions = { format: DatasetFormat; bundle: boolean };
 
@@ -61,23 +62,27 @@ const componentDataPath = (componentId: string, revision: string | number): stri
  *  slot that draws it (from 1), and, where a page drew the card on a known
  *  frame, that card and frame (`pin`), so the file holds the page's values
  *  whatever the slot serves by then. `live` is the share's mode, which picks
- *  the sentence a refused pin shows (`cardDownloadMessage`). */
+ *  the sentence a refused pin shows (`cardDownloadMessage`). `lost` marks a
+ *  live card that shows as moved on (`liveFailureKind` `moved`), which draws
+ *  no values, so it offers no file. */
 export type SharedCardAddress = {
     shareId: string;
     cardId: string;
     slot: number;
     live: boolean;
     pin?: { card: CardRef; frame: FrameRef };
+    lost?: true;
 };
 
 /** The address of a card on `share`, or null when no slot of the share
  *  draws it, or there is no share: the card then exports its own revision.
  *  A share is live unless its `live` is false, as Studio reads it. A live
  *  share's card is downloaded on the card and frame it was drawn from, its
- *  reference in `served` (the browser's fills) or else in `share.served`
- *  (the server's reads), so the file holds the values the card shows; a
- *  card not drawn yet has none and downloads what the slot serves. A
- *  snapshot's slot serves its pinned frame itself. */
+ *  reference in `canvas.served` (the browser's fills) or else in
+ *  `share.served` (the server's reads), so the file holds the values the
+ *  card shows; a card not drawn yet has none and downloads what the slot
+ *  serves. A live card whose state in `canvas.states` says it moved on is
+ *  `lost`, with no pin. A snapshot's slot serves its pinned frame itself. */
 export const sharedCardAddress = (
     share:
         | {
@@ -88,7 +93,10 @@ export const sharedCardAddress = (
           }
         | undefined,
     cardId: string,
-    served?: Record<string, ServedCard>,
+    canvas?: {
+        served?: Record<string, ServedCard>;
+        states?: Record<string, LiveCardState>;
+    },
 ): SharedCardAddress | null => {
     const slot = share?.slots?.[cardId];
 
@@ -97,15 +105,16 @@ export const sharedCardAddress = (
     }
 
     const live = share.live !== false;
-    const reference = live ? (served ?? share.served)?.[cardId] : undefined;
+    const address = { shareId: share.id, cardId, slot, live };
+    const state = canvas?.states?.[cardId];
 
-    return {
-        shareId: share.id,
-        cardId,
-        slot,
-        live,
-        ...(reference ? { pin: servedPin(reference) } : {}),
-    };
+    if (live && state?.status === 'error' && liveFailureKind(state) === 'moved') {
+        return { ...address, lost: true };
+    }
+
+    const reference = live ? (canvas?.served ?? share.served)?.[cardId] : undefined;
+
+    return reference ? { ...address, pin: servedPin(reference) } : address;
 };
 
 const dataQuery = (

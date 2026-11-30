@@ -693,8 +693,8 @@ test('an embed draws its cards on the server, a pinned live card on its pin afte
     }
 });
 
-test('an embed pinned to a revision the fresh share record no longer holds draws no cached frame of it', async (t) => {
-    t.mock.method(console, 'warn', () => {});
+test('an embed pinned to a revision the fresh share record no longer holds draws no cached frame of it, and logs the lost pin', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
 
     const record = recordOf('live');
     let revision = 2;
@@ -744,6 +744,17 @@ test('an embed pinned to a revision the fresh share record no longer holds draws
     assert.deepEqual(library.lost, ['c1']);
     assert.deepEqual([library.drawn, library.served, library.pins], [[], {}, undefined]);
     assert.deepEqual(cardsToFill(library, library.saved.widgets)?.cardIds, ['c2']);
+
+    // Each view logs its lost pin once, under its policy.
+    assert.deepEqual(
+        warn.mock.calls.map(({ arguments: [, fields] }) => fields),
+        ['follow', 'hold'].map((policy) => ({
+            share: record.id,
+            slot: 1,
+            policy,
+            pinned: C1_PIN.card,
+        })),
+    );
 });
 
 test('a live card drawn from a cache entry the slot has since moved on from downloads the frame it was drawn on', async () => {

@@ -119,7 +119,7 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
 
     const [view, citeAs] = await Promise.all([sharedView, citableAddressOf(row.id)]);
 
-    return <EmbedView shared={{ ...view, citeAs }} footHost={footHost} />;
+    return <EmbedView shared={{ ...view, citeAs }} footHost={footHost} revision={row.revision} />;
 };
 
 export default EmbedPage;

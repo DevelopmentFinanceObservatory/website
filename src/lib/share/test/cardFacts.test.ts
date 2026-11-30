@@ -3,7 +3,14 @@ import test from 'node:test';
 
 import type { CardSource } from '../../chat/widgets.ts';
 import computed from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
-import { cardFactsOf, formatTableValue, type Row, tableColumnsOf } from '../cardFacts.ts';
+import {
+    cardFactsOf,
+    formatTableValue,
+    hasRows,
+    type Row,
+    rowsOf,
+    tableColumnsOf,
+} from '../cardFacts.ts';
 
 test('a key number saved with its change as text gives its stored row, and a file holding more', () => {
     // As a share's payload stores a card saved before `stat`: its one
@@ -219,6 +226,75 @@ for (const [name, rows, expected] of [
 ] as const) {
     test(`a table's columns: ${name}`, () => {
         assert.deepEqual(tableColumnsOf(rows), expected);
+    });
+}
+
+const TABLE_COLUMNS = [
+    { key: 'country', label: 'Country' },
+    { key: 'sector', label: 'Sector' },
+    { key: 'period', label: 'Period' },
+    { key: 'value', label: 'Value' },
+];
+
+for (const [name, columns, rows, expected, made] of [
+    [
+        'a valued row named in every label column answers alone',
+        TABLE_COLUMNS,
+        [
+            ['Kenya', 'Health', '2023', 1],
+            ['Ghana', 'Health', '2023', 2],
+        ],
+        true,
+        1,
+    ],
+    [
+        'a row named only in a column that does not vary makes a row',
+        TABLE_COLUMNS,
+        [
+            [null, 'Health', '2023', 1],
+            [null, 'Health', '2024', 2],
+        ],
+        true,
+        4,
+    ],
+    [
+        'a row named only in a column that varies elsewhere makes none',
+        TABLE_COLUMNS,
+        [
+            [null, 'Health', '2023', 1],
+            ['Ghana', 'Health', '2023', null],
+        ],
+        false,
+        4,
+    ],
+    [
+        'a row with empty text in its one label column makes none',
+        TABLE_COLUMNS.slice(1),
+        [['', '2023', 1]],
+        false,
+        2,
+    ],
+    ['values with no label column make no row', TABLE_COLUMNS.slice(2), [['2023', 1]], false, 0],
+] as const) {
+    test(`whether values make a row: ${name}`, () => {
+        let rowsMade = 0;
+        const values = {
+            columns: [...columns],
+            rows: {
+                *[Symbol.iterator]() {
+                    for (const one of rows) {
+                        rowsMade += 1;
+                        yield [...one];
+                    }
+                },
+            },
+        };
+
+        assert.equal(
+            rowsOf({ columns: [...columns], rows: rows.map((one) => [...one]) }).length > 0,
+            expected,
+        );
+        assert.deepEqual([hasRows(values), rowsMade], [expected, made]);
     });
 }
 

@@ -18,8 +18,8 @@
  * its rows and its table are drawn from it on each read. A snapshot's
  * target always names its frame, so a snapshot read never reaches a live
  * entry. Reads of one reference in flight at once on an instance share one
- * request (`sharedRead`). `loadCards` runs a batch of reads four at a time
- * under one deadline.
+ * request under its own deadline (`sharedRead`). `loadCards` runs a batch
+ * of reads four at a time under one deadline.
  *
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
@@ -34,11 +34,18 @@ import {
     type SlotCard,
     type SlotPin,
 } from '../chat/apisShares.ts';
-import { type CardRef, type FrameRef, sameFrame, type Widget } from '../chat/widgets.ts';
+import {
+    type CardInfo,
+    type CardRef,
+    type CardValues,
+    type FrameRef,
+    sameFrame,
+    type Widget,
+} from '../chat/widgets.ts';
 import { gateOf } from '../studio/gate.ts';
 import { BackendError, componentReadOf, drawnFrame, type LiveCard } from '../studio/liveBackend.ts';
-import { widgetFromLiveCard } from '../studio/liveCards.ts';
-import { READ_CONCURRENCY, REVALIDATE_SECONDS } from './readBudgets.ts';
+import { liveCardValuesOf, widgetFromLiveCard } from '../studio/liveCards.ts';
+import { CARD_READ_DEADLINE_MS, READ_CONCURRENCY, REVALIDATE_SECONDS } from './readBudgets.ts';
 import { freshnessOf, sameCard, type SlotFreshness } from './servedCard.ts';
 
 // dfo-apis statuses that say the share or its slot is gone or cannot be
@@ -220,7 +227,15 @@ const referenceKey = (shareId: string, target: SlotTarget): string[] => [
     target.frame ? frameKey(target.frame) : 'live',
 ];
 
-type Reads = Map<string, Promise<CardEntry | FailedLoad>>;
+// One read in flight: its answer, how many callers still wait on it, and
+// the controller that stops it once none does.
+type Flight = {
+    read: Promise<CardEntry | FailedLoad>;
+    waiters: number;
+    stop: AbortController;
+};
+
+type Flights = Map<string, Flight>;
 
 // The reads in flight on this instance (`reads`), by reference and whether
 // the read names its pin, and the live reads of a slot that name none
@@ -228,17 +243,58 @@ type Reads = Map<string, Promise<CardEntry | FailedLoad>>;
 // card joins (`liveReadInFlight`). Next bundles this module into each route
 // that imports it, so the maps live on `globalThis`, where every copy in the
 // process finds the same two.
-const IN_FLIGHT = Symbol.for('dfo-website.share.cardReadsInFlight');
+const IN_FLIGHT = Symbol.for('dfo-website.share.cardFlights');
 const { reads: inFlight, live: liveInFlight } = ((
-    globalThis as typeof globalThis & { [IN_FLIGHT]?: { reads: Reads; live: Reads } }
+    globalThis as typeof globalThis & { [IN_FLIGHT]?: { reads: Flights; live: Flights } }
 )[IN_FLIGHT] ??= { reads: new Map(), live: new Map() });
+
+// What a caller whose own signal ends before the read answers gets, as a
+// read stopped by that signal gives.
+const timedOut = (): FailedLoad => failedLoad(new SharesError('backend_timeout'));
+
+/** `flight`'s answer, or a `backend_timeout` once `signal` aborts first.
+ *  The last caller to stop waiting stops the read. */
+const waitOn = (
+    flight: Flight,
+    signal: AbortSignal | undefined,
+): Promise<CardEntry | FailedLoad> => {
+    if (signal?.aborted) {
+        return Promise.resolve(timedOut());
+    }
+
+    flight.waiters += 1;
+
+    if (!signal) {
+        return flight.read;
+    }
+
+    return new Promise((resolve, reject) => {
+        const leave = () => {
+            flight.waiters -= 1;
+
+            if (flight.waiters === 0) {
+                flight.stop.abort(signal.reason);
+            }
+
+            resolve(timedOut());
+        };
+
+        signal.addEventListener('abort', leave, { once: true });
+        flight.read.finally(() => signal.removeEventListener('abort', leave)).then(resolve, reject);
+    });
+};
 
 /**
  * `readEntry`, shared by every caller that asks for the same reference while
  * a read of it is in flight on this instance, so concurrent cold views of a
- * card make one request. The read runs under the first caller's signal. Its
- * answer, a failure included, goes to every caller waiting on it, and the
- * next call after it settles reads again, so a failure is kept nowhere.
+ * card make one request. The read runs under its own deadline,
+ * `CARD_READ_DEADLINE_MS`, the longest any caller gives it, so a caller with
+ * a short budget cannot cut it short for one with a longer budget. Each
+ * caller stops waiting when its own signal aborts and gets a
+ * `backend_timeout`, and the read stops only once every caller has stopped
+ * waiting. Its answer, a failure included, goes to every caller still
+ * waiting, and the next call after it settles reads again, so a failure is
+ * kept nowhere.
  */
 const sharedRead = (
     backend: SharesBackend,
@@ -250,35 +306,58 @@ const sharedRead = (
     const pending = inFlight.get(key);
 
     if (pending) {
-        return pending;
+        return waitOn(pending, backend.signal);
+    }
+
+    if (backend.signal?.aborted) {
+        return Promise.resolve(timedOut());
     }
 
     const live = !target.frame && !named ? `${shareId}/${target.slot}` : null;
-    const read = readEntry(backend, shareId, target, named).finally(() => {
-        inFlight.delete(key);
+    const stop = new AbortController();
+    const read = readEntry(
+        {
+            ...backend,
+            signal: AbortSignal.any([stop.signal, AbortSignal.timeout(CARD_READ_DEADLINE_MS)]),
+        },
+        shareId,
+        target,
+        named,
+    );
+    const flight: Flight = {
+        read: read.finally(() => {
+            inFlight.delete(key);
 
-        if (live && liveInFlight.get(live) === read) {
-            liveInFlight.delete(live);
-        }
-    });
+            if (live && liveInFlight.get(live) === flight) {
+                liveInFlight.delete(live);
+            }
+        }),
+        waiters: 0,
+        stop,
+    };
 
-    inFlight.set(key, read);
+    inFlight.set(key, flight);
 
     if (live) {
-        liveInFlight.set(live, read);
+        liveInFlight.set(live, flight);
     }
 
-    return read;
+    return waitOn(flight, backend.signal);
 };
 
 /** The read of slot `slot` of live share `shareId` on the frame the slot
- *  serves, naming no pin, in flight on this instance, or null for none. The
- *  refresh route joins it, so a card the page left to the browser while its
- *  read ran on is read once. */
+ *  serves, naming no pin, in flight on this instance, joined until `signal`
+ *  aborts (`sharedRead`), or null for none. The refresh route joins it, so
+ *  a card the page left to the browser while its read ran on is read once. */
 export const liveReadInFlight = (
     shareId: string,
     slot: number,
-): Promise<CardEntry | FailedLoad> | null => liveInFlight.get(`${shareId}/${slot}`) ?? null;
+    signal?: AbortSignal,
+): Promise<CardEntry | FailedLoad> | null => {
+    const flight = liveInFlight.get(`${shareId}/${slot}`);
+
+    return flight ? waitOn(flight, signal) : null;
+};
 
 // The load `entry` gives for `target`, drawn onto `held`.
 const loadOf = (entry: CardEntry | FailedLoad, target: SlotTarget, held: Widget): CardLoad => {
@@ -337,32 +416,16 @@ class Unstored extends Error {
 // page.
 const CARD_ENTRY_VERSION = 'v3';
 
-/**
- * `readSlotTarget`, cached for `REVALIDATE_SECONDS` under `shareCacheTag`,
- * keyed by the entry's version (`CARD_ENTRY_VERSION`) and the full
- * reference the read serves: share, slot, component, revision, and the
- * target's frame (`live` for none). A hit serves exactly that card on that
- * frame, so a caller that checks its target against a fresh share record
- * finds no entry of a card the slot no longer holds. The entry is the
- * read's (`CardEntry`), and the card is drawn onto `held` from it on each
- * call, so every page card of every surface reads one entry. These are
- * stored nowhere: an `unavailable` read, which leaves the last good entry in
- * place; a refusal of a `named` read, whose pin comes from a link, so a
- * link's values fill no entry and a renewed frame serves at once; and a
- * live reply of another card than the target's, which a newer share record
- * names. The cache is stale-while-revalidate, as `unstable_cache` is.
- */
-export const cachedCardLoad = async (
+// What `cachedCardLoad` draws from: the entry the cache holds for `target`,
+// or what a read the cache does not keep gave.
+const cachedEntry = async (
     backend: SharesBackend,
     shareId: string,
     target: SlotTarget,
-    held: Widget,
-    { named = false }: { named?: boolean } = {},
-): Promise<CardLoad> => {
-    let entry: CardEntry | FailedLoad;
-
+    named: boolean,
+): Promise<CardEntry | FailedLoad> => {
     try {
-        entry = await unstable_cache(
+        return await unstable_cache(
             async (): Promise<CardEntry> => {
                 const read = await sharedRead(backend, shareId, target, named);
 
@@ -384,10 +447,60 @@ export const cachedCardLoad = async (
             throw error;
         }
 
-        entry = error.entry;
+        return error.entry;
+    }
+};
+
+/**
+ * `readSlotTarget`, cached for `REVALIDATE_SECONDS` under `shareCacheTag`,
+ * keyed by the entry's version (`CARD_ENTRY_VERSION`) and the full
+ * reference the read serves: share, slot, component, revision, and the
+ * target's frame (`live` for none). A hit serves exactly that card on that
+ * frame, so a caller that checks its target against a fresh share record
+ * finds no entry of a card the slot no longer holds. The entry is the
+ * read's (`CardEntry`), and the card is drawn onto `held` from it on each
+ * call, so every page card of every surface reads one entry. These are
+ * stored nowhere: an `unavailable` read, which leaves the last good entry in
+ * place; a refusal of a `named` read, whose pin comes from a link, so a
+ * link's values fill no entry and a renewed frame serves at once; and a
+ * live reply of another card than the target's, which a newer share record
+ * names. The cache is stale-while-revalidate, as `unstable_cache` is.
+ */
+export const cachedCardLoad = async (
+    backend: SharesBackend,
+    shareId: string,
+    target: SlotTarget,
+    held: Widget,
+    { named = false }: { named?: boolean } = {},
+): Promise<CardLoad> => loadOf(await cachedEntry(backend, shareId, target, named), target, held);
+
+/** What a read of a card gives a reader of its info and values alone
+ *  (`cachedCardValues`): the card's info and its values, with rows made on
+ *  demand, in place of a drawn card. */
+export type ValuesLoad =
+    | { state: 'valued'; info: CardInfo | undefined; values: CardValues }
+    | { state: 'absent'; reason: 'no_data' }
+    | FailedLoad;
+
+/** `cachedCardLoad` of `target` with no pin, through the same entry, giving
+ *  the info and values of the card it would draw onto `held`
+ *  (`liveCardValuesOf`) in place of the card, so neither the card's drawing
+ *  nor its values table is made. */
+export const cachedCardValues = async (
+    backend: SharesBackend,
+    shareId: string,
+    target: SlotTarget,
+    held: Widget,
+): Promise<ValuesLoad> => {
+    const entry = await cachedEntry(backend, shareId, target, false);
+
+    if (entry.state !== 'read') {
+        return entry;
     }
 
-    return loadOf(entry, target, held);
+    const valued = liveCardValuesOf(held, entry.card);
+
+    return valued ? { state: 'valued', ...valued } : { state: 'absent', reason: 'no_data' };
 };
 
 /**
@@ -401,9 +514,9 @@ export const cachedCardLoad = async (
  * will not change it, else `unavailable` (`failedLoad`); any other error
  * throws.
  */
-export const loadCards = async <Item>(
+export const loadCards = async <Item, Load extends { state: string } = CardLoad>(
     items: readonly Item[],
-    read: (item: Item, signal: AbortSignal) => Promise<CardLoad>,
+    read: (item: Item, signal: AbortSignal) => Promise<Load>,
     {
         deadlineMs,
         fillMs = deadlineMs,
@@ -413,13 +526,13 @@ export const loadCards = async <Item>(
         deadlineMs: number;
         fillMs?: number;
         waitUntil?: (pending: Promise<unknown>) => void;
-        lateLoad?: (item: Item, load: CardLoad) => void;
+        lateLoad?: (item: Item, load: NoInfer<Load> | FailedLoad) => void;
     },
-): Promise<CardLoad[]> => {
+): Promise<(Load | FailedLoad)[]> => {
     const signal = AbortSignal.timeout(fillMs);
     const gate = gateOf(READ_CONCURRENCY);
     const loads = items.map((item) =>
-        gate(async (): Promise<CardLoad> => {
+        gate(async (): Promise<Load | FailedLoad> => {
             if (signal.aborted) {
                 return { state: 'unavailable', code: 'fill_deadline' };
             }
@@ -442,7 +555,7 @@ export const loadCards = async <Item>(
 
     try {
         return await Promise.all(
-            loads.map(async (load, index): Promise<CardLoad> => {
+            loads.map(async (load, index): Promise<Load | FailedLoad> => {
                 const answer = await Promise.race([load, late]);
 
                 if (answer !== 'late') {

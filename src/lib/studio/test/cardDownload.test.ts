@@ -227,7 +227,7 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
 
     assert.deepEqual(sharedCardAddress(drawn, 'cmp_9f8e'), { ...SHARED, pin });
     assert.deepEqual(
-        sharedCardAddress(drawn, 'cmp_9f8e', { cmp_9f8e: { ...reference, ...filled } }),
+        sharedCardAddress(drawn, 'cmp_9f8e', { served: { cmp_9f8e: { ...reference, ...filled } } }),
         { ...SHARED, pin: filled },
     );
     assert.deepEqual(sharedCardAddress({ ...drawn, live: false }, 'cmp_9f8e'), {

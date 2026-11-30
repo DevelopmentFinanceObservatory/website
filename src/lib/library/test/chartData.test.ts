@@ -699,6 +699,62 @@ test("the page's embed draws the frame its download serves after the slot moves 
     assert.deepEqual(sharedCardAddress(view, 'health')?.pin, pin);
 });
 
+test('a page reloaded at the share revision its embed found a card moved on under pins the current card', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+
+    // A live card share whose slot 2 holds the card at `revision`, which a
+    // replace raises with the share's own.
+    let revision = 2;
+    const shares: SharesBackend = {
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        fetch: async (input) => {
+            const path = new URL(String(input)).pathname;
+
+            if (path === `/api/presentation/shares/${artifact.shareId}`) {
+                return Response.json({
+                    id: artifact.shareId,
+                    kind: 'card',
+                    mode: 'live',
+                    title: artifact.title,
+                    revision,
+                    slots: [{ slot: 2, card: { ...CARD, revision, frame: DATASET_FRAME } }],
+                    payload: { widgets: [{ id: 'health', kind: 'chart', turn: 1, slot: 1 }] },
+                    created_at: '2026-11-28T00:00:00Z',
+                });
+            }
+
+            const body = slotBody('2023', 'unknown');
+
+            return Response.json({
+                ...body,
+                revision,
+                resolved_payload: { ...body.resolved_payload, revision },
+            });
+        },
+    };
+    // The page at `seenRevision`, and the lost cards of the embed it frames.
+    const reload = async (seenRevision?: number) => {
+        const { charts } = await libraryChartRead(shares, artifact, ORIGIN, { seenRevision });
+        const pins = embedPinsOf(charts);
+        const view = await readEmbedView(
+            { shares },
+            await readShareRecord(shares, artifact.shareId),
+            { pins, pinPolicy: 'hold' },
+        );
+
+        return { revision: pins['health']?.card.revision, lost: view.lost };
+    };
+
+    assert.deepEqual(await reload(), { revision: 2, lost: [] });
+
+    // A replace through dfo-apis, which expires no entry of the page's.
+    revision = 3;
+
+    assert.deepEqual(await reload(), { revision: 2, lost: ['health'] });
+    assert.deepEqual(await reload(3), { revision: 3, lost: [] });
+});
+
 for (const [label, answer, refusal, expected] of [
     [
         'a frame the slot never served answers 404',

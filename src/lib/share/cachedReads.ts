@@ -78,7 +78,8 @@ type SlotRefusal = { card: string | null; status: number | undefined; code: stri
  * one chart stands for the whole artifact, and, for a snapshot, whose slots
  * keep their frames, the time it was made. `pageCards` are every card the
  * share's page draws from a slot, of any kind of share, and `snapshot` says
- * whether the share is a snapshot. `readAt` is when the share was read, in
+ * whether the share is a snapshot. `revision` is the revision of the share
+ * record read (0 for no share), and `readAt` when it was read, in
  * milliseconds since the epoch. Plain JSON, so the cache can hold it.
  */
 export type ShareCards = {
@@ -89,6 +90,7 @@ export type ShareCards = {
     refused: SlotRefusal | null;
     single: boolean;
     snapshotAt: string | null;
+    revision: number;
     readAt: number;
 };
 
@@ -178,6 +180,7 @@ const readShareCards = async (
         refused: null,
         single: record.kind === 'card',
         snapshotAt: record.mode === 'snapshot' ? record.createdAt : null,
+        revision: record.revision ?? 0,
         readAt: Date.now(),
     };
 };
@@ -192,6 +195,7 @@ const noCards = (): ShareCards => ({
     refused: null,
     single: true,
     snapshotAt: null,
+    revision: 0,
     readAt: Date.now(),
 });
 
@@ -231,13 +235,18 @@ class NoShare extends Error {
  * again, and that read answers, so a share deleted directly through dfo-apis
  * gives no cards once its entry passes that age. A check that fails is
  * logged as `library_share_cards_stale` and the old entry answers, so an
- * outage serves what the cache holds. The reads name the caller
+ * outage serves what the cache holds. An entry of an older record than
+ * `seenRevision`, a revision of the share a caller has seen, such as the
+ * one an embed of the share found a pin moved on under, is checked the
+ * same way, so a page that pins its cards from the entry pins the current
+ * cards on every instance. The reads name the caller
  * of the request that fills the entry, as the card entries' do, and run
  * under `FILL_DEADLINE_MS` (`filling`).
  */
 export const cachedShareCards = async (
     backend: SharesBackend,
     shareId: string,
+    { seenRevision = 0 }: { seenRevision?: number } = {},
 ): Promise<ShareCards> => {
     if (!SHARE_ID.test(shareId)) {
         return noCards();
@@ -254,12 +263,15 @@ export const cachedShareCards = async (
     };
 
     try {
-        const cached = await unstable_cache(read, ['library-share-cards-v5'], {
+        const cached = await unstable_cache(read, ['library-share-cards-v6'], {
             revalidate: REVALIDATE_SECONDS,
             tags: [shareCacheTag(shareId)],
         })(shareId);
 
-        if (Date.now() - cached.readAt <= SHARE_CARDS_MAX_AGE_MS) {
+        if (
+            Date.now() - cached.readAt <= SHARE_CARDS_MAX_AGE_MS &&
+            cached.revision >= seenRevision
+        ) {
             return cached;
         }
 

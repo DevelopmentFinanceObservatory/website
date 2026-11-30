@@ -13,6 +13,8 @@ import { drawSlotCard } from '../../share/cardLoad.ts';
 import { sharedCardAddress } from '../cardDownload.ts';
 import { cardsToFill, dataCardsOf, refreshLiveCards } from '../liveCards.ts';
 import { readRecordView } from '../slotCards.ts';
+import { valuesTable } from '../widgets.ts';
+import { largeSlotRead } from '../../share/test/fixtures/largeCard.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from './fixtures/component-read.ts';
 import describedChart from './fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 
@@ -1310,6 +1312,39 @@ test('a snapshot two-slot card share reads the one slot its embed draws, and no 
         fetched.filter((path) => path.endsWith('/history')),
         [],
     );
+});
+
+test("the embed text of a card at the size cap makes no values table, from a read or from the cache, while the card's page draws one", async (t) => {
+    const tables = t.mock.method(valuesTable, 'of');
+    const record = recordOf({ kind: 'card', mode: 'live' });
+    const { deps, asked } = apisOf({
+        record,
+        reply: () => Response.json(largeSlotRead(CARD.component_id, CARD.revision)),
+    });
+
+    for (const read of ['cold', 'cached']) {
+        const response = await embedFallbackResponse(deps, SHARE);
+        const { links, complete } = await response.json();
+
+        assert.deepEqual(
+            { read, links, complete },
+            {
+                read,
+                links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+                complete: true,
+            },
+        );
+    }
+
+    assert.equal(asked.length, 1);
+    assert.equal(tables.mock.callCount(), 0);
+
+    // The page draws the card from the same entry, with its table.
+    const view = await readRecordView(deps, record, { readLive: true });
+
+    assert.deepEqual(view.drawn, ['c1']);
+    assert.equal(asked.length, 1);
+    assert.equal(tables.mock.callCount(), 1);
 });
 
 test('a live card whose read throws a fault of its own is logged and gives the links alone, not complete', async (t) => {

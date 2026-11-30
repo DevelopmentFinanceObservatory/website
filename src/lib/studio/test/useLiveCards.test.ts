@@ -108,7 +108,7 @@ test("a fill that falls back from a refused pin to the live card replaces the ca
     const hook = renderHook(() => useLiveCards(share, widgets));
 
     // Before the answer, the held card downloads what its slot serves.
-    assert.equal(sharedCardAddress(share, 'c1', hook.result().live?.served)?.pin, undefined);
+    assert.equal(sharedCardAddress(share, 'c1', hook.result().live)?.pin, undefined);
 
     await hook.settle();
 
@@ -119,7 +119,7 @@ test("a fill that falls back from a refused pin to the live card replaces the ca
     ]);
     assert.ok(shown[0]?.kind === 'chart' && shown[0].series.length > 0);
     // The card shows MOVED_FRAME, and its download names it, not the pin.
-    assert.deepEqual(sharedCardAddress(share, 'c1', live?.served)?.pin, {
+    assert.deepEqual(sharedCardAddress(share, 'c1', live)?.pin, {
         card: CARD,
         frame: MOVED_FRAME,
     });
@@ -135,6 +135,64 @@ test("a fill that falls back from a refused pin to the live card replaces the ca
     });
     // The card the server drew keeps the reference the page sent.
     assert.deepEqual(live?.served['c2'], drawn);
+
+    hook.unmount();
+});
+
+test('a card that shows as moved on offers no download, whether the server or a fill found it moved', async (t) => {
+    // The refresh route's answer for c2's pin under `hold`: the slot no
+    // longer serves the frame.
+    t.mock.method(globalThis, 'fetch', async () =>
+        Response.json({ status: 'error', code: 'frame_not_served' }),
+    );
+
+    const drawn: ServedCard = {
+        shareId: 'Ab3dEf7h',
+        cardId: 'c3',
+        slot: 3,
+        card: { component_id: 'cmp_c', revision: 1 },
+        frame: DATASET_FRAME,
+        mode: 'live',
+        shareRevision: 4,
+        freshness: 'current',
+    };
+    // A Library artifact's embed: the server found c1's pin moved on, left
+    // c2 held with its pin, and drew c3.
+    const share = {
+        id: 'Ab3dEf7h',
+        live: true,
+        undrawn: [],
+        pins: { c2: { ...PIN, card: { component_id: 'cmp_b', revision: 1 } } },
+        pinPolicy: 'hold' as const,
+        drawn: ['c3'],
+        unreadable: [],
+        lost: ['c1'],
+        slots: { c1: 1, c2: 2, c3: 3 },
+        served: { c3: drawn },
+    };
+    const widgets = ['c1', 'c2', 'c3'].map((id) =>
+        heldDataCard({ kind: 'chart', id, turn: 1, chartType: 'line' }, CARD),
+    );
+    const hook = renderHook(() => useLiveCards(share, widgets));
+
+    await hook.settle();
+
+    const { live } = hook.result();
+
+    assert.deepEqual(
+        ['c1', 'c2', 'c3'].map((id) => sharedCardAddress(share, id, live)),
+        [
+            { shareId: 'Ab3dEf7h', cardId: 'c1', slot: 1, live: true, lost: true },
+            { shareId: 'Ab3dEf7h', cardId: 'c2', slot: 2, live: true, lost: true },
+            {
+                shareId: 'Ab3dEf7h',
+                cardId: 'c3',
+                slot: 3,
+                live: true,
+                pin: { card: drawn.card, frame: DATASET_FRAME },
+            },
+        ],
+    );
 
     hook.unmount();
 });

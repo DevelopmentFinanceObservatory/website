@@ -147,8 +147,43 @@ export const EMBED_IMAGE_RESULT = 'dfo:embed-image-result';
 /** The embed's foot. `note` is the live line, null for a snapshot or a
  *  canvas with no data card. `strip` is the height in CSS pixels of the strip
  *  that draws the line at the embed's foot on any other page, 0 without one.
- *  `image` says whether Download image can photograph its card. */
-export type EmbedFoot = { note: string | null; strip: number; image: boolean };
+ *  `image` says whether Download image can photograph its card. `revision`
+ *  is the revision of the share record the embed read when a card the page
+ *  pinned shows as moved on (`SharedView.lost`), else null; the page reloads
+ *  at it (`withShareRevision`). */
+export type EmbedFoot = {
+    note: string | null;
+    strip: number;
+    image: boolean;
+    revision: number | null;
+};
+
+/** The query a Library artifact page reads the revision of its share's
+ *  record from: one an embed it framed read when it found a card moved on
+ *  (`EmbedFoot.revision`). The page then pins its cards from a share entry
+ *  no older (`cachedShareCards`), so a reload shows the current cards. */
+export const SHARE_REVISION_PARAM = 'share_revision';
+
+// Whether `value` is a share record revision.
+const isRevision = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+
+/** The revision a `share_revision` query names, or 0 for none or a value
+ *  that is not one. */
+export const shareRevisionOfQuery = (value: string | string[] | undefined): number => {
+    const revision = typeof value === 'string' ? Number(value) : 0;
+
+    return value === String(revision) && isRevision(revision) ? revision : 0;
+};
+
+/** `href`, an absolute address, with `revision` as its `share_revision`. */
+export const withShareRevision = (href: string, revision: number): string => {
+    const url = new URL(href);
+
+    url.searchParams.set(SHARE_REVISION_PARAM, String(revision));
+
+    return url.href;
+};
 
 const typed = (data: unknown, type: string): Record<string, unknown> | null =>
     typeof data === 'object' && data !== null && (data as Record<string, unknown>)['type'] === type
@@ -163,14 +198,16 @@ export const readEmbedFoot = (data: unknown): EmbedFoot | null => {
     const note = message?.['note'];
     const strip = message?.['strip'];
     const image = message?.['image'];
+    const revision = message?.['revision'] ?? null;
 
     return message &&
         (note === null || typeof note === 'string') &&
         typeof strip === 'number' &&
         Number.isFinite(strip) &&
         strip >= 0 &&
-        typeof image === 'boolean'
-        ? { note, strip, image }
+        typeof image === 'boolean' &&
+        (revision === null || isRevision(revision))
+        ? { note, strip, image, revision }
         : null;
 };
 

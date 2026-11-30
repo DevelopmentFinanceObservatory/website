@@ -13,20 +13,19 @@ import {
     isEmbedImageRequest,
     readEmbedFoot,
     readEmbedImageResult,
+    shareRevisionOfQuery,
     withEmbedPins,
+    withShareRevision,
 } from '../embedHost.ts';
 import { embedHeightMessage } from '../embedHeight.ts';
 import { LIVE_SHARE_MAX_DATA_CARDS } from '../slotCards.ts';
 
 test('each side reads the foot, the ack and the image messages, and nothing else', () => {
-    const foot = { note: 'Live data through 2023', strip: 28, image: true };
+    const foot = { note: 'Live data through 2023', strip: 28, image: true, revision: null };
+    const lost = { note: null, strip: 0, image: false, revision: 4 };
 
     assert.deepEqual(readEmbedFoot(embedFootMessage(foot)), foot);
-    assert.deepEqual(readEmbedFoot(embedFootMessage({ note: null, strip: 0, image: false })), {
-        note: null,
-        strip: 0,
-        image: false,
-    });
+    assert.deepEqual(readEmbedFoot(embedFootMessage(lost)), lost);
     assert.equal(isEmbedFootAck(embedFootAck()), true);
     assert.equal(readEmbedImageResult(embedImageResult(true)), true);
     assert.equal(readEmbedImageResult(embedImageResult(false)), false);
@@ -42,6 +41,8 @@ test('each side reads the foot, the ack and the image messages, and nothing else
         { type: 'dfo:embed-foot', note: null, strip: 0 },
         { type: 'dfo:embed-foot', note: null, image: true },
         { type: 'dfo:embed-foot', note: null, strip: -1, image: true },
+        { type: 'dfo:embed-foot', note: null, strip: 0, image: true, revision: 0 },
+        { type: 'dfo:embed-foot', note: null, strip: 0, image: true, revision: '4' },
         { type: 'dfo:embed-image-result', ok: 'yes' },
     ];
 
@@ -57,6 +58,20 @@ test('each side reads the foot, the ack and the image messages, and nothing else
 
 test('a page of the site frames the embed with its foot left to the page', () => {
     assert.equal(hostEmbedPath('abc123'), '/embed/abc123?foot=host');
+});
+
+test('a Library page reloads at the share revision its embed found a card moved on under, and reads no other value as one', () => {
+    const href = withShareRevision('https://site.example/library/aid?share_revision=2#cards', 4);
+
+    assert.equal(href, 'https://site.example/library/aid?share_revision=4#cards');
+    assert.equal(
+        shareRevisionOfQuery(new URL(href).searchParams.get('share_revision') ?? undefined),
+        4,
+    );
+
+    for (const value of [undefined, '', '0', '-1', '4.5', '04', 'x', ['4', '5']]) {
+        assert.equal(shareRevisionOfQuery(value), 0, JSON.stringify(value));
+    }
 });
 
 const PIN = {

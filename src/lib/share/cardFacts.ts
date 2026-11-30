@@ -10,6 +10,7 @@ import { widgetTitle } from '../studio/widgetTitle.ts';
 import {
     type CardData,
     type CardInfo,
+    type CardValues,
     creditedSources,
     describedCredit,
     type Widget,
@@ -81,18 +82,41 @@ const NAMES_LISTED = 8;
 
 const VALUE_KEYS = new Set(['value', 'unit', 'period']);
 
-// One row per valued cell, in order, read by column key (`rowsOf`).
-function* rowsIn({ columns, rows }: CardData): Generator<Row> {
+// The columns a row is read by: value, period and unit, and the label
+// columns, every other one. Null when the columns hold no value or period.
+const layoutOf = (columns: CardData['columns']) => {
     const keys = columns.map(({ key }) => key);
     const valueAt = keys.indexOf('value');
     const periodAt = keys.indexOf('period');
-    const unitAt = keys.indexOf('unit');
 
-    if (valueAt < 0 || periodAt < 0) {
+    return valueAt < 0 || periodAt < 0
+        ? null
+        : {
+              valueAt,
+              periodAt,
+              unitAt: keys.indexOf('unit'),
+              labels: keys.flatMap((key, index) => (VALUE_KEYS.has(key) ? [] : [index])),
+          };
+};
+
+type Layout = NonNullable<ReturnType<typeof layoutOf>>;
+
+// Whether `row` holds a period and a finite value.
+const isValued = (row: readonly unknown[], { periodAt, valueAt }: Layout): boolean => {
+    const value = row[valueAt];
+
+    return typeof row[periodAt] === 'string' && typeof value === 'number' && Number.isFinite(value);
+};
+
+// One row per valued cell, in order, read by column key (`rowsOf`).
+function* rowsIn({ columns, rows }: CardData): Generator<Row> {
+    const layout = layoutOf(columns);
+
+    if (!layout) {
         return;
     }
 
-    const labels = keys.flatMap((key, index) => (VALUE_KEYS.has(key) ? [] : [index]));
+    const { labels, periodAt, valueAt, unitAt } = layout;
     const varying = labels.filter((index) => new Set(rows.map((row) => row[index])).size > 1);
     const named = varying.length ? varying : labels;
 
@@ -100,17 +124,15 @@ function* rowsIn({ columns, rows }: CardData): Generator<Row> {
         const series = named
             .flatMap((index) => (row[index] == null ? [] : [String(row[index])]))
             .join(' · ');
-        const period = row[periodAt];
-        const value = row[valueAt];
         const unit = unitAt < 0 ? null : row[unitAt];
 
-        if (
-            series &&
-            typeof period === 'string' &&
-            typeof value === 'number' &&
-            Number.isFinite(value)
-        ) {
-            yield { series, period, value, unit: typeof unit === 'string' ? unit : null };
+        if (series && isValued(row, layout)) {
+            yield {
+                series,
+                period: row[periodAt] as string,
+                value: row[valueAt] as number,
+                unit: typeof unit === 'string' ? unit : null,
+            };
         }
     }
 }
@@ -125,9 +147,30 @@ function* rowsIn({ columns, rows }: CardData): Generator<Row> {
  */
 export const rowsOf = (data: CardData): Row[] => [...rowsIn(data)];
 
-/** Whether `data` makes at least one row (`rowsOf`), found without building
- *  the rest. */
-export const hasRows = (data: CardData): boolean => !rowsIn(data).next().done;
+/**
+ * Whether `values` make at least one row (`rowsOf`). A valued row with
+ * text in every label column makes a row whichever columns vary, so the
+ * first such row answers with no other row made. Only values with no such
+ * row are read in full.
+ */
+export const hasRows = ({ columns, rows }: CardValues): boolean => {
+    const layout = layoutOf(columns);
+
+    if (!layout?.labels.length) {
+        return false;
+    }
+
+    for (const row of rows) {
+        if (
+            isValued(row, layout) &&
+            layout.labels.every((index) => row[index] != null && String(row[index]) !== '')
+        ) {
+            return true;
+        }
+    }
+
+    return !rowsIn({ columns, rows: Array.from(rows) }).next().done;
+};
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?)?$/;
 
@@ -196,6 +239,10 @@ export const cardCreditsOf = (info: CardInfo): Pick<CardFacts, 'sources' | 'comp
  *  card and its sources reads without building them (`cardTextOf`). */
 export type CardText = Omit<CardFacts, 'rows' | 'seriesHeading' | 'rowsCoverFile'>;
 
+/** What a card's info states (`CardText` but the title, which the card's
+ *  drawing decides). */
+export type CardStatement = Omit<CardText, 'title'>;
+
 /** Whether `widget` holds data, so its facts can be read: any card but a
  *  note, with `data`. */
 export const holdsData = (
@@ -203,24 +250,23 @@ export const holdsData = (
 ): widget is Exclude<Widget, { kind: 'text' }> & { data: CardData } =>
     widget.kind !== 'text' && !!widget.data;
 
-/** What `widget` states beside its rows (`CardText`), or null for a note or
- *  a card that holds no data. */
-export const cardTextOf = (widget: Widget): CardText | null => {
-    if (!holdsData(widget)) {
-        return null;
-    }
-
-    const description = widget.info && cardDescription(widget.info);
-    const credited = widget.info ? cardCreditsOf(widget.info) : { sources: [], computed: false };
+/** What a data card whose info is `info` states (`CardStatement`). */
+export const cardStatementOf = (info: CardInfo | undefined): CardStatement => {
+    const description = info && cardDescription(info);
+    const credited = info ? cardCreditsOf(info) : { sources: [], computed: false };
 
     return {
-        title: widgetTitle(widget),
         measure: description?.about.measure?.label ?? null,
         lead: clip(description?.lead?.trim() ?? '', LEAD_MAX) || null,
         ...credited,
-        dataDate: dataDateOf(widget.info, description),
+        dataDate: dataDateOf(info, description),
     };
 };
+
+/** What `widget` states beside its rows (`CardText`), or null for a note or
+ *  a card that holds no data. */
+export const cardTextOf = (widget: Widget): CardText | null =>
+    holdsData(widget) ? { title: widgetTitle(widget), ...cardStatementOf(widget.info) } : null;
 
 /**
  * What `widget` states about its values, or null for a note or a card that

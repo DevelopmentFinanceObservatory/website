@@ -476,7 +476,8 @@ const storedCreditsOf = (
  * draws from no slot, or a card whose read was refused, absent or late) by the credits the
  * artifact stored for it at publish (`storedCreditsOf`), so the embed's source line credits every
  * card the embed draws. A card share's are its one chart's. A permanent refusal leaves `complete`
- * true.
+ * true. `seenRevision` is a revision of the share's record a caller has seen, and the cards come
+ * from a share entry no older (`cachedShareCards`).
  */
 export const libraryChartRead = async (
     backend: SharesBackend,
@@ -486,10 +487,12 @@ export const libraryChartRead = async (
         deadlineMs = PAGE_DEADLINE_MS,
         fillMs = FILL_DEADLINE_MS,
         waitUntil,
+        seenRevision,
     }: {
         deadlineMs?: number;
         fillMs?: number;
         waitUntil?: (pending: Promise<unknown>) => void;
+        seenRevision?: number;
     } = {},
 ): Promise<{
     charts: LibraryChartData[];
@@ -510,7 +513,7 @@ export const libraryChartRead = async (
     };
     const read = (card: ShareCard, signal: AbortSignal) =>
         cardLoadOf(backend, shareId, card, signal);
-    const shareRead = cachedShareCards(backend, shareId);
+    const shareRead = cachedShareCards(backend, shareId, { seenRevision });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<'late'>((resolve) => {
         timer = setTimeout(resolve, deadlineMs, 'late');
