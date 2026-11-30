@@ -13,17 +13,16 @@ import {
 import styles from './ArtifactFields.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
+import type { ArtifactMode } from '@/lib/library/artifact';
 import {
     addTopic,
     type EvergreenError,
     type EvergreenWarning,
     type EvergreenField,
-    evergreenFailureText,
     loadTopics,
-    readEvergreenAnswer,
     sameField,
 } from '@/lib/library/client';
-import type { ArtifactMode } from '@/lib/library/artifact';
+import type { Refusals } from '@/lib/library/fields';
 import { type ArtifactText, LIMITS } from '@/lib/library/publish';
 
 /**
@@ -36,19 +35,6 @@ import { type ArtifactText, LIMITS } from '@/lib/library/publish';
  * The topics are the Library's own list, read on mount. A publisher picks
  * from them, and adds one through the "+" beside them.
  */
-
-/** No text and no topic, with `title` to start from. */
-export const blankText = (title: string): ArtifactText => ({
-    title,
-    description: '',
-    contentTitle: null,
-    content: null,
-    topics: [],
-});
-
-/** Whether the text can be sent: it has a title and a description. */
-export const isComplete = (text: ArtifactText): boolean =>
-    text.title.trim() !== '' && text.description.trim() !== '';
 
 const AddTopic = ({
     onAdded,
@@ -141,61 +127,6 @@ const AddTopic = ({
             </Popover.Portal>
         </Popover.Root>
     );
-};
-
-/** What the evergreen check refused in the text `submitted`, by field: the
- *  sentences with the line that says how to mend them, and the fields that
- *  were too long. A field shows its part only while it holds what was
- *  submitted. */
-export type Refusals = {
-    submitted: ArtifactText;
-    fix: string | null;
-    errors: readonly EvergreenError[];
-    // Sentences flagged without a refusal.
-    warnings: readonly EvergreenWarning[];
-    limits: readonly { field: EvergreenField; detail: string }[];
-};
-
-/** What a refused publish or edit shows: the sentences under their fields, or
- *  one line for a failure of the check or any other refusal. `submitted` is
- *  the text the request carried. */
-export const evergreenOutcome = (
-    problem: unknown,
-    fallback: string,
-    submitted: ArtifactText,
-): { refusals: Refusals | null; error: string | null } => {
-    const answer = readEvergreenAnswer(problem);
-
-    if (answer?.code === 'not_evergreen') {
-        return {
-            refusals: {
-                submitted,
-                fix: answer.fix,
-                errors: answer.errors,
-                warnings: answer.warnings,
-                limits: [],
-            },
-            error: null,
-        };
-    }
-
-    if (answer?.code === 'evergreen_too_long') {
-        return {
-            refusals: {
-                submitted,
-                fix: null,
-                errors: [],
-                warnings: [],
-                limits: [{ field: answer.field, detail: answer.detail }],
-            },
-            error: null,
-        };
-    }
-
-    return {
-        refusals: null,
-        error: answer ? evergreenFailureText(answer) : fallback,
-    };
 };
 
 // Where each field shows, under its input.
