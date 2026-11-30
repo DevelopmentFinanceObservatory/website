@@ -223,3 +223,24 @@ jobs:
                     exit 1
                     ;;
                   esac
+
+            - name: Build card citation backfill bundle
+              run: pnpm build:backfill-card-cites
+
+            # The backfill runs by hand, so its smoke test asks for its usage,
+            # which it prints before it reads any setting, and checks that the
+            # bundle loads and exits 0.
+            - name: Smoke test card citation backfill bundle
+              run: |
+                  stdout_output=$(node dist/backfill-card-cites.cjs --help)
+
+                  echo "$stdout_output"
+
+                  case "$stdout_output" in
+                  *"--write"*)
+                    ;;
+                  *)
+                    echo "::error::card citation backfill bundle's --help did not print its usage."
+                    exit 1
+                    ;;
+                  esac
