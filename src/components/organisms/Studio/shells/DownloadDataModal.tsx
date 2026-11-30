@@ -8,6 +8,7 @@ import { sharedCardAddress } from '@/lib/studio/cardDownload';
 const DownloadDataModal = () => {
     const {
         shared,
+        canvas: { live },
         panels: { downloadWidget, setDownloadCardId },
     } = useStudioModel();
 
@@ -22,7 +23,7 @@ const DownloadDataModal = () => {
                 <CardDownload
                     widget={downloadWidget}
                     details
-                    shared={sharedCardAddress(shared, downloadWidget.id)}
+                    shared={sharedCardAddress(shared, downloadWidget.id, live)}
                 />
             )}
         </Modal>

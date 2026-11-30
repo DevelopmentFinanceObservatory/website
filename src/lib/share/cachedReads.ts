@@ -29,12 +29,13 @@ import {
 } from '../studio/slotCards.ts';
 import {
     cachedCardLoad,
+    holdsPin,
     isReadFailure,
     PERMANENT_STATUSES,
+    readSlotTarget,
     shareCacheTag,
     type SlotTarget,
     slotTargetOf,
-    snapshotHoldsPin,
 } from './cardLoad.ts';
 import { REVALIDATE_SECONDS, SHARE_CARDS_MAX_AGE_MS } from './readBudgets.ts';
 
@@ -77,7 +78,8 @@ type SlotRefusal = { card: string | null; status: number | undefined; code: stri
  * one chart stands for the whole artifact, and, for a snapshot, whose slots
  * keep their frames, the time it was made. `pageCards` are every card the
  * share's page draws from a slot, of any kind of share, and `snapshot` says
- * whether the share is a snapshot. `readAt` is when the share was read, in
+ * whether the share is a snapshot. `revision` is the revision of the share
+ * record read (0 for no share), and `readAt` when it was read, in
  * milliseconds since the epoch. Plain JSON, so the cache can hold it.
  */
 export type ShareCards = {
@@ -88,6 +90,7 @@ export type ShareCards = {
     refused: SlotRefusal | null;
     single: boolean;
     snapshotAt: string | null;
+    revision: number;
     readAt: number;
 };
 
@@ -177,6 +180,7 @@ const readShareCards = async (
         refused: null,
         single: record.kind === 'card',
         snapshotAt: record.mode === 'snapshot' ? record.createdAt : null,
+        revision: record.revision ?? 0,
         readAt: Date.now(),
     };
 };
@@ -191,6 +195,7 @@ const noCards = (): ShareCards => ({
     refused: null,
     single: true,
     snapshotAt: null,
+    revision: 0,
     readAt: Date.now(),
 });
 
@@ -230,13 +235,18 @@ class NoShare extends Error {
  * again, and that read answers, so a share deleted directly through dfo-apis
  * gives no cards once its entry passes that age. A check that fails is
  * logged as `library_share_cards_stale` and the old entry answers, so an
- * outage serves what the cache holds. The reads name the caller
+ * outage serves what the cache holds. An entry of an older record than
+ * `seenRevision`, a revision of the share a caller has seen, such as the
+ * one an embed of the share found a pin moved on under, is checked the
+ * same way, so a page that pins its cards from the entry pins the current
+ * cards on every instance. The reads name the caller
  * of the request that fills the entry, as the card entries' do, and run
  * under `FILL_DEADLINE_MS` (`filling`).
  */
 export const cachedShareCards = async (
     backend: SharesBackend,
     shareId: string,
+    { seenRevision = 0 }: { seenRevision?: number } = {},
 ): Promise<ShareCards> => {
     if (!SHARE_ID.test(shareId)) {
         return noCards();
@@ -253,12 +263,15 @@ export const cachedShareCards = async (
     };
 
     try {
-        const cached = await unstable_cache(read, ['library-share-cards-v5'], {
+        const cached = await unstable_cache(read, ['library-share-cards-v6'], {
             revalidate: REVALIDATE_SECONDS,
             tags: [shareCacheTag(shareId)],
         })(shareId);
 
-        if (Date.now() - cached.readAt <= SHARE_CARDS_MAX_AGE_MS) {
+        if (
+            Date.now() - cached.readAt <= SHARE_CARDS_MAX_AGE_MS &&
+            cached.revision >= seenRevision
+        ) {
             return cached;
         }
 
@@ -316,16 +329,20 @@ const untilAborted = <T>(pending: Promise<T>, signal: AbortSignal | undefined): 
  * serves the cards `served` names, through the share's cache entries. The
  * share's cards (`cachedShareCards`) give the served card that draws the
  * slot: 404 `not_found` for a slot none draws, or a share dfo-apis does not
- * have, and a refusal the entry holds as `refusalFailure` maps it. A
- * snapshot pin of another card than the slot holds, or on a slot that
- * recorded no frame (`snapshotHoldsPin`), is 404 `frame_not_served`, with no
- * read. Otherwise the card's load on the pin (`cachedCardLoad`, with a read
- * that names the pin) answers as `pinLoadFailure` maps it, 404 `not_found`
- * for a card that draws no rows among them, so a repeat download of a card
- * and frame reads no card. Both entries fill under `FILL_DEADLINE_MS`
- * (`filling`), and the check stops waiting for either once `shares`' signal
- * aborts, as a `backend_timeout`, so a stalled streamed body cannot abort a
- * fill.
+ * have, and a refusal the entry holds as `refusalFailure` maps it. The
+ * card's load on the pin, read with the pin named, answers as
+ * `pinLoadFailure` maps it, 404 `not_found` for a card that draws no rows
+ * among them. The load comes from the cache (`cachedCardLoad`) only when the
+ * share's entry holds the pin's card, component and revision (`holdsPin`),
+ * so a repeat download of a card and frame reads no card and a cached frame
+ * of a card the slot no longer holds serves nothing. A snapshot's slots keep
+ * their cards, so a snapshot pin of another card, or on a slot that recorded
+ * no frame, is 404 `frame_not_served`, with no read. A live slot's card can
+ * be newer than the share's entry, so a live pin of another card is read
+ * from dfo-apis uncached (`readSlotTarget`), which serves it only when the
+ * slot holds it. Both entries fill under `FILL_DEADLINE_MS` (`filling`),
+ * and the check stops waiting for any read once `shares`' signal aborts, as
+ * a `backend_timeout`, so a stalled streamed body cannot abort a fill.
  */
 export const cachedPinCheck =
     (shareId: string, served: ServedCards): PinCheck =>
@@ -342,13 +359,17 @@ export const cachedPinCheck =
             return { code: 'not_found', status: 404 };
         }
 
-        if (share.snapshot && !snapshotHoldsPin(card.target, pin)) {
+        const held = holdsPin(card.target, pin);
+
+        if (share.snapshot && !held) {
             return { code: 'frame_not_served', status: 404 };
         }
 
+        const read = held ? cachedCardLoad : readSlotTarget;
+
         return pinLoadFailure(
             await untilAborted(
-                cachedCardLoad(
+                read(
                     filling(shares),
                     shareId,
                     { slot, card: pin.card, frame: pin.frame },

@@ -1,16 +1,30 @@
 import { asRecord } from '../asRecord.ts';
 import type { SlotPin } from '../chat/apisShares.ts';
+import {
+    freshnessOf,
+    type PinPolicy,
+    type ServedCard,
+    servedCardOf,
+    type SlotFreshness,
+} from '../share/servedCard.ts';
 import { savedCanvasWidgetsOf, shownCardsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import { isLiveStudioShare, type StudioShareKind } from '../chat/shareMode.ts';
-import type { CardInfo, CardRef, TextWidget, Widget } from '../chat/widgets.ts';
+import type {
+    CardInfo,
+    CardRef,
+    CardValues,
+    FrameRef,
+    TextWidget,
+    Widget,
+} from '../chat/widgets.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
 import { gateOf } from './gate.ts';
 import { cardDescription, heldLabels } from './infoPanel.ts';
 import { describedBy, payloadDescription, payloadProvenance } from './payload.ts';
-import { reviseWidget } from './widgets.ts';
+import { revisedValues, reviseWidget } from './widgets.ts';
 import type { FactSummary } from './wire.ts';
 
 /**
@@ -21,7 +35,7 @@ import type { FactSummary } from './wire.ts';
  * A live share's stored copy holds the numbers its cards showed when it was
  * made. `sharedViewOf` withholds them on the server, so neither the HTML nor
  * the props of `/s/[id]` and `/embed/[id]` carry them. A data card arrives
- * either drawn on current data by the page's own slot read (`drawn`) or as a
+ * either drawn by the page's own slot read through the card cache (`drawn`) or as a
  * held card, which keeps its id, kind, turn, and `ref` and nothing it
  * showed. `refreshLiveCards` then asks the refresh route for each held
  * card, and `widgetFromLiveCard` draws the answer onto it. Text
@@ -32,21 +46,29 @@ import type { FactSummary } from './wire.ts';
  * pages, the client hook (`useLiveCards`), and `node --test` all import it.
  */
 
-/** What a share page hands `Studio` or `EmbedView`. `undrawn` names the
- *  snapshot cards the server could not draw, which the browser asks the
- *  refresh route for. It is empty for a live share. `pins` names the card
- *  and frame each pinned card is drawn on, which its refresh URL carries,
- *  so the route checks the slot's answer against what the page rendered:
- *  for a snapshot, the frame the share's record pins for each undrawn card,
- *  and for a live share's embed, the frame the Library's artifact page
- *  served for each live card it names (`withEmbedPins` in embedHost). A
- *  live card's refused pin draws the slot's current card, and a snapshot's
- *  shows its error. `drawn` names the live cards the server drew on
- *  current data, which the browser leaves as they are. `unreadable` names
- *  the live cards the server read whose slot's card draws nothing, which
- *  the canvas shows as failed (`card_unreadable`) with no read of its own.
- *  The browser fills every other data card of a live share, each from the
- *  slot's current card. `slots`
+/** What a share page hands `Studio` or `EmbedView`. `served` names the card
+ *  each card the server drew was drawn from (`ServedCard`): the component,
+ *  revision and frame its slot served, which its download names, so the file
+ *  holds the values the card shows. `undrawn` names the snapshot cards the
+ *  server could not draw, which the browser asks the refresh route for. It
+ *  is empty for a live share. `pins` names the card and frame the browser
+ *  asks the refresh route for, for a held card: for a snapshot, the frame
+ *  the share's record pins for each undrawn card, and for a live card of an
+ *  embed, the frame the Library's artifact page served for it
+ *  (`withEmbedPins` in embedHost), under `pinPolicy`, which says whether a
+ *  refused pin draws the slot's current card (`follow`) or shows the card
+ *  as moved on (`hold`). The route checks the slot's answer against the
+ *  pin, and a snapshot's refused pin shows its error. `drawn` names the live
+ *  cards the server drew, each from the card cache, which is
+ *  stale-while-revalidate and keeps a stale entry while its revalidation
+ *  fails, so a card's frame can be older than the slot's. The browser
+ *  leaves these cards as they are and does not refresh them. `unreadable`
+ *  names the live cards the server read whose slot's card draws nothing,
+ *  which the canvas shows as failed (`card_unreadable`) with no read of its
+ *  own. `lost` names the live cards whose pinned frame the slot no longer
+ *  serves under `hold`, which the canvas shows as moved on
+ *  (`frame_lost`), also with no read. The browser fills every other data
+ *  card of a live share, each from the slot's current card. `slots`
  *  maps each card a slot draws to that slot (from 1), which its refresh and
  *  data URLs carry; a card with none, such as a stored card or every card of
  *  a conversation share made before conversation shares held slots, exports
@@ -64,9 +86,12 @@ export type SharedView = {
     live: boolean;
     undrawn: string[];
     pins?: Record<string, SlotPin>;
+    pinPolicy?: PinPolicy;
     drawn: string[];
     unreadable: string[];
+    lost: string[];
     slots: Record<string, number>;
+    served: Record<string, ServedCard>;
     servedAt: Record<string, string>;
     createdAt: string;
     citeAs: string;
@@ -146,7 +171,9 @@ export const sharedViewOf = (row: {
         undrawn: [],
         drawn: [],
         unreadable: [],
+        lost: [],
         slots: {},
+        served: {},
         servedAt: {},
         createdAt: row.createdAt.toISOString(),
     };
@@ -156,14 +183,20 @@ export const sharedViewOf = (row: {
  * One data card of a live share, as the card components see it. `ready`
  * carries the refresh route's card, whose `payload.provenance` names the
  * frame it was drawn on, the revision it was refreshed from, and its
- * warnings, or `page` for a card the share page drew from its own slot read
- * (`SharedView.drawn`). `error` carries the route's `code`, or one of
- * `LIVE_CLIENT_CODES`, and `retryable` when the back end said asking again
- * might succeed.
+ * warnings, with the slot's frame and its freshness, or `page` for a card
+ * the share page drew from its own slot read (`SharedView.drawn`). `error`
+ * carries the route's `code`, or one of `LIVE_CLIENT_CODES`, and `retryable`
+ * when the back end said asking again might succeed.
  */
 export type LiveCardState =
     | { status: 'loading' }
-    | { status: 'ready'; outcome: 'current' | 'redrawn'; card: LiveCard }
+    | {
+          status: 'ready';
+          outcome: 'current' | 'redrawn';
+          card: LiveCard;
+          frame: FrameRef | null;
+          freshness: SlotFreshness | null;
+      }
     | { status: 'ready'; outcome: 'page' }
     | { status: 'error'; code: string; retryable?: boolean };
 
@@ -173,12 +206,15 @@ export type LiveCardOutcome = Exclude<LiveCardState, { status: 'loading' }>;
 /** The share whose cards a canvas fills in the browser: its id, whether it
  *  is a snapshot (whose cards the server could not draw are the only ones
  *  filled), the moment it was made, the state of each filled card by widget
- *  id, and `retry`, which asks the refresh route for one failed card again. */
+ *  id, the reference of each card drawn, by the server or by a fill
+ *  (`served`), and `retry`, which asks the refresh route for one failed card
+ *  again. */
 export type LiveCanvas = {
     shareId: string;
     snapshot: boolean;
     createdAt: string | undefined;
     states: Record<string, LiveCardState>;
+    served: Record<string, ServedCard>;
     retry: (cardId: string) => void;
 };
 
@@ -208,6 +244,28 @@ export const cardLiveOf = (
           }
         : undefined;
 };
+
+/** The reference of a card a fill drew from the refresh route's answer
+ *  (`ready`), or null for any other state, or an answer that names no
+ *  frame. dfo-apis' slot read gives no share revision. */
+export const servedOfFill = (
+    share: { id: string; live: boolean },
+    cardId: string,
+    slot: number | undefined,
+    state: LiveCardState,
+): ServedCard | null =>
+    slot !== undefined && state.status === 'ready' && state.outcome !== 'page'
+        ? servedCardOf(
+              {
+                  shareId: share.id,
+                  cardId,
+                  slot,
+                  mode: share.live ? 'live' : 'snapshot',
+                  shareRevision: null,
+              },
+              state,
+          )
+        : null;
 
 /** Whether a canvas carries the live note, which takes a live share with at
  *  least one data card on it. */
@@ -241,6 +299,9 @@ export const LIVE_CLIENT_CODES = {
     failed: 'refresh_failed',
     // The answer's payload resolves no component of the card's kind.
     unreadable: 'card_unreadable',
+    // The frame the page framing the card served is one the slot no longer
+    // serves (`SharedView.lost`).
+    lost: 'frame_lost',
 } as const;
 
 /** What a failed card tells its reader, and whether asking again can help. */
@@ -254,6 +315,18 @@ const FAILURE_PERMANENT: LiveCardFailure = {
     message: 'This card can no longer be refreshed.',
     retry: false,
 };
+const FAILURE_MOVED: LiveCardFailure = {
+    message: "This card's data has changed since the page loaded. Reload the page to see it.",
+    retry: false,
+};
+
+// A pinned frame the slot no longer serves: the browser's own code, and
+// dfo-apis' refusals of a named read.
+const MOVED_CODES: ReadonlySet<string> = new Set([
+    LIVE_CLIENT_CODES.lost,
+    'frame_not_served',
+    'frame_expired',
+]);
 
 // A fault of transport, time, or a back end's own health, so the same
 // request can succeed later. The site's own codes, the browser's, and dfo-ai's
@@ -275,11 +348,13 @@ const TRANSIENT_CODES: ReadonlySet<string> = new Set([
  * What a card's error says about asking again. `transient`: the same request
  * can succeed later, because the back end said so (`retryable`) or the code
  * is one of the site's, the browser's, or dfo-ai's transient codes.
+ * `moved`: the card was pinned to a frame the slot no longer serves, so a
+ * reload of the page, which draws the slot's current card, shows it.
  * `permanent`: every other refusal, one that names the card itself (its
  * component, frame, or recipe is gone or cannot be redrawn), which the same
  * request meets again.
  */
-export type LiveFailureKind = 'transient' | 'permanent';
+export type LiveFailureKind = 'transient' | 'moved' | 'permanent';
 
 export const liveFailureKind = ({
     code,
@@ -294,11 +369,12 @@ export const liveFailureKind = ({
         return 'transient';
     }
 
-    return 'permanent';
+    return MOVED_CODES.has(code) ? 'moved' : 'permanent';
 };
 
 const FAILURES: Record<LiveFailureKind, LiveCardFailure> = {
     transient: FAILURE_TRANSIENT,
+    moved: FAILURE_MOVED,
     permanent: FAILURE_PERMANENT,
 };
 
@@ -332,6 +408,17 @@ const isLiveCard = (value: unknown): value is LiveCard => {
     );
 };
 
+// The frame an answer names, or null for none or anything else.
+const frameOf = (value: unknown): FrameRef | null => {
+    const frame = asRecord(value);
+    const specId = frame?.['spec_id'];
+    const contentVersion = frame?.['content_version'];
+
+    return typeof specId === 'string' && typeof contentVersion === 'string'
+        ? { spec_id: specId, content_version: contentVersion }
+        : null;
+};
+
 const readAnswer = (ok: boolean, answer: unknown): LiveCardOutcome => {
     const body = asRecord(answer);
 
@@ -351,7 +438,13 @@ const readAnswer = (ok: boolean, answer: unknown): LiveCardOutcome => {
     const { status, card, code } = body;
 
     if ((status === 'current' || status === 'redrawn') && isLiveCard(card)) {
-        return { status: 'ready', outcome: status, card };
+        return {
+            status: 'ready',
+            outcome: status,
+            card,
+            frame: frameOf(body['frame']),
+            freshness: freshnessOf(body['freshness']),
+        };
     }
 
     if (status === 'error') {
@@ -364,22 +457,30 @@ const readAnswer = (ok: boolean, answer: unknown): LiveCardOutcome => {
     return failure(LIVE_CLIENT_CODES.invalid);
 };
 
-/** The refresh route's query that has a refused pin of a live card drawn on
- *  the slot's current card (`slotRefreshResponse`'s `liveFallback`). */
-export const LIVE_FALLBACK_PARAM = 'fallback';
-export const LIVE_FALLBACK_VALUE = 'live';
+/** The refresh route's query that names a pinned live card's `PinPolicy`
+ *  (`slotRefreshResponse`): `live` for `follow`, `none` for `hold`. */
+export const PIN_POLICY_PARAM = 'fallback';
+const PIN_POLICY_VALUES: Record<PinPolicy, string> = { follow: 'live', hold: 'none' };
+
+/** The `PinPolicy` a refresh query's `fallback` value names, or null. */
+export const pinPolicyOfQuery = (value: string | null): PinPolicy | null =>
+    value === PIN_POLICY_VALUES.follow
+        ? 'follow'
+        : value === PIN_POLICY_VALUES.hold
+          ? 'hold'
+          : null;
 
 /** The refresh route for one card, with the slot that draws it when the
  *  page knows one, and the card and frame the card must be drawn on
- *  (`pin`). A pinned card of a live share (`live`) also names the fallback,
- *  so a pin dfo-apis refuses draws the slot's current card. The route
- *  answers 404 without a slot. */
+ *  (`pin`). A pinned card of a live share also names `pinPolicy`, which says
+ *  what a pin dfo-apis refuses draws. The route answers 404 without a
+ *  slot. */
 export const refreshUrl = (
     shareId: string,
     cardId: string,
     slot?: number,
     pin?: SlotPin,
-    { live = false }: { live?: boolean } = {},
+    { pinPolicy = null }: { pinPolicy?: PinPolicy | null } = {},
 ): string => {
     const query = new URLSearchParams({
         ...(slot === undefined ? {} : { slot: String(slot) }),
@@ -389,7 +490,7 @@ export const refreshUrl = (
                   revision: String(pin.card.revision),
                   spec_id: pin.frame.spec_id,
                   content_version: pin.frame.content_version,
-                  ...(live ? { [LIVE_FALLBACK_PARAM]: LIVE_FALLBACK_VALUE } : {}),
+                  ...(pinPolicy ? { [PIN_POLICY_PARAM]: PIN_POLICY_VALUES[pinPolicy] } : {}),
               }
             : {}),
     }).toString();
@@ -430,7 +531,7 @@ export const refreshLiveCards = async (
         cardIds,
         slots = {},
         pins = {},
-        live = false,
+        pinPolicy = null,
         signal,
         onSettled,
     }: {
@@ -438,9 +539,9 @@ export const refreshLiveCards = async (
         cardIds: string[];
         slots?: Record<string, number>;
         pins?: Record<string, SlotPin>;
-        // The share is live, so a pinned card's refused pin draws the
-        // slot's current card (`refreshUrl`).
-        live?: boolean;
+        // For a live share, what a pinned card's refused pin draws
+        // (`refreshUrl`); null for a snapshot.
+        pinPolicy?: PinPolicy | null;
         signal: AbortSignal;
         onSettled: (cardId: string, outcome: LiveCardOutcome) => void;
     },
@@ -452,7 +553,7 @@ export const refreshLiveCards = async (
             const outcome = await gate(() =>
                 askOnce(
                     deps,
-                    refreshUrl(shareId, cardId, slots[cardId], pins[cardId], { live }),
+                    refreshUrl(shareId, cardId, slots[cardId], pins[cardId], { pinPolicy }),
                     signal,
                 ),
             );
@@ -542,6 +643,27 @@ const shapedFor = (held: Widget, card: LiveCard): Widget => {
     }
 };
 
+// The refresh route's card as the `component.revised` frame `reviseWidget`
+// applies, with its payload's description as read. The card is a component
+// revision without the stream's envelope fields, which `reviseWidget` does
+// not read.
+const revisionOf = (card: LiveCard) => {
+    const read = payloadDescription(card.payload);
+
+    return {
+        read,
+        frame: {
+            event: 'component.revised' as const,
+            seq: 0,
+            changed: [],
+            component_id: card.component_id,
+            revision: card.revision,
+            payload: card.payload,
+            fact_summary: factsOf(card, describedBy(read)),
+        },
+    };
+};
+
 /**
  * A held card drawn from the refresh route's card: title, drawing, values,
  * `ref`, `frame`, `source`, and `info` all come from the answer, through
@@ -551,26 +673,29 @@ const shapedFor = (held: Widget, card: LiveCard): Widget => {
  */
 export const widgetFromLiveCard = (held: Widget, card: LiveCard): Widget | null => {
     try {
-        // The route's card is a component revision without the stream's
-        // envelope fields, which `reviseWidget` does not read.
-        const read = payloadDescription(card.payload);
-        const drawn = reviseWidget(
-            shapedFor(held, card),
-            {
-                event: 'component.revised',
-                seq: 0,
-                changed: [],
-                component_id: card.component_id,
-                revision: card.revision,
-                payload: card.payload,
-                fact_summary: factsOf(card, describedBy(read)),
-            },
-            read,
-        );
+        const { frame, read } = revisionOf(card);
+        const drawn = reviseWidget(shapedFor(held, card), frame, read);
 
         return drawn.kind !== 'text' && drawn.data ? drawn : null;
     } catch {
         // A payload or fact summary outside the platform's shape.
+        return null;
+    }
+};
+
+/** The info and values of the card `widgetFromLiveCard` draws from `card`
+ *  (`revisedValues`), with no drawing or values table made, for a reader
+ *  of what the card states and whether its values make a row. Null when the
+ *  answer resolves nothing to draw. */
+export const liveCardValuesOf = (
+    held: Widget,
+    card: LiveCard,
+): { info: CardInfo | undefined; values: CardValues } | null => {
+    try {
+        const { frame, read } = revisionOf(card);
+
+        return revisedValues(shapedFor(held, card), frame, read);
+    } catch {
         return null;
     }
 };
@@ -603,12 +728,12 @@ export const isLiveDataCard = (widget: Widget): boolean => widget.kind !== 'text
 /**
  * The cards of `share` the browser fills from the refresh route: every data
  * card of a live share its page did not draw (`drawn`) or settle
- * (`unreadable`), and the snapshot cards its page could not draw
- * (`undrawn`). `drawnIds` and `unreadableIds` name the live data cards on
- * the canvas the page drew or settled, which the browser reads nothing for.
- * Null when there is nothing to fill: no share, or a snapshot whose page
- * drew every card. A live share with no data card still answers, so its
- * canvas reads as live.
+ * (`unreadable`, `lost`), and the snapshot cards its page could not draw
+ * (`undrawn`). `drawnIds`, `unreadableIds` and `lostIds` name the live data
+ * cards on the canvas the page drew or settled, which the browser reads
+ * nothing for. Null when there is nothing to fill: no share, or a snapshot
+ * whose page drew every card. A live share with no data card still
+ * answers, so its canvas reads as live.
  */
 export const cardsToFill = (
     share:
@@ -618,6 +743,7 @@ export const cardsToFill = (
               undrawn?: string[];
               drawn?: string[];
               unreadable?: string[];
+              lost?: string[];
           }
         | undefined,
     widgets: Widget[],
@@ -627,6 +753,7 @@ export const cardsToFill = (
     cardIds: string[];
     drawnIds: string[];
     unreadableIds: string[];
+    lostIds: string[];
 } | null => {
     if (!share || (!share.live && !share.undrawn?.length)) {
         return null;
@@ -641,18 +768,21 @@ export const cardsToFill = (
             cardIds: data.filter((id) => !!share.undrawn?.includes(id)),
             drawnIds: [],
             unreadableIds: [],
+            lostIds: [],
         };
     }
 
     const drawn = new Set(share.drawn);
     const unreadable = new Set(share.unreadable);
+    const lost = new Set(share.lost);
 
     return {
         shareId: share.id,
         snapshot: false,
-        cardIds: data.filter((id) => !drawn.has(id) && !unreadable.has(id)),
+        cardIds: data.filter((id) => !drawn.has(id) && !unreadable.has(id) && !lost.has(id)),
         drawnIds: data.filter((id) => drawn.has(id)),
         unreadableIds: data.filter((id) => unreadable.has(id)),
+        lostIds: data.filter((id) => lost.has(id)),
     };
 };
 

@@ -15,26 +15,12 @@ import describedChart from '../../studio/test/fixtures/descriptions/envelope-lin
 import computedCredited from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
 import computedOlder from '../../studio/test/fixtures/descriptions/description-computed-quotient.json' with { type: 'json' };
 import { recentRows, withRowBudget } from '../../share/cardFacts.ts';
-import { SHARE_CARDS_MAX_AGE_MS } from '../../share/readBudgets.ts';
-import {
-    embedPinsOf,
-    embedPinsOfQuery,
-    hostEmbedPath,
-    withEmbedPins,
-} from '../../studio/embedHost.ts';
-import {
-    LIVE_FALLBACK_PARAM,
-    LIVE_FALLBACK_VALUE,
-    refreshLiveCards,
-    type LiveCardOutcome,
-} from '../../studio/liveCards.ts';
-import {
-    sharedViewOfRecord,
-    slotOfQuery,
-    slotPinOfQuery,
-    slotRefreshResponse,
-} from '../../studio/slotCards.ts';
 import { cachedPinCheck } from '../../share/cachedReads.ts';
+import { SHARE_CARDS_MAX_AGE_MS } from '../../share/readBudgets.ts';
+import { sharedCardAddress } from '../../studio/cardDownload.ts';
+import { embedPinsOf, embedPinsOfQuery, hostEmbedPath } from '../../studio/embedHost.ts';
+import { cardsToFill, embedCardsOf } from '../../studio/liveCards.ts';
+import { readEmbedView } from '../../studio/slotCards.ts';
 import { shareCacheTag } from '../../share/cardLoad.ts';
 import type { LibraryCardCite } from '../artifact.ts';
 import {
@@ -569,6 +555,9 @@ test('a retryable refusal leaves the last good rows in the cache', async () => {
     const shares = backend('live', () => answer());
 
     await libraryChartData(shares, artifact, ORIGIN);
+
+    const good = [...nextCache.stored].filter(([key]) => isCardEntry(key));
+
     nextCache.expire();
     answer = () => Response.json({ code: 'frame_unavailable', retryable: true }, { status: 404 });
 
@@ -577,7 +566,8 @@ test('a retryable refusal leaves the last good rows in the cache', async () => {
     const current = [...nextCache.stored].filter(([key]) => isCardEntry(key));
 
     assert.equal(current.length, 1);
-    assert.deepEqual(JSON.parse(current[0][1].data.body).facts.rows, plotted);
+    assert.equal(current[0][1].data.body, good[0]?.[1].data.body);
+    assert.equal(JSON.parse(current[0][1].data.body).state, 'read');
 
     answer = () => Response.json(slotBody('2024', 'unknown'));
 
@@ -693,55 +683,76 @@ test("the page's embed draws the frame its download serves after the slot moves 
     moved = true;
 
     const src = new URL(hostEmbedPath(artifact.shareId, embedPinsOf([page])), ORIGIN);
-    const view = withEmbedPins(
-        await sharedViewOfRecord({ shares }, await readShareRecord(shares, artifact.shareId)),
-        embedPinsOfQuery(src.searchParams.getAll('pin')),
-    );
-    // The embed's browser, whose refresh route reads dfo-apis.
-    const asked: URLSearchParams[] = [];
-    const outcomes: LiveCardOutcome[] = [];
+    // The embed page's read: each card on the pin its URL names.
+    const view = await readEmbedView({ shares }, await readShareRecord(shares, artifact.shareId), {
+        pins: embedPinsOfQuery(src.searchParams.getAll('pin')),
+        pinPolicy: 'hold',
+    });
+    const [chart] = embedCardsOf(view);
 
-    await refreshLiveCards(
-        {
-            fetch: async (input) => {
-                const query = new URL(String(input), ORIGIN).searchParams;
+    // The server draws the card on the pin, so the embed's browser asks for
+    // nothing, and its download names the frame the page's download serves.
+    assert.deepEqual(view.drawn, ['health']);
+    assert.deepEqual(cardsToFill(view, embedCardsOf(view))?.cardIds, []);
+    assert.ok(chart?.kind === 'chart');
+    assert.deepEqual(chart.frame, DATASET_FRAME);
+    assert.deepEqual(sharedCardAddress(view, 'health')?.pin, pin);
+});
 
-                asked.push(query);
+test('a page reloaded at the share revision its embed found a card moved on under pins the current card', async (t) => {
+    t.mock.method(console, 'warn', () => {});
 
-                return slotRefreshResponse(
-                    { shares },
-                    artifact.shareId,
-                    slotOfQuery(query.get('slot')),
-                    null,
-                    slotPinOfQuery(query)?.pin ?? null,
-                    { liveFallback: query.get(LIVE_FALLBACK_PARAM) === LIVE_FALLBACK_VALUE },
-                );
-            },
+    // A live card share whose slot 2 holds the card at `revision`, which a
+    // replace raises with the share's own.
+    let revision = 2;
+    const shares: SharesBackend = {
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        fetch: async (input) => {
+            const path = new URL(String(input)).pathname;
+
+            if (path === `/api/presentation/shares/${artifact.shareId}`) {
+                return Response.json({
+                    id: artifact.shareId,
+                    kind: 'card',
+                    mode: 'live',
+                    title: artifact.title,
+                    revision,
+                    slots: [{ slot: 2, card: { ...CARD, revision, frame: DATASET_FRAME } }],
+                    payload: { widgets: [{ id: 'health', kind: 'chart', turn: 1, slot: 1 }] },
+                    created_at: '2026-11-28T00:00:00Z',
+                });
+            }
+
+            const body = slotBody('2023', 'unknown');
+
+            return Response.json({
+                ...body,
+                revision,
+                resolved_payload: { ...body.resolved_payload, revision },
+            });
         },
-        {
-            shareId: view.id,
-            cardIds: ['health'],
-            slots: view.slots,
-            pins: view.pins,
-            live: view.live,
-            signal: new AbortController().signal,
-            onSettled: (_cardId, outcome) => outcomes.push(outcome),
-        },
-    );
+    };
+    // The page at `seenRevision`, and the lost cards of the embed it frames.
+    const reload = async (seenRevision?: number) => {
+        const { charts } = await libraryChartRead(shares, artifact, ORIGIN, { seenRevision });
+        const pins = embedPinsOf(charts);
+        const view = await readEmbedView(
+            { shares },
+            await readShareRecord(shares, artifact.shareId),
+            { pins, pinPolicy: 'hold' },
+        );
 
-    assert.deepEqual(
-        asked.map((query) => slotPinOfQuery(query)?.pin),
-        [pin],
-    );
+        return { revision: pins['health']?.card.revision, lost: view.lost };
+    };
 
-    const [outcome] = outcomes;
+    assert.deepEqual(await reload(), { revision: 2, lost: [] });
 
-    assert.ok(outcome?.status === 'ready' && 'card' in outcome, JSON.stringify(outcome));
-    assert.equal(
-        (outcome.card.payload['component'] as { category_axis: { period: string } }).category_axis
-            .period,
-        '2023',
-    );
+    // A replace through dfo-apis, which expires no entry of the page's.
+    revision = 3;
+
+    assert.deepEqual(await reload(), { revision: 2, lost: ['health'] });
+    assert.deepEqual(await reload(3), { revision: 3, lost: [] });
 });
 
 for (const [label, answer, refusal, expected] of [

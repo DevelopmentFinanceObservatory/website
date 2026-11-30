@@ -6,6 +6,7 @@ import DatasetDownload from '@/components/organisms/DataSearch/DatasetDownload';
 import { useCardDownload } from '@/components/organisms/Studio/hooks/useCardDownload';
 import { type CardInfo, type CardRef, sourceDetail, type Widget } from '@/lib/chat/widgets';
 import { cardRefOf, type SharedCardAddress } from '@/lib/studio/cardDownload';
+import { LIVE_CLIENT_CODES, liveCardFailure } from '@/lib/studio/liveCards';
 import { formatWindow } from '@/lib/studio/period';
 
 type DetailRow = { label: string; value: string };
@@ -72,7 +73,8 @@ export const CardRows = ({
  * card with no revision to export, such as a text card or one saved before
  * cards kept their revision. `shared` addresses the card on the share it is
  * shown on, when a slot of the share draws it: the file then holds the rows
- * the slot serves, from the share's own data route.
+ * the slot serves, from the share's own data route. A card that shows as
+ * moved on (`shared.lost`) offers no file, and says why.
  */
 const CardDownload = ({
     widget,
@@ -84,6 +86,17 @@ const CardDownload = ({
     shared?: SharedCardAddress | null;
 }) => {
     const cardRef = cardRefOf(widget);
+
+    if (cardRef && shared?.lost) {
+        return (
+            <section className={styles.section}>
+                <p className={styles.heading}>This card&apos;s data</p>
+                <p className={styles.note}>
+                    {liveCardFailure({ code: LIVE_CLIENT_CODES.lost }).message}
+                </p>
+            </section>
+        );
+    }
 
     return cardRef ? (
         <CardRows

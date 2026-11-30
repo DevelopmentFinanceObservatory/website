@@ -93,12 +93,15 @@ export type RecordSlot = {
     card: (CardRef & { frame: FrameRef | null }) | null;
 };
 
-/** A share as dfo-apis holds it (`GET /api/presentation/shares/{id}`). */
+/** A share as dfo-apis holds it (`GET /api/presentation/shares/{id}`).
+ *  `revision` is the share's latest revision, which each write to the share
+ *  mints, or null when the reply names none. */
 export type ShareRecord = {
     id: string;
     kind: ShareKind;
     mode: ShareMode;
     title: string | null;
+    revision: number | null;
     slots: RecordSlot[];
     payload: unknown;
     createdAt: string;
@@ -413,7 +416,7 @@ export const readShare = (backend: SharesBackend, id: string): Promise<ShareReco
  *  code. */
 export const readShareRecord = async (backend: SharesBackend, id: string): Promise<ShareRecord> => {
     const body = await json(await send(backend, sharePath(id)));
-    const { kind, mode, title, slots, payload, created_at: createdAt } = body;
+    const { kind, mode, title, slots, payload, created_at: createdAt, revision } = body;
 
     if (
         body['id'] !== id ||
@@ -432,6 +435,10 @@ export const readShareRecord = async (backend: SharesBackend, id: string): Promi
         kind: kind as ShareKind,
         mode,
         title,
+        revision:
+            Number.isSafeInteger(revision) && (revision as number) >= 1
+                ? (revision as number)
+                : null,
         slots: slots.map(slotOf),
         payload: payload ?? null,
         createdAt,

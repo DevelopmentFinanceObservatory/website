@@ -1,7 +1,7 @@
 /**
- * The hooks `useChat` and the canvas hooks call (useState, useRef, useMemo,
- * useCallback, useEffect, useLayoutEffect), run outside React so node --test
- * can drive a hook. A test bundles the hook with `react` aliased to this
+ * The hooks `useChat`, the canvas hooks and `useLiveCards` call (useState,
+ * useRef, useMemo, useCallback, useEffect, useLayoutEffect,
+ * useEffectEvent), run outside React so node --test can drive a hook. A test bundles the hook with `react` aliased to this
  * module (loadUseChat). `renderHook` renders once, and renders again on
  * `rerender` and on the microtask after each state change (or, with
  * `rendersLater`, on a later task, as React's scheduler does in a browser, so
@@ -135,6 +135,21 @@ export const useEffect = (effect: () => void | (() => void), deps: Deps) => {
 // Every effect here runs right after its render, in order, so a layout
 // effect is one more of them.
 export const useLayoutEffect = useEffect;
+
+// React's useEffectEvent: one function for every render that calls the
+// latest `event`.
+export const useEffectEvent = <Args extends unknown[], Result>(
+    event: (...args: Args) => Result,
+): ((...args: Args) => Result) => {
+    const latestRef = useRef(event);
+
+    // After every render, as React updates it.
+    useLayoutEffect(() => {
+        latestRef.current = event;
+    }, undefined);
+
+    return useCallback((...args: Args) => latestRef.current(...args), []);
+};
 
 /** Render `hook` and keep it rendered: `result()` is its latest return,
  *  `rerender()` renders it again at once (after the caller changed what it

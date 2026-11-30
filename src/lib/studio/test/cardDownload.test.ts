@@ -206,16 +206,31 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
     // A conversation of the viewer's own, which is no share.
     assert.equal(sharedCardAddress(undefined, 'cmp_9f8e'), null);
 
-    // A live embed the Library pins draws the card on the pin, so its file
-    // names it; a snapshot's slot serves its own pinned frame.
+    // A live card names the card and frame it was drawn from, so its file
+    // holds them: the server's reference, or a fill's, which replaces it. A
+    // snapshot's slot serves its own pinned frame.
     const pin = {
         card: { component_id: 'cmp_9f8e', revision: 4 },
         frame: { spec_id: 'spec_aid', content_version: 'cv 2' },
     };
-    const pinned = { ...canvas, pins: { cmp_9f8e: pin } };
+    const reference = {
+        shareId: 'shr 1',
+        cardId: 'cmp_9f8e',
+        slot: 2,
+        ...pin,
+        mode: 'live' as const,
+        shareRevision: 3,
+        freshness: 'current' as const,
+    };
+    const drawn = { ...canvas, served: { cmp_9f8e: reference } };
+    const filled = { ...pin, frame: { spec_id: 'spec_aid', content_version: 'cv 3' } };
 
-    assert.deepEqual(sharedCardAddress(pinned, 'cmp_9f8e'), { ...SHARED, pin });
-    assert.deepEqual(sharedCardAddress({ ...pinned, live: false }, 'cmp_9f8e'), {
+    assert.deepEqual(sharedCardAddress(drawn, 'cmp_9f8e'), { ...SHARED, pin });
+    assert.deepEqual(
+        sharedCardAddress(drawn, 'cmp_9f8e', { served: { cmp_9f8e: { ...reference, ...filled } } }),
+        { ...SHARED, pin: filled },
+    );
+    assert.deepEqual(sharedCardAddress({ ...drawn, live: false }, 'cmp_9f8e'), {
         ...SHARED,
         live: false,
     });

@@ -16,6 +16,12 @@ export const SHARE_CARDS_MAX_AGE_MS = 60 * 60_000;
 // dfo-apis default for `PRESENTATION_COMPONENTS_MAX_CONCURRENCY`.
 export const READ_CONCURRENCY = 4;
 
+// The longest one shared read of a slot's card runs (`sharedRead` in
+// cardLoad.ts), whoever waits on it: the longest budget any caller gives a
+// card read, the embed text's fill (embedFallback.ts). Each caller stops
+// waiting at its own deadline, and the read runs on for the others.
+export const CARD_READ_DEADLINE_MS = 15_000;
+
 // One export call: dfo-apis stops a component route at 30 seconds.
 export const EXPORT_DEADLINE_MS = 35_000;
 

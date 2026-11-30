@@ -32,6 +32,7 @@ import {
     pinnedCsvHref,
 } from '../share/cardDisclosure.ts';
 import { cachedPinCheck } from '../share/cachedReads.ts';
+import { servedPin } from '../share/servedCard.ts';
 import { dataCardsOf, type ReadView } from './liveCards.ts';
 import { slotDataResponse, type SlotDeps } from './slotCards.ts';
 
@@ -60,27 +61,22 @@ export const shareCsvHref = (shareId: string, slot: number, pin: SlotPin): strin
 const disclosedCards = (view: ReadView): { widget: Widget; position: number }[] =>
     dataCardsOf(view.saved).map((widget, index) => ({ widget, position: index + 1 }));
 
-// The slot of card `id`, with its address pinned to the card and frame its
-// read served (`served`), or null for a card with no slot or no such read.
-const slotOf = (
-    record: ShareRecord,
-    view: ReadView,
-    served: Readonly<Record<string, SlotPin>>,
-    id: string,
-): DisclosedCard['slot'] => {
-    const slot = view.slots[id];
-    const pin = served[id];
+// The slot of card `id`, with its address pinned to the card and frame it
+// was drawn from (`ReadView.served`), or null for a card with no slot or no
+// such read.
+const slotOf = (record: ShareRecord, view: ReadView, id: string): DisclosedCard['slot'] => {
+    const reference = view.served[id];
 
-    return slot !== undefined && pin
+    return reference
         ? {
               address: {
                   shareId: record.id,
                   cardId: id,
-                  slot,
-                  live: record.mode === 'live',
-                  pin,
+                  slot: reference.slot,
+                  live: reference.mode === 'live',
+                  pin: servedPin(reference),
               },
-              csv: csvRouteOf(record.id, slot),
+              csv: csvRouteOf(record.id, reference.slot),
           }
         : null;
 };
@@ -91,7 +87,7 @@ const slotOf = (
  * draws with values (`cardFactsOf`), in page order, as `cardDisclosureOf`
  * shows it under the title the share saved for it, else its own, else
  * "Card <n>". A slotted card links to its CSV pinned to the card and frame
- * its read served (`served`), and its download reads the same pinned rows
+ * it was drawn from (`ReadView.served`), and its download reads the same pinned rows
  * through the share's data route; a stored card has no slot, no link and no
  * download. A card
  * the page could not draw holds no values and is left out, as are a note and
@@ -100,11 +96,7 @@ const slotOf = (
  * and left out, so the others stand. Pure apart from that log: it makes no
  * reads.
  */
-export const disclosureOfView = (
-    record: ShareRecord,
-    view: ReadView,
-    served: Readonly<Record<string, SlotPin>>,
-): ShareChartData[] => {
+export const disclosureOfView = (record: ShareRecord, view: ReadView): ShareChartData[] => {
     const handed = disclosedCards(view).flatMap(({ widget, position }) => {
         let facts: CardFacts | null;
 
@@ -129,7 +121,7 @@ export const disclosureOfView = (
                           facts,
                           savedTitle: view.saved.titles?.[widget.id],
                           fallbackTitle: `Card ${position}`,
-                          slot: slotOf(record, view, served, widget.id),
+                          slot: slotOf(record, view, widget.id),
                       },
                   },
               ]

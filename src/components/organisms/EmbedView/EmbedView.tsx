@@ -256,7 +256,7 @@ const useHostFoot = ({
     foot: Omit<EmbedFoot, 'strip'>;
     title: string;
 }): boolean => {
-    const { note, image } = foot;
+    const { note, image, revision } = foot;
     const [drawn, setDrawn] = useState(false);
 
     useEffect(() => {
@@ -270,7 +270,8 @@ const useHostFoot = ({
         // Measured before the first foot goes out, so the page never sizes
         // the frame for a strip of 0.
         let stripHeight = strip?.getBoundingClientRect().height ?? 0;
-        const postFoot = () => post(embedFootMessage({ note, strip: stripHeight, image }));
+        const postFoot = () =>
+            post(embedFootMessage({ note, strip: stripHeight, image, revision }));
         // Follows the strip as its line wraps or the frame's width changes.
         const measured = new ResizeObserver(() => {
             const height = strip?.getBoundingClientRect().height ?? 0;
@@ -322,7 +323,7 @@ const useHostFoot = ({
             measured.disconnect();
             window.removeEventListener('message', onMessage);
         };
-    }, [enabled, rootRef, note, image, title]);
+    }, [enabled, rootRef, note, image, revision, title]);
 
     return enabled && drawn;
 };
@@ -394,8 +395,13 @@ const SingleCard = ({
  * (`embedCardsOf`) laid out as saved (panning and card
  * tooltips work; nothing can be changed). Either way a card's
  * source line opens its More Info panel. A live share's data cards arrive
- * held and are filled here from the refresh route (see useLiveCards), and
- * the frame says once that its data is live and when its text was written,
+ * drawn by the server, each with the card and frame it was drawn from
+ * (`SharedView.served`), and a card the server did not draw in time arrives
+ * held and is filled here from the refresh route (see useLiveCards). A
+ * card's More Info download names the card and frame it was drawn from,
+ * the server's or the fill's. In a Library artifact's frame, a card whose
+ * pinned frame the slot no longer serves says so and asks for a reload. The
+ * frame says once that its data is live and when its text was written,
  * on a strip under the sheet or the one card. Once every data card has
  * filled and named a period, the strip names it too: the one period they
  * share, or the earliest and latest for a canvas whose cards differ
@@ -405,8 +411,18 @@ const SingleCard = ({
  * With `footHost` the embed offers its foot to the page framing it, and
  * leaves out the strip once a page of the site answers that it draws the
  * line itself, beside Download image for a one-card share (useHostFoot).
+ * The foot names `revision`, the revision of the share record the view was
+ * read from, when a card shows as moved on, so the page reloads at it.
  */
-const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?: boolean }) => {
+const EmbedView = ({
+    shared,
+    footHost = false,
+    revision = null,
+}: {
+    shared: SharedView;
+    footHost?: boolean;
+    revision?: number | null;
+}) => {
     const { kind, saved } = shared;
 
     useEffect(() => {
@@ -464,6 +480,7 @@ const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?
             // A live card is photographed once it has stopped loading, its
             // error face included.
             image: single !== undefined && singleState?.status !== 'loading',
+            revision: shared.lost.length ? revision : null,
         },
         title: single ? (saved.titles?.[single.id] ?? widgetTitle(single)) : '',
     });
@@ -538,7 +555,7 @@ const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?
                 autoFocus
                 returnFocus={sourceLineOf}
                 onOpenChange={(next) => !next && setInfoCardId(null)}
-                shared={infoWidget && sharedCardAddress(shared, infoWidget.id)}
+                shared={infoWidget && sharedCardAddress(shared, infoWidget.id, live)}
                 snapshot={
                     shared.live
                         ? undefined

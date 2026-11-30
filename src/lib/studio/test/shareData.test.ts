@@ -10,8 +10,11 @@ import { studioShareBody } from '../../chat/sharePayload.ts';
 import { savedCanvasWidgetsOf } from '../../chat/canvas.ts';
 import type { Widget } from '../../chat/widgets.ts';
 import { drawSlotCard } from '../../share/cardLoad.ts';
+import { sharedCardAddress } from '../cardDownload.ts';
 import { cardsToFill, dataCardsOf, refreshLiveCards } from '../liveCards.ts';
 import { readRecordView } from '../slotCards.ts';
+import { valuesTable } from '../widgets.ts';
+import { largeSlotRead } from '../../share/test/fixtures/largeCard.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from './fixtures/component-read.ts';
 import describedChart from './fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
 
@@ -123,6 +126,7 @@ const recordOf = ({
     kind,
     mode,
     title: 'Health spending',
+    revision: 1,
     slots: slots.map((slot) => ({ slot, card: { ...CARD, frame } })),
     payload:
         payload === undefined
@@ -178,9 +182,9 @@ const pageOf = async (
         waitUntil?: (pending: Promise<unknown>) => void;
     } = {},
 ) => {
-    const { view, served } = await readRecordView(deps, record, { ...options, readLive: true });
+    const view = await readRecordView(deps, record, { ...options, readLive: true });
 
-    return { view, section: disclosureOfView(record, view, served) };
+    return { view, section: disclosureOfView(record, view) };
 };
 
 const pageSection = async (deps: { shares: SharesBackend }, record: ShareRecord) =>
@@ -248,18 +252,17 @@ test("a share switched to a snapshot discloses its pinned frame's values, never 
         [[rowAt(2), pinnedCsv(1, MOVED_FRAME)]],
     );
 
-    // A slot still answering F1 under the snapshot record draws nothing.
+    // A slot still answering F1 under the snapshot record draws nothing,
+    // read past the F2 entry the view above stored.
+    nextCache.clear();
     state.reply = () => Response.json(slotBody(1, DATASET_FRAME));
 
     assert.deepEqual(await pageSection(deps, state.record), []);
 });
 
-// A live page reads its slots through the cache, so a second view within
-// the cache's period reads none; a snapshot's reads are its own each view.
-for (const [mode, again] of [
-    ['snapshot', 20],
-    ['live', 0],
-] as const) {
+// A page reads its slots through the cache, so a second view within the
+// cache's period makes no slot request, live or snapshot.
+for (const mode of ['snapshot', 'live'] as const) {
     test(`a cold 20-card ${mode} page reads each slot once on the server and none in the browser`, async () => {
         const ids = Array.from({ length: 20 }, (_, n) => n + 1);
         const record = recordOf({
@@ -281,7 +284,7 @@ for (const [mode, again] of [
 
         const second = await pageOf(deps, record);
 
-        assert.equal(asked.length, 20 + again);
+        assert.equal(asked.length, 20);
         assert.deepEqual(second.section, section);
         assert.deepEqual(second.view.saved.widgets, view.saved.widgets);
         assert.deepEqual(await browserReads(second.view), []);
@@ -390,8 +393,8 @@ for (const [label, record, ids] of [
 ] as const) {
     test(`${label} discloses the data cards its Studio draws`, async () => {
         const { deps } = apisOf({ record, reply: () => Response.json(slotBody(1, DATASET_FRAME)) });
-        const { view, served } = await readRecordView(deps, record);
-        const section = disclosureOfView(record, view, served);
+        const view = await readRecordView(deps, record);
+        const section = disclosureOfView(record, view);
 
         assert.deepEqual(
             section.map(({ id }) => id),
@@ -468,8 +471,14 @@ test('a live card read that misses the page fills the cache, so the next view dr
         ['quick'],
     );
     assert.deepEqual(first.view.drawn, ['quick']);
-    // The late card reads the slot's current card, with no pin.
+    // The drawn card names the card and frame it was drawn from, so its
+    // download serves that frame; the late card reads the slot's current
+    // card, with no pin.
     assert.equal(first.view.pins, undefined);
+    assert.deepEqual(sharedCardAddress(first.view, 'quick')?.pin, {
+        card: CARD,
+        frame: DATASET_FRAME,
+    });
     assert.deepEqual(
         warn.mock.calls.map(({ arguments: [, fields] }) => [fields?.slot, fields?.error]),
         [[2, 'page_deadline']],
@@ -1303,6 +1312,39 @@ test('a snapshot two-slot card share reads the one slot its embed draws, and no 
         fetched.filter((path) => path.endsWith('/history')),
         [],
     );
+});
+
+test("the embed text of a card at the size cap makes no values table, from a read or from the cache, while the card's page draws one", async (t) => {
+    const tables = t.mock.method(valuesTable, 'of');
+    const record = recordOf({ kind: 'card', mode: 'live' });
+    const { deps, asked } = apisOf({
+        record,
+        reply: () => Response.json(largeSlotRead(CARD.component_id, CARD.revision)),
+    });
+
+    for (const read of ['cold', 'cached']) {
+        const response = await embedFallbackResponse(deps, SHARE);
+        const { links, complete } = await response.json();
+
+        assert.deepEqual(
+            { read, links, complete },
+            {
+                read,
+                links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+                complete: true,
+            },
+        );
+    }
+
+    assert.equal(asked.length, 1);
+    assert.equal(tables.mock.callCount(), 0);
+
+    // The page draws the card from the same entry, with its table.
+    const view = await readRecordView(deps, record, { readLive: true });
+
+    assert.deepEqual(view.drawn, ['c1']);
+    assert.equal(asked.length, 1);
+    assert.equal(tables.mock.callCount(), 1);
 });
 
 test('a live card whose read throws a fault of its own is logged and gives the links alone, not complete', async (t) => {

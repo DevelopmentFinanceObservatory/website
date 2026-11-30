@@ -95,6 +95,14 @@ export type CardData = {
     rows: (string | number | null)[][];
 };
 
+/** A card's values as `CardData` holds them, with rows that can be made one
+ *  at a time, each time they are iterated, so a reader that needs only the
+ *  first need not make the rest. A `CardData` is one. */
+export type CardValues = {
+    columns: CardData['columns'];
+    rows: Iterable<CardData['rows'][number]>;
+};
+
 export type KeyNumberWidget = {
     kind: 'key_number';
     id: string;
