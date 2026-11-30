@@ -121,40 +121,39 @@ const PRICE_BASE = new RegExp(
     'i',
 );
 
-// Before a named period: no digit, nor a digit and a dash or slash.
-const BEFORE = String.raw`(?<!\d\s*[-–—/]\s*)(?<!\d)`;
-// After it: no digit, no decade's "s", nor a dash or slash and a digit, so
-// "2015 to 2024-25" and "FY 2015 - 16" name no plain period.
-const AFTER = String.raw`(?!\d|s\b|\s*[-–—/]\s*\d)`;
+// What may come right before a period that ends the heading: a comma, or
+// "in" or "for" ("Aid, 2015", "Aid in 2015", "Aid for 2015 to 2024").
+const LEAD = String.raw`(?:,\s*|\s+(?:in|for)\s+)`;
+// What may join a span's two years: "to", "through" or a dash.
+const JOIN = String.raw`(?:\s+(?:to|through)\s+|\s*[-–—]\s*)`;
+// A word after a leading year that makes the year a boundary or one end of
+// a range ("2015 onwards", "2015 and after", "2015 to date").
+const RANGE_WORD = String.raw`(?:onwards?|and|or|to|through|thru|until|till|up|on|before|after)\b`;
 
-// A year after a fiscal prefix ("FY2015", "FY 2015", "fiscal 2015") is a
-// fiscal year, not a calendar one.
-const FISCAL = String.raw`(?<!\b(?:fy|fiscal)\W{0,2})`;
-// A year after a boundary word ("since 2015", "pre-2015", "by 2015") ends or
-// starts a range without being the period. "From" is one only for a lone
-// year: with a "to" it opens a span.
-const BOUNDARY = String.raw`(?<!\b(?:since|before|after|until|till|by|through|thru|pre|post)\W{0,3})`;
-const FROM = String.raw`(?<!\bfrom\W{0,3})`;
-
-// The pattern of a heading that names exactly `start` to `end`, or `start`
-// alone when they are the same year, as the observation period. Both are
-// four digits.
+// The pattern of a heading that states exactly `start` to `end`, or `start`
+// alone when they are the same year, as its observation period, in one of a
+// few fixed forms. A single year ends the heading after a lead
+// ("Aid, 2015", "Aid in 2015", "Aid for 2015"), stands in brackets at its
+// end ("Aid (2015)"), or opens it before a word that bounds no range
+// ("2015 grants"). A span ends the heading after a lead or in brackets
+// ("Aid, 2015 to 2024", "Aid (2015–2024)"), or as "from 2015 to 2024" or
+// "between 2015 and 2024". Both years are four digits.
 const namedPeriod = (start: string, end: string): RegExp =>
     new RegExp(
         start === end
-            ? `${BEFORE}${FISCAL}${BOUNDARY}${FROM}${start}${AFTER}`
-            : String.raw`${BEFORE}(?:between\s+${start}\s+and\s+|${FISCAL}${BOUNDARY}${start}(?:\s+(?:to|through|until)\s+|\s*[-–—]\s*))${FISCAL}${end}${AFTER}`,
+            ? String.raw`(?:(?:^|${LEAD})${start}|\(${start}\))\s*$|^${start}\s+(?!${RANGE_WORD})[a-z]`
+            : String.raw`(?:(?:^|${LEAD})${start}${JOIN}${end}|\(${start}${JOIN}${end}\)|\bfrom\s+${start}\s+to\s+${end}|\bbetween\s+${start}\s+and\s+${end})\s*$`,
         'i',
     );
 
 /**
  * The summary line of a card's data disclosure: `heading`, then the periods
  * the table spans in brackets. The brackets are left out when the card has
- * none, or when the years in `heading`, all of them, are the window's:
- * its one year, or its first and last joined as a span ("2015 to 2024",
- * "2015–2024", "between 2015 and 2024"). Any other year, a decade, a fiscal
- * year or a price base keeps them, since a repeat costs the reader little
- * and a dropped period costs the only one. The check reads the heading's
+ * none, or when the years in `heading`, all of them, are the window's
+ * and the heading states them as its period in a form `namedPeriod`
+ * accepts. Any other year or form keeps them ("since 2015", "2015 onwards",
+ * "FY 2015", a decade, a price base), since a repeat costs the reader
+ * little and a dropped period costs the only one. The check reads the heading's
  * text, since a title is free text the share or the card wrote, with no
  * period field behind it.
  */
