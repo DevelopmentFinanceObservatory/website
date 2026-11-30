@@ -966,6 +966,45 @@ test("a card's data file with `name` is an attachment of that name and the forma
         assert.equal(response.status, 400, name);
         assert.equal((await response.json()).code, 'request_invalid', name);
     }
+
+    // `bundle` in any form dfo-apis reads as a boolean names the file and
+    // goes on as true or false; any other value is refused before a read.
+    for (const [bundle, forwarded, disposition] of [
+        ['1', 'true', 'attachment; filename="aid-flows.zip"'],
+        ['yes', 'true', 'attachment; filename="aid-flows.zip"'],
+        ['TRUE', 'true', 'attachment; filename="aid-flows.zip"'],
+        ['0', 'false', 'attachment; filename="aid-flows.csv"'],
+        ['junk', null, null],
+    ] as const) {
+        const asked: (string | null)[] = [];
+        const deps = fileDeps(file);
+        const response = await slotDataResponse(
+            {
+                shares: {
+                    ...deps.shares,
+                    fetch: async (input, init) => {
+                        asked.push(new URL(String(input)).searchParams.get('bundle'));
+
+                        return deps.shares.fetch(input, init);
+                    },
+                },
+            },
+            'Ab3dEf7h',
+            new URLSearchParams({ slot: '1', name: 'aid-flows', bundle }),
+            checkPin,
+        );
+
+        if (forwarded === null) {
+            assert.equal(response.status, 400, bundle);
+            assert.equal((await response.json()).code, 'request_invalid', bundle);
+            assert.deepEqual(asked, [], bundle);
+            continue;
+        }
+
+        assert.equal(response.status, 200, bundle);
+        assert.equal(response.headers.get('content-disposition'), disposition, bundle);
+        assert.equal(asked.at(-1), forwarded, bundle);
+    }
 });
 
 // An export body that records each pull and ends after `chunks`, or with

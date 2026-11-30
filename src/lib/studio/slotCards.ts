@@ -702,6 +702,13 @@ export const slotPinOfQuery = (query: URLSearchParams): { pin: SlotPin | null } 
 // card's position after a hyphen where the artifact has more than one.
 const FILE_NAME = /^[a-z0-9][a-z0-9-]{0,127}$/;
 
+// The `bundle` values dfo-apis reads as a boolean, in any case: FastAPI
+// parses a `bool` query parameter through pydantic, which takes these.
+const BUNDLE_VALUES = new Map([
+    ...['1', 'true', 't', 'yes', 'y', 'on'].map((value) => [value, true] as const),
+    ...['0', 'false', 'f', 'no', 'n', 'off'].map((value) => [value, false] as const),
+]);
+
 /** The 400 `request_invalid` of a query that names some of the pin values
  *  and not the others (`slotPinOfQuery` null). */
 export const pinInvalidResponse = (): Response =>
@@ -1010,7 +1017,10 @@ const timeBounded = (
  * both explicitly, so the file is the one the browser asked for. dfo-apis
  * refuses a format or bundle it cannot write (JSON as a bundle, or an
  * unknown format) with 400, and any refusal answers as `readFailureResponse`
- * maps it. With `name`, the file is served as an attachment named `name`
+ * maps it. `bundle` takes the values dfo-apis reads as a boolean
+ * (`1`, `true`, `yes`, `on` and their opposites, in any case) and goes on as
+ * `true` or `false`; any other value is 400 `request_invalid`. With `name`,
+ * the file is served as an attachment named `name`
  * with the format's extension, or `.zip` for a bundle, so a Library page's
  * link saves every format under its CSV's name; a `name` outside
  * lower-case letters, digits and hyphens is 400 `request_invalid`. The file
@@ -1052,8 +1062,13 @@ export const slotDataResponse = async (
         );
     }
 
+    const bundle = BUNDLE_VALUES.get((query.get('bundle') ?? 'true').toLowerCase());
+
+    if (bundle === undefined) {
+        return requestInvalidProblem('Give bundle as true or false.', undefined, NO_STORE);
+    }
+
     const format = query.get('format') ?? 'csv';
-    const bundle = query.get('bundle') ?? 'true';
     // A streamed file's deadline is a timer cleared once its headers arrive,
     // and its controller stops the body's read once the body stalls.
     const streamed = whole ? null : new AbortController();
@@ -1077,7 +1092,7 @@ export const slotDataResponse = async (
 
         const upstream = await readSlotFile(shares, shareId, slot, {
             format,
-            bundle,
+            bundle: String(bundle),
             pin,
             stream: streamed !== null,
         });
@@ -1089,7 +1104,7 @@ export const slotDataResponse = async (
         if (name !== null) {
             headers.set(
                 'content-disposition',
-                `attachment; filename="${name}.${bundle === 'true' ? 'zip' : format}"`,
+                `attachment; filename="${name}.${bundle ? 'zip' : format}"`,
             );
         }
 
