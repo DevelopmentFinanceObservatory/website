@@ -1,7 +1,7 @@
 # Signed-in MCP Access With OAuth: Early Design and Requirements
 
 [Issue #176][issue] · [Development Finance Observatory][DFO] \
-Last modified: 2026-11-25 \
+Last modified: 2026-11-29 \
 Author: Claude (Claude Code) for Sef Kloninger \<<sefklon@gmail.com>\>
 
 This document explores how the MCP server could let users sign in. It's aim is to explore a few requirements and implementation decisions to inform a more thorough design. It records what the main MCP clients support, proposes a direction, and lists the decisions and checks needed before a full design. The sizing is an estimate to plan against, not a commitment. This is a follow-in project after [API keys][api-keys].
@@ -39,7 +39,7 @@ Interactive use, through Studio or through an AI assistant over MCP, would work 
 
 ## Proposal
 
-`/mcp` would stay open to signed-out use up to an anonymous allowance. Past it, the proxy would answer with an OAuth challenge (HTTP 401 and `WWW-Authenticate`). A client that handles the challenge would sign the user in with a DFO account and repeat the call, which would then count against the account. From then on, every call from that client would be made as the account, with its own, higher limits.
+`/mcp` would stay open to signed-out use up to an anonymous allowance. Past it, the proxy would answer with an OAuth challenge (HTTP 401 and `WWW-Authenticate`). A client that handles the challenge would sign the user in with their DFO account, the one the website uses, through its email-code sign-in, and repeat the call, which would then count against the account. From then on, every call from that client would be made as the account, with its own, higher limits.
 
 There would be one URL, `https://developmentfinance.org/mcp`, so existing users would have nothing to change.
 
@@ -55,14 +55,17 @@ Better Auth plugins would serve as the authorization server inside the website. 
 | Client registration | Client ID Metadata Documents (CIMD) first, with one admin-registered public client for clients without CIMD. Dynamic Client Registration (DCR) stays off unless Le Chat needs it. See [Registration][]. |
 | Resource-server helpers | Better Auth's plugins would issue the tokens and serve the metadata. The proxy would verify tokens with `jose`, because `@better-auth/mcp`'s `requireMcpAuth` challenges every request without a token and owns the response. See [Token check][]. |
 | Better Auth upgrade | Raise `better-auth` and `@better-auth/api-key` from 1.7.7 to 1.7.28. No change between those versions touches a feature the site uses, and the type check and all 3,355 tests pass at 1.7.26 and 1.7.28. 1.7.27 adds CIMD fixes this work needs. |
-| Signed-in limits | A per-minute limit and a daily cap per user, as API keys have per key. MCP use would spend its own counters and leave the account's API quota untouched. |
+| Signed-in limits | A per-minute limit per user, set high enough to protect only the backend, with no daily cap. MCP use would spend its own counters and leave the account's API quota untouched. |
 | Cloudflare | Checked on dev before production. See [Rollout][]. |
+| Operator view | Each user's MCP usage, and an adjustable per-user limit, in the User management view (#142). Enforcement already needs a per-user counter; the view needs usage kept beyond the counter's window. |
+| Setup guides | One guide per committed client (Claude, ChatGPT, Gemini and Le Chat) in the connect docs. |
+| Sign-in without a local browser | A client feature, such as a `--no-browser` option, carried as a user story. The slice has no server work for it. A device-code flow, or `dfo_` keys on `/mcp` (decision 5), would be follow-ons. |
 
 ## Decisions needed
 
 1. **What the anonymous allowance counts, and how the shared Claude range is treated.** The challenge would fire when an anonymous allowance runs out, and the anonymous `/mcp` limit is per minute only. A daily anonymous allowance per address is the natural trigger, but every claude.ai, Claude Desktop and ChatGPT user calls from the vendor's addresses, not their own. A per-address daily cap would therefore ask Claude users to sign in once all Claude users together had spent it. The options are set out in [The anonymous allowance][]. The number needs current `/mcp` logs: calls per address per day, and the share from `160.79.104.0/21`.
 2. **The unit.** One question to an assistant makes several tool calls (`search`, `describe`, `get_data`, `aggregate`). Count every `tools/call`, or only the data-returning tools, with `search`, `describe` and `get_skill` free?
-3. **The signed-in numbers.** The per-minute limit (`user.api_rate_limit` defaults to 600, which is high for MCP) and the daily cap, and whether an admin can raise them per user as they can for the API quota.
+3. **The signed-in number.** The per-minute limit, set high enough to protect only the backend (`user.api_rate_limit` defaults to 600). Operators adjust it per user in the User management view, as they can for the API quota.
 4. **How to recognise ChatGPT.** ChatGPT starts sign-in from a tool result carrying `_meta["mcp/www_authenticate"]`, not from a 401, so supporting it needs a ChatGPT form of the challenge. The proxy could recognise ChatGPT by `clientInfo.name` or by its egress range; both are hints. See [Sign-in after a 401][].
 5. **API keys on `/mcp` for command-line clients.** Gemini CLI, Codex, Cursor and Claude Code can all send a fixed header. Accepting `dfo_` keys on `/mcp` would give those users a signed-in path that works whatever their client's OAuth support. `api-keys.md` says `/mcp` ignores keys, so this is a product choice.
 6. **DCR for Le Chat.** Mistral documents DCR as Le Chat's registration method. A pre-registered client is reported to work, undocumented. If the client tests show Le Chat needs DCR, the authorization server would turn it on, with rate limits on registration and cleanup of unused clients.
@@ -129,7 +132,7 @@ What follows from the table:
 | Token | Result |
 | --- | --- |
 | None, or an opaque or `dfo_` token | Anonymous, counted against the address |
-| Valid | Counted against the account: its MCP per-minute limit, then its MCP daily cap. Never counted against the address. |
+| Valid | Counted against the account's MCP per-minute limit. Never counted against the address. |
 | Invalid, expired or revoked | 401 `invalid_token` with `resource_metadata`, so the client refreshes or signs in again. It never falls back to anonymous, which would hide a revocation. |
 | Token store or keys unavailable | Anonymous, as `keyVerifier.ts` fails open for keys |
 
@@ -165,15 +168,15 @@ The proposal is the first option, with the number taken from `/mcp` logs.
 There would be two kinds of refusal:
 
 - **Sign-in.** The anonymous allowance is used up. Sign-in helps, so the answer would be the 401 challenge above.
-- **Limit.** A per-minute burst, anonymous or signed in, or a signed-in daily cap. Sign-in cannot help, so these would never be 401, which would send a signed-in user round the sign-in flow again.
+- **Limit.** A per-minute burst, anonymous or signed in. A signed-in user cannot fix it by signing in, so it would never be 401, which would send them round the sign-in flow again.
 
 The proxy refuses an over-limit `/mcp` call with an HTTP 429. A limit refusal on `tools/call` would become a 200 JSON-RPC result with `isError: true`. Claude passes tool-error text to the model as the tool result (documented, [lazy authentication][claude-lazy]). No client vendor documents what it does with a 429 on `tools/call`; users report raw transport errors, and one report describes an agent repeating a refused call until its quota was gone. The GitHub, Notion and Exa MCP servers return limits as tool errors in the same way ([GitHub][gh-mcp], [Notion][notion], [Exa][exa]). The MCP specification's 2025-06-18 revision shows a tool error for an upstream rate limit; later revisions keep only the rule that servers must rate-limit tool calls ([spec 2025-06-18: tools][spec-tools-0618]).
 
 Each limit refusal would carry:
 
-- One or two sentences addressed to the user, which the model can relay as written: whose limit, when it resets, "do not retry until then", and the way out. The tone would follow Studio's: short, second person, a next step, and "It's free" where sign-in is offered.
-- The reset as a time ("resets at 00:00 UTC, in about 5 h 20 min") for daily limits and as a wait ("try again in 40 seconds") for per-minute ones. A model cannot work out the time remaining by itself.
-- Machine fields in `_meta["org.developmentfinance/limit"]`: `code` (`rate_limited` or `allowance_exhausted`, the API's problem codes), `scope` (`address` or `account`), `retryable`, `retry_after_seconds` and `resets_at`.
+- One or two sentences addressed to the user, which the model can relay as written: whose limit, how long to wait, "do not retry until then", and the way out. The tone would follow Studio's: short, second person, a next step, and "It's free" where sign-in is offered.
+- The wait as a number of seconds ("try again in 40 seconds"). A model cannot work out the time remaining by itself.
+- Machine fields in `_meta["org.developmentfinance/limit"]`: `code` (`rate_limited`, one of the API's problem codes), `scope` (`address` or `account`), `retryable` and `retry_after_seconds`.
 - `Retry-After` and the `RateLimit-*` headers.
 
 The proxy would build these results itself, so they would follow the protocol version the client negotiated. Revision 2026-07-28 results carry `resultType`, and some clients accept only `text/event-stream`. A request the proxy cannot read as a single `tools/call` would keep the 429 problem document.
@@ -188,7 +191,7 @@ The website would run the authorization server with Better Auth 1.7.28:
 - The issuer would be `https://developmentfinance.org/api/auth`. The metadata documents live at root `.well-known` paths outside the `/api/auth/[...all]` route, so Next routes under `src/app/.well-known/` would serve them: `oauth-authorization-server/api/auth` through `oauthProviderAuthServerMetadata(auth)`, and `oauth-protected-resource` and `oauth-protected-resource/mcp` by forwarding to `auth.handler`. Both resource metadata paths would be served, because ChatGPT reads the path-suffixed one.
 - Access tokens would last 15 minutes, which bounds how long a revoked grant keeps working. The proxy's account lookup, cached for 60 seconds as `keyVerifier.ts` caches keys, would catch deleted users sooner.
 - New tables in `db/auth-schema.ts`: `jwks`, `oauthClient`, `oauthResource`, `oauthClientResource`, `oauthAccessToken`, `oauthRefreshToken`, `oauthConsent` and `oauthClientAssertion`, with their migration.
-- A consent page that resumes the authorize request after sign-in, through `safeNext` in `src/lib/auth/nextPath.ts`.
+- A consent page that resumes the authorize request after the site's email-code sign-in, through `safeNext` in `src/lib/auth/nextPath.ts`.
 - A "Connected apps" panel to list and revoke grants, beside the API keys panel, and an admin view.
 
 ### Token check
@@ -207,20 +210,19 @@ Better Auth issues a JWT only when the client sends `resource`; otherwise the to
 | M4 | Signed in after M3 | The repeated call counts against the account | None in claude.ai and Claude Desktop. Other clients need the user to ask again |
 | M5 | Signed in, within limits | The call passes through, counted against the account; dfo-ai logs a `user:` caller | None |
 | M6 | Signed in, over the per-minute limit | 200, `isError`, `rate_limited`, scope `account` | "You're sending DFO requests faster than your account allows. Wait {n} seconds and carry on." |
-| M7 | Signed in, daily cap reached | 200, `isError`, `allowance_exhausted`, scope `account` | "You've used today's {N} DFO calls. Your allowance resets at 00:00 UTC (in about {h} h {m} min). Do not retry before then." |
-| M8 | Token expired | 401 `invalid_token` | None: Claude refreshes and repeats the call |
-| M9 | Grant revoked or refresh refused | 401 `invalid_token`; the token endpoint answers `invalid_grant` | Claude: the Connect card. Claude Code: "run /mcp". Body: "Your DFO sign-in has ended. Sign in again to continue." |
-| M10 | Token for another audience or issuer, or a bad signature | 401 `invalid_token` | As M9 |
-| M11 | Kill switch off | Tokens ignored; at the anonymous allowance, a limit refusal with no challenge | "This network has used today's free DFO calls. Try again after 00:00 UTC. Signing in is unavailable right now." |
-| M12 | Counter store unavailable | The in-memory fallback (`limitFallback.ts`), as for every anonymous count | None |
+| M7 | Token expired | 401 `invalid_token` | None: Claude refreshes and repeats the call |
+| M8 | Grant revoked or refresh refused | 401 `invalid_token`; the token endpoint answers `invalid_grant` | Claude: the Connect card. Claude Code: "run /mcp". Body: "Your DFO sign-in has ended. Sign in again to continue." |
+| M9 | Token for another audience or issuer, or a bad signature | 401 `invalid_token` | As M9 |
+| M10 | Kill switch off | Tokens ignored; at the anonymous allowance, a limit refusal with no challenge | "This network has used today's free DFO calls. Try again after 00:00 UTC. Signing in is unavailable right now." |
+| M11 | Counter store unavailable | The in-memory fallback (`limitFallback.ts`), as for every anonymous count | None |
 
 Acceptance, in each committed client (claude.ai, Claude Desktop, Claude Code, ChatGPT, Gemini CLI and Le Chat):
 
 - M1 to M3: anonymous use works up to the allowance, and the user is then offered sign-in, either by the client itself or by text that names the client's own steps.
 - M3 to M5: the user can sign in with a DFO account, and later calls count against the account at its limits, with a `user:` caller in dfo-ai's logs. In claude.ai and Claude Desktop the refused call succeeds without the user asking again, and is not counted twice.
-- M6 and M7: a signed-in user is never sent to sign in again, and the call spends nothing on the address's counters or the account's API quota.
-- M8 to M10: no expired, revoked or foreign token is served as anonymous.
-- M11: no response carries `WWW-Authenticate`, and no OAuth route answers.
+- M6: a signed-in user is never sent to sign in again, and the call spends nothing on the address's counters or the account's API quota.
+- M7 to M9: no expired, revoked or foreign token is served as anonymous.
+- M10: no response carries `WWW-Authenticate`, and no OAuth route answers.
 
 ## Verification before the build
 
@@ -248,7 +250,7 @@ The clients: claude.ai, Claude Desktop, Claude Code (interactive and `-p`), Chat
 
     Any rule that does would be changed to skip these paths before production.
 4. Production with the switch on, watching sign-in starts and completions, `oauth` identity counts, 401 challenges by outcome, and limit refusals.
-5. The connect docs would list the sign-in steps per client.
+5. The connect docs would carry a setup guide for each committed client, with its sign-in steps.
 
 The runbook would cover turning the switch off, revoking a grant from the admin view, and rotating the signing key (the `jwt()` plugin keeps old keys for 30 days).
 
@@ -261,23 +263,24 @@ The runbook would cover turning the switch off, revoking a grant from the admin 
 | Plugins (mcp, jwt, cimd), scopes, token lifetimes, tables and migration, signing key | website | 3 |
 | Discovery routes and CORS | website | 1 |
 | Consent page, resuming sign-in, tests | website | 2.5 |
-| Proxy: token check, `oauth` identity, per-user minute and daily counts, 401 challenge, header stripping, kill switch, logging, tests | website | 4 |
+| Proxy: token check, `oauth` identity, per-user minute counts, 401 challenge, header stripping, kill switch, logging, tests | website | 3.5 |
 | Anonymous daily allowance on `/mcp`, with its number from the logs | website | 1.5 |
 | Limit refusals as tool results, version-aware, and ChatGPT's form of the challenge | website, ai | 2.5 |
 | Public client for Gemini CLI and Le Chat | website | 0.5 |
 | Opaque-token lookup, if the client tests need it | website | 0.5 |
 | Confirm the `user:` caller reaches dfo-ai, with a test | ai | 0.5 |
 | Connected apps panel and admin view | website | 3 |
-| Connect docs with steps per client | docs, ai | 1.5 |
+| Per-user MCP usage record, with usage and limit controls in the User management view (#142) | website | 2 |
+| Setup guides for Claude, ChatGPT, Gemini and Le Chat | docs, ai | 1.5 |
 | Cross-client testing | all | 3 |
 | Hardening: rate limits on `/api/auth/oauth2/*` | website | 1 |
 | Rollout, Cloudflare checks, runbook, monitoring | website | 1.5 |
-| **Total** | | **about 28 (24 to 32), size L** |
+| **Total** | | **about 29 (25 to 33), size L** |
 | DCR, if Le Chat needs it: registration limits and cleanup | website | 2 |
 
 Against the issue's 22 days: the upgrade and the CIMD fetch hardening shrink, since the type check, the tests and Better Auth's SSRF-safe fetch cover most of them. The single URL adds work: the token check sits on the anonymous path, `/mcp` needs a daily anonymous allowance, and refusals become tool results. Client verification and the public client are new.
 
-A first slice of about 20 days would cover client verification, the upgrade, the plugins, discovery, the consent page, the proxy check with the 401 challenge, the anonymous daily allowance, ChatGPT's form of the challenge, and the public client, tested with all four committed clients. Limit refusals would stay HTTP 429 and an admin would revoke grants. The second slice would add tool-result refusals, the panel, the connect docs, and the remaining hardening.
+A first slice of about 20 days would cover client verification, the upgrade, the plugins, discovery, the consent page, the proxy check with the 401 challenge, the anonymous daily allowance, ChatGPT's form of the challenge, and the public client, tested with all four committed clients. Limit refusals would stay HTTP 429 and an admin would revoke grants. The second slice would add tool-result refusals, the panel, the operator usage view, the setup guides, and the remaining hardening.
 
 ## Risks
 
