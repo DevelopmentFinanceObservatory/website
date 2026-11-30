@@ -523,6 +523,17 @@ export const sameCardIds = (ids: readonly string[], cardIds: readonly string[]):
 };
 
 /**
+ * Runs `create`, which makes the share at dfo-apis, only when `cardIds` pass
+ * `sameCardIds` against `ids`. Null when they do not, with `create` never
+ * called, so a mismatch leaves no share behind.
+ */
+export const createIfCardsMatch = async <Created>(
+    ids: readonly string[],
+    cardIds: readonly string[],
+    create: () => Promise<Created>,
+): Promise<Created | null> => (sameCardIds(ids, cardIds) ? create() : null);
+
+/**
  * What the Library copies from the cards an artifact of `kind` shows, which
  * is every source they credit, each once by name, and, for an artifact of
  * one card, the steps it was made by, each with its verb and object as

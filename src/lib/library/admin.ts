@@ -33,6 +33,7 @@ import { allPeriodsFixed, type CardRefs } from './periods';
 import { type LibraryView, libraryViewOf } from './switch';
 import {
     type ArtifactText,
+    createIfCardsMatch,
     keyedCites,
     publishedCards,
     publishedCite,
@@ -41,7 +42,6 @@ import {
     readEdit,
     readPublish,
     readReplacement,
-    sameCardIds,
     topicLabel,
 } from './publish';
 import {
@@ -293,10 +293,10 @@ const WITHDRAWAL_RETRY = {
  * sources and steps come from the cards that share shows. A text card is
  * refused, since the Library has no kind for it. A publish whose cards are
  * not the data cards the share's page shows, one for one (`sameCardIds`),
- * answers 409 `cards_mismatch`, since its citations name the cards by id.
- * When the row is not stored, because of that refusal, a try with the same
- * key stored first, a topic has gone, another publish took the chosen slug
- * or the insert failed, the new share is taken down.
+ * answers 409 `cards_mismatch` before any share is made, since its citations
+ * name the cards by id. When the row is not stored, because a try with the
+ * same key stored first, a topic has gone, another publish took the chosen
+ * slug or the insert failed, the new share is taken down.
  */
 export const publish = async (request: Request): Promise<Response> => {
     const { refusal, admin } = await gate(request, true);
@@ -381,18 +381,6 @@ export const publish = async (request: Request): Promise<Response> => {
         return publishRefusal(share);
     }
 
-    let created: { id: string; writeToken: string };
-
-    try {
-        created = await makeTokenShare(request.headers, share);
-    } catch (error) {
-        if (error instanceof SharesError) {
-            return publishRefusal(sharesRefusal(error));
-        }
-
-        throw error;
-    }
-
     const today = new Date().toISOString().slice(0, 10);
     const cards = shown.flatMap((card) =>
         card.kind === 'text'
@@ -405,12 +393,24 @@ export const publish = async (request: Request): Promise<Response> => {
                   },
               ],
     );
-    const views = cards.flatMap(({ view }) => (view ? [view] : []));
-    const backing = { shareId: created.id, writeToken: created.writeToken };
     const shownIds = createdDataCardIds(share);
     const cardIds = cards.map(({ card }) => card.id);
 
-    if (!sameCardIds(shownIds, cardIds)) {
+    let created: { id: string; writeToken: string } | null;
+
+    try {
+        created = await createIfCardsMatch(shownIds, cardIds, () =>
+            makeTokenShare(request.headers, share),
+        );
+    } catch (error) {
+        if (error instanceof SharesError) {
+            return publishRefusal(sharesRefusal(error));
+        }
+
+        throw error;
+    }
+
+    if (!created) {
         console.error(
             JSON.stringify({
                 severity: 'WARNING',
@@ -421,10 +421,12 @@ export const publish = async (request: Request): Promise<Response> => {
                 published: cardIds,
             }),
         );
-        await dropShare(request.headers, backing, admin.id);
 
         return cardsMismatch();
     }
+
+    const views = cards.flatMap(({ view }) => (view ? [view] : []));
+    const backing = { shareId: created.id, writeToken: created.writeToken };
 
     let made: Awaited<ReturnType<typeof insertArtifact>>;
 

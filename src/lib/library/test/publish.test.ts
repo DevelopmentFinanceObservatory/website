@@ -5,6 +5,7 @@ import type { CardInfo } from '../../chat/widgets.ts';
 import { cardCreditsOf } from '../../share/cardFacts.ts';
 import type { PanelView } from '../../studio/descriptionBlocks.ts';
 import {
+    createIfCardsMatch,
     freeSlug,
     keyedCites,
     LIMITS,
@@ -439,4 +440,22 @@ test("a publish's cards must be the share's shown data cards, one for one", () =
 
     // A page that shows one id twice matches no cards.
     assert.equal(sameCardIds(['debt', 'debt'], ['debt', 'debt']), false);
+});
+
+test('a mismatched card set makes no share at the remote, a matching one does', async () => {
+    const calls: string[] = [];
+    const create = async () => {
+        calls.push('create');
+
+        return { id: 'Share001' };
+    };
+
+    assert.equal(await createIfCardsMatch(['debt', 'spend'], ['debt'], create), null);
+    assert.equal(await createIfCardsMatch(['debt', 'spend'], ['debt', 'debt'], create), null);
+    assert.deepEqual(calls, []);
+
+    assert.deepEqual(await createIfCardsMatch(['debt', 'spend'], ['spend', 'debt'], create), {
+        id: 'Share001',
+    });
+    assert.deepEqual(calls, ['create']);
 });
