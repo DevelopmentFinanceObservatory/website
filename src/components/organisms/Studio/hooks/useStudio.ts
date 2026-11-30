@@ -102,7 +102,8 @@ export type StudioProps = {
     // are, each on the card and frame `pins` names. `slots` names the slot
     // that draws each card, whose rows a download serves.
     // `servedAt` is when each snapshot card's slot began to show its data,
-    // and `createdAt` when the share was made.
+    // `createdAt` when the share was made, and `citeAs` the absolute address
+    // a snapshot card's citation names (`SharedView.citeAs`).
     shared?: {
         id: string;
         kind: ShareKind;
@@ -115,6 +116,7 @@ export type StudioProps = {
         slots?: Record<string, number>;
         servedAt?: Record<string, string>;
         createdAt?: string;
+        citeAs: string;
     };
     // /studio/<id>: the conversation to open on arrival (a refresh, a link
     // from history, a fresh fork).

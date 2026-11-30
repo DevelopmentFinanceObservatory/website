@@ -143,7 +143,7 @@ const ClassicShell = () => {
                 snapshot={
                     shared?.live === false
                         ? {
-                              id: shared.id,
+                              citeAs: shared.citeAs,
                               servedAt: infoWidget ? shared.servedAt?.[infoWidget.id] : undefined,
                           }
                         : undefined

@@ -66,7 +66,10 @@ const pinned = (frame: Frame, query: Record<string, string> = {}) =>
 
 // The CSV route's answer to `href`, a link of the page.
 const csvOf = (shares: SharesBackend, href: string, { open = true }: { open?: boolean } = {}) =>
-    libraryCsvResponse(shares, artifact, new URL(href, ORIGIN).searchParams, { open });
+    libraryCsvResponse(shares, artifact, new URL(href, ORIGIN).searchParams, {
+        open,
+        citeAs: `${ORIGIN}/library/${artifact.slug}`,
+    });
 const countries = [
     { ref: 'country/KEN', label: 'Kenya', value: 91.127 },
     { ref: 'country/LBR', label: 'Liberia', value: 0 },

@@ -1,5 +1,5 @@
 import type { SlotPin } from '../chat/apisShares.ts';
-import type { SharedView } from './liveCards.ts';
+import type { ReadView } from './liveCards.ts';
 
 /*
  * An embed (/embed/<id>) framed by one of the site's own pages that draws
@@ -120,7 +120,7 @@ export const embedPinsOfQuery = (values: string | string[] | undefined): Record<
 /** `view` with each card `pins` names drawn on its pin by the refresh route
  *  (`SharedView.pins`), for a live share's cards that a slot draws. A
  *  snapshot keeps the pins its record names. */
-export const withEmbedPins = (view: SharedView, pins: Record<string, SlotPin>): SharedView => {
+export const withEmbedPins = (view: ReadView, pins: Record<string, SlotPin>): ReadView => {
     const named = Object.entries(pins).filter(([cardId]) => Object.hasOwn(view.slots, cardId));
 
     return view.live && named.length

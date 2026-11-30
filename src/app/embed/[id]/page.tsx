@@ -10,6 +10,7 @@ import { embedDataView } from '@/lib/events/dataView';
 import { refererHost } from '@/lib/events/referer';
 import { shareViewEvent } from '@/lib/events/shareView';
 import { track } from '@/lib/events/track';
+import { citableAddressOf } from '@/lib/library/citableAddress';
 import { requestCaller } from '@/lib/proxy/caller';
 import {
     EMBED_FOOT_HOST,
@@ -108,7 +109,9 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
         }
     });
 
-    return <EmbedView shared={await sharedView} footHost={footHost} />;
+    const [view, citeAs] = await Promise.all([sharedView, citableAddressOf(row.id)]);
+
+    return <EmbedView shared={{ ...view, citeAs }} footHost={footHost} />;
 };
 
 export default EmbedPage;

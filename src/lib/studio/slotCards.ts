@@ -3,6 +3,7 @@ import {
     readShareHistory,
     readSlotCard,
     readSlotFile,
+    SHARE_ID,
     SharesError,
     type CreateShareBody,
     type ServedEntry,
@@ -45,7 +46,7 @@ import {
     readComponent,
     type LiveBackend,
 } from './liveBackend.ts';
-import { heldDataCard, type SharedView } from './liveCards.ts';
+import { heldDataCard, type ReadView } from './liveCards.ts';
 
 /**
  * The cards of a share held in dfo-apis, as the share pages draw them, and
@@ -402,7 +403,7 @@ const servedSince = async (
 /** A Studio share as `readRecordView` reads it: the view its page passes to
  *  the client, and, for the server alone, the card and frame each drawn
  *  card's read served, by payload id, which its CSV link names. */
-export type RecordView = { view: SharedView; served: Record<string, SlotPin> };
+export type RecordView = { view: ReadView; served: Record<string, SlotPin> };
 
 // What a card's load leaves on the page: the drawn widget, or none.
 const drawnWidget = (load: CardLoad): Widget | null =>
@@ -612,7 +613,7 @@ export const sharedViewOfRecord = async (
     deps: SlotDeps,
     record: ShareRecord,
     options: { deadlineMs?: number } = {},
-): Promise<SharedView> => (await readRecordView(deps, record, options)).view;
+): Promise<ReadView> => (await readRecordView(deps, record, options)).view;
 
 type CardError = { status: 'error'; code: string; retryable?: true };
 
@@ -995,7 +996,10 @@ const timeBounded = (
  * body that keeps coming streams for up to `STREAM_CEILING_MS`, ten
  * minutes from its first read, and then errors and its read is aborted. With `whole`,
  * the deadline covers the whole file, read before it is served, and one cut
- * off answers an error. Two routes serve through `whole`:
+ * off answers an error. A share id outside dfo-apis' form (`SHARE_ID`) is
+ * 404 `not_found` with no read. `onAccepted` runs once the request passes
+ * these checks, as the file's reads start, so a caller starts a read of its
+ * own beside them and none for a refused request. Two routes serve through `whole`:
  * /library/<slug>/data.csv, since its file may be cached publicly, and
  * /s/<id>/data.csv (`shareCsvAlias`), whose file a reader saves as the
  * share's data.
@@ -1005,12 +1009,12 @@ export const slotDataResponse = async (
     shareId: string,
     query: URLSearchParams,
     checkPin: PinCheck,
-    { whole = false }: { whole?: boolean } = {},
+    { whole = false, onAccepted }: { whole?: boolean; onAccepted?: () => void } = {},
 ): Promise<Response> => {
     const slot = slotOfQuery(query.get('slot'));
     const pinned = slotPinOfQuery(query);
 
-    if (slot === null) {
+    if (slot === null || !SHARE_ID.test(shareId)) {
         return notFound();
     }
 
@@ -1049,6 +1053,8 @@ export const slotDataResponse = async (
         ...deps.shares,
         signal: streamed?.signal ?? AbortSignal.timeout(EXPORT_DEADLINE_MS),
     };
+
+    onAccepted?.();
 
     try {
         const refused = pin && (await checkPin(shares, slot, pin));

@@ -75,7 +75,7 @@ import {
     slotDataResponse,
     slotPinOfQuery,
 } from '../studio/slotCards.ts';
-import { DFO_ORGANIZATION, SITE_NAME, SITE_ORIGIN } from '../site.ts';
+import { DFO_ORGANIZATION, SITE_NAME } from '../site.ts';
 import {
     clip,
     DESCRIPTION_MAX,
@@ -1039,15 +1039,15 @@ const PIN_NAMES = ['component_id', 'revision', 'spec_id', 'content_version'];
  * refusal the cache holds, the
  * share's or a card load's, answers as `storedRefusalResponse` maps it, and every other refusal
  * and failed read as `readFailureResponse` maps it. A card the share does not show is 404. A
- * served file is named after the artifact, and its `Link` header names the artifact's page as
- * the address to cite. An open Library's file is cached publicly for `REVALIDATE_SECONDS`. An admin's
- * preview is not stored.
+ * served file is named after the artifact, and its `Link` header names `citeAs` as the address
+ * to cite: the share's one citable address (`citableAddress` in ./citableAddress.ts). An open
+ * Library's file is cached publicly for `REVALIDATE_SECONDS`. An admin's preview is not stored.
  */
 export const libraryCsvResponse = async (
     backend: SharesBackend,
     artifact: Pick<LibraryArtifact, 'slug' | 'shareId'>,
     query: URLSearchParams,
-    { open }: { open: boolean },
+    { open, citeAs }: { open: boolean; citeAs: string },
 ): Promise<Response> => {
     const { shareId } = artifact;
     const pinned = slotPinOfQuery(query);
@@ -1130,7 +1130,7 @@ export const libraryCsvResponse = async (
             'Content-Type': 'text/csv; charset=utf-8',
             'Content-Disposition': `attachment; filename="${name}.csv"`,
             'Cache-Control': open ? OPEN_CACHE : 'no-store',
-            Link: `<${new URL(artifactPath(artifact.slug), SITE_ORIGIN).href}>; rel="cite-as"`,
+            Link: `<${citeAs}>; rel="cite-as"`,
         },
     });
 };

@@ -543,7 +543,7 @@ const EmbedView = ({ shared, footHost = false }: { shared: SharedView; footHost?
                     shared.live
                         ? undefined
                         : {
-                              id: shared.id,
+                              citeAs: shared.citeAs,
                               servedAt: infoWidget ? shared.servedAt[infoWidget.id] : undefined,
                           }
                 }
