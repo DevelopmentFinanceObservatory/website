@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server';
 
 import { slotDepsFor } from '@/lib/chat/shareStore';
-import { cachedPinCheck } from '@/lib/library/chartData';
+import { cachedPinCheck } from '@/lib/share/cachedReads';
 import { slotDataResponse } from '@/lib/studio/slotCards';
 
 type Context = { params: Promise<{ id: string; cardId: string }> };
@@ -12,7 +12,7 @@ type Context = { params: Promise<{ id: string; cardId: string }> };
 // they arrive: on the frame the slot serves now, or, with all four
 // pin values, on that card and frame, checked against every card the share's
 // page draws from a slot through the share's cached card loads
-// (`cachedPinCheck` in src/lib/library/chartData). Public, like
+// (`cachedPinCheck` in src/lib/share/cachedReads). Public, like
 // the link itself; 404 without a slot. See `slotDataResponse` in
 // src/lib/studio/slotCards.
 export const GET = async (request: NextRequest, { params }: Context) => {

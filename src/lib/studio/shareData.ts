@@ -31,7 +31,7 @@ import {
     type DisclosedCard,
     pinnedCsvHref,
 } from '../share/cardDisclosure.ts';
-import { cachedPinCheck } from '../library/chartData.ts';
+import { cachedPinCheck } from '../share/cachedReads.ts';
 import { dataCardsOf, type ReadView } from './liveCards.ts';
 import { slotDataResponse, type SlotDeps } from './slotCards.ts';
 
