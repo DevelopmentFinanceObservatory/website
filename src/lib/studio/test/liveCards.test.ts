@@ -19,7 +19,7 @@ import {
     LIVE_CLIENT_CODES,
     LIVE_REFRESH_CONCURRENCY,
     liveCardFailure,
-    leftOutOf,
+    faceCaveatsOf,
     liveFailureKind,
     type LiveCardOutcome,
     type LiveDeps,
@@ -666,7 +666,7 @@ test('a card names what its data left out wherever it is shown', () => {
         Object.fromEntries(
             view.saved.widgets
                 .filter((widget) => widget.kind !== 'text')
-                .map((widget) => [widget.id, leftOutOf(widget.info)]),
+                .map((widget) => [widget.id, faceCaveatsOf(widget.info)]),
         );
     const view = (mode: string | null) => sharedViewOf({ ...row('canvas', mode), data: withGap });
 
@@ -677,7 +677,7 @@ test('a card names what its data left out wherever it is shown', () => {
         cmp_stat: [],
         cmp_table: [],
     });
-    assert.deepEqual(leftOutOf(undefined), []);
+    assert.deepEqual(faceCaveatsOf(undefined), []);
     // A live share holds its cards back, so each is drawn with the line of
     // its current answer instead.
     assert.deepEqual(leftOutBy(view('live')), { cmp_chart: [], cmp_stat: [], cmp_table: [] });

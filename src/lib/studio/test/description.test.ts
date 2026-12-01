@@ -37,7 +37,7 @@ import {
     logRefusedDescriptions,
     panelViewOf as panelViewOn,
 } from '../infoPanel.ts';
-import { leftOutOf, widgetFromLiveCard } from '../liveCards.ts';
+import { faceCaveatsOf, widgetFromLiveCard } from '../liveCards.ts';
 import { describedBy, payloadDescription } from '../payload.ts';
 import { reviseWidget, widgetFromComponent } from '../widgets.ts';
 import type { ComponentCreated, ComponentRevised, FactSummary } from '../wire.ts';
@@ -1573,11 +1573,13 @@ test("the card face reads a described card's coverage gaps and a legacy card's l
     const quotient = vectorInput('description-computed-quotient.json');
     const [coverageGap] = quotient['caveats'] as { text: string }[];
     const stepped = { kind: 'break_in_series', text: 'Step s2 left out 2019.', step: 's2' };
+    const estimated = { kind: 'estimated', text: 'Some values are estimates.' };
+    const summed = { kind: 'reporters_summed', text: 'Reporters report each other.' };
 
     // A provisional value, or a break a step names, stays in More Info.
-    assert.deepEqual(leftOutOf({ description: provisional, leftOut: ['ignored'] }), []);
+    assert.deepEqual(faceCaveatsOf({ description: provisional, leftOut: ['ignored'] }), []);
     assert.deepEqual(
-        leftOutOf({
+        faceCaveatsOf({
             description: described({
                 ...quotient,
                 caveats: [...(quotient['caveats'] as unknown[]), stepped],
@@ -1585,10 +1587,20 @@ test("the card face reads a described card's coverage gaps and a legacy card's l
         }),
         [coverageGap!.text],
     );
-    assert.deepEqual(leftOutOf({ leftOut: ['No 2024 value for Ghana.'] }), [
+    // An estimate stays in More Info; summed reporters show beside the figure.
+    assert.deepEqual(
+        faceCaveatsOf({
+            description: described({
+                ...quotient,
+                caveats: [...(quotient['caveats'] as unknown[]), estimated, summed],
+            }),
+        }),
+        [coverageGap!.text, summed.text],
+    );
+    assert.deepEqual(faceCaveatsOf({ leftOut: ['No 2024 value for Ghana.'] }), [
         'No 2024 value for Ghana.',
     ]);
-    assert.deepEqual(leftOutOf(null), []);
+    assert.deepEqual(faceCaveatsOf(null), []);
 });
 
 test('the card face adds the label of a served partial or projected period, and none for a held-back one', () => {
@@ -1604,17 +1616,24 @@ test('the card face adds the label of a served partial or projected period, and 
     };
 
     assert.deepEqual(
-        leftOutOf({ leftOut: ['No 2024 value for Ghana.'], held: [entry], dataThrough: '2024' }),
+        faceCaveatsOf({
+            leftOut: ['No 2024 value for Ghana.'],
+            held: [entry],
+            dataThrough: '2024',
+        }),
         ['2025 partial: 0.1% of 2024 value reported', 'No 2024 value for Ghana.'],
     );
     assert.deepEqual(
-        leftOutOf({
+        faceCaveatsOf({
             held: [{ ...entry, status: 'projected', start: '2026', end: '2030' }],
             dataThrough: '2025',
         }),
         ['Reported to 2025 · projected 2026 to 2030'],
     );
-    assert.deepEqual(leftOutOf({ held: [{ ...entry, served: false }], dataThrough: '2024' }), []);
+    assert.deepEqual(
+        faceCaveatsOf({ held: [{ ...entry, served: false }], dataThrough: '2024' }),
+        [],
+    );
 });
 
 test('a saved card whose description the reader refuses shows the legacy panel', () => {
@@ -1636,7 +1655,7 @@ test('a saved card whose description the reader refuses shows the legacy panel',
     };
 
     assert.equal(cardDescription(info), undefined);
-    assert.deepEqual(leftOutOf(info), ['No 2024 value for Ghana.']);
+    assert.deepEqual(faceCaveatsOf(info), ['No 2024 value for Ghana.']);
     assert.deepEqual(rowsOf(panelViewOf(info), 'facts'), { Years: '2010–2024', Indicators: '3' });
 });
 
