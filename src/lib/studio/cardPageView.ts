@@ -174,10 +174,11 @@ const describedMeasures = (
 const isRawKey = (label: string): boolean => /^[a-z]+(?:[A-Z][a-z0-9]*)+$/.test(label);
 
 // The frame column a places role is served in: `financingRecipient` for
-// `destination`, `financingProvider` for `origin`, else the role's own name.
-const ROLE_COLUMNS: Record<string, string> = {
-    destination: 'financingRecipient',
-    origin: 'financingProvider',
+// `destination`, `financingProvider` or `financingExtender` for `origin`, else
+// the role's own name.
+const ROLE_COLUMNS: Record<string, string[]> = {
+    destination: ['financingRecipient'],
+    origin: ['financingProvider', 'financingExtender'],
 };
 
 type Fixed = NonNullable<About['fixed']>[number];
@@ -190,7 +191,7 @@ const shownByOffer = (entries: readonly Fixed[], offers: readonly ChangeOffer[])
     return offers.some(
         (offer) =>
             offer.key === 'shows' &&
-            (ROLE_COLUMNS[offer.role] ?? offer.role) === entries[0]?.property.ref &&
+            (ROLE_COLUMNS[offer.role] ?? [offer.role]).includes(entries[0]?.property.ref ?? '') &&
             refs.size === offer.chosen.length &&
             offer.chosen.every((place) => refs.has(place.id)),
     );

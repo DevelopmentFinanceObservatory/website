@@ -1582,10 +1582,12 @@ export const buildWhySummary = (
 };
 
 // The headline's role_counts keys, the graph's role property for each flow
-// role (dfo-apis search/models/coverage.py Headline).
-const HEADLINE_ROLES: [Exclude<EntityRoleKey, 'observationAbout'>, string][] = [
-    ['origin', 'financingProvider'],
-    ['destination', 'financingRecipient'],
+// role (dfo-apis search/models/coverage.py Headline). A response holds at most
+// one origin-axis role: `financingExtender` where the data names the extending
+// agency (IATI), `financingProvider` elsewhere.
+const HEADLINE_ROLES: [Exclude<EntityRoleKey, 'observationAbout'>, string[]][] = [
+    ['origin', ['financingProvider', 'financingExtender']],
+    ['destination', ['financingRecipient']],
 ];
 
 const andList = (labels: string[]): string =>
@@ -1625,8 +1627,10 @@ export const coverageSentence = (spec: SpecReading): string | null => {
         return null;
     }
 
-    const open = HEADLINE_ROLES.flatMap(([role, property]) => {
-        const count = headline.role_counts?.[property];
+    const open = HEADLINE_ROLES.flatMap(([role, properties]) => {
+        const count = properties
+            .map((property) => headline.role_counts?.[property])
+            .find((value) => value != null);
 
         if (entityLabels(spec, role).length > 0 || count == null) return [];
 
