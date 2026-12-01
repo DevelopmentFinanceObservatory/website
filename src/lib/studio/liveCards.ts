@@ -700,13 +700,18 @@ export const liveCardValuesOf = (
     }
 };
 
-/** What a card's data leaves out, one sentence each, wherever the card is
- *  shown: the owner's Studio, a snapshot, an embed, or a live share. A
- *  described card reads the sentences of its coverage gaps, and its other
- *  caveats stay in More Info. A legacy card reads the coverage gaps its
- *  provenance warned of. A served partial or projected period's label
- *  (`heldLabels`) comes first, ahead of any gap folded into "+N more". */
-export const leftOutOf = (
+/** The caveat kinds a described card shows on its face: a figure a reader
+ *  may misread needs its caveat beside it. */
+const FACE_CAVEAT_KINDS: ReadonlySet<string> = new Set(['coverage_gap', 'reporters_summed']);
+
+/** The caveats a card states on its face, one sentence each, wherever the
+ *  card is shown: the owner's Studio, a snapshot, an embed, or a live share.
+ *  A described card reads the sentences of its coverage gaps and of figures
+ *  that sum several reporting organisations, and its other caveats stay in
+ *  More Info. A legacy card reads the coverage gaps its provenance warned of.
+ *  A served partial or projected period's label (`heldLabels`) comes first,
+ *  ahead of any caveat folded into "+N more". */
+export const faceCaveatsOf = (
     info:
         | (Pick<CardInfo, 'leftOut' | 'description'> &
               Partial<Pick<CardInfo, 'held' | 'dataThrough'>>)
@@ -715,7 +720,9 @@ export const leftOutOf = (
 ): string[] => {
     const description = info && cardDescription(info);
     const gaps = description
-        ? description.caveats.filter(({ kind }) => kind === 'coverage_gap').map(({ text }) => text)
+        ? description.caveats
+              .filter(({ kind }) => FACE_CAVEAT_KINDS.has(kind))
+              .map(({ text }) => text)
         : (info?.leftOut ?? []);
 
     return [...heldLabels(info?.held, info?.dataThrough ?? null), ...gaps];
