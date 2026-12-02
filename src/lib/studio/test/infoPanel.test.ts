@@ -92,41 +92,72 @@ const cardInfo = (patch: Partial<CardInfo>): CardInfo => ({
     ...patch,
 });
 
-test('the legacy period row says a latest window rolls and keeps the span otherwise', () => {
-    const rowOf = (patch: Partial<CardInfo>) => legacyPanel(cardInfo(patch)).blocks[0]?.rows[0];
+const periodRowsOf = (view: ReturnType<typeof panelViewOf>) =>
+    (view.kind === 'described' ? view.rows : view.blocks.flatMap((block) => block.rows)).filter(
+        (row) => row.label === 'Years' || row.label === 'Period',
+    );
 
-    assert.deepEqual(rowOf({ periodMode: 'rolling', latestPeriods: 5, periodGrain: 'year' }), {
-        label: 'Years',
-        value: 'Latest 5 years (2021–2025)',
-    });
+test('the legacy period row reads the period fields alone', () => {
+    const rowsOf = (patch: Partial<CardInfo>) => periodRowsOf(legacyPanel(cardInfo(patch)));
+
+    // A table has no axis window, so its years come from the period fields.
     assert.deepEqual(
-        rowOf({
-            years: { start: '2025-01', end: '2025-06' },
-            periodMode: 'rolling',
-            latestPeriods: 6,
+        rowsOf({
+            years: null,
+            periodStart: '2020',
+            periodEnd: '2024',
+            latestPeriods: 5,
+            periodGrain: 'year',
+        }),
+        [{ label: 'Years', value: 'Latest 5 years (2020–2024)' }],
+    );
+    // A bar chart or stat card at the latest period alone.
+    assert.deepEqual(
+        rowsOf({
+            years: { start: '2024', end: '2024' },
+            periodStart: '2024',
+            periodEnd: '2024',
+            latestPeriods: 1,
+            periodGrain: 'year',
+        }),
+        [{ label: 'Years', value: 'Latest 1 year (2024)' }],
+    );
+    // A monthly fixed window is labelled by its grain.
+    assert.deepEqual(
+        rowsOf({
+            years: null,
+            periodStart: '2023-01',
+            periodEnd: '2023-06',
+            periodMode: 'fixed',
             periodGrain: 'month',
         }),
-        { label: 'Period', value: 'Latest 6 months (2025-01–2025-06)' },
+        [{ label: 'Period', value: '2023-01–2023-06' }],
     );
-    assert.deepEqual(rowOf({ periodMode: 'rolling' }), { label: 'Years', value: '2021–2025' });
-    assert.deepEqual(rowOf({ periodMode: 'fixed' }), { label: 'Years', value: '2021–2025' });
+    // A card saved before the platform stated period fields shows the span it was saved with.
+    assert.deepEqual(rowsOf({ periodMode: 'rolling' }), [{ label: 'Years', value: '2021–2025' }]);
+    assert.deepEqual(rowsOf({ years: null }), []);
 });
 
-test('the described panel words the same latest window as the legacy one', () => {
-    const description = structuredClone(revision.input);
+test('both panels show the window a line chart draws when its first year holds no value', () => {
+    // The description's drawn span starts at the first value, 2010; the window starts a
+    // year before it.
+    const info = cardInfo({
+        years: { start: '2010', end: '2024' },
+        periodStart: '2009',
+        periodEnd: '2024',
+        latestPeriods: 16,
+        periodGrain: 'year',
+    });
+    const described = periodRowsOf(
+        panelViewOf(
+            { ...info, description: structuredClone(revision.input) },
+            {
+                retrievedOn: '2026-10-12',
+            },
+        ),
+    );
+    const legacy = periodRowsOf(legacyPanel(info));
 
-    const rowsOf = (patch: Partial<CardInfo>) => {
-        const view = panelViewOf(cardInfo({ description, ...patch }), {
-            retrievedOn: '2026-10-12',
-        });
-
-        assert.equal(view.kind, 'described');
-
-        return view.kind === 'described' ? view.rows.filter((row) => row.label === 'Years') : [];
-    };
-
-    assert.deepEqual(rowsOf({ latestPeriods: 15, periodGrain: 'year' }), [
-        { label: 'Years', value: 'Latest 15 years (2010–2024)' },
-    ]);
-    assert.deepEqual(rowsOf({}), [{ label: 'Years', value: '2010–2024' }]);
+    assert.deepEqual(described, [{ label: 'Years', value: 'Latest 16 years (2009–2024)' }]);
+    assert.deepEqual(legacy, described);
 });

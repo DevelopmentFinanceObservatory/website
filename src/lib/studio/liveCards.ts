@@ -574,7 +574,17 @@ export const refreshLiveCards = async (
  * summary's `unit` takes, so it passes through as dfo-apis gave it.
  */
 export const factsOf = (
-    { component_id, revision, payload, fact_summary: facts, ...period }: LiveCard,
+    {
+        component_id,
+        revision,
+        payload,
+        fact_summary: facts,
+        period_mode,
+        period_start,
+        period_end,
+        latest_periods,
+        period_grain,
+    }: LiveCard,
     description: Description | undefined,
 ): FactSummary => {
     // A described card names its sources in its description; its
@@ -596,7 +606,10 @@ export const factsOf = (
             indicator_count: indicators.size,
         },
         window: facts.window,
-        ...period,
+        ...(period_mode !== undefined && { period_mode }),
+        ...(period_start !== undefined && period_end !== undefined && { period_start, period_end }),
+        ...(latest_periods !== undefined && { latest_periods }),
+        ...(period_grain !== undefined && { period_grain }),
         unit: facts.unit,
     };
 };

@@ -13,7 +13,7 @@ type DetailRow = { label: string; value: string };
 
 const detailRows = (info: CardInfo): DetailRow[] => {
     const rows: (DetailRow | null)[] = [
-        periodRow(info),
+        periodRow(info, info.years),
         { label: 'Indicators', value: String(info.indicatorCount) },
         info.unit ? { label: 'Unit', value: info.unit } : null,
         sourceDetail(info),

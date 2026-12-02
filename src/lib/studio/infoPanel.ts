@@ -89,7 +89,7 @@ export const heldLabels = (
  * card holds, with its id and description where a reader can use them.
  */
 export const legacyPanel = (info: CardInfo): LegacyView => {
-    const when = periodRow(info);
+    const when = periodRow(info, info.years);
     const facts: PanelBlock = {
         key: 'facts',
         label: null,
@@ -232,11 +232,7 @@ export const panelViewOf = (info: CardInfo, options: PanelOptions): PanelView =>
         return legacyPanel(info);
     }
 
-    const view = describedPanel(description, {
-        latestPeriods: info.latestPeriods,
-        periodGrain: info.periodGrain,
-        ...options,
-    });
+    const view = describedPanel(description, { ...options, period: info });
 
     return {
         ...view,

@@ -23,7 +23,7 @@ import type {
 import { capitalise } from '../capitalise.ts';
 import { groupSourceCodes, type SourceCodeGroups } from '../sourceCodes.ts';
 import { shortDateText } from '../sources/updateDates.ts';
-import { formatPeriod, formatWindow, periodRow } from './period.ts';
+import { type CardPeriod, formatPeriod, formatWindow, periodRow } from './period.ts';
 
 export type PanelRow = { label: string; value: string };
 
@@ -309,19 +309,14 @@ export const inputsOf = (description: Description): string[] => [
 
 /** How many values the card draws on each dimension that does not list
  *  them (a card stored without them, or one drawing more than 50),
- *  then the years and the unit, each only when known. A card's years are the
- *  ones it draws. */
-export const aboutRows = (
-    description: Description,
-    latest: Pick<PanelOptions, 'latestPeriods' | 'periodGrain'> = {},
-): PanelRow[] => {
+ *  then the card's period and the unit, each only when known. The period
+ *  row reads the card's period fields (`periodRow`), the window the
+ *  platform resolved, which can start before the first value the
+ *  description's drawn span counts. A card saved before the platform stated
+ *  them shows the description's span. */
+export const aboutRows = (description: Description, period: CardPeriod = {}): PanelRow[] => {
     const { about } = description;
-    const period = about.drawn?.period ?? about.period;
-    const when = periodRow({
-        years: period ?? null,
-        latestPeriods: latest.latestPeriods,
-        periodGrain: latest.periodGrain ?? period?.grain,
-    });
+    const when = periodRow(period, about.drawn?.period ?? about.period);
 
     return [
         ...(about.drawn?.dimensions ?? []).flatMap(({ property, count, values }) =>
@@ -699,10 +694,8 @@ export type PanelOptions = {
     // Whether the viewer owns the card and can share it, so is told how to
     // get a link to cite.
     canShare?: boolean;
-    // The count and grain of a window that is the latest N periods, which
-    // the period row words.
-    latestPeriods?: number;
-    periodGrain?: string;
+    // The card's period fields, which the period row reads (`periodRow`).
+    period?: CardPeriod;
 };
 
 /** The panel's view of a described card. It makes no request: every name,
@@ -714,8 +707,7 @@ export const describedPanel = (
         snapshotUrl = null,
         snapshotAsOf = null,
         canShare = false,
-        latestPeriods,
-        periodGrain,
+        period = {},
     }: PanelOptions,
 ): DescribedView => {
     const { measure } = description.about;
@@ -730,7 +722,7 @@ export const describedPanel = (
             ? { label: capitalise(measure.label), definition: measure.definition }
             : null,
         codes: unlistedCodes(description),
-        rows: aboutRows(description, { latestPeriods, periodGrain }),
+        rows: aboutRows(description, period),
         terms,
         keepInMind: keepInMind(description),
         from: isComputed(description) ? COMPUTED_BY : null,

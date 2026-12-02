@@ -47,10 +47,14 @@ export type CardInfo = {
     sourceCount: number;
     indicatorCount: number;
     years: { start: string; end: string } | null;
-    // Whether the years stay as published or move with new data, the count
-    // of periods of a window that is the latest N of its grain, and that
-    // grain; each absent where the platform gave none.
+    // The card's period fields, as dfo-apis states them: whether its window
+    // stays as published or moves with new data, the window's first and last
+    // period in its grain, that grain, and N for a window of the latest N
+    // periods; each absent where the platform gave none. The details' period
+    // row reads these alone (`periodRow`).
     periodMode?: 'fixed' | 'rolling';
+    periodStart?: string;
+    periodEnd?: string;
     latestPeriods?: number;
     periodGrain?: 'year' | 'month' | 'day';
     // The unit in words with its magnitude and price basis ("US Dollar, millions,

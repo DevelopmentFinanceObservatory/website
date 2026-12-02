@@ -28,45 +28,67 @@ test('formatWindow: one period once, a span with an en dash between its ends', (
 });
 
 test('periodRow words a latest window by its count and grain, and any other window as its span', () => {
-    const window = { start: '2021', end: '2025' };
-    const latest = (patch: object) => periodRow({ years: window, ...patch });
+    const years = { periodStart: '2021', periodEnd: '2025', periodGrain: 'year' } as const;
 
-    assert.deepEqual(latest({ latestPeriods: 5, periodGrain: 'year' }), {
+    assert.deepEqual(periodRow({ ...years, latestPeriods: 5 }), {
         label: 'Years',
         value: 'Latest 5 years (2021–2025)',
     });
+    // A bar chart or stat card over the latest period alone.
     assert.deepEqual(
         periodRow({
-            years: { start: '2025', end: '2025' },
-            latestPeriods: 1,
+            periodStart: '2025',
+            periodEnd: '2025',
             periodGrain: 'year',
+            latestPeriods: 1,
         }),
         { label: 'Years', value: 'Latest 1 year (2025)' },
     );
     assert.deepEqual(
         periodRow({
-            years: { start: '2025-01', end: '2025-12' },
-            latestPeriods: 12,
+            periodStart: '2025-01',
+            periodEnd: '2025-12',
             periodGrain: 'month',
+            latestPeriods: 12,
         }),
         { label: 'Period', value: 'Latest 12 months (2025-01–2025-12)' },
     );
     assert.deepEqual(
         periodRow({
-            years: { start: '2025-03-01', end: '2025-03-30' },
-            latestPeriods: 30,
+            periodStart: '2025-03-01',
+            periodEnd: '2025-03-30',
             periodGrain: 'day',
+            latestPeriods: 30,
         }),
         { label: 'Period', value: 'Latest 30 days (2025-03-01–2025-03-30)' },
     );
-    // A grain the platform does not name keeps the span.
-    assert.deepEqual(periodRow({ years: window, latestPeriods: 4, periodGrain: 'quarter' }), {
+    // A fixed window is its span, labelled by its grain.
+    assert.deepEqual(periodRow(years), { label: 'Years', value: '2021–2025' });
+    assert.deepEqual(
+        periodRow({ periodStart: '2023-01', periodEnd: '2023-06', periodGrain: 'month' }),
+        { label: 'Period', value: '2023-01–2023-06' },
+    );
+    // A span without a grain is a period.
+    assert.deepEqual(periodRow({ periodStart: '2021', periodEnd: '2025', latestPeriods: 5 }), {
         label: 'Period',
         value: '2021–2025',
     });
-    // Rolling without a latest count, a fixed card and a card with no mode keep the span.
-    assert.deepEqual(latest({ periodMode: 'rolling' }), { label: 'Years', value: '2021–2025' });
-    assert.deepEqual(latest({ periodMode: 'fixed' }), { label: 'Years', value: '2021–2025' });
-    assert.deepEqual(latest({}), { label: 'Years', value: '2021–2025' });
-    assert.equal(periodRow({ years: null, latestPeriods: 5, periodGrain: 'year' }), null);
+    // The period fields win over the span a card was saved with.
+    assert.deepEqual(periodRow(years, { start: '2022', end: '2025' }), {
+        label: 'Years',
+        value: '2021–2025',
+    });
+    // A card saved without period fields shows its saved span, labelled by its grain.
+    assert.deepEqual(periodRow({}, { start: '2022', end: '2025' }), {
+        label: 'Years',
+        value: '2022–2025',
+    });
+    assert.deepEqual(periodRow({}, { start: '2022-01', end: '2022-06', grain: 'month' }), {
+        label: 'Period',
+        value: '2022-01–2022-06',
+    });
+    // No window, or half of one, has no row, whatever else is known.
+    assert.equal(periodRow({ latestPeriods: 5, periodGrain: 'year' }), null);
+    assert.equal(periodRow({ periodStart: '2021', periodGrain: 'year' }), null);
+    assert.equal(periodRow({}, null), null);
 });

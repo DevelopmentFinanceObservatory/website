@@ -1494,6 +1494,8 @@ test('a card read back by id keeps the period fields of its read', async (t) => 
         Response.json({
             ...bodyOf('component_read.at_revision'),
             period_mode: 'rolling',
+            period_start: '2020',
+            period_end: '2024',
             latest_periods: 5,
             period_grain: 'year',
         }),
@@ -1510,8 +1512,14 @@ test('a card read back by id keeps the period fields of its read', async (t) => 
 
     assert.ok(drawn && drawn.kind !== 'text' && drawn.info);
     assert.deepEqual(
-        [drawn.info.periodMode, drawn.info.latestPeriods, drawn.info.periodGrain],
-        ['rolling', 5, 'year'],
+        [
+            drawn.info.periodMode,
+            drawn.info.periodStart,
+            drawn.info.periodEnd,
+            drawn.info.latestPeriods,
+            drawn.info.periodGrain,
+        ],
+        ['rolling', '2020', '2024', 5, 'year'],
     );
 });
 
