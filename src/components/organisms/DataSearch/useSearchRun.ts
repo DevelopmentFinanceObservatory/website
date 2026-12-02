@@ -193,6 +193,7 @@ import {
     type BaseIdentity,
     type CatalogueAnswer,
     type DatasetIdentityEntry,
+    type DatasetOption,
     type DatasetResubmitEntry,
     type DeclinedAnswer,
     type EntityRoleKey,
@@ -1058,6 +1059,49 @@ export const useSearchRun = () => {
         [applyTrailingEvent, recordEdits],
     );
 
+    /** Posts `entries` as one `dataset_resubmit`. `overrides` is what the post
+     *  carries, for a superseding post to fold onto. Aborts any edit post in
+     *  flight and marks every part in `indices` 'loading'. */
+    const postEntries = useCallback(
+        (
+            entries: DatasetResubmitEntry[],
+            overrides: DatasetEntriesOverride[],
+            indices: Set<number>,
+            editKind: EditKind,
+            basisParts: HydratedPart[],
+            rawQuery: string,
+        ) => {
+            pendingOverridesRef.current = overrides;
+            pendingIndicesRef.current = indices;
+
+            editTrackRef.current?.abandon('superseded');
+            postController.current?.controller.abort();
+            const controller = new AbortController();
+            const op = ++opSeq.current;
+            postController.current = { op, controller };
+            setEditPostInFlight(true);
+
+            const tracker = trackPost(editKind, rawQuery);
+
+            editTrackRef.current = tracker;
+
+            setRuntimes((prev) =>
+                prev.map((r, i) => ({
+                    ...r,
+                    phase: indices.has(i)
+                        ? ('loading' as PartPhase)
+                        : r.phase === 'loading'
+                          ? ('done' as PartPhase)
+                          : r.phase,
+                    editError: indices.has(i) ? null : r.editError,
+                })),
+            );
+
+            runDatasetStream(op, controller, entries, basisParts, [...indices], rawQuery, tracker);
+        },
+        [runDatasetStream, trackPost],
+    );
+
     /** Posts one `dataset_resubmit` edit. `override` folds onto whatever
      *  overrides are still unconfirmed (a post already in flight), or onto
      *  fresh `parts`/`basisParts` when nothing is. Aborts any
@@ -1091,35 +1135,9 @@ export const useSearchRun = () => {
 
             const entries = buildDatasetEntries(basisParts, overrides);
 
-            pendingOverridesRef.current = overrides;
-            pendingIndicesRef.current = indices;
-
-            editTrackRef.current?.abandon('superseded');
-            postController.current?.controller.abort();
-            const controller = new AbortController();
-            const op = ++opSeq.current;
-            postController.current = { op, controller };
-            setEditPostInFlight(true);
-
-            const tracker = trackPost(editKind, rawQuery);
-
-            editTrackRef.current = tracker;
-
-            setRuntimes((prev) =>
-                prev.map((r, i) => ({
-                    ...r,
-                    phase: indices.has(i)
-                        ? ('loading' as PartPhase)
-                        : r.phase === 'loading'
-                          ? ('done' as PartPhase)
-                          : r.phase,
-                    editError: indices.has(i) ? null : r.editError,
-                })),
-            );
-
-            runDatasetStream(op, controller, entries, basisParts, [...indices], rawQuery, tracker);
+            postEntries(entries, overrides, indices, editKind, basisParts, rawQuery);
         },
-        [parts, query, runDatasetStream, trackPost],
+        [parts, query, postEntries],
     );
 
     const identityOverrideEntry = useCallback(
@@ -1243,6 +1261,17 @@ export const useSearchRun = () => {
             );
         },
         [parts, runDatasetEdit],
+    );
+
+    // Posts a dataset option's own `input` as the request, entries and echoed
+    // query untouched: the API built the whole body.
+    const editDatasetOption = useCallback(
+        (partIndex: number, option: DatasetOption) => {
+            const { entries, raw_query: rawQuery } = option.input;
+
+            postEntries(entries, [], new Set([partIndex]), 'dataset', parts, rawQuery ?? '');
+        },
+        [parts, postEntries],
     );
 
     // Posts part as a parsed entry. Its required variable_text needs no
@@ -1473,6 +1502,7 @@ export const useSearchRun = () => {
         editFacet,
         pickCandidate,
         editMeasure,
+        editDatasetOption,
         editParsed,
         editShared,
         searchIds,

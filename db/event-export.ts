@@ -126,6 +126,7 @@ const EDIT_KINDS = every<EditKind>()([
     'facet',
     'pick',
     'measure',
+    'dataset',
     'parsed',
     'shared',
     'replay',

@@ -69,6 +69,7 @@ import {
     type IdentityFacetBinding,
     isKnownPart,
     knownPart,
+    type DatasetOption,
     type MeasureAxisValue,
     type NoDataOption,
     type ParsedPart,
@@ -98,6 +99,11 @@ import {
     offersAmbiguousPicker,
     resolveTypedEdit,
 } from '@/lib/search/parsedEdit';
+import {
+    datasetOptionDetail,
+    partDatasetOptions,
+    sourceMenuHasChoice,
+} from '@/lib/search/datasetOptions';
 import { collapsedCandidatesNote } from '@/lib/search/resultNotes';
 import { foldReadings } from '@/lib/search/readings';
 import {
@@ -178,7 +184,14 @@ const menuRowValues = (
 const refineParts = (parts: HydratedPart[]): RefinePart[] =>
     parts.flatMap((part) =>
         part.part?.status === 'definite' && part.hydratedSpec
-            ? [{ index: part.index, variableText: part.variableText, spec: part.hydratedSpec }]
+            ? [
+                  {
+                      index: part.index,
+                      variableText: part.variableText,
+                      spec: part.hydratedSpec,
+                      datasetOptions: partDatasetOptions(part.part),
+                  },
+              ]
             : [],
     );
 
@@ -463,6 +476,8 @@ type SearchSentenceProps = {
     // An alternative measure, or a related one from the variable's group,
     // on each part a pick switches (several for a shared unit token).
     onEditMeasure: (picks: readonly MeasurePick[]) => void;
+    // A dataset option picked on one part: posts the option's own input.
+    onPickDatasetOption: (partIndex: number, option: DatasetOption) => void;
     // A facet axis bound or dropped on one part (the unit's currency and
     // price basis).
     onEditFacet: <A extends IdentityFacetAxis>(
@@ -502,6 +517,7 @@ type SearchSentenceHeadingProps = Pick<
     | 'onEditEntity'
     | 'onEditWindow'
     | 'onEditMeasure'
+    | 'onPickDatasetOption'
     | 'onEditFacet'
     | 'onEditParsed'
     | 'onEditShared'
@@ -537,7 +553,13 @@ type SearchSentenceHeadingProps = Pick<
 
 type SearchSentenceBodyProps = Pick<
     SearchSentenceProps,
-    'parts' | 'optionsBySpec' | 'onEditSlot' | 'onEditEntity' | 'onEditFacet' | 'onStartNew'
+    | 'parts'
+    | 'optionsBySpec'
+    | 'onEditSlot'
+    | 'onEditEntity'
+    | 'onEditFacet'
+    | 'onPickDatasetOption'
+    | 'onStartNew'
 > & {
     // What Refine offers (answerRefineItems), the same list the heading's
     // departures open.
@@ -758,6 +780,7 @@ export const SearchSentenceHeading = ({
     onEditEntity,
     onEditWindow,
     onEditMeasure,
+    onPickDatasetOption,
     onEditFacet,
     onEditParsed,
     onEditShared,
@@ -1076,7 +1099,14 @@ export const SearchSentenceHeading = ({
             const sourceOptions = sourceSlotOptions(spec);
             const sourceSlotIndex = slots.findIndex((slot) => slot.key.axis === 'source');
 
-            if (sourceSlotIndex === -1 || sourceOptions.length === 0) {
+            const datasetOptions = partDatasetOptions(parts[partIndex]?.part);
+
+            if (
+                !sourceMenuHasChoice(
+                    sourceSlotIndex === -1 ? 0 : sourceOptions.length,
+                    datasetOptions,
+                )
+            ) {
                 return aboutPanel(index, token, spec, variable);
             }
 
@@ -1146,6 +1176,15 @@ export const SearchSentenceHeading = ({
                             {sourceRow(option)}
                         </DropdownMenu.Item>
                     ))}
+                    {datasetOptions.length > 0 && (
+                        <div className={styles.measureGroup}>
+                            <p className={styles.slotGroupTitle}>Other datasets</p>
+                            <DatasetOptionRows
+                                options={datasetOptions}
+                                onPick={(option) => onPickDatasetOption(partIndex, option)}
+                            />
+                        </div>
+                    )}
                 </SlotMenu>
             );
         }
@@ -1608,6 +1647,8 @@ export const SearchSentenceHeading = ({
 
         if (token.axis === 'source') {
             const sourceOptions = sourceSlotOptions(representative);
+            // The first definite part's options: a pick re-asks that part.
+            const datasetOptions = partDatasetOptions(representativePart?.part);
             const sourceSlot =
                 (representative?.slots ?? []).find((slot) => slot.key.axis === 'source') ?? null;
             const boundDcid =
@@ -1660,6 +1701,17 @@ export const SearchSentenceHeading = ({
                             </DropdownMenu.Item>
                         );
                     })}
+                    {representativePart && datasetOptions.length > 0 && (
+                        <div className={styles.measureGroup}>
+                            <p className={styles.slotGroupTitle}>Other datasets</p>
+                            <DatasetOptionRows
+                                options={datasetOptions}
+                                onPick={(option) =>
+                                    onPickDatasetOption(representativePart.index, option)
+                                }
+                            />
+                        </div>
+                    )}
                 </SlotMenu>
             );
         }
@@ -2196,6 +2248,22 @@ export const SearchSentenceHeading = ({
     );
 };
 
+// The "Other datasets" rows of a source menu, and the body of Refine's dataset
+// entry: one row per option, its dataset's name over the measure and years. A
+// pick posts the option's input as it stands.
+const DatasetOptionRows = ({
+    options,
+    onPick,
+}: {
+    options: readonly DatasetOption[];
+    onPick: (option: DatasetOption) => void;
+}) =>
+    options.map((option) => (
+        <DropdownMenu.Item key={option.dataset.ref} asChild onSelect={() => onPick(option)}>
+            <OptionRow detail={datasetOptionDetail(option)}>{option.dataset.label}</OptionRow>
+        </DropdownMenu.Item>
+    ));
+
 // One Refine entry: a slot's options, with a bound slot's current value
 // beside its name, or an open role's entities. An entry with one option to
 // pick is that option's row, so no submenu holds a single row.
@@ -2205,6 +2273,7 @@ const RefineEntry = ({
     onEditSlot,
     onEditEntity,
     onEditFacet,
+    onPickDatasetOption,
     open,
     onOpenChange,
 }: {
@@ -2214,6 +2283,7 @@ const RefineEntry = ({
     onEditSlot: SearchSentenceProps['onEditSlot'];
     onEditEntity: SearchSentenceProps['onEditEntity'];
     onEditFacet: SearchSentenceProps['onEditFacet'];
+    onPickDatasetOption: SearchSentenceProps['onPickDatasetOption'];
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }) => {
@@ -2271,6 +2341,17 @@ const RefineEntry = ({
                         />
                     </>
                 )}
+            </OptionSubmenu>
+        );
+    }
+
+    if (item.kind === 'dataset') {
+        return (
+            <OptionSubmenu label={label} open={open} onOpenChange={onOpenChange}>
+                <DatasetOptionRows
+                    options={item.options}
+                    onPick={(option) => onPickDatasetOption(part.index, option)}
+                />
             </OptionSubmenu>
         );
     }
@@ -2338,6 +2419,7 @@ const RefineMenu = ({
     onEditSlot,
     onEditEntity,
     onEditFacet,
+    onPickDatasetOption,
 }: {
     items: RefineItem[];
     // Options may still stream in (SearchSentenceBody's optionsPending).
@@ -2348,6 +2430,7 @@ const RefineMenu = ({
     onEditSlot: SearchSentenceProps['onEditSlot'];
     onEditEntity: SearchSentenceProps['onEditEntity'];
     onEditFacet: SearchSentenceProps['onEditFacet'];
+    onPickDatasetOption: SearchSentenceProps['onPickDatasetOption'];
 }) => {
     const empty = items.length === 0;
     const entry = (key: string) => ({
@@ -2403,6 +2486,7 @@ const RefineMenu = ({
                                 onEditSlot={onEditSlot}
                                 onEditEntity={onEditEntity}
                                 onEditFacet={onEditFacet}
+                                onPickDatasetOption={onPickDatasetOption}
                                 {...entry(item.key)}
                             />
                         ))}
@@ -2424,6 +2508,7 @@ export const SearchSentenceBody = ({
     onEditSlot,
     onEditEntity,
     onEditFacet,
+    onPickDatasetOption,
     onStartNew,
     refine,
     optionsPending,
@@ -2485,6 +2570,7 @@ export const SearchSentenceBody = ({
                     onEditSlot={onEditSlot}
                     onEditEntity={onEditEntity}
                     onEditFacet={onEditFacet}
+                    onPickDatasetOption={onPickDatasetOption}
                 />
                 <Button variant="outline" onClick={onStartNew}>
                     Start New
