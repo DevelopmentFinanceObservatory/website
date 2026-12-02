@@ -159,7 +159,16 @@ export const handoffArrival = (
 /** The useSearchRun callback that posted an edit. `replay` is a permalink's
  *  stored edits, posted once after its base run lands. */
 export type EditKind =
-    'slot' | 'entity' | 'window' | 'facet' | 'pick' | 'measure' | 'parsed' | 'shared' | 'replay';
+    | 'slot'
+    | 'entity'
+    | 'window'
+    | 'facet'
+    | 'pick'
+    | 'measure'
+    | 'dataset'
+    | 'parsed'
+    | 'shared'
+    | 'replay';
 
 /** The engine's own verdict on an answer: a resolution's `status`, else its
  *  `kind`. dfo-apis logs the same value on its `resolve` line. */
