@@ -246,6 +246,19 @@ export type PartSourceYears = { first: number; last: number };
  *  whose request returns the part to its default source. */
 export type PartSourceKind = 'equivalent' | 'same_series' | 'default';
 
+/** Why a greyed source row offers no request (`SourceGreyReason`). */
+export const SOURCE_GREY_REASONS = [
+    'source_excluded',
+    'role_not_published',
+    'no_counterpart',
+    'not_declared',
+    'measure_not_published',
+    'facet_not_available',
+    'no_data',
+    'mint_failed',
+] as const;
+export type SourceGreyReason = (typeof SOURCE_GREY_REASONS)[number];
+
 /** One source of a part's answer (`PartSource`): a dataset declared to publish the quantity the
  *  first answer showed (`equivalent`), or another publisher of the answer's own StatVars
  *  (`same_series`). The vendored client does not declare it, so the page types it here. `request`

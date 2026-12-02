@@ -24,6 +24,7 @@ import {
     type HydratedPart,
     knownPart,
     type PartSource,
+    SOURCE_GREY_REASONS,
 } from '../types.ts';
 import { fixtures } from './fixtures/index.ts';
 import { noDataResponse } from './fixtures/no-data.ts';
@@ -114,6 +115,10 @@ test('a row names its measure, marks a different one, and lists years and known 
     assert.equal(sourceDetail(kenya[0]), sourceReasonLabel('no_data'));
     assert.equal(sourceDetail({ ...kenya[0], reason: 'a_new_reason' }), sourceReasonLabel(null));
     assert.notEqual(sourceReasonLabel('no_data'), sourceReasonLabel(null));
+    const labels = SOURCE_GREY_REASONS.map(sourceReasonLabel);
+    assert.equal(new Set(labels).size, SOURCE_GREY_REASONS.length);
+    assert.ok(labels.every((label) => label !== sourceReasonLabel(null)));
+    assert.equal(sourceReasonLabel('toString'), sourceReasonLabel(null));
 });
 
 test('the default row leads the list and is picked like any offered row', () => {
