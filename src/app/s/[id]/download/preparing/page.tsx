@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
-import Footer from '@/components/organisms/Footer/Footer';
-import Header from '@/components/organisms/Header/Header';
+import SiteFooter from '@/components/organisms/SiteFooter/SiteFooter';
+import SiteHeader from '@/components/organisms/SiteHeader/SiteHeader';
 
 import { parsePreparingQuery } from '@/lib/search/shareDownload';
 
@@ -37,11 +37,11 @@ const PreparingPage = async ({ params, searchParams }: PreparingPageProps) => {
 
     return (
         <>
-            <Header />
+            <SiteHeader />
             <main>
                 <PreparingDownload shareId={id} preparing={preparing} />
             </main>
-            <Footer />
+            <SiteFooter />
         </>
     );
 };

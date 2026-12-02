@@ -1,7 +1,7 @@
 import RouteMove from '@/components/atoms/RouteMove/RouteMove';
 import FeedbackWidget from '@/components/organisms/FeedbackWidget/FeedbackWidget';
-import Footer from '@/components/organisms/Footer/Footer';
-import Header from '@/components/organisms/Header/Header';
+import SiteFooter from '@/components/organisms/SiteFooter/SiteFooter';
+import SiteHeader from '@/components/organisms/SiteHeader/SiteHeader';
 
 // Site chrome (nav + footer) wraps every page except the standalone Studio.
 // The whole site, header included, is the layer Studio slides over when
@@ -9,9 +9,9 @@ import Header from '@/components/organisms/Header/Header';
 const SiteLayout = ({ children }: Readonly<{ children: React.ReactNode }>) => {
     return (
         <RouteMove layer="under">
-            <Header />
+            <SiteHeader />
             {children}
-            <Footer />
+            <SiteFooter />
             <FeedbackWidget />
         </RouteMove>
     );

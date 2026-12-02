@@ -1,13 +1,13 @@
 'use client';
 
 import classNames from 'classnames';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useCallback, useRef } from 'react';
+import { Fragment, useCallback, useRef } from 'react';
 
 import styles from './Footer.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
+import CmsLink from '@/components/atoms/CmsLink/CmsLink';
 import TextFill from '@/components/atoms/TextFill/TextFill';
 import { useLibraryEnabled } from '@/hooks/useLibraryEnabled';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
@@ -15,45 +15,41 @@ import { revealIndex, useReveal } from '@/hooks/useReveal';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { enterProgress } from '@/utils/scroll';
 import { showPrivacySettings } from '@/lib/consent';
+import { DEFAULTS, isLibraryHref, type SiteCopy } from '@/lib/cms/content';
 import { DOCS_MENU } from '@/lib/docs/nav';
-import { IS_SITE, siteHref } from '@/lib/site';
+import { IS_SITE } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
 import WorldMap from '@/components/atoms/WorldMap/WorldMap';
 
-// The Data column holds the header's Data dropdown in the same order, then
-// Library (while LIBRARY_ENABLED is on) and Studio, which the header leaves
-// out. Coverage is left out of
-// both until it is built.
-const columns = [
-    { title: 'Data', links: ['Sources', 'Roadmap', 'Get Data', 'Library', 'Studio'] },
-    // Status is hidden for launch — see src/app/(site)/docs/status/page.tsx.
-    { title: 'Docs', links: DOCS_MENU.map((entry) => entry.label) },
-    { title: 'About', links: ['About DFO', 'Publications', 'Contact us'] },
-];
+/** The footer's copy from the CMS. */
+export type FooterCopy = Pick<
+    SiteCopy,
+    'nav' | 'attribution' | 'contactEmail' | 'contactHeading' | 'contactLabel'
+>;
 
-// Contact opens a mail draft to the DFO team — the same address the
-// current developmentfinance.org site uses behind its Contact us.
-const CONTACT_MAILTO = 'mailto:data@one.org';
-
-// The footer links that already lead somewhere (the rest are stubs).
-const FOOTER_ROUTES: Record<string, string> = {
-    'About DFO': '/about',
-    'Contact us': CONTACT_MAILTO,
-    Library: '/library',
-    Studio: '/studio',
-    Publications: '/about/publications',
-    Sources: '/data/sources',
-    Roadmap: '/data/roadmap',
-    'Get Data': '/data',
-    ...Object.fromEntries(DOCS_MENU.map((entry) => [entry.label, entry.href])),
-};
-
-const Footer = () => {
+const Footer = ({ copy = DEFAULTS }: { copy?: FooterCopy }) => {
     const pathname = usePathname();
     const footerRef = useReveal<HTMLElement>(0);
     const dfoRef = useRef<HTMLDivElement>(null);
     const reducedMotion = usePrefersReducedMotion();
     const libraryEnabled = useLibraryEnabled() === true;
+    // Each group of the navigation is a column. A `docs` group lists the
+    // corpus's own sections (Status is hidden for launch, see
+    // src/app/(site)/docs/status/page.tsx).
+    const columns = copy.nav.groups
+        .map(({ key, label, docs, links }) => ({
+            key,
+            title: label,
+            links: (docs
+                ? DOCS_MENU.map((entry) => ({ ...entry, key: entry.href }))
+                : links
+            ).filter(
+                // The Library shows only while LIBRARY_ENABLED is on.
+                (entry) => !isLibraryHref(entry.href) || libraryEnabled,
+            ),
+        }))
+        // A column whose only link is hidden would be a title over nothing.
+        .filter((column) => column.links.length > 0);
 
     // The giant DFO rises from below the fold over the map — the whole
     // wordmark as one piece (17/22 of the logo's viewBox height ≈ the old
@@ -93,7 +89,7 @@ const Footer = () => {
             <div className={styles.left}>
                 <div className={styles.cta} data-reveal-group="trigger">
                     <p className={styles.heading}>
-                        <TextFill text="If you work in government, research, journalism, or as an institutional partner, this is being built for you. And we’d love to hear from you." />
+                        <TextFill text={copy.contactHeading} />
                     </p>
                     <Button
                         className={styles.contact}
@@ -101,83 +97,57 @@ const Footer = () => {
                         data-reveal
                         style={revealIndex(0)}
                         onClick={() => {
-                            window.location.href = CONTACT_MAILTO;
+                            window.location.href = `mailto:${copy.contactEmail}`;
                         }}
                     >
-                        Contact us
+                        {copy.contactLabel}
                     </Button>
                 </div>
                 <div className={styles.attribution} data-reveal-group="trigger">
                     <p className={styles.attributionText} data-reveal="text" style={revealIndex(0)}>
-                        The Development Finance Observatory is an initiative by ONE Data. It was
-                        built with support from{' '}
-                        <a
-                            href="https://www.rockefellerfoundation.org/"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            The Rockefeller Foundation
-                        </a>{' '}
-                        via its public charity, RF Catalytic Capital, and{' '}
-                        <a href="https://www.google.org/" target="_blank" rel="noopener noreferrer">
-                            Google.org
-                        </a>
-                        , and with technical support from{' '}
-                        <a href="https://datacommons.org" target="_blank" rel="noopener noreferrer">
-                            Google Data Commons
-                        </a>
-                        .
+                        {copy.attribution.map((span, index) =>
+                            span.href ? (
+                                <a
+                                    key={index}
+                                    href={span.href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    {span.text}
+                                </a>
+                            ) : (
+                                <Fragment key={index}>{span.text}</Fragment>
+                            ),
+                        )}
                     </p>
                 </div>
             </div>
             <div className={styles.right}>
                 <nav className={styles.columns} aria-label="Footer" data-reveal-group="trigger">
-                    {columns.map(({ title, links }, index) => (
+                    {columns.map(({ key, title, links }, index) => (
                         <div
-                            key={title}
+                            key={key}
                             className={styles.column}
                             data-reveal
                             style={revealIndex(index)}
                         >
                             <p className={styles.columnTitle}>{title}</p>
                             <ul className={styles.columnLinks}>
-                                {links
-                                    .filter((link) => link !== 'Library' || libraryEnabled)
-                                    .map((link) => (
-                                        <li key={link}>
-                                            {!FOOTER_ROUTES[link] ? (
-                                                <a href="#">{link}</a>
-                                            ) : FOOTER_ROUTES[link].startsWith('mailto:') ? (
-                                                // A plain anchor — router prefetch
-                                                // has no business on a mailto.
-                                                <a href={FOOTER_ROUTES[link]}>{link}</a>
-                                            ) : (
-                                                // /library is force-dynamic and reads
-                                                // the database, so it is not prefetched.
-                                                <Link
-                                                    href={siteHref(FOOTER_ROUTES[link])}
-                                                    prefetch={
-                                                        link === 'Library' ? false : undefined
-                                                    }
-                                                >
-                                                    {link}
-                                                </Link>
-                                            )}
-                                        </li>
-                                    ))}
+                                {links.map((entry) => (
+                                    <li key={entry.key}>
+                                        <CmsLink href={entry.href}>{entry.label}</CmsLink>
+                                    </li>
+                                ))}
                             </ul>
                         </div>
                     ))}
                 </nav>
                 <div className={styles.policies} data-reveal="text">
-                    <a
-                        href="https://www.one.org/info/privacy-policy/"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                    >
-                        Privacy Policy
-                    </a>
-                    <Link href={siteHref('/ai-policy')}>AI Policy</Link>
+                    {copy.nav.legal.map(({ key, label, href }) => (
+                        <CmsLink key={key} href={href}>
+                            {label}
+                        </CmsLink>
+                    ))}
                     <button type="button" onClick={showPrivacySettings}>
                         Privacy settings
                     </button>

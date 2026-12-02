@@ -9,50 +9,54 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import styles from './Header.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
+import CmsLink from '@/components/atoms/CmsLink/CmsLink';
 import Icon from '@/components/atoms/Icon/Icon';
 import AccountMenu from '@/components/molecules/AccountMenu/AccountMenu';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { useSiteNavigate } from '@/hooks/useSiteNavigate';
+import { DEFAULTS, isLibraryHref, type Navigation } from '@/lib/cms/content';
 import { DOCS_MENU } from '@/lib/docs/nav';
 import { IS_SITE, siteHref } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
 
-// "Data" in the nav is the Sources page (the search lives behind Get Data /
-// the prompt); the tab still reads current on every /data/* page.
-// Each section unfolds a hover dropdown: plain rows, and optionally one
-// action row whose arrow segment slides out on hover.
-type NavMenuEntry = { label: string; href: string };
+// Each group of the navigation marked for the header unfolds a hover
+// dropdown of its links. A group is current on its links' pages and their
+// sub-pages (/data/sources and /data make Data current on every /data/* page).
+type NavMenuEntry = { key: string; label: string; href: string };
 
-const navItems: {
+type NavItem = {
+    /** The group's key. */
+    id: string;
     label: string;
-    href: string;
-    section?: string;
     menu: NavMenuEntry[];
-    action?: NavMenuEntry;
-}[] = [
-    {
-        label: 'Data',
-        href: '/data/sources',
-        section: '/data',
-        // Coverage is deliberately absent: it isn't being built yet, so it
-        // stays out of both menus until it is (DFO's own call). Whatever
-        // lands here lands in the footer's Data column too, which also
-        // lists Studio, and Library while LIBRARY_ENABLED is on.
-        menu: [
-            { label: 'Sources', href: '/data/sources' },
-            { label: 'Roadmap', href: '/data/roadmap' },
-        ],
-        action: { label: 'Get Data', href: '/data' },
-    },
-    {
-        label: 'Docs',
-        href: '/docs',
-        section: '/docs',
-        // The corpus's own sections (dfo-docs nav). Status is hidden for
-        // launch — see src/app/(site)/docs/status/page.tsx.
-        menu: DOCS_MENU,
-    },
-];
+    /** The site paths the item is current on. */
+    paths: string[];
+};
+
+// The corpus's own sections (dfo-docs nav) fill a `docs` group. Status is
+// hidden for launch (src/app/(site)/docs/status/page.tsx). Library stays
+// out of the header, since it shows only while LIBRARY_ENABLED is on, which
+// the footer asks the server and the header does not.
+const navItemsOf = ({ groups }: Navigation): NavItem[] =>
+    groups
+        .filter((group) => group.header)
+        .map((group) => {
+            const menu: NavMenuEntry[] = group.docs
+                ? DOCS_MENU.map((entry) => ({ ...entry, key: entry.href }))
+                : group.links.filter((entry) => entry.header && !isLibraryHref(entry.href));
+
+            return {
+                id: group.key,
+                label: group.label,
+                menu: menu.map(({ key, label, href }) => ({ key, label, href })),
+                paths: group.docs
+                    ? ['/docs']
+                    : menu.map((entry) => entry.href).filter((href) => href.startsWith('/')),
+            };
+        })
+        // A group with no link the header shows would be a label over an
+        // empty dropdown.
+        .filter((item) => item.menu.length > 0);
 
 type IndicatorPosition = { left: number; width: number };
 
@@ -83,6 +87,8 @@ export type HeaderProps = {
     titleAfter?: React.ReactNode;
     /** Studio: icon buttons at the start of the actions, kept on a phone. */
     tools?: React.ReactNode;
+    /** Site: the menus and the two buttons, from the CMS. */
+    nav?: Navigation;
 };
 
 const Header = ({
@@ -97,19 +103,24 @@ const Header = ({
     children,
     titleAfter,
     tools,
+    nav = DEFAULTS.nav,
 }: HeaderProps) => {
     const studio = variant === 'studio';
+    const navItems = navItemsOf(nav);
     const pathname = usePathname();
     // The site page shown, for marking the current entry. Null in the
     // prototypes app, whose pages are none of the menu's.
     const sitePath = IS_SITE ? pathname : null;
-    // A nav item is current on its page and its sub-pages (/data/sources → Data).
-    const isCurrent = (href: string) => {
-        const section = navItems.find((item) => item.href === href)?.section ?? href;
-
-        return sitePath === section || (sitePath?.startsWith(`${section}/`) ?? false);
-    };
+    const isCurrent = (id: string) =>
+        (navItems.find((item) => item.id === id)?.paths ?? []).some(
+            (path) => sitePath === path || (sitePath?.startsWith(`${path}/`) ?? false),
+        );
     const navigate = useSiteNavigate();
+    // A button to a path of the site moves within the app. Any other address
+    // opens in a new tab, as a link to it does (CmsLink).
+    const go = (href: string) =>
+        href.startsWith('/') ? navigate(href) : window.open(href, '_blank', 'noopener,noreferrer');
+    const buttonHrefs = new Set(nav.buttons.map((button) => button.href));
 
     const headerRef = useRef<HTMLElement>(null);
     const navRef = useRef<HTMLElement>(null);
@@ -447,32 +458,29 @@ const Header = ({
                 >
                     {/* The bar's own actions first (they hide on phone), then
                         the sections. */}
-                    {[
-                        { label: 'Get Data', href: '/data' },
-                        { label: 'Open Studio', href: '/studio' },
-                    ].map(({ label, href }) => (
-                        <DropdownMenu.Item key={href} asChild onSelect={() => setMenuInstant(true)}>
-                            <Link href={siteHref(href)} className={styles.menuItem}>
+                    {nav.buttons.map(({ key, label, href }) => (
+                        <DropdownMenu.Item key={key} asChild onSelect={() => setMenuInstant(true)}>
+                            <CmsLink href={href} className={styles.menuItem}>
                                 {label}
-                            </Link>
+                            </CmsLink>
                         </DropdownMenu.Item>
                     ))}
-                    <DropdownMenu.Separator className={styles.menuSeparator} />
+                    {navItems.length > 0 && (
+                        <DropdownMenu.Separator className={styles.menuSeparator} />
+                    )}
                     {/* The sections as headings, their pages indented
-                        under each (the actions above already cover Get Data /
-                        Open Studio, so only the plain rows repeat here). */}
-                    {navItems.map(({ label, href, menu }) => (
-                        <Fragment key={href}>
+                        under each. A page the buttons above lead to is not
+                        repeated here. */}
+                    {navItems.map(({ label, id, menu }) => (
+                        <Fragment key={id}>
                             <button
                                 type="button"
                                 className={classNames(
                                     styles.menuSection,
-                                    openSection === href && styles.menuSectionOpen,
+                                    openSection === id && styles.menuSectionOpen,
                                 )}
-                                aria-expanded={openSection === href}
-                                onClick={() =>
-                                    setOpenSection((prev) => (prev === href ? null : href))
-                                }
+                                aria-expanded={openSection === id}
+                                onClick={() => setOpenSection((prev) => (prev === id ? null : id))}
                             >
                                 {label}
                                 <Icon name="chevron-down" />
@@ -483,31 +491,33 @@ const Header = ({
                             <div
                                 className={classNames(
                                     styles.menuSub,
-                                    openSection === href && styles.menuSubOpen,
+                                    openSection === id && styles.menuSubOpen,
                                 )}
-                                inert={openSection !== href}
+                                inert={openSection !== id}
                             >
                                 <div className={styles.menuSubInner}>
-                                    {menu.map((entry) => (
-                                        <DropdownMenu.Item
-                                            key={entry.href}
-                                            asChild
-                                            onSelect={() => setMenuInstant(true)}
-                                        >
-                                            <Link
-                                                href={siteHref(entry.href)}
-                                                className={classNames(
-                                                    styles.menuItem,
-                                                    styles.menuItemSub,
-                                                )}
-                                                aria-current={
-                                                    sitePath === entry.href ? 'page' : undefined
-                                                }
+                                    {menu
+                                        .filter((entry) => !buttonHrefs.has(entry.href))
+                                        .map((entry) => (
+                                            <DropdownMenu.Item
+                                                key={entry.key}
+                                                asChild
+                                                onSelect={() => setMenuInstant(true)}
                                             >
-                                                {entry.label}
-                                            </Link>
-                                        </DropdownMenu.Item>
-                                    ))}
+                                                <CmsLink
+                                                    href={entry.href}
+                                                    className={classNames(
+                                                        styles.menuItem,
+                                                        styles.menuItemSub,
+                                                    )}
+                                                    aria-current={
+                                                        sitePath === entry.href ? 'page' : undefined
+                                                    }
+                                                >
+                                                    {entry.label}
+                                                </CmsLink>
+                                            </DropdownMenu.Item>
+                                        ))}
                                 </div>
                             </div>
                         </Fragment>
@@ -515,11 +525,11 @@ const Header = ({
                 </DropdownMenu.Content>
             </DropdownMenu.Root>
             <nav ref={navRef} className={styles.nav} aria-label="Main">
-                {navItems.map(({ label, href, menu, action }) => (
+                {navItems.map(({ label, id, menu }) => (
                     <span
-                        key={href}
+                        key={id}
                         className={styles.navItem}
-                        data-open={openNav === href || undefined}
+                        data-open={openNav === id || undefined}
                     >
                         {/* Not a link: the section labels only unfold their
                             dropdowns — on hover (desktop) or on tap (touch,
@@ -527,10 +537,10 @@ const Header = ({
                             The aria-current still drives the indicator. */}
                         <span
                             className={styles.link}
-                            aria-current={isCurrent(href) ? 'page' : undefined}
+                            aria-current={isCurrent(id) ? 'page' : undefined}
                             onClick={() => {
                                 if (window.matchMedia('(hover: none)').matches) {
-                                    setOpenNav((prev) => (prev === href ? null : href));
+                                    setOpenNav((prev) => (prev === id ? null : id));
                                 }
                             }}
                         >
@@ -539,10 +549,10 @@ const Header = ({
                         <div className={styles.navMenu} aria-label={`${label} submenu`}>
                             {/* Every row wears the same split: label + an
                                 arrow segment that slides out on its hover. */}
-                            {[...menu, ...(action ? [action] : [])].map((entry, index) => (
-                                <Link
-                                    key={entry.href}
-                                    href={siteHref(entry.href)}
+                            {menu.map((entry, index) => (
+                                <CmsLink
+                                    key={entry.key}
+                                    href={entry.href}
                                     className={styles.navMenuItem}
                                     style={{ '--i': index } as React.CSSProperties}
                                     data-current={sitePath === entry.href || undefined}
@@ -552,7 +562,7 @@ const Header = ({
                                     <span className={styles.navMenuArrow} aria-hidden="true">
                                         <Icon name="arrow" />
                                     </span>
-                                </Link>
+                                </CmsLink>
                             ))}
                         </div>
                     </span>
@@ -571,10 +581,19 @@ const Header = ({
                 <Logo />
             </Link>
             <div className={styles.actions}>
-                <Button onClick={() => navigate('/data')}>Get Data</Button>
-                <Button variant="dark" icon="arrow" wide onClick={() => navigate('/studio')}>
-                    Open Studio
-                </Button>
+                {/* The first button is plain and the last one carries the
+                    arrow, as the design sets Get Data and Open Studio. */}
+                {nav.buttons.map(({ key, label, href }, index) =>
+                    index < nav.buttons.length - 1 ? (
+                        <Button key={key} onClick={() => go(href)}>
+                            {label}
+                        </Button>
+                    ) : (
+                        <Button key={key} variant="dark" icon="arrow" wide onClick={() => go(href)}>
+                            {label}
+                        </Button>
+                    ),
+                )}
                 <span className={styles.divider} aria-hidden="true" />
                 <AccountMenu className={styles.account} />
             </div>

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import styles from './Hero.module.scss';
 import { startHeroNet } from './hero-net';
 
+import CmsLink from '@/components/atoms/CmsLink/CmsLink';
 import Icon from '@/components/atoms/Icon/Icon';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
@@ -23,7 +24,8 @@ type HeroProps = {
     lines: string[];
     /** the phone's own breaking of the same copy; falls back to `lines` */
     phoneLines?: string[];
-    /** the cue under the tagline and where it goes */
+    /** the cue under the tagline and where it goes: an anchor of the page,
+     *  a path of the site, or another website (CmsLink) */
     scrollLabel: string;
     scrollHref: string;
     /** the paragraph beside the cue — omitted where the page has none */
@@ -125,7 +127,7 @@ const Hero = ({
                         <h1 id={titleId} className={styles.tagline}>
                             {lines.map((line, index) => (
                                 <span
-                                    key={line}
+                                    key={index}
                                     className={classNames(styles.line, styles.lineWide)}
                                     data-reveal="text"
                                     style={revealIndex(5 + index)}
@@ -135,7 +137,7 @@ const Hero = ({
                             ))}
                             {(phoneLines ?? lines).map((line, index) => (
                                 <span
-                                    key={line}
+                                    key={index}
                                     className={classNames(styles.line, styles.linePhone)}
                                     data-reveal="text"
                                     style={revealIndex(5 + index)}
@@ -145,7 +147,7 @@ const Hero = ({
                             ))}
                         </h1>
                         <div className={styles.bottom}>
-                            <a
+                            <CmsLink
                                 className={classNames(
                                     styles.scroll,
                                     arrowSwapping && styles.scrollSwapping,
@@ -165,7 +167,7 @@ const Hero = ({
                                         <Icon name="arrow-down" />
                                     </span>
                                 </span>
-                            </a>
+                            </CmsLink>
                             {(description || credit) && (
                                 <div className={styles.intro}>
                                     {description && (

@@ -205,9 +205,12 @@
     }
 }
 
+// The row's links come from the CMS, and a phone holds two or three of them
+// on a line.
 .policies {
     display: flex;
-    gap: rem(40);
+    flex-wrap: wrap;
+    gap: rem(12) rem(40);
 
     a,
     button {

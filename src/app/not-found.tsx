@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
-import Footer from '@/components/organisms/Footer/Footer';
-import Header from '@/components/organisms/Header/Header';
+import SiteFooter from '@/components/organisms/SiteFooter/SiteFooter';
+import SiteHeader from '@/components/organisms/SiteHeader/SiteHeader';
 import NotFound from '@/components/organisms/NotFound/NotFound';
 
 export const metadata: Metadata = { title: 'Page not found — DFO' };
@@ -10,11 +10,11 @@ export const metadata: Metadata = { title: 'Page not found — DFO' };
 // added explicitly.
 const NotFoundPage = () => (
     <>
-        <Header />
+        <SiteHeader />
         <main>
             <NotFound />
         </main>
-        <Footer />
+        <SiteFooter />
     </>
 );
 

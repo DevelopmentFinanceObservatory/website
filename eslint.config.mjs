@@ -22,6 +22,8 @@ const eslintConfig = defineConfig([
     "prototypes/out/**",
     "prototypes/dist/**",
     "prototypes/node_modules/**",
+    // The Sanity Studio is its own package with its own install (cms/).
+    "cms/**",
   ]),
   // The export Job reaches Postgres and BigQuery only through db/bounded.ts,
   // whose clients bound every call in time. It imports the Cloud SQL

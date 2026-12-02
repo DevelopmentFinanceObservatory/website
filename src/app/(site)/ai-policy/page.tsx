@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import Policy from '@/components/organisms/Policy/Policy';
+import { loadSiteCopy } from '@/lib/cms/loader';
 
 export const metadata: Metadata = {
     title: 'AI Transparency — DFO',
@@ -8,7 +9,7 @@ export const metadata: Metadata = {
         'How the DFO’s AI-assisted search works, where its figures come from, and what happens to what you type.',
 };
 
-const AiPolicyPage = () => (
+const AiPolicy = ({ contactEmail }: { contactEmail: string }) => (
     <main>
         <Policy title="AI Transparency">
             <h2>1. How the DFO AI works</h2>
@@ -42,7 +43,7 @@ const AiPolicyPage = () => (
             </p>
             <p>
                 If you believe the DFO produced an inaccurate or unsourced answer, report it to{' '}
-                <a href="mailto:data@one.org">data@one.org</a>.
+                <a href={`mailto:${contactEmail}`}>{contactEmail}</a>.
             </p>
 
             <h2>3. Data privacy commitments</h2>
@@ -95,7 +96,7 @@ const AiPolicyPage = () => (
             </ul>
             <p>
                 For a question about your data, or for help with the DFO, write to{' '}
-                <a href="mailto:data@one.org">data@one.org</a>. ONE’s{' '}
+                <a href={`mailto:${contactEmail}`}>{contactEmail}</a>. ONE’s{' '}
                 <a
                     href="https://www.one.org/info/privacy-policy/"
                     target="_blank"
@@ -108,5 +109,8 @@ const AiPolicyPage = () => (
         </Policy>
     </main>
 );
+
+// The contact address is the one the footer shows, from the CMS.
+const AiPolicyPage = async () => <AiPolicy contactEmail={(await loadSiteCopy()).contactEmail} />;
 
 export default AiPolicyPage;

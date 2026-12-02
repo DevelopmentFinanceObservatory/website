@@ -1,0 +1,398 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { documents } from '../../../../scripts/cms-seed.ts';
+import { DEFAULTS, isLibraryHref, LIMITS, parseSiteCopy } from '../content.ts';
+
+const block = (children: unknown[], markDefs: unknown[] = []) => ({
+    _type: 'block',
+    children,
+    markDefs,
+});
+
+test('an answer that holds nothing reads as the defaults', () => {
+    for (const raw of [null, undefined, 'text', [], {}, { home: null, settings: 7 }]) {
+        assert.deepEqual(parseSiteCopy(raw), DEFAULTS);
+    }
+});
+
+test('each field is read on its own and the rest keep their defaults', () => {
+    const copy = parseSiteCopy({
+        home: { heroLines: ['  One line  '], heroDescription: '', seo: { title: 'A title' } },
+        settings: { contactLabel: 'Write to us' },
+    });
+
+    assert.deepEqual(copy.hero.lines, ['One line']);
+    // No phone breaking was given, so the phone draws the edited headline.
+    assert.deepEqual(copy.hero.phoneLines, ['One line']);
+    assert.equal(copy.hero.description, DEFAULTS.hero.description);
+    assert.deepEqual(copy.homeSeo, { ...DEFAULTS.homeSeo, title: 'A title' });
+    assert.equal(copy.contactLabel, 'Write to us');
+    assert.equal(copy.contactHeading, DEFAULTS.contactHeading);
+    assert.deepEqual(copy.nav, DEFAULTS.nav);
+    assert.deepEqual(copy.attribution, DEFAULTS.attribution);
+});
+
+test('a headline that would not fit the hero keeps the default', () => {
+    const tooLong = 'x'.repeat(LIMITS.heroLine + 1);
+    const tooMany = Array.from({ length: LIMITS.heroLines + 1 }, () => 'line');
+
+    for (const heroLines of [[], [tooLong], tooMany, ['fine', ''], ['fine', 3], 'fine']) {
+        assert.deepEqual(parseSiteCopy({ home: { heroLines } }).hero.lines, DEFAULTS.hero.lines);
+    }
+
+    // A line of spaces or of a zero-width space is no line.
+    for (const blank of ['   ', '\u200b']) {
+        assert.deepEqual(
+            parseSiteCopy({ home: { heroLines: ['fine', blank] } }).hero.lines,
+            DEFAULTS.hero.lines,
+        );
+    }
+
+    // A phone breaking is read only beside a headline that was read, so the
+    // two never state different headlines.
+    assert.deepEqual(
+        parseSiteCopy({ home: { heroLines: [tooLong], heroPhoneLines: ['Edited'] } }).hero,
+        DEFAULTS.hero,
+    );
+
+    // The phone's lines have their own, looser bounds.
+    const phone = Array.from({ length: LIMITS.heroPhoneLines }, () => 'line');
+
+    const withPhone = (heroPhoneLines: string[]) =>
+        parseSiteCopy({ home: { heroLines: ['Edited'], heroPhoneLines } }).hero.phoneLines;
+
+    assert.deepEqual(withPhone(phone), phone);
+    // A phone breaking past its bounds is drawn as the wide headline.
+    assert.deepEqual(withPhone([...phone, 'line']), ['Edited']);
+    assert.deepEqual(withPhone(['x'.repeat(LIMITS.heroPhoneLine + 1)]), ['Edited']);
+});
+
+test('the credit needs a label and an address a browser may open', () => {
+    const credit = (heroCredit: unknown) => parseSiteCopy({ home: { heroCredit } }).hero.credit;
+
+    assert.deepEqual(credit({ label: 'ONE Data', href: 'https://data.one.org' }), {
+        label: 'ONE Data',
+        href: 'https://data.one.org',
+    });
+
+    for (const refused of [
+        { label: 'ONE Data' },
+        { label: 'ONE Data', href: 'javascript:alert(1)' },
+        { label: 'ONE Data', href: '/relative' },
+        { label: 'ONE Data', href: 'https:evil.example' },
+        { label: 'ONE Data', href: 'https://user:secret@data.one.org' },
+        { label: 'ONE Data', href: 'mailto:data@one.org' },
+        { label: 'ONE Data', href: `https://data.one.org/${'x'.repeat(LIMITS.href)}` },
+        { label: 'x'.repeat(LIMITS.label + 1), href: 'https://data.one.org' },
+        { label: '', href: 'https://data.one.org' },
+    ]) {
+        assert.deepEqual(credit(refused), DEFAULTS.hero.credit);
+    }
+});
+
+test('the funder statement keeps its links and drops an address that is no link', () => {
+    const read = (attribution: unknown) => parseSiteCopy({ settings: { attribution } }).attribution;
+
+    assert.deepEqual(
+        read([
+            block(
+                [
+                    { text: 'Built by ', marks: [] },
+                    { text: 'ONE Data', marks: ['k1'] },
+                    { text: ' and ', marks: ['strong'] },
+                    { text: 'someone', marks: ['k2'] },
+                ],
+                [
+                    { _key: 'k1', _type: 'link', href: 'https://data.one.org' },
+                    { _key: 'k2', _type: 'link', href: 'javascript:alert(1)' },
+                ],
+            ),
+            block([{ text: 'Second paragraph.' }]),
+        ]),
+        [
+            { text: 'Built by ' },
+            { text: 'ONE Data', href: 'https://data.one.org' },
+            { text: ' and ' },
+            { text: 'someone' },
+            { text: ' ' },
+            { text: 'Second paragraph.' },
+        ],
+    );
+
+    for (const empty of [[], [block([])], [block([{ text: '   ' }])], 'text']) {
+        assert.deepEqual(read(empty), DEFAULTS.attribution);
+    }
+
+    assert.deepEqual(
+        read([block([{ text: 'x'.repeat(LIMITS.attribution + 1) }])]),
+        DEFAULTS.attribution,
+    );
+
+    // The space the site sets between two blocks is not counted, as in the Studio.
+    const half = 'x'.repeat(LIMITS.attribution / 2);
+
+    assert.equal(read([block([{ text: half }]), block([{ text: half }])]).length, 3);
+});
+
+test('a contact address that is not an email keeps the default', () => {
+    const read = (contactEmail: unknown) =>
+        parseSiteCopy({ settings: { contactEmail } }).contactEmail;
+
+    assert.equal(read(' press@one.org '), 'press@one.org');
+
+    for (const refused of [
+        '',
+        'press',
+        'press@one',
+        'a b@one.org',
+        'x@one.org?subject=hi',
+        'x@one.org?bcc=evil%40evil.org',
+        'a%0Ab@one.org',
+        'mailto:x@one.org',
+        `${'x'.repeat(LIMITS.email)}@one.org`,
+        5,
+    ]) {
+        assert.equal(read(refused), DEFAULTS.contactEmail);
+    }
+});
+
+test('every field of the copy comes out of the seed documents', () => {
+    // Every string of the defaults holds an "a" or an "o". With both replaced
+    // in the seed, a field the seed lacks or misnames shows up as the
+    // untouched default.
+    const marked = <T>(value: T): T =>
+        JSON.parse(
+            // A link's `kind` is a word of the schema, and `mailto:` is a scheme.
+            JSON.stringify(value, (key, member: unknown) =>
+                typeof member === 'string' && key !== 'kind'
+                    ? member
+                          .replace(/a/g, '4')
+                          .replace(/o/g, '0')
+                          .replace(/^m4ilt0:/, 'mailto:')
+                    : member,
+            ),
+        ) as T;
+    const [home, navigation, settings] = marked(documents);
+
+    assert.deepEqual(parseSiteCopy({ home, navigation, settings }), marked(DEFAULTS));
+    assert.deepEqual(
+        documents.map(({ _id, _type }) => [_id, _type]),
+        [
+            ['homePage', 'homePage'],
+            ['navigation', 'navigation'],
+            ['siteSettings', 'siteSettings'],
+        ],
+    );
+});
+
+test('a label, an introduction or a title past its limit keeps the default', () => {
+    const copy = parseSiteCopy({
+        home: {
+            heroDescription: 'x'.repeat(LIMITS.description + 1),
+            heroScrollLabel: 'x'.repeat(LIMITS.label + 1),
+            seo: {
+                title: 'x'.repeat(LIMITS.seoTitle + 1),
+                description: 'x'.repeat(LIMITS.seoDescription + 1),
+            },
+        },
+        settings: {
+            contactHeading: 'x'.repeat(LIMITS.contactHeading + 1),
+            contactLabel: 'x'.repeat(LIMITS.navLabel + 1),
+        },
+    });
+
+    assert.equal(copy.hero.description, DEFAULTS.hero.description);
+    assert.equal(copy.hero.scrollLabel, DEFAULTS.hero.scrollLabel);
+    assert.equal(copy.homeSeo.title, DEFAULTS.homeSeo.title);
+    assert.equal(copy.homeSeo.description, DEFAULTS.homeSeo.description);
+    assert.equal(copy.contactHeading, DEFAULTS.contactHeading);
+    assert.equal(copy.contactLabel, DEFAULTS.contactLabel);
+});
+
+test('the hero button leads to an anchor, a path or an address, and nothing else', () => {
+    const target = (heroScrollHref: unknown) =>
+        parseSiteCopy({ home: { heroScrollHref } }).hero.scrollHref;
+
+    for (const kept of ['#content', '/data', '/data/sources?x=1', 'https://data.one.org/report']) {
+        assert.equal(target(kept), kept);
+    }
+
+    for (const refused of [
+        '',
+        'content',
+        '#',
+        '//evil.example',
+        '/a b',
+        'javascript:alert(1)',
+        7,
+    ]) {
+        assert.equal(target(refused), DEFAULTS.hero.scrollHref);
+    }
+});
+
+const page = (label: string, href: string, header = false) => ({
+    label,
+    kind: 'page',
+    href,
+    header,
+});
+
+test('the navigation is read as groups of links, and a group or a link that is not whole is left out', () => {
+    const { nav } = parseSiteCopy({
+        settings: { contactEmail: 'press@one.org' },
+        navigation: {
+            groups: [
+                {
+                    _key: 'g1',
+                    label: 'Data',
+                    header: true,
+                    links: [
+                        { _key: 'l1', ...page('Sources', '/data/sources', true) },
+                        {
+                            _key: 'l2',
+                            label: 'Report',
+                            kind: 'url',
+                            href: 'https://data.one.org/r',
+                        },
+                        { _key: 'l3', label: 'Write to us', kind: 'contact' },
+                        page('Another site', '//evil.example'),
+                        page('', '/about'),
+                        { label: 'No address', kind: 'url' },
+                    ],
+                },
+                {
+                    _key: 'g2',
+                    label: 'Docs',
+                    header: true,
+                    docs: true,
+                    links: [page('Ignored', '/x')],
+                },
+                { _key: 'g3', label: 'Empty', links: [] },
+                { _key: 'g4', label: '', links: [page('About', '/about')] },
+            ],
+            headerButtons: [{ _key: 'b1', ...page('Get Data', '/data') }],
+            legalLinks: [{ label: 'Broken', kind: 'page', href: 'nowhere' }],
+        },
+    });
+
+    assert.deepEqual(nav.groups, [
+        {
+            key: 'g1',
+            label: 'Data',
+            header: true,
+            docs: false,
+            links: [
+                { key: 'l1', label: 'Sources', href: '/data/sources', header: true },
+                { key: 'l2', label: 'Report', href: 'https://data.one.org/r', header: false },
+                // A contact link writes to the site's contact address.
+                { key: 'l3', label: 'Write to us', href: 'mailto:press@one.org', header: false },
+            ],
+        },
+        // A docs group has no links of its own.
+        { key: 'g2', label: 'Docs', header: true, docs: true, links: [] },
+    ]);
+    assert.deepEqual(nav.buttons, [{ key: 'b1', label: 'Get Data', href: '/data' }]);
+    // No legal link was whole, so the defaults stand.
+    assert.deepEqual(nav.legal, DEFAULTS.nav.legal);
+});
+
+test('the header takes two groups, the footer four, and no group leaves the defaults', () => {
+    const group = (label: string) => ({ label, header: true, links: [page('A page', '/about')] });
+    const { groups } = parseSiteCopy({
+        navigation: { groups: ['One', 'Two', 'Three', 'Four', 'Five'].map(group) },
+    }).nav;
+
+    assert.deepEqual(
+        groups.map(({ label, header }) => [label, header]),
+        [
+            ['One', true],
+            ['Two', true],
+            ['Three', false],
+            ['Four', false],
+        ],
+    );
+
+    // With no group left, the default groups stand, with their contact link
+    // on the address the settings hold.
+    const fallback = parseSiteCopy({
+        settings: { contactEmail: 'press@one.org' },
+        navigation: { groups: [{ label: 'Empty', links: [] }] },
+    }).nav.groups;
+
+    assert.deepEqual(
+        fallback.map(({ label }) => label),
+        DEFAULTS.nav.groups.map(({ label }) => label),
+    );
+    assert.ok(
+        fallback.some(({ links }) => links.some(({ href }) => href === 'mailto:press@one.org')),
+    );
+});
+
+test('each place a link sits has its own bounds', () => {
+    const many = (count: number, label = 'A page') =>
+        Array.from({ length: count }, (_, index) => ({
+            _key: `k${index}`,
+            ...page(label, '/about'),
+        }));
+    const long = (limit: number) => 'x'.repeat(limit + 1);
+    const { nav } = parseSiteCopy({
+        navigation: {
+            groups: [
+                { label: 'Many', links: many(LIMITS.navLinks + 1) },
+                { label: long(LIMITS.headerLabel), links: many(1) },
+                { label: 'Long link', links: [...many(1), page(long(LIMITS.navLabel), '/about')] },
+            ],
+            headerButtons: [
+                ...many(1, long(LIMITS.headerLabel)),
+                ...many(LIMITS.headerButtons + 1),
+            ],
+            legalLinks: many(LIMITS.legalLinks + 1),
+        },
+    });
+
+    assert.deepEqual(
+        nav.groups.map(({ label, links }) => [label, links.length]),
+        [
+            ['Many', LIMITS.navLinks],
+            // The group with the long label is left out, and so is the link
+            // with the long label.
+            ['Long link', 1],
+        ],
+    );
+    assert.equal(nav.buttons.length, LIMITS.headerButtons);
+    assert.ok(nav.buttons.every(({ label }) => label === 'A page'));
+    assert.equal(nav.legal.length, LIMITS.legalLinks);
+});
+
+test('a link to the Library is read in a group and nowhere else', () => {
+    for (const [href, library] of [
+        ['/library', true],
+        ['/library/an-artifact', true],
+        ['/library?type=chart', true],
+        ['/library#top', true],
+        ['/library-notes', false],
+        ['/data', false],
+    ] as const) {
+        assert.equal(isLibraryHref(href), library, href);
+    }
+
+    const library = { _key: 'lib', ...page('Library', '/library?type=chart') };
+    const { nav } = parseSiteCopy({
+        navigation: {
+            groups: [{ label: 'Data', links: [library] }],
+            headerButtons: [library, { _key: 'b', ...page('Get Data', '/data') }],
+            legalLinks: [library],
+        },
+    });
+
+    assert.deepEqual(
+        nav.groups[0]?.links.map(({ href }) => href),
+        ['/library?type=chart'],
+    );
+    assert.deepEqual(
+        nav.buttons.map(({ href }) => href),
+        ['/data'],
+    );
+    assert.deepEqual(nav.legal, DEFAULTS.nav.legal);
+});
