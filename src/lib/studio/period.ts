@@ -15,7 +15,7 @@ export const formatPeriod = (period: string): string => {
 export const formatWindow = ({ start, end }: { start: string; end: string }): string =>
     start === end ? formatPeriod(start) : `${formatPeriod(start)}–${formatPeriod(end)}`;
 
-const GRAINS: ReadonlySet<string> = new Set(['year', 'quarter', 'month']);
+const GRAINS: ReadonlySet<string> = new Set(['year', 'month', 'day']);
 
 /** The period row of a card's details: its window, worded as the latest N
  *  periods of its grain ("Latest 5 years (2021–2025)") when the platform

@@ -193,7 +193,7 @@ export type FactSummary = {
     // that grain. The stream's frames and the component read both carry them.
     period_mode?: 'fixed' | 'rolling';
     latest_periods?: number;
-    period_grain?: 'year' | 'quarter' | 'month';
+    period_grain?: 'year' | 'month' | 'day';
     // The card's unit in the shapes its payload's `unit` takes. Read
     // through payload.ts's `asUnit`.
     unit?: PayloadUnit | null;

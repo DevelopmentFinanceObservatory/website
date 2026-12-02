@@ -53,12 +53,17 @@ test('periodRow words a latest window by its count and grain, and any other wind
     );
     assert.deepEqual(
         periodRow({
-            years: { start: '2024-01', end: '2025-12' },
-            latestPeriods: 8,
-            periodGrain: 'quarter',
+            years: { start: '2025-03-01', end: '2025-03-30' },
+            latestPeriods: 30,
+            periodGrain: 'day',
         }),
-        { label: 'Period', value: 'Latest 8 quarters (2024-01–2025-12)' },
+        { label: 'Period', value: 'Latest 30 days (2025-03-01–2025-03-30)' },
     );
+    // A grain the platform does not name keeps the span.
+    assert.deepEqual(periodRow({ years: window, latestPeriods: 4, periodGrain: 'quarter' }), {
+        label: 'Period',
+        value: '2021–2025',
+    });
     // Rolling without a latest count, a fixed card and a card with no mode keep the span.
     assert.deepEqual(latest({ periodMode: 'rolling' }), { label: 'Years', value: '2021–2025' });
     assert.deepEqual(latest({ periodMode: 'fixed' }), { label: 'Years', value: '2021–2025' });

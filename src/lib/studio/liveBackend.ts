@@ -60,7 +60,7 @@ export type LiveCard = {
 } & PeriodFields;
 
 export type PeriodMode = 'fixed' | 'rolling';
-export type PeriodGrain = 'year' | 'quarter' | 'month';
+export type PeriodGrain = 'year' | 'month' | 'day';
 
 /** What a component read says of its window: whether it moves with new data,
  *  and for a window that is the latest N periods, N and their grain. Each is
@@ -80,7 +80,7 @@ export const periodFieldsOf = (body: UnknownRecord): PeriodFields => {
         ...(typeof count === 'number' && Number.isInteger(count) && count >= 1
             ? { latest_periods: count }
             : {}),
-        ...(grain === 'year' || grain === 'quarter' || grain === 'month'
+        ...(grain === 'year' || grain === 'month' || grain === 'day'
             ? { period_grain: grain }
             : {}),
     };

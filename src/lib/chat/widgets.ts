@@ -52,7 +52,7 @@ export type CardInfo = {
     // grain; each absent where the platform gave none.
     periodMode?: 'fixed' | 'rolling';
     latestPeriods?: number;
-    periodGrain?: 'year' | 'quarter' | 'month';
+    periodGrain?: 'year' | 'month' | 'day';
     // The unit in words with its magnitude and price basis ("US Dollar, millions,
     // constant 2023 prices").
     unit: string | null;
