@@ -124,6 +124,20 @@ const CASES: [string, PayloadUnit | undefined, number, PayloadChange | undefined
         { amount: '0.04', suffix: '%', caption: '2024 · unchanged from 2023' },
     ],
     [
+        'a relative change is a stored fraction, shown scaled by 100 as a signed per cent',
+        'RelativeChange',
+        0.3158,
+        undefined,
+        { amount: '+31.6', suffix: '%', caption: '2024' },
+    ],
+    [
+        'a negative relative change takes the typographic minus',
+        'RelativeChange',
+        -0.05,
+        undefined,
+        { amount: '−5', suffix: '%', caption: '2024' },
+    ],
+    [
         'a negative amount takes the typographic minus',
         'Person',
         -23_400_000,
@@ -277,6 +291,7 @@ const DESCRIPTIONS: [string, PayloadUnit | null, string | null][] = [
     ['structured without currency', dollars({ currency: null, prices: null }), null],
     ['raw ref', 'USDollar', 'US Dollar'],
     ['percent', 'Percent', 'Percent'],
+    ['relative change', 'RelativeChange', 'Relative change'],
     ['none', null, null],
     ['composed', composedUnit, 'US Dollar per Total population'],
     [
