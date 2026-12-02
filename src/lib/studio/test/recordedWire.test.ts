@@ -8,8 +8,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { ChartWidget } from '../../chat/widgets.ts';
-import { BackendError, readComponent, type LiveBackend } from '../liveBackend.ts';
-import { liveFailureKind, widgetFromLiveCard } from '../liveCards.ts';
+import { cardDescription } from '../infoPanel.ts';
+import { BackendError, periodFieldsOf, readComponent, type LiveBackend } from '../liveBackend.ts';
+import { faceCaveatsOf, liveFailureKind, widgetFromLiveCard } from '../liveCards.ts';
+import { periodRow } from '../period.ts';
 import {
     bodyOf,
     frameOfAnswer,
@@ -115,6 +117,7 @@ const answerCard = (name: string) => {
         revision: body['revision'],
         payload: body['resolved_payload'],
         fact_summary: body['fact_summary'],
+        ...periodFieldsOf(body),
     };
 };
 
@@ -127,8 +130,8 @@ test('the recorded dataset card is drawn on the frame it was rendered on', () =>
     assert.deepEqual(
         widget.series.map(({ label, values }) => [label, values]),
         [
-            ['Kenya', [200, 210, 220, 230]],
             ['Ghana', [100, 110, 120, 130]],
+            ['Kenya', [200, 210, 220, 230]],
         ],
     );
     assert.deepEqual(widget.ref, DATASET_REF);
@@ -138,9 +141,11 @@ test('the recorded dataset card is drawn on the frame it was rendered on', () =>
     assert.equal(widget.info?.sourceCount, 1);
     assert.equal(widget.info?.indicatorCount, 1);
     assert.deepEqual(widget.info?.years, { start: '2022', end: '2025' });
+    assert.deepEqual(widget.info && periodRow(widget.info), { label: 'Years', value: '2022–2025' });
+    // A described card cites from its description.
     assert.equal(
-        widget.info?.citation,
-        bodyOf('render.dataset_card').resolved_payload.provenance.citation,
+        cardDescription(widget.info!)?.cite.text,
+        bodyOf('render.dataset_card').resolved_payload.description.cite.text,
     );
     // Its warnings are provisional notes, which leave nothing out.
     assert.ok(!('leftOut' in widget.info!));
@@ -152,15 +157,19 @@ test('the recorded derived card states what it left out, in the platform’s wor
         heldChart(DERIVED_REF),
         answerCard('render.derived_card_with_anchor_warning'),
     );
-    const gaps = rendered['resolved_payload'].provenance.warnings
+    const gaps = rendered['resolved_payload'].description.caveats
         .filter(({ kind }: { kind: string }) => kind === 'coverage_gap')
-        .map(({ detail }: { detail: string }) => detail);
+        .map(({ text }: { text: string }) => text);
 
     assert.ok(widget && widget.kind === 'chart');
     assert.equal(gaps.length, 1);
-    // The card's left-out line and its More Info "Left out" list both read
-    // `info.leftOut`.
-    assert.deepEqual(widget.info?.leftOut, gaps);
+    // A described card's face states the coverage gaps its description
+    // names.
+    assert.deepEqual(faceCaveatsOf(widget.info), gaps);
+    assert.deepEqual(widget.info && periodRow(widget.info), {
+        label: 'Years',
+        value: 'Latest 2 years (2024–2025)',
+    });
     assert.deepEqual(widget.frame, rendered['resolved_payload'].provenance.inputs[0]);
     assert.deepEqual(widget.categories, ['2024', '2025']);
     assert.deepEqual(widget.ref, DERIVED_REF);

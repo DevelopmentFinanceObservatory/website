@@ -478,6 +478,13 @@ test('coverageSentence adds the series with no value in the headline year and wh
         `${base} that have data; 1 other series ends in 2022.`,
     );
     assert.equal(coverageSentence(spec()), `${base} that have data.`);
+    // Coverage elected 2024 but a series with a gap in it ends later, so 2024 is not the latest year.
+    const shown = coverageSentence(spec({ series: 3, start_year: 2023, end_year: 2025 }));
+
+    assert.equal(
+        shown,
+        '2024 is the year the preview shows: 155 values for 61 of the 145 recipients that have data; 3 other series end between 2023 and 2025.',
+    );
 });
 
 test('seriesPreviewCaptions counts the series a truncated preview holds, labelled per part', () => {

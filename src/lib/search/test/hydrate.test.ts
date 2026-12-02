@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { hydrateDefiniteSpec, withStreamedHeadline } from '../hydrate.ts';
+import { hydrateDefiniteSpec, withStreamedObservations } from '../hydrate.ts';
 import { coverageSentence } from '../view.ts';
 
 const noObservations = { series: [], total_obs: 0, truncated: false };
@@ -34,22 +34,23 @@ const spec = (): any => ({
     facet_options: [],
 });
 
-const hydrate = (headlines: Record<string, any>): any =>
-    hydrateDefiniteSpec(spec(), {}, {}, headlines);
+type Streamed = ReturnType<typeof withStreamedObservations>;
+
+const event = (headline?: ReturnType<typeof headlineOf> | null): any => ({
+    kind: 'observations',
+    spec_id: 'spec_a',
+    observations: noObservations,
+    ...(headline !== undefined && { headline }),
+});
+
+const hydrate = (streamed: Streamed, snapshot = false, frozen?: typeof noObservations): any =>
+    hydrateDefiniteSpec(spec(), streamed, {}, frozen, snapshot);
 
 test('a headline on the observations event replaces the answer headline', () => {
-    const streamed = withStreamedHeadline(
-        {},
-        {
-            kind: 'observations',
-            spec_id: 'spec_a',
-            observations: noObservations,
-            headline: headlineOf(2023, 90, 40),
-        },
-    );
-    const hydrated = hydrate(streamed);
+    const hydrated = hydrate(withStreamedObservations({}, event(headlineOf(2023, 90, 40))));
 
     assert.equal(hydrated.headline.year, 2023);
+    assert.equal(hydrated.observations, noObservations);
     assert.equal(
         coverageSentence(hydrated),
         '2023 is the latest year with data: 90 values for 40 of the 145 recipients that have data.',
@@ -58,37 +59,27 @@ test('a headline on the observations event replaces the answer headline', () => 
 });
 
 test('an observations event without a headline leaves the answer headline unchanged', () => {
-    const streamed = withStreamedHeadline(
-        {},
-        { kind: 'observations', spec_id: 'spec_a', observations: noObservations },
-    );
+    for (const none of [undefined, null]) {
+        const hydrated = hydrate(withStreamedObservations({}, event(none)));
 
-    assert.deepEqual(streamed, {});
-    assert.deepEqual(hydrate(streamed).headline, spec().headline);
-    assert.deepEqual(
-        withStreamedHeadline(
-            { spec_a: headlineOf(2023, 90, 40) },
-            {
-                kind: 'observations',
-                spec_id: 'spec_a',
-                observations: noObservations,
-                headline: null,
-            },
-        ),
-        { spec_a: headlineOf(2023, 90, 40) },
-    );
+        assert.deepEqual(hydrated.headline, spec().headline);
+    }
 });
 
-test('live hydration takes the streamed headline over the response headline', () => {
-    const hydrated = hydrate({ spec_a: headlineOf(2023, 90, 40) });
+test('a later observations event with no headline clears the earlier override', () => {
+    // A resubmit's sibling falls back to 2023, then recovers 2024 on the next stream.
+    const fallback = withStreamedObservations({}, event(headlineOf(2023, 90, 40)));
 
-    assert.equal(hydrated.headline.year, 2023);
-    assert.equal(hydrated.observations, null);
+    assert.equal(hydrate(fallback).headline.year, 2023);
+
+    const recovered = withStreamedObservations(fallback, event());
+
+    assert.equal(hydrate(recovered).headline.year, 2024);
 });
 
 test('a snapshot with captured rows states no latest-year headline, whatever streamed', () => {
-    for (const headlines of [{} as Record<string, any>, { spec_a: headlineOf(2023, 90, 40) }]) {
-        const hydrated: any = hydrateDefiniteSpec(spec(), {}, {}, headlines, noObservations);
+    for (const streamed of [{}, withStreamedObservations({}, event(headlineOf(2023, 90, 40)))]) {
+        const hydrated = hydrate(streamed, false, noObservations);
 
         assert.equal(hydrated.observations, noObservations);
         assert.equal(hydrated.headline, null);
@@ -97,15 +88,8 @@ test('a snapshot with captured rows states no latest-year headline, whatever str
 });
 
 test('a snapshot part states no headline while its pinned rows are pending', () => {
-    const hydrated: any = hydrateDefiniteSpec(
-        spec(),
-        {},
-        {},
-        { spec_a: headlineOf(2023, 90, 40) },
-        undefined,
-        true,
-    );
+    const hydrated = hydrate(withStreamedObservations({}, event(headlineOf(2023, 90, 40))), true);
 
-    assert.equal(hydrated.observations, null);
+    assert.equal(hydrated.observations, noObservations);
     assert.equal(hydrated.headline, null);
 });

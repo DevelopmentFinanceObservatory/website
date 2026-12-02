@@ -1668,9 +1668,14 @@ export const coverageSentence = (spec: SpecReading): string | null => {
         return counted ? `${headline.year} has ${counted}.` : null;
     }
 
+    // A series with a gap in the headline year can hold newer values, so the
+    // year is then the one the preview shows, not the latest with data.
+    const newerSeries = (headline.missing_year?.end_year ?? 0) > headline.year;
     const latest = headline.year_named
         ? 'the latest year with data in the years asked'
-        : 'the latest year with data';
+        : newerSeries
+          ? 'the year the preview shows'
+          : 'the latest year with data';
 
     const missing = missingYearClause(headline.missing_year);
 

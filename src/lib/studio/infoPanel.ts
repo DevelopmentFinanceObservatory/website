@@ -9,6 +9,7 @@ import type { CardInfo, CardSource, Widget } from '../chat/widgets.ts';
 import { readDescription, type Description } from './description.ts';
 import {
     describedPanel,
+    describedSpan,
     type LegacyView,
     type PanelBlock,
     type PanelOptions,
@@ -16,7 +17,7 @@ import {
     type PanelView,
     sourceEntries,
 } from './descriptionBlocks.ts';
-import { formatWindow } from './period.ts';
+import { periodRow } from './period.ts';
 import { warnDescriptionRefused } from './payload.ts';
 import type { ShareMint } from './shareDialog.ts';
 import type { HeldPeriod } from './wire.ts';
@@ -89,11 +90,12 @@ export const heldLabels = (
  * card holds, with its id and description where a reader can use them.
  */
 export const legacyPanel = (info: CardInfo): LegacyView => {
+    const when = cardPeriodRow(info);
     const facts: PanelBlock = {
         key: 'facts',
         label: null,
         rows: [
-            ...(info.years ? [{ label: 'Years', value: formatWindow(info.years) }] : []),
+            ...(when ? [when] : []),
             { label: 'Indicators', value: String(info.indicatorCount) },
             ...(info.unit ? [{ label: 'Unit', value: info.unit }] : []),
             ...(info.dataThrough ? [{ label: 'Data through', value: info.dataThrough }] : []),
@@ -222,6 +224,22 @@ export const logRefusedDescriptions = (widgets: readonly Widget[]): void => {
     }
 };
 
+/** A card's period row, as Download Data, the legacy panel and the
+ *  described panel show it: from its period fields (`periodRow`), or for a
+ *  card saved without them, from the span its description draws when the
+ *  reader accepts one, else the window it was saved with. */
+export const cardPeriodRow = (info: CardInfo): ReturnType<typeof periodRow> =>
+    periodRow(info, savedSpan(info));
+
+/** The span a card saved without period fields shows: its description's when
+ *  the reader accepts one that states a span, else the window it was saved
+ *  with. */
+const savedSpan = (info: CardInfo): { start: string; end: string; grain?: string } | null => {
+    const description = cardDescription(info);
+
+    return (description && describedSpan(description)) ?? info.years;
+};
+
 /** The panel's view of a card: its description when it carries one the
  *  reader accepts, else the legacy view. */
 export const panelViewOf = (info: CardInfo, options: PanelOptions): PanelView => {
@@ -231,7 +249,11 @@ export const panelViewOf = (info: CardInfo, options: PanelOptions): PanelView =>
         return legacyPanel(info);
     }
 
-    const view = describedPanel(description, options);
+    const view = describedPanel(description, {
+        ...options,
+        period: info,
+        savedSpan: savedSpan(info),
+    });
 
     return {
         ...view,

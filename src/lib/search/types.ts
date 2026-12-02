@@ -161,6 +161,9 @@ export type IdentityFacetRefBinding = wire.IdentityBindingValue | wire.IdentityB
 /** An identity's requested window: every year, the latest year, or a range. */
 export type IdentityWindow = wire.BaseIdentity['requested_window'];
 
+/** A complete dataset_resubmit input, as the API builds it for a source row. */
+export type DatasetResubmitRequest = wire.DatasetResubmitInput;
+
 /** One dataset_resubmit entry. */
 export type DatasetResubmitEntry = wire.DatasetResubmitInput['entries'][number];
 
@@ -246,9 +249,45 @@ export type DatasetOption = {
     input: wire.DatasetResubmitInput;
 };
 
-/** Members the API sends on a part that the vendored client does not declare. Absent or empty
- *  means the part offers no other dataset. */
-type PartExtras = { dataset_options?: DatasetOption[] | null };
+/** The first and last year a source holds for a part's question (`PartSourceYears`). */
+export type PartSourceYears = { first: number; last: number };
+
+/** The kind of a source row: `equivalent` and `same_series` as below, and `default`, the row
+ *  whose request returns the part to its default source. */
+export type PartSourceKind = 'equivalent' | 'same_series' | 'default';
+
+/** One source of a part's answer (`PartSource`): a dataset declared to publish the quantity the
+ *  first answer showed (`equivalent`), or another publisher of the answer's own StatVars
+ *  (`same_series`). The vendored client does not declare it, so the page types it here. `request`
+ *  is the complete resolve input to post as it stands; the current row and a greyed row carry
+ *  none. `reason` and `caveats` are machine codes (`sourceReasonLabel`, `sourceCaveatLabel`). */
+export type PartSource = {
+    key: string;
+    label: string;
+    kind: PartSourceKind;
+    current: boolean;
+    status: 'offered' | 'greyed';
+    reason?: string | null;
+    measure_label?: string | null;
+    measure_differs: boolean;
+    years?: PartSourceYears | null;
+    series?: number | null;
+    caveats?: string[] | null;
+    request?: DatasetResubmitRequest | null;
+};
+
+/** One entry of the stream's provenance `facet_options` event `sources` (`PartSources`): the
+ *  complete list for the part at `part_index`. The event's `spec_id` names the Spec the part
+ *  answers with. */
+export type PartSources = { part_index: number; sources: PartSource[] };
+
+/** Members the API sends on a part that the vendored client does not declare. `sources` is absent
+ *  or empty when the part lists no source. `dataset_options` is the API's `dataset_options` shape
+ *  of the same menu; delete it with that field. */
+type PartExtras = {
+    sources?: PartSource[] | null;
+    dataset_options?: DatasetOption[] | null;
+};
 
 type PagePart<TPart, TPayload> = Omit<TPart, keyof PartDefaults | keyof TPayload> &
     PartDefaults &

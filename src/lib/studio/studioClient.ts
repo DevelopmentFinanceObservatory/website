@@ -38,7 +38,7 @@ import type {
 import { asRecord } from '../asRecord.ts';
 import { SIGN_IN_REQUIRED } from './studioAccess.ts';
 import { isTextTooLong, TEXT_TOO_LONG_MESSAGE } from './interruptText.ts';
-import type { LiveCard } from './liveBackend.ts';
+import { type LiveCard, periodFieldsOf } from './liveBackend.ts';
 import { uuid } from '../uuid.ts';
 
 /**
@@ -1616,6 +1616,7 @@ export const readComponent = async (
               catalog_version: typeof catalog === 'string' ? catalog : '',
               payload,
               fact_summary: facts as ComponentRead['fact_summary'],
+              ...periodFieldsOf(body ?? {}),
           }
         : null;
 };

@@ -166,10 +166,14 @@ import {
     unreadableSpecIds,
     type SnapshotBinding,
 } from '@/lib/search/frozenObservations';
-import { hydrateDefiniteSpec, withStreamedHeadline } from '@/lib/search/hydrate';
-import { datasetOptionPost } from '@/lib/search/datasetOptions';
+import {
+    hydrateDefiniteSpec,
+    type StreamedObservations,
+    withStreamedObservations,
+} from '@/lib/search/hydrate';
 import { measureSwitchEntry, type MeasurePick } from '@/lib/search/measureMenu';
 import { buildReplayPlan, nextEditsByPart } from '@/lib/search/permalinkEdits';
+import { applyPartSources, sourcePost, type SourceRow } from '@/lib/search/sources';
 import {
     bindsMethod,
     mergeEntityOptionsEntry,
@@ -195,7 +199,6 @@ import {
     type BaseIdentity,
     type CatalogueAnswer,
     type DatasetIdentityEntry,
-    type DatasetOption,
     type DatasetResubmitEntry,
     type DeclinedAnswer,
     type EntityRoleKey,
@@ -215,7 +218,6 @@ import {
     type SentenceToken,
     type Slot,
     type Spec,
-    type SpecHeadline,
     type SpecObservations,
     type StudioRoute,
 } from '@/lib/search/types';
@@ -322,8 +324,7 @@ export const useSearchRun = () => {
     const [expectedParts, setExpectedParts] = useState<ExpectedPart[]>([]);
     const [runtimes, setRuntimes] = useState<PartRuntime[]>([]);
     const [editsByPart, setEditsByPart] = useState<Record<number, PermalinkEdit>>({});
-    const [obsBySpec, setObsBySpec] = useState<Record<string, SpecObservations>>({});
-    const [headlineBySpec, setHeadlineBySpec] = useState<Record<string, SpecHeadline>>({});
+    const [streamedBySpec, setStreamedBySpec] = useState<Record<string, StreamedObservations>>({});
     const [optionsBySpec, setOptionsBySpec] = useState<
         Record<string, Record<string, SlotOptionsEntry>>
     >({});
@@ -515,9 +516,8 @@ export const useSearchRun = () => {
                 definite?.status === 'definite'
                     ? hydrateDefiniteSpec(
                           definite.spec,
-                          obsBySpec,
+                          streamedBySpec,
                           facetsBySpec,
-                          headlineBySpec,
                           frozenRef ? frozenObsBySpec[frozenRef] : undefined,
                           frozenRef != null && !unreadableRefs.has(frozenRef),
                       )
@@ -541,8 +541,7 @@ export const useSearchRun = () => {
         expectedParts,
         response,
         runtimes,
-        obsBySpec,
-        headlineBySpec,
+        streamedBySpec,
         facetsBySpec,
         frozenObsBySpec,
         unreadableRefs,
@@ -558,10 +557,16 @@ export const useSearchRun = () => {
     const applyTrailingEvent = useCallback((event: SearchEvent): boolean => {
         switch (event.kind) {
             case 'observations':
-                setObsBySpec((prev) => ({ ...prev, [event.spec_id]: event.observations }));
-                setHeadlineBySpec((prev) => withStreamedHeadline(prev, event));
+                setStreamedBySpec((prev) => withStreamedObservations(prev, event));
                 return true;
             case 'facet_options':
+                // The provenance event's lists replace each answering part's `sources`.
+                if (event.sources) {
+                    const { spec_id: specId, sources: lists } = event;
+
+                    setResponse((prev) => (prev ? applyPartSources(prev, specId, lists) : prev));
+                }
+
                 setFacetsBySpec((prev) => ({
                     ...prev,
                     [event.spec_id]: {
@@ -824,9 +829,7 @@ export const useSearchRun = () => {
             setExpectedParts([]);
             setRuntimes([]);
             setEditsByPart({});
-            setObsBySpec({});
-            setHeadlineBySpec({});
-            setHeadlineBySpec({});
+            setStreamedBySpec({});
             setOptionsBySpec({});
             setFacetsBySpec({});
             setEntityOptionsBySpec({});
@@ -883,8 +886,7 @@ export const useSearchRun = () => {
         setExpectedParts([]);
         setRuntimes([]);
         setEditsByPart({});
-        setObsBySpec({});
-        setHeadlineBySpec({});
+        setStreamedBySpec({});
         setOptionsBySpec({});
         setFacetsBySpec({});
         setEntityOptionsBySpec({});
@@ -1253,20 +1255,26 @@ export const useSearchRun = () => {
         [parts, runDatasetEdit],
     );
 
-    // Posts a dataset option's own `input`, the API's whole body, with any
-    // still-unconfirmed edit folded onto it (datasetOptionPost). The pick is
-    // recorded as an override so an edit that supersedes this post keeps it.
+    // Posts a source row's own `request`, the API's whole body. A `sources`
+    // row posts exactly as sent, and its pick waits while a post is in flight
+    // (the menu disables it); a `dataset_options` row folds any unconfirmed
+    // edit onto it (sourcePost). The pick is recorded as an override so an edit
+    // that supersedes this post keeps it.
     const editDatasetOption = useCallback(
-        (partIndex: number, option: DatasetOption) => {
+        (partIndex: number, row: SourceRow) => {
+            const { request } = row;
             const inFlight = postController.current != null;
-            const { entries, overrides } = datasetOptionPost({
-                option,
+
+            if (!request || (editPostInFlight && !row.foldsEdits)) return;
+
+            const { entries, overrides } = sourcePost({
+                request,
                 partIndex,
                 carried: inFlight ? pendingOverridesRef.current : [],
                 parts,
             });
             const indices = new Set([...(inFlight ? pendingIndicesRef.current : []), partIndex]);
-            const rawQuery = option.input.raw_query;
+            const rawQuery = request.raw_query;
 
             postEntries(
                 entries,
@@ -1278,7 +1286,7 @@ export const useSearchRun = () => {
                 rawQuery ?? query,
             );
         },
-        [parts, query, postEntries],
+        [parts, query, postEntries, editPostInFlight],
     );
 
     // Posts part as a parsed entry. Its required variable_text needs no
@@ -1510,6 +1518,7 @@ export const useSearchRun = () => {
         pickCandidate,
         editMeasure,
         editDatasetOption,
+        editPostInFlight,
         editParsed,
         editShared,
         searchIds,
