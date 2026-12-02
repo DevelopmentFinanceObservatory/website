@@ -8,7 +8,8 @@
 
 import { axisTokenIndex, statingTokenIndex } from './departures.ts';
 import { keyRef } from './searchClient.ts';
-import type { DatasetOption, PartSpec, RoleAxis, SentenceToken, Slot } from './types';
+import { sourceMenuHasChoice, type SourceRow } from './sources.ts';
+import type { PartSpec, RoleAxis, SentenceToken, Slot } from './types';
 import {
     methodPicker,
     openEntityEntry,
@@ -28,8 +29,8 @@ export type RefinePart = {
     index: number;
     variableText: string | null;
     spec: PartSpec;
-    /** The part's `dataset_options`: other datasets that answer the question. */
-    datasetOptions?: readonly DatasetOption[];
+    /** The part's source rows (`partSourceRows`): the datasets that answer the question. */
+    sourceRows?: readonly SourceRow[];
 };
 
 /** One Refine entry. `key` names it (`refineKey`), so a departure's action
@@ -46,7 +47,7 @@ export type RefineItem =
           current: string | null;
       }
     | { kind: 'entity'; key: string; part: RefinePart; role: RoleAxis; entry: EntityOptionsEntry }
-    | { kind: 'dataset'; key: string; part: RefinePart; options: readonly DatasetOption[] }
+    | { kind: 'dataset'; key: string; part: RefinePart; rows: readonly SourceRow[] }
     | {
           kind: 'facet';
           key: string;
@@ -158,18 +159,18 @@ export function refineItems({
               ]
             : [];
 
-        // A visible source token's menu lists the options, its part's own or
+        // A visible source token's menu lists the rows, its part's own or
         // the shared one's, whether or not the part binds a source slot.
-        const datasetOptions = part.datasetOptions ?? [];
+        const sourceRows = part.sourceRows ?? [];
         const sourceShown = axisTokenIndex(plan, partCount, part.index, 'source') !== -1;
         const datasets: RefineItem[] =
-            datasetOptions.length > 0 && !sourceShown
+            sourceMenuHasChoice(0, sourceRows) && !sourceShown
                 ? [
                       {
                           kind: 'dataset',
                           key: refineKey(part.index, DATASET_REF),
                           part,
-                          options: datasetOptions,
+                          rows: sourceRows,
                       },
                   ]
                 : [];
