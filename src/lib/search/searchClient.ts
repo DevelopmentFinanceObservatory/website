@@ -199,6 +199,10 @@ export type SearchEvent =
            *  deferred to a trailing event on SSE so the response does not wait
            *  on the observation fetch. */
           observations: SpecObservations;
+          /** The Spec's headline restated, present when the preview served
+           *  the newest period across the read because the elected year held
+           *  no row. It replaces `resolved.headline`. */
+          headline?: Spec['headline'];
       }
     | {
           kind: 'done';
