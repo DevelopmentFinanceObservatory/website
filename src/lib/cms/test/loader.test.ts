@@ -22,7 +22,7 @@ const answer = (result: unknown, status = 200): Response =>
         headers: { 'content-type': 'application/json' },
     });
 
-const edited = { home: { heroLines: ['An edited headline'] } };
+const edited = { home: { hero: { lines: ['An edited headline'] } } };
 
 const periods = (): number[] => [...nextCache.stored.values()].map((entry) => entry.revalidate);
 
@@ -75,8 +75,8 @@ for (const [label, respond] of [
 test('a good read is made once, uncached by fetch, and kept a minute under the tag', async (t) => {
     const fetchMock = t.mock.method(globalThis, 'fetch', async () => answer(edited));
 
-    assert.deepEqual((await loadSiteCopy()).hero.lines, ['An edited headline']);
-    assert.deepEqual((await loadSiteCopy()).hero.lines, ['An edited headline']);
+    assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['An edited headline']);
+    assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['An edited headline']);
     assert.equal(fetchMock.mock.callCount(), 1);
 
     const [url, init] = fetchMock.mock.calls[0]!.arguments as [string, RequestInit];
@@ -97,14 +97,14 @@ test('after a good read, a failed one serves the last copy read', async (t) => {
     let down = false;
 
     t.mock.method(globalThis, 'fetch', async () =>
-        down ? answer(null, 503) : answer({ home: { heroLines: ['The last good one'] } }),
+        down ? answer(null, 503) : answer({ home: { hero: { lines: ['The last good one'] } } }),
     );
 
-    assert.deepEqual((await loadSiteCopy()).hero.lines, ['The last good one']);
+    assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['The last good one']);
 
     down = true;
     nextCache.revalidateTag(CMS_TAG);
-    assert.deepEqual((await loadSiteCopy()).hero.lines, ['The last good one']);
+    assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['The last good one']);
 });
 
 test('the CMS is off unless the project id is one Sanity could have issued', () => {

@@ -1,8 +1,12 @@
 import { homePage } from './homePage';
+import { hero } from './modules/hero';
+import { seo } from './modules/seo';
 import { navigation } from './navigation';
 import { siteSettings } from './siteSettings';
 
-export const schemaTypes = [homePage, navigation, siteSettings];
+// The modules are object types a page document names as the type of a
+// field, so two pages that show a hero share one definition of it.
+export const schemaTypes = [homePage, navigation, siteSettings, hero, seo];
 
 /** The documents that exist once, each under an id equal to its type. */
 export const SINGLETONS = [

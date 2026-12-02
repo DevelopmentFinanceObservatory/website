@@ -49,12 +49,12 @@ export type Navigation = {
     legal: NavLink[];
 };
 
-/** The home page's title and description for search engines and previews. */
+/** A page's title and description for search engines and previews. */
 export type Seo = { title: string; description: string };
 
 export type SiteCopy = {
-    hero: HeroCopy;
-    homeSeo: Seo;
+    /** The home page, by module. */
+    home: { hero: HeroCopy; seo: Seo };
     nav: Navigation;
     /** The footer's funder statement. */
     attribution: Span[];
@@ -65,19 +65,21 @@ export type SiteCopy = {
 };
 
 export const DEFAULTS: SiteCopy = {
-    hero: {
-        lines: ['Development Finance', 'Data. Simplified.'],
-        phoneLines: ['Development', 'Finance Data.', 'Simplified.'],
-        description:
-            'The DFO integrates data on aid, debt, climate and health finance, domestic budgets, and remittances into a single open platform, where every number is traceable to its source.',
-        scrollLabel: 'Get Started',
-        scrollHref: '#content',
-        credit: { label: 'Built on Data Commons by Google', href: 'https://datacommons.org' },
-    },
-    homeSeo: {
-        title: 'DFO — Development Finance Observatory',
-        description:
-            'The Development Finance Observatory integrates aid, debt, climate and health finance, domestic budgets, and remittances into a single open platform, where every number is traceable to its source.',
+    home: {
+        hero: {
+            lines: ['Development Finance', 'Data. Simplified.'],
+            phoneLines: ['Development', 'Finance Data.', 'Simplified.'],
+            description:
+                'The DFO integrates data on aid, debt, climate and health finance, domestic budgets, and remittances into a single open platform, where every number is traceable to its source.',
+            scrollLabel: 'Get Started',
+            scrollHref: '#content',
+            credit: { label: 'Built on Data Commons by Google', href: 'https://datacommons.org' },
+        },
+        seo: {
+            title: 'DFO — Development Finance Observatory',
+            description:
+                'The Development Finance Observatory integrates aid, debt, climate and health finance, domestic budgets, and remittances into a single open platform, where every number is traceable to its source.',
+        },
     },
     nav: {
         groups: [
@@ -189,9 +191,7 @@ export const LIMITS = {
 
 /** One read for every page: the three singletons by their fixed ids. */
 export const SITE_COPY_QUERY = `{
-  "home": *[_id == "homePage"][0]{
-    seo, heroLines, heroPhoneLines, heroDescription, heroScrollLabel, heroScrollHref, heroCredit
-  },
+  "home": *[_id == "homePage"][0]{ hero, seo },
   "navigation": *[_id == "navigation"][0]{ groups, headerButtons, legalLinks },
   "settings": *[_id == "siteSettings"][0]{
     attribution, contactEmail, contactHeading, contactLabel
@@ -254,29 +254,29 @@ export const target = (value: unknown): string | null => {
     return read && !isLibraryHref(read) ? read : null;
 };
 
-const hero = (raw: unknown): HeroCopy => {
-    const home = record(raw);
-    const credit = record(home.heroCredit);
+/** A hero module as a page document holds it, over `fallback`, the page's
+ *  built-in hero. The credit is read as a pair of label and address. */
+const hero = (raw: unknown, fallback: HeroCopy): HeroCopy => {
+    const fields = record(raw);
+    const credit = record(fields.credit);
     const creditLabel = text(credit.label, LIMITS.label);
     const creditHref = link(credit.href);
-    const wide = lines(home.heroLines, LIMITS.heroLines, LIMITS.heroLine);
+    const wide = lines(fields.lines, LIMITS.heroLines, LIMITS.heroLine);
 
     return {
-        lines: wide ?? DEFAULTS.hero.lines,
+        lines: wide ?? fallback.lines,
         // A headline without its own phone breaking is drawn as the wide
         // one. The default phone lines belong to the default headline, and
         // a phone breaking is read only beside a headline that was read.
         phoneLines:
-            (wide && lines(home.heroPhoneLines, LIMITS.heroPhoneLines, LIMITS.heroPhoneLine)) ??
+            (wide && lines(fields.phoneLines, LIMITS.heroPhoneLines, LIMITS.heroPhoneLine)) ??
             wide ??
-            DEFAULTS.hero.phoneLines,
-        description: text(home.heroDescription, LIMITS.description) ?? DEFAULTS.hero.description,
-        scrollLabel: text(home.heroScrollLabel, LIMITS.label) ?? DEFAULTS.hero.scrollLabel,
-        scrollHref: target(home.heroScrollHref) ?? DEFAULTS.hero.scrollHref,
+            fallback.phoneLines,
+        description: text(fields.description, LIMITS.description) ?? fallback.description,
+        scrollLabel: text(fields.scrollLabel, LIMITS.label) ?? fallback.scrollLabel,
+        scrollHref: target(fields.scrollHref) ?? fallback.scrollHref,
         credit:
-            creditLabel && creditHref
-                ? { label: creditLabel, href: creditHref }
-                : DEFAULTS.hero.credit,
+            creditLabel && creditHref ? { label: creditLabel, href: creditHref } : fallback.credit,
     };
 };
 
@@ -413,12 +413,13 @@ const nav = (raw: unknown, contactEmail: string): Navigation => {
     };
 };
 
-const seo = (raw: unknown): Seo => {
-    const value = record(raw);
+/** An SEO module as a page document holds it, over the page's built-in one. */
+const seo = (raw: unknown, fallback: Seo): Seo => {
+    const fields = record(raw);
 
     return {
-        title: text(value.title, LIMITS.seoTitle) ?? DEFAULTS.homeSeo.title,
-        description: text(value.description, LIMITS.seoDescription) ?? DEFAULTS.homeSeo.description,
+        title: text(fields.title, LIMITS.seoTitle) ?? fallback.title,
+        description: text(fields.description, LIMITS.seoDescription) ?? fallback.description,
     };
 };
 
@@ -498,12 +499,15 @@ export const email = (value: unknown): string | null => {
  *  the expected shape, `null` included, reads as the defaults. */
 export const parseSiteCopy = (raw: unknown): SiteCopy => {
     const answer = record(raw);
+    const home = record(answer.home);
     const settings = record(answer.settings);
     const contactEmail = email(settings.contactEmail) ?? DEFAULTS.contactEmail;
 
     return {
-        hero: hero(answer.home),
-        homeSeo: seo(record(answer.home).seo),
+        home: {
+            hero: hero(home.hero, DEFAULTS.home.hero),
+            seo: seo(home.seo, DEFAULTS.home.seo),
+        },
         nav: nav(answer.navigation, contactEmail),
         attribution: attribution(settings.attribution) ?? DEFAULTS.attribution,
         contactEmail,

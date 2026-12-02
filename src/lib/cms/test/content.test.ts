@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { documents } from '../../../../scripts/cms-seed.ts';
-import { DEFAULTS, isLibraryHref, LIMITS, parseSiteCopy } from '../content.ts';
+import { DEFAULTS, isLibraryHref, LIMITS, parseSiteCopy, SITE_COPY_QUERY } from '../content.ts';
+
+/** The home page's hero as read from a hero module that holds `fields`. */
+const heroOf = (fields: Record<string, unknown>) =>
+    parseSiteCopy({ home: { hero: fields } }).home.hero;
 
 const block = (children: unknown[], markDefs: unknown[] = []) => ({
     _type: 'block',
@@ -18,15 +22,15 @@ test('an answer that holds nothing reads as the defaults', () => {
 
 test('each field is read on its own and the rest keep their defaults', () => {
     const copy = parseSiteCopy({
-        home: { heroLines: ['  One line  '], heroDescription: '', seo: { title: 'A title' } },
+        home: { hero: { lines: ['  One line  '], description: '' }, seo: { title: 'A title' } },
         settings: { contactLabel: 'Write to us' },
     });
 
-    assert.deepEqual(copy.hero.lines, ['One line']);
+    assert.deepEqual(copy.home.hero.lines, ['One line']);
     // No phone breaking was given, so the phone draws the edited headline.
-    assert.deepEqual(copy.hero.phoneLines, ['One line']);
-    assert.equal(copy.hero.description, DEFAULTS.hero.description);
-    assert.deepEqual(copy.homeSeo, { ...DEFAULTS.homeSeo, title: 'A title' });
+    assert.deepEqual(copy.home.hero.phoneLines, ['One line']);
+    assert.equal(copy.home.hero.description, DEFAULTS.home.hero.description);
+    assert.deepEqual(copy.home.seo, { ...DEFAULTS.home.seo, title: 'A title' });
     assert.equal(copy.contactLabel, 'Write to us');
     assert.equal(copy.contactHeading, DEFAULTS.contactHeading);
     assert.deepEqual(copy.nav, DEFAULTS.nav);
@@ -37,30 +41,24 @@ test('a headline that would not fit the hero keeps the default', () => {
     const tooLong = 'x'.repeat(LIMITS.heroLine + 1);
     const tooMany = Array.from({ length: LIMITS.heroLines + 1 }, () => 'line');
 
-    for (const heroLines of [[], [tooLong], tooMany, ['fine', ''], ['fine', 3], 'fine']) {
-        assert.deepEqual(parseSiteCopy({ home: { heroLines } }).hero.lines, DEFAULTS.hero.lines);
+    for (const lines of [[], [tooLong], tooMany, ['fine', ''], ['fine', 3], 'fine']) {
+        assert.deepEqual(heroOf({ lines }).lines, DEFAULTS.home.hero.lines);
     }
 
     // A line of spaces or of a zero-width space is no line.
     for (const blank of ['   ', '\u200b']) {
-        assert.deepEqual(
-            parseSiteCopy({ home: { heroLines: ['fine', blank] } }).hero.lines,
-            DEFAULTS.hero.lines,
-        );
+        assert.deepEqual(heroOf({ lines: ['fine', blank] }).lines, DEFAULTS.home.hero.lines);
     }
 
     // A phone breaking is read only beside a headline that was read, so the
     // two never state different headlines.
-    assert.deepEqual(
-        parseSiteCopy({ home: { heroLines: [tooLong], heroPhoneLines: ['Edited'] } }).hero,
-        DEFAULTS.hero,
-    );
+    assert.deepEqual(heroOf({ lines: [tooLong], phoneLines: ['Edited'] }), DEFAULTS.home.hero);
 
     // The phone's lines have their own, looser bounds.
     const phone = Array.from({ length: LIMITS.heroPhoneLines }, () => 'line');
 
-    const withPhone = (heroPhoneLines: string[]) =>
-        parseSiteCopy({ home: { heroLines: ['Edited'], heroPhoneLines } }).hero.phoneLines;
+    const withPhone = (phoneLines: string[]) =>
+        heroOf({ lines: ['Edited'], phoneLines }).phoneLines;
 
     assert.deepEqual(withPhone(phone), phone);
     // A phone breaking past its bounds is drawn as the wide headline.
@@ -69,7 +67,7 @@ test('a headline that would not fit the hero keeps the default', () => {
 });
 
 test('the credit needs a label and an address a browser may open', () => {
-    const credit = (heroCredit: unknown) => parseSiteCopy({ home: { heroCredit } }).hero.credit;
+    const credit = (value: unknown) => heroOf({ credit: value }).credit;
 
     assert.deepEqual(credit({ label: 'ONE Data', href: 'https://data.one.org' }), {
         label: 'ONE Data',
@@ -87,7 +85,7 @@ test('the credit needs a label and an address a browser may open', () => {
         { label: 'x'.repeat(LIMITS.label + 1), href: 'https://data.one.org' },
         { label: '', href: 'https://data.one.org' },
     ]) {
-        assert.deepEqual(credit(refused), DEFAULTS.hero.credit);
+        assert.deepEqual(credit(refused), DEFAULTS.home.hero.credit);
     }
 });
 
@@ -184,13 +182,27 @@ test('every field of the copy comes out of the seed documents', () => {
             ['siteSettings', 'siteSettings'],
         ],
     );
+
+    // The query asks each document for every field the seed writes, so a
+    // field renamed in the reader and the seed alone is caught here.
+    for (const { _id, _type, ...fields } of documents) {
+        const asked = SITE_COPY_QUERY.split(`*[_id == "${_id}"][0]{`)[1]?.split('}')[0] ?? '';
+
+        assert.deepEqual(
+            Object.keys(fields).filter((name) => !asked.split(/[\s,]+/).includes(name)),
+            [],
+            _type,
+        );
+    }
 });
 
 test('a label, an introduction or a title past its limit keeps the default', () => {
     const copy = parseSiteCopy({
         home: {
-            heroDescription: 'x'.repeat(LIMITS.description + 1),
-            heroScrollLabel: 'x'.repeat(LIMITS.label + 1),
+            hero: {
+                description: 'x'.repeat(LIMITS.description + 1),
+                scrollLabel: 'x'.repeat(LIMITS.label + 1),
+            },
             seo: {
                 title: 'x'.repeat(LIMITS.seoTitle + 1),
                 description: 'x'.repeat(LIMITS.seoDescription + 1),
@@ -202,17 +214,16 @@ test('a label, an introduction or a title past its limit keeps the default', () 
         },
     });
 
-    assert.equal(copy.hero.description, DEFAULTS.hero.description);
-    assert.equal(copy.hero.scrollLabel, DEFAULTS.hero.scrollLabel);
-    assert.equal(copy.homeSeo.title, DEFAULTS.homeSeo.title);
-    assert.equal(copy.homeSeo.description, DEFAULTS.homeSeo.description);
+    assert.equal(copy.home.hero.description, DEFAULTS.home.hero.description);
+    assert.equal(copy.home.hero.scrollLabel, DEFAULTS.home.hero.scrollLabel);
+    assert.equal(copy.home.seo.title, DEFAULTS.home.seo.title);
+    assert.equal(copy.home.seo.description, DEFAULTS.home.seo.description);
     assert.equal(copy.contactHeading, DEFAULTS.contactHeading);
     assert.equal(copy.contactLabel, DEFAULTS.contactLabel);
 });
 
 test('the hero button leads to an anchor, a path or an address, and nothing else', () => {
-    const target = (heroScrollHref: unknown) =>
-        parseSiteCopy({ home: { heroScrollHref } }).hero.scrollHref;
+    const target = (scrollHref: unknown) => heroOf({ scrollHref }).scrollHref;
 
     for (const kept of ['#content', '/data', '/data/sources?x=1', 'https://data.one.org/report']) {
         assert.equal(target(kept), kept);
@@ -227,7 +238,7 @@ test('the hero button leads to an anchor, a path or an address, and nothing else
         'javascript:alert(1)',
         7,
     ]) {
-        assert.equal(target(refused), DEFAULTS.hero.scrollHref);
+        assert.equal(target(refused), DEFAULTS.home.hero.scrollHref);
     }
 });
 

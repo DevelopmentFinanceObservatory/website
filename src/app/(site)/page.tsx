@@ -19,7 +19,7 @@ export const revalidate = 300;
 // segment's `openGraph` whole, so pageOpenGraph restates the site's name and
 // card beside the page's description.
 export const generateMetadata = async (): Promise<Metadata> => {
-    const { title, description } = (await loadSiteCopy()).homeSeo;
+    const { title, description } = (await loadSiteCopy()).home.seo;
 
     return {
         title,
@@ -29,7 +29,8 @@ export const generateMetadata = async (): Promise<Metadata> => {
 };
 
 const Home = async () => {
-    const [catalogue, { hero }] = await Promise.all([loadSearchCatalogue(), loadSiteCopy()]);
+    const [catalogue, copy] = await Promise.all([loadSearchCatalogue(), loadSiteCopy()]);
+    const { hero } = copy.home;
 
     return (
         <main>

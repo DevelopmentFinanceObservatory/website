@@ -18,7 +18,7 @@ import '@/styles/main.scss';
 
 // The site's default title and description are the home page's, which the
 // CMS can replace for `/` (src/app/(site)/page.tsx).
-const { title: SITE_TITLE, description: SITE_DESCRIPTION } = DEFAULTS.homeSeo;
+const { title: SITE_TITLE, description: SITE_DESCRIPTION } = DEFAULTS.home.seo;
 
 // Link previews need absolute image URLs, so the base is the production
 // origin (lib/site.ts). Without it Next writes localhost. Pages that set no

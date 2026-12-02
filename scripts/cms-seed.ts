@@ -11,7 +11,7 @@
 
 import { DEFAULTS } from '../src/lib/cms/content.ts';
 
-const { hero, homeSeo, nav, attribution, contactEmail, contactHeading, contactLabel } = DEFAULTS;
+const { home, nav, attribution, contactEmail, contactHeading, contactLabel } = DEFAULTS;
 
 /** A menu link as the Studio stores it: a page, another website, or the
  *  contact email, which the link then names by kind and not by address. */
@@ -32,13 +32,8 @@ export const documents = [
     {
         _id: 'homePage',
         _type: 'homePage',
-        heroLines: hero.lines,
-        heroPhoneLines: hero.phoneLines,
-        heroDescription: hero.description,
-        seo: homeSeo,
-        heroScrollLabel: hero.scrollLabel,
-        heroScrollHref: hero.scrollHref,
-        heroCredit: hero.credit,
+        hero: { _type: 'hero', ...home.hero },
+        seo: { _type: 'seo', ...home.seo },
     },
     {
         _id: 'navigation',
