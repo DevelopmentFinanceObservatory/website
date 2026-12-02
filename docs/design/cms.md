@@ -104,8 +104,8 @@ Questions 1 to 4 decide the shape of the build and need an answer before it star
 
 ## Requests to ONE Data
 
-1. **A Sanity project owned by ONE Data**, on the Growth plan, with `production` and `development` datasets. The spike ran on a throwaway project.
-2. **An account for the developer who builds the integration**, with Administrator access to that project. The other members of the delivery team have their accounts.
+1. **The Growth plan for the Sanity project.** The delivery team creates the project and its `production` and `development` datasets, and the Editor role needs Growth. The spike ran on a throwaway project.
+2. **Access for the developer.** Add `krzys@huncwot.com` to ONE Data's Sanity organisation as an Administrator. The other members of the delivery team have access.
 3. **The editors.** Who edits the site, and how many Editor seats that makes. Each is 15 USD per month.
 4. **Three settings on each Cloud Run service** through `infra`, which are `SANITY_PROJECT_ID`, `SANITY_DATASET`, and `SANITY_WEBHOOK_SECRET` as a secret.
 5. **An address Sanity can reach** for each environment's `/api/cms/revalidate`, or word that the dev service is closed to the internet.
