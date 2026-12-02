@@ -1489,6 +1489,40 @@ test("a state read draws the card another tab made, and a held card's newer revi
     );
 });
 
+test('a card read back by id keeps the period fields of its read', async (t) => {
+    t.mock.method(globalThis, 'fetch', async () =>
+        Response.json({
+            ...bodyOf('component_read.at_revision'),
+            period_mode: 'rolling',
+            period_start: '2020',
+            period_end: '2024',
+            latest_periods: 5,
+            period_grain: 'year',
+        }),
+    );
+
+    const read = await readComponent(CARD, 1);
+
+    assert.ok(read);
+
+    const drawn = widgetFromRead(
+        { component_id: CARD, revision: 1, type: 'line_chart', title: CARD },
+        read,
+    );
+
+    assert.ok(drawn && drawn.kind !== 'text' && drawn.info);
+    assert.deepEqual(
+        [
+            drawn.info.periodMode,
+            drawn.info.periodStart,
+            drawn.info.periodEnd,
+            drawn.info.latestPeriods,
+            drawn.info.periodGrain,
+        ],
+        ['rolling', '2020', '2024', 5, 'year'],
+    );
+});
+
 test('a card a missed unit change drew takes the slot of the card it replaced, with its unit offer', async (t) => {
     t.mock.method(globalThis, 'fetch', async (url: string) => {
         const revision = Number(new URL(url, 'https://site.example').searchParams.get('revision'));
