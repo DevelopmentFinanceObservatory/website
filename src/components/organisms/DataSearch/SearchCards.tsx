@@ -5,7 +5,7 @@ import classNames from 'classnames';
 import styles from './DataSearch.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
-import { datasetOptionDetail, noDataDatasetOptions } from '@/lib/search/datasetOptions';
+import { noDataSourceRows, type SourceRow } from '@/lib/search/sources';
 import { entityChoiceGroups, entityChoicePart } from '@/lib/search/parsedEdit';
 import {
     coverageSummary,
@@ -15,13 +15,7 @@ import {
     shapeOrigin,
     statVarsUnreadable,
 } from '@/lib/search/view';
-import {
-    type DatasetOption,
-    knownPart,
-    type ParsedPart,
-    type Part,
-    type PartSpec,
-} from '@/lib/search/types';
+import { knownPart, type ParsedPart, type Part, type PartSpec } from '@/lib/search/types';
 
 // A card's meta line, its coverage then its origin (specOrigin beside the
 // spec's own sentence, shapeOrigin beside any other title). The line clamps
@@ -49,6 +43,7 @@ const SearchCards = ({
     onPick,
     onEditParsed,
     onPickDatasetOption,
+    editPostInFlight,
     onStudio,
     question,
 }: {
@@ -59,7 +54,9 @@ const SearchCards = ({
     // plan's escape hatch when there's no slot token to hang a picker off.
     onEditParsed: (partIndex: number, editedPart: ParsedPart) => void;
     // Posts a dataset option's own input, as the source menu's pick does.
-    onPickDatasetOption: (partIndex: number, option: DatasetOption) => void;
+    onPickDatasetOption: (partIndex: number, row: SourceRow) => void;
+    // An edit post is in flight: a row that posts as sent waits for its response.
+    editPostInFlight: boolean;
     // Hands the question and the datasets on screen to Studio (DataSearch's
     // openStudio), shown by the no_data Studio callout's button.
     onStudio: () => void;
@@ -103,28 +100,27 @@ const SearchCards = ({
             );
         }
 
-        // Datasets the API checked hold data for the question: a pick
-        // re-asks the part in that dataset.
-        const datasetOptions = noDataDatasetOptions(part);
+        // Sources the API checked hold data for the question: a pick
+        // posts the row's own request.
+        const sourceRows = noDataSourceRows(part);
 
-        if (datasetOptions.length > 0) {
+        if (sourceRows.length > 0) {
             return (
                 <div className={styles.callout}>
                     <p className={styles.calloutTitle}>Other datasets have data for this</p>
                     <p className={styles.calloutText}>{noDataText(part.no_data)}</p>
                     <div className={styles.cards}>
-                        {datasetOptions.map((option, index) => (
+                        {sourceRows.map((row, index) => (
                             <button
-                                key={option.dataset.ref}
+                                key={row.key}
                                 type="button"
                                 className={styles.card}
                                 style={{ '--i': index } as React.CSSProperties}
-                                onClick={() => onPickDatasetOption(partIndex, option)}
+                                disabled={editPostInFlight && !row.foldsEdits}
+                                onClick={() => onPickDatasetOption(partIndex, row)}
                             >
-                                <span className={styles.cardTitle}>{option.dataset.label}</span>
-                                <span className={styles.cardMeta}>
-                                    {datasetOptionDetail(option)}
-                                </span>
+                                <span className={styles.cardTitle}>{row.label}</span>
+                                <span className={styles.cardMeta}>{row.detail}</span>
                             </button>
                         ))}
                     </div>
