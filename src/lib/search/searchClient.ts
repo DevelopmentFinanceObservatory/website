@@ -61,6 +61,7 @@ import {
     type LateDepartures,
     type Operation,
     type Part,
+    type PartSources,
     type PartSpec,
     type PlaceOptionsScope,
     type Resolution,
@@ -164,6 +165,9 @@ export type SearchEvent =
           kind: 'facet_options';
           spec_id: string;
           truncated?: boolean;
+          /** On the provenance axis: each answering part's complete `sources` list, which
+           *  replaces the list the response sent. */
+          sources?: PartSources[];
       } & Omit<FacetOptionsEntry, 'truncated'>)
     | {
           kind: 'entity_options';
