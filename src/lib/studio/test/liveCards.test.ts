@@ -875,18 +875,29 @@ test('the browser fills the data cards of a live share its page did not draw, an
     );
 });
 
-test('a refreshed card carries the period mode dfo-apis read for it', () => {
+test('a refreshed card carries the period fields dfo-apis read for it', () => {
     const [heldChart] = sharedViewOf(row('canvas', 'live')).saved.widgets;
     const answer = liveCardOf(CURRENT['cmp_chart']!);
-    const modeOf = (card: LiveCard) => {
+    const infoOf = (card: LiveCard) => {
         const widget = widgetFromLiveCard(heldChart!, card);
 
         assert.ok(widget && widget.kind !== 'text' && widget.info);
 
-        return widget.info.periodMode;
+        return widget.info;
     };
+    const rolling = infoOf({
+        ...answer,
+        period_mode: 'rolling',
+        latest_periods: 5,
+        period_grain: 'year',
+    });
 
-    assert.equal(modeOf({ ...answer, period_mode: 'rolling' }), 'rolling');
-    assert.equal(modeOf({ ...answer, period_mode: 'fixed' }), 'fixed');
-    assert.equal(modeOf(answer), undefined);
+    assert.deepEqual(
+        [rolling.periodMode, rolling.latestPeriods, rolling.periodGrain],
+        ['rolling', 5, 'year'],
+    );
+
+    const plain = infoOf(answer);
+
+    assert.ok(!('periodMode' in plain) && !('latestPeriods' in plain) && !('periodGrain' in plain));
 });

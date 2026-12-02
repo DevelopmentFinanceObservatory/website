@@ -6,6 +6,7 @@ import {
     citeLinkOnce,
     heldLabels,
     legacyPanel,
+    panelViewOf,
     type CiteLink,
 } from '../infoPanel.ts';
 import type { CardInfo } from '../../chat/widgets.ts';
@@ -91,11 +92,41 @@ const cardInfo = (patch: Partial<CardInfo>): CardInfo => ({
     ...patch,
 });
 
-test('the legacy Years row says a rolling card moves and a fixed card keeps its span', () => {
-    const yearsOf = (patch: Partial<CardInfo>) =>
-        legacyPanel(cardInfo(patch)).blocks[0]?.rows.find((row) => row.label === 'Years')?.value;
+test('the legacy period row says a latest window rolls and keeps the span otherwise', () => {
+    const rowOf = (patch: Partial<CardInfo>) => legacyPanel(cardInfo(patch)).blocks[0]?.rows[0];
 
-    assert.equal(yearsOf({ periodMode: 'rolling' }), 'Latest 5 years (2021–2025)');
-    assert.equal(yearsOf({ periodMode: 'fixed' }), '2021–2025');
-    assert.equal(yearsOf({}), '2021–2025');
+    assert.deepEqual(rowOf({ periodMode: 'rolling', latestPeriods: 5, periodGrain: 'year' }), {
+        label: 'Years',
+        value: 'Latest 5 years (2021–2025)',
+    });
+    assert.deepEqual(
+        rowOf({
+            years: { start: '2025-01', end: '2025-06' },
+            periodMode: 'rolling',
+            latestPeriods: 6,
+            periodGrain: 'month',
+        }),
+        { label: 'Period', value: 'Latest 6 months (2025-01–2025-06)' },
+    );
+    assert.deepEqual(rowOf({ periodMode: 'rolling' }), { label: 'Years', value: '2021–2025' });
+    assert.deepEqual(rowOf({ periodMode: 'fixed' }), { label: 'Years', value: '2021–2025' });
+});
+
+test('the described panel words the same latest window as the legacy one', () => {
+    const description = structuredClone(revision.input);
+
+    const rowsOf = (patch: Partial<CardInfo>) => {
+        const view = panelViewOf(cardInfo({ description, ...patch }), {
+            retrievedOn: '2026-10-12',
+        });
+
+        assert.equal(view.kind, 'described');
+
+        return view.kind === 'described' ? view.rows.filter((row) => row.label === 'Years') : [];
+    };
+
+    assert.deepEqual(rowsOf({ latestPeriods: 15, periodGrain: 'year' }), [
+        { label: 'Years', value: 'Latest 15 years (2010–2024)' },
+    ]);
+    assert.deepEqual(rowsOf({}), [{ label: 'Years', value: '2010–2024' }]);
 });

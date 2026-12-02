@@ -57,9 +57,33 @@ export type LiveCard = {
     revision: number;
     payload: UnknownRecord;
     fact_summary: LiveFactSummary;
-    // `fixed` or `rolling`, from the component read; absent where the read
-    // names neither.
+} & PeriodFields;
+
+export type PeriodMode = 'fixed' | 'rolling';
+export type PeriodGrain = 'year' | 'quarter' | 'month';
+
+/** What a component read says of its window: whether it moves with new data,
+ *  and for a window that is the latest N periods, N and their grain. Each is
+ *  absent where the read gave none or a value outside these forms. */
+export type PeriodFields = {
     period_mode?: PeriodMode;
+    latest_periods?: number;
+    period_grain?: PeriodGrain;
+};
+
+/** The period fields of a component read's body. */
+export const periodFieldsOf = (body: UnknownRecord): PeriodFields => {
+    const { period_mode: mode, latest_periods: count, period_grain: grain } = body;
+
+    return {
+        ...(mode === 'fixed' || mode === 'rolling' ? { period_mode: mode } : {}),
+        ...(typeof count === 'number' && Number.isInteger(count) && count >= 1
+            ? { latest_periods: count }
+            : {}),
+        ...(grain === 'year' || grain === 'quarter' || grain === 'month'
+            ? { period_grain: grain }
+            : {}),
+    };
 };
 
 /** A card and the frame its stored intent names. */
@@ -192,9 +216,7 @@ const cardOf = (body: UnknownRecord): LiveCard => {
         payload,
         // dfo-apis' closed fact summary, passed on as it came.
         fact_summary: facts as LiveFactSummary,
-        ...(body['period_mode'] === 'fixed' || body['period_mode'] === 'rolling'
-            ? { period_mode: body['period_mode'] }
-            : {}),
+        ...periodFieldsOf(body),
     };
 };
 
@@ -219,10 +241,6 @@ export const readComponent = async (backend: LiveBackend, ref: CardRef): Promise
     componentReadOf(
         await json(backend, `${backend.apisBase}${componentPath(ref)}?revision=${ref.revision}`),
     );
-
-/** Whether a revision's periods stay as published (`fixed`) or move with new
- *  data (`rolling`), as dfo-apis' component read names them. */
-export type PeriodMode = 'fixed' | 'rolling';
 
 /** The `period_mode` of one stored revision. `missing` when the read has no
  *  `period_mode`, and `unknown` when it names neither value. */

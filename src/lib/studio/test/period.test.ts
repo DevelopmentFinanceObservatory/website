@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { formatPeriod, formatWindow, yearsDetail } from '../period.ts';
+import { formatPeriod, formatWindow, periodRow } from '../period.ts';
 
 const CASES: [string, string, string][] = [
     ['year point', '2023', '2023'],
@@ -27,15 +27,41 @@ test('formatWindow: one period once, a span with an en dash between its ends', (
     assert.equal(formatWindow({ start: '2020', end: '2024' }), '2020–2024');
 });
 
-test('yearsDetail counts the periods of a rolling window in the period word of its data', () => {
-    const rolling = (start: string, end: string) =>
-        yearsDetail({ years: { start, end }, periodMode: 'rolling' });
-    const years = { start: '2021', end: '2025' };
+test('periodRow words a latest window by its count and grain, and any other window as its span', () => {
+    const window = { start: '2021', end: '2025' };
+    const latest = (patch: object) => periodRow({ years: window, ...patch });
 
-    assert.equal(rolling('2021', '2025'), 'Latest 5 years (2021–2025)');
-    assert.equal(rolling('2025', '2025'), 'Latest 1 year (2025)');
-    assert.equal(rolling('2025-01', '2025-12'), 'Latest 12 periods (2025-01–2025-12)');
-    assert.equal(yearsDetail({ years, periodMode: 'fixed' }), '2021–2025');
-    assert.equal(yearsDetail({ years }), '2021–2025');
-    assert.equal(yearsDetail({ years: null, periodMode: 'rolling' }), null);
+    assert.deepEqual(latest({ latestPeriods: 5, periodGrain: 'year' }), {
+        label: 'Years',
+        value: 'Latest 5 years (2021–2025)',
+    });
+    assert.deepEqual(
+        periodRow({
+            years: { start: '2025', end: '2025' },
+            latestPeriods: 1,
+            periodGrain: 'year',
+        }),
+        { label: 'Years', value: 'Latest 1 year (2025)' },
+    );
+    assert.deepEqual(
+        periodRow({
+            years: { start: '2025-01', end: '2025-12' },
+            latestPeriods: 12,
+            periodGrain: 'month',
+        }),
+        { label: 'Period', value: 'Latest 12 months (2025-01–2025-12)' },
+    );
+    assert.deepEqual(
+        periodRow({
+            years: { start: '2024-01', end: '2025-12' },
+            latestPeriods: 8,
+            periodGrain: 'quarter',
+        }),
+        { label: 'Period', value: 'Latest 8 quarters (2024-01–2025-12)' },
+    );
+    // Rolling without a latest count, a fixed card and a card with no mode keep the span.
+    assert.deepEqual(latest({ periodMode: 'rolling' }), { label: 'Years', value: '2021–2025' });
+    assert.deepEqual(latest({ periodMode: 'fixed' }), { label: 'Years', value: '2021–2025' });
+    assert.deepEqual(latest({}), { label: 'Years', value: '2021–2025' });
+    assert.equal(periodRow({ years: null, latestPeriods: 5, periodGrain: 'year' }), null);
 });

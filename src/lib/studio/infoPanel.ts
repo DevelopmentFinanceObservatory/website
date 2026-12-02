@@ -16,7 +16,7 @@ import {
     type PanelView,
     sourceEntries,
 } from './descriptionBlocks.ts';
-import { yearsDetail } from './period.ts';
+import { periodRow } from './period.ts';
 import { warnDescriptionRefused } from './payload.ts';
 import type { ShareMint } from './shareDialog.ts';
 import type { HeldPeriod } from './wire.ts';
@@ -89,11 +89,12 @@ export const heldLabels = (
  * card holds, with its id and description where a reader can use them.
  */
 export const legacyPanel = (info: CardInfo): LegacyView => {
+    const when = periodRow(info);
     const facts: PanelBlock = {
         key: 'facts',
         label: null,
         rows: [
-            ...(info.years ? [{ label: 'Years', value: yearsDetail(info) ?? '' }] : []),
+            ...(when ? [when] : []),
             { label: 'Indicators', value: String(info.indicatorCount) },
             ...(info.unit ? [{ label: 'Unit', value: info.unit }] : []),
             ...(info.dataThrough ? [{ label: 'Data through', value: info.dataThrough }] : []),
@@ -231,7 +232,11 @@ export const panelViewOf = (info: CardInfo, options: PanelOptions): PanelView =>
         return legacyPanel(info);
     }
 
-    const view = describedPanel(description, options);
+    const view = describedPanel(description, {
+        latestPeriods: info.latestPeriods,
+        periodGrain: info.periodGrain,
+        ...options,
+    });
 
     return {
         ...view,

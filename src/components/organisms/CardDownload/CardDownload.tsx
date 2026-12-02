@@ -7,18 +7,13 @@ import { useCardDownload } from '@/components/organisms/Studio/hooks/useCardDown
 import { type CardInfo, type CardRef, sourceDetail, type Widget } from '@/lib/chat/widgets';
 import { cardRefOf, type SharedCardAddress } from '@/lib/studio/cardDownload';
 import { LIVE_CLIENT_CODES, liveCardFailure } from '@/lib/studio/liveCards';
-import { yearsDetail } from '@/lib/studio/period';
+import { periodRow } from '@/lib/studio/period';
 
 type DetailRow = { label: string; value: string };
 
 const detailRows = (info: CardInfo): DetailRow[] => {
     const rows: (DetailRow | null)[] = [
-        info.years
-            ? {
-                  label: 'Years',
-                  value: yearsDetail(info) ?? '',
-              }
-            : null,
+        periodRow(info),
         { label: 'Indicators', value: String(info.indicatorCount) },
         info.unit ? { label: 'Unit', value: info.unit } : null,
         sourceDetail(info),

@@ -47,9 +47,12 @@ export type CardInfo = {
     sourceCount: number;
     indicatorCount: number;
     years: { start: string; end: string } | null;
-    // Whether the years stay as published or move with new data, from the
-    // component read; absent where the read gave none.
+    // Whether the years stay as published or move with new data, the count
+    // of periods of a window that is the latest N of its grain, and that
+    // grain; each absent where the platform gave none.
     periodMode?: 'fixed' | 'rolling';
+    latestPeriods?: number;
+    periodGrain?: 'year' | 'quarter' | 'month';
     // The unit in words with its magnitude and price basis ("US Dollar, millions,
     // constant 2023 prices").
     unit: string | null;

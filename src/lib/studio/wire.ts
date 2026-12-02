@@ -188,9 +188,12 @@ export type FactSummary = {
     series: FactSeries[];
     attribution: Attribution;
     window?: { start: string; end: string } | null;
-    // Whether the window stays as published or moves with new data. Set from
-    // a component read; the stream's summary omits it.
+    // Whether the window stays as published or moves with new data, the
+    // count of periods of a window that is the latest N of its grain, and
+    // that grain. The stream's frames and the component read both carry them.
     period_mode?: 'fixed' | 'rolling';
+    latest_periods?: number;
+    period_grain?: 'year' | 'quarter' | 'month';
     // The card's unit in the shapes its payload's `unit` takes. Read
     // through payload.ts's `asUnit`.
     unit?: PayloadUnit | null;

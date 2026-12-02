@@ -24,7 +24,7 @@ import type {
 import { capitalise } from '../capitalise.ts';
 import { groupSourceCodes, type SourceCodeGroups } from '../sourceCodes.ts';
 import { shortDateText } from '../sources/updateDates.ts';
-import { formatPeriod, formatWindow } from './period.ts';
+import { formatPeriod, formatWindow, periodRow } from './period.ts';
 
 export type PanelRow = { label: string; value: string };
 
@@ -149,8 +149,6 @@ export const gapsOf = (description: Description): Gaps => {
 
     return { unknown: (path) => gaps.has(path) };
 };
-
-const spanLabel = (span: Span): string => (span.grain === 'year' ? 'Years' : 'Period');
 
 /** A property's name as a plural label: "sector" reads "Sectors", "flow
  *  type" "Flow types", "country" "Countries". */
@@ -314,9 +312,17 @@ export const inputsOf = (description: Description): string[] => [
  *  them (a card stored without them, or one drawing more than 50),
  *  then the years and the unit, each only when known. A card's years are the
  *  ones it draws. */
-export const aboutRows = (description: Description): PanelRow[] => {
+export const aboutRows = (
+    description: Description,
+    latest: Pick<PanelOptions, 'latestPeriods' | 'periodGrain'> = {},
+): PanelRow[] => {
     const { about } = description;
     const period = about.drawn?.period ?? about.period;
+    const when = periodRow({
+        years: period ?? null,
+        latestPeriods: latest.latestPeriods,
+        periodGrain: latest.periodGrain ?? period?.grain,
+    });
 
     return [
         ...(about.drawn?.dimensions ?? []).flatMap(({ property, count, values }) =>
@@ -324,7 +330,7 @@ export const aboutRows = (description: Description): PanelRow[] => {
                 ? []
                 : [{ label: pluralLabel(property.label), value: String(count) }],
         ),
-        ...(period ? [{ label: spanLabel(period), value: formatWindow(period) }] : []),
+        ...(when ? [when] : []),
         ...(about.unit ? [{ label: 'Unit', value: unitWords(about.unit) }] : []),
     ];
 };
@@ -694,13 +700,24 @@ export type PanelOptions = {
     // Whether the viewer owns the card and can share it, so is told how to
     // get a link to cite.
     canShare?: boolean;
+    // The count and grain of a window that is the latest N periods, which
+    // the period row words.
+    latestPeriods?: number;
+    periodGrain?: string;
 };
 
 /** The panel's view of a described card. It makes no request: every name,
  *  link and figure comes from the description. */
 export const describedPanel = (
     description: Description,
-    { retrievedOn, snapshotUrl = null, snapshotAsOf = null, canShare = false }: PanelOptions,
+    {
+        retrievedOn,
+        snapshotUrl = null,
+        snapshotAsOf = null,
+        canShare = false,
+        latestPeriods,
+        periodGrain,
+    }: PanelOptions,
 ): DescribedView => {
     const { measure } = description.about;
     const calculation = calculationOf(description);
@@ -714,7 +731,7 @@ export const describedPanel = (
             ? { label: capitalise(measure.label), definition: measure.definition }
             : null,
         codes: unlistedCodes(description),
-        rows: aboutRows(description),
+        rows: aboutRows(description, { latestPeriods, periodGrain }),
         terms,
         keepInMind: keepInMind(description),
         from: isComputed(description) ? COMPUTED_BY : null,
