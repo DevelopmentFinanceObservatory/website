@@ -5,10 +5,7 @@
  */
 
 import type { SearchEvent } from './searchClient.ts';
-import type { FacetOptionsEntry, PartSpec, Spec, SpecObservations } from './types.ts';
-
-/** The spec's headline as the observations event restates it. */
-export type SpecHeadline = NonNullable<Spec['headline']>;
+import type { FacetOptionsEntry, PartSpec, SpecHeadline, SpecObservations } from './types.ts';
 
 /** `headlines` with the headline an `observations` event carries recorded under its spec. An event
  *  without one leaves `headlines` as it is. */

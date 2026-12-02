@@ -54,6 +54,7 @@ import {
     type Slot,
     type SlotOption,
     type Spec,
+    type MissingYear,
     type SpecReading,
     type TimeWindow,
     type UnitAlternative,
@@ -1612,6 +1613,21 @@ const roleScope = (count: number, members: number | null, noun: string): string 
     return `${formatCount(count)} of the ${formatCount(members)} ${noun}s that have data`;
 };
 
+// The series with no value in the headline year and where theirs end:
+// "241 other series end between 2015 and 2022", "1 other series ends in 2022".
+const missingYearClause = (missing: MissingYear | null | undefined): string | null => {
+    if (missing == null || missing.series < 1) {
+        return null;
+    }
+
+    const span =
+        missing.start_year === missing.end_year
+            ? `in ${missing.end_year}`
+            : `between ${missing.start_year} and ${missing.end_year}`;
+
+    return `${formatCount(missing.series)} other series ${missing.series === 1 ? 'ends' : 'end'} ${span}`;
+};
+
 /** The answer line "About this answer" opens with, composed from
  *  `headline` and `coverage.dimensions`: the year the figures are for, then,
  *  when the answer reads a role across its members, the values in that year
@@ -1619,7 +1635,8 @@ const roleScope = (count: number, members: number | null, noun: string): string 
  *  named provider or recipient has its own row, so the line leaves it out,
  *  and an answer with no open role ends at the year. Null without a
  *  headline, and for a single year the question named and no open role,
- *  which the Years row already states. */
+ *  which the Years row already states. A `latest` answer whose headline year
+ *  misses some series ends with how many, and where theirs end. */
 export const coverageSentence = (spec: SpecReading): string | null => {
     const headline = spec?.headline;
 
@@ -1655,7 +1672,9 @@ export const coverageSentence = (spec: SpecReading): string | null => {
         ? 'the latest year with data in the years asked'
         : 'the latest year with data';
 
-    return `${headline.year} is ${latest}${counted ? `: ${counted}` : ''}.`;
+    const missing = missingYearClause(headline.missing_year);
+
+    return `${headline.year} is ${latest}${counted ? `: ${counted}` : ''}${missing ? `; ${missing}` : ''}.`;
 };
 
 /** The caption over the preview table for each part whose preview the API

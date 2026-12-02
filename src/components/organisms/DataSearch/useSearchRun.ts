@@ -166,7 +166,7 @@ import {
     unreadableSpecIds,
     type SnapshotBinding,
 } from '@/lib/search/frozenObservations';
-import { hydrateDefiniteSpec, type SpecHeadline, withStreamedHeadline } from '@/lib/search/hydrate';
+import { hydrateDefiniteSpec, withStreamedHeadline } from '@/lib/search/hydrate';
 import { datasetOptionPost } from '@/lib/search/datasetOptions';
 import { measureSwitchEntry, type MeasurePick } from '@/lib/search/measureMenu';
 import { buildReplayPlan, nextEditsByPart } from '@/lib/search/permalinkEdits';
@@ -215,6 +215,7 @@ import {
     type SentenceToken,
     type Slot,
     type Spec,
+    type SpecHeadline,
     type SpecObservations,
     type StudioRoute,
 } from '@/lib/search/types';

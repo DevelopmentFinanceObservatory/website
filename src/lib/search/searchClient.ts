@@ -71,6 +71,7 @@ import {
     type Slot,
     type SlotOptions,
     type Spec,
+    type SpecHeadline,
     type SpecIdentity,
     type SpecObservations,
     type StudioRoute,
@@ -202,7 +203,7 @@ export type SearchEvent =
           /** The Spec's headline restated, present when the preview served
            *  the newest period across the read because the elected year held
            *  no row. It replaces `resolved.headline`. */
-          headline?: Spec['headline'];
+          headline?: SpecHeadline | null;
       }
     | {
           kind: 'done';
