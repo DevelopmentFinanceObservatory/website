@@ -184,3 +184,16 @@ test('a reloaded described card without period fields shows one span in Download
         cardPeriodRow(refused),
     ]);
 });
+
+test('an accepted description with no span falls back to the window the card was saved with', () => {
+    const description = structuredClone(revision.input);
+
+    delete (description.about.drawn as { period?: unknown }).period;
+    const info = cardInfo({ description });
+
+    assert.ok(cardDescription(info));
+    assert.deepEqual(cardPeriodRow(info), { label: 'Years', value: '2021–2025' });
+    assert.deepEqual(periodRowsOf(panelViewOf(info, { retrievedOn: '2026-10-12' })), [
+        cardPeriodRow(info),
+    ]);
+});

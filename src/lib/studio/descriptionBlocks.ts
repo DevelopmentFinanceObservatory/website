@@ -320,10 +320,16 @@ export const describedSpan = (description: Description): Span | null =>
  *  row reads the card's period fields (`periodRow`), the window the
  *  platform resolved, which can start before the first value the
  *  description's drawn span counts. A card saved before the platform stated
- *  them shows the description's span. */
-export const aboutRows = (description: Description, period: CardPeriod = {}): PanelRow[] => {
+ *  them shows `saved`: the description's span, or the window the card was
+ *  saved with when the description states none (`infoPanel.ts`
+ *  `cardPeriodRow`). */
+export const aboutRows = (
+    description: Description,
+    period: CardPeriod = {},
+    saved: { start: string; end: string; grain?: string } | null = describedSpan(description),
+): PanelRow[] => {
     const { about } = description;
-    const when = periodRow(period, describedSpan(description));
+    const when = periodRow(period, saved);
 
     return [
         ...(about.drawn?.dimensions ?? []).flatMap(({ property, count, values }) =>
@@ -703,6 +709,9 @@ export type PanelOptions = {
     canShare?: boolean;
     // The card's period fields, which the period row reads (`periodRow`).
     period?: CardPeriod;
+    // The span a card saved without period fields shows (`infoPanel.ts`
+    // `cardPeriodRow`); the description's own span when absent.
+    savedSpan?: { start: string; end: string; grain?: string } | null;
 };
 
 /** The panel's view of a described card. It makes no request: every name,
@@ -715,6 +724,7 @@ export const describedPanel = (
         snapshotAsOf = null,
         canShare = false,
         period = {},
+        savedSpan,
     }: PanelOptions,
 ): DescribedView => {
     const { measure } = description.about;
@@ -729,7 +739,7 @@ export const describedPanel = (
             ? { label: capitalise(measure.label), definition: measure.definition }
             : null,
         codes: unlistedCodes(description),
-        rows: aboutRows(description, period),
+        rows: aboutRows(description, period, savedSpan ?? describedSpan(description)),
         terms,
         keepInMind: keepInMind(description),
         from: isComputed(description) ? COMPUTED_BY : null,

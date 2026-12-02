@@ -228,10 +228,16 @@ export const logRefusedDescriptions = (widgets: readonly Widget[]): void => {
  *  described panel show it: from its period fields (`periodRow`), or for a
  *  card saved without them, from the span its description draws when the
  *  reader accepts one, else the window it was saved with. */
-export const cardPeriodRow = (info: CardInfo): ReturnType<typeof periodRow> => {
+export const cardPeriodRow = (info: CardInfo): ReturnType<typeof periodRow> =>
+    periodRow(info, savedSpan(info));
+
+/** The span a card saved without period fields shows: its description's when
+ *  the reader accepts one that states a span, else the window it was saved
+ *  with. */
+const savedSpan = (info: CardInfo): { start: string; end: string; grain?: string } | null => {
     const description = cardDescription(info);
 
-    return periodRow(info, description ? describedSpan(description) : info.years);
+    return (description && describedSpan(description)) ?? info.years;
 };
 
 /** The panel's view of a card: its description when it carries one the
@@ -243,7 +249,11 @@ export const panelViewOf = (info: CardInfo, options: PanelOptions): PanelView =>
         return legacyPanel(info);
     }
 
-    const view = describedPanel(description, { ...options, period: info });
+    const view = describedPanel(description, {
+        ...options,
+        period: info,
+        savedSpan: savedSpan(info),
+    });
 
     return {
         ...view,
