@@ -45,8 +45,11 @@ export function hydrateDefiniteSpec(
         // replay streams for the same spec.
         observations: frozen ?? live,
         facet_options: [...inline, ...Object.values(streamed)],
-        // The streamed headline states the year the preview served when the
-        // elected year held no row, so it wins over the response's.
-        headline: headlineBySpec[spec.spec_id] ?? spec.headline,
+        // The headline states a live read's year. A snapshot's pinned rows
+        // carry no headline of their own, so it states none rather than the
+        // live read's year beside rows from another one. Otherwise the
+        // streamed headline, which names the year the preview served when the
+        // elected year held no row, wins over the response's.
+        headline: frozen ? null : (headlineBySpec[spec.spec_id] ?? spec.headline),
     };
 }

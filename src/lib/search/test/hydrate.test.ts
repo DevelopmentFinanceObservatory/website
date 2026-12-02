@@ -78,3 +78,20 @@ test('an observations event without a headline leaves the answer headline unchan
         { spec_a: headlineOf(2023, 90, 40) },
     );
 });
+
+test('live hydration takes the streamed headline over the response headline', () => {
+    const hydrated = hydrate({ spec_a: headlineOf(2023, 90, 40) });
+
+    assert.equal(hydrated.headline.year, 2023);
+    assert.equal(hydrated.observations, null);
+});
+
+test('a snapshot with captured rows states no latest-year headline, whatever streamed', () => {
+    for (const headlines of [{} as Record<string, any>, { spec_a: headlineOf(2023, 90, 40) }]) {
+        const hydrated: any = hydrateDefiniteSpec(spec(), {}, {}, headlines, noObservations);
+
+        assert.equal(hydrated.observations, noObservations);
+        assert.equal(hydrated.headline, null);
+        assert.equal(coverageSentence(hydrated), null);
+    }
+});
