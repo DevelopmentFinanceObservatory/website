@@ -57,6 +57,9 @@ export type LiveCard = {
     revision: number;
     payload: UnknownRecord;
     fact_summary: LiveFactSummary;
+    // `fixed` or `rolling`, from the component read; absent where the read
+    // names neither.
+    period_mode?: PeriodMode;
 };
 
 /** A card and the frame its stored intent names. */
@@ -189,6 +192,9 @@ const cardOf = (body: UnknownRecord): LiveCard => {
         payload,
         // dfo-apis' closed fact summary, passed on as it came.
         fact_summary: facts as LiveFactSummary,
+        ...(body['period_mode'] === 'fixed' || body['period_mode'] === 'rolling'
+            ? { period_mode: body['period_mode'] }
+            : {}),
     };
 };
 

@@ -581,6 +581,7 @@ const infoOf = (
         sourceCount: facts.attribution.source_count,
         indicatorCount: facts.attribution.indicator_count,
         years: facts.window ?? null,
+        ...(facts.period_mode ? { periodMode: facts.period_mode } : {}),
         unit: infoUnit(facts),
         licence: first?.licence ?? null,
         dataThrough: provenance.dataThrough,

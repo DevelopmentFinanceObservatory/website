@@ -7,7 +7,7 @@ import { useCardDownload } from '@/components/organisms/Studio/hooks/useCardDown
 import { type CardInfo, type CardRef, sourceDetail, type Widget } from '@/lib/chat/widgets';
 import { cardRefOf, type SharedCardAddress } from '@/lib/studio/cardDownload';
 import { LIVE_CLIENT_CODES, liveCardFailure } from '@/lib/studio/liveCards';
-import { formatWindow } from '@/lib/studio/period';
+import { yearsDetail } from '@/lib/studio/period';
 
 type DetailRow = { label: string; value: string };
 
@@ -16,7 +16,7 @@ const detailRows = (info: CardInfo): DetailRow[] => {
         info.years
             ? {
                   label: 'Years',
-                  value: formatWindow(info.years),
+                  value: yearsDetail(info) ?? '',
               }
             : null,
         { label: 'Indicators', value: String(info.indicatorCount) },

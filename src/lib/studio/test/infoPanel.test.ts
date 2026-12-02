@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { cardDescription, citeLinkOnce, heldLabels, type CiteLink } from '../infoPanel.ts';
+import {
+    cardDescription,
+    citeLinkOnce,
+    heldLabels,
+    legacyPanel,
+    type CiteLink,
+} from '../infoPanel.ts';
+import type { CardInfo } from '../../chat/widgets.ts';
 import type { HeldPeriod } from '../wire.ts';
 
 import revision from './fixtures/descriptions/description-card-revision.json' with { type: 'json' };
@@ -68,4 +75,27 @@ test('heldLabels shows nothing for a held-back period or an absent list', () => 
         [],
     );
     assert.deepEqual(heldLabels(undefined, '2024'), []);
+});
+
+const cardInfo = (patch: Partial<CardInfo>): CardInfo => ({
+    label: 'OECD CRS',
+    sourceId: null,
+    sourceName: null,
+    sourceCount: 1,
+    indicatorCount: 1,
+    years: { start: '2021', end: '2025' },
+    unit: null,
+    licence: null,
+    dataThrough: null,
+    lastRefreshed: null,
+    ...patch,
+});
+
+test('the legacy Years row says a rolling card moves and a fixed card keeps its span', () => {
+    const yearsOf = (patch: Partial<CardInfo>) =>
+        legacyPanel(cardInfo(patch)).blocks[0]?.rows.find((row) => row.label === 'Years')?.value;
+
+    assert.equal(yearsOf({ periodMode: 'rolling' }), 'Latest 5 years (2021–2025)');
+    assert.equal(yearsOf({ periodMode: 'fixed' }), '2021–2025');
+    assert.equal(yearsOf({}), '2021–2025');
 });

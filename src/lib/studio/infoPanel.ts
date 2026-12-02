@@ -16,7 +16,7 @@ import {
     type PanelView,
     sourceEntries,
 } from './descriptionBlocks.ts';
-import { formatWindow } from './period.ts';
+import { yearsDetail } from './period.ts';
 import { warnDescriptionRefused } from './payload.ts';
 import type { ShareMint } from './shareDialog.ts';
 import type { HeldPeriod } from './wire.ts';
@@ -93,7 +93,7 @@ export const legacyPanel = (info: CardInfo): LegacyView => {
         key: 'facts',
         label: null,
         rows: [
-            ...(info.years ? [{ label: 'Years', value: formatWindow(info.years) }] : []),
+            ...(info.years ? [{ label: 'Years', value: yearsDetail(info) ?? '' }] : []),
             { label: 'Indicators', value: String(info.indicatorCount) },
             ...(info.unit ? [{ label: 'Unit', value: info.unit }] : []),
             ...(info.dataThrough ? [{ label: 'Data through', value: info.dataThrough }] : []),
