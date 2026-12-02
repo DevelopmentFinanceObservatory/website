@@ -518,6 +518,7 @@ export const useSearchRun = () => {
                           facetsBySpec,
                           headlineBySpec,
                           frozenRef ? frozenObsBySpec[frozenRef] : undefined,
+                          frozenRef != null && !unreadableRefs.has(frozenRef),
                       )
                     : null;
 
@@ -543,6 +544,7 @@ export const useSearchRun = () => {
         headlineBySpec,
         facetsBySpec,
         frozenObsBySpec,
+        unreadableRefs,
         snapshotBindings,
         phase,
         editPostInFlight,

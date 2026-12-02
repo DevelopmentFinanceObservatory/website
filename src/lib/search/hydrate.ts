@@ -25,13 +25,15 @@ export function withStreamedHeadline(
 
 /** A definite part's spec, with the trailing SSE-only observations, facet and headline entries
  *  folded in: the same merge every definite part needs, factored out so N parts hydrate
- *  identically. */
+ *  identically. `snapshot` marks a part whose pinned rows are, or are about to be, laid over the
+ *  live read. */
 export function hydrateDefiniteSpec(
     spec: PartSpec,
     obsBySpec: Record<string, SpecObservations>,
     facetsBySpec: Record<string, Record<string, FacetOptionsEntry>>,
     headlineBySpec: Record<string, SpecHeadline>,
     frozen?: SpecObservations,
+    snapshot = false,
 ): PartSpec {
     const live = spec.observations ?? obsBySpec[spec.spec_id] ?? null;
     // Streamed facet entries override the response's (empty on SSE) by
@@ -46,10 +48,11 @@ export function hydrateDefiniteSpec(
         observations: frozen ?? live,
         facet_options: [...inline, ...Object.values(streamed)],
         // The headline states a live read's year. A snapshot's pinned rows
-        // carry no headline of their own, so it states none rather than the
-        // live read's year beside rows from another one. Otherwise the
+        // carry no headline of their own, so it states none, while the rows
+        // are pending as well as once they land, rather than the live read's
+        // year beside rows from another one. Otherwise the
         // streamed headline, which names the year the preview served when the
         // elected year held no row, wins over the response's.
-        headline: frozen ? null : (headlineBySpec[spec.spec_id] ?? spec.headline),
+        headline: snapshot || frozen ? null : (headlineBySpec[spec.spec_id] ?? spec.headline),
     };
 }

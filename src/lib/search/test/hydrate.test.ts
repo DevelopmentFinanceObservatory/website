@@ -95,3 +95,17 @@ test('a snapshot with captured rows states no latest-year headline, whatever str
         assert.equal(coverageSentence(hydrated), null);
     }
 });
+
+test('a snapshot part states no headline while its pinned rows are pending', () => {
+    const hydrated: any = hydrateDefiniteSpec(
+        spec(),
+        {},
+        {},
+        { spec_a: headlineOf(2023, 90, 40) },
+        undefined,
+        true,
+    );
+
+    assert.equal(hydrated.observations, null);
+    assert.equal(hydrated.headline, null);
+});
