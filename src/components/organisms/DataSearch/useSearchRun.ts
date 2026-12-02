@@ -166,6 +166,7 @@ import {
     unreadableSpecIds,
     type SnapshotBinding,
 } from '@/lib/search/frozenObservations';
+import { datasetOptionPost } from '@/lib/search/datasetOptions';
 import { measureSwitchEntry, type MeasurePick } from '@/lib/search/measureMenu';
 import { buildReplayPlan, nextEditsByPart } from '@/lib/search/permalinkEdits';
 import {
@@ -1061,7 +1062,8 @@ export const useSearchRun = () => {
 
     /** Posts `entries` as one `dataset_resubmit`. `overrides` is what the post
      *  carries, for a superseding post to fold onto. Aborts any edit post in
-     *  flight and marks every part in `indices` 'loading'. */
+     *  flight and marks every part in `indices` 'loading'. `trackedQuery`
+     *  labels the post in analytics when the request echoes no `rawQuery`. */
     const postEntries = useCallback(
         (
             entries: DatasetResubmitEntry[],
@@ -1070,6 +1072,7 @@ export const useSearchRun = () => {
             editKind: EditKind,
             basisParts: HydratedPart[],
             rawQuery: string,
+            trackedQuery: string = rawQuery,
         ) => {
             pendingOverridesRef.current = overrides;
             pendingIndicesRef.current = indices;
@@ -1081,7 +1084,7 @@ export const useSearchRun = () => {
             postController.current = { op, controller };
             setEditPostInFlight(true);
 
-            const tracker = trackPost(editKind, rawQuery);
+            const tracker = trackPost(editKind, trackedQuery);
 
             editTrackRef.current = tracker;
 
@@ -1263,15 +1266,32 @@ export const useSearchRun = () => {
         [parts, runDatasetEdit],
     );
 
-    // Posts a dataset option's own `input` as the request, entries and echoed
-    // query untouched: the API built the whole body.
+    // Posts a dataset option's own `input`, the API's whole body, with any
+    // still-unconfirmed edit folded onto it (datasetOptionPost). The pick is
+    // recorded as an override so an edit that supersedes this post keeps it.
     const editDatasetOption = useCallback(
         (partIndex: number, option: DatasetOption) => {
-            const { entries, raw_query: rawQuery } = option.input;
+            const inFlight = postController.current != null;
+            const { entries, overrides } = datasetOptionPost({
+                option,
+                partIndex,
+                carried: inFlight ? pendingOverridesRef.current : [],
+                parts,
+            });
+            const indices = new Set([...(inFlight ? pendingIndicesRef.current : []), partIndex]);
+            const rawQuery = option.input.raw_query;
 
-            postEntries(entries, [], new Set([partIndex]), 'dataset', parts, rawQuery ?? '');
+            postEntries(
+                entries,
+                overrides,
+                indices,
+                'dataset',
+                parts,
+                rawQuery ?? '',
+                rawQuery ?? query,
+            );
         },
-        [parts, postEntries],
+        [parts, query, postEntries],
     );
 
     // Posts part as a parsed entry. Its required variable_text needs no

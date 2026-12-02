@@ -1629,6 +1629,7 @@ const DataSearch = ({
                                     partIndex={part.index}
                                     onPick={applySuggestion}
                                     onEditParsed={editParsed}
+                                    onPickDatasetOption={editDatasetOption}
                                     onStudio={studioClick}
                                     question={query}
                                 />

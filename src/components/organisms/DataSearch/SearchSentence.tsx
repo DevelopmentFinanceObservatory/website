@@ -101,6 +101,7 @@ import {
 } from '@/lib/search/parsedEdit';
 import {
     datasetOptionDetail,
+    datasetOptionGroups,
     partDatasetOptions,
     sourceMenuHasChoice,
 } from '@/lib/search/datasetOptions';
@@ -1151,7 +1152,9 @@ export const SearchSentenceHeading = ({
                     title="Select Data Source"
                     ariaLabel={slotAriaLabel('Data source', token.text, variable)}
                 >
-                    {current && (
+                    {/* With no source slot a provenance row has nothing
+                        to bind, so the menu lists the datasets alone. */}
+                    {sourceSlotIndex !== -1 && current && (
                         <DropdownMenu.Item
                             asChild
                             onSelect={() => {
@@ -1162,7 +1165,7 @@ export const SearchSentenceHeading = ({
                             {sourceRow(current, true)}
                         </DropdownMenu.Item>
                     )}
-                    {rest.map((option) => (
+                    {(sourceSlotIndex === -1 ? [] : rest).map((option) => (
                         <DropdownMenu.Item
                             key={option.value.ref.ref}
                             asChild
@@ -1647,8 +1650,8 @@ export const SearchSentenceHeading = ({
 
         if (token.axis === 'source') {
             const sourceOptions = sourceSlotOptions(representative);
-            // The first definite part's options: a pick re-asks that part.
-            const datasetOptions = partDatasetOptions(representativePart?.part);
+            // Every part's options, a group per part: a pick re-asks that part.
+            const datasetGroups = datasetOptionGroups(parts, partCount);
             const sourceSlot =
                 (representative?.slots ?? []).find((slot) => slot.key.axis === 'source') ?? null;
             const boundDcid =
@@ -1701,17 +1704,15 @@ export const SearchSentenceHeading = ({
                             </DropdownMenu.Item>
                         );
                     })}
-                    {representativePart && datasetOptions.length > 0 && (
-                        <div className={styles.measureGroup}>
-                            <p className={styles.slotGroupTitle}>Other datasets</p>
+                    {datasetGroups.map(({ partIndex, title, options }) => (
+                        <div key={partIndex} className={styles.measureGroup}>
+                            <p className={styles.slotGroupTitle}>{title}</p>
                             <DatasetOptionRows
-                                options={datasetOptions}
-                                onPick={(option) =>
-                                    onPickDatasetOption(representativePart.index, option)
-                                }
+                                options={options}
+                                onPick={(option) => onPickDatasetOption(partIndex, option)}
                             />
                         </div>
-                    )}
+                    ))}
                 </SlotMenu>
             );
         }

@@ -6,7 +6,7 @@
  * no React.
  */
 
-import { statingTokenIndex } from './departures.ts';
+import { axisTokenIndex, statingTokenIndex } from './departures.ts';
 import { keyRef } from './searchClient.ts';
 import type { DatasetOption, PartSpec, RoleAxis, SentenceToken, Slot } from './types';
 import {
@@ -61,7 +61,7 @@ export type RefineItem =
 export const METHOD_REF = 'method:';
 
 /** The binding ref of a part's other-dataset entry. No slot carries it; the source token's
- *  menu lists the same options when the sentence states the source. */
+ *  menu lists the same options when the sentence shows a source token. */
 export const DATASET_REF = 'dataset:';
 
 /** The key of part `partIndex`'s Refine entry for binding `ref`
@@ -108,8 +108,6 @@ export function refineItems({
     return parts.flatMap((part) => {
         const { spec } = part;
         const stated = (ref: string) => statingTokenIndex(plan, partCount, part.index, ref) !== -1;
-        const sourceSlot = (spec.slots ?? []).find((slot) => slot.key?.axis === 'source');
-        const sourceRef = sourceSlot ? keyRef(sourceSlot.key) : null;
 
         const slots = (spec.slots ?? []).flatMap((slot, slotIndex): RefineItem[] => {
             const ref = keyRef(slot.key);
@@ -160,9 +158,12 @@ export function refineItems({
               ]
             : [];
 
+        // A visible source token's menu lists the options, its part's own or
+        // the shared one's, whether or not the part binds a source slot.
         const datasetOptions = part.datasetOptions ?? [];
+        const sourceShown = axisTokenIndex(plan, partCount, part.index, 'source') !== -1;
         const datasets: RefineItem[] =
-            datasetOptions.length > 0 && (sourceRef == null || !stated(sourceRef))
+            datasetOptions.length > 0 && !sourceShown
                 ? [
                       {
                           kind: 'dataset',

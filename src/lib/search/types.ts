@@ -226,8 +226,8 @@ type PartDefaults = {
     departures: wire.Departure[];
 };
 
-/** One other dataset that answers the part's question. The vendored client predates the field, so
- *  the page types it here. `input` is the complete resolve input to post as it stands. */
+/** One other dataset that answers the part's question. The vendored client does not declare the
+ *  field, so the page types it here. `input` is the complete resolve input to post as it stands. */
 export type DatasetOption = {
     dataset: { ref: string; label: string };
     measure_label: string;
@@ -236,8 +236,8 @@ export type DatasetOption = {
     input: wire.DatasetResubmitInput;
 };
 
-/** Members the API sends on a part that the vendored client does not yet declare. Absent or empty
- *  means the part offers nothing new. */
+/** Members the API sends on a part that the vendored client does not declare. Absent or empty
+ *  means the part offers no other dataset. */
 type PartExtras = { dataset_options?: DatasetOption[] | null };
 
 type PagePart<TPart, TPayload> = Omit<TPart, keyof PartDefaults | keyof TPayload> &
