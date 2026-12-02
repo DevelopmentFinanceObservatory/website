@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
     cardDescription,
+    cardPeriodRow,
     citeLinkOnce,
     heldLabels,
     legacyPanel,
@@ -160,4 +161,26 @@ test('both panels show the window a line chart draws when its first year holds n
 
     assert.deepEqual(described, [{ label: 'Years', value: 'Latest 16 years (2009–2024)' }]);
     assert.deepEqual(legacy, described);
+});
+
+test('a reloaded described card without period fields shows one span in Download Data and the panel', () => {
+    // Saved before the platform stated period fields: its fact summary window (2012–2024)
+    // and its description's drawn span (2010–2024) differ.
+    const info = cardInfo({
+        years: { start: '2012', end: '2024' },
+        description: structuredClone(revision.input),
+    });
+
+    assert.deepEqual(cardPeriodRow(info), { label: 'Years', value: '2010–2024' });
+    assert.deepEqual(periodRowsOf(panelViewOf(info, { retrievedOn: '2026-10-12' })), [
+        cardPeriodRow(info),
+    ]);
+    // A card whose description the reader refuses shows its saved window, as the legacy
+    // panel does.
+    const refused = cardInfo({ description: { ...structuredClone(revision.input), caveats: 'x' } });
+
+    assert.deepEqual(cardPeriodRow(refused), { label: 'Years', value: '2021–2025' });
+    assert.deepEqual(periodRowsOf(panelViewOf(refused, { retrievedOn: '2026-10-12' })), [
+        cardPeriodRow(refused),
+    ]);
 });

@@ -6,14 +6,14 @@ import DatasetDownload from '@/components/organisms/DataSearch/DatasetDownload';
 import { useCardDownload } from '@/components/organisms/Studio/hooks/useCardDownload';
 import { type CardInfo, type CardRef, sourceDetail, type Widget } from '@/lib/chat/widgets';
 import { cardRefOf, type SharedCardAddress } from '@/lib/studio/cardDownload';
+import { cardPeriodRow } from '@/lib/studio/infoPanel';
 import { LIVE_CLIENT_CODES, liveCardFailure } from '@/lib/studio/liveCards';
-import { periodRow } from '@/lib/studio/period';
 
 type DetailRow = { label: string; value: string };
 
 const detailRows = (info: CardInfo): DetailRow[] => {
     const rows: (DetailRow | null)[] = [
-        periodRow(info, info.years),
+        cardPeriodRow(info),
         { label: 'Indicators', value: String(info.indicatorCount) },
         info.unit ? { label: 'Unit', value: info.unit } : null,
         sourceDetail(info),

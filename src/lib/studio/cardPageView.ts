@@ -28,8 +28,7 @@ import type {
     PanelTerm,
     PanelView,
 } from './descriptionBlocks';
-import { cardDescription, cardSources, panelViewOf } from './infoPanel.ts';
-import { periodRow } from './period.ts';
+import { cardDescription, cardPeriodRow, cardSources, panelViewOf } from './infoPanel.ts';
 import { approvedView, type ApprovedPlan } from './plan.ts';
 import type { CardPlan } from './planLink';
 import type { DecisionKind } from './wire';
@@ -141,9 +140,7 @@ const describedMeasures = (
 ): MeasureRow[] => {
     const about = widget.info ? cardDescription(widget.info)?.about : undefined;
     const hasUnit = !!about?.unit;
-    const hasPeriod = !!(
-        widget.info && periodRow(widget.info, about?.drawn?.period ?? about?.period)
-    );
+    const hasPeriod = !!(widget.info && cardPeriodRow(widget.info));
     const counts = view.rows.length - Number(hasUnit) - Number(hasPeriod);
     const keyed = view.rows.map((entry, index) => {
         if (index < counts) {

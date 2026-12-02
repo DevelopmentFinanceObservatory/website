@@ -9,6 +9,7 @@ import type { CardInfo, CardSource, Widget } from '../chat/widgets.ts';
 import { readDescription, type Description } from './description.ts';
 import {
     describedPanel,
+    describedSpan,
     type LegacyView,
     type PanelBlock,
     type PanelOptions,
@@ -89,7 +90,7 @@ export const heldLabels = (
  * card holds, with its id and description where a reader can use them.
  */
 export const legacyPanel = (info: CardInfo): LegacyView => {
-    const when = periodRow(info, info.years);
+    const when = cardPeriodRow(info);
     const facts: PanelBlock = {
         key: 'facts',
         label: null,
@@ -221,6 +222,16 @@ export const logRefusedDescriptions = (widgets: readonly Widget[]): void => {
             warnDescriptionRefused(ref?.component_id, ref?.revision, read.refused);
         }
     }
+};
+
+/** A card's period row, as Download Data, the legacy panel and the
+ *  described panel show it: from its period fields (`periodRow`), or for a
+ *  card saved without them, from the span its description draws when the
+ *  reader accepts one, else the window it was saved with. */
+export const cardPeriodRow = (info: CardInfo): ReturnType<typeof periodRow> => {
+    const description = cardDescription(info);
+
+    return periodRow(info, description ? describedSpan(description) : info.years);
 };
 
 /** The panel's view of a card: its description when it carries one the

@@ -18,6 +18,7 @@ import type {
     DrawnValue,
     ServedStep,
     SimpleUnit,
+    Span,
     UnitSide,
 } from './description.ts';
 import { capitalise } from '../capitalise.ts';
@@ -307,6 +308,12 @@ export const inputsOf = (description: Description): string[] => [
     ...new Set(description.sources.filter(isInputSource).map((source) => source.label)),
 ];
 
+/** The span a description says its card draws: the drawn period, else the
+ *  period it covers. A card saved before the platform stated period fields
+ *  shows it as its period row (`periodRow`). */
+export const describedSpan = (description: Description): Span | null =>
+    description.about.drawn?.period ?? description.about.period ?? null;
+
 /** How many values the card draws on each dimension that does not list
  *  them (a card stored without them, or one drawing more than 50),
  *  then the card's period and the unit, each only when known. The period
@@ -316,7 +323,7 @@ export const inputsOf = (description: Description): string[] => [
  *  them shows the description's span. */
 export const aboutRows = (description: Description, period: CardPeriod = {}): PanelRow[] => {
     const { about } = description;
-    const when = periodRow(period, about.drawn?.period ?? about.period);
+    const when = periodRow(period, describedSpan(description));
 
     return [
         ...(about.drawn?.dimensions ?? []).flatMap(({ property, count, values }) =>
