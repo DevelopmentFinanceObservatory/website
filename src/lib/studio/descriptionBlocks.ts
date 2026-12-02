@@ -18,7 +18,6 @@ import type {
     DrawnValue,
     ServedStep,
     SimpleUnit,
-    Span,
     UnitSide,
 } from './description.ts';
 import { capitalise } from '../capitalise.ts';
