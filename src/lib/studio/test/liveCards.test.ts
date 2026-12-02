@@ -15,6 +15,7 @@ import type { LiveCard, LiveFactSummary } from '../liveBackend.ts';
 import {
     cardLiveOf,
     cardsToFill,
+    factsOf as liveFactsOf,
     isLiveCanvas,
     LIVE_CLIENT_CODES,
     LIVE_REFRESH_CONCURRENCY,
@@ -873,4 +874,49 @@ test('the browser fills the data cards of a live share its page did not draw, an
         }),
         true,
     );
+});
+
+test('a refreshed card carries the period fields dfo-apis read for it, and nothing else', () => {
+    const [heldChart] = sharedViewOf(row('canvas', 'live')).saved.widgets;
+    const answer = liveCardOf(CURRENT['cmp_chart']!);
+    const infoOf = (card: LiveCard) => {
+        const widget = widgetFromLiveCard(heldChart!, card);
+
+        assert.ok(widget && widget.kind !== 'text' && widget.info);
+
+        return widget.info;
+    };
+    const rolling = infoOf({
+        ...answer,
+        period_mode: 'rolling',
+        period_start: '2020',
+        period_end: '2024',
+        latest_periods: 5,
+        period_grain: 'year',
+    });
+
+    assert.deepEqual(
+        [
+            rolling.periodMode,
+            rolling.periodStart,
+            rolling.periodEnd,
+            rolling.latestPeriods,
+            rolling.periodGrain,
+        ],
+        ['rolling', '2020', '2024', 5, 'year'],
+    );
+
+    const plain = infoOf(answer);
+
+    for (const key of ['periodMode', 'periodStart', 'periodEnd', 'latestPeriods', 'periodGrain']) {
+        assert.ok(!(key in plain), key);
+    }
+
+    // A member a read adds beside the period fields stays out of the summary.
+    const read: LiveCard = Object.assign({ retention: { pinned: false } }, answer, {
+        period_mode: 'fixed' as const,
+    });
+
+    assert.ok(!('retention' in liveFactsOf(read, undefined)));
+    assert.equal(liveFactsOf(read, undefined).period_mode, 'fixed');
 });
