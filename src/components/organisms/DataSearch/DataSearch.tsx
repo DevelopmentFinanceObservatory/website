@@ -240,6 +240,7 @@ const DataSearch = ({
         editWindow,
         pickCandidate,
         editMeasure,
+        editDatasetOption,
         editParsed,
         editShared,
         editFacet,
@@ -1515,6 +1516,7 @@ const DataSearch = ({
                                     onEditEntity={editEntity}
                                     onEditWindow={editWindow}
                                     onEditMeasure={editMeasure}
+                                    onPickDatasetOption={editDatasetOption}
                                     onEditFacet={editFacet}
                                     onEditParsed={editParsed}
                                     onEditShared={editShared}
@@ -1577,6 +1579,7 @@ const DataSearch = ({
                                         onEditSlot={editSlot}
                                         onEditEntity={editEntity}
                                         onEditFacet={editFacet}
+                                        onPickDatasetOption={editDatasetOption}
                                         onStartNew={startNew}
                                         refine={refine}
                                         optionsPending={
@@ -1626,6 +1629,7 @@ const DataSearch = ({
                                     partIndex={part.index}
                                     onPick={applySuggestion}
                                     onEditParsed={editParsed}
+                                    onPickDatasetOption={editDatasetOption}
                                     onStudio={studioClick}
                                     question={query}
                                 />

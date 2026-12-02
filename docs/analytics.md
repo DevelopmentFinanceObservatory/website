@@ -70,7 +70,7 @@ Every search post, the base run and each edit after it, ends on one terminal eve
 - `searchId`: a UUID minted when a search starts (a query, a permalink, a share or version link), kept by its edit posts.
 - `post`: 0 for the base run, then 1, 2, … for each edit post of the same search.
 - `source`: where the search came from: `typed`, `example` (a suggestion or example chip), `catalogue` (the starting point), `refine`, `retry`, `permalink` (a shared or bookmarked `?q=` link), `share` (`/s/<id>`), `version_link` (`?spec=`), `route_back` (Studio's "Search the data instead", `/data?q=…&routing=off&via=route_back`), `move_back` (Back to the history entry the router's automatic move leaves, `/data?q=…&routing=off&via=move_back`), `route_stay` (the reader stayed on the data search of a question the router sent to Studio, recorded with `search.route_stay`) or `routing_off` (any other `/data?q=…&routing=off` URL: a reload, a copied link). The last four search the question without the Studio router. A search typed or picked on the homepage reaches `/data` with `?q=` and keeps `typed` or `example`.
-- `edited` (true from post 1) and `editKind` (`slot`, `entity`, `window`, `facet`, `pick`, `measure`, `parsed`, `shared`, or `replay` for a permalink's stored edits).
+- `edited` (true from post 1) and `editKind` (`slot`, `entity`, `window`, `facet`, `pick`, `measure`, `dataset` (another dataset picked from a source menu or Refine), `parsed`, `shared`, or `replay` for a permalink's stored edits).
 - `traceId`: the engine's trace id, the `trace_id` on the dfo-apis `resolve` log line, null when the post ended before the engine answered.
 - `ms`: client time from the post's start to the event.
 - `hidden`: true when the page was hidden while the post was in flight.

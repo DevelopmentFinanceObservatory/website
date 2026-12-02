@@ -226,8 +226,23 @@ type PartDefaults = {
     departures: wire.Departure[];
 };
 
+/** One other dataset that answers the part's question. The vendored client does not declare the
+ *  field, so the page types it here. `input` is the complete resolve input to post as it stands. */
+export type DatasetOption = {
+    dataset: { ref: string; label: string };
+    measure_label: string;
+    measure_differs: boolean;
+    years: number[];
+    input: wire.DatasetResubmitInput;
+};
+
+/** Members the API sends on a part that the vendored client does not declare. Absent or empty
+ *  means the part offers no other dataset. */
+type PartExtras = { dataset_options?: DatasetOption[] | null };
+
 type PagePart<TPart, TPayload> = Omit<TPart, keyof PartDefaults | keyof TPayload> &
     PartDefaults &
+    PartExtras &
     TPayload;
 
 type DefinitePart = PagePart<wire.DefinitePart, { spec: PartSpec }>;
@@ -240,7 +255,7 @@ type KnownPart = DefinitePart | CandidatesPart | NoDataPart | UnsupportedPart;
 
 /** A part whose status this release does not know. Its members pass through, with the defaults
  *  `flattenPart` gives every part. */
-type UnknownPart = wire.UnknownPart & PartDefaults;
+type UnknownPart = wire.UnknownPart & PartDefaults & PartExtras;
 
 /** One part of a resolution after normalisation. `isKnownPart` separates an unknown part before
  *  a switch on `status`. */

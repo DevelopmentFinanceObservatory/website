@@ -282,10 +282,20 @@ export function buildDatasetEntries(
     override?: DatasetEntriesOverride | DatasetEntriesOverride[],
 ): DatasetResubmitEntry[] {
     const overrides = override ? (Array.isArray(override) ? override : [override]) : [];
-    const entries = overrides.reduce(
-        (acc, one) => applyOverride(acc, parts, one),
-        parts.map(entryForPart),
-    );
 
-    return entries.map((entry, i) => withAssumptions(withOperations(entry, parts[i]), parts[i]));
+    return foldDatasetEntries(parts.map(entryForPart), parts, overrides);
+}
+
+/** `overrides` applied in order over `entries` (one per part, in part order),
+ *  then each part's operations and assumptions attached as
+ *  `buildDatasetEntries` attaches them. A dataset option's pick folds a
+ *  still-unconfirmed edit onto the entries the API built this way. */
+export function foldDatasetEntries(
+    entries: readonly DatasetResubmitEntry[],
+    parts: HydratedPart[],
+    overrides: readonly DatasetEntriesOverride[],
+): DatasetResubmitEntry[] {
+    const folded = overrides.reduce((acc, one) => applyOverride(acc, parts, one), [...entries]);
+
+    return folded.map((entry, i) => withAssumptions(withOperations(entry, parts[i]), parts[i]));
 }

@@ -6,9 +6,9 @@
  * no React.
  */
 
-import { statingTokenIndex } from './departures.ts';
+import { axisTokenIndex, statingTokenIndex } from './departures.ts';
 import { keyRef } from './searchClient.ts';
-import type { PartSpec, RoleAxis, SentenceToken, Slot } from './types';
+import type { DatasetOption, PartSpec, RoleAxis, SentenceToken, Slot } from './types';
 import {
     methodPicker,
     openEntityEntry,
@@ -24,7 +24,13 @@ import {
 } from './view.ts';
 
 /** A definite part as Refine reads it. */
-export type RefinePart = { index: number; variableText: string | null; spec: PartSpec };
+export type RefinePart = {
+    index: number;
+    variableText: string | null;
+    spec: PartSpec;
+    /** The part's `dataset_options`: other datasets that answer the question. */
+    datasetOptions?: readonly DatasetOption[];
+};
 
 /** One Refine entry. `key` names it (`refineKey`), so a departure's action
  *  can open Refine at it. A bound slot or facet axis carries its `current`
@@ -40,6 +46,7 @@ export type RefineItem =
           current: string | null;
       }
     | { kind: 'entity'; key: string; part: RefinePart; role: RoleAxis; entry: EntityOptionsEntry }
+    | { kind: 'dataset'; key: string; part: RefinePart; options: readonly DatasetOption[] }
     | {
           kind: 'facet';
           key: string;
@@ -52,6 +59,10 @@ export type RefineItem =
 /** The binding ref the byline's method token states while the identity
  *  binds the measurement method. */
 export const METHOD_REF = 'method:';
+
+/** The binding ref of a part's other-dataset entry. No slot carries it; the source token's
+ *  menu lists the same options when the sentence shows a source token. */
+export const DATASET_REF = 'dataset:';
 
 /** The key of part `partIndex`'s Refine entry for binding `ref`
  *  (`how:crsTypeOfFlow`, `origin:`). */
@@ -147,7 +158,23 @@ export function refineItems({
               ]
             : [];
 
-        return [...slots, ...roles, ...method];
+        // A visible source token's menu lists the options, its part's own or
+        // the shared one's, whether or not the part binds a source slot.
+        const datasetOptions = part.datasetOptions ?? [];
+        const sourceShown = axisTokenIndex(plan, partCount, part.index, 'source') !== -1;
+        const datasets: RefineItem[] =
+            datasetOptions.length > 0 && !sourceShown
+                ? [
+                      {
+                          kind: 'dataset',
+                          key: refineKey(part.index, DATASET_REF),
+                          part,
+                          options: datasetOptions,
+                      },
+                  ]
+                : [];
+
+        return [...slots, ...datasets, ...roles, ...method];
     });
 }
 
@@ -156,6 +183,7 @@ export function refineItems({
 export const refineItemName = (item: RefineItem): string => {
     if (item.kind === 'entity') return item.role === 'origin' ? 'provider' : 'recipient';
     if (item.kind === 'facet') return 'measurement method';
+    if (item.kind === 'dataset') return 'dataset';
 
     return item.slot.key?.label ?? 'value';
 };

@@ -5,6 +5,7 @@ import classNames from 'classnames';
 import styles from './DataSearch.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
+import { datasetOptionDetail, noDataDatasetOptions } from '@/lib/search/datasetOptions';
 import { entityChoiceGroups, entityChoicePart } from '@/lib/search/parsedEdit';
 import {
     coverageSummary,
@@ -14,7 +15,13 @@ import {
     shapeOrigin,
     statVarsUnreadable,
 } from '@/lib/search/view';
-import { knownPart, type ParsedPart, type Part, type PartSpec } from '@/lib/search/types';
+import {
+    type DatasetOption,
+    knownPart,
+    type ParsedPart,
+    type Part,
+    type PartSpec,
+} from '@/lib/search/types';
 
 // A card's meta line, its coverage then its origin (specOrigin beside the
 // spec's own sentence, shapeOrigin beside any other title). The line clamps
@@ -29,9 +36,9 @@ const CardMeta = ({ spec, origin }: { spec: PartSpec; origin: string | null }) =
     );
 };
 
-// The outcomes of a no_data part, shown outside the sentence itself: its
-// nearest subsets, a flagged or alternate-variable callout, or the Studio
-// handoff. Any other part, an unsupported one included, renders nothing. A part whose slot token already offers its own picker
+// The outcomes of a no_data part, shown outside the sentence itself: the
+// other datasets that hold its data, its nearest subsets, a flagged or
+// alternate-variable callout, or the Studio handoff. Any other part, an unsupported one included, renders nothing. A part whose slot token already offers its own picker
 // (entity_ambiguous with a marked token) renders nothing here, since a second
 // picker would duplicate it. A single-part plan has no slot token, so this is
 // its only picker. A candidates part of an answer draws ReadingCards instead.
@@ -41,6 +48,7 @@ const SearchCards = ({
     partIndex,
     onPick,
     onEditParsed,
+    onPickDatasetOption,
     onStudio,
     question,
 }: {
@@ -50,6 +58,8 @@ const SearchCards = ({
     // Posts an entity_ambiguous pick as a parsed entry, the single-part
     // plan's escape hatch when there's no slot token to hang a picker off.
     onEditParsed: (partIndex: number, editedPart: ParsedPart) => void;
+    // Posts a dataset option's own input, as the source menu's pick does.
+    onPickDatasetOption: (partIndex: number, option: DatasetOption) => void;
     // Hands the question and the datasets on screen to Studio (DataSearch's
     // openStudio), shown by the no_data Studio callout's button.
     onStudio: () => void;
@@ -88,6 +98,35 @@ const SearchCards = ({
                                 </button>
                             )),
                         )}
+                    </div>
+                </div>
+            );
+        }
+
+        // Datasets the API checked hold data for the question: a pick
+        // re-asks the part in that dataset.
+        const datasetOptions = noDataDatasetOptions(part);
+
+        if (datasetOptions.length > 0) {
+            return (
+                <div className={styles.callout}>
+                    <p className={styles.calloutTitle}>Other datasets have data for this</p>
+                    <p className={styles.calloutText}>{noDataText(part.no_data)}</p>
+                    <div className={styles.cards}>
+                        {datasetOptions.map((option, index) => (
+                            <button
+                                key={option.dataset.ref}
+                                type="button"
+                                className={styles.card}
+                                style={{ '--i': index } as React.CSSProperties}
+                                onClick={() => onPickDatasetOption(partIndex, option)}
+                            >
+                                <span className={styles.cardTitle}>{option.dataset.label}</span>
+                                <span className={styles.cardMeta}>
+                                    {datasetOptionDetail(option)}
+                                </span>
+                            </button>
+                        ))}
                     </div>
                 </div>
             );
