@@ -1,10 +1,10 @@
 /**
- * The other datasets a part offers in the earlier wire shape (`Part.dataset_options`), read only
- * while a part carries no `sources` list (`sources.ts`). The API decides which datasets qualify
- * and builds each option's complete request. It is pure and has no React.
+ * The other datasets a part offers in the `dataset_options` shape (`Part.dataset_options`), read
+ * only while a part carries no `sources` list (`sources.ts`). The API decides which datasets
+ * qualify and builds each option's complete request. Delete this module with the API's
+ * `dataset_options` field. It is pure and has no React.
  */
 
-// TODO(website): delete this module's option readers with the API's `dataset_options` field.
 import { type DatasetOption, knownPart, type Part } from './types.ts';
 
 /** The options a part carries; none when the member is absent, null or empty. */

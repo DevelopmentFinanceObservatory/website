@@ -43,6 +43,7 @@ const SearchCards = ({
     onPick,
     onEditParsed,
     onPickDatasetOption,
+    editPostInFlight,
     onStudio,
     question,
 }: {
@@ -54,6 +55,8 @@ const SearchCards = ({
     onEditParsed: (partIndex: number, editedPart: ParsedPart) => void;
     // Posts a dataset option's own input, as the source menu's pick does.
     onPickDatasetOption: (partIndex: number, row: SourceRow) => void;
+    // An edit post is in flight: a row that posts as sent waits for its response.
+    editPostInFlight: boolean;
     // Hands the question and the datasets on screen to Studio (DataSearch's
     // openStudio), shown by the no_data Studio callout's button.
     onStudio: () => void;
@@ -113,6 +116,7 @@ const SearchCards = ({
                                 type="button"
                                 className={styles.card}
                                 style={{ '--i': index } as React.CSSProperties}
+                                disabled={editPostInFlight && !row.foldsEdits}
                                 onClick={() => onPickDatasetOption(partIndex, row)}
                             >
                                 <span className={styles.cardTitle}>{row.label}</span>

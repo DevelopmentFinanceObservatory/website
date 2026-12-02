@@ -103,7 +103,7 @@ import {
     partSourceRows,
     partSources,
     sourceMenuHasChoice,
-    postInFlight,
+    listsSources,
     sourceRowGroups,
     type SourceRow,
 } from '@/lib/search/sources';
@@ -193,7 +193,6 @@ const refineParts = (parts: HydratedPart[]): RefinePart[] =>
                       variableText: part.variableText,
                       spec: part.hydratedSpec,
                       sourceRows: partSourceRows(part.part),
-                      postInFlight: postInFlight(parts),
                   },
               ]
             : [],
@@ -463,6 +462,9 @@ type SearchSentenceProps = {
     // own doc in editors.tsx for why a part-level phase read would stall
     // a click during an edit post for nothing.
     baseStreamOpen: boolean;
+    // An edit post is in flight (useSearchRun's `editPostInFlight`). A source row posts its
+    // request as sent, so its pick waits for that response.
+    editPostInFlight: boolean;
     onEditSlot: (
         partIndex: number,
         spec: PartSpec,
@@ -517,6 +519,7 @@ type SearchSentenceHeadingProps = Pick<
     | 'entityOptionsBySpec'
     | 'placeOptionsBySpec'
     | 'baseStreamOpen'
+    | 'editPostInFlight'
     | 'onEditSlot'
     | 'onEditEntity'
     | 'onEditWindow'
@@ -559,6 +562,7 @@ type SearchSentenceBodyProps = Pick<
     SearchSentenceProps,
     | 'parts'
     | 'optionsBySpec'
+    | 'editPostInFlight'
     | 'onEditSlot'
     | 'onEditEntity'
     | 'onEditFacet'
@@ -780,6 +784,7 @@ export const SearchSentenceHeading = ({
     entityOptionsBySpec,
     placeOptionsBySpec,
     baseStreamOpen,
+    editPostInFlight,
     onEditSlot,
     onEditEntity,
     onEditWindow,
@@ -1103,21 +1108,25 @@ export const SearchSentenceHeading = ({
             const sourceOptions = sourceSlotOptions(spec);
             const sourceSlotIndex = slots.findIndex((slot) => slot.key.axis === 'source');
 
-            const sourceRows = partSourceRows(parts[partIndex]?.part);
+            const partRow = parts[partIndex]?.part;
             // Rows from `sources` replace the menu built from the provenance facet options;
-            // those options still fill the sentence's source slot.
-            const listsSources = partSources(parts[partIndex]?.part) != null;
+            // those options fill the sentence's source slot. A part whose list holds no
+            // row to pick keeps the facet menu, and the `dataset_options` rows only when it has
+            // no list at all.
+            const usesSources = listsSources(partRow);
+            const sourceRows = partSourceRows(partRow);
+            const optionRows = partSources(partRow) ? [] : sourceRows;
 
             if (
                 !sourceMenuHasChoice(
-                    sourceSlotIndex === -1 || listsSources ? 0 : sourceOptions.length,
-                    sourceRows,
+                    sourceSlotIndex === -1 || usesSources ? 0 : sourceOptions.length,
+                    usesSources ? sourceRows : optionRows,
                 )
             ) {
                 return aboutPanel(index, token, spec, variable);
             }
 
-            if (listsSources) {
+            if (usesSources) {
                 return (
                     <SlotMenu
                         key={index}
@@ -1129,7 +1138,7 @@ export const SearchSentenceHeading = ({
                         <SourceRows
                             rows={sourceRows}
                             onPick={(row) => onPickDatasetOption(partIndex, row)}
-                            waiting={postInFlight(parts)}
+                            waiting={editPostInFlight}
                         />
                     </SlotMenu>
                 );
@@ -1203,13 +1212,13 @@ export const SearchSentenceHeading = ({
                             {sourceRow(option)}
                         </DropdownMenu.Item>
                     ))}
-                    {sourceRows.length > 0 && (
+                    {optionRows.length > 0 && (
                         <div className={styles.measureGroup}>
                             <p className={styles.slotGroupTitle}>Other datasets</p>
                             <SourceRows
-                                rows={sourceRows}
+                                rows={optionRows}
                                 onPick={(row) => onPickDatasetOption(partIndex, row)}
-                                waiting={postInFlight(parts)}
+                                waiting={editPostInFlight}
                             />
                         </div>
                     )}
@@ -1675,12 +1684,15 @@ export const SearchSentenceHeading = ({
 
         if (token.axis === 'source') {
             // Every part's rows, a group per part: a pick re-asks that part. Where a part lists
-            // `sources`, its rows replace the shared menu built from the provenance facet
-            // options, which still fill the sentence's source slot.
+            // a pickable `sources` row, its rows replace the shared menu built from the
+            // provenance facet options, which fill the sentence's source slot.
             const sourceGroups = sourceRowGroups(parts, partCount);
-            const sourceOptions = parts.some((part) => partSources(part.part) != null)
-                ? []
-                : sourceSlotOptions(representative);
+            const sharedSources = parts.some((part) => listsSources(part.part));
+            const sourceOptions = sharedSources ? [] : sourceSlotOptions(representative);
+
+            if (sourceOptions.length === 0 && !sourceGroups.some((g) => g.rows.some(isPickable))) {
+                return aboutPanel(index, token, representative);
+            }
             const sourceSlot =
                 (representative?.slots ?? []).find((slot) => slot.key.axis === 'source') ?? null;
             const boundDcid =
@@ -1739,7 +1751,7 @@ export const SearchSentenceHeading = ({
                             <SourceRows
                                 rows={rows}
                                 onPick={(row) => onPickDatasetOption(partIndex, row)}
-                                waiting={postInFlight(parts)}
+                                waiting={editPostInFlight}
                             />
                         </div>
                     ))}
@@ -2322,10 +2334,12 @@ const RefineEntry = ({
     onEditEntity,
     onEditFacet,
     onPickDatasetOption,
+    waiting,
     open,
     onOpenChange,
 }: {
     item: RefineItem;
+    waiting: boolean;
     // Several definite parts: each name carries its part's variable text.
     several: boolean;
     onEditSlot: SearchSentenceProps['onEditSlot'];
@@ -2399,7 +2413,7 @@ const RefineEntry = ({
                 <SourceRows
                     rows={item.rows}
                     onPick={(row) => onPickDatasetOption(part.index, row)}
-                    waiting={part.postInFlight ?? false}
+                    waiting={waiting}
                 />
             </OptionSubmenu>
         );
@@ -2469,8 +2483,11 @@ const RefineMenu = ({
     onEditEntity,
     onEditFacet,
     onPickDatasetOption,
+    waiting,
 }: {
     items: RefineItem[];
+    // An edit post is in flight (`SearchSentenceProps.editPostInFlight`).
+    waiting: boolean;
     // Options may still stream in (SearchSentenceBody's optionsPending).
     pending: boolean;
     several: boolean;
@@ -2536,6 +2553,7 @@ const RefineMenu = ({
                                 onEditEntity={onEditEntity}
                                 onEditFacet={onEditFacet}
                                 onPickDatasetOption={onPickDatasetOption}
+                                waiting={waiting}
                                 {...entry(item.key)}
                             />
                         ))}
@@ -2554,6 +2572,7 @@ const RefineMenu = ({
 export const SearchSentenceBody = ({
     parts,
     optionsBySpec,
+    editPostInFlight,
     onEditSlot,
     onEditEntity,
     onEditFacet,
@@ -2620,6 +2639,7 @@ export const SearchSentenceBody = ({
                     onEditEntity={onEditEntity}
                     onEditFacet={onEditFacet}
                     onPickDatasetOption={onPickDatasetOption}
+                    waiting={editPostInFlight}
                 />
                 <Button variant="outline" onClick={onStartNew}>
                     Start New

@@ -165,8 +165,8 @@ export type SearchEvent =
           kind: 'facet_options';
           spec_id: string;
           truncated?: boolean;
-          /** On the provenance axis: each answering part's complete `sources` list, which
-           *  replaces the list the response sent. */
+          /** On the provenance axis: each part's complete `sources` list, which replaces the
+           *  list the response sent on the part that answers with this event's `spec_id`. */
           sources?: PartSources[];
       } & Omit<FacetOptionsEntry, 'truncated'>)
     | {
@@ -456,7 +456,8 @@ export function envelopeStatus(parts: Part[]): ResolveStatus | 'unsupported' | '
  * key on, and `variable_text` isn't unique (two parts can read alike after a
  * hand-edit). Skipped entirely (the fresh envelope rides through whole) when
  * `response.parts.length` doesn't match the posted `entries.length`, since
- * index alignment means nothing once the count itself has drifted. Pure.
+ * index alignment means nothing once the count itself has drifted. The restored part takes the
+ * fresh part's `sources`. Pure.
  * Never mutates either argument.
  */
 export function restorePlaceholderParts(
@@ -470,7 +471,9 @@ export function restorePlaceholderParts(
         const restated = part.warnings?.some((warning) => warning.code === 'part_restated');
         const prior = priorParts[i];
 
-        return restated && prior ? prior : part;
+        // The fresh response's `sources` ride with the restored part: the old copy's requests
+        // carry entries of the parts as they stood before the edit.
+        return restated && prior ? { ...prior, sources: part.sources } : part;
     });
 
     return { ...response, parts, status: envelopeStatus(parts) };

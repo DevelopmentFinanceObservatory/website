@@ -579,9 +579,9 @@ export const useSearchRun = () => {
             case 'facet_options':
                 // The provenance event's lists replace each answering part's `sources`.
                 if (event.sources) {
-                    const lists = event.sources;
+                    const { spec_id: specId, sources: lists } = event;
 
-                    setResponse((prev) => (prev ? applyPartSources(prev, lists) : prev));
+                    setResponse((prev) => (prev ? applyPartSources(prev, specId, lists) : prev));
                 }
 
                 setFacetsBySpec((prev) => ({
@@ -1274,7 +1274,7 @@ export const useSearchRun = () => {
 
     // Posts a source row's own `request`, the API's whole body. A `sources`
     // row posts exactly as sent, and its pick waits while a post is in flight
-    // (the menu disables it); a `dataset_options` row folds any still-unconfirmed
+    // (the menu disables it); a `dataset_options` row folds any unconfirmed
     // edit onto it (sourcePost). The pick is recorded as an override so an edit
     // that supersedes this post keeps it.
     const editDatasetOption = useCallback(
@@ -1282,7 +1282,7 @@ export const useSearchRun = () => {
             const { request } = row;
             const inFlight = postController.current != null;
 
-            if (!request || (inFlight && !row.foldsEdits)) return;
+            if (!request || (editPostInFlight && !row.foldsEdits)) return;
 
             const { entries, overrides } = sourcePost({
                 request,
@@ -1303,7 +1303,7 @@ export const useSearchRun = () => {
                 rawQuery ?? query,
             );
         },
-        [parts, query, postEntries],
+        [parts, query, postEntries, editPostInFlight],
     );
 
     // Posts part as a parsed entry. Its required variable_text needs no
@@ -1535,6 +1535,7 @@ export const useSearchRun = () => {
         pickCandidate,
         editMeasure,
         editDatasetOption,
+        editPostInFlight,
         editParsed,
         editShared,
         searchIds,

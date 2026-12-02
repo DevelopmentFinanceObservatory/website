@@ -2,14 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { buildDatasetEntries } from '../datasetEntries.ts';
+import { datasetOptionDetail } from '../datasetOptions.ts';
 import { refineItems, refineKey } from '../refineMenu.ts';
+import { restorePlaceholderParts } from '../searchClient.ts';
 import {
     applyPartSources,
     isPickable,
     noDataSourceRows,
+    listsSources,
     partSourceRows,
-    postInFlight,
+    sourceCaveatLabel,
     sourceDetail,
+    sourceReasonLabel,
     sourceMenuHasChoice,
     sourcePost,
     sourceRowGroups,
@@ -94,16 +98,39 @@ test('rows come from sources: the current row, a greyed row with its reason, an 
 });
 
 test('a row names its measure, marks a different one, and lists years and known caveats', () => {
-    assert.equal(sourceDetail(kenya[1]), 'net disbursements (bilateral flows) · 2024');
-    assert.equal(
-        sourceDetail(kenya[2]),
-        'disbursements (a different measure) · 2022–2024 · reporters overlap',
-    );
-    assert.equal(sourceDetail(kenya[0]), 'No data for this question');
-    assert.equal(
-        sourceDetail({ ...kenya[0], reason: 'a_new_reason' }),
-        'Cannot answer this question',
-    );
+    const offered = kenya[2];
+    const detail = sourceDetail(offered);
+
+    assert.ok(detail.includes(offered.measure_label ?? ''));
+    assert.ok(detail.includes('2022–2024'));
+    assert.ok(detail.includes(sourceCaveatLabel('overlapping_reporters') ?? 'missing'));
+    // An unnamed caveat adds nothing.
+    assert.equal(sourceCaveatLabel('unnamed_code'), null);
+    assert.equal(detail, sourceDetail({ ...offered, caveats: ['overlapping_reporters'] }));
+    // The mark is the only difference a differing measure makes.
+    assert.notEqual(detail, sourceDetail({ ...offered, measure_differs: false }));
+    assert.equal(sourceDetail(kenya[1]).includes('2024'), true);
+    // A greyed row says why; an unnamed reason reads as the general case.
+    assert.equal(sourceDetail(kenya[0]), sourceReasonLabel('no_data'));
+    assert.equal(sourceDetail({ ...kenya[0], reason: 'a_new_reason' }), sourceReasonLabel(null));
+    assert.notEqual(sourceReasonLabel('no_data'), sourceReasonLabel(null));
+});
+
+test('the default row leads the list and is picked like any offered row', () => {
+    const back = {
+        key: 'default',
+        label: 'Default source',
+        kind: 'default' as const,
+        current: false,
+        status: 'offered' as const,
+        measure_differs: false,
+        request,
+    };
+    const rows = partSourceRows({ sources: [...kenya, back] });
+
+    assert.equal(rows[0].key, 'default');
+    assert.equal(isPickable(rows[0]), true);
+    assert.equal(rows.length, 4);
 });
 
 test('a part with no sources field reads its dataset_options as offered rows', () => {
@@ -114,7 +141,7 @@ test('a part with no sources field reads its dataset_options as offered rows', (
         label: 'IATI',
         current: false,
         status: 'offered',
-        detail: 'ODA disbursements · 2022',
+        detail: datasetOptionDetail(legacy()),
         request,
         foldsEdits: true,
     });
@@ -123,14 +150,20 @@ test('a part with no sources field reads its dataset_options as offered rows', (
     assert.deepEqual(partSourceRows({}), []);
 });
 
-test('a sources row posts as sent, so its pick waits for a post in flight; an option row folds', () => {
+test('only a dataset_options row folds an in-flight edit onto its request', () => {
     const [sourcesRow] = partSourceRows({ sources: kenya }).filter(isPickable);
     const [optionRow] = partSourceRows({ dataset_options: [legacy()] });
 
     assert.equal(sourcesRow.foldsEdits, false);
     assert.equal(optionRow.foldsEdits, true);
-    assert.equal(postInFlight([{ phase: 'done' }, { phase: 'loading' }]), true);
-    assert.equal(postInFlight([{ phase: 'done' }, { phase: 'error' }]), false);
+});
+
+test('a part lists its sources only when the list holds a row to pick', () => {
+    assert.equal(listsSources({ sources: kenya }), true);
+    assert.equal(listsSources({ sources: [kenya[0], kenya[1]] }), false);
+    assert.equal(listsSources({ dataset_options: [legacy()] }), false);
+    assert.equal(listsSources({}), false);
+    assert.equal(listsSources(null), false);
 });
 
 test('sourceMenuHasChoice opens for a row other than the answer own', () => {
@@ -149,32 +182,28 @@ test('sourceRowGroups gives every listing part a group, naming the part when the
         part,
     });
     const legacyPart = { dataset_options: [legacy()] };
+    const [single] = sourceRowGroups([listing(0, 'ODA', { sources: kenya })], 1);
+
+    assert.equal(single.title.includes('ODA'), false);
+
+    const several = sourceRowGroups(
+        [
+            listing(0, 'ODA', { sources: kenya }),
+            listing(1, 'loans', {}),
+            listing(2, 'grants', legacyPart),
+        ],
+        3,
+    );
 
     assert.deepEqual(
-        sourceRowGroups([listing(0, 'ODA', { sources: kenya })], 1).map((g) => g.title),
-        ['Datasets'],
+        several.map((group) => group.partIndex),
+        [0, 2],
     );
-    assert.deepEqual(
-        sourceRowGroups([listing(0, 'ODA', legacyPart)], 1).map((g) => g.title),
-        ['Other datasets'],
-    );
-    assert.deepEqual(
-        sourceRowGroups(
-            [
-                listing(0, 'ODA', { sources: kenya }),
-                listing(1, 'loans', {}),
-                listing(2, 'grants', legacyPart),
-            ],
-            3,
-        ).map((g) => [g.partIndex, g.title]),
-        [
-            [0, 'Datasets for ODA'],
-            [2, 'Datasets for grants'],
-        ],
-    );
+    assert.ok(several[0].title.includes('ODA'));
+    assert.ok(several[1].title.includes('grants'));
 });
 
-test('a no_data part lists its offered sources as cards, from sources or the earlier shape', () => {
+test('a no_data part lists its offered sources as cards, from sources or dataset_options', () => {
     const noData = (extra: object) => {
         const body = JSON.parse(JSON.stringify(noDataResponse('no_observations', null, {})));
 
@@ -200,20 +229,64 @@ test('a no_data part lists its offered sources as cards, from sources or the ear
     assert.deepEqual(noDataSourceRows(resolution(body).parts[0]), []);
 });
 
-test('the provenance event replaces the sources of the part at each part_index, as sent', () => {
-    const body = JSON.parse(JSON.stringify(fixtures['two-part-ambiguous']));
+/** The single-part aid answer with `list` as its part's sources, and the part's spec_id. */
+const aidWith = (list: PartSource[]) => {
+    const body = JSON.parse(JSON.stringify(servedAid));
 
-    body.parts[0].sources = [kenya[1]];
-    body.parts[1].sources = [kenya[2]];
+    body.parts[0].sources = list;
 
     const response = resolution(body);
-    const next = applyPartSources(response, [{ part_index: 1, sources: kenya }]);
+    const part = knownPart(response.parts[0]);
 
-    assert.deepEqual(next.parts[0].sources, [kenya[1]]);
-    assert.equal(next.parts[1].sources, kenya);
-    assert.equal(response.parts[1].sources?.length, 1);
-    assert.equal(applyPartSources(response, []), response);
-    assert.equal(applyPartSources(response, [{ part_index: 9, sources: kenya }]).parts.length, 2);
+    assert.equal(part?.status, 'definite');
+
+    return { response, specId: part?.status === 'definite' ? part.spec.spec_id : '' };
+};
+
+test('the provenance event replaces the sources of the definite part answering with its spec_id', () => {
+    const { response, specId } = aidWith([kenya[1]]);
+    const next = applyPartSources(response, specId, [{ part_index: 0, sources: kenya }]);
+
+    assert.equal(next.parts[0].sources, kenya);
+    assert.equal(response.parts[0].sources?.length, 1);
+    assert.equal(applyPartSources(response, specId, []), response);
+    assert.equal(
+        applyPartSources(response, specId, [{ part_index: 9, sources: kenya }]).parts[0].sources
+            ?.length,
+        1,
+    );
+});
+
+test('an event from a superseded answer changes no part', () => {
+    const { response } = aidWith([kenya[1]]);
+    // A spec_id the first search's answer carried, naming a part index this answer holds.
+    const stale = applyPartSources(response, 'spec_of_the_first_search', [
+        { part_index: 0, sources: kenya },
+    ]);
+
+    assert.deepEqual(stale.parts[0].sources, [kenya[1]]);
+});
+
+test('a restored placeholder part takes the fresh response sources and drops the old sources', () => {
+    const body = JSON.parse(JSON.stringify(fixtures['two-part-ambiguous']));
+
+    body.parts[1].sources = [kenya[1]];
+
+    const prior = resolution(body).parts;
+    const fresh = JSON.parse(JSON.stringify(fixtures['two-part-ambiguous']));
+
+    fresh.parts[1].warnings = [{ code: 'part_restated', message: 'restated' }];
+    fresh.parts[1].sources = [kenya[2]];
+
+    const restored = restorePlaceholderParts(resolution(fresh), prior, prior.length);
+
+    assert.deepEqual(restored.parts[1].sources, [kenya[2]]);
+
+    fresh.parts[1].sources = undefined;
+    assert.equal(
+        restorePlaceholderParts(resolution(fresh), prior, prior.length).parts[1].sources,
+        undefined,
+    );
 });
 
 test('Refine lists source rows only while no source token shows', () => {

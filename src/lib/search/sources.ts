@@ -2,7 +2,7 @@
  * The sources a part lists (`Part.sources`): the datasets that can answer the part's question and
  * the other publishers of its own series. The API decides every row, its state and its complete
  * request; this module turns the list into menu rows and posts a pick as the row sent it. While a
- * part carries no `sources` list it reads the earlier `dataset_options` shape into the same rows.
+ * part carries no `sources` list it reads the API's `dataset_options` into the same rows.
  * It is pure and has no React.
  */
 
@@ -18,8 +18,8 @@ import {
     type Resolution,
 } from './types.ts';
 
-/** Why a greyed row offers no pick, as the reader says it. A code this release does not name
- *  reads as the general case. */
+/** Why a greyed row offers no pick, as the reader says it. A code not named here reads as the
+ *  general case. */
 const REASONS: Record<string, string> = {
     role_not_published: 'Publishes no figure for this provider or recipient',
     no_counterpart: 'Has no counterpart for part of this question',
@@ -30,8 +30,8 @@ const REASONS: Record<string, string> = {
 
 const UNKNOWN_REASON = 'Cannot answer this question';
 
-/** How a row's figures differ from the first answer's beyond the measure. A code this release
- *  does not name is left off the row. */
+/** How a row's figures differ from the first answer's beyond the measure. A code not named here
+ *  is left off the row. */
 const CAVEATS: Record<string, string> = {
     overlapping_reporters: 'reporters overlap',
     concept_narrower: 'covers less',
@@ -80,7 +80,7 @@ export const sourceDetail = (source: PartSource): string => {
         .join(' · ');
 };
 
-/** The part's `sources` list; null when the part carries none, which is the earlier wire shape. */
+/** The part's `sources` list; null when the part carries none, the `dataset_options` shape. */
 export const partSources = (part: Pick<Part, 'sources'> | null | undefined) =>
     part?.sources?.length ? part.sources : null;
 
@@ -91,7 +91,13 @@ export const partSourceRows = (
     const sources = partSources(part);
 
     if (sources) {
-        return sources.map((source) => ({
+        // The default row, which returns the part to its default source, leads the list.
+        const ordered = [
+            ...sources.filter((source) => source.kind === 'default'),
+            ...sources.filter((source) => source.kind !== 'default'),
+        ];
+
+        return ordered.map((source) => ({
             key: source.key,
             label: source.label,
             current: source.current,
@@ -102,7 +108,7 @@ export const partSourceRows = (
         }));
     }
 
-    // TODO(website): drop this branch with the API's `dataset_options` field.
+    // The `dataset_options` shape; delete this branch with that field.
     return partDatasetOptions(part).map((option) => ({
         key: option.dataset.ref,
         label: option.dataset.label,
@@ -113,11 +119,6 @@ export const partSourceRows = (
         foldsEdits: true,
     }));
 };
-
-/** Whether a post is in flight on any part. A `sources` row posts as sent and cannot carry an
- *  unconfirmed edit, so its pick waits for the response, whose new `sources` replace the old. */
-export const postInFlight = (parts: readonly Pick<HydratedPart, 'phase'>[]): boolean =>
-    parts.some((part) => part.phase === 'loading');
 
 /** Whether a row can be picked: offered, not the answer's own, and carrying its request. */
 export const isPickable = (row: SourceRow): boolean =>
@@ -132,7 +133,7 @@ export const noDataSourceRows = (part: Part | null | undefined): SourceRow[] => 
 
     return sources
         ? partSourceRows(part).filter(isPickable)
-        : // TODO(website): drop this branch with the API's `dataset_options` field.
+        : // The `dataset_options` shape; delete this branch with that field.
           noDataDatasetOptions(part).map((option) => ({
               key: option.dataset.ref,
               label: option.dataset.label,
@@ -143,6 +144,11 @@ export const noDataSourceRows = (part: Part | null | undefined): SourceRow[] => 
               foldsEdits: true,
           }));
 };
+
+/** Whether the part's own menu lists its `sources`: the list holds a row to pick. A part whose
+ *  list holds none keeps the menu built from its provenance facet options. */
+export const listsSources = (part: Pick<Part, 'sources' | 'dataset_options'> | null | undefined) =>
+    partSources(part) != null && partSourceRows(part).some(isPickable);
 
 /** Whether a source menu has anything to show: another source of the answer's own facets, or
  *  a row other than the answer's own. With neither, the menu does not open. */
@@ -214,17 +220,22 @@ export const sourcePost = ({
 };
 
 /** `response` with each entry's list in place of the `sources` of the part at its `part_index`,
- *  as sent. An index past the response's parts is ignored. */
+ *  as sent. A list applies only to a definite part answering with `specId`, the Spec the event
+ *  names, so an event from a superseded answer changes nothing. */
 export const applyPartSources = (
     response: Resolution,
+    specId: string,
     entries: readonly PartSources[],
 ): Resolution => {
     if (entries.length === 0) return response;
 
     const parts = response.parts.map((part, index) => {
         const entry = entries.find((candidate) => candidate.part_index === index);
+        const known = knownPart(part);
 
-        return entry ? { ...part, sources: entry.sources } : part;
+        return entry && known?.status === 'definite' && known.spec.spec_id === specId
+            ? { ...part, sources: entry.sources }
+            : part;
     });
 
     return { ...response, parts };

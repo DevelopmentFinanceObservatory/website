@@ -241,6 +241,7 @@ const DataSearch = ({
         pickCandidate,
         editMeasure,
         editDatasetOption,
+        editPostInFlight,
         editParsed,
         editShared,
         editFacet,
@@ -1512,6 +1513,7 @@ const DataSearch = ({
                                     entityOptionsBySpec={entityOptionsBySpec}
                                     placeOptionsBySpec={placeOptionsBySpec}
                                     baseStreamOpen={phase === 'loading'}
+                                    editPostInFlight={editPostInFlight}
                                     onEditSlot={editSlot}
                                     onEditEntity={editEntity}
                                     onEditWindow={editWindow}
@@ -1576,6 +1578,7 @@ const DataSearch = ({
                                     <SearchSentenceBody
                                         parts={parts}
                                         optionsBySpec={optionsBySpec}
+                                        editPostInFlight={editPostInFlight}
                                         onEditSlot={editSlot}
                                         onEditEntity={editEntity}
                                         onEditFacet={editFacet}
@@ -1630,6 +1633,7 @@ const DataSearch = ({
                                     onPick={applySuggestion}
                                     onEditParsed={editParsed}
                                     onPickDatasetOption={editDatasetOption}
+                                    editPostInFlight={editPostInFlight}
                                     onStudio={studioClick}
                                     question={query}
                                 />

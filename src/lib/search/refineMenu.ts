@@ -31,8 +31,6 @@ export type RefinePart = {
     spec: PartSpec;
     /** The part's source rows (`partSourceRows`): the datasets that answer the question. */
     sourceRows?: readonly SourceRow[];
-    /** A post is in flight (`postInFlight`), so a `sources` row's pick waits. */
-    postInFlight?: boolean;
 };
 
 /** One Refine entry. `key` names it (`refineKey`), so a departure's action
