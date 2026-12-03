@@ -10,13 +10,20 @@ import { metaSchema as baseMetaSchema, pageSchema } from 'fumadocs-core/source/s
 import { cache } from 'react';
 import { z } from 'zod';
 
+import { dfoCodeTheme } from '../design/codeTheme.ts';
 import { docsPathOf, tabIndexOf, type DocsTab } from '../layout/tabs.ts';
 
 import { openDocsBucket, type DocsBucket } from './bucket.ts';
 import { createDocsPointer, type DocsPointer } from './pointer.ts';
-import { remarkAlerts, remarkCorpusLinks, remarkMermaid, remarkTabs } from './remark.ts';
+import {
+    remarkAddress,
+    remarkAlerts,
+    remarkCorpusLinks,
+    remarkMermaid,
+    remarkTabs,
+} from './remark.ts';
 import { DOCS_UNCONFIGURED, docsCorpusSetting } from './setting.ts';
-import { rewriteTwinLinks } from './twin.ts';
+import { blocksAsMarkdown, rewriteTwinLinks } from './twin.ts';
 
 /**
  * The docs corpus: a directory in the layout of the docs corpus contract
@@ -119,15 +126,24 @@ const createLoader = async (dir: string) => {
         frontmatterSchema,
         metaSchema,
         mdOptions: {
-            remarkPlugins: [remarkAlerts, remarkTabs, remarkMermaid, [remarkCorpusLinks, { dir }]],
+            remarkPlugins: [
+                remarkAlerts,
+                remarkTabs,
+                remarkMermaid,
+                remarkAddress,
+                [remarkCorpusLinks, { dir }],
+            ],
             remarkCodeTabOptions: false,
             remarkNpmOptions: false,
             rehypeCodeOptions: {
-                // Fumadocs merges its default theme pair into a single `theme`,
-                // so both are named.
-                themes: { light: 'github-light', dark: 'github-dark' },
-                // Inline colours, so highlighting shows without a stylesheet.
+                // One light theme whose colours are the site's tokens
+                // (codeTheme.ts), inlined so highlighting shows without a
+                // stylesheet.
+                themes: { light: dfoCodeTheme },
                 defaultColor: 'light',
+                // `language-*` on each <code>, which names the block's header
+                // (DocsShellPage) when the fence has no title.
+                addLanguageClass: true,
                 // An unknown fence language would throw while compiling.
                 fallbackLanguage: 'text',
                 icon: false,
@@ -369,6 +385,7 @@ export const docsFiles = async (): Promise<
 };
 
 /** The Markdown twin of a page: its title as a heading, then its body with
- *  relative links made absolute. */
+ *  each block the page draws in its plain Markdown form (blocksAsMarkdown)
+ *  and relative links made absolute. */
 export const docsTwin = (page: DocsSourcePage): string =>
-    `# ${page.data.title}\n\n${rewriteTwinLinks(page.path, page.data.content).trimStart()}`;
+    `# ${page.data.title}\n\n${rewriteTwinLinks(page.path, blocksAsMarkdown(page.data.content)).trimStart()}`;

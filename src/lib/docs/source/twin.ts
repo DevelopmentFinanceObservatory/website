@@ -1,8 +1,10 @@
-import type { Nodes } from 'mdast';
+import type { Nodes, RootContent } from 'mdast';
 import { remark } from 'remark';
 import remarkGfm from 'remark-gfm';
 
+import { addressAsMarkdown, addressLabelOf, tabLabelAsMarkdown } from './blocks.ts';
 import { corpusHref } from './href.ts';
+import { CLOSE, lineOf, OPEN, TAB } from './remark.ts';
 
 const parser = remark().use(remarkGfm);
 
@@ -11,6 +13,16 @@ export const twinHref = (pagePath: string): string =>
     pagePath ? `/docs/${pagePath}.md` : '/docs.md';
 
 type Span = { start: number; end: number; angle: boolean };
+
+type Edit = { start: number; end: number; text: string };
+
+const applyEdits = (markdown: string, edits: Edit[]): string =>
+    edits
+        .sort((a, b) => b.start - a.start)
+        .reduce(
+            (text, edit) => text.slice(0, edit.start) + edit.text + text.slice(edit.end),
+            markdown,
+        );
 
 /**
  * The link destination as written from `at` in `text`, after the `(` of an
@@ -145,10 +157,92 @@ export const rewriteTwinLinks = (file: string, markdown: string): string => {
 
     visit(tree);
 
-    return edits
-        .sort((a, b) => b.start - a.start)
-        .reduce(
-            (text, edit) => text.slice(0, edit.start) + edit.text + text.slice(edit.end),
-            markdown,
-        );
+    return applyEdits(markdown, edits);
+};
+
+/**
+ * A page's Markdown with each block the page draws (blocks.ts) in its plain
+ * Markdown form, edited in place so the rest keeps its bytes: a tab set's
+ * `:::tabs` and `:::` lines go, each `::tab{label="…"}` line becomes its label
+ * in bold, and an address fence becomes its labelled line. Tab lines that
+ * form no complete set stay as written, as the page shows them.
+ */
+export const blocksAsMarkdown = (markdown: string): string => {
+    const tree = parser.parse(markdown);
+    const edits: Edit[] = [];
+
+    const lineEnd = (offset: number): number => {
+        const newline = markdown.indexOf('\n', offset);
+
+        return newline === -1 ? markdown.length : newline + 1;
+    };
+
+    // The node's whole line, and the blank line after it.
+    const dropLine = (node: RootContent) => {
+        const start = markdown.lastIndexOf('\n', node.position!.start.offset! - 1) + 1;
+        let end = lineEnd(node.position!.end.offset!);
+        const next = lineEnd(end);
+
+        if (end < markdown.length && markdown.slice(end, next).trim() === '') {
+            end = next;
+        }
+
+        edits.push({ start, end, text: '' });
+    };
+
+    const replace = (node: RootContent, text: string) => {
+        edits.push({ start: node.position!.start.offset!, end: node.position!.end.offset!, text });
+    };
+
+    const foldTabLines = (children: RootContent[]) => {
+        for (let index = 0; index < children.length; index += 1) {
+            if (!OPEN.test(lineOf(children[index]))) {
+                continue;
+            }
+
+            const labels: [RootContent, string][] = [];
+            let cursor = index + 1;
+
+            while (cursor < children.length && !CLOSE.test(lineOf(children[cursor]))) {
+                const label = TAB.exec(lineOf(children[cursor]))?.[1];
+
+                if (label !== undefined) {
+                    labels.push([children[cursor]!, label]);
+                }
+
+                cursor += 1;
+            }
+
+            if (!labels.length || cursor >= children.length) {
+                continue;
+            }
+
+            dropLine(children[index]!);
+            labels.forEach(([node, label]) => replace(node, tabLabelAsMarkdown(label)));
+            dropLine(children[cursor]!);
+            index = cursor;
+        }
+    };
+
+    const visit = (node: Nodes) => {
+        if (node.type === 'code' && node.position) {
+            const label = addressLabelOf(node.lang, node.value);
+
+            if (label) {
+                replace(node, addressAsMarkdown(node.value.trim(), label));
+            }
+        }
+
+        if ('children' in node) {
+            if (node.type !== 'paragraph') {
+                foldTabLines(node.children as RootContent[]);
+            }
+
+            node.children.forEach(visit);
+        }
+    };
+
+    visit(tree);
+
+    return applyEdits(markdown, edits);
 };

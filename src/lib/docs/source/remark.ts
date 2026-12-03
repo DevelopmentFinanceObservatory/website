@@ -1,7 +1,8 @@
 import path from 'node:path';
 
-import type { Blockquote, Nodes, Parent, Root, RootContent } from 'mdast';
+import type { Blockquote, Data, Node, Nodes, Parent, Root, RootContent } from 'mdast';
 
+import { addressLabelOf } from './blocks.ts';
 import { corpusHref } from './href.ts';
 
 /**
@@ -10,8 +11,25 @@ import { corpusHref } from './href.ts';
  * They emit elements named `docs-*`, which the renderer maps to components:
  * `docs-callout` (`data-kind`, and `data-title` when the alert opens with a
  * bold line), `docs-tabs`, `docs-tab` (`data-label`) and `docs-mermaid`
- * (`data-source`).
+ * (`data-source`), and `docs-address` (`data-address`, `data-label`).
  */
+
+/** The address block remarkAddress folds a fence into; remark-rehype draws
+ *  it as the element its `data.hName` names. */
+export type DocsAddressNode = Node & {
+    type: 'docsAddress';
+    data: Data & {
+        hName: 'docs-address';
+        hProperties: { 'data-address': string; 'data-label': string };
+    };
+};
+
+declare module 'mdast' {
+    // Declaration merging is how mdast admits a node type of its own.
+    interface RootContentMap {
+        docsAddress: DocsAddressNode;
+    }
+}
 
 const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/;
 
@@ -97,11 +115,13 @@ export const remarkAlerts = () => (tree: Root) => {
     });
 };
 
-const OPEN = /^:::tabs\s*$/;
-const CLOSE = /^:::\s*$/;
-const TAB = /^::tab\{label="([^"]*)"\}\s*$/;
+export const OPEN = /^:::tabs\s*$/;
+export const CLOSE = /^:::\s*$/;
+export const TAB = /^::tab\{label="([^"]*)"\}\s*$/;
 
-const lineOf = (node: RootContent | undefined): string =>
+/** The text of a paragraph that is one line of text, or `""`: the form a tab
+ *  line takes once parsed. */
+export const lineOf = (node: RootContent | undefined): string =>
     node?.type === 'paragraph' && node.children.length === 1 && node.children[0]?.type === 'text'
         ? node.children[0].value.trim()
         : '';
@@ -178,6 +198,33 @@ export const remarkMermaid = () => (tree: Root) => {
                     },
                     children: [],
                 } as unknown as RootContent;
+            }
+        });
+    });
+};
+
+/** A `text` fence holding only an address a reader pastes elsewhere
+ *  (blocks.ts) becomes a `docs-address` element, ahead of the highlighter. */
+export const remarkAddress = () => (tree: Root) => {
+    walk(tree, (node) => {
+        if (!('children' in node)) {
+            return;
+        }
+
+        node.children.forEach((child, index) => {
+            const label =
+                child.type === 'code' ? addressLabelOf(child.lang, child.value) : undefined;
+
+            if (child.type === 'code' && label) {
+                const address: DocsAddressNode = {
+                    type: 'docsAddress',
+                    data: {
+                        hName: 'docs-address',
+                        hProperties: { 'data-address': child.value.trim(), 'data-label': label },
+                    },
+                };
+
+                (node.children as RootContent[])[index] = address;
             }
         });
     });
