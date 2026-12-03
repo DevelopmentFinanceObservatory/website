@@ -97,6 +97,15 @@ test('a twin is the title, then the body with links made absolute', () => {
     );
 });
 
+test('a twin writes a tab set as plain Markdown', () => {
+    const twin = docsTwin(page('/docs/build/share'));
+
+    assert.doesNotMatch(twin, /:::|::tab/);
+    assert.match(twin, /\n\*\*Live data\*\*\n\n1\. Open the share dialog\./);
+    assert.match(twin, /\n\*\*Snapshot\*\*\n\n1\. Open the share dialog\./);
+    assert.match(twin, /\[embed it\]\(\/docs\/build\/embed\)/);
+});
+
 test('a twin rewrites each relative destination where it is written, and only there', () => {
     const rows: [string, string][] = [
         ['[a](embed.md)', '[a](/docs/build/embed)'],

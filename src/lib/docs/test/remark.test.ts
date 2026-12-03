@@ -11,7 +11,13 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import { corpusHref } from '../source/href.ts';
-import { remarkAlerts, remarkMermaid, remarkPageLinks, remarkTabs } from '../source/remark.ts';
+import {
+    remarkAddress,
+    remarkAlerts,
+    remarkMermaid,
+    remarkPageLinks,
+    remarkTabs,
+} from '../source/remark.ts';
 
 // The page renders through react-markdown with these plugins (Markdown.tsx).
 const html = (markdown: string, file = 'build/share.md'): string =>
@@ -86,6 +92,20 @@ test('a mermaid fence carries its source to the diagram element', () => {
         html('```mermaid\ngraph TD; A-->B\n```'),
         '<docs-mermaid data-source="graph TD; A--&gt;B\n"></docs-mermaid>',
     );
+});
+
+// The Fumadocs page (source.ts) adds remarkAddress; Markdown.tsx does not.
+const addressHtml = (markdown: string): string =>
+    renderToStaticMarkup(
+        createElement(Markdown, { remarkPlugins: [remarkGfm, remarkAddress] }, markdown),
+    );
+
+test('an address fence becomes the address element, and a code fence stays code', () => {
+    assert.equal(
+        addressHtml('```text\nhttps://developmentfinance.org/mcp\n```'),
+        '<docs-address data-address="https://developmentfinance.org/mcp" data-label="Server address"></docs-address>',
+    );
+    assert.match(addressHtml('```bash\nhttps://developmentfinance.org/mcp\n```'), /^<pre><code/);
 });
 
 test('relative links resolve against the page file', () => {

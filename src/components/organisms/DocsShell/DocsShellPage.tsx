@@ -1,4 +1,5 @@
 import { Callout } from 'fumadocs-ui/components/callout';
+import { InlineTOC } from 'fumadocs-ui/components/inline-toc';
 import { Tab, Tabs, TabsList, TabsTrigger } from 'fumadocs-ui/components/tabs';
 import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
@@ -10,14 +11,21 @@ import {
     type ReactNode,
 } from 'react';
 
+import DocsAddress from './DocsAddress';
+import DocsPageActions from './DocsPageActions';
+
 import DocsMermaid from '@/components/organisms/Docs/DocsMermaid';
+import { tabSetOf } from '@/lib/docs/source/blocks';
 import type { DocsSourcePage } from '@/lib/docs/source/source';
+import { twinHref } from '@/lib/docs/source/twin';
+import { SITE_ORIGIN } from '@/lib/site';
 
 /**
- * One corpus page in the Fumadocs page frame: title, description, the
- * compiled body and its outline. This is the plain form of the page; the
- * page template (page actions, breadcrumb, prev and next, last updated)
- * replaces this component and keeps its props.
+ * One corpus page in the Fumadocs page frame, as the page template draws it:
+ * breadcrumb, title, description, then the page actions above a hairline;
+ * the outline beside the body from 1280 px, and an "On this page" list above
+ * the body below that; the body; then when the page last changed, and the
+ * previous and next pages.
  */
 
 type Props = Record<string, unknown> & { children?: ReactNode };
@@ -30,10 +38,52 @@ const CALLOUT_TYPES: Record<string, 'info' | 'idea' | 'warn' | 'error'> = {
     caution: 'error',
 };
 
+// The header a code block shows when its fence names no title: the fence's
+// language, by name where the name differs from the fence's word.
+const LANGUAGES: Record<string, string> = {
+    sh: 'Shell',
+    bash: 'Shell',
+    shell: 'Shell',
+    shellscript: 'Shell',
+    json: 'JSON',
+    jsonc: 'JSON',
+    python: 'Python',
+    py: 'Python',
+    r: 'R',
+    toml: 'TOML',
+    yaml: 'YAML',
+    html: 'HTML',
+    ts: 'TypeScript',
+    js: 'JavaScript',
+    sql: 'SQL',
+    text: 'Text',
+    txt: 'Text',
+    http: 'HTTP',
+};
+
+// The fence language, from the `language-*` class rehypeCodeOptions puts on
+// the block's <code> (source.ts).
+const languageOf = (children: ReactNode): string | undefined => {
+    const code = Children.toArray(children).find((child) => isValidElement(child));
+    const className = isValidElement<{ className?: string }>(code) ? code.props.className : '';
+
+    return /language-([\w-]+)/.exec(className ?? '')?.[1];
+};
+
+const DefaultPre = defaultMdxComponents.pre;
+
 // Fumadocs' Markdown components, whose links go through DocsLink (DocsShell),
 // and the elements the corpus remark plugins name (src/lib/docs/source/remark.ts).
 const components = {
     ...defaultMdxComponents,
+    // Every block gets a header, so its copy button sits in the header and
+    // never over the end of a long line.
+    pre: (props: ComponentProps<'pre'>) => {
+        const language = languageOf(props.children);
+        const title = props.title ?? LANGUAGES[language ?? ''] ?? language ?? 'Code';
+
+        return <DefaultPre {...props} title={title} />;
+    },
     'docs-callout': ({ children, ...props }: Props) => (
         <Callout
             type={CALLOUT_TYPES[String(props['data-kind'])] ?? 'info'}
@@ -42,23 +92,27 @@ const components = {
             {children}
         </Callout>
     ),
+    // A tab set whose labels share a group (blocks.ts) keeps the reader's
+    // choice across pages and visits. Labels that cannot be values fall back
+    // to index values, with no stored choice (tabSetOf).
     'docs-tabs': ({ children }: Props) => {
         const tabs = Children.toArray(children).filter((child): child is ReactElement<Props> =>
             isValidElement(child),
         );
         const labels = tabs.map((tab) => String(tab.props['data-label'] ?? ''));
+        const { values, groupId } = tabSetOf(labels);
 
         return (
-            <Tabs defaultValue="0">
+            <Tabs defaultValue={values[0]} groupId={groupId} persist={groupId !== undefined}>
                 <TabsList>
                     {labels.map((label, index) => (
-                        <TabsTrigger key={index} value={String(index)}>
+                        <TabsTrigger key={index} value={values[index]}>
                             {label}
                         </TabsTrigger>
                     ))}
                 </TabsList>
                 {tabs.map((tab, index) => (
-                    <Tab key={index} value={String(index)}>
+                    <Tab key={index} value={values[index]}>
                         {tab.props.children}
                     </Tab>
                 ))}
@@ -70,17 +124,55 @@ const components = {
     img: (props: ComponentProps<'img'>) => <img {...props} />,
     'docs-tab': ({ children }: Props) => <div>{children}</div>,
     'docs-mermaid': (props: Props) => <DocsMermaid source={String(props['data-source'])} />,
+    'docs-address': (props: Props) => (
+        <DocsAddress address={String(props['data-address'])} label={String(props['data-label'])} />
+    ),
+};
+
+const UPDATED = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+});
+
+/** When the page last changed, from its `last_modified`; nothing when the
+ *  corpus gives no date or one that does not parse. */
+const LastUpdated = ({ value }: { value: string | undefined }) => {
+    const date = value ? new Date(value) : undefined;
+
+    if (!date || Number.isNaN(date.getTime())) {
+        return null;
+    }
+
+    return (
+        <p className="docs-updated">
+            Last updated <time dateTime={date.toISOString()}>{UPDATED.format(date)}</time>
+        </p>
+    );
 };
 
 const DocsShellPage = async ({ page }: { page: DocsSourcePage }) => {
     const { title, description, frontmatter } = page.data;
     const external = frontmatter.kind === 'external' ? frontmatter.external_url : undefined;
     const rendered = external ? undefined : await (await page.data.load()).render(components);
+    const toc = rendered?.toc ?? [];
+    const markdownUrl = twinHref(page.slugs.join('/'));
 
     return (
-        <DocsPage toc={rendered?.toc}>
+        <DocsPage toc={toc} tableOfContentPopover={{ enabled: false }}>
             <DocsTitle>{title}</DocsTitle>
             <DocsDescription>{description}</DocsDescription>
+            <DocsPageActions
+                markdownUrl={markdownUrl}
+                twinUrl={`${SITE_ORIGIN}${markdownUrl}`}
+                title={title}
+            />
+            {toc.length > 1 && (
+                <InlineTOC items={toc} className="docs-inline-toc xl:hidden">
+                    On this page
+                </InlineTOC>
+            )}
             <DocsBody>
                 {external ? (
                     <p>
@@ -94,6 +186,7 @@ const DocsShellPage = async ({ page }: { page: DocsSourcePage }) => {
                     rendered?.body
                 )}
             </DocsBody>
+            <LastUpdated value={frontmatter.last_modified} />
         </DocsPage>
     );
 };

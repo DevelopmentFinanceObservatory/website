@@ -7,7 +7,7 @@ import Icon from '@/components/atoms/Icon/Icon';
 import { HeaderSlot } from '@/components/organisms/Header/HeaderSlot';
 
 const BUTTON =
-    'inline-flex size-9 cursor-pointer items-center justify-center rounded-[0.25rem] bg-(--color-yellow-800) text-(--color-gray-2800) transition-colors hover:bg-(--color-sage) data-open:bg-(--color-sage)';
+    'inline-flex size-9 cursor-pointer items-center justify-center border-0 rounded-[0.25rem] bg-(--color-yellow-800) text-(--color-gray-2800) transition-colors hover:bg-(--color-sage) data-open:bg-(--color-sage)';
 
 /**
  * Fumadocs' header slot. Below 768 px the Docs layout draws a bar of its
