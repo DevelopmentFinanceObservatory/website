@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { dataPageNoindex, NOINDEX_HEADER } from '@/lib/crawl';
 import { isGraphExplorerPath, withRequestPath } from '@/lib/graphExplorer/signIn';
+import { isDocsPath, markdownTwinPath, prefersMarkdown } from '@/lib/proxy/markdownAccept';
 import { issueVisitorCookie, secureCookieFor } from '@/lib/proxy/visitor';
 import { variantRedirect } from '@/lib/studio/variant';
 
@@ -20,6 +21,26 @@ const dataPage = (request: NextRequest) => {
     if (dataPageNoindex(request.nextUrl.searchParams)) {
         response.headers.set(NOINDEX_HEADER.key, NOINDEX_HEADER.value);
     }
+
+    return response;
+};
+
+/**
+ * A docs page answers HTML or its Markdown twin by `Accept`, so every
+ * response carries `Vary: Accept`. A GET or HEAD that prefers
+ * `text/markdown` is rewritten to the twin's URL (markdownTwinPath).
+ */
+const docsPage = (request: NextRequest) => {
+    const twin = markdownTwinPath(request.nextUrl.pathname);
+    const negotiated =
+        twin !== null &&
+        (request.method === 'GET' || request.method === 'HEAD') &&
+        prefersMarkdown(request.headers.get('accept'));
+    const response = negotiated
+        ? NextResponse.rewrite(new URL(twin, request.nextUrl))
+        : NextResponse.next();
+
+    response.headers.append('Vary', 'Accept');
 
     return response;
 };
@@ -66,12 +87,16 @@ const pageResponse = (request: NextRequest) => {
         return graphExplorer(request);
     }
 
+    if (isDocsPath(pathname)) {
+        return docsPage(request);
+    }
+
     return pathname === DATA_PATH ? dataPage(request) : NextResponse.next();
 };
 
 /**
  * Every page request, document load or RSC fetch, gets its Studio variant,
- * Graph Explorer or /data handling, then a `dfo_v` visitor cookie when one is due
+ * Graph Explorer, docs or /data handling, then a `dfo_v` visitor cookie when one is due
  * (issueVisitorCookie).
  */
 export const proxy = (request: NextRequest) => {
