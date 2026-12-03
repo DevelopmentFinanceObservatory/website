@@ -31,6 +31,7 @@ const { prepareDestination } =
 const { docsHref } = await import('@/lib/docs/href');
 const { docsCorpus } = await import('@/lib/docs/source/source');
 const twinRoute = await import('@/app/docs-md/[[...slug]]/route');
+const fileRoute = await import('@/app/docs-files/[...path]/route');
 
 // Next's matching options for custom routes (see its resolve-routes).
 const match = (source: string, pathname: string) =>
@@ -60,6 +61,16 @@ const docsRoute = async (pathname: string): Promise<Answer> => {
         return location
             ? { status: response.status, location }
             : { status: response.status, contentType: response.headers.get('content-type') };
+    }
+
+    if (pathname.startsWith('/docs-files/')) {
+        const response = await fileRoute.GET(new Request(`http://localhost${pathname}`), {
+            params: Promise.resolve({ path: pathname.split('/').slice(2) }),
+        });
+
+        await response.body?.cancel();
+
+        return { status: response.status };
     }
 
     if (pathname !== '/docs' && !pathname.startsWith('/docs/')) {

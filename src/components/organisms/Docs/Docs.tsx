@@ -1,10 +1,9 @@
 import Link from 'next/link';
-import type { ReactElement } from 'react';
 
 import styles from './Docs.module.scss';
 import DocsScroll from './DocsScroll';
 import DocsTree from './DocsTree';
-import { renderMarkdown } from './Markdown';
+import { pageBody } from './renderedPages';
 
 import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
@@ -18,28 +17,6 @@ import { navUrl, type DocsCorpus, type DocsSourcePage } from '@/lib/docs/source/
  */
 // What DocsScroll aims at when the reader picks another page.
 const CONTENT_ID = 'docs-content';
-
-// Each page's rendered Markdown, kept per corpus version and page path. The
-// map goes with its corpus when docsCorpus() moves to a new version.
-const rendered = new WeakMap<DocsCorpus, Map<string, ReactElement>>();
-
-const pageBody = (corpus: DocsCorpus, page: DocsSourcePage): ReactElement => {
-    let byPath = rendered.get(corpus);
-
-    if (!byPath) {
-        byPath = new Map();
-        rendered.set(corpus, byPath);
-    }
-
-    let body = byPath.get(page.path);
-
-    if (!body) {
-        body = renderMarkdown(page.path, page.data.content);
-        byPath.set(page.path, body);
-    }
-
-    return body;
-};
 
 const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) => {
     const { title, frontmatter } = page.data;

@@ -7,7 +7,7 @@
  *
  * It writes versions into the bucket and moves its pointer, so it runs only
  * when DOCS_E2E_BUCKET_DIR names the directory the site reads, and it puts
- * the original pointer back at the end. It waits up to two check intervals,
+ * the original pointer back and removes the versions it wrote at the end. It waits up to two check intervals,
  * about two and a half minutes.
  *
  *   DOCS_E2E_BASE_URL=http://localhost:3000 DOCS_E2E_BUCKET_DIR=/tmp/docs-bucket pnpm test:docs
@@ -62,16 +62,20 @@ test('a repointed version is served within one check interval', { skip: !BUCKET 
     const original = readFileSync(pointerFile);
     const live = JSON.parse(original.toString('utf8')) as { version: string; archive: string };
     const work = mkdtempSync(path.join(tmpdir(), 'docs-repoint-'));
+    const stamp = Date.now();
+    const version = `${live.version}-e2e${stamp}`;
 
     t.after(() => {
         writeFileSync(pointerFile, original);
         rmSync(work, { recursive: true, force: true });
+
+        for (const written of [version, `${version}-corrupt`]) {
+            rmSync(path.join(BUCKET, 'versions', written), { recursive: true, force: true });
+        }
     });
 
     unpackCorpusArchive(readFileSync(path.join(BUCKET, live.archive)), work);
 
-    const stamp = Date.now();
-    const version = `${live.version}-e2e${stamp}`;
     const marker = `Repointed corpus ${stamp}.`;
     const entries = dirEntries(work).map((entry) => {
         if (entry.name === 'index.md') {

@@ -42,7 +42,9 @@ const renderBox = (index: number) => {
         // The zone is the box: hovering anywhere on it flies the button's arrow
         // (see the Button atom), and the link fills it.
         <article className={styles.box} data-reveal-group="soft" data-button-zone>
-            <Link href={href} className={styles.boxLink}>
+            {/* Every box opens a docs page, and docs pages render per request
+                (isDocsHref), so neither link prefetches. */}
+            <Link href={href} prefetch={false} className={styles.boxLink}>
                 <h3 className={styles.boxTitle} data-reveal="text" style={revealIndex(0)}>
                     {title}
                 </h3>
@@ -55,6 +57,7 @@ const renderBox = (index: number) => {
                 accessibility tree. */}
             <Button
                 href={href}
+                prefetch={false}
                 className={styles.boxButton}
                 icon="arrow"
                 tabIndex={-1}

@@ -1,5 +1,7 @@
-import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -16,14 +18,20 @@ export type DocsBucket = {
     location: string;
     /** The object's bytes, or null when the bucket has no such object. */
     read: (name: string) => Promise<Uint8Array | null>;
+    /** The object as a stream with its size, or null when the bucket has no
+     *  such object. */
+    stream: (name: string) => Promise<BucketObject | null>;
 };
+
+export type BucketObject = { body: ReadableStream<Uint8Array>; size: number | undefined };
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const METADATA_TOKEN_URL =
     'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token';
 
-// The archive is the largest object read, a few hundred kilobytes.
+// The archive is the largest object read, a few hundred kilobytes; a skill
+// zip is tens of kilobytes. The limit covers a streamed body as well.
 const READ_TIMEOUT_MS = 20_000;
 
 // A token is replaced this long before it expires.
@@ -34,15 +42,43 @@ const BUCKET_NAME = /^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/;
 const isNotFound = (error: unknown): boolean =>
     error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
+const objectPath = (name: string): string => {
+    if (path.posix.isAbsolute(name) || name.split('/').includes('..')) {
+        throw new Error(`object name ${name} leaves the bucket directory`);
+    }
+
+    return name;
+};
+
+/** A file below `root` as a stream, or null when there is no such file. */
+export const streamFile = async (root: string, name: string): Promise<BucketObject | null> => {
+    const file = path.join(root, objectPath(name));
+
+    try {
+        const info = await stat(file);
+
+        if (!info.isFile()) {
+            return null;
+        }
+
+        return {
+            body: Readable.toWeb(createReadStream(file)) as ReadableStream<Uint8Array>,
+            size: info.size,
+        };
+    } catch (error) {
+        if (isNotFound(error)) {
+            return null;
+        }
+
+        throw error;
+    }
+};
+
 const directoryBucket = (location: string, root: string): DocsBucket => ({
     location,
     read: async (name) => {
-        if (path.posix.isAbsolute(name) || name.split('/').includes('..')) {
-            throw new Error(`object name ${name} leaves the bucket directory`);
-        }
-
         try {
-            return await readFile(path.join(root, name));
+            return await readFile(path.join(root, objectPath(name)));
         } catch (error) {
             if (isNotFound(error)) {
                 return null;
@@ -51,6 +87,7 @@ const directoryBucket = (location: string, root: string): DocsBucket => ({
             throw error;
         }
     },
+    stream: (name) => streamFile(root, name),
 });
 
 const cloudStorageBucket = (bucket: string, fetchImpl: Fetch): DocsBucket => {
@@ -82,25 +119,45 @@ const cloudStorageBucket = (bucket: string, fetchImpl: Fetch): DocsBucket => {
         return token.value;
     };
 
+    const get = async (name: string): Promise<Response | null> => {
+        const url = `https://storage.googleapis.com/storage/v1/b/${bucket}/o/${encodeURIComponent(name)}?alt=media`;
+        const response = await fetchImpl(url, {
+            headers: { authorization: `Bearer ${await accessToken()}` },
+            cache: 'no-store',
+            signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+        });
+
+        if (response.status === 404) {
+            return null;
+        }
+
+        if (!response.ok) {
+            throw new Error(`Cloud Storage answered ${response.status} for ${name}`);
+        }
+
+        return response;
+    };
+
     return {
         location: `gs://${bucket}`,
         read: async (name) => {
-            const url = `https://storage.googleapis.com/storage/v1/b/${bucket}/o/${encodeURIComponent(name)}?alt=media`;
-            const response = await fetchImpl(url, {
-                headers: { authorization: `Bearer ${await accessToken()}` },
-                cache: 'no-store',
-                signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-            });
+            const response = await get(name);
 
-            if (response.status === 404) {
+            return response && new Uint8Array(await response.arrayBuffer());
+        },
+        stream: async (name) => {
+            const response = await get(name);
+
+            if (!response?.body) {
                 return null;
             }
 
-            if (!response.ok) {
-                throw new Error(`Cloud Storage answered ${response.status} for ${name}`);
-            }
+            const length = Number(response.headers.get('content-length'));
 
-            return new Uint8Array(await response.arrayBuffer());
+            return {
+                body: response.body,
+                size: Number.isFinite(length) && length > 0 ? length : undefined,
+            };
         },
     };
 };

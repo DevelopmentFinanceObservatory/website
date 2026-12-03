@@ -183,7 +183,12 @@ const ApiKeysPanel = ({ open, onOpenChange }: ApiKeysPanelProps) => {
                             calls a minute on each of the API and the Datasets API, and{' '}
                             {data.quota.dailyLimit.toLocaleString('en-GB')} calls a day shared by
                             all your keys. See{' '}
-                            <Link className={styles.link} href={docsHref('build/api-keys')}>
+                            <Link
+                                className={styles.link}
+                                href={docsHref('build/api-keys')}
+                                // Docs pages render per request (isDocsHref).
+                                prefetch={false}
+                            >
                                 how to use an API key
                             </Link>
                             .

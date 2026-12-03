@@ -76,26 +76,28 @@ const nextConfig: NextConfig = {
     // A docs page's raw markdown sits beside it: /docs/<path>.md serves the
     // same file the docs corpus was built from (src/app/docs-md). A section's
     // /docs/<section>/llms-full.txt joins its twins (src/app/docs-llms-full).
+    // A docs file such as a skill's zip is served by src/app/docs-files from
+    // the live corpus version, ahead of any copy in public/.
     async rewrites() {
-        return [
-            { source: '/docs.md', destination: '/docs-md' },
-            // Agents ask for the llms files under /docs as well as at the root.
-            { source: '/docs/llms.txt', destination: '/llms.txt' },
-            { source: '/docs/llms-full.txt', destination: '/llms-full.txt' },
-            { source: '/docs/:section/llms-full.txt', destination: '/docs-llms-full/:section' },
-            { source: '/docs/:path*.md', destination: '/docs-md/:path*' },
-            // The platform doors live under a version prefix: /api/v1/* is the
-            // address to publish and the one Cloudflare's rules match, and the
-            // unversioned path stays as an alias so nothing already written
-            // against it breaks. Only these four families move — the site's own
-            // endpoints (auth, events, share, …) are not a public API and keep
-            // sitting directly under /api.
-            { source: '/api/search/:path*', destination: '/api/v1/search/:path*' },
-            { source: '/api/datasets', destination: '/api/v1/datasets' },
-            { source: '/api/datasets/:path*', destination: '/api/v1/datasets/:path*' },
-            { source: '/api/graph/:path*', destination: '/api/v1/graph/:path*' },
-            { source: '/api/studio/:path*', destination: '/api/v1/studio/:path*' },
-        ];
+        return {
+            beforeFiles: [{ source: '/docs/:path*.zip', destination: '/docs-files/:path*.zip' }],
+            afterFiles: [
+                { source: '/docs.md', destination: '/docs-md' },
+                { source: '/docs/:section/llms-full.txt', destination: '/docs-llms-full/:section' },
+                { source: '/docs/:path*.md', destination: '/docs-md/:path*' },
+                // The platform doors live under a version prefix: /api/v1/* is the
+                // address to publish and the one Cloudflare's rules match, and the
+                // unversioned path stays as an alias so nothing already written
+                // against it breaks. Only these four families move — the site's own
+                // endpoints (auth, events, share, …) are not a public API and keep
+                // sitting directly under /api.
+                { source: '/api/search/:path*', destination: '/api/v1/search/:path*' },
+                { source: '/api/datasets', destination: '/api/v1/datasets' },
+                { source: '/api/datasets/:path*', destination: '/api/v1/datasets/:path*' },
+                { source: '/api/graph/:path*', destination: '/api/v1/graph/:path*' },
+                { source: '/api/studio/:path*', destination: '/api/v1/studio/:path*' },
+            ],
+        };
     },
     images: {
         disableStaticImages: true,

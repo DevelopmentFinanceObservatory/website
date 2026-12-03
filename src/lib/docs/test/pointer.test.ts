@@ -51,7 +51,11 @@ type Setup = {
     clock: { now: number };
     lines: Record<string, unknown>[];
     opened: string[];
-    publish: (version: string, archive: Buffer, options?: { sha256?: string }) => void;
+    publish: (
+        version: string,
+        archive: Buffer,
+        options?: { sha256?: string; previous?: string },
+    ) => void;
     pointer: ReturnType<typeof createDocsPointer>;
 };
 
@@ -60,9 +64,11 @@ type SetupOptions = {
     read?: (name: string) => Promise<Uint8Array | null>;
     /** Runs on each corpus the pointer opens, before its checks. */
     afterOpen?: (corpus: DocsCorpus) => void;
+    /** The pointer's `prepare`. */
+    prepare?: (corpus: DocsCorpus) => void;
 };
 
-const setup = (t: test.TestContext, { read, afterOpen }: SetupOptions = {}): Setup => {
+const setup = (t: test.TestContext, { read, afterOpen, prepare }: SetupOptions = {}): Setup => {
     const root = mkdtempSync(path.join(tmpdir(), 'docs-pointer-test-'));
 
     t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -90,14 +96,14 @@ const setup = (t: test.TestContext, { read, afterOpen }: SetupOptions = {}): Set
                 archive: archiveName,
                 sha256: options.sha256 ?? createHash('sha256').update(archive).digest('hex'),
                 files: `versions/${version}/files/`,
-                previous: null,
+                previous: options.previous ?? null,
                 published_at: '2026-12-03T09:04:12Z',
             }),
         );
     };
 
     const pointer = createDocsPointer({
-        bucket: read ? { location: 'test', read } : bucket,
+        bucket: read ? { ...bucket, location: 'test', read } : bucket,
         open: (dir) => {
             opened.push(dir);
 
@@ -107,6 +113,7 @@ const setup = (t: test.TestContext, { read, afterOpen }: SetupOptions = {}): Set
                 return corpus;
             });
         },
+        prepare,
         now: () => clock.now,
         tmpRoot,
         log: (line) => lines.push(line),
@@ -285,6 +292,106 @@ test('a page that fails to compile refuses the version', async (t) => {
 
     assert.equal((await pointer.current()).version, V1);
     assert.equal(refusals(lines)[0]?.reason, 'compile failed');
+});
+
+test('a page that fails to render refuses the version', async (t) => {
+    const { publish, pointer, clock, lines } = setup(t, {
+        prepare: (corpus) => {
+            if (corpus.version === V2) {
+                throw new Error('render failed');
+            }
+        },
+    });
+
+    publish(V1, tarGz(corpusEntries(V1)));
+    await pointer.current();
+    publish(V2, tarGz(corpusEntries(V2)));
+    clock.now += CHECK_INTERVAL_MS;
+    await pointer.check();
+
+    assert.equal((await pointer.current()).version, V1);
+    assert.equal(refusals(lines)[0]?.reason, 'render failed');
+});
+
+test('a fresh instance whose pointer names a refused version serves the previous one', async (t) => {
+    const { publish, pointer, lines } = setup(t);
+
+    // V1's archive stays in the bucket when V2 is published over it.
+    publish(V1, tarGz(corpusEntries(V1)));
+    publish(V2, tarGz(corpusEntries(V2)), { sha256: '0'.repeat(64), previous: V1 });
+
+    assert.equal((await pointer.current()).version, V1);
+    assert.deepEqual(
+        lines.map(({ message, stage, version, fallback }) => ({
+            message,
+            stage,
+            version,
+            fallback,
+        })),
+        [
+            { message: 'docs_corpus_refused', stage: 'version', version: V2, fallback: undefined },
+            { message: 'docs_corpus_loaded', stage: undefined, version: V1, fallback: true },
+        ],
+    );
+});
+
+test('with no live version, a failed check is not repeated within the interval', async (t) => {
+    const reads: string[] = [];
+    let dir = '';
+    const { publish, pointer, clock, bucketDir } = setup(t, {
+        read: (name) => {
+            reads.push(name);
+
+            return openDocsBucket(`file://${dir}`).read(name);
+        },
+    });
+
+    dir = bucketDir;
+    publish(V1, tarGz(corpusEntries(V1)), { sha256: '0'.repeat(64) });
+
+    await assert.rejects(pointer.current());
+    assert.equal(reads.length, 2);
+
+    // Requests inside the interval fail at once and read nothing.
+    clock.now += CHECK_INTERVAL_MS - 1;
+    await assert.rejects(pointer.current());
+    assert.equal(reads.length, 2);
+
+    // After it, a request checks again and loads the repaired pointer.
+    publish(V1, tarGz(corpusEntries(V1)));
+    clock.now += 1;
+    assert.equal((await pointer.current()).version, V1);
+});
+
+test('a refused archive is not downloaded again within the interval', async (t) => {
+    const archiveReads: number[] = [];
+    let dir = '';
+    const { publish, pointer, clock, bucketDir, lines } = setup(t, {
+        read: (name) => {
+            if (name.endsWith('.tar.gz')) {
+                archiveReads.push(clock.now);
+            }
+
+            return openDocsBucket(`file://${dir}`).read(name);
+        },
+    });
+
+    dir = bucketDir;
+    publish(V1, tarGz(corpusEntries(V1)));
+    await pointer.current();
+    publish(V2, tarGz(corpusEntries(V2)), { sha256: '0'.repeat(64) });
+    clock.now += CHECK_INTERVAL_MS;
+    await pointer.check();
+    clock.now += CHECK_INTERVAL_MS - 1;
+    await pointer.check();
+
+    assert.equal(archiveReads.length, 2);
+    assert.equal(refusals(lines).length, 1);
+
+    clock.now += 1;
+    await pointer.check();
+    assert.equal(archiveReads.length, 3);
+    assert.equal(refusals(lines).length, 2);
 });
 
 test('an unreachable bucket keeps the live version serving', async (t) => {
