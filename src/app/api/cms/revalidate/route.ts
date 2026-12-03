@@ -9,7 +9,7 @@ import { handleRevalidate } from '@/lib/cms/webhook';
 // signature over its body, made with SANITY_WEBHOOK_SECRET.
 //
 // The call reaches one server instance and expires that instance's cache.
-// The others read the copy again within the loader's revalidation period.
+// The others show the publish within three minutes (src/lib/cms/loader.ts).
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

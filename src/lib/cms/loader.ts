@@ -3,15 +3,20 @@
  *
  * The read is one GROQ query against the dataset's published documents,
  * cached under CMS_TAG for REVALIDATE_SECONDS. `POST /api/cms/revalidate`
- * expires the tag when Sanity reports a publish, and the period bounds how
- * old the copy can be on a server instance the report did not reach, since
- * each instance keeps its own cache.
+ * expires the tag when Sanity reports a publish. Each instance keeps its own
+ * cache, so on an instance the report did not reach the copy is as old as
+ * the period and the page that holds it allow. A prerendered page is served
+ * from the cache for `expireTime` seconds (next.config.ts) and past that
+ * renders before it answers, which makes three minutes with the period. A
+ * dynamic page is handed the cached read whatever its age while Next reads
+ * again behind it, so loadSiteCopy reads again itself past MAX_READ_AGE_MS.
  *
  * Every render goes through the cached read, whether the CMS is on, off or
  * failing, so every page that shows the copy carries the tag and the period.
  * A page prerendered by a build with no Sanity variables is rendered again
- * within the period on a server that has them, and a page rendered while
- * Sanity is down is rendered again once it answers.
+ * on a server that has them, before its first answer once it is older than
+ * `expireTime`, and a page rendered while Sanity is down is rendered again
+ * once it answers.
  *
  * Without SANITY_PROJECT_ID the cached read makes no request and the site
  * renders DEFAULTS. A failed read is cached like a good one, so an instance
@@ -77,8 +82,16 @@ export const queryUrl = ({ projectId, dataset }: CmsConfig, query: string): stri
         perspective: 'published',
     })}`;
 
-/** What the cached read holds: Sanity's answer, or why there is none. */
-type Read = { state: 'read'; result: unknown } | { state: 'off' } | { state: 'failed' };
+// How old a cached read may be when a render uses it, which is the age
+// `expireTime` allows a prerendered page.
+const MAX_READ_AGE_MS = 120_000;
+
+/** What the cached read holds: Sanity's answer, or why there is none, and
+ *  when Sanity was asked. */
+type Read =
+    | { state: 'read'; result: unknown; at: number }
+    | { state: 'off' }
+    | { state: 'failed'; at: number };
 
 // The last copy this instance read.
 let lastGood: SiteCopy | null = null;
@@ -89,39 +102,44 @@ let lastGood: SiteCopy | null = null;
  * the period: `null` (the CMS is off) asks nothing, and a failure is logged
  * here and stored as `failed`.
  */
-const cachedRead = unstable_cache(
-    async (url: string | null): Promise<Read> => {
-        if (url === null) {
-            return { state: 'off' };
+const readCopy = async (url: string | null): Promise<Read> => {
+    if (url === null) {
+        return { state: 'off' };
+    }
+
+    try {
+        const res = await fetch(url, {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+        });
+
+        if (res.status !== 200) {
+            throw new Error(`Sanity answered HTTP ${res.status}`);
         }
 
-        try {
-            const res = await fetch(url, {
-                cache: 'no-store',
-                signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-            });
+        const body: unknown = await res.json();
 
-            if (res.status !== 200) {
-                throw new Error(`Sanity answered HTTP ${res.status}`);
-            }
-
-            const body: unknown = await res.json();
-
-            // A 200 without `result` is an answer to another question.
-            if (typeof body !== 'object' || body === null || !('result' in body)) {
-                throw new Error('Sanity answered without a result');
-            }
-
-            return { state: 'read', result: body.result };
-        } catch (error) {
-            console.warn('cms: the read failed, serving the last copy read', error);
-
-            return { state: 'failed' };
+        // A 200 without `result` is an answer to another question.
+        if (typeof body !== 'object' || body === null || !('result' in body)) {
+            throw new Error('Sanity answered without a result');
         }
-    },
-    ['cms-site-copy'],
-    { revalidate: REVALIDATE_SECONDS, tags: [CMS_TAG] },
-);
+
+        // Remembered here as well as in loadSiteCopy, because a refresh
+        // in the background stores an answer no render has read.
+        lastGood = parseSiteCopy(body.result);
+
+        return { state: 'read', result: body.result, at: Date.now() };
+    } catch (error) {
+        console.warn('cms: the read failed, serving the last copy read', error);
+
+        return { state: 'failed', at: Date.now() };
+    }
+};
+
+const cachedRead = unstable_cache(readCopy, ['cms-site-copy'], {
+    revalidate: REVALIDATE_SECONDS,
+    tags: [CMS_TAG],
+});
 
 /**
  * The site's copy. Resolves on every path and never throws. `cache` makes
@@ -129,7 +147,14 @@ const cachedRead = unstable_cache(
  */
 export const loadSiteCopy = cache(async (): Promise<SiteCopy> => {
     const config = cmsConfig();
-    const read = await cachedRead(config ? queryUrl(config, SITE_COPY_QUERY) : null);
+    const url = config ? queryUrl(config, SITE_COPY_QUERY) : null;
+    let read = await cachedRead(url);
+
+    // A dynamic render is handed a cached read of any age, so an old one is
+    // read again before the render goes on.
+    if (read.state !== 'off' && Date.now() - read.at > MAX_READ_AGE_MS) {
+        read = await readCopy(url);
+    }
 
     if (read.state === 'off') {
         return DEFAULTS;

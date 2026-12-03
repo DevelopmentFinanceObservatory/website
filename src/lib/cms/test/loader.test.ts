@@ -72,6 +72,44 @@ for (const [label, respond] of [
     });
 }
 
+// The timeout fails the test where a read with no signal would hang it.
+test(
+    'a read Sanity leaves unanswered is given up after three seconds and served as a failure',
+    {
+        timeout: 5_000,
+    },
+    async (t) => {
+        t.mock.method(console, 'warn', () => {});
+
+        // The loader's timeout, held open until the test lets it run out.
+        const timer = new AbortController();
+        const timeout = t.mock.method(AbortSignal, 'timeout', () => timer.signal);
+        // Answers only by failing when the caller's signal aborts.
+        const fetchMock = t.mock.method(
+            globalThis,
+            'fetch',
+            (_url: unknown, init?: RequestInit) =>
+                new Promise<Response>((_resolve, reject) => {
+                    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+                }),
+        );
+        const copy = loadSiteCopy();
+
+        while (fetchMock.mock.callCount() === 0) {
+            await new Promise((resolve) => setImmediate(resolve));
+        }
+
+        // Three seconds is what the design gives Sanity before a render goes on.
+        assert.deepEqual(
+            timeout.mock.calls.map(({ arguments: [ms] }) => ms),
+            [3000],
+        );
+        timer.abort(new DOMException('The operation timed out', 'TimeoutError'));
+        assert.deepEqual(await copy, DEFAULTS);
+        assert.deepEqual(periods(), [60]);
+    },
+);
+
 test('a good read is made once, uncached by fetch, and kept a minute under the tag', async (t) => {
     const fetchMock = t.mock.method(globalThis, 'fetch', async () => answer(edited));
 
@@ -105,6 +143,24 @@ test('after a good read, a failed one serves the last copy read', async (t) => {
     down = true;
     nextCache.revalidateTag(CMS_TAG);
     assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['The last good one']);
+});
+
+test('a cached read older than two minutes is read again before a render uses it', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'] });
+
+    let headline = 'Read first';
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
+        answer({ home: { hero: { lines: [headline] } } }),
+    );
+
+    assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['Read first']);
+
+    // A dynamic page is handed the cached read whatever its age, which the
+    // stub does too until the entry is expired.
+    headline = 'Read again';
+    t.mock.timers.tick(121_000);
+    assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['Read again']);
+    assert.equal(fetchMock.mock.callCount(), 2);
 });
 
 test('the CMS is off unless the project id is one Sanity could have issued', () => {

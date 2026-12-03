@@ -8,6 +8,14 @@ const nextConfig: NextConfig = {
     // Self-contained server bundle for the Cloud Run image (deploy/Dockerfile).
     output: 'standalone',
     devIndicators: false,
+    // A page past its revalidate period is served as it is while it renders
+    // again, for as long as this many seconds since its last render. Past
+    // that it renders before it answers. Next's default is a year, which
+    // lets a page nobody visited show copy of any age (src/lib/cms/loader.ts).
+    // Next's guide describes the Cache-Control header alone, so the render
+    // before the answer is measured (docs/design/cms.md) and is measured
+    // again when Next is upgraded.
+    expireTime: 120,
     // AGENTS.md is committed and written by hand, so `next dev` leaves it alone.
     agentRules: false,
     // The Cloud SQL connector (db/connection.ts, instrumentation.ts) is
