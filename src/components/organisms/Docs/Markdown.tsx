@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import { common } from 'lowlight';
 import rehypeHighlight from 'rehype-highlight';
@@ -11,6 +11,7 @@ import DocsMermaid from './DocsMermaid';
 import DocsTabs from './DocsTabs';
 
 import { isSourcePageHref } from '@/components/atoms/SourceLink/SourceLink';
+import { isDocsHref } from '@/lib/docs/href';
 import { remarkHeadingIds } from '@/lib/docs/search/headingIds';
 import { remarkAlerts, remarkMermaid, remarkPageLinks, remarkTabs } from '@/lib/docs/source/remark';
 
@@ -53,11 +54,14 @@ const rehypePlugins: ComponentProps<typeof ReactMarkdown>['rehypePlugins'] = [
     [rehypeHighlight, { detect: false, languages: { ...common, csv: csvLanguage } }],
 ];
 
-/** One corpus page's markdown, rendered on the server: GFM tables, GitHub
- *  alerts, tab sets, highlighted and titled code blocks, Mermaid diagrams,
- *  anchored headings and site-relative links. `file` is the page's path in
- *  the corpus, which its relative links resolve against. */
-const Markdown = ({ file, source }: { file: string; source: string }) => {
+/** One corpus page's markdown as a React tree, built on the server: GFM
+ *  tables, GitHub alerts, tab sets, highlighted and titled code blocks,
+ *  Mermaid diagrams, anchored headings and site-relative links. `file` is the
+ *  page's path in the corpus, which its relative links resolve against.
+ *  react-markdown's `Markdown` is a pure, synchronous function of its props,
+ *  so it is called here and the tree it returns can be kept and rendered on
+ *  later requests (see Docs.tsx). */
+export const renderMarkdown = (file: string, source: string): ReactElement => {
     // The `docs-*` elements are our own (see lib/docs/source/remark); the
     // Components map only types the HTML ones, so the extras ride in on the
     // side.
@@ -80,8 +84,12 @@ const Markdown = ({ file, source }: { file: string; source: string }) => {
                     {children}
                 </a>
             ) : (
-                // A source's page has no prefetch; see SourceLink.
-                <Link href={to} prefetch={isSourcePageHref(to) ? false : undefined}>
+                // A source's page and a docs page have no prefetch; see
+                // SourceLink and isDocsHref.
+                <Link
+                    href={to}
+                    prefetch={isSourcePageHref(to) || isDocsHref(to) ? false : undefined}
+                >
                     {children}
                 </Link>
             );
@@ -128,22 +136,19 @@ const Markdown = ({ file, source }: { file: string; source: string }) => {
 
     return (
         <div className={styles.prose}>
-            <ReactMarkdown
-                remarkPlugins={[
+            {ReactMarkdown({
+                remarkPlugins: [
                     remarkGfm,
                     remarkHeadingIds,
                     remarkAlerts,
                     remarkTabs,
                     remarkMermaid,
                     [remarkPageLinks, { file }],
-                ]}
-                rehypePlugins={rehypePlugins}
-                components={components}
-            >
-                {source}
-            </ReactMarkdown>
+                ],
+                rehypePlugins,
+                components,
+                children: source,
+            })}
         </div>
     );
 };
-
-export default Markdown;

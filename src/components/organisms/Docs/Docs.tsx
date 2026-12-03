@@ -3,7 +3,7 @@ import Link from 'next/link';
 import styles from './Docs.module.scss';
 import DocsScroll from './DocsScroll';
 import DocsTree from './DocsTree';
-import Markdown from './Markdown';
+import { pageBody } from './renderedPages';
 
 import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
@@ -19,7 +19,7 @@ import { navUrl, type DocsCorpus, type DocsSourcePage } from '@/lib/docs/source/
 const CONTENT_ID = 'docs-content';
 
 const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) => {
-    const { title, content, frontmatter } = page.data;
+    const { title, frontmatter } = page.data;
     const external = frontmatter.kind === 'external' ? frontmatter.external_url : undefined;
     const trail = corpus.trailOf(page);
 
@@ -41,7 +41,9 @@ const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) =>
                                 {trail.map((crumb) => (
                                     <li key={crumb.title}>
                                         {crumb.href ? (
-                                            <Link href={crumb.href}>{crumb.title}</Link>
+                                            <Link href={crumb.href} prefetch={false}>
+                                                {crumb.title}
+                                            </Link>
                                         ) : (
                                             crumb.title
                                         )}
@@ -65,7 +67,7 @@ const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) =>
                             <span className={styles.externalLink}>Open the {title} docs ↗</span>
                         </a>
                     ) : (
-                        <Markdown file={page.path} source={content} />
+                        pageBody(corpus, page)
                     )}
 
                     <p className={styles.raw}>

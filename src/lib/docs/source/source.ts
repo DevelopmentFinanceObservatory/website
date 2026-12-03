@@ -8,8 +8,11 @@ import { localMd } from '@fumadocs/local-md';
 import type * as PageTree from 'fumadocs-core/page-tree';
 import { loader } from 'fumadocs-core/source';
 import { pageSchema } from 'fumadocs-core/source/schema';
+import { cache } from 'react';
 import { z } from 'zod';
 
+import { openDocsBucket, type DocsBucket } from './bucket.ts';
+import { createDocsPointer, type DocsPointer } from './pointer.ts';
 import { remarkAlerts, remarkCorpusLinks, remarkMermaid, remarkTabs } from './remark.ts';
 import { rewriteTwinLinks } from './twin.ts';
 import { writeVendoredCorpus } from './vendored.ts';
@@ -17,7 +20,9 @@ import { writeVendoredCorpus } from './vendored.ts';
 /**
  * The docs corpus: a directory in the layout of the docs corpus contract
  * (dfo-docs docs/contracts/docs-corpus.md), read by `@fumadocs/local-md`.
- * `DOCS_CORPUS_DIR` names the directory. Without it, the site serves the
+ * `DOCS_BUCKET` names a bucket, and the site serves the version its
+ * `current.json` names, checked once a minute (pointer.ts). Without it,
+ * `DOCS_CORPUS_DIR` names a directory, and without that the site serves the
  * vendored corpus under src/content/dfo-docs/, rewritten into the contract
  * layout in a temporary directory (see vendored.ts).
  *
@@ -30,7 +35,7 @@ import { writeVendoredCorpus } from './vendored.ts';
 const frontmatterSchema = pageSchema.extend({
     id: z.string(),
     kind: z.enum(['page', 'skill', 'external']).default('page'),
-    external_url: z.url().optional(),
+    external_url: z.url({ protocol: /^https?$/ }).optional(),
     source_repo: z.string().optional(),
     source_path: z.string().optional(),
     source_commit: z.string().optional(),
@@ -39,10 +44,22 @@ const frontmatterSchema = pageSchema.extend({
 
 export type DocsFrontmatter = z.infer<typeof frontmatterSchema>;
 
+// A redirect target is a page path: the site prefixes it with /docs, and a
+// path that cannot climb or name a host keeps every redirect inside the docs.
+const pagePath = z
+    .string()
+    .refine(
+        (value) =>
+            value === '' || value.split('/').every((part) => /^(?!\.\.?$)[\w.-]+$/.test(part)),
+        {
+            error: 'a redirect target must be a page path',
+        },
+    );
+
 const corpusInfoSchema = z.object({
     contract_version: z.literal(1),
     version: z.string(),
-    redirects: z.array(z.object({ from: z.string(), to: z.string() })),
+    redirects: z.array(z.object({ from: z.string(), to: pagePath })),
 });
 
 const createLoader = async (dir: string) => {
@@ -216,17 +233,75 @@ const defaultDir = (): string => {
     return dir;
 };
 
-let live: Promise<DocsCorpus> | undefined;
+type Served = {
+    fixed?: Promise<DocsCorpus>;
+    bucket?: { bucket: DocsBucket; pointer: DocsPointer };
+};
 
-/** The corpus the site serves. */
-export const docsCorpus = (): Promise<DocsCorpus> => {
+// Next bundles the docs pages and the docs route handlers apart, each with
+// its own copy of this module, so the served corpus lives on globalThis: one
+// per process, one pointer check a minute, and every route on one version.
+const SERVED = Symbol.for('dfo.docs.served');
+const served = ((globalThis as { [SERVED]?: Served })[SERVED] ??= {});
+
+// Renders every page of a version as the docs pages do, before it goes live.
+// Imported when a version loads, so this module stays free of components and
+// `node --test` can load it.
+const renderCorpusPages = async (corpus: DocsCorpus): Promise<void> => {
+    const { renderCorpusPages: render } = await import('@/components/organisms/Docs/renderedPages');
+
+    render(corpus);
+};
+
+const servedBucket = (location: string) => {
+    if (!served.bucket) {
+        const bucket = openDocsBucket(location);
+
+        served.bucket = {
+            bucket,
+            pointer: createDocsPointer({
+                bucket,
+                open: openDocsCorpus,
+                prepare: renderCorpusPages,
+            }),
+        };
+    }
+
+    return served.bucket;
+};
+
+/** The corpus the site serves. Within one request (a page and its
+ *  generateMetadata) every call answers the same version. */
+export const docsCorpus = cache((): Promise<DocsCorpus> => {
+    const bucket = process.env.DOCS_BUCKET;
+
+    if (bucket) {
+        return servedBucket(bucket).pointer.current();
+    }
+
     // A corpus that fails to open is tried again on the next call.
-    live ??= openDocsCorpus(defaultDir()).catch((error: unknown) => {
-        live = undefined;
+    served.fixed ??= openDocsCorpus(defaultDir()).catch((error: unknown) => {
+        served.fixed = undefined;
         throw error;
     });
 
-    return live;
+    return served.fixed;
+});
+
+/** Where the files of the served version (its skill zips) are read from:
+ *  the live version's `files/` in the docs bucket, or without one the copy
+ *  under public/docs/. */
+export const docsFiles = async (): Promise<
+    { bucket: DocsBucket; prefix: string } | { dir: string }
+> => {
+    const bucket = process.env.DOCS_BUCKET;
+
+    if (!bucket) {
+        return { dir: path.join(process.cwd(), 'public/docs') };
+    }
+
+    const current = servedBucket(bucket);
+    return { bucket: current.bucket, prefix: await current.pointer.files() };
 };
 
 /** The Markdown twin of a page: its title as a heading, then its body with

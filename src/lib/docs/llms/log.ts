@@ -24,6 +24,9 @@ export const logDocsRead = (request: Request, status: number): void => {
 const HEADERS = {
     'Content-Type': 'text/plain; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
+    // The text follows the live corpus version, which the site checks once a
+    // minute, so a cache keeps it no longer than that.
+    'Cache-Control': 'public, max-age=60',
 } as const;
 
 /** A plain-text answer that logs its read. `text` undefined answers 404. */

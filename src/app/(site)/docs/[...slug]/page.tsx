@@ -7,21 +7,10 @@ import { docsCorpus } from '@/lib/docs/source/source';
 
 type DocsPageProps = { params: Promise<{ slug: string[] }> };
 
-// Every corpus page and every redirect source is known at build; anything
-// else is a 404. (/docs/status is its own route.)
-export const dynamicParams = false;
-
-export const generateStaticParams = async () => {
-    const corpus = await docsCorpus();
-
-    return [
-        ...corpus.source
-            .getPages()
-            .map((page) => page.slugs)
-            .filter((slugs) => slugs.length),
-        ...corpus.redirectPaths.map((pagePath) => pagePath.split('/')),
-    ].map((slug) => ({ slug }));
-};
+// The corpus is the version the docs bucket's pointer names at request time
+// (docsCorpus), so every page renders per request; a path the live version
+// neither holds nor redirects is a 404.
+export const dynamic = 'force-dynamic';
 
 export const generateMetadata = async ({ params }: DocsPageProps): Promise<Metadata> => {
     const corpus = await docsCorpus();

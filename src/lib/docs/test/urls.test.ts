@@ -31,6 +31,7 @@ const { prepareDestination } =
 const { docsHref } = await import('@/lib/docs/href');
 const { docsCorpus } = await import('@/lib/docs/source/source');
 const twinRoute = await import('@/app/docs-md/[[...slug]]/route');
+const fileRoute = await import('@/app/docs-files/[...path]/route');
 
 // Next's matching options for custom routes (see its resolve-routes).
 const match = (source: string, pathname: string) =>
@@ -60,6 +61,16 @@ const docsRoute = async (pathname: string): Promise<Answer> => {
         return location
             ? { status: response.status, location }
             : { status: response.status, contentType: response.headers.get('content-type') };
+    }
+
+    if (pathname.startsWith('/docs-files/')) {
+        const response = await fileRoute.GET(new Request(`http://localhost${pathname}`), {
+            params: Promise.resolve({ path: pathname.split('/').slice(2) }),
+        });
+
+        await response.body?.cancel();
+
+        return { status: response.status };
     }
 
     if (pathname !== '/docs' && !pathname.startsWith('/docs/')) {
@@ -176,5 +187,26 @@ test('every docs redirect answers with a 308 to its target', async () => {
 
     for (const { from, to } of urls.redirects) {
         assert.deepEqual(await answer(from), { status: 308, location: to }, from);
+    }
+});
+
+test('the files route answers 404 to any name that is not a plain path ending .zip', async () => {
+    const names: string[][] = [
+        ['skills', 'oda-measures'],
+        ['skills', 'oda-measures.zip', 'extra'],
+        ['skills', 'bad\nname.zip'],
+        ['skills', '..', 'x.zip'],
+        ['skills', '%2e%2e.zip'],
+        ['skills', `${'a'.repeat(201)}.zip`],
+        ['skills', '.hidden.zip'],
+        ['skills', 'a\0b.zip'],
+    ];
+
+    for (const segments of names) {
+        const response = await fileRoute.GET(new Request('http://localhost/docs-files/x'), {
+            params: Promise.resolve({ path: segments }),
+        });
+
+        assert.equal(response.status, 404, JSON.stringify(segments));
     }
 });

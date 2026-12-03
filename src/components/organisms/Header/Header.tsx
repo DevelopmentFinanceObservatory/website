@@ -13,6 +13,7 @@ import Icon from '@/components/atoms/Icon/Icon';
 import AccountMenu from '@/components/molecules/AccountMenu/AccountMenu';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { useSiteNavigate } from '@/hooks/useSiteNavigate';
+import { isDocsHref } from '@/lib/docs/href';
 import { DOCS_MENU } from '@/lib/docs/nav';
 import { IS_SITE, siteHref } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
@@ -496,6 +497,10 @@ const Header = ({
                                         >
                                             <Link
                                                 href={siteHref(entry.href)}
+                                                // Docs pages render per request (isDocsHref).
+                                                prefetch={
+                                                    isDocsHref(entry.href) ? false : undefined
+                                                }
                                                 className={classNames(
                                                     styles.menuItem,
                                                     styles.menuItemSub,
@@ -543,6 +548,7 @@ const Header = ({
                                 <Link
                                     key={entry.href}
                                     href={siteHref(entry.href)}
+                                    prefetch={isDocsHref(entry.href) ? false : undefined}
                                     className={styles.navMenuItem}
                                     style={{ '--i': index } as React.CSSProperties}
                                     data-current={sitePath === entry.href || undefined}

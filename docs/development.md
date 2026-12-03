@@ -345,6 +345,30 @@ Two held-out sets, which no fit reads, check the rule on artifacts that share no
 
 `prototypes/` lives on the `prototypes` branch and builds and deploys apart from the website. `deploy-prototypes.yml` publishes that branch to `developmentfinance.org/prototypes*` on each push to it and previews pull requests into it. `prototypes-sync.yml` merges every push to `dev` into `prototypes`, opening a pull request when the merge conflicts or touches `.github/workflows/`, and `prototypes-daily.yml` rebuilds it every morning so its figures follow DFO. `deploy.yml` and `deploy-prod.yml` ignore `prototypes/`. Branch from `prototypes` to work on a prototype; its `prototypes/README.md` covers adding one, building and previewing locally, and the deploy secrets.
 
+## Docs corpus
+
+The site serves `/docs`, the Markdown twins, the llms files and docs search from one corpus, in the layout of the docs corpus contract (`docs/contracts/docs-corpus.md` in the `dfo-docs` repository). Two settings choose where it comes from, read in this order:
+
+- `DOCS_BUCKET` names the bucket the `dfo-docs` publisher writes: a bucket name or `gs://<name>` on Cloud Run, or a `file://` URL or absolute path for a directory laid out the same way. The site serves the version that `current.json` names.
+- `DOCS_CORPUS_DIR` names a corpus directory, read once per process.
+
+With neither set, the site serves the vendored corpus under `src/content/dfo-docs/`.
+
+With `DOCS_BUCKET` set, the first docs request reads `current.json` and loads the version it names, so a bucket outage costs only the docs routes. After that, a docs request that finds the pointer more than 60 s old starts one check and is answered from the live version while the check runs. A new version is unpacked into its own directory under the system's temporary directory, and every page is opened and compiled before the site serves it. The site keeps the live version and logs a `docs_corpus_refused` line at ERROR when the pointer cannot be read or the new version fails a check: an archive that does not match the pointer's SHA-256, a broken archive, another contract version, a page that does not parse or compile. Every page is also rendered as the docs pages render it, and that render is kept for the pages to serve. It logs `docs_corpus_loaded` when it moves to a version, and does not download a refused archive again within 60 s. An instance with no live version whose pointer names a version it refuses loads the pointer's `previous` version instead and logs `docs_corpus_loaded` with `fallback: true`; when neither loads, docs requests answer 500 at once until 60 s have passed. `src/lib/docs/source/pointer.ts` holds the rules.
+
+The skill zips at `/docs/<path>.zip` come from the live version's `files/` in the bucket (`src/app/docs-files`), and from `public/docs/` when `DOCS_BUCKET` is unset.
+
+Cloud Run reads the bucket with the runtime service account's token from the metadata server, so a `gs://` bucket works only there. For a local run, publish a corpus to a directory and point the site at it:
+
+```bash
+# in dfo-docs: build a corpus, then publish it into a directory bucket
+uv run dfo-docs-publish --site-out <corpus dir> --bucket /tmp/docs-bucket
+# in the website
+DOCS_BUCKET=file:///tmp/docs-bucket just start
+```
+
+`pnpm test:docs` checks a running site. With `DOCS_E2E_BUCKET_DIR` set to the directory the site reads, it also publishes a new version there, checks that the site serves it within a check interval, checks that a corrupt version after it is refused, then puts the pointer back and removes the versions it wrote.
+
 ## Docs search
 
 `GET /api/docs/search?query=<text>&limit=<n>` searches the docs corpus the site serves. It feeds the docs search dialog and the data MCP server's `search_docs` tool. `query` holds 1 to 200 characters and `limit` is 1 to 20 pages (default 8). The answer is JSON:

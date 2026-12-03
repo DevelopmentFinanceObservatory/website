@@ -26,9 +26,12 @@ const dataPage = (request: NextRequest) => {
 };
 
 /**
- * A docs page answers HTML or its Markdown twin by `Accept`, so every
- * response carries `Vary: Accept`. A GET or HEAD that prefers
- * `text/markdown` is rewritten to the twin's URL (markdownTwinPath).
+ * A docs page answers HTML or its Markdown twin by `Accept`, and the proxy
+ * adds `Vary: Accept`. A GET or HEAD that prefers `text/markdown` is
+ * rewritten to the twin's URL (markdownTwinPath); that answer keeps the
+ * `Vary` and is `private, no-store`, so no cache serves it for the page.
+ * The HTML answer carries Next's own `Vary` list, which replaces the proxy's,
+ * and Next's `no-store`, so no shared cache keeps it either.
  */
 const docsPage = (request: NextRequest) => {
     const twin = markdownTwinPath(request.nextUrl.pathname);
@@ -41,6 +44,10 @@ const docsPage = (request: NextRequest) => {
         : NextResponse.next();
 
     response.headers.append('Vary', 'Accept');
+
+    if (negotiated) {
+        response.headers.set('Cache-Control', 'private, no-store');
+    }
 
     return response;
 };
