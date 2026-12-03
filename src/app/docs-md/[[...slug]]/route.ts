@@ -1,21 +1,22 @@
+import { logDocsRead } from '@/lib/docs/llms/log';
 import { docsCorpus, docsTwin } from '@/lib/docs/source/source';
 
-// The Markdown twin beside every docs page, for crawlers and agents: the
-// proxy maps /docs/<path>.md (and /docs.md) here. Static — built once per corpus.
-export const dynamic = 'force-static';
-export const dynamicParams = false;
-
-export const generateStaticParams = async () =>
-    (await docsCorpus()).source.getPages().map((page) => ({ slug: page.slugs }));
+// The Markdown twin beside every docs page, for crawlers and agents: a rewrite
+// in next.config.ts maps /docs/<path>.md (and /docs.md) here. Dynamic so each
+// read reaches the request log.
+export const dynamic = 'force-dynamic';
 
 export const GET = async (
-    _request: Request,
+    request: Request,
     { params }: { params: Promise<{ slug?: string[] }> },
 ) => {
     const page = (await docsCorpus()).source.getPage((await params).slug ?? []);
+    const status = page ? 200 : 404;
+
+    logDocsRead(request, status);
 
     if (!page) {
-        return new Response('Not found', { status: 404 });
+        return new Response('Not found', { status });
     }
 
     return new Response(docsTwin(page), {
