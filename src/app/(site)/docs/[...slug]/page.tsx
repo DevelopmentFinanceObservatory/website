@@ -34,9 +34,7 @@ export const generateMetadata = async ({ params }: DocsPageProps): Promise<Metad
     return {
         title: corpus.titleOf(page),
         description: page.data.description,
-        ...(page.data.frontmatter.kind !== 'external' && {
-            alternates: { types: { 'text/markdown': `${page.url}.md` } },
-        }),
+        alternates: { types: { 'text/markdown': `${page.url}.md` } },
     };
 };
 

@@ -34,6 +34,10 @@
         {
             "from": "/docs/get-started/first-steps",
             "to": "/docs/get-started/get-data"
+        },
+        {
+            "from": "/docs/get-started/first-steps.md",
+            "to": "/docs/get-started/get-data.md"
         }
     ]
 }

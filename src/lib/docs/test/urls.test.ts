@@ -1,8 +1,8 @@
 /**
  * Every docs URL in fixtures/corpus-urls.json answers as listed when the site
  * serves the fixture corpus: each page and each file with a 200, each Markdown
- * twin with a 200 in text/markdown, and each redirect with a 308 to its
- * target. e2e/docs checks the full list, fixtures/urls.json, on a running
+ * twin with a 200 in text/markdown, and each redirect, of a page or of its
+ * twin, with a 308 to its target. e2e/docs checks the full list, fixtures/urls.json, on a running
  * build over a real corpus.
  *
  * `answer` follows the site's routing in the order `next start` applies it:
@@ -55,7 +55,11 @@ const docsRoute = async (pathname: string): Promise<Answer> => {
             params: Promise.resolve({ slug: slug.length ? slug : undefined }),
         });
 
-        return { status: response.status, contentType: response.headers.get('content-type') };
+        const location = response.headers.get('location');
+
+        return location
+            ? { status: response.status, location }
+            : { status: response.status, contentType: response.headers.get('content-type') };
     }
 
     if (pathname !== '/docs' && !pathname.startsWith('/docs/')) {

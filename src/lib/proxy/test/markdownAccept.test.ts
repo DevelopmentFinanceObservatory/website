@@ -3,9 +3,11 @@
  * have one.
  */
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 
-import { markdownTwinPath, prefersMarkdown } from '../markdownAccept.ts';
+import { APP_DOCS_ROUTES, markdownTwinPath, prefersMarkdown } from '../markdownAccept.ts';
 
 test('prefersMarkdown ranks text/markdown over text/html by q-value', () => {
     const rows: [string | null, boolean][] = [
@@ -40,6 +42,9 @@ test('markdownTwinPath maps docs pages and leaves other paths alone', () => {
         ['/docs', '/docs.md'],
         ['/docs/build/api-keys', '/docs/build/api-keys.md'],
         ['/docs/build/api-keys.md', null],
+        // The site's own route, outside the corpus, has no twin.
+        ['/docs/status', null],
+        ['/docs/statuses', '/docs/statuses.md'],
         ['/docs/build.zip', null],
         ['/docs/', null],
         ['/docsy', null],
@@ -51,4 +56,14 @@ test('markdownTwinPath maps docs pages and leaves other paths alone', () => {
     for (const [path, expected] of rows) {
         assert.equal(markdownTwinPath(path), expected, path);
     }
+});
+
+test('APP_DOCS_ROUTES lists every route beside the corpus in the docs app directory', () => {
+    const dir = path.resolve(import.meta.dirname, '../../../app/(site)/docs');
+    const routes = readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('['))
+        .map((entry) => `/docs/${entry.name}`);
+
+    assert.ok(routes.length > 0);
+    assert.deepEqual([...APP_DOCS_ROUTES].sort(), routes.sort());
 });
