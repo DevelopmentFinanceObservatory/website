@@ -1,0 +1,42 @@
+import { requestAgent } from '../../bot.ts';
+
+/**
+ * One structured line for a read of a Markdown twin or an llms file. The
+ * proxy matcher skips paths with an extension and PostHog's `page.view` is
+ * client-side, so agent reads of these routes reach no other record.
+ * `agent` is the class from requestAgent (browser, crawler, user_fetcher, ...).
+ */
+export const logDocsRead = (request: Request, status: number): void => {
+    const { agent, agentName } = requestAgent(request.headers);
+
+    console.log(
+        JSON.stringify({
+            severity: 'INFO',
+            message: 'docs_read',
+            path: new URL(request.url).pathname,
+            agent,
+            agent_name: agentName,
+            status,
+        }),
+    );
+};
+
+const HEADERS = {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+} as const;
+
+/** A plain-text answer that logs its read. `text` undefined answers 404. */
+export const textResponse = (
+    request: Request,
+    text: string | undefined,
+    contentType: string = HEADERS['Content-Type'],
+): Response => {
+    const status = text === undefined ? 404 : 200;
+
+    logDocsRead(request, status);
+
+    return text === undefined
+        ? new Response('Not found', { status })
+        : new Response(text, { headers: { ...HEADERS, 'Content-Type': contentType } });
+};

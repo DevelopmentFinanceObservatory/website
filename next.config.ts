@@ -26,7 +26,15 @@ const nextConfig: NextConfig = {
     // every response, redirects and errors included (src/lib/crawl.ts).
     // src/proxy.ts sends /data's.
     async headers() {
-        return noindexHeaders();
+        return [
+            ...noindexHeaders(),
+            // src/proxy.ts answers an `Accept: text/markdown` request for a docs
+            // page with its twin. Prerendered pages and the twin rewrite skip
+            // the proxy's response headers, so caches are told here that the
+            // answer depends on Accept.
+            { source: '/docs.md', headers: [{ key: 'Vary', value: 'Accept' }] },
+            { source: '/docs/:path*', headers: [{ key: 'Vary', value: 'Accept' }] },
+        ];
     },
     // ONE's privacy policy covers this site, and its Terms and Conditions
     // section sets the terms of use; /privacy and /terms are the addresses
@@ -63,10 +71,12 @@ const nextConfig: NextConfig = {
         ];
     },
     // A docs page's raw markdown sits beside it: /docs/<path>.md serves the
-    // same file the docs corpus was built from (src/app/docs-md).
+    // same file the docs corpus was built from (src/app/docs-md). A section's
+    // /docs/<section>/llms-full.txt joins its twins (src/app/docs-llms-full).
     async rewrites() {
         return [
             { source: '/docs.md', destination: '/docs-md' },
+            { source: '/docs/:section/llms-full.txt', destination: '/docs-llms-full/:section' },
             { source: '/docs/:path*.md', destination: '/docs-md/:path*' },
             // The platform doors live under a version prefix: /api/v1/* is the
             // address to publish and the one Cloudflare's rules match, and the

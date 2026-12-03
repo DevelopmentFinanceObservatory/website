@@ -1,0 +1,118 @@
+/**
+ * /llms.txt, the llms-full files, the twin route and their request log, over
+ * the fixture corpus. The preface's links are checked against the real
+ * corpus's twin list, fixtures/urls.json.
+ */
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import test from 'node:test';
+
+import '../../../test/serverModules.ts';
+
+import urls from '../../test/fixtures/urls.json' with { type: 'json' };
+
+process.env.DOCS_CORPUS_DIR = path.join(import.meta.dirname, '../../test/fixtures/corpus');
+
+const { LLMS_PREFACE } = await import('../preface');
+const { docsCorpus, docsTwin } = await import('../../source/source');
+const index = await import('@/app/llms.txt/route');
+const full = await import('@/app/llms-full.txt/route');
+const section = await import('@/app/docs-llms-full/[section]/route');
+const twin = await import('@/app/docs-md/[[...slug]]/route');
+
+const CHROME =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+
+const request = (pathname: string, userAgent = 'ClaudeBot/1.0') =>
+    new Request(`http://localhost${pathname}`, { headers: { 'user-agent': userAgent } });
+
+/** The JSON lines `run` writes with console.log. */
+const logged = async (run: () => Promise<unknown>): Promise<Record<string, unknown>[]> => {
+    const lines: string[] = [];
+    const original = console.log;
+
+    console.log = (line: string) => lines.push(line);
+
+    try {
+        await run();
+    } finally {
+        console.log = original;
+    }
+
+    return lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+};
+
+test('the preface links only to pages of the corpus', () => {
+    const links = [...LLMS_PREFACE.matchAll(/\]\((\/docs[^)]*)\)/g)].map((match) => match[1]);
+
+    assert.ok(links.length > 0);
+
+    for (const link of links) {
+        assert.ok(urls.twins.includes(link), link);
+    }
+});
+
+test('/llms.txt lists every page once with its twin URL after the preface', async () => {
+    const response = await index.GET(request('/llms.txt'));
+    const body = await response.text();
+    const corpus = await docsCorpus();
+
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') ?? '', /^text\/plain\b/);
+    assert.ok(body.indexOf(LLMS_PREFACE) !== -1);
+
+    const listed = [...body.matchAll(/^- \[[^\]]+\]\(https:\/\/[^/]+(\/docs[^)]*\.md)\)/gm)].map(
+        (match) => match[1],
+    );
+
+    assert.deepEqual(
+        [...listed].sort(),
+        corpus.source
+            .getPages()
+            .map((page) => `${page.url}.md`)
+            .sort(),
+    );
+});
+
+test('/llms-full.txt joins every twin and a section file joins its own', async () => {
+    const corpus = await docsCorpus();
+    const everything = await (await full.GET(request('/llms-full.txt'))).text();
+
+    for (const page of corpus.source.getPages()) {
+        assert.ok(everything.includes(docsTwin(page).trimEnd()), page.url);
+    }
+
+    const response = await section.GET(request('/docs/build/llms-full.txt'), {
+        params: Promise.resolve({ section: 'build' }),
+    });
+    const body = await response.text();
+
+    assert.equal(response.status, 200);
+    assert.ok(body.includes('# Embed a chart'));
+    assert.ok(!body.includes('# pydeflate'));
+
+    const unknown = await section.GET(request('/docs/nope/llms-full.txt'), {
+        params: Promise.resolve({ section: 'nope' }),
+    });
+
+    assert.equal(unknown.status, 404);
+});
+
+test('each read writes one log line with path, agent class and status', async () => {
+    const lines = await logged(async () => {
+        await twin.GET(request('/docs/build/embed.md'), {
+            params: Promise.resolve({ slug: ['build', 'embed'] }),
+        });
+        await twin.GET(request('/docs/missing.md', CHROME), {
+            params: Promise.resolve({ slug: ['missing'] }),
+        });
+    });
+
+    assert.deepEqual(
+        lines.map(({ path: p, agent, status }) => ({ path: p, agent, status })),
+        [
+            { path: '/docs/build/embed.md', agent: 'crawler', status: 200 },
+            { path: '/docs/missing.md', agent: 'browser', status: 404 },
+        ],
+    );
+});
