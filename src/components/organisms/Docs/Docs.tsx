@@ -7,21 +7,32 @@ import { pageBody } from './renderedPages';
 
 import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
+import { essayDay, essayOf, essays, type Essay } from '@/lib/docs/source/essays';
 import { navUrl, type DocsCorpus, type DocsSourcePage } from '@/lib/docs/source/source';
 
 /**
  * Docs → one page of the docs corpus: the light hero, the nav tree on the
  * left, and the page in the middle. The page shows its section path, title,
  * then the rendered markdown (or, for a package documented elsewhere, a card
- * that links out). The Markdown twin of every page sits beside it at <url>.md.
+ * that links out). An essay shows its date and draft mark under the title,
+ * and the Technical blog's index (`template: essay-index`) lists the essays
+ * as links. The Markdown twin of every page sits beside it at <url>.md.
  */
 // What DocsScroll aims at when the reader picks another page.
 const CONTENT_ID = 'docs-content';
+
+const EssayDate = ({ essay }: { essay: Essay }) => (
+    <>
+        <time dateTime={essay.day}>{essayDay(essay)}</time>
+        {essay.draft && <span className={styles.draft}>Draft</span>}
+    </>
+);
 
 const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) => {
     const { title, frontmatter } = page.data;
     const external = frontmatter.kind === 'external' ? frontmatter.external_url : undefined;
     const trail = corpus.trailOf(page);
+    const essay = essayOf(page);
 
     return (
         <section className={styles.section}>
@@ -53,6 +64,27 @@ const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) =>
                         </nav>
                     )}
                     <h1 className={styles.sectionTitle}>{title}</h1>
+
+                    {essay && (
+                        <p className={styles.essayMeta}>
+                            <EssayDate essay={essay} />
+                        </p>
+                    )}
+
+                    {frontmatter.template === 'essay-index' && (
+                        <ul className={styles.essays}>
+                            {essays(corpus).map((item) => (
+                                <li key={item.url}>
+                                    <Link href={item.url} prefetch={false}>
+                                        {item.title}
+                                    </Link>
+                                    <span className={styles.essayMeta}>
+                                        <EssayDate essay={item} />
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
 
                     {external ? (
                         <a

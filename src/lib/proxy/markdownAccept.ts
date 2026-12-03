@@ -52,12 +52,19 @@ export const prefersMarkdown = (header: string | null): boolean => {
 
 /**
  * The site's own routes under /docs, outside the docs corpus: each is a
- * directory beside `[...slug]` in src/app/(site)/docs. They have no twin, so
- * they answer HTML whatever the `Accept`. The proxy cannot read the app's
- * route table, so the list is kept by hand and markdownAccept.test.ts checks
- * it against that directory.
+ * directory under src/app/(site)/docs, outside `[...slug]`, that holds a
+ * page or route. A directory that holds neither, such as `tech-blog`, only
+ * groups the routes in it, so the corpus pages at its path keep their twins.
+ * These routes have no twin, so they answer as they are whatever the
+ * `Accept`. The proxy cannot read the app's route table, so the list is kept
+ * by hand and markdownAccept.test.ts checks it against that directory.
  */
-export const APP_DOCS_ROUTES = ['/docs/llms-full.txt', '/docs/llms.txt', '/docs/status'];
+export const APP_DOCS_ROUTES = [
+    '/docs/llms-full.txt',
+    '/docs/llms.txt',
+    '/docs/status',
+    '/docs/tech-blog/rss.xml',
+];
 
 const isAppDocsRoute = (pathname: string) =>
     APP_DOCS_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`));

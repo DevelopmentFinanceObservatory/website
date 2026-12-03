@@ -12,10 +12,12 @@ import {
 } from 'react';
 
 import DocsAddress from './DocsAddress';
+import DocsEssay from './DocsEssay';
 import DocsPageActions from './DocsPageActions';
 
 import DocsMermaid from '@/components/organisms/Docs/DocsMermaid';
 import { tabSetOf } from '@/lib/docs/source/blocks';
+import { essayOf } from '@/lib/docs/source/essays';
 import type { DocsSourcePage } from '@/lib/docs/source/source';
 import { twinHref } from '@/lib/docs/source/twin';
 import { SITE_ORIGIN } from '@/lib/site';
@@ -25,7 +27,8 @@ import { SITE_ORIGIN } from '@/lib/site';
  * breadcrumb, title, description, then the page actions above a hairline;
  * the outline beside the body from 1280 px, and an "On this page" list above
  * the body below that; the body; then when the page last changed, and the
- * previous and next pages.
+ * previous and next pages. A page that sets `template: essay` draws as an
+ * essay (DocsEssay) instead.
  */
 
 type Props = Record<string, unknown> & { children?: ReactNode };
@@ -158,6 +161,18 @@ const DocsShellPage = async ({ page }: { page: DocsSourcePage }) => {
     const rendered = external ? undefined : await (await page.data.load()).render(components);
     const toc = rendered?.toc ?? [];
     const markdownUrl = twinHref(page.slugs.join('/'));
+    const essay = essayOf(page);
+
+    if (essay) {
+        return (
+            <DocsEssay
+                essay={essay}
+                body={rendered?.body}
+                markdownUrl={markdownUrl}
+                twinUrl={`${SITE_ORIGIN}${markdownUrl}`}
+            />
+        );
+    }
 
     return (
         <DocsPage toc={toc} tableOfContentPopover={{ enabled: false }}>

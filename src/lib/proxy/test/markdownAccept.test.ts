@@ -3,7 +3,7 @@
  * have one.
  */
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -45,6 +45,10 @@ test('markdownTwinPath maps docs pages and leaves other paths alone', () => {
         // The site's own route, outside the corpus, has no twin.
         ['/docs/status', null],
         ['/docs/statuses', '/docs/statuses.md'],
+        // Corpus pages beside the feed route keep their twins; the feed has none.
+        ['/docs/tech-blog', '/docs/tech-blog.md'],
+        ['/docs/tech-blog/two-ids-for-every-number', '/docs/tech-blog/two-ids-for-every-number.md'],
+        ['/docs/tech-blog/rss.xml', null],
         ['/docs/build.zip', null],
         ['/docs/', null],
         ['/docsy', null],
@@ -58,11 +62,27 @@ test('markdownTwinPath maps docs pages and leaves other paths alone', () => {
     }
 });
 
-test('APP_DOCS_ROUTES lists every route beside the corpus in the docs app directory', () => {
-    const dir = path.resolve(import.meta.dirname, '../../../app/(site)/docs');
-    const routes = readdirSync(dir, { withFileTypes: true })
+// The directories under `dir` that hold a page or route, outside dynamic
+// segments, as URL paths under `prefix`. A directory that holds neither only
+// groups the routes below it.
+const routesUnder = (dir: string, prefix: string): string[] =>
+    readdirSync(dir, { withFileTypes: true })
         .filter((entry) => entry.isDirectory() && !entry.name.startsWith('['))
-        .map((entry) => `/docs/${entry.name}`);
+        .flatMap((entry) => {
+            const child = path.join(dir, entry.name);
+            const url = `${prefix}/${entry.name}`;
+            const isRoute = ['page.tsx', 'route.ts'].some((file) =>
+                existsSync(path.join(child, file)),
+            );
+
+            return isRoute ? [url] : routesUnder(child, url);
+        });
+
+test('APP_DOCS_ROUTES lists every route beside the corpus in the docs app directory', () => {
+    const routes = routesUnder(
+        path.resolve(import.meta.dirname, '../../../app/(site)/docs'),
+        '/docs',
+    );
 
     assert.ok(routes.length > 0);
     assert.deepEqual([...APP_DOCS_ROUTES].sort(), routes.sort());
