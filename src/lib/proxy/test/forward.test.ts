@@ -15,8 +15,9 @@ import { gzipSync } from 'node:zlib';
 
 import type { NextRequest } from 'next/server';
 
-const { forward } = await import('../forward.ts');
-const { CONDITIONAL_CORS_HEADERS } = await import('../headers.ts');
+const { accessDeps, forward } = await import('../forward.ts');
+const { NextRequest: NextRequestClass } = await import('next/server.js');
+const Graph = await import('../../../app/api/v1/graph/[...path]/route.ts');
 
 // Over 1 KiB of JSON, so an encoder that skips small bodies would still act on it.
 const JSON_BODY = Buffer.from(
@@ -32,12 +33,13 @@ const received = new Map<string, Record<string, string | string[] | undefined>>(
 // as dfo-apis may. /reset sends headers and closes before any body byte.
 // /fails-later and /stalls send one chunk and are held. /empty sends no body.
 // /events sends event-stream headers and is held. /echo answers with the
-// request body it received. /graph answers as a dfo-apis Graph read: a 304
-// to the If-None-Match that names its ETag, a CORS preflight to an OPTIONS
-// that carries an Origin, and the headers of the last call it received in
-// `received`. /graph-gzip gzips its body under a strong ETag.
+// request body it received. /api/graph/variables answers as a dfo-apis Graph
+// read: a 304 to the If-None-Match that names its ETag, a CORS preflight to
+// an OPTIONS that carries an Origin, and the headers of the last call it
+// received in `received`. /api/graph/gzip gzips its body under a strong ETag.
+// /api/graph/variables/table fails as /reset does.
 const upstream = createServer((req, res) => {
-    if (req.url === '/graph') {
+    if (req.url === '/api/graph/variables') {
         received.set(req.url, { ...req.headers });
 
         const tagged = { etag: '"g1"', vary: 'Origin', 'cache-control': 'public, max-age=60' };
@@ -65,7 +67,7 @@ const upstream = createServer((req, res) => {
     }
 
     switch (req.url) {
-        case '/graph-gzip': {
+        case '/api/graph/gzip': {
             const encoded = gzipSync(JSON_BODY);
 
             res.writeHead(200, {
@@ -92,6 +94,7 @@ const upstream = createServer((req, res) => {
             break;
         }
         case '/reset':
+        case '/api/graph/variables/table':
             res.writeHead(200, { 'content-type': 'application/json' });
             res.flushHeaders();
             // The chunked body never ends, so fetch fails the body.
@@ -273,24 +276,64 @@ test(
     },
 );
 
-// The Graph route's forward(), with its header pass.
+// The Graph route itself, on the 'api' allowance. The counts are fakes:
+// `apiRefused` makes every 'api' count refuse the call, and `counted` names
+// the surface of each count taken.
+process.env.SEARCH_API_BASE = base;
+accessDeps.visitorLimits = () => false;
+
+let apiRefused = false;
+const counted: string[] = [];
+
+accessDeps.admit = async ({ minute }) => {
+    counted.push(minute.key.split(':')[0]!);
+
+    const verdict = {
+        allowed: !apiRefused,
+        limit: 120,
+        remaining: apiRefused ? 0 : 119,
+        reset: 30,
+    };
+
+    return { refusedBy: apiRefused ? 'minute' : null, verdicts: { minute: verdict } };
+};
+accessDeps.hitAddress = async (surface) => {
+    counted.push(surface);
+
+    return { allowed: true, limit: 600, remaining: 599, reset: 30 };
+};
+
 const graphCall = (
     path: string,
     { method = 'GET', headers = {} }: { method?: string; headers?: Record<string, string> } = {},
-): Promise<Response> =>
-    forward(new Request(`http://site.test/api/v1${path}`, { method, headers }) as NextRequest, {
-        target: `${base}${path}`,
-        pass: CONDITIONAL_CORS_HEADERS,
-        unreachable: 'The Graph API is unreachable.',
-    });
+): Promise<Response> => {
+    const handler = { GET: Graph.GET, POST: Graph.POST, OPTIONS: Graph.OPTIONS }[method]!;
+
+    return handler(
+        new NextRequestClass(`http://site.test/api/v1/graph${path}`, { method, headers }),
+        {
+            params: Promise.resolve({ path: path.split('/').slice(1) }),
+        },
+    );
+};
+
+const graphRefused = async (path: string, method = 'GET'): Promise<Response> => {
+    apiRefused = true;
+
+    try {
+        return await graphCall(path, { method });
+    } finally {
+        apiRefused = false;
+    }
+};
 
 test('forward: a Graph read sends If-None-Match and Origin and gets its ETag, Vary and CORS back', async () => {
-    const res = await graphCall('/graph', {
+    const res = await graphCall('/variables', {
         headers: { 'if-none-match': '"old"', origin: 'https://example.org' },
     });
 
-    assert.equal(received.get('/graph')!['if-none-match'], '"old"');
-    assert.equal(received.get('/graph')!.origin, 'https://example.org');
+    assert.equal(received.get('/api/graph/variables')!['if-none-match'], '"old"');
+    assert.equal(received.get('/api/graph/variables')!.origin, 'https://example.org');
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('etag'), '"g1"');
     // A shared cache may keep the answer, so the credential headers join its Vary.
@@ -302,7 +345,7 @@ test('forward: a Graph read sends If-None-Match and Origin and gets its ETag, Va
 });
 
 test('forward: a Graph 304 reaches the client as a 304 with its ETag and no body', async () => {
-    const res = await graphCall('/graph', { headers: { 'if-none-match': '"g1"' } });
+    const res = await graphCall('/variables', { headers: { 'if-none-match': '"g1"' } });
 
     assert.equal(res.status, 304);
     assert.equal(res.headers.get('etag'), '"g1"');
@@ -311,7 +354,7 @@ test('forward: a Graph 304 reaches the client as a 304 with its ETag and no body
 });
 
 test('forward: a Graph CORS preflight goes upstream and comes back as dfo-apis answers it', async () => {
-    const res = await graphCall('/graph', {
+    const res = await graphCall('/variables', {
         method: 'OPTIONS',
         headers: {
             origin: 'https://example.org',
@@ -320,8 +363,11 @@ test('forward: a Graph CORS preflight goes upstream and comes back as dfo-apis a
         },
     });
 
-    assert.equal(received.get('/graph')!['access-control-request-method'], 'GET');
-    assert.equal(received.get('/graph')!['access-control-request-headers'], 'if-none-match');
+    assert.equal(received.get('/api/graph/variables')!['access-control-request-method'], 'GET');
+    assert.equal(
+        received.get('/api/graph/variables')!['access-control-request-headers'],
+        'if-none-match',
+    );
     assert.equal(res.status, 200);
     assert.deepEqual(
         Object.fromEntries([...res.headers].filter(([name]) => name.startsWith('access-control-'))),
@@ -335,8 +381,65 @@ test('forward: a Graph CORS preflight goes upstream and comes back as dfo-apis a
 });
 
 test('forward: a strong ETag on a Graph body fetch decoded goes back weak', async () => {
-    const res = await graphCall('/graph-gzip');
+    const res = await graphCall('/gzip');
 
     assert.equal(res.headers.get('etag'), 'W/"g1"');
     assert.deepEqual(Buffer.from(await res.arrayBuffer()), JSON_BODY);
+});
+
+test('forward: a Graph CORS preflight spends the preflight allowance, apart from the read', async () => {
+    counted.length = 0;
+    apiRefused = true;
+
+    try {
+        const res = await graphCall('/variables', {
+            method: 'OPTIONS',
+            headers: { origin: 'https://example.org', 'access-control-request-method': 'GET' },
+        });
+
+        assert.equal(res.status, 200);
+        assert.deepEqual(counted, ['preflight']);
+    } finally {
+        apiRefused = false;
+    }
+});
+
+test('forward: an OPTIONS without Access-Control-Request-Method counts on its surface', async () => {
+    counted.length = 0;
+
+    const res = await graphCall('/variables', {
+        method: 'OPTIONS',
+        headers: { origin: 'https://example.org' },
+    });
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(counted, ['api']);
+});
+
+test("forward: the proxy's own 429 and 502 to a public Graph read carry CORS", async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const refused = await graphRefused('/variables');
+    const failed = await graphCall('/variables/table');
+
+    for (const [res, status] of [
+        [refused, 429],
+        [failed, 502],
+    ] as const) {
+        assert.equal(res.status, status);
+        assert.equal(res.headers.get('access-control-allow-origin'), '*');
+        assert.equal(
+            res.headers.get('access-control-expose-headers'),
+            'Retry-After, X-DFO-Trace-Id',
+        );
+        assert.equal((await res.json()).trace_id, res.headers.get('x-dfo-trace-id'));
+    }
+
+    assert.equal(refused.headers.get('retry-after'), '30');
+
+    // A path dfo-apis keeps private, or a write, gets no CORS from the proxy.
+    for (const res of [await graphRefused('/gzip'), await graphRefused('/variables', 'POST')]) {
+        assert.equal(res.status, 429);
+        assert.equal(res.headers.get('access-control-allow-origin'), null);
+    }
 });
