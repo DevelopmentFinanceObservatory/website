@@ -345,6 +345,31 @@ Two held-out sets, which no fit reads, check the rule on artifacts that share no
 
 `prototypes/` lives on the `prototypes` branch and builds and deploys apart from the website. `deploy-prototypes.yml` publishes that branch to `developmentfinance.org/prototypes*` on each push to it and previews pull requests into it. `prototypes-sync.yml` merges every push to `dev` into `prototypes`, opening a pull request when the merge conflicts or touches `.github/workflows/`, and `prototypes-daily.yml` rebuilds it every morning so its figures follow DFO. `deploy.yml` and `deploy-prod.yml` ignore `prototypes/`. Branch from `prototypes` to work on a prototype; its `prototypes/README.md` covers adding one, building and previewing locally, and the deploy secrets.
 
+## Docs search
+
+`GET /api/docs/search?query=<text>&limit=<n>` searches the docs corpus the site serves. It feeds the docs search dialog and the data MCP server's `search_docs` tool. `query` holds 1 to 200 characters and `limit` is 1 to 20 pages (default 8). The answer is JSON:
+
+```json
+{
+    "query": "share embed",
+    "version": "20261203T090000Z-4c73448",
+    "results": [
+        {
+            "title": "Share live data or a snapshot",
+            "url": "/docs/build/share#live-or-snapshot",
+            "twin": "/docs/build/share.md",
+            "section": "Build with the DFO",
+            "heading": "Live or snapshot",
+            "excerpt": "A live link reads the data each time it opens."
+        }
+    ]
+}
+```
+
+`results` lists one entry per page, best first. `url` carries the matched heading's anchor when there is one. `twin` is the page's Markdown twin, and null for a page that links out to an external package's docs. `section` is the top-level docs section, null for a page at the top. `heading` is null for a passage above the page's first heading. `excerpt` is plain prose of up to 200 characters, with the corpus's alert and tab syntax removed. `version` names the corpus the results come from.
+
+The index lives in memory, one per corpus object (`src/lib/docs/search/`). The first search after a new corpus loads builds it. The route takes no API key and counts against no visitor allowance. Each address gets `RATE_LIMIT_DOCS_SEARCH` calls per rate-limit window (default 300), on a counter of its own. A call over it answers 429 `rate_limited` with `Retry-After`, and a bad `query` or `limit` answers 400 `request_invalid`.
+
 ## Scripts
 
 | Script                    | What it does                                                       |
