@@ -166,6 +166,11 @@ import {
     unreadableSpecIds,
     type SnapshotBinding,
 } from '@/lib/search/frozenObservations';
+import {
+    hydrateDefiniteSpec,
+    type StreamedObservations,
+    withStreamedObservations,
+} from '@/lib/search/hydrate';
 import { measureSwitchEntry, type MeasurePick } from '@/lib/search/measureMenu';
 import { buildReplayPlan, nextEditsByPart } from '@/lib/search/permalinkEdits';
 import { applyPartSources, sourcePost, type SourceRow } from '@/lib/search/sources';
@@ -251,30 +256,6 @@ const EMPTY_RUNTIME: PartRuntime = {
 const addStep = (steps: string[], step: string): string[] =>
     steps.includes(step) ? steps : [...steps, step];
 
-/** A definite part's spec, with the trailing SSE-only observations/facet
- *  entries folded in: the same merge every definite part needs, factored
- *  out so N parts hydrate identically. */
-function hydrateDefiniteSpec(
-    spec: PartSpec,
-    obsBySpec: Record<string, SpecObservations>,
-    facetsBySpec: Record<string, Record<string, FacetOptionsEntry>>,
-    frozen?: SpecObservations,
-): PartSpec {
-    const live = spec.observations ?? obsBySpec[spec.spec_id] ?? null;
-    // Streamed facet entries override the response's (empty on SSE) by
-    // axis; a buffered body's inline entries survive untouched.
-    const streamed = facetsBySpec[spec.spec_id] ?? {};
-    const inline = (spec.facet_options ?? []).filter((entry) => !(entry.axis in streamed));
-
-    return {
-        ...spec,
-        // A snapshot share's captured bytes win over whatever the live
-        // replay streams for the same spec.
-        observations: frozen ?? live,
-        facet_options: [...inline, ...Object.values(streamed)],
-    };
-}
-
 /** A lightweight `HydratedPart[]` view straight off a fresh `Resolution`,
  *  with no trailing-events hydration (`buildDatasetEntries` reads each
  *  Spec's `identity` and `entity_groups`, already flat on
@@ -343,7 +324,7 @@ export const useSearchRun = () => {
     const [expectedParts, setExpectedParts] = useState<ExpectedPart[]>([]);
     const [runtimes, setRuntimes] = useState<PartRuntime[]>([]);
     const [editsByPart, setEditsByPart] = useState<Record<number, PermalinkEdit>>({});
-    const [obsBySpec, setObsBySpec] = useState<Record<string, SpecObservations>>({});
+    const [streamedBySpec, setStreamedBySpec] = useState<Record<string, StreamedObservations>>({});
     const [optionsBySpec, setOptionsBySpec] = useState<
         Record<string, Record<string, SlotOptionsEntry>>
     >({});
@@ -535,9 +516,10 @@ export const useSearchRun = () => {
                 definite?.status === 'definite'
                     ? hydrateDefiniteSpec(
                           definite.spec,
-                          obsBySpec,
+                          streamedBySpec,
                           facetsBySpec,
                           frozenRef ? frozenObsBySpec[frozenRef] : undefined,
+                          frozenRef != null && !unreadableRefs.has(frozenRef),
                       )
                     : null;
 
@@ -559,9 +541,10 @@ export const useSearchRun = () => {
         expectedParts,
         response,
         runtimes,
-        obsBySpec,
+        streamedBySpec,
         facetsBySpec,
         frozenObsBySpec,
+        unreadableRefs,
         snapshotBindings,
         phase,
         editPostInFlight,
@@ -574,7 +557,7 @@ export const useSearchRun = () => {
     const applyTrailingEvent = useCallback((event: SearchEvent): boolean => {
         switch (event.kind) {
             case 'observations':
-                setObsBySpec((prev) => ({ ...prev, [event.spec_id]: event.observations }));
+                setStreamedBySpec((prev) => withStreamedObservations(prev, event));
                 return true;
             case 'facet_options':
                 // The provenance event's lists replace each answering part's `sources`.
@@ -846,7 +829,7 @@ export const useSearchRun = () => {
             setExpectedParts([]);
             setRuntimes([]);
             setEditsByPart({});
-            setObsBySpec({});
+            setStreamedBySpec({});
             setOptionsBySpec({});
             setFacetsBySpec({});
             setEntityOptionsBySpec({});
@@ -903,7 +886,7 @@ export const useSearchRun = () => {
         setExpectedParts([]);
         setRuntimes([]);
         setEditsByPart({});
-        setObsBySpec({});
+        setStreamedBySpec({});
         setOptionsBySpec({});
         setFacetsBySpec({});
         setEntityOptionsBySpec({});

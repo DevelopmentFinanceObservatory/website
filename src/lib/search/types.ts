@@ -177,12 +177,22 @@ export type DatasetResubmitEntry = wire.DatasetResubmitInput['entries'][number];
  * Datasets API mints unregistered specs from it). Specs nested in `equivalent_readings` stay in
  * the wire form.
  */
-export type Spec = Omit<wire.ResolvedSpec, 'facet_options'> & {
+export type Spec = Omit<wire.ResolvedSpec, 'facet_options' | 'headline'> & {
+    headline?: SpecHeadline | null;
     spec_id: string;
     resolution: wire.ResolutionTrace;
     identity: SpecIdentity | null;
     definition: wire.SpecDefinition | null;
     facet_options?: FacetOptionsEntry[];
+};
+
+/** The series a `latest` answer holds with no value in the headline's year, how many and the span of
+ *  their own latest years. Absent from the headline when every series holds the year. */
+export type MissingYear = { series: number; start_year: number; end_year: number };
+
+/** A spec's headline, with `missing_year` which the generated wire type lacks. */
+export type SpecHeadline = NonNullable<wire.ResolvedSpec['headline']> & {
+    missing_year?: MissingYear | null;
 };
 
 /** One facet axis's options as the page holds them. The stream's `facet_options` event sends no
