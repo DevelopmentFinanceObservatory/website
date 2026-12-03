@@ -14,9 +14,14 @@ export const REVALIDATE_PATH = '/api/cms/revalidate';
 // A webhook body is a document id and type. Anything larger is another caller.
 export const MAX_WEBHOOK_BODY = 10_000;
 
-// Sanity retries a failed delivery for 30 minutes. A signature older than
-// that is a recording of an earlier call.
-export const MAX_SIGNATURE_AGE_MS = 30 * 60_000;
+// Sanity gives a delivery 30 seconds and retries a failed one twice, 30
+// seconds apart, so its last attempt starts two minutes after its first. A
+// signature older than five minutes is a recording of an earlier call.
+export const MAX_SIGNATURE_AGE_MS = 5 * 60_000;
+
+// A body within the cap arrives in one read. A caller that holds the stream
+// open would otherwise keep the request until the platform ends it.
+const BODY_READ_MS = 5_000;
 
 const unsigned = (): Response =>
     problem({
@@ -42,16 +47,19 @@ type RevalidateDeps = {
     now: () => number;
     /** Expires the site's cached copy. */
     expire: () => void;
+    /** How long the body may take to arrive, in milliseconds. */
+    bodyReadMs?: number;
 };
 
 /**
  * Answers a call to POST /api/cms/revalidate. Without a secret the route
  * does not exist. A call is refused before its body is read when it carries
- * no signature, and after at most MAX_WEBHOOK_BODY bytes when it is larger.
+ * no signature, after at most MAX_WEBHOOK_BODY bytes when it is larger, and
+ * after `bodyReadMs` when its body does not end.
  */
 export const handleRevalidate = async (
     request: Request,
-    { secret, now, expire }: RevalidateDeps,
+    { secret, now, expire, bodyReadMs = BODY_READ_MS }: RevalidateDeps,
 ): Promise<Response> => {
     if (!secret) {
         return notFoundProblem(REVALIDATE_PATH);
@@ -65,7 +73,11 @@ export const handleRevalidate = async (
     }
 
     // The signature covers the bytes as sent, so the body is read as text.
-    const body = await readBoundedText(request.body, MAX_WEBHOOK_BODY).catch(() => undefined);
+    const body = await readBoundedText(
+        request.body,
+        MAX_WEBHOOK_BODY,
+        AbortSignal.timeout(bodyReadMs),
+    ).catch(() => undefined);
 
     if (body === undefined) {
         return requestInvalidProblem('The request body could not be read.');

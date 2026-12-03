@@ -1,14 +1,14 @@
 /**
  * `webhook.ts`: a call to POST /api/cms/revalidate expires the site's copy
  * only when it carries Sanity's signature over its body, made with the
- * shared secret within the last half hour.
+ * shared secret within the last five minutes.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { encodeSignatureHeader, SIGNATURE_HEADER_NAME } from '@sanity/webhook';
 
-import { handleRevalidate, MAX_SIGNATURE_AGE_MS, MAX_WEBHOOK_BODY } from '../webhook.ts';
+import { handleRevalidate, MAX_WEBHOOK_BODY } from '../webhook.ts';
 
 const SECRET = 'a-test-secret';
 const NOW = 1_800_000_000_000;
@@ -72,8 +72,9 @@ test('a call with no signature is refused before its body is read', async () => 
 
 test('a signature over another body, with another secret, or far from the present is refused', async () => {
     const refused = { status: 401, code: 'invalid_signature', expired: 0 };
-    const stale = NOW - MAX_SIGNATURE_AGE_MS - 1;
-    const ahead = NOW + MAX_SIGNATURE_AGE_MS + 1;
+    // Ten minutes is past any delivery Sanity makes.
+    const stale = NOW - 10 * 60_000;
+    const ahead = NOW + 10 * 60_000;
 
     for (const attempt of [
         { body: `${BODY} ` },
@@ -85,6 +86,17 @@ test('a signature over another body, with another secret, or far from the presen
 
         assert.deepEqual({ status, code, expired }, refused);
     }
+
+    // Sanity's last retry starts two minutes after its first attempt and has
+    // 30 seconds to arrive.
+    const retried = await call({
+        signature: await encodeSignatureHeader(BODY, NOW - 150_000, SECRET),
+    });
+
+    assert.deepEqual(
+        { status: retried.status, expired: retried.expired },
+        { status: 200, expired: 1 },
+    );
 });
 
 test('a body past the cap is refused by its bytes, not its characters', async () => {
@@ -97,3 +109,37 @@ test('a body past the cap is refused by its bytes, not its characters', async ()
         { status: 413, code: 'payload_too_large', expired: 0 },
     );
 });
+
+// The timeout fails the test where a read with no deadline would hang it.
+test(
+    'a call whose body stays open is answered once the read runs out of time',
+    {
+        timeout: 5_000,
+    },
+    async () => {
+        const request = new Request('https://site.example/api/cms/revalidate', {
+            method: 'POST',
+            headers: { [SIGNATURE_HEADER_NAME]: await encodeSignatureHeader(BODY, NOW, SECRET) },
+            // Sends nothing and never closes.
+            body: new ReadableStream<Uint8Array>(),
+            // Node needs it for a stream body, and the DOM's RequestInit lacks it.
+            duplex: 'half',
+        } as RequestInit);
+        let expired = 0;
+        const response = await handleRevalidate(request, {
+            secret: SECRET,
+            now: () => NOW,
+            expire: () => {
+                expired += 1;
+            },
+            bodyReadMs: 10,
+        });
+
+        const { code } = (await response.json()) as { code?: string };
+
+        assert.deepEqual(
+            { status: response.status, code, expired },
+            { status: 400, code: 'request_invalid', expired: 0 },
+        );
+    },
+);

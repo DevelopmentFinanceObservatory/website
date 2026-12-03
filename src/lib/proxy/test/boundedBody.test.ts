@@ -48,3 +48,31 @@ test('readBoundedText returns a body under the cap, a character split across chu
 test('readBoundedText reads a missing body as empty', async () => {
     assert.equal(await readBoundedText(null, 1024), '');
 });
+
+// The timeout fails the test where a read that ignores its signal would hang it.
+test(
+    'readBoundedText gives up on a body that stays open once its signal aborts',
+    {
+        timeout: 5_000,
+    },
+    async () => {
+        // Sends nothing and never closes.
+        const openBody = () => {
+            const seen = { cancelled: false };
+            const body = new ReadableStream<Uint8Array>({
+                cancel() {
+                    seen.cancelled = true;
+                },
+            });
+
+            return { body, seen };
+        };
+
+        for (const signal of [AbortSignal.timeout(10), AbortSignal.abort()]) {
+            const { body, seen } = openBody();
+
+            await assert.rejects(readBoundedText(body, 1024, signal));
+            assert.ok(seen.cancelled, signal.aborted ? 'aborted' : 'timed out');
+        }
+    },
+);
