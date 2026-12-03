@@ -15,8 +15,10 @@ import { searchApiBase } from '@/lib/searchApi';
 const CAPTURE_POLL_DEADLINE_MS = 50_000;
 
 // POST /api/download-pin { specId, contentVersion, definition } → 204
-// The search page posts here after a download's mint returns, without waiting
-// on the answer. The route pins one artifact per version: the first the
+// The search page and the share download page post here after a download's mint
+// returns, and wait for the answer before they report the download finished:
+// they retry a 5xx up to three times, treat a 4xx as final, and give up after
+// a minute (pinDownloadedVersion in lib/search/searchClient). The route pins one artifact per version: the first the
 // version lists, minted when it lists none. That keeps the version link in
 // the bundle opening and the version's rows readable. The pin needs the
 // site's own principal, so it runs here, once per version per instance
@@ -105,8 +107,10 @@ const pin = async (req: NextRequest): Promise<Response> => {
         return problem({
             status: 502,
             code: 'pin_refused',
-            detail: 'The version could not be pinned. A later download tries again.',
-            retryable: false,
+            detail: 'The version could not be pinned. A retry or a later download tries again.',
+            // pinVersionOnce forgets a failed version, so the next call pins it
+            // afresh, and the door's refusal that caused this can be transient.
+            retryable: true,
         });
     }
 };

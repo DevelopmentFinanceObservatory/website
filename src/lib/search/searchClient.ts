@@ -1318,26 +1318,121 @@ export async function fetchVersionLink(
     }
 }
 
+/** Waits between the attempts of `pinDownloadedVersion`; one more attempt follows each. */
+const PIN_RETRY_DELAYS_MS = [500, 1000];
+
+// The pin route polls a first capture for up to 50 s (CAPTURE_POLL_DEADLINE_MS in
+// src/app/api/download-pin/route.ts). One attempt waits 55 s for it, and the whole
+// sequence 60 s, so a slow pin delays the file by a minute at most.
+const PIN_ATTEMPT_TIMEOUT_MS = 55_000;
+const PIN_DEADLINE_MS = 60_000;
+
+type PinOptions = {
+    /** Stops the attempts and the waits between them, for a caller that went away. */
+    signal?: AbortSignal;
+    retryDelaysMs?: readonly number[];
+    attemptTimeoutMs?: number;
+    deadlineMs?: number;
+};
+
+/** Resolves after `ms`, or at once when `signal` aborts. */
+const sleep = (ms: number, signal: AbortSignal) =>
+    new Promise<void>((resolve) => {
+        const timer = setTimeout(done, ms);
+
+        function done() {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', done);
+            resolve();
+        }
+
+        signal.addEventListener('abort', done, { once: true });
+    });
+
 /**
  * Asks the site to pin a version it just downloaded (POST /api/download-pin,
  * which holds the principal): the version, so the version link in the
- * bundle keeps opening. Fire and forget: the download neither waits on it nor
- * fails with it. The server logs a refused pin; a request that never reaches
- * it is logged here.
+ * bundle keeps opening. A network error or a 5xx answer is retried after
+ * each delay in `retryDelaysMs`; a 4xx answer is final. A timeout is final
+ * too: the server remembers a version while its pin runs, so a retry would
+ * get an instant 204 and report a pin that has not happened. Resolves to
+ * 'pinned' or 'failed' and never rejects, so the download that called it is
+ * never lost to it. A final failure is logged here, an abort by `signal` is not.
  */
-export function pinDownloadedVersion(req: {
-    specId: string;
-    contentVersion: string;
-    definition: unknown;
-}): void {
-    void fetch('/api/download-pin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(req),
-    }).catch((error: unknown) => {
-        console.warn('Version pin request failed', error);
-    });
+export async function pinDownloadedVersion(
+    req: { specId: string; contentVersion: string; definition: unknown },
+    {
+        signal,
+        retryDelaysMs = PIN_RETRY_DELAYS_MS,
+        attemptTimeoutMs = PIN_ATTEMPT_TIMEOUT_MS,
+        deadlineMs = PIN_DEADLINE_MS,
+    }: PinOptions = {},
+): Promise<'pinned' | 'failed'> {
+    const deadline = AbortSignal.timeout(deadlineMs);
+    const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+
+    for (let attempt = 0; ; attempt += 1) {
+        let failure: unknown;
+
+        if (signal?.aborted) {
+            return 'failed';
+        }
+
+        try {
+            const res = await fetch('/api/download-pin', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(req),
+                signal: AbortSignal.any([stop, AbortSignal.timeout(attemptTimeoutMs)]),
+            });
+
+            if (res.ok) {
+                return 'pinned';
+            }
+
+            if (res.status < 500) {
+                console.warn('Version pin refused', res.status);
+
+                return 'failed';
+            }
+
+            failure = new Error(`Version pin answered ${res.status}`);
+        } catch (error) {
+            if (signal?.aborted) {
+                return 'failed';
+            }
+
+            if (error instanceof DOMException && error.name === 'TimeoutError') {
+                console.warn('Version pin timed out', error);
+
+                return 'failed';
+            }
+
+            failure = error;
+        }
+
+        const delay = retryDelaysMs[attempt];
+
+        if (delay === undefined || stop.aborted) {
+            console.warn('Version pin request failed', failure);
+
+            return 'failed';
+        }
+
+        await sleep(delay, stop);
+
+        if (stop.aborted) {
+            if (!signal?.aborted) {
+                console.warn('Version pin request failed', failure);
+            }
+
+            return 'failed';
+        }
+    }
 }
+
+/** Shown beside a finished download whose version pin failed. */
+export const PIN_FAILED_NOTE = 'The dataset link in the file stays open for at least 30 days.';
 
 /**
  * A snapshot share's frozen observations, as dfo-apis serves them from the
