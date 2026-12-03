@@ -2,7 +2,7 @@ import { initAdvancedSearch, type AdvancedIndex } from 'fumadocs-core/search/ser
 
 import type { DocsCorpus, DocsSourcePage } from '../source/source.ts';
 
-import { excerptOf, passageText } from './text.ts';
+import { EXCERPT_LENGTH, excerptOf, headingPaths, passageText } from './text.ts';
 
 /**
  * Docs search over one corpus: Fumadocs' search server (an in-memory
@@ -12,6 +12,16 @@ import { excerptOf, passageText } from './text.ts';
  * a corpus that docsCorpus() swaps for a new version gets a new index on its
  * first search, and the old one goes with the old corpus.
  */
+
+/** One matched section of a page. */
+export type DocsSearchSection = {
+    /** The page's URL with the section's heading anchor, or the bare URL above the first heading. */
+    url: string;
+    /** The headings from the first below the page title down to the section's own; empty above the first heading. */
+    path: string[];
+    /** Plain prose of about EXCERPT_LENGTH characters around the match. */
+    excerpt: string;
+};
 
 /** One page that matches a query. */
 export type DocsSearchResult = {
@@ -25,6 +35,8 @@ export type DocsSearchResult = {
     /** The heading of the matched passage, or null for a passage above the first heading. */
     heading: string | null;
     excerpt: string;
+    /** The page's best sections, best first, at most MAX_SECTIONS; the first is `heading` and `excerpt`. */
+    sections: DocsSearchSection[];
 };
 
 type PageEntry = {
@@ -32,6 +44,8 @@ type PageEntry = {
     section: string | null;
     /** Heading text by heading id. */
     headings: Map<string, string>;
+    /** Heading path by heading id. */
+    paths: Map<string, string[]>;
     /** The first passage under each heading id (`''` above the first heading). */
     firstPassage: Map<string, string>;
     description: string;
@@ -45,11 +59,11 @@ type CorpusIndex = {
 /**
  * Fumadocs' `limit` counts records, a page and its passages alike, so it is
  * set from the number of pages wanted. Each page brings its page record and
- * at most HITS_PER_PAGE of its best hits, one of which may be the page itself
- * (its title). Two hits always include the best heading or passage, the only
- * one searchDocs reads.
+ * at most HITS_PER_PAGE of its best hits. A section can take two hits, its
+ * heading and its passage, so HITS_PER_PAGE holds MAX_SECTIONS sections.
  */
-const HITS_PER_PAGE = 2;
+export const MAX_SECTIONS = 3;
+const HITS_PER_PAGE = 2 * MAX_SECTIONS;
 const RECORDS_PER_PAGE = HITS_PER_PAGE + 1;
 
 const indexes = new WeakMap<DocsCorpus, Promise<CorpusIndex>>();
@@ -93,6 +107,7 @@ const pageIndex = async (
             page,
             section: trail[1]?.title ?? null,
             headings: new Map(headings.map(({ id, content }) => [id, content])),
+            paths: headingPaths(page.data.content, headings),
             firstPassage,
             description,
         },
@@ -143,11 +158,37 @@ const anchorOf = (url: string): string => {
 };
 
 /**
+ * The text of a section whose heading matched with no passage of its own: the
+ * first passage under the heading, else under its nearest following
+ * subheading, else the page description, else the page's first passage.
+ */
+const fallbackText = (entry: PageEntry, anchor: string): string => {
+    const own = entry.firstPassage.get(anchor);
+
+    if (own) {
+        return own;
+    }
+
+    const ids = [...entry.headings.keys()];
+    const at = ids.indexOf(anchor);
+    const following = at === -1 ? [] : ids.slice(at + 1);
+    const below = following.find((id) => entry.firstPassage.has(id));
+
+    return (
+        (below === undefined ? undefined : entry.firstPassage.get(below)) ||
+        entry.description ||
+        entry.firstPassage.values().next().value ||
+        ''
+    );
+};
+
+/**
  * The pages of `corpus` that match `query`, best first, at most `limit`.
- * Each result describes its page's best record: a matched passage gives the
- * excerpt and its heading; a matched heading gives the heading and the first
- * passage under it; a matched title gives the description or the first
- * passage.
+ * Each result lists up to MAX_SECTIONS sections of its page, best first. A
+ * matched passage gives its excerpt and heading path; a matched heading gives
+ * the heading and the first passage under it; a matched title gives the
+ * description or the first passage. A heading and a passage under it make one
+ * section, shown with the passage's text.
  */
 export const searchDocs = async (
     corpus: DocsCorpus,
@@ -157,29 +198,57 @@ export const searchDocs = async (
     const { search, pages } = await docsSearchIndex(corpus);
     const records = await search(query, { limit: limit * RECORDS_PER_PAGE });
     const results: DocsSearchResult[] = [];
-    let current: { entry: PageEntry; best?: (typeof records)[number] } | undefined;
+    let current: { entry: PageEntry; hits: (typeof records)[number][] } | undefined;
 
     const flush = () => {
         if (!current) {
             return;
         }
 
-        const { entry, best } = current;
-        const anchor = best ? anchorOf(best.url) : '';
-        const text =
-            best?.type === 'text'
-                ? best.content
-                : (entry.firstPassage.get(anchor) ??
-                  (entry.description || entry.firstPassage.values().next().value || ''));
+        const { entry, hits } = current;
         const { page } = entry;
+        // The best-ranked text hit under an anchor gives its excerpt; a
+        // heading hit holds its slot until a passage arrives.
+        const byAnchor = new Map<string, { text: string; passage: boolean }>();
+
+        for (const hit of hits) {
+            const anchor = anchorOf(hit.url);
+            const held = byAnchor.get(anchor);
+
+            if (hit.type === 'text') {
+                if (!held?.passage) {
+                    byAnchor.set(anchor, { text: hit.content, passage: true });
+                }
+            } else if (!held) {
+                byAnchor.set(anchor, { text: '', passage: false });
+            }
+        }
+
+        if (byAnchor.size === 0) {
+            byAnchor.set('', {
+                text: entry.description || entry.firstPassage.values().next().value || '',
+                passage: false,
+            });
+        }
+
+        const sections = [...byAnchor]
+            .slice(0, MAX_SECTIONS)
+            .map(([anchor, { text }]): DocsSearchSection => ({
+                url: anchor ? `${page.url}#${anchor}` : page.url,
+                path: entry.paths.get(anchor) ?? [],
+                excerpt: excerptOf(text || fallbackText(entry, anchor), query, EXCERPT_LENGTH),
+            }));
+        const [best] = sections;
+        const bestAnchor = best ? anchorOf(best.url) : '';
 
         results.push({
             title: page.data.title,
-            url: anchor ? `${page.url}#${anchor}` : page.url,
+            url: best?.url ?? page.url,
             twin: `${page.url}.md`,
             section: entry.section,
-            heading: entry.headings.get(anchor) ?? null,
-            excerpt: excerptOf(text, query),
+            heading: entry.headings.get(bestAnchor) ?? null,
+            excerpt: best?.excerpt ?? '',
+            sections,
         });
         current = undefined;
     };
@@ -194,9 +263,9 @@ export const searchDocs = async (
 
             const entry = pages.get(record.url);
 
-            current = entry ? { entry } : undefined;
-        } else if (current && !current.best) {
-            current.best = record;
+            current = entry ? { entry, hits: [] } : undefined;
+        } else {
+            current?.hits.push(record);
         }
     }
 
