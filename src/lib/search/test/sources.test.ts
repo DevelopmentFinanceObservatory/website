@@ -301,10 +301,11 @@ test('an event from a superseded answer changes no part', () => {
     assert.deepEqual(stale.parts[0].sources, [kenya[1]]);
 });
 
-test('a restored placeholder part takes the fresh response sources and drops the old sources', () => {
+test('a restored placeholder part takes the fresh response source menu and drops the old one', () => {
     const body = JSON.parse(JSON.stringify(fixtures['two-part-ambiguous']));
 
     body.parts[1].sources = [kenya[1]];
+    body.parts[1].dataset_options = [legacy()];
 
     const prior = resolution(body).parts;
     const fresh = JSON.parse(JSON.stringify(fixtures['two-part-ambiguous']));
@@ -315,12 +316,14 @@ test('a restored placeholder part takes the fresh response sources and drops the
     const restored = restorePlaceholderParts(resolution(fresh), prior, prior.length);
 
     assert.deepEqual(restored.parts[1].sources, [kenya[2]]);
+    assert.deepEqual(restored.parts[1].dataset_options ?? [], []);
 
     fresh.parts[1].sources = undefined;
-    assert.equal(
-        restorePlaceholderParts(resolution(fresh), prior, prior.length).parts[1].sources,
-        undefined,
-    );
+
+    const emptied = restorePlaceholderParts(resolution(fresh), prior, prior.length).parts[1];
+
+    assert.equal(emptied.sources, undefined);
+    assert.deepEqual(partSourceRows(emptied), []);
 });
 
 test('Refine lists source rows only while no source token shows', () => {
