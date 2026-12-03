@@ -5,6 +5,7 @@
  * held card.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import type { SlotPin } from '../../chat/apisShares.ts';
@@ -20,6 +21,7 @@ import {
     LIVE_CLIENT_CODES,
     LIVE_REFRESH_CONCURRENCY,
     liveCardFailure,
+    embedCardsOf,
     faceCaveatsOf,
     liveFailureKind,
     type LiveCardOutcome,
@@ -651,6 +653,34 @@ test('an error answer carries what the back end said about retrying', async () =
         stored: { status: 'error', code: 'release_mismatch', retryable: true },
         plain: { status: 'error', code: 'recipe_missing' },
     });
+});
+
+test('an embed draws a combined-reporters caveat on the card face', () => {
+    const input = JSON.parse(
+        readFileSync(
+            new URL('./fixtures/descriptions/description-computed-quotient.json', import.meta.url),
+            'utf8',
+        ),
+    ).input;
+    const combined = {
+        kind: 'reporters_combined',
+        text: 'France and Germany report as one reporter.',
+    };
+    const description = { ...input, caveats: [...input.caveats, combined] };
+    const withCaveat = {
+        ...saved,
+        widgets: saved.widgets.map((widget) =>
+            widget.kind !== 'text' && widget.id === 'cmp_chart'
+                ? { ...widget, info: { ...widget.info!, description } }
+                : widget,
+        ),
+    };
+    const view = sharedViewOf({ ...row('card', null), data: withCaveat });
+    const faces = embedCardsOf(view)
+        .filter((widget) => widget.kind !== 'text')
+        .map((widget) => faceCaveatsOf(widget.info));
+
+    assert.ok(faces.flat().includes(combined.text));
 });
 
 test('a card names what its data left out wherever it is shown', () => {
