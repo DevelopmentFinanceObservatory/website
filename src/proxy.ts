@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { dataPageNoindex, NOINDEX_HEADER } from '@/lib/crawl';
+import { docsCorpusSetting, docsUnconfiguredResponse } from '@/lib/docs/source/setting';
 import { isGraphExplorerPath, withRequestPath } from '@/lib/graphExplorer/signIn';
 import { isDocsPath, markdownTwinPath, prefersMarkdown } from '@/lib/proxy/markdownAccept';
 import { issueVisitorCookie, secureCookieFor } from '@/lib/proxy/visitor';
@@ -31,10 +32,17 @@ const dataPage = (request: NextRequest) => {
  * rewritten to the twin's URL (markdownTwinPath); that answer keeps the
  * `Vary` and is `private, no-store`, so no cache serves it for the page.
  * The HTML answer carries Next's own `Vary` list, which replaces the proxy's,
- * and Next's `no-store`, so no shared cache keeps it either.
+ * and Next's `no-store`, so no shared cache keeps it either. With no docs
+ * corpus set, a corpus page answers 503 (docsUnconfiguredResponse).
  */
 const docsPage = (request: NextRequest) => {
     const twin = markdownTwinPath(request.nextUrl.pathname);
+
+    if (twin !== null && !docsCorpusSetting()) {
+        const unavailable = docsUnconfiguredResponse();
+
+        return new NextResponse(unavailable.body, unavailable);
+    }
     const negotiated =
         twin !== null &&
         (request.method === 'GET' || request.method === 'HEAD') &&

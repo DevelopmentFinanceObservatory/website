@@ -77,7 +77,7 @@ const nextConfig: NextConfig = {
     // same file the docs corpus was built from (src/app/docs-md). A section's
     // /docs/<section>/llms-full.txt joins its twins (src/app/docs-llms-full).
     // A docs file such as a skill's zip is served by src/app/docs-files from
-    // the live corpus version, ahead of any copy in public/.
+    // the live corpus version.
     async rewrites() {
         return {
             beforeFiles: [{ source: '/docs/:path*.zip', destination: '/docs-files/:path*.zip' }],

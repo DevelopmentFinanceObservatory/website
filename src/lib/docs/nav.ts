@@ -1,68 +1,50 @@
-import manifest from '@/content/dfo-docs/manifest.json';
-
 import { docsHref } from './href.ts';
 
 /**
- * The docs' top-level sections as site menu entries — the header's Docs
- * dropdown and the footer's Docs column — read from the pinned dfo-docs nav
- * tree, so the menus follow the corpus. No filesystem access, so client
- * components can import it (corpus.ts is the server side).
+ * The docs pages the site links to from outside the docs: the header's Docs
+ * dropdown, the footer's Docs column, the Build tools boxes, the API keys
+ * panel and the /llms.txt preface. These are the paths dfo-docs lists in
+ * `required-pages.yaml`, and its build refuses a corpus that lacks one, so
+ * these links cannot break. Add a path there before linking to it here.
+ *
+ * The list is static, so the root layout never reads the corpus and a corpus
+ * outage costs only /docs. It imports nothing beyond href.ts, so client
+ * components can use it.
  */
+const LINKED_DOCS_PATHS = [
+    '',
+    'mcp/connect',
+    'get-started/get-data',
+    'build/share',
+    'data/where-the-numbers-come-from',
+    'skills/what-a-skill-is',
+    'tools/oda-reader',
+    'about/cite-and-licence',
+    'api/quickstart',
+    'build/embed',
+    'build/api-keys',
+    'api/conventions',
+    'build/use-data-in-code',
+    'mcp/what-you-can-ask',
+    'skills/use-in-your-agent',
+] as const;
 
-type NavNode = { id: string; title: string; kind: string; page_id?: string; children?: NavNode[] };
+export type LinkedDocsPath = (typeof LINKED_DOCS_PATHS)[number];
 
-type PageRef = { id: string; path: string };
+/** The site URL of a docs page the site may link to from outside the docs. */
+export const linkedDocsHref = (path: LinkedDocsPath): string => docsHref(path);
 
-const pagePath = new Map((manifest.pages as PageRef[]).map((page) => [page.id, page.path]));
+/** Every docs page the site may link to from outside the docs, as site URLs. */
+export const LINKED_DOCS_HREFS: readonly string[] = LINKED_DOCS_PATHS.map(docsHref);
 
-// A section links to its own page; a group without one, to its first page.
-const firstPage = (node: NavNode): string | undefined =>
-    node.kind === 'group'
-        ? (node.page_id ?? node.children?.map(firstPage).find(Boolean))
-        : node.kind === 'external'
-          ? undefined
-          : node.id;
-
-const sectionHref = (node: NavNode): string | undefined => {
-    const id = firstPage(node);
-    const path = id === undefined ? undefined : pagePath.get(id);
-
-    return path === undefined ? undefined : docsHref(path);
-};
-
-export const DOCS_MENU: { label: string; href: string }[] = (manifest.nav as NavNode[]).flatMap(
-    (node) => {
-        const href = sectionHref(node);
-
-        return href === undefined ? [] : [{ label: node.title, href }];
-    },
-);
-
-/**
- * The link to the docs page `pageId`. Throws when the corpus has no such page,
- * so a corpus change fails the build.
- */
-export const docsPageHref = (pageId: string): string => {
-    const path = pagePath.get(pageId);
-    if (path === undefined) throw new Error(`No docs page ${pageId}`);
-
-    return docsHref(path);
-};
-
-const holds = (node: NavNode, pageId: string): boolean =>
-    node.id === pageId ||
-    node.page_id === pageId ||
-    (node.children?.some((child) => holds(child, pageId)) ?? false);
-
-/**
- * The link to the top-level docs section that holds `pageId`. Found by a page
- * inside the section, so renaming the section's heading cannot break it. Throws
- * when no section holds the page, so a corpus change fails the build.
- */
-export const docsSectionHref = (pageId: string): string => {
-    const section = (manifest.nav as NavNode[]).find((node) => holds(node, pageId));
-    const href = section && sectionHref(section);
-    if (href === undefined) throw new Error(`No docs section holds page ${pageId}`);
-
-    return href;
-};
+/** The docs' top-level sections, each opening one of its pages. */
+export const DOCS_MENU: { label: string; href: string }[] = [
+    { label: 'Home', href: linkedDocsHref('') },
+    { label: 'AI assistants (MCP)', href: linkedDocsHref('mcp/connect') },
+    { label: 'Get started', href: linkedDocsHref('get-started/get-data') },
+    { label: 'Build with the DFO', href: linkedDocsHref('build/share') },
+    { label: 'Data', href: linkedDocsHref('data/where-the-numbers-come-from') },
+    { label: 'Skills', href: linkedDocsHref('skills/what-a-skill-is') },
+    { label: 'Python packages', href: linkedDocsHref('tools/oda-reader') },
+    { label: 'About', href: linkedDocsHref('about/cite-and-licence') },
+];

@@ -1,7 +1,7 @@
 /**
  * /llms.txt, the llms-full files, the twin route and their request log, over
- * the fixture corpus. The preface's links are checked against the real
- * corpus's twin list, fixtures/urls.json.
+ * the fixture corpus. The preface links only to the twins of pages dfo-docs
+ * keeps in every corpus (LINKED_DOCS_HREFS).
  */
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,11 +11,10 @@ import test from 'node:test';
 
 import '../../../test/serverModules.ts';
 
-import urls from '../../test/fixtures/urls.json' with { type: 'json' };
-
 process.env.DOCS_CORPUS_DIR = path.join(import.meta.dirname, '../../test/fixtures/corpus');
 
 const { LLMS_PREFACE } = await import('../preface');
+const { LINKED_DOCS_HREFS } = await import('../../nav');
 const { docsCorpus, docsTwin, openDocsCorpus } = await import('../../source/source');
 const { orderedPages } = await import('../build');
 const index = await import('@/app/llms.txt/route');
@@ -45,13 +44,14 @@ const logged = async (run: () => Promise<unknown>): Promise<Record<string, unkno
     return lines.map((line) => JSON.parse(line) as Record<string, unknown>);
 };
 
-test('the preface links only to pages of the corpus', () => {
-    const links = [...LLMS_PREFACE.matchAll(/\]\((\/docs[^)]*)\)/g)].map((match) => match[1]);
+test('the preface links only to twins of pages every corpus keeps', () => {
+    const links = [...LLMS_PREFACE.matchAll(/\]\((\/docs[^)]*)\)/g)].map((match) => match[1] ?? '');
 
     assert.ok(links.length > 0);
 
     for (const link of links) {
-        assert.ok(urls.twins.includes(link), link);
+        assert.ok(link.endsWith('.md'), link);
+        assert.ok(LINKED_DOCS_HREFS.includes(link.replace(/\.md$/, '')), link);
     }
 });
 

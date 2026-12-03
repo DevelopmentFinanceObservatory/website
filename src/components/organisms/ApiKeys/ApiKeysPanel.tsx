@@ -13,7 +13,7 @@ import type { ApiKeysData, KeyIssued } from './state';
 import Button from '@/components/atoms/Button/Button';
 import UsageMeter from '@/components/atoms/UsageMeter/UsageMeter';
 import Modal from '@/components/molecules/Modal/Modal';
-import { docsHref } from '@/lib/docs/href';
+import { linkedDocsHref } from '@/lib/docs/nav';
 
 type ApiKeysPanelProps = {
     open: boolean;
@@ -185,7 +185,7 @@ const ApiKeysPanel = ({ open, onOpenChange }: ApiKeysPanelProps) => {
                             all your keys. See{' '}
                             <Link
                                 className={styles.link}
-                                href={docsHref('build/api-keys')}
+                                href={linkedDocsHref('build/api-keys')}
                                 // Docs pages render per request (isDocsHref).
                                 prefetch={false}
                             >

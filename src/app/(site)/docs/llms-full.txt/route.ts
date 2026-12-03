@@ -1,5 +1,5 @@
 import { llmsFullAll } from '@/lib/docs/llms/build';
-import { textResponse } from '@/lib/docs/llms/log';
+import { docsRoute, textResponse } from '@/lib/docs/llms/log';
 import { docsCorpus } from '@/lib/docs/source/source';
 
 // /llms-full.txt under /docs, where agents also ask for it. A route of its
@@ -7,5 +7,6 @@ import { docsCorpus } from '@/lib/docs/source/source';
 // reaches the request log.
 export const dynamic = 'force-dynamic';
 
-export const GET = async (request: Request) =>
-    textResponse(request, llmsFullAll(await docsCorpus()));
+export const GET = docsRoute(async (request: Request) =>
+    textResponse(request, llmsFullAll(await docsCorpus())),
+);

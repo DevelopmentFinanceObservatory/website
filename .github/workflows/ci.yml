@@ -105,12 +105,15 @@ jobs:
                   PGPASSWORD: postgres
               run: pnpm test:studio-replay
 
-            # Every docs URL the site must keep answering (e2e/docs/urls.test.ts),
-            # against the standalone server of the build above with the
-            # vendored corpus. The environment satisfies src/instrumentation.ts
-            # and reaches nothing: the search API and database addresses are a
-            # closed localhost port. The standalone server serves .next/static
-            # and public/ from beside it, as deploy/Dockerfile copies them.
+            # Every docs URL of the fixture corpus (e2e/docs/urls.test.ts),
+            # against the standalone server of the build above serving that
+            # corpus through DOCS_CORPUS_DIR. The published URL set is guarded
+            # in dfo-docs, whose publish refuses a version that drops a live
+            # page or a page in required-pages.yaml. The environment satisfies
+            # src/instrumentation.ts and reaches nothing: the search API and
+            # database addresses are a closed localhost port. The standalone
+            # server serves .next/static and public/ from beside it, as
+            # deploy/Dockerfile copies them.
             - name: Docs URLs
               run: |
                   for dir in .next/static public; do
@@ -126,6 +129,7 @@ jobs:
                     DATABASE_URL=postgresql://docs:docs@127.0.0.1:9/docs \
                     BETTER_AUTH_SECRET="$(openssl rand -base64 32)" BETTER_AUTH_URL="$origin" \
                     API_KEYS_ENABLED=false VISITOR_LIMITS_ENABLED=false \
+                    DOCS_CORPUS_DIR="$PWD/src/lib/docs/test/fixtures/corpus" \
                     node .next/standalone/server.js > "$log" 2>&1 &
                   server=$!
                   trap 'kill "$server"' EXIT

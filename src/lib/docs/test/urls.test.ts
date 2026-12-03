@@ -2,8 +2,8 @@
  * Every docs URL in fixtures/corpus-urls.json answers as listed when the site
  * serves the fixture corpus: each page and each file with a 200, each Markdown
  * twin with a 200 in text/markdown, and each redirect, of a page or of its
- * twin, with a 308 to its target. e2e/docs checks the full list, fixtures/urls.json, on a running
- * build over a real corpus.
+ * twin, with a 308 to its target. e2e/docs checks the same list on a running
+ * build serving the fixture corpus.
  *
  * `answer` follows the site's routing in the order `next start` applies it:
  * redirects, files under public/, rewrites, then the docs routes. A change to
@@ -29,6 +29,7 @@ const { getPathMatch } = await import('next/dist/shared/lib/router/utils/path-ma
 const { prepareDestination } =
     await import('next/dist/shared/lib/router/utils/prepare-destination.js');
 const { docsHref } = await import('@/lib/docs/href');
+const { LINKED_DOCS_HREFS } = await import('@/lib/docs/nav');
 const { docsCorpus } = await import('@/lib/docs/source/source');
 const twinRoute = await import('@/app/docs-md/[[...slug]]/route');
 const fileRoute = await import('@/app/docs-files/[...path]/route');
@@ -163,6 +164,13 @@ test('every docs page answers', async () => {
     }
 });
 
+test('every page the site links to from outside the docs is in the fixture list', () => {
+    assert.deepEqual(
+        LINKED_DOCS_HREFS.filter((href) => !urls.pages.includes(href)),
+        [],
+    );
+});
+
 test('every Markdown twin answers in text/markdown', async () => {
     assert.ok(urls.twins.length > 0);
 
@@ -209,4 +217,23 @@ test('the files route answers 404 to any name that is not a plain path ending .z
 
         assert.equal(response.status, 404, JSON.stringify(segments));
     }
+});
+
+test('with no corpus set, the twin and file routes answer 503', async (t) => {
+    const dir = process.env.DOCS_CORPUS_DIR;
+
+    delete process.env.DOCS_CORPUS_DIR;
+    t.after(() => {
+        process.env.DOCS_CORPUS_DIR = dir;
+    });
+
+    const twin = await twinRoute.GET(new Request('http://localhost/docs-md'), {
+        params: Promise.resolve({ slug: undefined }),
+    });
+    const file = await fileRoute.GET(
+        new Request('http://localhost/docs-files/skills/oda-measures.zip'),
+        { params: Promise.resolve({ path: ['skills', 'oda-measures.zip'] }) },
+    );
+
+    assert.deepEqual([twin.status, file.status], [503, 503]);
 });
