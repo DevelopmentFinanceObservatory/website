@@ -1110,9 +1110,8 @@ export const SearchSentenceHeading = ({
 
             const partRow = parts[partIndex]?.part;
             // Rows from `sources` replace the menu built from the provenance facet options;
-            // those options fill the sentence's source slot. A part whose list holds no
-            // row to pick keeps the facet menu, and the `dataset_options` rows only when it has
-            // no list at all.
+            // those options fill the sentence's source slot. A part with no list keeps the
+            // facet menu, and the `dataset_options` rows.
             const usesSources = listsSources(partRow);
             const sourceRows = partSourceRows(partRow);
             const optionRows = partSources(partRow) ? [] : sourceRows;
@@ -1684,13 +1683,16 @@ export const SearchSentenceHeading = ({
 
         if (token.axis === 'source') {
             // Every part's rows, a group per part: a pick re-asks that part. Where a part lists
-            // a pickable `sources` row, its rows replace the shared menu built from the
-            // provenance facet options, which fill the sentence's source slot.
+            // a `sources` list, its rows replace the shared menu built from the provenance
+            // facet options, which fill the sentence's source slot.
             const sourceGroups = sourceRowGroups(parts, partCount);
             const sharedSources = parts.some((part) => listsSources(part.part));
             const sourceOptions = sharedSources ? [] : sourceSlotOptions(representative);
 
-            if (sourceOptions.length === 0 && !sourceGroups.some((g) => g.rows.some(isPickable))) {
+            if (
+                sourceOptions.length === 0 &&
+                !sourceGroups.some((g) => sourceMenuHasChoice(0, g.rows))
+            ) {
                 return aboutPanel(index, token, representative);
             }
             const sourceSlot =
