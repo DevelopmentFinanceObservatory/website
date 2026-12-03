@@ -44,6 +44,7 @@ const SearchCards = ({
     onEditParsed,
     onPickDatasetOption,
     editPostInFlight,
+    editable,
     onStudio,
     question,
 }: {
@@ -57,6 +58,9 @@ const SearchCards = ({
     onPickDatasetOption: (partIndex: number, row: SourceRow) => void;
     // An edit post is in flight: a row that posts as sent waits for its response.
     editPostInFlight: boolean;
+    // The run can post an edit (useSearchRun's `editable`); the match picker is disabled
+    // otherwise.
+    editable: boolean;
     // Hands the question and the datasets on screen to Studio (DataSearch's
     // openStudio), shown by the no_data Studio callout's button.
     onStudio: () => void;
@@ -85,6 +89,7 @@ const SearchCards = ({
                                     type="button"
                                     className={styles.card}
                                     style={{ '--i': index } as React.CSSProperties}
+                                    disabled={!editable}
                                     onClick={() => {
                                         const posted = entityChoicePart(option);
 
