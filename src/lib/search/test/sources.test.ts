@@ -163,12 +163,40 @@ test('only a dataset_options row folds an in-flight edit onto its request', () =
     assert.equal(optionRow.foldsEdits, true);
 });
 
-test('a part lists its sources only when the list holds a row to pick', () => {
+const allGreyed: PartSource[] = [
+    { ...kenya[0], key: 'provenance/A', reason: 'facet_not_available' },
+    { ...kenya[0], key: 'provenance/B', reason: 'measure_not_published' },
+];
+
+test('a part lists its sources whenever the list is non-empty, greyed rows included', () => {
     assert.equal(listsSources({ sources: kenya }), true);
-    assert.equal(listsSources({ sources: [kenya[0], kenya[1]] }), false);
+    // An all-greyed list lists, with or without facet options (dataset_options) beside it.
+    assert.equal(listsSources({ sources: allGreyed }), true);
+    assert.equal(listsSources({ sources: allGreyed, dataset_options: [legacy()] }), true);
     assert.equal(listsSources({ dataset_options: [legacy()] }), false);
     assert.equal(listsSources({}), false);
     assert.equal(listsSources(null), false);
+});
+
+test('a multi-part answer whose rows are all greyed still opens its shared source menu', () => {
+    const parts = [
+        { index: 0, variableText: 'ODA', part: { sources: allGreyed } },
+        { index: 1, variableText: 'GNI', part: { sources: allGreyed } },
+    ];
+    const groups = sourceRowGroups(parts, 2);
+
+    assert.equal(
+        parts.some((part) => listsSources(part.part)),
+        true,
+    );
+    assert.equal(
+        groups.some((group) => sourceMenuHasChoice(0, group.rows)),
+        true,
+    );
+    assert.equal(
+        groups.some((group) => group.rows.some(isPickable)),
+        false,
+    );
 });
 
 test('sourceMenuHasChoice opens for a row other than the answer own', () => {
