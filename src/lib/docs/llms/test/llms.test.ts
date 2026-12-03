@@ -4,6 +4,8 @@
  * corpus's twin list, fixtures/urls.json.
  */
 import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -14,7 +16,8 @@ import urls from '../../test/fixtures/urls.json' with { type: 'json' };
 process.env.DOCS_CORPUS_DIR = path.join(import.meta.dirname, '../../test/fixtures/corpus');
 
 const { LLMS_PREFACE } = await import('../preface');
-const { docsCorpus, docsTwin } = await import('../../source/source');
+const { docsCorpus, docsTwin, openDocsCorpus } = await import('../../source/source');
+const { orderedPages } = await import('../build');
 const index = await import('@/app/llms.txt/route');
 const full = await import('@/app/llms-full.txt/route');
 const section = await import('@/app/docs-llms-full/[section]/route');
@@ -115,4 +118,28 @@ test('each read writes one log line with path, agent class and status', async ()
             { path: '/docs/missing.md', agent: 'browser', status: 404 },
         ],
     );
+});
+
+test('an external package keeps its nav position', async (t) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'docs-llms-'));
+
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    cpSync(process.env.DOCS_CORPUS_DIR!, dir, { recursive: true });
+    writeFileSync(
+        path.join(dir, 'tools/meta.json'),
+        JSON.stringify({
+            title: 'Python packages',
+            pages: ['external:[pydeflate](https://jm-rivera.github.io/pydeflate/)', '(oda)'],
+        }),
+    );
+
+    const tools = orderedPages(await openDocsCorpus(dir))
+        .map((page) => page.url)
+        .filter((url) => url.startsWith('/docs/tools/'));
+
+    assert.deepEqual(tools, [
+        '/docs/tools/pydeflate',
+        '/docs/tools/oda-reader',
+        '/docs/tools/oda-reader/getting-started',
+    ]);
 });
