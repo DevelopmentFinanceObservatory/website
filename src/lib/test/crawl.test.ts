@@ -129,7 +129,6 @@ test('crawlers may fetch the noindex routes and not the routes for programs', ()
         '/mcp',
         '/api/v1/datasets',
         '/codes/not_found',
-        '/openapi.json',
         '/s/abc/download',
         '/s/abc/download?part=2',
         '/s/abc/download/preparing',
@@ -137,6 +136,8 @@ test('crawlers may fetch the noindex routes and not the routes for programs', ()
         assert.equal(blocked(path), true, path);
     }
 
+    assert.equal(blocked('/openapi.json'), false);
+    assert.ok([[robots().rules].flat()[0]?.allow].flat().includes('/openapi.json'));
     assert.equal(robots().sitemap, 'https://developmentfinance.org/sitemap.xml');
 });
 

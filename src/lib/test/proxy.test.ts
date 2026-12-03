@@ -138,3 +138,53 @@ test('a flagged Studio page answers 307 without the flag and sets the variant co
     assert.match(setCookie(local), /studio_variant=classic/);
     assert.doesNotMatch(setCookie(local), /studio_variant=[^,]*; Secure/i);
 });
+
+test('a docs page answers by Accept: Markdown is rewritten to the twin, every answer varies', () => {
+    const page = { 'sec-fetch-dest': 'document' };
+    const rewrite = (response: Response) => response.headers.get('x-middleware-rewrite');
+    const rows: [string, string | null, string | null, string[]][] = [
+        [
+            '/docs/build/api-keys',
+            'text/markdown',
+            'https://developmentfinance.org/docs/build/api-keys.md',
+            ['GET', 'HEAD'],
+        ],
+        [
+            '/docs',
+            'text/markdown, text/html;q=0.8',
+            'https://developmentfinance.org/docs.md',
+            ['GET'],
+        ],
+        ['/docs/build/api-keys', 'text/html,*/*;q=0.8', null, ['GET']],
+        ['/docs', '*/*', null, ['GET']],
+        ['/docs', null, null, ['GET']],
+        ['/docs/build/api-keys.md', 'text/markdown', null, ['GET']],
+        ['/docs/build.zip', 'text/markdown', null, ['GET']],
+    ];
+
+    for (const [path, accept, target, methods] of rows) {
+        for (const method of methods) {
+            const headers: Record<string, string> = accept ? { ...page, accept } : page;
+            const response = proxy(
+                new NextRequest(`https://developmentfinance.org${path}`, { method, headers }),
+            );
+
+            assert.equal(rewrite(response), target, `${method} ${path} ${accept}`);
+            assert.match(response.headers.get('vary') ?? '', /Accept/, path);
+        }
+    }
+
+    const post = proxy(
+        new NextRequest('https://developmentfinance.org/docs', {
+            method: 'POST',
+            headers: { accept: 'text/markdown' },
+        }),
+    );
+
+    assert.equal(rewrite(post), null);
+
+    const other = proxy(request('/about', { ...page, accept: 'text/markdown' }));
+
+    assert.equal(rewrite(other), null);
+    assert.equal(other.headers.get('vary'), null);
+});
