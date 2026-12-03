@@ -16,16 +16,20 @@ import {
     type PartSource,
     type PartSources,
     type Resolution,
+    type SourceGreyReason,
 } from './types.ts';
 
 /** Why a greyed row offers no pick, as the reader says it. A code not named here reads as the
  *  general case. */
-const REASONS: Record<string, string> = {
+const REASONS: Record<SourceGreyReason, string> = {
+    source_excluded: 'Left out by your question',
     role_not_published: 'Publishes no figure for this provider or recipient',
     no_counterpart: 'Has no counterpart for part of this question',
     not_declared: 'Does not declare part of this question',
     measure_not_published: 'Does not publish the measure asked for',
+    facet_not_available: 'Holds no figures in the unit, method or source asked for',
     no_data: 'No data for this question',
+    mint_failed: 'Cannot be offered right now',
 };
 
 const UNKNOWN_REASON = 'Cannot answer this question';
@@ -40,7 +44,7 @@ const CAVEATS: Record<string, string> = {
 };
 
 export const sourceReasonLabel = (code: string | null | undefined): string =>
-    (code && REASONS[code]) || UNKNOWN_REASON;
+    (code && Object.hasOwn(REASONS, code) && REASONS[code as SourceGreyReason]) || UNKNOWN_REASON;
 
 export const sourceCaveatLabel = (code: string): string | null => CAVEATS[code] ?? null;
 
@@ -145,10 +149,11 @@ export const noDataSourceRows = (part: Part | null | undefined): SourceRow[] => 
           }));
 };
 
-/** Whether the part's own menu lists its `sources`: the list holds a row to pick. A part whose
- *  list holds none keeps the menu built from its provenance facet options. */
+/** Whether the part's own menu lists its `sources`: the list is non-empty, its rows pickable or
+ *  greyed alike, since the API builds it from the same provenance facet options the facet menu
+ *  would offer. Only a part with no list (an older API) keeps the facet menu. */
 export const listsSources = (part: Pick<Part, 'sources' | 'dataset_options'> | null | undefined) =>
-    partSources(part) != null && partSourceRows(part).some(isPickable);
+    partSources(part) != null;
 
 /** Whether a source menu has anything to show: another source of the answer's own facets, or
  *  a row other than the answer's own. With neither, the menu does not open. */
