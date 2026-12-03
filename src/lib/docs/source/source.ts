@@ -39,15 +39,34 @@ import { blocksAsMarkdown, rewriteTwinLinks } from './twin.ts';
  * files change.
  */
 
-const frontmatterSchema = pageSchema.extend({
-    id: z.string(),
-    kind: z.enum(['page', 'skill', 'external']).default('page'),
-    external_url: z.url({ protocol: /^https?$/ }).optional(),
-    source_repo: z.string().optional(),
-    source_path: z.string().optional(),
-    source_commit: z.string().optional(),
-    last_modified: z.string().optional(),
-});
+// An essay without a calendar `date` (contract "Essays") fails the schema.
+// local-md then leaves the page out, and the docs pointer refuses a version
+// with fewer pages than .md files (pointer.ts), so the site keeps serving the
+// version before it.
+const frontmatterSchema = pageSchema
+    .extend({
+        id: z.string(),
+        kind: z.enum(['page', 'skill', 'external']).default('page'),
+        external_url: z.url({ protocol: /^https?$/ }).optional(),
+        source_repo: z.string().optional(),
+        source_path: z.string().optional(),
+        source_commit: z.string().optional(),
+        last_modified: z.string().optional(),
+        template: z.enum(['essay', 'essay-index']).optional(),
+        date: z.iso.date().optional(),
+        author: z.string().trim().min(1).optional(),
+        tags: z.array(z.string().trim().min(1)).optional(),
+        status: z.literal('draft').optional(),
+    })
+    .superRefine((frontmatter, context) => {
+        if (frontmatter.template === 'essay' && frontmatter.date === undefined) {
+            context.addIssue({
+                code: 'custom',
+                path: ['date'],
+                message: 'an essay needs a date (YYYY-MM-DD)',
+            });
+        }
+    });
 
 export type DocsFrontmatter = z.infer<typeof frontmatterSchema>;
 

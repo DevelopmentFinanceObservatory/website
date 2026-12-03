@@ -2,10 +2,12 @@ import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 
 import Docs from '@/components/organisms/Docs/Docs';
+import DocsEssayIndex from '@/components/organisms/DocsShell/DocsEssayIndex';
 import DocsShell from '@/components/organisms/DocsShell/DocsShell';
 import DocsShellPage from '@/components/organisms/DocsShell/DocsShellPage';
 import { docsHref } from '@/lib/docs/href';
 import { docsLayout } from '@/lib/docs/layout/current';
+import { ESSAYS_FEED_URL, essays, essaysFeedServed } from '@/lib/docs/source/essays';
 import { docsCorpus } from '@/lib/docs/source/source';
 
 type DocsPageProps = { params: Promise<{ slug: string[] }> };
@@ -26,7 +28,15 @@ export const generateMetadata = async ({ params }: DocsPageProps): Promise<Metad
     return {
         title: corpus.titleOf(page),
         description: page.data.description,
-        alternates: { types: { 'text/markdown': `${page.url}.md` } },
+        alternates: {
+            types: {
+                'text/markdown': `${page.url}.md`,
+                ...(page.data.frontmatter.template === 'essay-index' &&
+                    essaysFeedServed(process.env.DOCS_FUMADOCS) && {
+                        'application/rss+xml': ESSAYS_FEED_URL,
+                    }),
+            },
+        },
     };
 };
 
@@ -52,7 +62,11 @@ const DocsPage = async ({ params }: DocsPageProps) => {
     if ((await docsLayout()) === 'fumadocs') {
         return (
             <DocsShell corpus={corpus}>
-                <DocsShellPage page={page} />
+                {page.data.frontmatter.template === 'essay-index' ? (
+                    <DocsEssayIndex page={page} essays={essays(corpus)} />
+                ) : (
+                    <DocsShellPage page={page} />
+                )}
             </DocsShell>
         );
     }

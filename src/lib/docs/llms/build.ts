@@ -66,7 +66,13 @@ const oneLine = (text: string | undefined): string => (text ?? '').replace(/\s+/
 const entry = (page: DocsSourcePage): string => {
     const description = oneLine(page.data.description);
 
-    return `- [${page.data.title}](${SITE_ORIGIN}${twinPath(page)})${description ? `: ${description}` : ''}`;
+    // An unfinished essay (status: draft) says so, as the docs pages do.
+    const draft =
+        page.data.frontmatter.template === 'essay' && page.data.frontmatter.status === 'draft'
+            ? 'Draft: '
+            : '';
+
+    return `- ${draft}[${page.data.title}](${SITE_ORIGIN}${twinPath(page)})${description ? `: ${description}` : ''}`;
 };
 
 const sectionTitle = (corpus: DocsCorpus, slug: string, pages: DocsSourcePage[]): string =>
