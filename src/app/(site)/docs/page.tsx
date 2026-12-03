@@ -2,9 +2,10 @@ import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 
 import Docs from '@/components/organisms/Docs/Docs';
+import DocsHome from '@/components/organisms/DocsShell/DocsHome';
 import DocsShell from '@/components/organisms/DocsShell/DocsShell';
-import DocsShellPage from '@/components/organisms/DocsShell/DocsShellPage';
 import { docsHref } from '@/lib/docs/href';
+import { logDocsHomeMissing, resolveDocsHome } from '@/lib/docs/layout/home';
 import { docsLayout } from '@/lib/docs/layout/current';
 import { docsCorpus } from '@/lib/docs/source/source';
 
@@ -16,8 +17,10 @@ export const metadata: Metadata = {
 // Rendered per request from the live corpus version (see [...slug]/page.tsx).
 export const dynamic = 'force-dynamic';
 
-// The corpus home (its index.md), or the page a `""` redirect names.
-const DocsHome = async () => {
+// The corpus home (its index.md), or the page a `""` redirect names. The
+// Fumadocs layout draws its own home (DocsHome) from the corpus home's
+// opening and the pages it links to.
+const DocsIndexPage = async () => {
     const corpus = await docsCorpus();
     const moved = corpus.redirect('');
 
@@ -36,9 +39,13 @@ const DocsHome = async () => {
     // classic shell with a Fumadocs page after a DOCS_FUMADOCS or cookie
     // change. Fumadocs holds the page in its own <main>.
     if ((await docsLayout()) === 'fumadocs') {
+        const home = resolveDocsHome(corpus);
+
+        logDocsHomeMissing(corpus.version, home.missing);
+
         return (
             <DocsShell corpus={corpus}>
-                <DocsShellPage page={page} />
+                <DocsHome home={home} page={page} />
             </DocsShell>
         );
     }
@@ -50,4 +57,4 @@ const DocsHome = async () => {
     );
 };
 
-export default DocsHome;
+export default DocsIndexPage;

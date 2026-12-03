@@ -380,6 +380,12 @@
     }
 }
 
+/* ---- Docs home (DocsHome) ------------------------------------------------
+   The MCP panel sets the address under its text and links. */
+[data-docs-scope] .docs-home-connect .docs-address {
+    margin-block: 0;
+}
+
 /* ---- Open menu (DocsPageActions) ----------------------------------------
    The menu portals to <body>, outside the wrapper, where the site's own link
    and button rules apply; these rules are unlayered so they win. Its
