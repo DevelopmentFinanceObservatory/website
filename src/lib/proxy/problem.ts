@@ -183,7 +183,7 @@ export const rateLimitedProblem = (
 ): Response => limitedProblem(verdict, headers, scope);
 
 /** The docs page on API keys, which a cookieless refusal links. */
-export const API_KEYS_DOCS_PATH = linkedDocsHref('build/api-keys');
+export const API_KEYS_DOCS_PATH = linkedDocsHref('build/keys-and-limits');
 
 const count = new Intl.NumberFormat('en-GB');
 

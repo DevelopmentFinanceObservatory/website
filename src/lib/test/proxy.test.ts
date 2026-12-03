@@ -36,7 +36,7 @@ test('the matcher runs on pages', () => {
         '/data?q=debt',
         '/graph-explorer',
         '/graph-explorer/seed',
-        '/docs/build/api-keys',
+        '/docs/build/keys-and-limits',
         '/studio/abc',
         '/s/abc',
         '/apiary',
@@ -146,9 +146,9 @@ test('a docs page answers by Accept: Markdown is rewritten to the twin, every an
     const rewrite = (response: Response) => response.headers.get('x-middleware-rewrite');
     const rows: [string, string | null, string | null, string[]][] = [
         [
-            '/docs/build/api-keys',
+            '/docs/build/keys-and-limits',
             'text/markdown',
-            'https://developmentfinance.org/docs/build/api-keys.md',
+            'https://developmentfinance.org/docs/build/keys-and-limits.md',
             ['GET', 'HEAD'],
         ],
         [
@@ -157,10 +157,10 @@ test('a docs page answers by Accept: Markdown is rewritten to the twin, every an
             'https://developmentfinance.org/docs.md',
             ['GET'],
         ],
-        ['/docs/build/api-keys', 'text/html,*/*;q=0.8', null, ['GET']],
+        ['/docs/build/keys-and-limits', 'text/html,*/*;q=0.8', null, ['GET']],
         ['/docs', '*/*', null, ['GET']],
         ['/docs', null, null, ['GET']],
-        ['/docs/build/api-keys.md', 'text/markdown', null, ['GET']],
+        ['/docs/build/keys-and-limits.md', 'text/markdown', null, ['GET']],
         ['/docs/build.zip', 'text/markdown', null, ['GET']],
     ];
 
@@ -203,7 +203,7 @@ test('with no docs corpus set, a docs page answers 503 and other pages pass', (t
         process.env.DOCS_CORPUS_DIR = dir;
     });
 
-    for (const path of ['/docs', '/docs/build/api-keys']) {
+    for (const path of ['/docs', '/docs/build/keys-and-limits']) {
         const response = proxy(request(path, { 'sec-fetch-dest': 'document' }));
 
         assert.equal(response.status, 503, path);

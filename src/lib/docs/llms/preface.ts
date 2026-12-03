@@ -17,10 +17,10 @@ The DFO is not a forecast, a ranking of countries or a source of its own statist
 
 Which page answers which task:
 
-- Find data and answer a question with it: [Get data](/docs/get-started/get-data.md) and [where the numbers come from](/docs/data/where-the-numbers-come-from.md).
-- Call the API from code: the [API quickstart](/docs/api/quickstart.md), [conventions](/docs/api/conventions.md) and [Use data in code](/docs/build/use-data-in-code.md).
-- Connect an assistant over MCP: [Connect](/docs/mcp/connect.md) and [what you can ask](/docs/mcp/what-you-can-ask.md).
-- Teach an assistant a method with Skills: [what a Skill is](/docs/skills/what-a-skill-is.md) and [use Skills in your agent](/docs/skills/use-in-your-agent.md).
-- Share a result or embed a chart: [Share](/docs/build/share.md) and [Embed](/docs/build/embed.md).
+- Find data and answer a question with it: [Find a figure](/docs/use/find-a-figure.md) and [where the numbers come from](/docs/data/where-the-numbers-come-from.md).
+- Call the API from code: the [SDK quickstart](/docs/build/quickstart.md), [conventions](/docs/api/conventions.md) and [Use DFO data in your code](/docs/build/use-data-in-code.md).
+- Connect an assistant over MCP: [Connect an assistant](/docs/use/connect-an-assistant.md).
+- Teach an assistant a method with Skills: [What a skill is](/docs/use/skills.md) and [Use skills in your own agent](/docs/use/skills-in-your-agent.md).
+- Analyse and share a result in Studio, or embed a chart: [Analyse in Studio](/docs/use/studio.md) and [Embed a chart](/docs/build/embed.md).
 
 Every page has a Markdown twin at its URL plus \`.md\`. \`/llms-full.txt\` joins all twins, and \`/docs/<section>/llms-full.txt\` joins those of one section.`;

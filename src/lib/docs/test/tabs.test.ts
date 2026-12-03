@@ -70,7 +70,7 @@ test('each tab with pages is a root folder of the tree, and every page but the h
     assert.deepEqual(
         tabs.map((tab) => [tab.title, tab.url]),
         [
-            ['Use the DFO', '/docs/mcp/connect'],
+            ['Use the DFO', '/docs/use/find-a-figure'],
             ['Data', '/docs/data/where-the-numbers-come-from'],
             ['Build with the DFO', '/docs/build/embed'],
         ],
@@ -99,6 +99,7 @@ test("a page of one tab inside another tab's folder moves up to that folder's pl
 
     // build/share sits where the Build folder sits in the corpus order.
     assert.deepEqual(use!.children.map(label), [
+        'Use the DFO/',
         'AI assistants (MCP)/',
         'Get started/',
         'Share live data or a snapshot',
@@ -109,6 +110,8 @@ test("a page of one tab inside another tab's folder moves up to that folder's pl
         'Embed a chart',
         'Use data in code',
         'Keys for the API',
+        'SDK quickstart',
+        'Keys and limits',
         'API/',
     ]);
 });

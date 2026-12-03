@@ -13,20 +13,19 @@ import { docsHref } from './href.ts';
  */
 const LINKED_DOCS_PATHS = [
     '',
-    'mcp/connect',
-    'get-started/get-data',
-    'build/share',
+    'use/connect-an-assistant',
+    'use/find-a-figure',
+    'use/studio',
     'data/where-the-numbers-come-from',
-    'skills/what-a-skill-is',
+    'use/skills',
+    'use/skills-in-your-agent',
     'tools/oda-reader',
-    'about/cite-and-licence',
-    'api/quickstart',
+    'data/cite',
+    'build/quickstart',
     'build/embed',
-    'build/api-keys',
+    'build/keys-and-limits',
     'api/conventions',
     'build/use-data-in-code',
-    'mcp/what-you-can-ask',
-    'skills/use-in-your-agent',
 ] as const;
 
 export type LinkedDocsPath = (typeof LINKED_DOCS_PATHS)[number];
@@ -40,11 +39,11 @@ export const LINKED_DOCS_HREFS: readonly string[] = LINKED_DOCS_PATHS.map(docsHr
 /** The docs' top-level sections, each opening one of its pages. */
 export const DOCS_MENU: { label: string; href: string }[] = [
     { label: 'Home', href: linkedDocsHref('') },
-    { label: 'AI assistants (MCP)', href: linkedDocsHref('mcp/connect') },
-    { label: 'Get started', href: linkedDocsHref('get-started/get-data') },
-    { label: 'Build with the DFO', href: linkedDocsHref('build/share') },
+    { label: 'Connect an assistant', href: linkedDocsHref('use/connect-an-assistant') },
+    { label: 'Use the DFO', href: linkedDocsHref('use/find-a-figure') },
     { label: 'Data', href: linkedDocsHref('data/where-the-numbers-come-from') },
-    { label: 'Skills', href: linkedDocsHref('skills/what-a-skill-is') },
+    { label: 'Build with the DFO', href: linkedDocsHref('build/quickstart') },
+    { label: 'Skills', href: linkedDocsHref('use/skills') },
     { label: 'Python packages', href: linkedDocsHref('tools/oda-reader') },
-    { label: 'About', href: linkedDocsHref('about/cite-and-licence') },
+    { label: 'Cite the DFO', href: linkedDocsHref('data/cite') },
 ];

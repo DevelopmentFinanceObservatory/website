@@ -547,7 +547,7 @@ test("with visitor limits off, an anonymous call is counted by address at today'
     const refused = await decide(deps);
 
     assert.equal(refused.refusal?.status, 429);
-    assert.ok(!(await refused.refusal!.json()).detail.includes('/docs/build/api-keys'));
+    assert.ok(!(await refused.refusal!.json()).detail.includes('/docs/build/keys-and-limits'));
 });
 
 test('a call with a valid visitor token reads the address backstop, then counts per visitor, then on the backstop', async () => {
@@ -658,7 +658,7 @@ test('a cookieless 429 links the API key docs while keys are on, on api and data
         assert.equal(document.code, 'rate_limited');
         assert.equal(access.refusal?.headers.get('x-dfo-limit-tier'), 'address');
 
-        return document.detail.includes('/docs/build/api-keys');
+        return document.detail.includes('/docs/build/keys-and-limits');
     };
 
     assert.equal(await hint({}), true);
@@ -797,7 +797,7 @@ test('an anonymous call past its own daily count or its address ceiling is a 429
             assert.equal(access.refusal?.headers.get('x-dfo-limit-tier'), tier, name);
             assert.equal(access.tier, tier, name);
             assert.equal(access.scope, scope, name);
-            assert.ok(document.detail.includes('/docs/build/api-keys'), name);
+            assert.ok(document.detail.includes('/docs/build/keys-and-limits'), name);
 
             // Only a call that meets the cookieless count with visitor limits on gets the cookieless wording.
             const whose = 'anonymousDailyUsed' in used ? wording : 'address';
@@ -818,7 +818,10 @@ test('an anonymous call past its own daily count or its address ceiling is a 429
     const { deps } = world({ anonymousLimits: DAILY_ON, anonymousDailyUsed: 1000 });
     const keysOff = await decide(deps, {}, { keys: false });
 
-    assert.equal((await keysOff.refusal!.json()).detail.includes('/docs/build/api-keys'), false);
+    assert.equal(
+        (await keysOff.refusal!.json()).detail.includes('/docs/build/keys-and-limits'),
+        false,
+    );
 });
 
 // A world whose daily counters count for real, at `daily` per visitor or

@@ -40,8 +40,8 @@ test('prefersMarkdown ranks text/markdown over text/html by q-value', () => {
 test('markdownTwinPath maps docs pages and leaves other paths alone', () => {
     const rows: [string, string | null][] = [
         ['/docs', '/docs.md'],
-        ['/docs/build/api-keys', '/docs/build/api-keys.md'],
-        ['/docs/build/api-keys.md', null],
+        ['/docs/build/keys-and-limits', '/docs/build/keys-and-limits.md'],
+        ['/docs/build/keys-and-limits.md', null],
         // The site's own route, outside the corpus, has no twin.
         ['/docs/status', null],
         ['/docs/statuses', '/docs/statuses.md'],
