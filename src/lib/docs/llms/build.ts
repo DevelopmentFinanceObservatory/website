@@ -1,7 +1,7 @@
 import type * as PageTree from 'fumadocs-core/page-tree';
 
 import { SITE_ORIGIN } from '../../site.ts';
-import { docsTwin, type DocsCorpus, type DocsSourcePage } from '../source/source.ts';
+import { docsTwin, navUrl, type DocsCorpus, type DocsSourcePage } from '../source/source.ts';
 import { LLMS_PREFACE, LLMS_SUMMARY, LLMS_TITLE } from './preface.ts';
 
 /** The twin's path beside a page: `/docs/<path>.md`, and `/docs.md` for the home page. */
@@ -11,17 +11,18 @@ export const twinPath = (page: DocsSourcePage): string => `${page.url}.md`;
 export const sectionOf = (page: DocsSourcePage): string | undefined => page.slugs[0];
 
 /** Every page in the order of the nav tree, folder index first, then any page
- *  the tree leaves out. */
+ *  the tree leaves out. The tree lists an external package's page by its
+ *  external URL (navUrl), so tree entries match pages through navUrl. */
 export const orderedPages = ({ source }: DocsCorpus): DocsSourcePage[] => {
-    const pages: DocsSourcePage[] = [];
-    const seen = new Set<string>();
+    const all = source.getPages();
+    const byNavUrl = new Map(all.map((page) => [navUrl(page), page]));
+    const pages = new Set<DocsSourcePage>();
 
     const add = (url: string) => {
-        const page = source.getPages().find((candidate) => candidate.url === url);
+        const page = byNavUrl.get(url);
 
-        if (page && !seen.has(page.url)) {
-            seen.add(page.url);
-            pages.push(page);
+        if (page) {
+            pages.add(page);
         }
     };
 
@@ -40,9 +41,9 @@ export const orderedPages = ({ source }: DocsCorpus): DocsSourcePage[] => {
     };
 
     walk(source.getPageTree().children);
-    source.getPages().forEach((page) => add(page.url));
+    all.forEach((page) => pages.add(page));
 
-    return pages;
+    return [...pages];
 };
 
 /** The sections of the corpus in nav order, each with its pages. */

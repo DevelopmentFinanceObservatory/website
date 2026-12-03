@@ -18,8 +18,8 @@ export type DocsSearchResult = {
     title: string;
     /** The page's URL, with the matched heading's anchor when there is one. */
     url: string;
-    /** The page's Markdown twin, or null for a page that links to an external package's docs. */
-    twin: string | null;
+    /** The page's Markdown twin, `<url>.md`; an external package's page has one too. */
+    twin: string;
     /** The top-level docs section that lists the page, or null for a page at the top. */
     section: string | null;
     /** The heading of the matched passage, or null for a passage above the first heading. */
@@ -42,8 +42,15 @@ type CorpusIndex = {
     pages: Map<string, PageEntry>;
 };
 
-/** The records Fumadocs returns per query, pages and their passages together. */
-const RECORD_LIMIT = 80;
+/**
+ * Fumadocs' `limit` counts records, a page and its passages alike, so it is
+ * set from the number of pages wanted. Each page brings its page record and
+ * at most HITS_PER_PAGE of its best hits, one of which may be the page itself
+ * (its title). Two hits always include the best heading or passage, the only
+ * one searchDocs reads.
+ */
+const HITS_PER_PAGE = 2;
+const RECORDS_PER_PAGE = HITS_PER_PAGE + 1;
 
 const indexes = new WeakMap<DocsCorpus, Promise<CorpusIndex>>();
 
@@ -96,7 +103,10 @@ const buildIndex = async (corpus: DocsCorpus): Promise<CorpusIndex> => {
     const built = await Promise.all(
         corpus.source.getPages().map((page) => pageIndex(corpus, page)),
     );
-    const server = initAdvancedSearch({ indexes: built.map(({ index }) => index) });
+    const server = initAdvancedSearch({
+        indexes: built.map(({ index }) => index),
+        search: { groupBy: { properties: ['page_id'], maxResult: HITS_PER_PAGE } },
+    });
 
     // The first search awaits the database Fumadocs builds; build it here so
     // a broken corpus fails the index and the next search tries again.
@@ -145,7 +155,7 @@ export const searchDocs = async (
     limit: number,
 ): Promise<DocsSearchResult[]> => {
     const { search, pages } = await docsSearchIndex(corpus);
-    const records = await search(query, { limit: RECORD_LIMIT });
+    const records = await search(query, { limit: limit * RECORDS_PER_PAGE });
     const results: DocsSearchResult[] = [];
     let current: { entry: PageEntry; best?: (typeof records)[number] } | undefined;
 
@@ -166,7 +176,7 @@ export const searchDocs = async (
         results.push({
             title: page.data.title,
             url: anchor ? `${page.url}#${anchor}` : page.url,
-            twin: page.data.frontmatter.kind === 'external' ? null : `${page.url}.md`,
+            twin: `${page.url}.md`,
             section: entry.section,
             heading: entry.headings.get(anchor) ?? null,
             excerpt: excerptOf(text, query),

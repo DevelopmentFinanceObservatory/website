@@ -11,7 +11,7 @@ import DocsMermaid from './DocsMermaid';
 import DocsTabs from './DocsTabs';
 
 import { isSourcePageHref } from '@/components/atoms/SourceLink/SourceLink';
-import { docsSlug } from '@/lib/docs/corpus';
+import { remarkHeadingIds } from '@/lib/docs/search/headingIds';
 import { remarkAlerts, remarkMermaid, remarkPageLinks, remarkTabs } from '@/lib/docs/source/remark';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- mdast / hast nodes, walked shallowly */
@@ -24,12 +24,10 @@ const CALLOUT_TITLES: Record<string, string> = {
     caution: 'Caution',
 };
 
-const textOf = (node: any): string =>
-    node?.type === 'text' ? node.value : (node?.children ?? []).map(textOf).join('');
-
 const heading = (Tag: 'h2' | 'h3' | 'h4') => {
-    const Heading = ({ node, children }: { node?: any; children?: ReactNode }) => (
-        <Tag id={docsSlug(textOf(node))} className={styles[Tag]}>
+    // The id comes from remarkHeadingIds.
+    const Heading = ({ id, children }: { id?: string; children?: ReactNode }) => (
+        <Tag id={id} className={styles[Tag]}>
             {children}
         </Tag>
     );
@@ -134,6 +132,7 @@ const Markdown = ({ file, source }: { file: string; source: string }) => {
             <ReactMarkdown
                 remarkPlugins={[
                     remarkGfm,
+                    remarkHeadingIds,
                     remarkAlerts,
                     remarkTabs,
                     remarkMermaid,
