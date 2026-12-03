@@ -462,7 +462,7 @@ export function envelopeStatus(parts: Part[]): ResolveStatus | 'unsupported' | '
  * hand-edit). Skipped entirely (the fresh envelope rides through whole) when
  * `response.parts.length` doesn't match the posted `entries.length`, since
  * index alignment means nothing once the count itself has drifted. The restored part takes the
- * fresh part's `sources`. Pure.
+ * fresh part's `sources` and `dataset_options` together, the two shapes of one source menu. Pure.
  * Never mutates either argument.
  */
 export function restorePlaceholderParts(
@@ -476,9 +476,12 @@ export function restorePlaceholderParts(
         const restated = part.warnings?.some((warning) => warning.code === 'part_restated');
         const prior = priorParts[i];
 
-        // The fresh response's `sources` ride with the restored part: the old copy's requests
-        // carry entries of the parts as they stood before the edit.
-        return restated && prior ? { ...prior, sources: part.sources } : part;
+        // The fresh response's source menu rides with the restored part, whole: the old copy's
+        // requests carry entries of the parts as they stood before the edit, and a fresh
+        // `sources` beside an old `dataset_options` would expose that old menu when it is empty.
+        return restated && prior
+            ? { ...prior, sources: part.sources, dataset_options: part.dataset_options }
+            : part;
     });
 
     return { ...response, parts, status: envelopeStatus(parts) };
