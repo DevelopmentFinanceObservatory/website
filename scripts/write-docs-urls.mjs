@@ -1,6 +1,6 @@
 // Writes src/lib/docs/test/fixtures/urls.json: every docs URL the site answers
 // from the vendored dfo-docs manifest (src/content/dfo-docs/manifest.json) and
-// next.config.ts. src/lib/docs/test/urls.test.ts checks that each still
+// next.config.ts. src/lib/docs/test/urls.test.ts checks that each
 // answers as listed, so the file is the record of the docs URLs to keep.
 //
 //   node scripts/write-docs-urls.mjs

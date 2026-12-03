@@ -1,7 +1,7 @@
 /**
  * The vendored corpus, rewritten into the contract layout, serves every page
  * of the manifest at its path and builds the manifest's nav tree, so the site
- * reads the same docs through the source as it did from the manifest.
+ * reads the manifest's docs through the source.
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

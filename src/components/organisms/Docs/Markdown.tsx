@@ -107,7 +107,6 @@ const Markdown = ({ file, source }: { file: string; source: string }) => {
             );
         },
         'docs-mermaid': (props: Record<string, string | undefined>) => (
-            // A diagram, not a sample: it is drawn rather than printed.
             <DocsMermaid source={props['data-source'] ?? ''} />
         ),
         pre: ({ node, children }) => {

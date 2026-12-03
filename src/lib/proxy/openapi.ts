@@ -9,9 +9,9 @@ import { SEARCH_API_SURFACES } from './surfaces.ts';
  * A path under one of SEARCH_API_SURFACES moves from /api/<surface>/* to the
  * site's public /api/v1/<surface>/*, and /codes/* (src/app/codes) keeps its
  * address. The same mapping rewrites `/api/<surface>/...` mentions in
- * description and summary strings. Every other path is dropped: the skills API and the rest of the
- * presentation API, which the site does not proxy. The component schemas
- * only those paths used go with them.
+ * description and summary strings. Every other path is dropped: the skills
+ * API and the rest of the presentation API, which the site does not proxy.
+ * The component schemas only those paths used go with them.
  * The document carries no `servers`, so a client generated from it calls the
  * host that served it, whichever environment that is. It declares the
  * optional API key as a security scheme (bearer and X-API-Key), and as the
