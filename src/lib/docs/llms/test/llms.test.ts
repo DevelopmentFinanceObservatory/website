@@ -50,6 +50,7 @@ test('the preface links only to twins of pages every corpus keeps', () => {
     assert.ok(links.length > 0);
 
     for (const link of links) {
+        assert.ok(link.endsWith('.md'), link);
         assert.ok(LINKED_DOCS_HREFS.includes(link.replace(/\.md$/, '')), link);
     }
 });

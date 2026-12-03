@@ -2,7 +2,8 @@
  * Starts the production build's standalone server (`pnpm build` first) on a
  * free localhost port, with a made-up environment that satisfies
  * src/instrumentation.ts's production checks and reaches nothing: the
- * search API address points at a closed localhost port, the database is the
+ * search API address points at a closed localhost port, the docs corpus is the
+ * fixture corpus (DOCS_CORPUS_DIR), the database is the
  * reader's throwaway one (account.ts) or a closed port, keys and visitor
  * limits are off, and no other variable (Sentry, analytics, the Studio
  * harness) is set. The standalone directory holds no env file, so
@@ -20,6 +21,8 @@ const STANDALONE = path.join(BUILD, 'standalone');
 // Port 9 (discard) on localhost: nothing listens, so a call fails at once.
 const NOWHERE = 'http://127.0.0.1:9';
 const START_MS = 60_000;
+// The docs corpus src/instrumentation.ts requires in production: the fixture.
+const DOCS_CORPUS_DIR = path.join(ROOT, 'src', 'lib', 'docs', 'test', 'fixtures', 'corpus');
 
 const freePort = () =>
     new Promise<number>((resolve, reject) => {
@@ -73,6 +76,7 @@ export const startSite = async (database?: {
             HOSTNAME: '127.0.0.1',
             PORT: String(port),
             SEARCH_API_BASE: NOWHERE,
+            DOCS_CORPUS_DIR,
             DATABASE_URL: database?.databaseUrl ?? 'postgresql://replay:replay@127.0.0.1:9/replay',
             BETTER_AUTH_SECRET: database?.secret ?? randomBytes(32).toString('base64'),
             BETTER_AUTH_URL: url,

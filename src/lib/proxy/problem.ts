@@ -9,6 +9,7 @@
  * without one reads as a refusal with no cause. Kept apart from the route so
  * `node --test` can load it.
  */
+import { linkedDocsHref } from '../docs/nav.ts';
 
 export const TITLES = {
     400: 'Bad Request',
@@ -182,7 +183,7 @@ export const rateLimitedProblem = (
 ): Response => limitedProblem(verdict, headers, scope);
 
 /** The docs page on API keys, which a cookieless refusal links. */
-export const API_KEYS_DOCS_PATH = '/docs/build/api-keys';
+export const API_KEYS_DOCS_PATH = linkedDocsHref('build/api-keys');
 
 const count = new Intl.NumberFormat('en-GB');
 

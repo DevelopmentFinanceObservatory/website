@@ -1,4 +1,4 @@
 {
     "title": "DFO Docs",
-    "pages": ["index", "get-started", "build", "data", "skills", "tools"]
+    "pages": ["index", "mcp", "get-started", "build", "data", "skills", "tools", "about"]
 }

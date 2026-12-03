@@ -111,8 +111,9 @@ jobs:
             # in dfo-docs, whose publish refuses a version that drops a live
             # page or a page in required-pages.yaml. The environment satisfies
             # src/instrumentation.ts and reaches nothing: the search API and
-            # database addresses are a closed localhost port. The standalone server serves .next/static
-            # and public/ from beside it, as deploy/Dockerfile copies them.
+            # database addresses are a closed localhost port. The standalone
+            # server serves .next/static and public/ from beside it, as
+            # deploy/Dockerfile copies them.
             - name: Docs URLs
               run: |
                   for dir in .next/static public; do

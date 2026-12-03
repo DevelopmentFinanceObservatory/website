@@ -29,6 +29,7 @@ const { getPathMatch } = await import('next/dist/shared/lib/router/utils/path-ma
 const { prepareDestination } =
     await import('next/dist/shared/lib/router/utils/prepare-destination.js');
 const { docsHref } = await import('@/lib/docs/href');
+const { LINKED_DOCS_HREFS } = await import('@/lib/docs/nav');
 const { docsCorpus } = await import('@/lib/docs/source/source');
 const twinRoute = await import('@/app/docs-md/[[...slug]]/route');
 const fileRoute = await import('@/app/docs-files/[...path]/route');
@@ -161,6 +162,13 @@ test('every docs page answers', async () => {
     for (const url of urls.pages) {
         assert.deepEqual(await answer(url), { status: 200 }, url);
     }
+});
+
+test('every page the site links to from outside the docs is in the fixture list', () => {
+    assert.deepEqual(
+        LINKED_DOCS_HREFS.filter((href) => !urls.pages.includes(href)),
+        [],
+    );
 });
 
 test('every Markdown twin answers in text/markdown', async () => {

@@ -49,8 +49,8 @@ const navItems: {
         label: 'Docs',
         href: '/docs',
         section: '/docs',
-        // The corpus's top-level sections (lib/docs/nav). Status is hidden for
-        // launch — see src/app/(site)/docs/status/page.tsx.
+        // The static list in lib/docs/nav, which dfo-docs required-pages.yaml
+        // guarantees. Status is hidden for launch — see src/app/(site)/docs/status/page.tsx.
         menu: DOCS_MENU,
     },
 ];
