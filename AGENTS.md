@@ -22,7 +22,7 @@ The site runs Next.js 16, whose APIs changed after most training data. Read the 
 
 ## Generated and vendored files
 
-- The site serves the docs from the corpus the `DevelopmentFinanceObservatory/docs` repository publishes, so docs content changes there and ships without a website release (`docs/development.md`, "Docs corpus"). The docs pages linked from outside `/docs` are listed in `src/lib/docs/nav.ts` and in that repository's `required-pages.yaml`; add a path to both before linking to it.
+- The site serves the docs from the corpus the `DevelopmentFinanceObservatory/docs` repository publishes, so docs content changes there and ships without a website release (`docs/development.md`, "Docs corpus"). The docs pages linked from outside `/docs` are listed in `src/lib/docs/nav.ts` and in that repository's `required-pages.yaml`. Add a path to both before linking to it.
 - `src/content/roadmap/` is the output of `scripts/sync-roadmap.mjs`, which empties the directory on each run. Change the roadmap in the docs repository, then run `node scripts/sync-roadmap.mjs <sha>` at the new commit of its `corpus` branch, in a `chore(roadmap): sync the roadmap at <sha7>` pull request.
 - `vendor/developmentfinance-client-*.tgz` changes only through the steps in `docs/development.md` ("API client package"). The commit that changes it names `sdk <hash>` in its subject, and `scripts/check-client-provenance.mjs` fails CI otherwise.
 - Never edit an applied migration in `db/migrations/`. After changing `db/schema.ts`, run `just db-generate`, read the SQL, and commit both together.

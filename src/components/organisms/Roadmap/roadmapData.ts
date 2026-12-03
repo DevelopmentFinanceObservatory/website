@@ -1,6 +1,6 @@
 /**
  * The Roadmap page content: the dfo-docs roadmap, pinned and copied into
- * src/content/roadmap by scripts/sync-roadmap.mjs — one index (the tabs) and
+ * src/content/roadmap by scripts/sync-roadmap.mjs: one index (the tabs) and
  * one file per track (its categories and entries). Read at build time, so the
  * page stays static; moving the pin is a re-run of the script.
  */

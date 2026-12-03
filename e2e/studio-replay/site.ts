@@ -1,13 +1,12 @@
 /**
  * Starts the production build's standalone server (`pnpm build` first) on a
  * free localhost port, with a made-up environment that satisfies
- * src/instrumentation.ts's production checks and reaches nothing: the
- * search API address points at a closed localhost port, the docs corpus is the
- * fixture corpus (DOCS_CORPUS_DIR), the database is the
- * reader's throwaway one (account.ts) or a closed port, keys and visitor
- * limits are off, and no other variable (Sentry, analytics, the Studio
- * harness) is set. The standalone directory holds no env file, so
- * the server reads none.
+ * src/instrumentation.ts's production checks and reaches nothing: the search
+ * API address points at a closed localhost port, the docs corpus is the
+ * fixture corpus (DOCS_CORPUS_DIR), the database is the reader's throwaway
+ * one (account.ts) or a closed port, keys and visitor limits are off, and no
+ * other variable (Sentry, analytics, the Studio harness) is set. The
+ * standalone directory holds no env file, so the server reads none.
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';

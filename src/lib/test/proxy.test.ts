@@ -20,7 +20,7 @@ registerHooks({
 });
 
 process.env.CALLER_HMAC_KEY = 'test-caller-key';
-// The proxy reads only whether a corpus is set, never the directory.
+// The proxy reads only whether a corpus is set, so any value serves.
 process.env.DOCS_CORPUS_DIR = '/docs-corpus';
 
 const { config, proxy } = await import('../../proxy.ts');
