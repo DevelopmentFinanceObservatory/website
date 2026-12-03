@@ -18,7 +18,9 @@ import remarkGfm from 'remark-gfm';
 import '../../test/serverModules.ts';
 
 const { openDocsCorpus } = await import('@/lib/docs/source/source');
-const { searchDocs } = await import('@/lib/docs/search/search');
+const { searchDocs, MAX_SECTIONS } = await import('@/lib/docs/search/search');
+const { excerptOf, matchRanges, headingPaths, EXCERPT_LENGTH } =
+    await import('@/lib/docs/search/text');
 const { createDocsSearchHandler } = await import('@/lib/docs/search/handler');
 const { createFallbackCounter } = await import('@/lib/proxy/limitFallback');
 const { remarkHeadingIds } = await import('@/lib/docs/search/headingIds');
@@ -216,4 +218,171 @@ test('the route answers JSON within the allowance and 429 with Retry-After over 
     assert.equal(refused.status, 429);
     assert.ok(Number(refused.headers.get('Retry-After')) > 0);
     assert.equal(((await refused.json()) as { code: string }).code, 'rate_limited');
+});
+
+test('an excerpt keeps the first match in view and its length near 160', () => {
+    const filler = (words: number, tag: string) =>
+        Array.from({ length: words }, (_, index) => `${tag}${index}`).join(' ');
+    const rows: [string, string, string, (excerpt: string) => void][] = [
+        ['match at the start', `pin ${filler(60, 'a')}`, 'pin', (e) => assert.match(e, /^pin /)],
+        [
+            'match in the middle',
+            `${filler(40, 'a')} pin ${filler(40, 'b')}`,
+            'pin',
+            (e) => {
+                assert.match(e, /^…/);
+                assert.match(e, /…$/);
+                assert.match(e, /\bpin\b/);
+            },
+        ],
+        [
+            'match at the end',
+            `${filler(60, 'a')} pin`,
+            'pin',
+            (e) => {
+                assert.match(e, /^…/);
+                assert.match(e, / pin$/);
+            },
+        ],
+        ['no match in the body', filler(60, 'a'), 'pin', (e) => assert.match(e, /^a0 .*…$/)],
+        [
+            'several terms, first one wins',
+            `${filler(40, 'a')} limit ${filler(5, 'b')} rate ${filler(40, 'c')}`,
+            'rate limit',
+            (e) => assert.match(e, /limit/),
+        ],
+        [
+            'non-ASCII',
+            `${filler(40, 'a')} Übersicht über Länder ${filler(40, 'b')}`,
+            'übersicht länder',
+            (e) => assert.match(e, /Übersicht über Länder/),
+        ],
+        [
+            'long unspaced token before the match',
+            `${'x'.repeat(300)} pin ${filler(10, 'b')}`,
+            'pin',
+            (e) => assert.match(e, /\bpin\b/),
+        ],
+        [
+            'long unspaced text after the match',
+            `${filler(5, 'a')} pin ${'日本語'.repeat(200)}`,
+            'pin',
+            (e) => assert.match(e, /\bpin\b/),
+        ],
+        [
+            'combining marks, decomposed text and a composed query',
+            `${filler(40, 'a')} cafe\u0301s de Lie\u0300ge ${filler(40, 'b')}`,
+            'cafés',
+            (e) => assert.match(e, /cafés de/),
+        ],
+    ];
+
+    for (const [name, text, query, check] of rows) {
+        const excerpt = excerptOf(text, query);
+
+        assert.ok(excerpt.length <= EXCERPT_LENGTH + 2, `${name}: ${excerpt.length}`);
+        check(excerpt);
+    }
+
+    assert.equal(excerptOf('short text', 'text'), 'short text');
+});
+
+test('match ranges cover whole words, case-insensitively, with non-ASCII letters', () => {
+    const text = 'Pinned keys, a PIN and épingle; spin is no match.';
+    const ranges = matchRanges(text, 'pin ÉPINGLE');
+
+    assert.deepEqual(
+        ranges.map(([start, end]) => text.slice(start, end)),
+        ['Pinned', 'PIN', 'épingle'],
+    );
+    assert.deepEqual(matchRanges(text, 'a'), []);
+    assert.deepEqual(matchRanges(text, '(*['), []);
+});
+
+test('heading paths run from the first heading below the title, skipping code fences', () => {
+    const markdown = ['# Title', '## A', '### A1', '```sh', '# not a heading', '```', '## B'].join(
+        '\n',
+    );
+    const headings = ['Title', 'A', 'A1', 'B'].map((content) => ({ id: content, content }));
+
+    assert.deepEqual(
+        [...headingPaths(markdown, headings).values()],
+        [[], ['A'], ['A', 'A1'], ['B']],
+    );
+    // A body that does not match its headings falls back to each heading alone, and the level-1 title to no path.
+    assert.deepEqual(
+        [...headingPaths('# Title\n## A', headings).values()],
+        [[], ['A'], ['A1'], ['B']],
+    );
+});
+
+test('a page lists its matching sections, capped, with their heading paths', async (t) => {
+    const parts = Array.from(
+        { length: 6 },
+        (_, index) =>
+            `## Part ${index}\n\n### Detail ${index}\n\nThe zephyr blows ${index} times.\n`,
+    ).join('\n');
+    const many = await corpusWith(t, {
+        'build/wind.md': `---\nid: hub/build/wind\ntitle: Wind\n---\n\n# Wind\n\n${parts}`,
+    });
+    const [wind] = await searchDocs(many, 'zephyr', 5);
+
+    assert.equal(wind?.sections.length, MAX_SECTIONS);
+    assert.deepEqual(wind?.sections[0], {
+        url: wind?.url,
+        path: wind?.sections[0]?.path,
+        excerpt: wind?.excerpt,
+    });
+
+    for (const { path, excerpt, url } of wind?.sections ?? []) {
+        const n = /#detail-(\d)$/.exec(url)?.[1];
+
+        assert.deepEqual(path, [`Part ${n}`, `Detail ${n}`]);
+        assert.match(excerpt, /zephyr/);
+        assert.match(url, /^\/docs\/build\/wind#detail-\d$/);
+    }
+});
+
+test('a section keeps its best passage and always has an excerpt', async (t) => {
+    const rows: [string, string, (sections: { path: string[]; excerpt: string }[]) => void][] = [
+        [
+            'two matching passages under one heading keep the best-ranked',
+            '## Wind\n\nZephyr zephyr zephyr.\n\nA long passage about calm weather that mentions a zephyr only once among many other words of no interest.\n',
+            (sections) => {
+                assert.equal(sections.length, 1);
+                assert.equal(sections[0]?.excerpt, 'Zephyr zephyr zephyr.');
+            },
+        ],
+        [
+            'a matched heading with no passage under it takes the passage below',
+            '## Zephyr\n\n### Calm\n\nStill air only.\n',
+            (sections) => {
+                assert.deepEqual(sections[0]?.path, ['Zephyr']);
+                assert.equal(sections[0]?.excerpt, 'Still air only.');
+            },
+        ],
+        [
+            'a heading and its passage both matching still fit three sections',
+            ['One', 'Two', 'Three']
+                .map((n) => `## Zephyr ${n}\n\nThe zephyr ${n} blows.\n`)
+                .join('\n'),
+            (sections) => assert.equal(sections.length, MAX_SECTIONS),
+        ],
+    ];
+
+    for (const [name, body, check] of rows) {
+        const wind = await corpusWith(t, {
+            'build/wind.md': `---\nid: hub/build/wind\ntitle: Wind\n---\n\n${body}`,
+        });
+        const [found] = await searchDocs(wind, 'zephyr', 5);
+
+        assert.ok(found, name);
+        assert.ok(found.excerpt, name);
+
+        for (const { excerpt } of found.sections) {
+            assert.ok(excerpt, name);
+        }
+
+        check(found.sections);
+    }
 });
