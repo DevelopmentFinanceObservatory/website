@@ -51,6 +51,7 @@ test('a docs page sheds the parameter, keeps the others in order, and sets the c
         ],
         // The last value wins, and every copy goes.
         ['/docs', '?docs=classic&docs=fumadocs', '/docs', cookie('fumadocs')],
+        ['/docs', '?docs=FumaDocs', '/docs', cookie('fumadocs')],
         // Any other value goes too and leaves the cookie as it is.
         ['/docs/build', '?docs=bogus&q=y', '/docs/build?q=y', null],
     ] as const) {

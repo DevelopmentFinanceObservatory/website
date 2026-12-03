@@ -63,19 +63,6 @@ test('a page path is its URL under /docs', () => {
     );
 });
 
-test('the corpus reads the root meta.json tabs list', () => {
-    assert.deepEqual(
-        corpus.tabs?.map((tab) => [tab.title, tab.icon, tab.paths.length]),
-        [
-            ['Use the DFO', 'note', 4],
-            ['Data', 'list', 2],
-            ['Build with the DFO', 'embed', 3],
-            ['Reference', 'book', 0],
-            ['Technical blog', 'edit', 0],
-        ],
-    );
-});
-
 test('each tab with pages is a root folder of the tree, and every page but the home sits in one', () => {
     const { tree: tabbed, tabs } = tabbedTree(tree, corpus.tabs, corpus.version);
 
@@ -134,4 +121,49 @@ test('with no tabs list the tree is the corpus tree and there is no tab row', ()
         assert.equal(result.tree.$id, 'docs:v1');
         assert.equal(result.tree.children, tree.children);
     }
+});
+
+const page = (url: string): PageTree.Item => ({ type: 'page', name: url, url });
+const separator = (name: string): PageTree.Separator => ({ type: 'separator', name });
+const folder = (
+    $id: string,
+    children: PageTree.Node[],
+    index?: PageTree.Item,
+): PageTree.Folder => ({ type: 'folder', $id, name: $id, index, children });
+
+/** A tree as one string per top-level node: `---Label`, a URL, or `id[…]`
+ *  with the folder's index first. */
+const shape = (nodes: PageTree.Node[]): string[] =>
+    nodes.map((node) => {
+        if (node.type === 'separator') {
+            return `---${String(node.name)}`;
+        }
+
+        if (node.type === 'page') {
+            return node.url;
+        }
+
+        return `${node.$id}[${[node.index?.url, ...shape(node.children)].filter(Boolean).join(' ')}]`;
+    });
+
+test('a separator goes to the tab of the page after it, a folder index to its own tab', () => {
+    const tabs = [
+        { title: 'A', paths: ['a', 'g'] },
+        { title: 'B', paths: ['b', 'g/home'] },
+    ];
+    const root: PageTree.Root = {
+        name: 'Docs',
+        children: [
+            separator('S1'),
+            folder('a', [page('/docs/a/one'), page('/docs/b/lifted')]),
+            separator('S2'),
+            page('/docs/b/two'),
+            folder('g', [page('/docs/g/other')], page('/docs/g/home')),
+        ],
+    };
+    const { tree: tabbed } = tabbedTree(root, tabs, 'v1');
+    const [a, b] = tabbed.children.map((node) => shape((node as PageTree.Folder).children));
+
+    assert.deepEqual(a, ['---S1', 'a[/docs/a/one]', 'g[/docs/g/other]']);
+    assert.deepEqual(b, ['/docs/b/lifted', '---S2', '/docs/b/two', '/docs/g/home']);
 });

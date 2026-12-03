@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 
 import Docs from '@/components/organisms/Docs/Docs';
+import DocsShell from '@/components/organisms/DocsShell/DocsShell';
 import DocsShellPage from '@/components/organisms/DocsShell/DocsShellPage';
 import { docsHref } from '@/lib/docs/href';
 import { docsLayout } from '@/lib/docs/layout/current';
@@ -30,9 +31,16 @@ const DocsHome = async () => {
         notFound();
     }
 
-    // The Fumadocs layout (docs/layout.tsx) holds the page in its own <main>.
+    // The page picks its whole shell: Next keeps a shared layout across client
+    // navigations, so a layout that chose apart from the page could pair a
+    // classic shell with a Fumadocs page after a DOCS_FUMADOCS or cookie
+    // change. Fumadocs holds the page in its own <main>.
     if ((await docsLayout()) === 'fumadocs') {
-        return <DocsShellPage page={page} />;
+        return (
+            <DocsShell corpus={corpus}>
+                <DocsShellPage page={page} />
+            </DocsShell>
+        );
     }
 
     return (

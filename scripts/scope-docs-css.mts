@@ -1,5 +1,6 @@
-// Writes the two base stylesheets the docs layout loads, each limited to pages
-// that render a [data-docs-scope] element (the Fumadocs docs layout):
+// Writes the two base stylesheets the docs layout loads, each limited to the
+// [data-docs-scope] element (DocsShell), Fumadocs' search panel, and what
+// they hold:
 //
 // - preflight.scoped.css, from tailwindcss/preflight.css;
 // - fumadocs-base.scoped.css, from fumadocs-ui/css/lib/base.css, whose
@@ -8,9 +9,15 @@
 //
 // Next keeps a route's stylesheet after a client navigation away from it, so
 // an unscoped rule in either file would restyle the rest of the site once a
-// visitor has opened /docs. Every rewritten selector starts with
-// `:where(:root:has([data-docs-scope]))`, which adds no specificity, and an
-// `html` or `:host` selector becomes the wrapper itself.
+// visitor has opened /docs. A rule for the document root (`html`, `:host`,
+// `:root` or `body`) lands on the wrapper itself, and every other selector
+// gains a descendant prefix inside `:where()`, which adds no specificity. No
+// rewritten selector matches the header, the footer, or any element outside
+// the wrapper and the panel.
+//
+// The search panel (#fd-search-dialog-content) portals to <body>, outside
+// the wrapper, and fumadocs-ui gives its portal no container prop. The panel
+// takes the root rules and the `*` rules, and its contents take the rest.
 //
 //   node scripts/scope-docs-css.mts          writes both files
 //   node scripts/scope-docs-css.mts --check  exits 1 when either is stale
@@ -28,7 +35,8 @@ import postcss, { type AtRule, type Rule } from 'postcss';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const OUT_DIR = path.join(ROOT, 'src/app/(site)/docs');
 const SCOPE = '[data-docs-scope]';
-const IN_SCOPE = `:where(:root:has(${SCOPE}))`;
+const PANEL = ':where(#fd-search-dialog-content)';
+const IN_SCOPE = `:where(${SCOPE}, #fd-search-dialog-content)`;
 
 const require = createRequire(path.join(ROOT, 'package.json'));
 
@@ -36,11 +44,18 @@ const require = createRequire(path.join(ROOT, 'package.json'));
 const packageFile = (name: string, file: string): string =>
     path.join(path.dirname(require.resolve(`${name}/package.json`)), file);
 
-const scopeSelector = (selector: string): string =>
-    /^(html|:host)$/.test(selector.trim()) ? SCOPE : `${IN_SCOPE} ${selector.trim()}`;
+const scopeSelector = (raw: string): string[] => {
+    const selector = raw.trim();
+
+    if (/^(html|:host|:root|body)$/.test(selector)) {
+        return [SCOPE, PANEL];
+    }
+
+    return selector === '*' ? [PANEL, `${IN_SCOPE} *`] : [`${IN_SCOPE} ${selector}`];
+};
 
 const scopeRule = (rule: Rule): number => {
-    rule.selectors = [...new Set(rule.selectors.map(scopeSelector))];
+    rule.selectors = [...new Set(rule.selectors.flatMap(scopeSelector))];
 
     return rule.selectors.length;
 };
@@ -95,13 +110,13 @@ export const scopedDocsSheets = (): Sheet[] => [
         'preflight.scoped.css',
         ['tailwindcss', 'preflight.css'],
         () => true,
-        'every rule limited to pages that render [data-docs-scope].',
+        'every rule limited to [data-docs-scope], the search panel, and what they hold.',
     ),
     scopeSheet(
         'fumadocs-base.scoped.css',
         ['fumadocs-ui', 'css/lib/base.css'],
         inBaseLayer,
-        'its `@layer base` rules limited to pages that render [data-docs-scope].',
+        'its `@layer base` rules limited to [data-docs-scope], the search panel, and what they hold.',
     ),
 ];
 

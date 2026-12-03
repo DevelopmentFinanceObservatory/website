@@ -10,18 +10,21 @@ import { DocsSearchDialog } from './DocsSearchDialog';
 import { tabbedTree } from '@/lib/docs/layout/tabs';
 import type { DocsCorpus } from '@/lib/docs/source/source';
 
+import '@/app/(site)/docs/docs.css';
+
 /**
  * DocsShell → the Fumadocs Docs layout around a docs page: the area tabs
  * from the corpus under the site header, the sidebar with its search button
- * on the left, and the page with its outline. `data-docs-scope` is what the
- * docs stylesheet (src/app/(site)/docs/docs.css) keys its preflight and
- * base rules to, so they apply only while this layout is on the page.
+ * on the left, and the page with its outline. Each docs page renders its
+ * own shell. This component imports the docs stylesheet
+ * (src/app/(site)/docs/docs.css), whose preflight and base rules key to
+ * `data-docs-scope`, so they match only this element and what it holds.
  */
 const DocsShell = ({ corpus, children }: { corpus: DocsCorpus; children: ReactNode }) => {
     const { tree, tabs } = tabbedTree(corpus.source.getPageTree(), corpus.tabs, corpus.version);
 
     return (
-        <main data-docs-scope>
+        <div data-docs-scope>
             <RootProvider
                 theme={{ enabled: false }}
                 search={{ SearchDialog: DocsSearchDialog }}
@@ -42,7 +45,7 @@ const DocsShell = ({ corpus, children }: { corpus: DocsCorpus; children: ReactNo
                     {children}
                 </DocsLayout>
             </RootProvider>
-        </main>
+        </div>
     );
 };
 

@@ -75,7 +75,7 @@ export const docsLayoutRedirect = (
         return null;
     }
 
-    const picked = layoutOf(params.getAll(DOCS_LAYOUT_PARAM).at(-1));
+    const picked = layoutOf(params.getAll(DOCS_LAYOUT_PARAM).at(-1)?.toLowerCase());
 
     params.delete(DOCS_LAYOUT_PARAM);
 

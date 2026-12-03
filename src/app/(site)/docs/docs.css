@@ -1,14 +1,15 @@
 /* Tailwind v4 and Fumadocs UI for the docs pages, and for no other page.
 
-   The docs layout imports this sheet, and Next keeps a route's sheet after a
-   client navigation away from it, so every rule here either matches only
-   docs markup or is limited to pages that render [data-docs-scope]:
+   DocsShell imports this sheet, so both docs page routes load it whichever
+   layout they render, and Next keeps it after a client navigation away. Every
+   rule written here matches only docs markup: [data-docs-scope] (DocsShell's
+   wrapper) and what it holds, or a Fumadocs id:
 
    - `reset` comes first in the layer order: the site's reset
      (src/styles/_reset.scss and the `*` block of main.scss) sits in that
      layer, under every Tailwind layer and every unlayered site rule.
    - preflight.scoped.css and fumadocs-base.scoped.css are Tailwind's
-     preflight and Fumadocs' base rules limited to docs pages. Both are
+     preflight and Fumadocs' base rules limited to [data-docs-scope]. Both are
      generated: run `node scripts/scope-docs-css.mts` after upgrading
      tailwindcss or fumadocs-ui.
    - `source(none)` keeps Tailwind from scanning the repository, where a word
@@ -99,7 +100,9 @@
     --docs-tabs-height: 3rem;
     --fd-banner-height: calc(var(--docs-header-offset) + var(--docs-tabs-height));
 
-    padding-top: 3.75rem;
+    /* The footer's top shadow (Footer.module.scss) reaches 84 px up, so the
+       last content and the sidebar's end stop above it. */
+    padding-block: 3.75rem 6rem;
     font-family: var(--font-outfit);
     color: var(--color-text);
     transition: --docs-header-offset 0.5s cubic-bezier(0.5, 0, 0.2, 1);
@@ -115,7 +118,13 @@
     }
 }
 
-/* The drawer and its overlay open under the site header. */
+/* The drawer and its overlay open under the site header.
+
+   fumadocs-ui offers no prop or slot for the drawer's overlay or for the
+   row that holds the drawer's close button, so these two rules follow the
+   markup of fumadocs-ui 16.19.9 (SidebarDrawer in
+   dist/layouts/docs/slots/sidebar.js). src/lib/docs/test/scopedCss.test.ts
+   pins that version: check the phone drawer at 390 px after an upgrade. */
 #nd-sidebar-mobile,
 [data-docs-scope] .fixed.inset-0.z-40 {
     top: var(--docs-header-offset);
@@ -161,20 +170,23 @@
 }
 
 /* Active, hover and focus marks in sage, no charcoal tint or blue ring.
-   Fumadocs' dialogs and drawers portal to <body> at z-index 50; the site
-   header sits at 300. */
+   Fumadocs' overlays sit at z-index 50 and the site header at 300. The
+   search dialog's backdrop renders inside the wrapper, and its panel portals
+   to <body> under its own id. */
 @layer utilities {
     [data-docs-scope] [data-active='true'] {
         background-color: var(--color-fd-accent);
         color: var(--color-text);
     }
 
-    :where(:root:has([data-docs-scope])) :focus-visible {
+    :where([data-docs-scope]) :focus-visible,
+    :where(#fd-search-dialog-content) :focus-visible {
         outline: 2px solid var(--color-sage-dark);
         outline-offset: 2px;
     }
 
-    :root:has([data-docs-scope]) .z-50 {
+    [data-docs-scope] .z-50,
+    #fd-search-dialog-content {
         z-index: 400;
     }
 }

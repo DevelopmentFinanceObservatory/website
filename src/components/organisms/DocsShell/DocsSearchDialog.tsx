@@ -22,7 +22,15 @@ import type { DocsSearchResponse } from '@/lib/docs/search/handler';
  * heading, then a row for the passage it matched.
  */
 
-const searchDocs = async (query: string): Promise<SortedResult[]> => {
+const MAX_QUERY_LENGTH = 200;
+
+const searchDocs = async (raw: string): Promise<SortedResult[]> => {
+    const query = raw.trim().slice(0, MAX_QUERY_LENGTH);
+
+    if (query === '') {
+        return [];
+    }
+
     const url = new URL('/api/docs/search', window.location.origin);
 
     url.searchParams.set('query', query);

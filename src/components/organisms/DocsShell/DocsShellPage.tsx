@@ -1,8 +1,14 @@
 import { Callout } from 'fumadocs-ui/components/callout';
-import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
+import { Tab, Tabs, TabsList, TabsTrigger } from 'fumadocs-ui/components/tabs';
 import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
-import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
+import {
+    Children,
+    isValidElement,
+    type ComponentProps,
+    type ReactElement,
+    type ReactNode,
+} from 'react';
 
 import DocsMermaid from '@/components/organisms/Docs/DocsMermaid';
 import type { DocsSourcePage } from '@/lib/docs/source/source';
@@ -43,15 +49,25 @@ const components = {
         const labels = tabs.map((tab) => String(tab.props['data-label'] ?? ''));
 
         return (
-            <Tabs items={labels}>
+            <Tabs defaultValue="0">
+                <TabsList>
+                    {labels.map((label, index) => (
+                        <TabsTrigger key={index} value={String(index)}>
+                            {label}
+                        </TabsTrigger>
+                    ))}
+                </TabsList>
                 {tabs.map((tab, index) => (
-                    <Tab key={labels[index]} value={labels[index]}>
+                    <Tab key={index} value={String(index)}>
                         {tab.props.children}
                     </Tab>
                 ))}
             </Tabs>
         );
     },
+    // local-md gives images no dimensions, which next/image requires.
+    // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- alt comes from the Markdown spread
+    img: (props: ComponentProps<'img'>) => <img {...props} />,
     'docs-tab': ({ children }: Props) => <div>{children}</div>,
     'docs-mermaid': (props: Props) => <DocsMermaid source={String(props['data-source'])} />,
 };
