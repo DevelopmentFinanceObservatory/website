@@ -6,9 +6,11 @@ import path from 'node:path';
 import { localMd } from '@fumadocs/local-md';
 import type * as PageTree from 'fumadocs-core/page-tree';
 import { loader } from 'fumadocs-core/source';
-import { pageSchema } from 'fumadocs-core/source/schema';
+import { metaSchema as baseMetaSchema, pageSchema } from 'fumadocs-core/source/schema';
 import { cache } from 'react';
 import { z } from 'zod';
+
+import { docsTabSchema, type DocsTab } from '../layout/tabs.ts';
 
 import { openDocsBucket, type DocsBucket } from './bucket.ts';
 import { createDocsPointer, type DocsPointer } from './pointer.ts';
@@ -42,6 +44,10 @@ const frontmatterSchema = pageSchema.extend({
 
 export type DocsFrontmatter = z.infer<typeof frontmatterSchema>;
 
+// Fumadocs' meta schema drops keys it does not name, so the root meta.json's
+// `tabs` list (the docs area tabs) is named here.
+const metaSchema = baseMetaSchema.extend({ tabs: z.array(docsTabSchema).optional() });
+
 // A redirect target is a page path: the site prefixes it with /docs, and a
 // path that cannot climb or name a host keeps every redirect inside the docs.
 const pagePath = z
@@ -67,6 +73,7 @@ const createLoader = async (dir: string) => {
         // reads only Markdown and meta.json.
         include: ['**/*.md', '**/meta.json'],
         frontmatterSchema,
+        metaSchema,
         mdOptions: {
             remarkPlugins: [remarkAlerts, remarkTabs, remarkMermaid, [remarkCorpusLinks, { dir }]],
             remarkCodeTabOptions: false,
@@ -84,10 +91,16 @@ const createLoader = async (dir: string) => {
         },
     });
 
-    return loader({ source: await docs.staticSource(), baseUrl: '/docs' });
+    const files = await docs.staticSource();
+    const root = files.files.find((file) => file.type === 'meta' && file.path === 'meta.json');
+
+    return {
+        source: loader({ source: files, baseUrl: '/docs' }),
+        tabs: root?.type === 'meta' ? root.data.tabs : undefined,
+    };
 };
 
-type DocsLoader = Awaited<ReturnType<typeof createLoader>>;
+type DocsLoader = Awaited<ReturnType<typeof createLoader>>['source'];
 
 export type DocsSourcePage = NonNullable<ReturnType<DocsLoader['getPage']>>;
 
@@ -97,6 +110,8 @@ export type DocsCorpus = {
     dir: string;
     version: string;
     source: DocsLoader;
+    /** The area tabs of the root meta.json, or undefined when it has none. */
+    tabs: DocsTab[] | undefined;
     /** The target of the redirect from a page path (`""` is the home page). */
     redirect: (pagePath: string) => string | undefined;
     redirectPaths: string[];
@@ -174,7 +189,7 @@ export const openDocsCorpus = async (dir: string): Promise<DocsCorpus> => {
     const info = corpusInfoSchema.parse(
         JSON.parse(readFileSync(path.join(dir, 'corpus.json'), 'utf8')),
     );
-    const source = await createLoader(dir);
+    const { source, tabs } = await createLoader(dir);
     const redirects = new Map(info.redirects.map(({ from, to }) => [from, to]));
     const tree = source.getPageTree();
 
@@ -193,6 +208,7 @@ export const openDocsCorpus = async (dir: string): Promise<DocsCorpus> => {
         dir,
         version: info.version,
         source,
+        tabs,
         redirect: (pagePath) => redirects.get(pagePath),
         redirectPaths: [...redirects.keys()],
         titleOf: (page) => {

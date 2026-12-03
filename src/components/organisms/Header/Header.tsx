@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 
 import styles from './Header.module.scss';
+import { useHeaderSlotRef } from './HeaderSlot';
 
 import Button from '@/components/atoms/Button/Button';
 import Icon from '@/components/atoms/Icon/Icon';
@@ -111,6 +112,7 @@ const Header = ({
         return sitePath === section || (sitePath?.startsWith(`${section}/`) ?? false);
     };
     const navigate = useSiteNavigate();
+    const slotRef = useHeaderSlotRef();
 
     const headerRef = useRef<HTMLElement>(null);
     const navRef = useRef<HTMLElement>(null);
@@ -581,6 +583,7 @@ const Header = ({
                 <Button variant="dark" icon="arrow" wide onClick={() => navigate('/studio')}>
                     Open Studio
                 </Button>
+                <span ref={slotRef} className={styles.slot} />
                 <span className={styles.divider} aria-hidden="true" />
                 <AccountMenu className={styles.account} />
             </div>

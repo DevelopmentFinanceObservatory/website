@@ -1,0 +1,180 @@
+/* Tailwind v4 and Fumadocs UI for the docs pages, and for no other page.
+
+   The docs layout imports this sheet, and Next keeps a route's sheet after a
+   client navigation away from it, so every rule here either matches only
+   docs markup or is limited to pages that render [data-docs-scope]:
+
+   - `reset` comes first in the layer order: the site's reset
+     (src/styles/_reset.scss and the `*` block of main.scss) sits in that
+     layer, under every Tailwind layer and every unlayered site rule.
+   - preflight.scoped.css and fumadocs-base.scoped.css are Tailwind's
+     preflight and Fumadocs' base rules limited to docs pages. Both are
+     generated: run `node scripts/scope-docs-css.mts` after upgrading
+     tailwindcss or fumadocs-ui.
+   - `source(none)` keeps Tailwind from scanning the repository, where a word
+     such as `container` in any string would become a utility that matches the
+     site's own classes. Fumadocs lists its classes through `@source inline`
+     in its generated sheets, and the @source lines below add the docs
+     components.
+   - `--color-*: initial` drops Tailwind's palette, whose names (such as
+     `--color-yellow-800` and `--color-white`) are also site tokens. Docs
+     markup uses the `fd-*` colours below or a site token by name, as in
+     `bg-(--color-sage)`. */
+@layer reset, theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import './preflight.scoped.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@source './';
+@source '../../../components/organisms/DocsShell';
+
+/* fumadocs-ui/css/preset.css for the Docs layout, with its base rules
+   scoped. Its typography plugin is outside the package's exports, so it is
+   named by path. */
+@import './fumadocs-base.scoped.css';
+@import 'fumadocs-ui/css/lib/shiki.css';
+@import 'fumadocs-ui/css/generated/docs.css';
+@import 'fumadocs-ui/css/generated/shared.css';
+@plugin '../../../../node_modules/fumadocs-ui/dist/tailwind/typography.js';
+
+@theme {
+    --color-*: initial;
+}
+
+/* The DFO tokens (src/styles/_root.scss) in Fumadocs' colour slots. Static,
+   so the slots Fumadocs reads only at run time (the callout colours) are
+   emitted whether or not a class names them. */
+@theme static {
+    --color-fd-background: var(--color-bg);
+    --color-fd-foreground: var(--color-text);
+    --color-fd-muted: var(--color-media-bg);
+    --color-fd-muted-foreground: var(--color-text-muted);
+    --color-fd-popover: var(--color-popup);
+    --color-fd-popover-foreground: var(--color-text);
+    --color-fd-card: var(--color-bg);
+    --color-fd-card-foreground: var(--color-text);
+    --color-fd-border: var(--color-grid-line-light);
+    --color-fd-primary: var(--color-charcoal);
+    --color-fd-primary-foreground: var(--color-bg);
+    --color-fd-secondary: var(--color-pointed);
+    --color-fd-secondary-foreground: var(--color-text);
+    --color-fd-accent: color-mix(in srgb, var(--color-sage) 45%, transparent);
+    --color-fd-accent-foreground: var(--color-text);
+    --color-fd-ring: var(--color-sage-dark);
+    --color-fd-overlay: rgb(0 0 0 / 20%);
+    --color-fd-info: var(--color-periwinkle);
+    --color-fd-warning: var(--color-yellow-stat);
+    --color-fd-error: var(--color-red);
+    --color-fd-success: var(--color-mint-dark);
+    --color-fd-idea: var(--color-sage-dark);
+    --color-fd-diff-remove: color-mix(in srgb, var(--color-red) 12%, transparent);
+    --color-fd-diff-remove-symbol: var(--color-red);
+    --color-fd-diff-add: color-mix(in srgb, var(--color-mint-dark) 12%, transparent);
+    --color-fd-diff-add-symbol: var(--color-mint-dark);
+    --font-sans: var(--font-outfit);
+    --font-mono: var(--font-dm-mono);
+
+    /* The site's corners: 4 to 8 px, no pill cards. */
+    --radius-md: 0.25rem;
+    --radius-lg: 0.375rem;
+    --radius-xl: 0.5rem;
+    --radius-2xl: 0.5rem;
+}
+
+/* ---- Offsets -----------------------------------------------------------
+   The site header is fixed, 3.75rem tall, and slides away on scroll down
+   (Header.tsx sets `data-nav-hidden` on <html>). The area tabs stick under
+   it, and Fumadocs offsets its sticky sidebar and outline by
+   --fd-banner-height, so all three follow the header. The offset is a
+   registered property, so it moves on the header's own 0.5 s curve. Below
+   768 px the tab row is gone and the drawer opens under the header. */
+@property --docs-header-offset {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
+[data-docs-scope] {
+    --docs-header-offset: 3.75rem;
+    --docs-tabs-height: 3rem;
+    --fd-banner-height: calc(var(--docs-header-offset) + var(--docs-tabs-height));
+
+    padding-top: 3.75rem;
+    font-family: var(--font-outfit);
+    color: var(--color-text);
+    transition: --docs-header-offset 0.5s cubic-bezier(0.5, 0, 0.2, 1);
+}
+
+:root[data-nav-hidden] [data-docs-scope] {
+    --docs-header-offset: 0px;
+}
+
+@media (width < 48rem) {
+    [data-docs-scope] {
+        --docs-tabs-height: 0px;
+    }
+}
+
+/* The drawer and its overlay open under the site header. */
+#nd-sidebar-mobile,
+[data-docs-scope] .fixed.inset-0.z-40 {
+    top: var(--docs-header-offset);
+}
+
+/* The drawer's own close button repeats the header's contents button. */
+#nd-sidebar-mobile > div:first-child > div:first-child {
+    display: none;
+}
+
+/* Site icons inside docs markup. Icon.module.scss sizes some icons with
+   unlayered rules, which beat any utility. */
+[data-docs-icon] {
+    display: inline-flex;
+}
+
+[data-docs-icon] > svg {
+    width: 1rem;
+    height: 1rem;
+}
+
+[data-docs-icon='header'] > svg {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+
+/* ---- Sidebar and outline ---------------------------------------------- */
+#nd-sidebar {
+    font-size: 0.875rem;
+}
+
+#nd-toc {
+    font-size: 0.8125rem;
+}
+
+#nd-sidebar p,
+#nd-sidebar-mobile p {
+    font-family: var(--font-dm-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+}
+
+/* Active, hover and focus marks in sage, no charcoal tint or blue ring.
+   Fumadocs' dialogs and drawers portal to <body> at z-index 50; the site
+   header sits at 300. */
+@layer utilities {
+    [data-docs-scope] [data-active='true'] {
+        background-color: var(--color-fd-accent);
+        color: var(--color-text);
+    }
+
+    :where(:root:has([data-docs-scope])) :focus-visible {
+        outline: 2px solid var(--color-sage-dark);
+        outline-offset: 2px;
+    }
+
+    :root:has([data-docs-scope]) .z-50 {
+        z-index: 400;
+    }
+}

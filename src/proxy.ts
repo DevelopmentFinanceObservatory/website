@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { dataPageNoindex, NOINDEX_HEADER } from '@/lib/crawl';
+import { docsLayoutRedirect } from '@/lib/docs/layout/flag';
 import { docsCorpusSetting, docsUnconfiguredResponse } from '@/lib/docs/source/setting';
 import { isGraphExplorerPath, withRequestPath } from '@/lib/graphExplorer/signIn';
 import { isDocsPath, markdownTwinPath, prefersMarkdown } from '@/lib/proxy/markdownAccept';
@@ -65,13 +66,15 @@ const DATA_PATH = '/data';
 /**
  * A Studio page carrying `?studio=prompt|classic` answers 307 to itself
  * without the parameter and sets the session cookie the page reads
- * (variantRedirect).
+ * (variantRedirect). A docs page carrying `?docs=fumadocs|classic` does the
+ * same for the docs layout (docsLayoutRedirect).
  */
-const studioVariant = (request: NextRequest) => {
+const layoutVariant = (request: NextRequest) => {
     const { pathname, search } = request.nextUrl;
-    const redirect = variantRedirect(pathname, search, {
-        secure: secureCookieFor(request.nextUrl),
-    });
+    const secure = secureCookieFor(request.nextUrl);
+    const redirect =
+        variantRedirect(pathname, search, { secure }) ??
+        docsLayoutRedirect(pathname, search, { secure });
 
     if (!redirect) {
         return null;
@@ -92,7 +95,7 @@ const studioVariant = (request: NextRequest) => {
 
 const pageResponse = (request: NextRequest) => {
     const { pathname } = request.nextUrl;
-    const variant = studioVariant(request);
+    const variant = layoutVariant(request);
 
     if (variant) {
         return variant;
@@ -110,9 +113,9 @@ const pageResponse = (request: NextRequest) => {
 };
 
 /**
- * Every page request, document load or RSC fetch, gets its Studio variant,
- * Graph Explorer, docs or /data handling, then a `dfo_v` visitor cookie when one is due
- * (issueVisitorCookie).
+ * Every page request, document load or RSC fetch, gets its Studio or docs
+ * layout redirect, Graph Explorer, docs or /data handling, then a `dfo_v`
+ * visitor cookie when one is due (issueVisitorCookie).
  */
 export const proxy = (request: NextRequest) => {
     const response = pageResponse(request);

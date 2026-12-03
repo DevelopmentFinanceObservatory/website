@@ -2,7 +2,9 @@ import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 
 import Docs from '@/components/organisms/Docs/Docs';
+import DocsShellPage from '@/components/organisms/DocsShell/DocsShellPage';
 import { docsHref } from '@/lib/docs/href';
+import { docsLayout } from '@/lib/docs/layout/current';
 import { docsCorpus } from '@/lib/docs/source/source';
 
 export const metadata: Metadata = {
@@ -26,6 +28,11 @@ const DocsHome = async () => {
 
     if (!page) {
         notFound();
+    }
+
+    // The Fumadocs layout (docs/layout.tsx) holds the page in its own <main>.
+    if ((await docsLayout()) === 'fumadocs') {
+        return <DocsShellPage page={page} />;
     }
 
     return (

@@ -572,7 +572,10 @@
     }
 }
 
-@include breakpoint(phone) {
+// The phone header: menu button, logo, and the account button with the
+// Studio's icon tools and the header slot; text buttons hide.
+
+@mixin phone-header {
     .nav {
         display: none;
     }
@@ -591,11 +594,28 @@
         transition: background-color 0.25s ease;
     }
 
-    // Phone keeps only the account button and the Studio's icon tools; text
-    // buttons hide.
-    .actions > *:not(.account, .tools) {
+    .actions > *:not(.account, .tools, .slot) {
         display: none;
     }
+}
+
+@include breakpoint(phone) {
+    @include phone-header;
+}
+
+// A page that fills the slot (the Fumadocs docs layout) puts its drawer and
+// search buttons there below 768 px, where Fumadocs' script turns its sidebar
+// into a drawer, so the header takes its phone form up to that width.
+
+@media (min-width: $size-tablet) and (max-width: 767px) {
+    .header:has(.slot:not(:empty)) {
+        @include phone-header;
+    }
+}
+
+// What a page puts in the header (HeaderSlot) sits among the actions.
+.slot {
+    display: contents;
 }
 
 .divider {

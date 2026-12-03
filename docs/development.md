@@ -371,6 +371,22 @@ DOCS_BUCKET=file:///tmp/docs-bucket just start
 
 `pnpm test:docs` checks a running site against the URL list of the fixture corpus, `src/lib/docs/test/fixtures/corpus-urls.json`, so the site under test serves that corpus through `DOCS_CORPUS_DIR`, as CI's "Docs URLs" step does. With `DOCS_E2E_BUCKET_DIR` set to the directory the site reads, it also publishes a new version there, checks that the site serves it within a check interval, checks that a corrupt version after it is refused, then puts the pointer back and removes the versions it wrote.
 
+## Docs layout
+
+The docs pages render in one of two layouts. `classic` is the site's own `Docs` organism (`src/components/organisms/Docs`). `fumadocs` is the Fumadocs docs layout (`DocsShell` in `src/components/organisms/DocsShell`, mounted by `src/app/(site)/docs/layout.tsx`): area tabs under the site header, a sidebar with the docs search button, and the page with its outline. `DOCS_FUMADOCS`, read on every request, picks between them:
+
+| `DOCS_FUMADOCS` | No cookie | `docs_layout` cookie |
+| --- | --- | --- |
+| unset or `off` | `classic` | ignored |
+| `preview` | `classic` | picks the layout |
+| `on` | `fumadocs` | picks the layout |
+
+`/docs?docs=fumadocs` or `?docs=classic` on any docs page answers 307 to the same page without the parameter and sets the `docs_layout` session cookie (`docsLayoutRedirect` in `src/lib/docs/layout/flag.ts`, called from `src/proxy.ts`). Setting `DOCS_FUMADOCS=off` puts every visitor back on `classic` at once.
+
+The area tabs come from the `tabs` list in the corpus's root `meta.json` (`{ "title", "icon", "paths" }` rows, docs corpus contract "Tabs"). A page belongs to the tab whose `paths` entry is its longest prefix on path-segment boundaries, and the docs home belongs to none. Each tab that holds a page becomes a root folder of the page tree, so the sidebar shows the tree of the current page's tab, and a tab with no pages is hidden. A corpus with no `tabs` list shows one sidebar over the whole tree and no tab row. `tabbedTree` in `src/lib/docs/layout/tabs.ts` holds the rules. A tab's `icon` names a site icon (`Icon`); a name the site lacks shows no icon.
+
+Below 768 px, where Fumadocs turns its sidebar into a drawer, the docs search and contents buttons sit in the site header. The header exposes a slot for them (`HeaderSlot` in `src/components/organisms/Header/HeaderSlot.tsx`), and while the slot holds anything the header takes its phone form below 768 px, where other pages switch at 660 px.
+
 ## Docs search
 
 `GET /api/docs/search?query=<text>&limit=<n>` searches the docs corpus the site serves. It feeds the docs search dialog and the data MCP server's `search_docs` tool. `query` holds 1 to 200 characters and `limit` is 1 to 20 pages (default 8). The answer is JSON:
@@ -471,6 +487,7 @@ The tarball carries the statuses of the codes the proxy raises itself and not th
 ## Conventions
 
 - Styles: global partials live in `src/styles` (`_variables`, `_mixins`, `_breakpoints`, …). They are on the Sass load path, so import them from anywhere as `@use "variables" as *;` with no relative paths. Fluid rem sizing, `html { font-size: vw(16px) }`, scales the whole layout with the viewport (separate bases for desktop, tablet and phone, see `$widths`). Size things with `rem()` and `@include font-size()`, and write every design px value as `rem(x)`. Breakpoints are `@include breakpoint(phone)` (< 660px) and `@include breakpoint(tablet)` (660–1023px).
+- Tailwind is for the docs pages only. `src/app/(site)/docs/docs.css` compiles Tailwind v4 (`@tailwindcss/postcss`, `postcss.config.mjs`) with `source(none)`, and its `@source` lines name the only files it scans: `src/app/(site)/docs` and `src/components/organisms/DocsShell`. Write Tailwind classes there and nowhere else; every other component uses its SCSS module. Next keeps a route's stylesheet after a client navigation away from it, so no rule in `docs.css` may match markup outside the docs layout: key a rule to `[data-docs-scope]`, which `DocsShell` renders, or to a Fumadocs id. Tailwind's preflight and Fumadocs' base rules come in through `preflight.scoped.css` and `fumadocs-base.scoped.css`, which `node scripts/scope-docs-css.mts` writes from the installed packages, each rule limited to pages that render `[data-docs-scope]`; run it after upgrading `tailwindcss` or `fumadocs-ui`, and `src/lib/docs/test/scopedCss.test.ts` fails until you do. Tailwind's colour palette is off, since its names (`--color-yellow-800`, `--color-white`) are site tokens: use the `fd-*` colours, which `docs.css` maps to the site tokens, or a token by name (`bg-(--color-sage)`). The site's reset (`_reset.scss` and the `*` block in `main.scss`) sits in the `reset` cascade layer, below Tailwind's layers. Unlayered site rules beat every Tailwind utility, so a site component inside the docs layout, such as `Icon`, keeps the sizes its SCSS module gives it unless an unlayered rule in `docs.css` sets them.
 - Colors and fonts: components use `var(--color-*)` and `var(--font-*)`, and do not use `$color-*` or `$font-*` directly. The custom properties are emitted once in `src/styles/_root.scss` from the SCSS palette in `_variables.scss`, so add new colors in both places. CSS vars let sections re-theme parts of the UI by overriding them locally (for example, the header changes theme depending on what is underneath it). SCSS variables are for what CSS vars cannot do: breakpoints, sizes, and `rem()` math.
 - Fonts: Outfit (300–800) and DM Mono (300–500), self-hosted via `@fontsource` and imported in `src/app/layout.tsx`.
 - Icons: put the SVG in `src/assets/svg/`, register it in the `icons` map in `src/components/atoms/Icon/Icon.tsx`, and use it as `<Icon name="arrow" />`. SVGR compiles SVGs to React components (Turbopack rule in `next.config.ts`), so use `stroke="currentColor"` for icons to inherit text color. Static image imports are disabled (`images.disableStaticImages`), so reference bitmaps from `public/` by URL.
