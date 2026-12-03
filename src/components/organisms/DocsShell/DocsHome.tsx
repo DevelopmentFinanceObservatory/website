@@ -8,6 +8,7 @@ import {
     type DocsHome as DocsHomeLinks,
     type DocsHomeLink,
 } from '@/lib/docs/layout/home';
+import { essayDay, type Essay } from '@/lib/docs/source/essays';
 import type { DocsSourcePage } from '@/lib/docs/source/source';
 import { SITE_ORIGIN } from '@/lib/site';
 
@@ -44,7 +45,16 @@ const Entry = ({ link }: { link: DocsHomeLink }) => (
     </li>
 );
 
-const DocsHome = ({ home, page }: { home: DocsHomeLinks; page: DocsSourcePage }) => {
+const DocsHome = ({
+    home,
+    page,
+    essay,
+}: {
+    home: DocsHomeLinks;
+    page: DocsSourcePage;
+    /** The newest essay that is not a draft (latestEssay), shown last. */
+    essay: Essay | undefined;
+}) => {
     const lede = docsHomeLede(page.path, page.data.content);
     // A group whose pages all dropped out of the corpus shows nothing.
     const jobs = home.jobs.filter((job) => job.links.length > 0);
@@ -181,6 +191,29 @@ const DocsHome = ({ home, page }: { home: DocsHomeLinks; page: DocsSourcePage })
                     </ul>
                 )}
             </section>
+
+            {essay && (
+                <section
+                    aria-labelledby="docs-essay"
+                    className="mt-12 flex flex-col gap-2 border-t border-(--color-charcoal) pt-4"
+                >
+                    <p className={KEY}>Latest essay</p>
+                    <h2 id="docs-essay" className="m-0 text-xl leading-tight font-medium">
+                        <Link href={essay.url} prefetch={false} className={MORE}>
+                            {essay.title}
+                        </Link>
+                    </h2>
+                    {essay.description && (
+                        <p className="m-0 max-w-[40rem] text-[0.9375rem] leading-[1.45] text-fd-muted-foreground">
+                            {essay.description}
+                        </p>
+                    )}
+                    <p className={KEY}>
+                        <time dateTime={essay.day}>{essayDay(essay)}</time> · {essay.minutes} min
+                        read · {essay.author}
+                    </p>
+                </section>
+            )}
         </DocsPage>
     );
 };

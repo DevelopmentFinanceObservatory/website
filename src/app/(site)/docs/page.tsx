@@ -7,6 +7,7 @@ import DocsShell from '@/components/organisms/DocsShell/DocsShell';
 import { docsHref } from '@/lib/docs/href';
 import { logDocsHomeMissing, resolveDocsHome } from '@/lib/docs/layout/home';
 import { docsLayout } from '@/lib/docs/layout/current';
+import { latestEssay } from '@/lib/docs/source/essays';
 import { docsCorpus } from '@/lib/docs/source/source';
 
 export const metadata: Metadata = {
@@ -45,7 +46,7 @@ const DocsIndexPage = async () => {
 
         return (
             <DocsShell corpus={corpus}>
-                <DocsHome home={home} page={page} />
+                <DocsHome home={home} page={page} essay={latestEssay(corpus)} />
             </DocsShell>
         );
     }
