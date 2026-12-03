@@ -1148,7 +1148,7 @@ for (const [name, answers, outcome, attempts, warnings] of [
             definition: { spec_id: 'spec_a1' },
         };
 
-        assert.equal(await pinDownloadedVersion(req, [0, 0]), outcome);
+        assert.equal(await pinDownloadedVersion(req, { retryDelaysMs: [0, 0] }), outcome);
         assert.equal(calls.length, attempts);
         assert.equal(warn.mock.callCount(), warnings);
         assert.equal(calls[0]!.url, '/api/download-pin');
@@ -1156,6 +1156,52 @@ for (const [name, answers, outcome, attempts, warnings] of [
         assert.deepEqual(JSON.parse(String(calls[0]!.init.body)), req);
     });
 }
+
+test('pinDownloadedVersion: a timeout is final and is not retried', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    let calls = 0;
+
+    t.mock.method(
+        globalThis,
+        'fetch',
+        (_url: string, init: RequestInit) =>
+            new Promise((_resolve, reject) => {
+                calls += 1;
+                init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+            }),
+    );
+
+    const outcome = await pinDownloadedVersion(
+        { specId: 'spec_a1', contentVersion: 'cv_b2', definition: null },
+        { retryDelaysMs: [0, 0], attemptTimeoutMs: 5 },
+    );
+
+    assert.equal(outcome, 'failed');
+    assert.equal(calls, 1);
+    assert.equal(warn.mock.callCount(), 1);
+});
+
+test('pinDownloadedVersion: an abort during a retry wait makes no further call', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    const controller = new AbortController();
+    let calls = 0;
+
+    t.mock.method(globalThis, 'fetch', async () => {
+        calls += 1;
+        setImmediate(() => controller.abort());
+
+        return jsonResponse(503, {});
+    });
+
+    const outcome = await pinDownloadedVersion(
+        { specId: 'spec_a1', contentVersion: 'cv_b2', definition: null },
+        { signal: controller.signal, retryDelaysMs: [60_000, 60_000] },
+    );
+
+    assert.equal(outcome, 'failed');
+    assert.equal(calls, 1);
+    assert.equal(warn.mock.callCount(), 0);
+});
 
 for (const [name, status, document, refused] of [
     [

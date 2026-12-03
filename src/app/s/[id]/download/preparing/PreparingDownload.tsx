@@ -69,11 +69,14 @@ const PreparingDownload = ({
 
                 if (specId && manifest.content_version) {
                     pinFailed =
-                        (await pinDownloadedVersion({
-                            specId,
-                            contentVersion: manifest.content_version,
-                            definition: null,
-                        })) === 'failed';
+                        (await pinDownloadedVersion(
+                            {
+                                specId,
+                                contentVersion: manifest.content_version,
+                                definition: null,
+                            },
+                            { signal: controller.signal },
+                        )) === 'failed';
 
                     if (controller.signal.aborted) {
                         return;

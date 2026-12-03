@@ -320,11 +320,14 @@ export const useDatasetDownload = ({
             // version keeps that link opening, and its rows readable, past
             // the working tier's 30 days.
             if (typeof manifest?.content_version === 'string') {
-                const outcome = await pinDownloadedVersion({
-                    specId: manifest.definition?.spec_id ?? specId,
-                    contentVersion: manifest.content_version,
-                    definition: definition ?? null,
-                });
+                const outcome = await pinDownloadedVersion(
+                    {
+                        specId: manifest.definition?.spec_id ?? specId,
+                        contentVersion: manifest.content_version,
+                        definition: definition ?? null,
+                    },
+                    { signal: controller.signal },
+                );
 
                 if (controller.signal.aborted) {
                     return;
