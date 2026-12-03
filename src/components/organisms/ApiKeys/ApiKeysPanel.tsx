@@ -185,7 +185,7 @@ const ApiKeysPanel = ({ open, onOpenChange }: ApiKeysPanelProps) => {
                             all your keys. See{' '}
                             <Link
                                 className={styles.link}
-                                href={linkedDocsHref('build/api-keys')}
+                                href={linkedDocsHref('build/keys-and-limits')}
                                 // Docs pages render per request (isDocsHref).
                                 prefetch={false}
                             >

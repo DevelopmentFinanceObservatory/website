@@ -57,7 +57,7 @@ export const prefersMarkdown = (header: string | null): boolean => {
  * route table, so the list is kept by hand and markdownAccept.test.ts checks
  * it against that directory.
  */
-export const APP_DOCS_ROUTES = ['/docs/status'];
+export const APP_DOCS_ROUTES = ['/docs/llms-full.txt', '/docs/llms.txt', '/docs/status'];
 
 const isAppDocsRoute = (pathname: string) =>
     APP_DOCS_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`));

@@ -22,8 +22,8 @@ export type DocsTab = {
  *  active tab is worked out from. */
 export type DocsTabLink = { title: string; icon?: string; url: string; paths: string[] };
 
-/** A page's path under /docs from its URL: `/docs/build/share` is
- *  `build/share`, `/docs` is `""`, and a URL outside /docs is null. */
+/** A page's path under /docs from its URL: `/docs/use/studio` is
+ *  `use/studio`, `/docs` is `""`, and a URL outside /docs is null. */
 export const docsPathOf = (url: string): string | null => {
     const pathname = url.split(/[?#]/, 1)[0]!.replace(/\/+$/, '');
 
@@ -100,7 +100,7 @@ const leadTab = (nodes: PageTree.Node[], owner: Owner, inherited: number): numbe
 // The nodes of `nodes` that belong to tab `tab`. `inherited` is the tab of the
 // folder they sit in, which a link outside /docs takes. A folder of another
 // tab gives up its own entry and keeps its children that belong here in its
-// place, so `build/share` sits at the top of its tab instead of under a
+// place, so `use/studio` sits at the top of its tab instead of under a
 // "Build with the DFO" folder; its index page goes the same way when this tab
 // owns it. A separator belongs to the tab of the first page after it.
 const nodesOf = (
