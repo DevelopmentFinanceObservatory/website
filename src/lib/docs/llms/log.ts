@@ -1,4 +1,5 @@
 import { requestAgent } from '../../bot.ts';
+import { docsCorpusSetting, docsUnconfiguredResponse } from '../source/setting.ts';
 
 /**
  * One structured line for a read of a Markdown twin or an llms file. The
@@ -43,3 +44,19 @@ export const textResponse = (
         ? new Response('Not found', { status })
         : new Response(text, { headers: { ...HEADERS, 'Content-Type': contentType } });
 };
+
+/**
+ * A docs route handler that answers 503, and logs the read, while no corpus is
+ * set (setting.ts), so a site without one serves every other route.
+ */
+export const docsRoute =
+    <TArgs extends unknown[]>(handler: (request: Request, ...args: TArgs) => Promise<Response>) =>
+    async (request: Request, ...args: TArgs): Promise<Response> => {
+        if (!docsCorpusSetting()) {
+            logDocsRead(request, 503);
+
+            return docsUnconfiguredResponse();
+        }
+
+        return handler(request, ...args);
+    };

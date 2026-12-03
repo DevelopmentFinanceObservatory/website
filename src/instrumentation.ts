@@ -58,6 +58,18 @@ export async function register(): Promise<void> {
         console.warn(error instanceof Error ? error.message : String(error));
     }
 
+    const { DOCS_UNCONFIGURED, docsCorpusSetting } = await import('./lib/docs/source/setting');
+
+    if (!docsCorpusSetting()) {
+        // Without a corpus every docs route answers 503, so a production
+        // server refuses to start. In dev the rest of the site works.
+        if (process.env.NODE_ENV === 'production') {
+            throw new Error(DOCS_UNCONFIGURED);
+        }
+
+        console.warn(DOCS_UNCONFIGURED);
+    }
+
     const { tagSecrets } = await import('./lib/auth/keyTag');
     const { keysEnabled } = await import('./lib/proxy/keysSwitch');
 

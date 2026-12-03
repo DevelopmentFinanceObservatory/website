@@ -352,11 +352,13 @@ The site serves `/docs`, the Markdown twins, the llms files and docs search from
 - `DOCS_BUCKET` names the bucket the `dfo-docs` publisher writes: a bucket name or `gs://<name>` on Cloud Run, or a `file://` URL or absolute path for a directory laid out the same way. The site serves the version that `current.json` names.
 - `DOCS_CORPUS_DIR` names a corpus directory, read once per process.
 
-With neither set, the site serves the vendored corpus under `src/content/dfo-docs/`.
+With neither set, the docs pages, Markdown twins, llms files, docs search and skill zips answer 503, the first such request logs a `docs_corpus_unconfigured` line, and the rest of the site works. A production server refuses to start without one of the two (`src/instrumentation.ts`). For a local run without a published corpus, set `DOCS_CORPUS_DIR` to the absolute path of the fixture corpus, `src/lib/docs/test/fixtures/corpus`.
+
+The header, footer, Build tools and API keys links into the docs come from a fixed list in `src/lib/docs/nav.ts`, so the root layout never reads the corpus and a corpus outage costs only the docs routes. Each path in that list is in `required-pages.yaml` in `dfo-docs`, whose publish refuses a corpus that lacks one, and refuses a version that drops a page the live version serves without a redirect. The sitemap lists the pages of the live corpus, and leaves them out with a logged line when the corpus cannot load.
 
 With `DOCS_BUCKET` set, the first docs request reads `current.json` and loads the version it names, so a bucket outage costs only the docs routes. After that, a docs request that finds the pointer more than 60 s old starts one check and is answered from the live version while the check runs. A new version is unpacked into its own directory under the system's temporary directory, and every page is opened and compiled before the site serves it. The site keeps the live version and logs a `docs_corpus_refused` line at ERROR when the pointer cannot be read or the new version fails a check: an archive that does not match the pointer's SHA-256, a broken archive, another contract version, a page that does not parse or compile. Every page is also rendered as the docs pages render it, and that render is kept for the pages to serve. It logs `docs_corpus_loaded` when it moves to a version, and does not download a refused archive again within 60 s. An instance with no live version whose pointer names a version it refuses loads the pointer's `previous` version instead and logs `docs_corpus_loaded` with `fallback: true`; when neither loads, docs requests answer 500 at once until 60 s have passed. `src/lib/docs/source/pointer.ts` holds the rules.
 
-The skill zips at `/docs/<path>.zip` come from the live version's `files/` in the bucket (`src/app/docs-files`), and from `public/docs/` when `DOCS_BUCKET` is unset.
+The skill zips at `/docs/<path>.zip` come from the live version's `files/` in the bucket (`src/app/docs-files`), or from the `DOCS_CORPUS_DIR` corpus, where they sit at their paths.
 
 Cloud Run reads the bucket with the runtime service account's token from the metadata server, so a `gs://` bucket works only there. For a local run, publish a corpus to a directory and point the site at it:
 
@@ -367,7 +369,7 @@ uv run dfo-docs-publish --site-out <corpus dir> --bucket /tmp/docs-bucket
 DOCS_BUCKET=file:///tmp/docs-bucket just start
 ```
 
-`pnpm test:docs` checks a running site. With `DOCS_E2E_BUCKET_DIR` set to the directory the site reads, it also publishes a new version there, checks that the site serves it within a check interval, checks that a corrupt version after it is refused, then puts the pointer back and removes the versions it wrote.
+`pnpm test:docs` checks a running site against the URL list of the fixture corpus, `src/lib/docs/test/fixtures/corpus-urls.json`, so the site under test serves that corpus through `DOCS_CORPUS_DIR`, as CI's "Docs URLs" step does. With `DOCS_E2E_BUCKET_DIR` set to the directory the site reads, it also publishes a new version there, checks that the site serves it within a check interval, checks that a corrupt version after it is refused, then puts the pointer back and removes the versions it wrote.
 
 ## Docs search
 

@@ -1,3 +1,4 @@
+import { docsRoute } from '@/lib/docs/llms/log';
 import { createDocsSearchHandler } from '@/lib/docs/search/handler';
 import { docsCorpus } from '@/lib/docs/source/source';
 import { limiterBucket, limiterKeyFor, trustedHops } from '@/lib/proxy/caller';
@@ -18,12 +19,14 @@ const DOCS_SEARCH_LIMIT = Number(process.env.RATE_LIMIT_DOCS_SEARCH) || 300;
 // The client address, as the platform proxy reads it (clientIp in src/lib/proxy/forward).
 const addressOf = limiterKeyFor(trustedHops(process.env));
 
-export const GET = createDocsSearchHandler({
-    corpus: docsCorpus,
-    hit: (request) =>
-        hitKey(
-            'api',
-            `docs-search:${limiterBucket(addressOf(request.headers.get('x-forwarded-for')))}`,
-            DOCS_SEARCH_LIMIT,
-        ),
-});
+export const GET = docsRoute(
+    createDocsSearchHandler({
+        corpus: docsCorpus,
+        hit: (request) =>
+            hitKey(
+                'api',
+                `docs-search:${limiterBucket(addressOf(request.headers.get('x-forwarded-for')))}`,
+                DOCS_SEARCH_LIMIT,
+            ),
+    }),
+);

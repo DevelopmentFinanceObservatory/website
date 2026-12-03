@@ -20,6 +20,8 @@ registerHooks({
 });
 
 process.env.CALLER_HMAC_KEY = 'test-caller-key';
+// The proxy reads only whether a corpus is set, never the directory.
+process.env.DOCS_CORPUS_DIR = '/docs-corpus';
 
 const { config, proxy } = await import('../../proxy.ts');
 const { readVisitor } = await import('../proxy/visitor.ts');
@@ -187,4 +189,32 @@ test('a docs page answers by Accept: Markdown is rewritten to the twin, every an
 
     assert.equal(rewrite(other), null);
     assert.equal(other.headers.get('vary'), null);
+});
+
+test('with no docs corpus set, a docs page answers 503 and other pages pass', (t) => {
+    const dir = process.env.DOCS_CORPUS_DIR;
+
+    // Next's testing import patches console.error into a call that throws
+    // outside a request, so the unconfigured line is caught here.
+    const logged = t.mock.method(console, 'error', () => {});
+
+    delete process.env.DOCS_CORPUS_DIR;
+    t.after(() => {
+        process.env.DOCS_CORPUS_DIR = dir;
+    });
+
+    for (const path of ['/docs', '/docs/build/api-keys']) {
+        const response = proxy(request(path, { 'sec-fetch-dest': 'document' }));
+
+        assert.equal(response.status, 503, path);
+        assert.match(response.headers.get('cache-control') ?? '', /no-store/, path);
+    }
+
+    for (const path of ['/docs/status', '/about']) {
+        assert.equal(proxy(request(path)).headers.get('x-middleware-next'), '1', path);
+    }
+
+    const lines = logged.mock.calls.map((call) => JSON.parse(String(call.arguments[0])).message);
+
+    assert.deepEqual(lines, ['docs_corpus_unconfigured']);
 });

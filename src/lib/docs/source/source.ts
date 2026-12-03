@@ -1,7 +1,6 @@
 import 'server-only';
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { localMd } from '@fumadocs/local-md';
@@ -14,17 +13,16 @@ import { z } from 'zod';
 import { openDocsBucket, type DocsBucket } from './bucket.ts';
 import { createDocsPointer, type DocsPointer } from './pointer.ts';
 import { remarkAlerts, remarkCorpusLinks, remarkMermaid, remarkTabs } from './remark.ts';
+import { DOCS_UNCONFIGURED, docsCorpusSetting } from './setting.ts';
 import { rewriteTwinLinks } from './twin.ts';
-import { writeVendoredCorpus } from './vendored.ts';
 
 /**
  * The docs corpus: a directory in the layout of the docs corpus contract
  * (dfo-docs docs/contracts/docs-corpus.md), read by `@fumadocs/local-md`.
  * `DOCS_BUCKET` names a bucket, and the site serves the version its
  * `current.json` names, checked once a minute (pointer.ts). Without it,
- * `DOCS_CORPUS_DIR` names a directory, and without that the site serves the
- * vendored corpus under src/content/dfo-docs/, rewritten into the contract
- * layout in a temporary directory (see vendored.ts).
+ * `DOCS_CORPUS_DIR` names a directory, and without that there is no corpus
+ * and the docs routes answer 503 (setting.ts).
  *
  * Each corpus is one `staticSource()` under one `loader()`, built once and
  * held by reference, so a new version means a new corpus object. A dynamic
@@ -216,23 +214,6 @@ export const openDocsCorpus = async (dir: string): Promise<DocsCorpus> => {
     };
 };
 
-const VENDORED = path.join(process.cwd(), 'src/content/dfo-docs');
-
-const defaultDir = (): string => {
-    const configured = process.env.DOCS_CORPUS_DIR;
-
-    if (configured) {
-        return configured;
-    }
-
-    const dir = mkdtempSync(path.join(tmpdir(), 'dfo-docs-vendored-'));
-
-    process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
-    writeVendoredCorpus(VENDORED, dir);
-
-    return dir;
-};
-
 type Served = {
     fixed?: Promise<DocsCorpus>;
     bucket?: { bucket: DocsBucket; pointer: DocsPointer };
@@ -271,16 +252,21 @@ const servedBucket = (location: string) => {
 };
 
 /** The corpus the site serves. Within one request (a page and its
- *  generateMetadata) every call answers the same version. */
+ *  generateMetadata) every call answers the same version. Rejects while no
+ *  corpus is set; the docs routes answer 503 before they ask. */
 export const docsCorpus = cache((): Promise<DocsCorpus> => {
-    const bucket = process.env.DOCS_BUCKET;
+    const setting = docsCorpusSetting();
 
-    if (bucket) {
-        return servedBucket(bucket).pointer.current();
+    if (!setting) {
+        return Promise.reject(new Error(DOCS_UNCONFIGURED));
+    }
+
+    if ('bucket' in setting) {
+        return servedBucket(setting.bucket).pointer.current();
     }
 
     // A corpus that fails to open is tried again on the next call.
-    served.fixed ??= openDocsCorpus(defaultDir()).catch((error: unknown) => {
+    served.fixed ??= openDocsCorpus(setting.dir).catch((error: unknown) => {
         served.fixed = undefined;
         throw error;
     });
@@ -289,18 +275,22 @@ export const docsCorpus = cache((): Promise<DocsCorpus> => {
 });
 
 /** Where the files of the served version (its skill zips) are read from:
- *  the live version's `files/` in the docs bucket, or without one the copy
- *  under public/docs/. */
+ *  the live version's `files/` in the docs bucket, or the corpus directory,
+ *  where they sit at their paths under /docs. Rejects while no corpus is set. */
 export const docsFiles = async (): Promise<
     { bucket: DocsBucket; prefix: string } | { dir: string }
 > => {
-    const bucket = process.env.DOCS_BUCKET;
+    const setting = docsCorpusSetting();
 
-    if (!bucket) {
-        return { dir: path.join(process.cwd(), 'public/docs') };
+    if (!setting) {
+        throw new Error(DOCS_UNCONFIGURED);
     }
 
-    const current = servedBucket(bucket);
+    if ('dir' in setting) {
+        return { dir: setting.dir };
+    }
+
+    const current = servedBucket(setting.bucket);
     return { bucket: current.bucket, prefix: await current.pointer.files() };
 };
 

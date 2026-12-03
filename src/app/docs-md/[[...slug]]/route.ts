@@ -1,4 +1,4 @@
-import { logDocsRead } from '@/lib/docs/llms/log';
+import { docsRoute, logDocsRead } from '@/lib/docs/llms/log';
 import { docsCorpus, docsTwin } from '@/lib/docs/source/source';
 import { twinHref } from '@/lib/docs/source/twin';
 
@@ -7,34 +7,33 @@ import { twinHref } from '@/lib/docs/source/twin';
 // read reaches the request log.
 export const dynamic = 'force-dynamic';
 
-export const GET = async (
-    request: Request,
-    { params }: { params: Promise<{ slug?: string[] }> },
-) => {
-    const slug = (await params).slug ?? [];
-    const corpus = await docsCorpus();
-    // A moved page's twin moves with it (corpus.json `redirects`).
-    const moved = corpus.redirect(slug.join('/'));
+export const GET = docsRoute(
+    async (request: Request, { params }: { params: Promise<{ slug?: string[] }> }) => {
+        const slug = (await params).slug ?? [];
+        const corpus = await docsCorpus();
+        // A moved page's twin moves with it (corpus.json `redirects`).
+        const moved = corpus.redirect(slug.join('/'));
 
-    if (moved !== undefined) {
-        logDocsRead(request, 308);
+        if (moved !== undefined) {
+            logDocsRead(request, 308);
 
-        return new Response(null, { status: 308, headers: { Location: twinHref(moved) } });
-    }
+            return new Response(null, { status: 308, headers: { Location: twinHref(moved) } });
+        }
 
-    const page = corpus.source.getPage(slug);
-    const status = page ? 200 : 404;
+        const page = corpus.source.getPage(slug);
+        const status = page ? 200 : 404;
 
-    logDocsRead(request, status);
+        logDocsRead(request, status);
 
-    if (!page) {
-        return new Response('Not found', { status });
-    }
+        if (!page) {
+            return new Response('Not found', { status });
+        }
 
-    return new Response(docsTwin(page), {
-        headers: {
-            'Content-Type': 'text/markdown; charset=utf-8',
-            'X-Content-Type-Options': 'nosniff',
-        },
-    });
-};
+        return new Response(docsTwin(page), {
+            headers: {
+                'Content-Type': 'text/markdown; charset=utf-8',
+                'X-Content-Type-Options': 'nosniff',
+            },
+        });
+    },
+);

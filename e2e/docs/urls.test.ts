@@ -4,18 +4,18 @@
  * no href ending in `/null`, and names a Markdown alternate that answers; each file with a 200;
  * each Markdown twin with a 200 in text/markdown that opens with the page
  * title; each redirect with a 308 to its target; and the llms files under
- * /docs as at the root. The list is src/lib/docs/test/fixtures/urls.json, which
- * scripts/write-docs-urls.mjs wrote from the vendored manifest.
+ * /docs as at the root. The list is src/lib/docs/test/fixtures/corpus-urls.json,
+ * the URLs of the fixture corpus beside it.
  *
- * Start a production build (`pnpm build`, then `next start`) serving a real
- * corpus, then run:
+ * Start a production build (`pnpm build`, then `next start`) with
+ * DOCS_CORPUS_DIR set to src/lib/docs/test/fixtures/corpus, then run:
  *
  *   DOCS_E2E_BASE_URL=http://localhost:3000 pnpm test:docs
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import urls from '../../src/lib/docs/test/fixtures/urls.json' with { type: 'json' };
+import urls from '../../src/lib/docs/test/fixtures/corpus-urls.json' with { type: 'json' };
 
 const BASE = process.env.DOCS_E2E_BASE_URL;
 

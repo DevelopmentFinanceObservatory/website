@@ -49,7 +49,7 @@ const navItems: {
         label: 'Docs',
         href: '/docs',
         section: '/docs',
-        // The corpus's own sections (dfo-docs nav). Status is hidden for
+        // The corpus's top-level sections (lib/docs/nav). Status is hidden for
         // launch — see src/app/(site)/docs/status/page.tsx.
         menu: DOCS_MENU,
     },
