@@ -16,6 +16,7 @@ import { gzipSync } from 'node:zlib';
 import type { NextRequest } from 'next/server';
 
 const { forward } = await import('../forward.ts');
+const { CONDITIONAL_CORS_HEADERS } = await import('../headers.ts');
 
 // Over 1 KiB of JSON, so an encoder that skips small bodies would still act on it.
 const JSON_BODY = Buffer.from(
@@ -24,14 +25,57 @@ const JSON_BODY = Buffer.from(
 
 // The upstream responses held open, by path, for a test to finish.
 const held = new Map<string, ServerResponse>();
+// The request headers the upstream last received, by path.
+const received = new Map<string, Record<string, string | string[] | undefined>>();
 
 // The upstream, one behaviour per path. /gzip gzips its body and labels it,
 // as dfo-apis may. /reset sends headers and closes before any body byte.
 // /fails-later and /stalls send one chunk and are held. /empty sends no body.
 // /events sends event-stream headers and is held. /echo answers with the
-// request body it received.
+// request body it received. /graph answers as a dfo-apis Graph read: a 304
+// to the If-None-Match that names its ETag, a CORS preflight to an OPTIONS
+// that carries an Origin, and the headers of the last call it received in
+// `received`. /graph-gzip gzips its body under a strong ETag.
 const upstream = createServer((req, res) => {
+    if (req.url === '/graph') {
+        received.set(req.url, { ...req.headers });
+
+        const tagged = { etag: '"g1"', vary: 'Origin', 'cache-control': 'public, max-age=60' };
+
+        if (req.method === 'OPTIONS') {
+            res.writeHead(req.headers.origin ? 200 : 400, {
+                'access-control-allow-origin': '*',
+                'access-control-allow-methods': 'GET',
+                'access-control-allow-headers': 'If-None-Match',
+                'access-control-max-age': '600',
+                vary: 'Origin',
+            }).end();
+        } else if (req.headers['if-none-match'] === '"g1"') {
+            res.writeHead(304, tagged).end();
+        } else {
+            res.writeHead(200, {
+                ...tagged,
+                'content-type': 'application/json',
+                'access-control-allow-origin': '*',
+                'access-control-expose-headers': 'ETag',
+            }).end(JSON_BODY);
+        }
+
+        return;
+    }
+
     switch (req.url) {
+        case '/graph-gzip': {
+            const encoded = gzipSync(JSON_BODY);
+
+            res.writeHead(200, {
+                'content-type': 'application/json',
+                'content-encoding': 'gzip',
+                etag: '"g1"',
+            });
+            res.end(encoded);
+            break;
+        }
         case '/echo':
             res.writeHead(200, { 'content-type': 'application/json' });
             req.pipe(res);
@@ -228,3 +272,71 @@ test(
         assert.equal((await reader.read()).done, true);
     },
 );
+
+// The Graph route's forward(), with its header pass.
+const graphCall = (
+    path: string,
+    { method = 'GET', headers = {} }: { method?: string; headers?: Record<string, string> } = {},
+): Promise<Response> =>
+    forward(new Request(`http://site.test/api/v1${path}`, { method, headers }) as NextRequest, {
+        target: `${base}${path}`,
+        pass: CONDITIONAL_CORS_HEADERS,
+        unreachable: 'The Graph API is unreachable.',
+    });
+
+test('forward: a Graph read sends If-None-Match and Origin and gets its ETag, Vary and CORS back', async () => {
+    const res = await graphCall('/graph', {
+        headers: { 'if-none-match': '"old"', origin: 'https://example.org' },
+    });
+
+    assert.equal(received.get('/graph')!['if-none-match'], '"old"');
+    assert.equal(received.get('/graph')!.origin, 'https://example.org');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('etag'), '"g1"');
+    // A shared cache may keep the answer, so the credential headers join its Vary.
+    assert.equal(res.headers.get('vary'), 'Origin, Authorization, X-API-Key');
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=60');
+    assert.equal(res.headers.get('access-control-allow-origin'), '*');
+    assert.equal(res.headers.get('access-control-expose-headers'), 'ETag');
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), JSON_BODY);
+});
+
+test('forward: a Graph 304 reaches the client as a 304 with its ETag and no body', async () => {
+    const res = await graphCall('/graph', { headers: { 'if-none-match': '"g1"' } });
+
+    assert.equal(res.status, 304);
+    assert.equal(res.headers.get('etag'), '"g1"');
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=60');
+    assert.equal(res.body, null);
+});
+
+test('forward: a Graph CORS preflight goes upstream and comes back as dfo-apis answers it', async () => {
+    const res = await graphCall('/graph', {
+        method: 'OPTIONS',
+        headers: {
+            origin: 'https://example.org',
+            'access-control-request-method': 'GET',
+            'access-control-request-headers': 'if-none-match',
+        },
+    });
+
+    assert.equal(received.get('/graph')!['access-control-request-method'], 'GET');
+    assert.equal(received.get('/graph')!['access-control-request-headers'], 'if-none-match');
+    assert.equal(res.status, 200);
+    assert.deepEqual(
+        Object.fromEntries([...res.headers].filter(([name]) => name.startsWith('access-control-'))),
+        {
+            'access-control-allow-headers': 'If-None-Match',
+            'access-control-allow-methods': 'GET',
+            'access-control-allow-origin': '*',
+            'access-control-max-age': '600',
+        },
+    );
+});
+
+test('forward: a strong ETag on a Graph body fetch decoded goes back weak', async () => {
+    const res = await graphCall('/graph-gzip');
+
+    assert.equal(res.headers.get('etag'), 'W/"g1"');
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), JSON_BODY);
+});
