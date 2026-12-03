@@ -1318,26 +1318,60 @@ export async function fetchVersionLink(
     }
 }
 
+/** Waits between the attempts of `pinDownloadedVersion`; one more attempt follows each. */
+const PIN_RETRY_DELAYS_MS = [500, 1000];
+
 /**
  * Asks the site to pin a version it just downloaded (POST /api/download-pin,
  * which holds the principal): the version, so the version link in the
- * bundle keeps opening. Fire and forget: the download neither waits on it nor
- * fails with it. The server logs a refused pin; a request that never reaches
- * it is logged here.
+ * bundle keeps opening. A network error or a 5xx answer is retried after
+ * each delay in `retryDelaysMs`; a 4xx answer is final. Resolves to 'pinned'
+ * or 'failed' and never rejects, so the download that called it is never
+ * lost to it. The final failure is logged here.
  */
-export function pinDownloadedVersion(req: {
-    specId: string;
-    contentVersion: string;
-    definition: unknown;
-}): void {
-    void fetch('/api/download-pin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(req),
-    }).catch((error: unknown) => {
-        console.warn('Version pin request failed', error);
-    });
+export async function pinDownloadedVersion(
+    req: { specId: string; contentVersion: string; definition: unknown },
+    retryDelaysMs: readonly number[] = PIN_RETRY_DELAYS_MS,
+): Promise<'pinned' | 'failed'> {
+    for (let attempt = 0; ; attempt += 1) {
+        let failure: unknown;
+
+        try {
+            const res = await fetch('/api/download-pin', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(req),
+            });
+
+            if (res.ok) {
+                return 'pinned';
+            }
+
+            if (res.status < 500) {
+                console.warn('Version pin refused', res.status);
+
+                return 'failed';
+            }
+
+            failure = new Error(`Version pin answered ${res.status}`);
+        } catch (error) {
+            failure = error;
+        }
+
+        const delay = retryDelaysMs[attempt];
+
+        if (delay === undefined) {
+            console.warn('Version pin request failed', failure);
+
+            return 'failed';
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, delay));
+    }
 }
+
+/** Shown beside a finished download whose version pin failed. */
+export const PIN_FAILED_NOTE = 'The dataset link in the file stays open for at least 30 days.';
 
 /**
  * A snapshot share's frozen observations, as dfo-apis serves them from the

@@ -1117,35 +1117,45 @@ for (const [status, kind] of [
     });
 }
 
-test('pinDownloadedVersion posts the downloaded version to the site pin route and logs a failure', async (t) => {
-    const calls: { url: string; init: RequestInit }[] = [];
-    const warn = t.mock.method(console, 'warn', () => {});
+for (const [name, answers, outcome, attempts, warnings] of [
+    ['a 200 pins on the first attempt', [200], 'pinned', 1, 0],
+    ['a 5xx then a 200 pins on the second attempt', [503, 200], 'pinned', 2, 0],
+    ['a network error then a 200 pins on the second attempt', ['offline', 200], 'pinned', 2, 0],
+    ['a 4xx is final and is not retried', [429], 'failed', 1, 1],
+    ['a 5xx on every attempt gives up after three', [500, 502, 503], 'failed', 3, 1],
+    ['a network error on every attempt gives up after three', ['a', 'b', 'c'], 'failed', 3, 1],
+] as const) {
+    test(`pinDownloadedVersion: ${name}`, async (t) => {
+        const calls: { url: string; init: RequestInit }[] = [];
+        const warn = t.mock.method(console, 'warn', () => {});
+        const queue: (number | string)[] = [...answers];
 
-    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-        calls.push({ url, init });
-        throw new Error('offline');
+        t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+            calls.push({ url, init });
+
+            const next = queue.shift();
+
+            if (typeof next === 'string') {
+                throw new Error(next);
+            }
+
+            return jsonResponse(next ?? 500, {});
+        });
+
+        const req = {
+            specId: 'spec_a1',
+            contentVersion: 'cv_b2',
+            definition: { spec_id: 'spec_a1' },
+        };
+
+        assert.equal(await pinDownloadedVersion(req, [0, 0]), outcome);
+        assert.equal(calls.length, attempts);
+        assert.equal(warn.mock.callCount(), warnings);
+        assert.equal(calls[0]!.url, '/api/download-pin');
+        assert.equal(calls[0]!.init.method, 'POST');
+        assert.deepEqual(JSON.parse(String(calls[0]!.init.body)), req);
     });
-
-    const req = {
-        specId: 'spec_a1',
-        contentVersion: 'cv_b2',
-        definition: { spec_id: 'spec_a1' },
-    };
-
-    assert.equal(pinDownloadedVersion(req), undefined);
-    await new Promise((resolve) => setImmediate(resolve));
-
-    assert.equal(calls.length, 1);
-    assert.equal(warn.mock.callCount(), 1);
-    assert.equal(calls[0]!.url, '/api/download-pin');
-    assert.equal(calls[0]!.init.method, 'POST');
-    assert.equal(calls[0]!.init.keepalive, undefined);
-    assert.deepEqual(JSON.parse(String(calls[0]!.init.body)), {
-        specId: 'spec_a1',
-        contentVersion: 'cv_b2',
-        definition: { spec_id: 'spec_a1' },
-    });
-});
+}
 
 for (const [name, status, document, refused] of [
     [
