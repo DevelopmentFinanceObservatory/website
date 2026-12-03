@@ -6,10 +6,19 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 import '../../test/serverModules.ts';
 
@@ -61,7 +70,7 @@ type Setup = {
 
 type SetupOptions = {
     /** Reads bucket objects in place of the directory bucket. */
-    read?: (name: string) => Promise<Uint8Array | null>;
+    read?: (name: string, maxBytes: number) => Promise<Uint8Array | null>;
     /** Runs on each corpus the pointer opens, before its checks. */
     afterOpen?: (corpus: DocsCorpus) => void;
     /** The pointer's `prepare`. */
@@ -339,10 +348,10 @@ test('with no live version, a failed check is not repeated within the interval',
     const reads: string[] = [];
     let dir = '';
     const { publish, pointer, clock, bucketDir } = setup(t, {
-        read: (name) => {
+        read: (name, max) => {
             reads.push(name);
 
-            return openDocsBucket(`file://${dir}`).read(name);
+            return openDocsBucket(`file://${dir}`).read(name, max);
         },
     });
 
@@ -363,16 +372,16 @@ test('with no live version, a failed check is not repeated within the interval',
     assert.equal((await pointer.current()).version, V1);
 });
 
-test('a refused archive is not downloaded again within the interval', async (t) => {
+test('a refused archive is neither downloaded nor logged again until the pointer names another', async (t) => {
     const archiveReads: number[] = [];
     let dir = '';
     const { publish, pointer, clock, bucketDir, lines } = setup(t, {
-        read: (name) => {
+        read: (name, max) => {
             if (name.endsWith('.tar.gz')) {
                 archiveReads.push(clock.now);
             }
 
-            return openDocsBucket(`file://${dir}`).read(name);
+            return openDocsBucket(`file://${dir}`).read(name, max);
         },
     });
 
@@ -380,28 +389,116 @@ test('a refused archive is not downloaded again within the interval', async (t) 
     publish(V1, tarGz(corpusEntries(V1)));
     await pointer.current();
     publish(V2, tarGz(corpusEntries(V2)), { sha256: '0'.repeat(64) });
-    clock.now += CHECK_INTERVAL_MS;
-    await pointer.check();
-    clock.now += CHECK_INTERVAL_MS - 1;
-    await pointer.check();
+
+    for (let interval = 0; interval < 5; interval += 1) {
+        clock.now += CHECK_INTERVAL_MS;
+        await pointer.check();
+    }
 
     assert.equal(archiveReads.length, 2);
     assert.equal(refusals(lines).length, 1);
 
-    clock.now += 1;
+    publish(V2, tarGz(corpusEntries(V2)));
+    clock.now += CHECK_INTERVAL_MS;
     await pointer.check();
-    assert.equal(archiveReads.length, 3);
-    assert.equal(refusals(lines).length, 2);
+    assert.equal((await pointer.current()).version, V2);
+});
+
+test('a failure to read the archive does not refuse its version', async (t) => {
+    let down = true;
+    let dir = '';
+    const { publish, pointer, clock, bucketDir } = setup(t, {
+        read: (name, max) =>
+            down && name.endsWith('.tar.gz')
+                ? Promise.reject(new Error('connect ETIMEDOUT'))
+                : openDocsBucket(`file://${dir}`).read(name, max),
+    });
+
+    dir = bucketDir;
+    publish(V1, tarGz(corpusEntries(V1)));
+    await assert.rejects(pointer.current());
+
+    down = false;
+    clock.now += CHECK_INTERVAL_MS;
+    assert.equal((await pointer.current()).version, V1);
+});
+
+test('a pointer that departs from the contract layout is refused', async (t) => {
+    const archive = tarGz(corpusEntries(V1));
+    const sha256 = createHash('sha256').update(archive).digest('hex');
+    const pointers: Record<string, Record<string, unknown>> = {
+        'a version outside the contract format': {
+            version: '..',
+            archive: 'versions/../corpus.tar.gz',
+        },
+        'an archive that is not the version': { archive: `versions/${V2}/corpus.tar.gz` },
+        'files above the version': { files: 'versions/' },
+        'files without the closing slash': { files: `versions/${V1}/files` },
+    };
+
+    for (const [label, change] of Object.entries(pointers)) {
+        await t.test(label, async (t) => {
+            const { bucketDir, pointer, lines } = setup(t);
+
+            mkdirSync(path.join(bucketDir, 'versions', V1), { recursive: true });
+            writeFileSync(path.join(bucketDir, `versions/${V1}/corpus.tar.gz`), archive);
+            writeFileSync(
+                path.join(bucketDir, 'current.json'),
+                JSON.stringify({
+                    contract_version: 1,
+                    version: V1,
+                    archive: `versions/${V1}/corpus.tar.gz`,
+                    sha256,
+                    files: `versions/${V1}/files/`,
+                    previous: null,
+                    ...change,
+                }),
+            );
+
+            await assert.rejects(pointer.current());
+            assert.equal(refusals(lines)[0]?.stage, 'pointer');
+        });
+    }
+});
+
+test('the pointer and the archive are read up to a size cap', async (t) => {
+    const { bucketDir, pointer, lines } = setup(t);
+
+    mkdirSync(bucketDir, { recursive: true });
+    writeFileSync(path.join(bucketDir, 'current.json'), ' '.repeat(64 * 1024));
+
+    await assert.rejects(pointer.current());
+    assert.equal(refusals(lines)[0]?.stage, 'pointer');
+
+    const bucket = openDocsBucket(`file://${bucketDir}`);
+
+    writeFileSync(path.join(bucketDir, 'big'), Buffer.alloc(1024));
+    await assert.rejects(bucket.read('big', 1023), { name: 'ObjectTooLargeError' });
+    assert.equal((await bucket.read('big', 1024))?.length, 1024);
+});
+
+test('the previous version is checked against previous_sha256 when the pointer carries one', async (t) => {
+    const { publish, pointer, bucketDir } = setup(t);
+
+    publish(V1, tarGz(corpusEntries(V1)));
+    publish(V2, tarGz(corpusEntries(V2)), { sha256: '0'.repeat(64), previous: V1 });
+
+    const file = path.join(bucketDir, 'current.json');
+    const written = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+
+    writeFileSync(file, JSON.stringify({ ...written, previous_sha256: '1'.repeat(64) }));
+
+    await assert.rejects(pointer.current());
 });
 
 test('an unreachable bucket keeps the live version serving', async (t) => {
     let down = false;
     let dir = '';
     const { publish, pointer, clock, lines, bucketDir } = setup(t, {
-        read: (name) =>
+        read: (name, max) =>
             down
                 ? Promise.reject(new Error('connect ETIMEDOUT'))
-                : openDocsBucket(`file://${dir}`).read(name),
+                : openDocsBucket(`file://${dir}`).read(name, max),
     });
 
     dir = bucketDir;
@@ -431,10 +528,10 @@ test('concurrent requests share one check and one load', async (t) => {
     let reads = 0;
     let dir = '';
     const { publish, pointer, clock, opened, bucketDir } = setup(t, {
-        read: (name) => {
+        read: (name, max) => {
             reads += name === 'current.json' ? 1 : 0;
 
-            return openDocsBucket(`file://${dir}`).read(name);
+            return openDocsBucket(`file://${dir}`).read(name, max);
         },
     });
 
@@ -459,21 +556,90 @@ test('concurrent requests share one check and one load', async (t) => {
     assert.equal(reads, 2);
 });
 
-test('the archive reader refuses entries outside the corpus and non-files', async (t) => {
+const pax = (record: string): string => {
+    const body = ` ${record}\n`;
+    let length = body.length + 1;
+
+    while (`${length}${body}`.length !== length) {
+        length = `${length}${body}`.length;
+    }
+
+    return `${length}${body}`;
+};
+
+const manyEntries = (count: number): TarEntry[] =>
+    Array.from({ length: count }, (_, index) => ({ name: `d${index % 50}/f${index}.md` }));
+
+test('the archive reader refuses what is not a plain file tree of bounded size', async (t) => {
     const dir = mkdtempSync(path.join(tmpdir(), 'docs-archive-test-'));
 
     t.after(() => rmSync(dir, { recursive: true, force: true }));
 
-    for (const entry of [
-        { name: '../outside.md', data: 'x' },
-        { name: '/etc/outside.md', data: 'x' },
-        { name: 'link.md', type: '2' },
-        { name: 'hard.md', type: '1' },
-    ]) {
-        assert.throws(() => unpackCorpusArchive(tarGz([entry]), dir), entry.name);
+    const refused: [string, TarEntry[]][] = [
+        ['a parent path', [{ name: '../outside.md', data: 'x' }]],
+        ['an absolute path', [{ name: '/etc/outside.md', data: 'x' }]],
+        ['a symlink', [{ name: 'link.md', type: '2' }]],
+        ['a hard link', [{ name: 'hard.md', type: '1' }]],
+        ['a backslash', [{ name: '..\\x.md' }]],
+        ['a directory named as a file', [{ name: 'd/' }]],
+        [
+            'a NUL that normalising would hide',
+            [{ name: 'x', type: 'x', data: pax('path=a\0../../b') }, { name: 'ok.md' }],
+        ],
+        [
+            'a PAX record longer than its data',
+            [{ name: 'x', type: 'x', data: '999 path=z\n' }, { name: 'ok.md' }],
+        ],
+        [
+            'a PAX record with no newline',
+            [{ name: 'x', type: 'x', data: '11 path=zzz' }, { name: 'ok.md' }],
+        ],
+        ['a PAX size', [{ name: 'x', type: 'x', data: pax('size=99999') }, { name: 'ok.md' }]],
+        ['a name record with no entry', [{ name: 'x', type: 'L', data: 'a.md\0' }]],
+        ['a file twice', [{ name: 'a.md' }, { name: './a.md' }]],
+        ['a file that is also a directory', [{ name: 'a' }, { name: 'a/b.md' }]],
+        ['more entries than the limit', manyEntries(3001)],
+        ['a file over the size limit', [{ name: 'big.md', data: Buffer.alloc(1024 * 1024 + 1) }]],
+    ];
+
+    for (const [label, entries] of refused) {
+        await assert.rejects(
+            unpackCorpusArchive(tarGz(entries), mkdtempSync(path.join(dir, 'v-'))),
+            { name: 'CorpusArchiveError' },
+            label,
+        );
     }
 
-    assert.deepEqual(unpackCorpusArchive(tarGz([{ name: './a/b.md', data: 'x' }]), dir), [
+    await assert.rejects(
+        unpackCorpusArchive(
+            gzipSync(
+                Buffer.concat([
+                    gunzipSync(tarGz([{ name: 'a.md' }])),
+                    gunzipSync(tarGz([{ name: 'b.md' }])),
+                ]),
+            ),
+            mkdtempSync(path.join(dir, 'v-')),
+        ),
+        { name: 'CorpusArchiveError' },
+        'data after the end marker',
+    );
+    // Twenty-one files of 1 MiB each stay under the file limit and run past
+    // the unpacked-bytes limit together.
+    await assert.rejects(
+        unpackCorpusArchive(
+            tarGz(
+                Array.from({ length: 21 }, (_, i) => ({
+                    name: `f${i}.md`,
+                    data: Buffer.alloc(1024 * 1024),
+                })),
+            ),
+            mkdtempSync(path.join(dir, 'v-')),
+        ),
+        { name: 'CorpusArchiveError' },
+        'more unpacked bytes than the limit',
+    );
+
+    assert.deepEqual(await unpackCorpusArchive(tarGz([{ name: './a/b.md', data: 'x' }]), dir), [
         'a/b.md',
     ]);
 });

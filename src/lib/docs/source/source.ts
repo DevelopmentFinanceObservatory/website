@@ -35,7 +35,7 @@ import { writeVendoredCorpus } from './vendored.ts';
 const frontmatterSchema = pageSchema.extend({
     id: z.string(),
     kind: z.enum(['page', 'skill', 'external']).default('page'),
-    external_url: z.url().optional(),
+    external_url: z.url({ protocol: /^https?$/ }).optional(),
     source_repo: z.string().optional(),
     source_path: z.string().optional(),
     source_commit: z.string().optional(),
@@ -44,10 +44,22 @@ const frontmatterSchema = pageSchema.extend({
 
 export type DocsFrontmatter = z.infer<typeof frontmatterSchema>;
 
+// A redirect target is a page path: the site prefixes it with /docs, and a
+// path that cannot climb or name a host keeps every redirect inside the docs.
+const pagePath = z
+    .string()
+    .refine(
+        (value) =>
+            value === '' || value.split('/').every((part) => /^(?!\.\.?$)[\w.-]+$/.test(part)),
+        {
+            error: 'a redirect target must be a page path',
+        },
+    );
+
 const corpusInfoSchema = z.object({
     contract_version: z.literal(1),
     version: z.string(),
-    redirects: z.array(z.object({ from: z.string(), to: z.string() })),
+    redirects: z.array(z.object({ from: z.string(), to: pagePath })),
 });
 
 const createLoader = async (dir: string) => {

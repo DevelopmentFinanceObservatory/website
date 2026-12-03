@@ -15,7 +15,23 @@ const CONTENT_TYPES: Record<string, string> = { '.zip': 'application/zip' };
 // so caches keep it no longer than the pointer's check interval.
 const CACHE_CONTROL = 'public, max-age=60';
 
-const SEGMENT = /^(?!\.\.?$)[^/\\]+$/;
+// The corpus's `files/` holds skill zips (`skills/<name>.zip`) and the
+// publisher serves nothing else from it, so a request names path segments of
+// plain characters ending in a `.zip` file. Anything else is a 404.
+const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
+
+const isServedPath = (segments: string[]): boolean =>
+    segments.length > 0 &&
+    segments.every((segment) => SEGMENT.test(segment)) &&
+    segments[segments.length - 1]?.endsWith('.zip') === true;
+
+const readFile = async (name: string): Promise<BucketObject | null> => {
+    const source = await docsFiles();
+
+    return 'dir' in source
+        ? streamFile(source.dir, name)
+        : source.bucket.stream(`${source.prefix}${name}`);
+};
 
 export const GET = async (
     request: Request,
@@ -25,13 +41,23 @@ export const GET = async (
     const name = segments.join('/');
     let file: BucketObject | null = null;
 
-    if (segments.every((segment) => SEGMENT.test(segment))) {
-        const source = await docsFiles();
+    if (isServedPath(segments)) {
+        try {
+            file = await readFile(name);
+        } catch (error) {
+            // One JSON line, with the name as a field: a name cannot add log
+            // entries of its own.
+            console.error(
+                JSON.stringify({
+                    severity: 'ERROR',
+                    message: 'docs_file_read_failed',
+                    name,
+                    reason: error instanceof Error ? error.message : String(error),
+                }),
+            );
+            logDocsRead(request, 502);
 
-        if ('dir' in source) {
-            file = await streamFile(source.dir, name);
-        } else {
-            file = await source.bucket.stream(`${source.prefix}${name}`);
+            return new Response('Bad gateway', { status: 502 });
         }
     }
 

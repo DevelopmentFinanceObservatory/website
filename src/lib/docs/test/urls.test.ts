@@ -189,3 +189,24 @@ test('every docs redirect answers with a 308 to its target', async () => {
         assert.deepEqual(await answer(from), { status: 308, location: to }, from);
     }
 });
+
+test('the files route answers 404 to any name that is not a plain path ending .zip', async () => {
+    const names: string[][] = [
+        ['skills', 'oda-measures'],
+        ['skills', 'oda-measures.zip', 'extra'],
+        ['skills', 'bad\nname.zip'],
+        ['skills', '..', 'x.zip'],
+        ['skills', '%2e%2e.zip'],
+        ['skills', `${'a'.repeat(201)}.zip`],
+        ['skills', '.hidden.zip'],
+        ['skills', 'a\0b.zip'],
+    ];
+
+    for (const segments of names) {
+        const response = await fileRoute.GET(new Request('http://localhost/docs-files/x'), {
+            params: Promise.resolve({ path: segments }),
+        });
+
+        assert.equal(response.status, 404, JSON.stringify(segments));
+    }
+});

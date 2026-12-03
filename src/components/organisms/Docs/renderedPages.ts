@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
+
 import type { ReactElement } from 'react';
 
 import { renderMarkdown } from './Markdown';
@@ -45,11 +47,13 @@ export const pageBody = (corpus: DocsCorpus, page: DocsSourcePage): ReactElement
 };
 
 /** Renders every page of `corpus` that Docs renders a body for, and throws
- *  when one fails. */
-export const renderCorpusPages = (corpus: DocsCorpus): void => {
+ *  when one fails. The check runs on the request thread, so it yields to the
+ *  event loop after each page. */
+export const renderCorpusPages = async (corpus: DocsCorpus): Promise<void> => {
     for (const page of corpus.source.getPages()) {
         if (page.data.frontmatter.kind !== 'external') {
             pageBody(corpus, page);
+            await yieldToEventLoop();
         }
     }
 };

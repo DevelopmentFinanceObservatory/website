@@ -1,6 +1,9 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gunzip } from 'node:zlib';
+
+const gunzipAsync = promisify(gunzip);
 
 /**
  * Unpacks a published corpus archive (`corpus.tar.gz`, docs corpus contract
@@ -12,9 +15,24 @@ import { gunzipSync } from 'node:zlib';
 
 const BLOCK = 512;
 
-// A corpus archive is a few hundred kilobytes; this bounds a corrupt or
-// hostile one before it fills memory.
-const MAX_UNPACKED_BYTES = 256 * 1024 * 1024;
+// The limits sit at about 20 times a real corpus archive (245 KB compressed,
+// a 940 KiB tar of 143 files, the largest 31 KB) and bound a corrupt or
+// hostile archive before it fills memory, which on Cloud Run holds /tmp too.
+
+/** The compressed archive, checked by the reader of the bucket object. */
+export const MAX_ARCHIVE_BYTES = 5 * 1024 * 1024;
+
+/** The tar after gunzip, headers and padding included. */
+const MAX_TAR_BYTES = 20 * 1024 * 1024;
+
+/** The bytes written to disk across all files. */
+const MAX_UNPACKED_BYTES = 20 * 1024 * 1024;
+
+/** One file; a few hundred entries is the real count. */
+const MAX_FILE_BYTES = 1024 * 1024;
+
+/** Tar headers read, extended and long-name records included. */
+const MAX_ENTRIES = 3000;
 
 export class CorpusArchiveError extends Error {
     override name = 'CorpusArchiveError';
@@ -48,24 +66,36 @@ const checksumMatches = (header: Buffer): boolean => {
     return sum === octal(header, 148, 8);
 };
 
-/** The `path` of a PAX extended header (`<length> <key>=<value>\n` records). */
+/** The `path` of a PAX extended header (`<length> <key>=<value>\n` records).
+ *  The ustar size field rules the entry's size, so a `size` record is refused. */
 const paxPath = (data: Buffer): string | undefined => {
     let found: string | undefined;
     let offset = 0;
 
     while (offset < data.length) {
         const space = data.indexOf(0x20, offset);
-        const length = Number(data.subarray(offset, space).toString('utf8'));
+        const length = Number(
+            data.subarray(offset, space === -1 ? offset : space).toString('utf8'),
+        );
 
-        if (space === -1 || !Number.isInteger(length) || length <= space - offset) {
+        if (
+            space === -1 ||
+            !Number.isInteger(length) ||
+            length <= space - offset + 1 ||
+            offset + length > data.length ||
+            data[offset + length - 1] !== 0x0a
+        ) {
             throw new CorpusArchiveError('a PAX header holds a malformed record');
         }
 
         const record = data.subarray(space + 1, offset + length - 1).toString('utf8');
         const equals = record.indexOf('=');
+        const key = record.slice(0, equals);
 
-        if (record.slice(0, equals) === 'path') {
+        if (key === 'path') {
             found = record.slice(equals + 1);
+        } else if (key === 'size') {
+            throw new CorpusArchiveError('a PAX header sets a size');
         }
 
         offset += length;
@@ -76,40 +106,63 @@ const paxPath = (data: Buffer): string | undefined => {
 
 /** `name` as a path below the corpus root, or an error when it leaves it. */
 const safeRelative = (name: string): string => {
+    // Tested before normalising, which can fold a hostile name into a clean one.
+    if (name.includes('\\') || name.includes('\0') || name.endsWith('/')) {
+        throw new CorpusArchiveError('the archive holds a path outside the corpus');
+    }
+
     const relative = path.posix.normalize(name.replace(/^\.\//, ''));
 
     if (
         !relative ||
         relative === '.' ||
         path.posix.isAbsolute(relative) ||
-        relative.split('/').includes('..') ||
-        relative.includes('\\') ||
-        relative.includes('\0')
+        relative.split('/').includes('..')
     ) {
-        throw new CorpusArchiveError(`the archive holds a path outside the corpus: ${name}`);
+        throw new CorpusArchiveError('the archive holds a path outside the corpus');
     }
 
     return relative;
 };
 
+/** The error from a failed write, as a CorpusArchiveError: a duplicate, a file
+ *  that is also a directory, or a name the disk refuses is a fault in the
+ *  archive. */
+const writeFault = (relative: string, error: unknown): CorpusArchiveError =>
+    new CorpusArchiveError(`the archive entry ${JSON.stringify(relative)} cannot be written`, {
+        cause: error,
+    });
+
 /**
  * Writes every file in the gzip tar `archive` below `dir` and returns their
  * paths relative to it. Throws a CorpusArchiveError when the archive is not a
- * complete gzip tar of regular files below its root; files written before the
- * fault stay, so the caller removes `dir`.
+ * complete gzip tar of regular files below its root, or runs past a size or
+ * entry limit; files written before the fault stay, so the caller removes
+ * `dir`. The writes are asynchronous, so a large archive yields to other
+ * requests between files.
  */
-export const unpackCorpusArchive = (archive: Uint8Array, dir: string): string[] => {
+export const unpackCorpusArchive = async (archive: Uint8Array, dir: string): Promise<string[]> => {
     let tar: Buffer;
 
     try {
-        tar = gunzipSync(archive, { maxOutputLength: MAX_UNPACKED_BYTES });
+        tar = await gunzipAsync(archive, { maxOutputLength: MAX_TAR_BYTES });
     } catch (error) {
-        throw new CorpusArchiveError('the archive is not gzip data', { cause: error });
+        const tooLarge = error instanceof RangeError;
+
+        throw new CorpusArchiveError(
+            tooLarge
+                ? `the archive unpacks to more than ${MAX_TAR_BYTES} bytes`
+                : 'the archive is not gzip data',
+            { cause: error },
+        );
     }
 
     const written: string[] = [];
+    const made = new Set<string>();
     let longName: string | undefined;
     let offset = 0;
+    let entries = 0;
+    let unpacked = 0;
     let ended = false;
 
     while (offset + BLOCK <= tar.length) {
@@ -118,6 +171,12 @@ export const unpackCorpusArchive = (archive: Uint8Array, dir: string): string[] 
         if (header.every((byte) => byte === 0)) {
             ended = true;
             break;
+        }
+
+        entries += 1;
+
+        if (entries > MAX_ENTRIES) {
+            throw new CorpusArchiveError(`the archive holds more than ${MAX_ENTRIES} entries`);
         }
 
         if (!checksumMatches(header)) {
@@ -158,20 +217,52 @@ export const unpackCorpusArchive = (archive: Uint8Array, dir: string): string[] 
         }
 
         if (type !== '0' && type !== '\0') {
-            throw new CorpusArchiveError(`the archive entry ${name} is not a regular file`);
+            throw new CorpusArchiveError(
+                `the archive entry ${JSON.stringify(name.slice(0, 200))} is not a regular file`,
+            );
+        }
+
+        if (size > MAX_FILE_BYTES) {
+            throw new CorpusArchiveError(`an archive file is larger than ${MAX_FILE_BYTES} bytes`);
+        }
+
+        unpacked += size;
+
+        if (unpacked > MAX_UNPACKED_BYTES) {
+            throw new CorpusArchiveError(`the archive holds more than ${MAX_UNPACKED_BYTES} bytes`);
         }
 
         const relative = safeRelative(name);
         const target = path.join(dir, relative);
+        const parent = path.dirname(target);
 
-        mkdirSync(path.dirname(target), { recursive: true });
-        // `wx`: an archive naming one file twice is refused.
-        writeFileSync(target, body, { flag: 'wx' });
+        try {
+            if (!made.has(parent)) {
+                await mkdir(parent, { recursive: true });
+                made.add(parent);
+            }
+
+            // `wx`: an archive naming one file twice is refused.
+            await writeFile(target, body, { flag: 'wx' });
+        } catch (error) {
+            throw writeFault(relative, error);
+        }
+
         written.push(relative);
     }
 
     if (!ended) {
         throw new CorpusArchiveError('the archive has no end-of-archive marker');
+    }
+
+    if (longName !== undefined) {
+        throw new CorpusArchiveError('the archive ends after a name record with no entry');
+    }
+
+    // The writer pads the end with zero blocks; anything else after the
+    // marker is content no reader would extract.
+    if (tar.subarray(offset).some((byte) => byte !== 0)) {
+        throw new CorpusArchiveError('the archive holds data after its end marker');
     }
 
     return written;

@@ -63,18 +63,23 @@ test('a repointed version is served within one check interval', { skip: !BUCKET 
     const live = JSON.parse(original.toString('utf8')) as { version: string; archive: string };
     const work = mkdtempSync(path.join(tmpdir(), 'docs-repoint-'));
     const stamp = Date.now();
-    const version = `${live.version}-e2e${stamp}`;
+    // A version in the contract's format, with the short hash made from the
+    // run's start so each run names its own.
+    const stamped = new Date(stamp).toISOString().replace(/[-:]|\.\d+/g, '');
+    const hash = (stamp % 0x10000000).toString(16).padStart(7, '0');
+    const version = `${stamped}-${hash}`;
+    const corrupt = `${stamped}-${((stamp + 1) % 0x10000000).toString(16).padStart(7, '0')}`;
 
     t.after(() => {
         writeFileSync(pointerFile, original);
         rmSync(work, { recursive: true, force: true });
 
-        for (const written of [version, `${version}-corrupt`]) {
+        for (const written of [version, corrupt]) {
             rmSync(path.join(BUCKET, 'versions', written), { recursive: true, force: true });
         }
     });
 
-    unpackCorpusArchive(readFileSync(path.join(BUCKET, live.archive)), work);
+    await unpackCorpusArchive(readFileSync(path.join(BUCKET, live.archive)), work);
 
     const marker = `Repointed corpus ${stamp}.`;
     const entries = dirEntries(work).map((entry) => {
@@ -102,7 +107,7 @@ test('a repointed version is served within one check interval', { skip: !BUCKET 
 
     // A version whose archive fails its SHA-256 leaves the repointed one serving.
     // The site checks inside requests, so the wait keeps asking.
-    publish(BUCKET, `${version}-corrupt`, tarGz(entries), '0'.repeat(64));
+    publish(BUCKET, corrupt, tarGz(entries), '0'.repeat(64));
 
     const end = Date.now() + WAIT_MS;
 

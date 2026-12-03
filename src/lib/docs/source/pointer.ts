@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 
 import { z } from 'zod';
 
-import { unpackCorpusArchive } from './archive.ts';
+import { MAX_ARCHIVE_BYTES, unpackCorpusArchive } from './archive.ts';
 import type { DocsBucket } from './bucket.ts';
 import type { DocsCorpus } from './source.ts';
 
@@ -25,14 +26,15 @@ import type { DocsCorpus } from './source.ts';
  * every page compiles, and `prepare` passes. Only then does the reference move and the replaced
  * version's directory go. Any failure keeps the live version and logs one
  * `docs_corpus_refused` line at ERROR, which the alert policy matches. A
- * refused archive, known by its SHA-256, is not downloaded again within the
- * check interval.
+ * refused archive, known by its SHA-256, is neither downloaded nor logged
+ * again while the pointer names it. A failure to read the bucket is not a
+ * refusal of the version, and the next check tries again.
  *
  * Nothing is read until the first docs request, so a bucket outage costs
  * /docs alone. An instance with no live version that cannot load the version
  * the pointer names loads the pointer's `previous` version instead, at its
- * place in the contract's layout (`versions/<version>/`). The pointer carries
- * no SHA-256 for that version, so its archive passes every check but that
+ * place in the contract's layout (`versions/<version>/`). Its archive is
+ * checked against the pointer's `previous_sha256` when the pointer carries
  * one. When neither loads, requests fail at once until the check interval has
  * passed, and the next request checks again.
  */
@@ -41,33 +43,62 @@ export const POINTER_OBJECT = 'current.json';
 
 export const CHECK_INTERVAL_MS = 60_000;
 
-const VERSION = /^[\w.-]+$/;
+// The pointer is a few hundred bytes (352 in a real bucket).
+const MAX_POINTER_BYTES = 8 * 1024;
 
-const pointerSchema = z.object({
-    // The site reads contract version 1 only, and keeps the live version
-    // when a pointer names another.
-    contract_version: z.literal(1),
-    version: z.string().regex(VERSION),
-    archive: z.string().min(1),
-    sha256: z.string().regex(/^[0-9a-f]{64}$/),
-    files: z.string().min(1),
-});
+// The contract's version format: a UTC timestamp and the short commit.
+const VERSION = /^\d{8}T\d{6}Z-[0-9a-f]{7}$/;
+
+const SHA256 = /^[0-9a-f]{64}$/;
+
+const archiveOf = (version: string) => `versions/${version}/corpus.tar.gz`;
+const filesOf = (version: string) => `versions/${version}/files/`;
+
+const pointerSchema = z
+    .object({
+        // The site reads contract version 1 only, and keeps the live version
+        // when a pointer names another.
+        contract_version: z.literal(1),
+        version: z.string().regex(VERSION),
+        archive: z.string(),
+        sha256: z.string().regex(SHA256),
+        files: z.string(),
+        previous_sha256: z.string().regex(SHA256).nullish(),
+    })
+    // The layout is fixed by the contract, so the site derives both locations
+    // from the version and refuses a pointer that names others.
+    .refine(
+        (pointer) =>
+            pointer.archive === archiveOf(pointer.version) &&
+            pointer.files === filesOf(pointer.version),
+        { error: 'archive and files must be the locations the contract derives from version' },
+    );
 
 // Read apart from the rest of the pointer, so a pointer the site refuses
 // (another contract version, say) can still name the version to fall back to.
-const previousSchema = z.object({ previous: z.string().regex(VERSION) });
+const previousSchema = z.object({
+    previous: z.string().regex(VERSION),
+    previous_sha256: z.string().regex(SHA256).nullish(),
+});
 
-/** A version to load: the pointer's, or its `previous` with no SHA-256. */
+/** A version to load: the pointer's, or its `previous`. */
 type Target = { version: string; archive: string; files: string; sha256?: string };
 
 type Live = { corpus: DocsCorpus; dir: string; files: string };
 
-/** The previous version's objects, at their place in the contract's layout. */
-const versionTarget = (version: string): Target => ({
+/** A version's objects, at their place in the contract's layout. */
+const versionTarget = (version: string, sha256?: string): Target => ({
     version,
-    archive: `versions/${version}/corpus.tar.gz`,
-    files: `versions/${version}/files/`,
+    archive: archiveOf(version),
+    files: filesOf(version),
+    sha256,
 });
+
+/** A fault in the version itself, as opposed to a failure to read the bucket:
+ *  the same bytes fail the same way, so the pointer does not retry them. */
+class VersionRefused extends Error {
+    override name = 'VersionRefused';
+}
 
 export type DocsPointerOptions = {
     bucket: DocsBucket;
@@ -122,8 +153,9 @@ export const createDocsPointer = ({
     let live: Live | undefined;
     let checkedAt = Number.NEGATIVE_INFINITY;
     let running: Promise<void> | undefined;
-    // The archive last refused for its content, and when.
-    let refused: { sha256: string; at: number } | undefined;
+    // The archives refused for their content, by SHA-256. A fallback to
+    // `previous` is keyed by its version, which fixes its archive.
+    const refused = new Set<string>();
 
     const refuse = (stage: string, version: string | undefined, error: unknown) =>
         log({
@@ -137,7 +169,7 @@ export const createDocsPointer = ({
         });
 
     const readPointer = async (): Promise<unknown> => {
-        const raw = await bucket.read(POINTER_OBJECT);
+        const raw = await bucket.read(POINTER_OBJECT, MAX_POINTER_BYTES);
 
         if (!raw) {
             throw new Error(`the bucket holds no ${POINTER_OBJECT}`);
@@ -147,23 +179,31 @@ export const createDocsPointer = ({
     };
 
     const load = async (target: Target): Promise<Live> => {
-        const archive = await bucket.read(target.archive);
+        const archive = await bucket.read(target.archive, MAX_ARCHIVE_BYTES);
 
         if (!archive) {
             throw new Error(`${target.archive} does not exist`);
         }
 
+        try {
+            return await unpack(target, archive);
+        } catch (error) {
+            throw new VersionRefused(reasonOf(error), { cause: error });
+        }
+    };
+
+    const unpack = async (target: Target, archive: Uint8Array): Promise<Live> => {
         if (
             target.sha256 !== undefined &&
             createHash('sha256').update(archive).digest('hex') !== target.sha256
         ) {
-            throw new Error(`${target.archive} does not match the SHA-256 in ${POINTER_OBJECT}`);
+            throw new Error(`${target.archive} does not match its SHA-256 in ${POINTER_OBJECT}`);
         }
 
         const dir = await mkdtemp(path.join(tmpRoot, `dfo-docs-${target.version}-`));
 
         try {
-            const files = unpackCorpusArchive(archive, dir);
+            const files = await unpackCorpusArchive(archive, dir);
             const markdown = files.filter((file) => file.endsWith('.md')).length;
             const corpus = await open(dir);
 
@@ -179,7 +219,13 @@ export const createDocsPointer = ({
                 throw new Error(`${pages.length} of ${markdown} .md files loaded as pages`);
             }
 
-            await Promise.all(pages.map((page) => page.data.load()));
+            // One page at a time, yielding after each: compiling is CPU work on
+            // the request thread, and `Promise.all` would run it as one stretch.
+            for (const page of pages) {
+                await page.data.load();
+                await yieldToEventLoop();
+            }
+
             await prepare?.(corpus);
 
             return { corpus, dir, files: target.files };
@@ -213,17 +259,23 @@ export const createDocsPointer = ({
     const fallBack = async (raw: unknown, started: number): Promise<Live | undefined> => {
         const previous = previousSchema.safeParse(raw);
 
-        if (live || !previous.success) {
+        if (live || !previous.success || refused.has(previous.data.previous)) {
             return undefined;
         }
 
         try {
-            const next = await load(versionTarget(previous.data.previous));
+            const next = await load(
+                versionTarget(previous.data.previous, previous.data.previous_sha256 ?? undefined),
+            );
 
             loaded(next, started, true);
 
             return next;
         } catch (error) {
+            if (error instanceof VersionRefused) {
+                refused.add(previous.data.previous);
+            }
+
             refuse('previous', previous.data.previous, error);
 
             return undefined;
@@ -251,7 +303,12 @@ export const createDocsPointer = ({
             return;
         }
 
-        if (refused?.sha256 === pointer.sha256 && now() - refused.at < intervalMs) {
+        // A refused archive stays refused, and silent, until the pointer
+        // names another; an instance with no live version still tries the
+        // previous one.
+        if (refused.has(pointer.sha256)) {
+            await fallBack(raw, started);
+
             return;
         }
 
@@ -260,7 +317,10 @@ export const createDocsPointer = ({
         try {
             next = await load(pointer);
         } catch (error) {
-            refused = { sha256: pointer.sha256, at: now() };
+            if (error instanceof VersionRefused) {
+                refused.add(pointer.sha256);
+            }
+
             refuse('version', pointer.version, error);
             await fallBack(raw, started);
 
