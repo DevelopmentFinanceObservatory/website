@@ -2,18 +2,8 @@ import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 
 import Docs from '@/components/organisms/Docs/Docs';
-import {
-    DOCS_NAV,
-    DOCS_PAGES,
-    docsHref,
-    docsPageByPath,
-    docsRedirect,
-    docsRedirectPaths,
-} from '@/lib/docs/corpus';
-import { markdownHref } from '@/lib/docs/links';
-import { docsTitler } from '@/lib/docs/title';
-
-const docsTitle = docsTitler(DOCS_PAGES, DOCS_NAV);
+import { docsHref } from '@/lib/docs/href';
+import { docsCorpus } from '@/lib/docs/source/source';
 
 type DocsPageProps = { params: Promise<{ slug: string[] }> };
 
@@ -21,33 +11,45 @@ type DocsPageProps = { params: Promise<{ slug: string[] }> };
 // else is a 404. (/docs/status is its own route.)
 export const dynamicParams = false;
 
-export const generateStaticParams = () =>
-    [...DOCS_PAGES.map((page) => page.path).filter(Boolean), ...docsRedirectPaths()].map(
-        (pagePath) => ({ slug: pagePath.split('/') }),
-    );
+export const generateStaticParams = async () => {
+    const corpus = await docsCorpus();
+
+    return [
+        ...corpus.source
+            .getPages()
+            .map((page) => page.slugs)
+            .filter((slugs) => slugs.length),
+        ...corpus.redirectPaths.map((pagePath) => pagePath.split('/')),
+    ].map((slug) => ({ slug }));
+};
 
 export const generateMetadata = async ({ params }: DocsPageProps): Promise<Metadata> => {
-    const page = docsPageByPath((await params).slug.join('/'));
-    const markdown = page && markdownHref(page);
+    const corpus = await docsCorpus();
+    const page = corpus.source.getPage((await params).slug);
 
-    return page
-        ? {
-              title: docsTitle(page),
-              description: page.description,
-              ...(markdown && { alternates: { types: { 'text/markdown': markdown } } }),
-          }
-        : {};
+    if (!page) {
+        return {};
+    }
+
+    return {
+        title: corpus.titleOf(page),
+        description: page.data.description,
+        ...(page.data.frontmatter.kind !== 'external' && {
+            alternates: { types: { 'text/markdown': `${page.url}.md` } },
+        }),
+    };
 };
 
 const DocsPage = async ({ params }: DocsPageProps) => {
-    const pagePath = (await params).slug.join('/');
-    const moved = docsRedirect(pagePath);
+    const { slug } = await params;
+    const corpus = await docsCorpus();
+    const moved = corpus.redirect(slug.join('/'));
 
     if (moved !== undefined) {
         permanentRedirect(docsHref(moved));
     }
 
-    const page = docsPageByPath(pagePath);
+    const page = corpus.source.getPage(slug);
 
     if (!page) {
         notFound();
@@ -55,7 +57,7 @@ const DocsPage = async ({ params }: DocsPageProps) => {
 
     return (
         <main>
-            <Docs page={page} />
+            <Docs corpus={corpus} page={page} />
         </main>
     );
 };

@@ -1,26 +1,27 @@
-import { DOCS_PAGES, docsMarkdown, docsPageByPath } from '@/lib/docs/corpus';
+import { docsCorpus, docsTwin } from '@/lib/docs/source/source';
 
-// The raw markdown beside every docs page, for crawlers and agents: the
-// proxy maps /docs/<path>.md (and /docs.md) here. Static — built once per pin.
+// The Markdown twin beside every docs page, for crawlers and agents: the
+// proxy maps /docs/<path>.md (and /docs.md) here. Static — built once per corpus.
 export const dynamic = 'force-static';
 export const dynamicParams = false;
 
-export const generateStaticParams = () =>
-    DOCS_PAGES.filter((page) => page.corpus_path).map((page) => ({
-        slug: page.path ? page.path.split('/') : [],
-    }));
+export const generateStaticParams = async () =>
+    (await docsCorpus()).source.getPages().map((page) => ({ slug: page.slugs }));
 
 export const GET = async (
     _request: Request,
     { params }: { params: Promise<{ slug?: string[] }> },
 ) => {
-    const page = docsPageByPath(((await params).slug ?? []).join('/'));
+    const page = (await docsCorpus()).source.getPage((await params).slug ?? []);
 
-    if (!page?.corpus_path) {
+    if (!page) {
         return new Response('Not found', { status: 404 });
     }
 
-    return new Response(docsMarkdown(page), {
-        headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
+    return new Response(docsTwin(page), {
+        headers: {
+            'Content-Type': 'text/markdown; charset=utf-8',
+            'X-Content-Type-Options': 'nosniff',
+        },
     });
 };

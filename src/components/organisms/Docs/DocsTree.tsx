@@ -1,73 +1,71 @@
 import classNames from 'classnames';
+import type * as PageTree from 'fumadocs-core/page-tree';
 import Link from 'next/link';
 
 import styles from './Docs.module.scss';
 import { DocsDisclosure } from './DocsDisclosure';
 
-import { docsHref, docsPageById, type DocsNavNode } from '@/lib/docs/corpus';
-
 /** Whether `node` or anything under it is the current page. */
-const holds = (node: DocsNavNode, currentId: string): boolean =>
-    node.id === currentId ||
-    node.page_id === currentId ||
-    (node.children ?? []).some((child) => holds(child, currentId));
+const holds = (node: PageTree.Node, current: string): boolean =>
+    node.type === 'page'
+        ? node.url === current
+        : node.type === 'folder'
+          ? node.index?.url === current || node.children.some((child) => holds(child, current))
+          : false;
 
-// A nav leaf or a group's own index page, as a link; external pages open
+// A nav leaf or a folder's own index page, as a link; external pages open
 // their own site.
-const NodeLink = ({ id, title, currentId }: { id: string; title: string; currentId: string }) => {
-    const page = docsPageById(id);
-
-    if (!page) {
-        return <span className={styles.itemLink}>{title}</span>;
-    }
-
-    return page.kind === 'external' && page.url ? (
-        <a href={page.url} className={styles.itemLink} target="_blank" rel="noreferrer">
-            {title} ↗
+const NodeLink = ({ item, current }: { item: PageTree.Item; current: string }) =>
+    item.external ? (
+        <a href={item.url} className={styles.itemLink} target="_blank" rel="noreferrer">
+            {item.name} ↗
         </a>
     ) : (
         // No jump to the top of the document: that lands above the banner,
         // far from the text. DocsScroll puts the reader at the start of the
         // page they picked instead.
         <Link
-            href={docsHref(page.path)}
+            href={item.url}
             className={styles.itemLink}
             scroll={false}
-            aria-current={id === currentId ? 'page' : undefined}
+            aria-current={item.url === current ? 'page' : undefined}
         >
-            {title}
+            {item.name}
         </Link>
     );
-};
 
-const Nodes = ({ nodes, currentId }: { nodes: DocsNavNode[]; currentId: string }) => (
+const Nodes = ({ nodes, current }: { nodes: PageTree.Node[]; current: string }) => (
     <ul className={styles.items}>
-        {nodes.map((node) => (
+        {nodes.map((node, index) => (
             <li
-                key={node.id}
+                key={node.$id ?? index}
                 className={classNames(
                     styles.item,
-                    (node.id === currentId || node.page_id === currentId) && styles.itemActive,
+                    (node.type === 'page'
+                        ? node.url
+                        : node.type === 'folder' && node.index?.url) === current &&
+                        styles.itemActive,
                 )}
             >
-                {node.kind === 'group' ? (
-                    // A group unfolds only along the current page's branch.
-                    <details className={styles.group} open={holds(node, currentId)}>
+                {node.type === 'folder' ? (
+                    // A folder unfolds only along the current page's branch.
+                    <details className={styles.group} open={holds(node, current)}>
                         <summary className={styles.groupSummary}>
-                            {node.page_id ? (
+                            {node.index ? (
                                 <NodeLink
-                                    id={node.page_id}
-                                    title={node.title}
-                                    currentId={currentId}
+                                    item={{ ...node.index, name: node.name }}
+                                    current={current}
                                 />
                             ) : (
-                                <span className={styles.itemLink}>{node.title}</span>
+                                <span className={styles.itemLink}>{node.name}</span>
                             )}
                         </summary>
-                        <Nodes nodes={node.children ?? []} currentId={currentId} />
+                        <Nodes nodes={node.children} current={current} />
                     </details>
+                ) : node.type === 'page' ? (
+                    <NodeLink item={node} current={current} />
                 ) : (
-                    <NodeLink id={node.id} title={node.title} currentId={currentId} />
+                    <span className={styles.itemLink}>{node.name}</span>
                 )}
             </li>
         ))}
@@ -75,15 +73,15 @@ const Nodes = ({ nodes, currentId }: { nodes: DocsNavNode[]; currentId: string }
 );
 
 /**
- * The docs navigation, walked straight from the manifest's nav tree and
- * rendered once as a "Contents" disclosure. The wrapper holds it open as
- * the sticky column on desktop and tablet, and leaves it folded above the page
- * on a phone.
+ * The docs navigation, walked straight from the corpus's page tree and
+ * rendered once as a "Contents" disclosure. The wrapper holds it open as the
+ * sticky column on desktop and tablet, and leaves it folded above the page on
+ * a phone. `current` is the URL the nav shows for the current page.
  */
-const DocsTree = ({ nav, currentId }: { nav: DocsNavNode[]; currentId: string }) => (
+const DocsTree = ({ nodes, current }: { nodes: PageTree.Node[]; current: string }) => (
     <nav className={styles.nav} aria-label="Documentation">
         <DocsDisclosure>
-            <Nodes nodes={nav} currentId={currentId} />
+            <Nodes nodes={nodes} current={current} />
         </DocsDisclosure>
     </nav>
 );

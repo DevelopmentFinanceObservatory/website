@@ -1,0 +1,84 @@
+/**
+ * Every docs URL the site must keep answering, checked on a running server:
+ * each page and each file with a 200, each Markdown twin with a 200 in
+ * text/markdown that opens with the page title, and each redirect with a 308
+ * to its target. The list is src/lib/docs/test/fixtures/urls.json, which
+ * scripts/write-docs-urls.mjs wrote from the vendored manifest.
+ *
+ * Start a production build (`pnpm build`, then `next start`) serving a real
+ * corpus, then run:
+ *
+ *   DOCS_E2E_BASE_URL=http://localhost:3000 pnpm test:docs
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import urls from '../../src/lib/docs/test/fixtures/urls.json' with { type: 'json' };
+
+const BASE = process.env.DOCS_E2E_BASE_URL;
+
+if (!BASE) {
+    throw new Error('Set DOCS_E2E_BASE_URL to the origin of a running site');
+}
+
+// Requests in flight at once: enough to finish in seconds, few enough to keep
+// a single server's responses quick.
+const CONCURRENCY = 8;
+
+const get = (path: string) => fetch(new URL(path, BASE), { redirect: 'manual' });
+
+/** Runs `check` on every item, a few at a time, and fails with every miss. */
+const each = async <TItem>(items: TItem[], check: (item: TItem) => Promise<string | undefined>) => {
+    assert.ok(items.length > 0);
+
+    const misses: string[] = [];
+    const queue = [...items];
+
+    await Promise.all(
+        Array.from({ length: CONCURRENCY }, async () => {
+            for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
+                const miss = await check(item);
+
+                if (miss) {
+                    misses.push(miss);
+                }
+            }
+        }),
+    );
+
+    assert.deepEqual(misses, []);
+};
+
+test('every docs page answers', () =>
+    each(urls.pages, async (url) => {
+        const { status } = await get(url);
+
+        return status === 200 ? undefined : `${url} ${status}`;
+    }));
+
+test('every Markdown twin answers in text/markdown with its title first', () =>
+    each(urls.twins, async (url) => {
+        const response = await get(url);
+        const body = await response.text();
+        const type = response.headers.get('content-type') ?? '';
+
+        return response.status === 200 && /^text\/markdown\b/.test(type) && body.startsWith('# ')
+            ? undefined
+            : `${url} ${response.status} ${type} ${JSON.stringify(body.slice(0, 40))}`;
+    }));
+
+test('every docs file answers', () =>
+    each(urls.files, async (url) => {
+        const { status } = await get(url);
+
+        return status === 200 ? undefined : `${url} ${status}`;
+    }));
+
+test('every docs redirect answers with a 308 to its target', async () => {
+    for (const { from, to } of urls.redirects) {
+        const response = await get(from);
+
+        assert.equal(response.status, 308, from);
+        assert.equal(new URL(response.headers.get('location') ?? '', BASE).pathname, to, from);
+    }
+});
