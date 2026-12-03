@@ -74,16 +74,21 @@ body {
     -moz-osx-font-smoothing: grayscale;
 }
 
-* {
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
+// In the reset layer with _reset.scss, so the docs' layered focus rings and
+// box model outrank it.
 
-    /* stylelint-disable-next-line property-no-vendor-prefix */
-    -webkit-text-size-adjust: none;
-    text-size-adjust: none;
-    box-sizing: border-box;
+@layer reset {
+    * {
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
 
-    &:focus {
-        outline: none;
+        /* stylelint-disable-next-line property-no-vendor-prefix */
+        -webkit-text-size-adjust: none;
+        text-size-adjust: none;
+        box-sizing: border-box;
+
+        &:focus {
+            outline: none;
+        }
     }
 }

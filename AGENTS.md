@@ -13,7 +13,7 @@ The site runs Next.js 16, whose APIs changed after most training data. Read the 
 
 ## Code
 
-- Components follow `src/components/{atoms,molecules,organisms}/Name/Name.tsx` with a `Name.module.scss` beside them. Styling uses SCSS modules, with no Tailwind. `docs/development.md` ("Conventions") has the colour, sizing, button, icon and motion rules.
+- Components follow `src/components/{atoms,molecules,organisms}/Name/Name.tsx` with a `Name.module.scss` beside them. Styling uses SCSS modules. The one exception is the Fumadocs docs layout: `src/app/(site)/docs` and `src/components/organisms/DocsShell` use Tailwind, compiled by `src/app/(site)/docs/docs.css` and limited to pages that render `[data-docs-scope]`. Use no Tailwind class anywhere else. `docs/development.md` ("Conventions") has the colour, sizing, button, icon and motion rules and the Tailwind rules.
 - Pages and layouts are Server Components unless they need state or browser APIs. Put `"use client"` on the smallest interactive leaf. A module that must stay on the server imports `server-only`. No lint rule checks the split, and the build fails when client code imports a server-only module.
 - Use `type` for object shapes and `interface` only where declaration merging is needed. Narrow `unknown` and parsed JSON at the boundary. Cast with `as` only at a parsing or DOM boundary. When the compiler rejects a value, fix its type.
 - Give every `eslint-disable` and `@ts-expect-error` a one-line reason beside it.

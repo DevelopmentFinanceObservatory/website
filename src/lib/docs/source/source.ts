@@ -6,9 +6,11 @@ import path from 'node:path';
 import { localMd } from '@fumadocs/local-md';
 import type * as PageTree from 'fumadocs-core/page-tree';
 import { loader } from 'fumadocs-core/source';
-import { pageSchema } from 'fumadocs-core/source/schema';
+import { metaSchema as baseMetaSchema, pageSchema } from 'fumadocs-core/source/schema';
 import { cache } from 'react';
 import { z } from 'zod';
+
+import { docsPathOf, tabIndexOf, type DocsTab } from '../layout/tabs.ts';
 
 import { openDocsBucket, type DocsBucket } from './bucket.ts';
 import { createDocsPointer, type DocsPointer } from './pointer.ts';
@@ -42,6 +44,54 @@ const frontmatterSchema = pageSchema.extend({
 
 export type DocsFrontmatter = z.infer<typeof frontmatterSchema>;
 
+// Fumadocs' meta schema drops keys it does not name, so the root meta.json's
+// `tabs` list (the docs area tabs) is named here. It stays unparsed so a
+// malformed row drops that row (`parseTabs`) and leaves the corpus open.
+const metaSchema = baseMetaSchema.extend({ tabs: z.unknown().optional() });
+
+const docsTabSchema = z.object({
+    title: z.string().min(1),
+    icon: z.string().optional(),
+    paths: z.array(z.string().regex(/^[^/](?:.*[^/])?$/)),
+});
+
+const logWarning = (message: string, fields: Record<string, unknown>) => {
+    console.warn(JSON.stringify({ severity: 'WARNING', message, ...fields }));
+};
+
+// The valid rows of the `tabs` value. A row that fails its schema, or a value
+// that is no list, is dropped with one `docs_tabs_rows_dropped` line.
+const parseTabs = (raw: unknown): DocsTab[] | undefined => {
+    if (raw === undefined) {
+        return undefined;
+    }
+
+    if (!Array.isArray(raw)) {
+        logWarning('docs_tabs_rows_dropped', { rows: null });
+
+        return undefined;
+    }
+
+    const tabs: DocsTab[] = [];
+    const dropped: number[] = [];
+
+    raw.forEach((row: unknown, index) => {
+        const parsed = docsTabSchema.safeParse(row);
+
+        if (parsed.success) {
+            tabs.push(parsed.data);
+        } else {
+            dropped.push(index);
+        }
+    });
+
+    if (dropped.length > 0) {
+        logWarning('docs_tabs_rows_dropped', { rows: dropped });
+    }
+
+    return tabs;
+};
+
 // A redirect target is a page path: the site prefixes it with /docs, and a
 // path that cannot climb or name a host keeps every redirect inside the docs.
 const pagePath = z
@@ -67,6 +117,7 @@ const createLoader = async (dir: string) => {
         // reads only Markdown and meta.json.
         include: ['**/*.md', '**/meta.json'],
         frontmatterSchema,
+        metaSchema,
         mdOptions: {
             remarkPlugins: [remarkAlerts, remarkTabs, remarkMermaid, [remarkCorpusLinks, { dir }]],
             remarkCodeTabOptions: false,
@@ -84,10 +135,16 @@ const createLoader = async (dir: string) => {
         },
     });
 
-    return loader({ source: await docs.staticSource(), baseUrl: '/docs' });
+    const files = await docs.staticSource();
+    const root = files.files.find((file) => file.type === 'meta' && file.path === 'meta.json');
+
+    return {
+        source: loader({ source: files, baseUrl: '/docs' }),
+        tabs: root?.type === 'meta' ? parseTabs(root.data.tabs) : undefined,
+    };
 };
 
-type DocsLoader = Awaited<ReturnType<typeof createLoader>>;
+type DocsLoader = Awaited<ReturnType<typeof createLoader>>['source'];
 
 export type DocsSourcePage = NonNullable<ReturnType<DocsLoader['getPage']>>;
 
@@ -97,6 +154,8 @@ export type DocsCorpus = {
     dir: string;
     version: string;
     source: DocsLoader;
+    /** The area tabs of the root meta.json, or undefined when it has none. */
+    tabs: DocsTab[] | undefined;
     /** The target of the redirect from a page path (`""` is the home page). */
     redirect: (pagePath: string) => string | undefined;
     redirectPaths: string[];
@@ -174,9 +233,23 @@ export const openDocsCorpus = async (dir: string): Promise<DocsCorpus> => {
     const info = corpusInfoSchema.parse(
         JSON.parse(readFileSync(path.join(dir, 'corpus.json'), 'utf8')),
     );
-    const source = await createLoader(dir);
+    const { source, tabs } = await createLoader(dir);
     const redirects = new Map(info.redirects.map(({ from, to }) => [from, to]));
     const tree = source.getPageTree();
+
+    // A page no tab covers drops out of the tabbed navigation; the docs
+    // publish check refuses such a corpus, so this is a backstop.
+    if (tabs && tabs.length > 0) {
+        const untabbed = source
+            .getPages()
+            .map((page) => docsPathOf(page.url))
+            .filter((pagePath): pagePath is string => pagePath !== null && pagePath !== '')
+            .filter((pagePath) => tabIndexOf(pagePath, tabs) === -1);
+
+        if (untabbed.length > 0) {
+            logWarning('docs_page_without_tab', { pages: untabbed });
+        }
+    }
 
     // A page whose title another page shares, in any case, names its folder,
     // so the "Changelog" of each tool reads "Changelog — IMF reader — DFO Docs".
@@ -193,6 +266,7 @@ export const openDocsCorpus = async (dir: string): Promise<DocsCorpus> => {
         dir,
         version: info.version,
         source,
+        tabs,
         redirect: (pagePath) => redirects.get(pagePath),
         redirectPaths: [...redirects.keys()],
         titleOf: (page) => {
