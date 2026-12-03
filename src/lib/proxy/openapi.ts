@@ -8,7 +8,8 @@ import { SEARCH_API_SURFACES } from './surfaces.ts';
  *
  * A path under one of SEARCH_API_SURFACES moves from /api/<surface>/* to the
  * site's public /api/v1/<surface>/*, and /codes/* (src/app/codes) keeps its
- * address. Every other path is dropped: the skills API and the rest of the
+ * address. The same mapping rewrites `/api/<surface>/...` mentions in
+ * description and summary strings. Every other path is dropped: the skills API and the rest of the
  * presentation API, which the site does not proxy. The component schemas
  * only those paths used go with them.
  * The document carries no `servers`, so a client generated from it calls the
@@ -56,6 +57,70 @@ export const publicPath = (path: string): string | undefined => {
     );
 
     return surface ? `/api/v1${path.slice('/api'.length)}` : undefined;
+};
+
+// A mention of a dfo-apis path in prose, such as `POST /api/graph/node/{id}`.
+const PATH_MENTION = /(?<![\w.-])\/api\/[\w{}/-]+/g;
+
+// Keys whose string value is prose, and keys whose subtree holds sample data.
+const PROSE_KEYS = new Set(['description', 'summary']);
+const SAMPLE_KEYS = new Set(['example', 'examples', 'default', 'enum', 'const']);
+// Keys whose object value maps names (properties, response codes, media
+// types) to nodes, so a name such as `description` is not a keyword there.
+const NAME_MAPS = new Set([
+    'properties',
+    'patternProperties',
+    'schemas',
+    '$defs',
+    'definitions',
+    'responses',
+    'content',
+    'headers',
+    'links',
+    'callbacks',
+    'webhooks',
+    'securitySchemes',
+    'requestBodies',
+]);
+
+const mapProse = (node: unknown, isNameMap = false): unknown => {
+    if (Array.isArray(node)) {
+        return node.map((item) => mapProse(item));
+    }
+
+    const record = asRecord(node);
+
+    if (record === undefined) {
+        return node;
+    }
+
+    return Object.fromEntries(
+        Object.entries(record).map(([key, value]) => {
+            if (isNameMap) {
+                return [key, mapProse(value)];
+            }
+
+            if (SAMPLE_KEYS.has(key)) {
+                return [key, value];
+            }
+
+            if (PROSE_KEYS.has(key) && typeof value === 'string') {
+                return [
+                    key,
+                    value.replace(PATH_MENTION, (mention) => publicPath(mention) ?? mention),
+                ];
+            }
+
+            return [key, mapProse(value, NAME_MAPS.has(key))];
+        }),
+    );
+};
+
+/** `document` with every description and summary naming a published path at its public address. */
+const withPublicProse = (document: OpenApiDocument): OpenApiDocument => {
+    const mapped = asRecord(mapProse(document));
+
+    return mapped !== undefined && isDocument(mapped) ? mapped : document;
 };
 
 // A $ref's schema name: a URI fragment holding a JSON pointer (RFC 6901). A
@@ -133,17 +198,17 @@ export const publicOpenApi = (document: OpenApiDocument): OpenApiDocument => {
             return kept ? [[kept, item]] : [];
         }),
     );
-    const out: OpenApiDocument = { ...document, paths };
+    const out: OpenApiDocument = withPublicProse({ ...document, paths });
 
     // An upstream `servers` names dfo-apis's host, and a relative "/" leads
     // some generators to `//api/v1/...`.
     delete out.servers;
 
-    if (document.components?.schemas) {
-        const { schemas, ...others } = document.components;
+    if (out.components?.schemas) {
+        const { schemas, ...others } = out.components;
 
         out.components = {
-            ...document.components,
+            ...out.components,
             // Every member the document keeps counts as a root (the paths,
             // webhooks, the other components), whatever dfo-apis adds later.
             schemas: keptSchemas(schemas, { ...out, components: others }),
