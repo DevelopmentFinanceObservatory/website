@@ -383,6 +383,16 @@ node e2e/studio-replay/fromStream.ts <name> "<question>" turn.sse [interrupt.sse
 
 Add `act` and `expect` to each later segment, a `description`, further turns by hand, and the name to `SCENARIOS` in `e2e/studio-replay/scenario.ts`. The repository is public, so before committing a fixture, reword any question a person typed unless it is one of the landing page's examples (`src/lib/studio/examples.ts`), and search it for credentials, tokens, email addresses, internal hostnames and session links. Keep every value as the harness sent it.
 
+## Visual checks
+
+`pnpm test:visual --base <url> --head <url>` screenshots the same routes on two running servers and reports the pixels that differ, so a styling change needs no committed baseline. Build the base revision and the head revision, start each on its own port with the same environment (the same `.env.local`, or the same `API_KEYS_ENABLED=false VISITOR_LIMITS_ENABLED=false` and database), and run:
+
+```sh
+pnpm test:visual --base http://localhost:3201 --head http://localhost:3202
+```
+
+It captures the routes in `e2e/visual/routes.ts` (home, docs, a deep docs page, data, sources, about, AI policy, Studio, an embed 404 and the site 404) and one scripted capture that opens `/docs`, follows the header's home link and shoots the page after the client navigation. Each runs at 1440x900 and 390x844 in headless Chromium with reduced motion, loaded fonts, an idle network, and classic scrollbars drawn. `--out <dir>` sets the report directory (default `visual-report`, ignored by git) and `--threshold <fraction>` the share of pixels that may differ (default `0.001`, which is 0.1%). The directory holds `<route>-<viewport>.base.png`, `.head.png` and `.diff.png` for each capture and a `summary.json`. The command exits 1 when a capture exceeds the threshold, or fails to load. The browser installs as for the Studio replay test.
+
 ## API client package
 
 The Search, Datasets and Graph types come from `@developmentfinance/client`, vendored as `vendor/developmentfinance-client-0.1.0.tgz`. The tarball is the `typescript/` package of the sdk repository, built and packed. It records only its package version, so `vendor/developmentfinance-client.provenance.json` beside it names the sdk commit it was packed from and the spec-kit revision that commit's `contract/SOURCE` pins. To refresh the tarball, pack that package into `vendor/`, update the provenance file, and re-lock:
