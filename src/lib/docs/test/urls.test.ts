@@ -1,8 +1,9 @@
 /**
- * Every docs URL in fixtures/urls.json answers as listed: each page and each
- * file with a 200, each Markdown twin with a 200 in text/markdown, and each
- * redirect with a 308 to its target. scripts/write-docs-urls.mjs wrote the
- * list from the vendored dfo-docs manifest and next.config.ts.
+ * Every docs URL in fixtures/corpus-urls.json answers as listed when the site
+ * serves the fixture corpus: each page and each file with a 200, each Markdown
+ * twin with a 200 in text/markdown, and each redirect with a 308 to its
+ * target. e2e/docs checks the full list, fixtures/urls.json, on a running
+ * build over a real corpus.
  *
  * `answer` follows the site's routing in the order `next start` applies it:
  * redirects, files under public/, rewrites, then the docs routes. A change to
@@ -10,26 +11,15 @@
  */
 import assert from 'node:assert/strict';
 import { existsSync, statSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 
 import '../../test/serverModules.ts';
 
-import urls from './fixtures/urls.json' with { type: 'json' };
+import urls from './fixtures/corpus-urls.json' with { type: 'json' };
 import { loadNextRoutes } from './nextRoutes.ts';
 
-// corpus.ts imports its manifest without an import attribute, which the
-// bundler accepts and Node refuses.
-registerHooks({
-    resolve(specifier, context, nextResolve) {
-        const resolved = nextResolve(specifier, context);
-
-        return resolved.url.endsWith('.json')
-            ? { ...resolved, importAttributes: { ...context.importAttributes, type: 'json' } }
-            : resolved;
-    },
-});
+process.env.DOCS_CORPUS_DIR = path.join(import.meta.dirname, 'fixtures/corpus');
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..');
 
@@ -38,7 +28,8 @@ type Answer = { status: number; location?: string; contentType?: string | null }
 const { getPathMatch } = await import('next/dist/shared/lib/router/utils/path-match.js');
 const { prepareDestination } =
     await import('next/dist/shared/lib/router/utils/prepare-destination.js');
-const { docsHref, docsPageByPath, docsRedirect } = await import('@/lib/docs/corpus');
+const { docsHref } = await import('@/lib/docs/href');
+const { docsCorpus } = await import('@/lib/docs/source/source');
 const twinRoute = await import('@/app/docs-md/[[...slug]]/route');
 
 // Next's matching options for custom routes (see its resolve-routes).
@@ -71,14 +62,15 @@ const docsRoute = async (pathname: string): Promise<Answer> => {
         return { status: 404 };
     }
 
+    const corpus = await docsCorpus();
     const pagePath = pathname.slice('/docs/'.length);
-    const moved = pagePath ? docsRedirect(pagePath) : undefined;
+    const moved = pagePath ? corpus.redirect(pagePath) : undefined;
 
     if (moved !== undefined) {
         return { status: 308, location: docsHref(moved) };
     }
 
-    return { status: docsPageByPath(pagePath) ? 200 : 404 };
+    return { status: corpus.source.getPage(pagePath ? pagePath.split('/') : []) ? 200 : 404 };
 };
 
 // A route with `has` or `missing` depends on the request's headers, cookies or query, which
@@ -176,6 +168,8 @@ test('every docs file answers', async () => {
 });
 
 test('every docs redirect answers with a 308 to its target', async () => {
+    assert.ok(urls.redirects.length > 0);
+
     for (const { from, to } of urls.redirects) {
         assert.deepEqual(await answer(from), { status: 308, location: to }, from);
     }

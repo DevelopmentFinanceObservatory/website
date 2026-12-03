@@ -1,0 +1,39 @@
+{
+    "pages": [
+        "/docs",
+        "/docs/api/quickstart",
+        "/docs/build/embed",
+        "/docs/build/share",
+        "/docs/data/where-the-numbers-come-from",
+        "/docs/get-started/get-data",
+        "/docs/get-started/use-studio",
+        "/docs/skills/oda-measures",
+        "/docs/skills/oda-measures/references/flow-types",
+        "/docs/skills/what-a-skill-is",
+        "/docs/tools/oda-reader",
+        "/docs/tools/oda-reader/getting-started",
+        "/docs/tools/pydeflate"
+    ],
+    "twins": [
+        "/docs.md",
+        "/docs/api/quickstart.md",
+        "/docs/build/embed.md",
+        "/docs/build/share.md",
+        "/docs/data/where-the-numbers-come-from.md",
+        "/docs/get-started/get-data.md",
+        "/docs/get-started/use-studio.md",
+        "/docs/skills/oda-measures.md",
+        "/docs/skills/oda-measures/references/flow-types.md",
+        "/docs/skills/what-a-skill-is.md",
+        "/docs/tools/oda-reader.md",
+        "/docs/tools/oda-reader/getting-started.md",
+        "/docs/tools/pydeflate.md"
+    ],
+    "files": ["/docs/skills/oda-measures.zip"],
+    "redirects": [
+        {
+            "from": "/docs/get-started/first-steps",
+            "to": "/docs/get-started/get-data"
+        }
+    ]
+}

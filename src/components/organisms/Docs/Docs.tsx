@@ -7,21 +7,21 @@ import Markdown from './Markdown';
 
 import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
-import { DOCS_NAV, docsMarkdown, docsTrail, type DocsPage } from '@/lib/docs/corpus';
-import { markdownHref } from '@/lib/docs/links';
+import { navUrl, type DocsCorpus, type DocsSourcePage } from '@/lib/docs/source/source';
 
 /**
- * Docs → one page of the dfo-docs corpus: the light hero, the nav tree on
- * the left, the page in the middle — its section path, title, then the
- * rendered markdown (or, for a package documented elsewhere, a card that
- * links out). A raw copy of every corpus page sits beside it at <url>.md.
+ * Docs → one page of the docs corpus: the light hero, the nav tree on the
+ * left, the page in the middle — its section path, title, then the rendered
+ * markdown (or, for a package documented elsewhere, a card that links out).
+ * The Markdown twin of every other page sits beside it at <url>.md.
  */
 // What DocsScroll aims at when the reader picks another page.
 const CONTENT_ID = 'docs-content';
 
-const Docs = ({ page }: { page: DocsPage }) => {
-    const markdown = markdownHref(page);
-    const trail = docsTrail(page.id);
+const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) => {
+    const { title, content, frontmatter } = page.data;
+    const external = frontmatter.kind === 'external' ? frontmatter.external_url : undefined;
+    const trail = corpus.trailOf(page);
 
     return (
         <section className={styles.section}>
@@ -32,7 +32,7 @@ const Docs = ({ page }: { page: DocsPage }) => {
             <DocsScroll target={CONTENT_ID} />
 
             <div className={styles.body}>
-                <DocsTree nav={DOCS_NAV} currentId={page.id} />
+                <DocsTree nodes={corpus.source.getPageTree().children} current={navUrl(page)} />
 
                 <article id={CONTENT_ID} className={styles.content}>
                     {trail.length > 0 && (
@@ -50,29 +50,27 @@ const Docs = ({ page }: { page: DocsPage }) => {
                             </ol>
                         </nav>
                     )}
-                    <h1 className={styles.sectionTitle}>{page.title}</h1>
+                    <h1 className={styles.sectionTitle}>{title}</h1>
 
-                    {page.kind === 'external' && page.url ? (
+                    {external ? (
                         <a
-                            href={page.url}
+                            href={external}
                             className={styles.external}
                             target="_blank"
                             rel="noreferrer"
                         >
                             <span className={styles.externalText}>
-                                {page.title} publishes its own documentation.
+                                {title} publishes its own documentation.
                             </span>
-                            <span className={styles.externalLink}>
-                                Open the {page.title} docs ↗
-                            </span>
+                            <span className={styles.externalLink}>Open the {title} docs ↗</span>
                         </a>
                     ) : (
-                        <Markdown page={page} source={docsMarkdown(page)} />
+                        <Markdown file={page.path} source={content} />
                     )}
 
-                    {markdown && (
+                    {!external && (
                         <p className={styles.raw}>
-                            <a href={markdown}>View as markdown</a>
+                            <a href={`${page.url}.md`}>View as markdown</a>
                         </p>
                     )}
                 </article>
