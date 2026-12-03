@@ -11,9 +11,9 @@ import { navUrl, type DocsCorpus, type DocsSourcePage } from '@/lib/docs/source/
 
 /**
  * Docs → one page of the docs corpus: the light hero, the nav tree on the
- * left, the page in the middle — its section path, title, then the rendered
- * markdown (or, for a package documented elsewhere, a card that links out).
- * The Markdown twin of every other page sits beside it at <url>.md.
+ * left, and the page in the middle. The page shows its section path, title,
+ * then the rendered markdown (or, for a package documented elsewhere, a card
+ * that links out). The Markdown twin of every page sits beside it at <url>.md.
  */
 // What DocsScroll aims at when the reader picks another page.
 const CONTENT_ID = 'docs-content';
@@ -68,11 +68,9 @@ const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) =>
                         <Markdown file={page.path} source={content} />
                     )}
 
-                    {!external && (
-                        <p className={styles.raw}>
-                            <a href={`${page.url}.md`}>View as markdown</a>
-                        </p>
-                    )}
+                    <p className={styles.raw}>
+                        <a href={`${page.url}.md`}>View as markdown</a>
+                    </p>
                 </article>
             </div>
 
