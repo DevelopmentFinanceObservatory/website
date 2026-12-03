@@ -28,6 +28,8 @@ const NodeLink = ({ item, current }: { item: PageTree.Item; current: string }) =
             href={item.url}
             className={styles.itemLink}
             scroll={false}
+            // Docs pages render per request (isDocsHref).
+            prefetch={false}
             aria-current={item.url === current ? 'page' : undefined}
         >
             {item.name}

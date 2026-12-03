@@ -29,9 +29,12 @@ const nextConfig: NextConfig = {
         return [
             ...noindexHeaders(),
             // src/proxy.ts answers an `Accept: text/markdown` request for a docs
-            // page with its twin. Prerendered pages and the twin rewrite skip
-            // the proxy's response headers, so caches are told here that the
-            // answer depends on Accept.
+            // page with its twin, and that answer carries the proxy's
+            // `Vary: Accept`. The proxy matcher skips paths with an extension,
+            // so the twins at <page>.md get it here. A page's HTML answer
+            // carries Next's own Vary list instead (its app-page runtime sets
+            // the header whole) and `Cache-Control: no-store`, so no shared
+            // cache keeps it.
             { source: '/docs.md', headers: [{ key: 'Vary', value: 'Accept' }] },
             { source: '/docs/:path*', headers: [{ key: 'Vary', value: 'Accept' }] },
         ];
@@ -76,6 +79,9 @@ const nextConfig: NextConfig = {
     async rewrites() {
         return [
             { source: '/docs.md', destination: '/docs-md' },
+            // Agents ask for the llms files under /docs as well as at the root.
+            { source: '/docs/llms.txt', destination: '/llms.txt' },
+            { source: '/docs/llms-full.txt', destination: '/llms-full.txt' },
             { source: '/docs/:section/llms-full.txt', destination: '/docs-llms-full/:section' },
             { source: '/docs/:path*.md', destination: '/docs-md/:path*' },
             // The platform doors live under a version prefix: /api/v1/* is the

@@ -15,6 +15,7 @@ import { revealIndex, useReveal } from '@/hooks/useReveal';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { enterProgress } from '@/utils/scroll';
 import { showPrivacySettings } from '@/lib/consent';
+import { isDocsHref } from '@/lib/docs/href';
 import { DOCS_MENU } from '@/lib/docs/nav';
 import { IS_SITE, siteHref } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
@@ -153,11 +154,16 @@ const Footer = () => {
                                                 <a href={FOOTER_ROUTES[link]}>{link}</a>
                                             ) : (
                                                 // /library is force-dynamic and reads
-                                                // the database, so it is not prefetched.
+                                                // the database, and docs pages render
+                                                // per request (isDocsHref), so neither
+                                                // is prefetched.
                                                 <Link
                                                     href={siteHref(FOOTER_ROUTES[link])}
                                                     prefetch={
-                                                        link === 'Library' ? false : undefined
+                                                        link === 'Library' ||
+                                                        isDocsHref(FOOTER_ROUTES[link])
+                                                            ? false
+                                                            : undefined
                                                     }
                                                 >
                                                     {link}

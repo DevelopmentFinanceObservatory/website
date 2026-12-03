@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 
 import Docs from '@/components/organisms/Docs/Docs';
+import { docsHref } from '@/lib/docs/href';
 import { docsCorpus } from '@/lib/docs/source/source';
 
 export const metadata: Metadata = {
@@ -9,9 +10,18 @@ export const metadata: Metadata = {
     alternates: { types: { 'text/markdown': '/docs.md' } },
 };
 
-// The corpus home (its index.md).
+// Rendered per request from the live corpus version (see [...slug]/page.tsx).
+export const dynamic = 'force-dynamic';
+
+// The corpus home (its index.md), or the page a `""` redirect names.
 const DocsHome = async () => {
     const corpus = await docsCorpus();
+    const moved = corpus.redirect('');
+
+    if (moved !== undefined) {
+        permanentRedirect(docsHref(moved));
+    }
+
     const page = corpus.source.getPage([]);
 
     if (!page) {

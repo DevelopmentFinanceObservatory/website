@@ -1,8 +1,10 @@
 /**
  * Every docs URL the site must keep answering, checked on a running server:
- * each page and each file with a 200, each Markdown twin with a 200 in
- * text/markdown that opens with the page title, and each redirect with a 308
- * to its target. The list is src/lib/docs/test/fixtures/urls.json, which
+ * each page with a 200 that a shared cache cannot serve for a twin, renders
+ * no href ending in `/null`, and names a Markdown alternate that answers; each file with a 200;
+ * each Markdown twin with a 200 in text/markdown that opens with the page
+ * title; each redirect with a 308 to its target; and the llms files under
+ * /docs as at the root. The list is src/lib/docs/test/fixtures/urls.json, which
  * scripts/write-docs-urls.mjs wrote from the vendored manifest.
  *
  * Start a production build (`pnpm build`, then `next start`) serving a real
@@ -49,12 +51,73 @@ const each = async <TItem>(items: TItem[], check: (item: TItem) => Promise<strin
     assert.deepEqual(misses, []);
 };
 
-test('every docs page answers', () =>
-    each(urls.pages, async (url) => {
-        const { status } = await get(url);
+/** The href of the page's `<link rel="alternate" type="text/markdown">`. */
+const markdownAlternate = (html: string): string | undefined =>
+    html
+        .match(/<link\b[^>]*>/g)
+        ?.find((tag) => /\brel="alternate"/.test(tag) && /\btype="text\/markdown"/.test(tag))
+        ?.match(/\bhref="([^"]+)"/)?.[1];
 
-        return status === 200 ? undefined : `${url} ${status}`;
+// Production logs showed requests for `.../null` under /docs, from a link
+// built from a missing value.
+const NULL_HREF = /\bhref="(?:[^"]*\/)?null(?:[?#][^"]*)?"/;
+
+const isRedirect = (status: number) => [301, 302, 307, 308].includes(status);
+
+test('every docs page answers uncached by Accept, links no null, and names a Markdown alternate that answers', () =>
+    each(urls.pages, async (url) => {
+        const response = await get(url);
+        const html = await response.text();
+
+        if (response.status !== 200) {
+            return `${url} ${response.status}`;
+        }
+
+        // The HTML and the twin share the URL, chosen by Accept, so a shared
+        // cache must either key on Accept or keep neither. Next replaces a
+        // page's Vary with its own list, so the page answers no-store.
+        const vary = response.headers.get('vary') ?? '';
+        const cacheControl = response.headers.get('cache-control') ?? '';
+
+        if (!/(?:^|,)\s*accept\s*(?:,|$)/i.test(vary) && !/\bno-store\b/.test(cacheControl)) {
+            return `${url} Vary: ${vary}; Cache-Control: ${cacheControl}`;
+        }
+
+        const nullHref = html.match(NULL_HREF)?.[0];
+
+        if (nullHref) {
+            return `${url} renders ${nullHref}`;
+        }
+
+        // An external package's page has a twin too, and its alternate names it.
+        const alternate = markdownAlternate(html);
+
+        if (!alternate) {
+            return `${url} names no Markdown alternate`;
+        }
+
+        // metadataBase makes the href absolute on the production origin, so its
+        // path is asked of the server under test.
+        const { status } = await get(new URL(alternate, BASE).pathname);
+
+        return status === 200 || isRedirect(status) ? undefined : `${url} → ${alternate} ${status}`;
     }));
+
+test('the llms files answer under /docs as at the root', async () => {
+    for (const name of ['llms.txt', 'llms-full.txt']) {
+        const root = await get(`/${name}`);
+        const docs = await get(`/docs/${name}`);
+
+        assert.equal(root.status, 200, name);
+
+        if (isRedirect(docs.status)) {
+            assert.equal(new URL(docs.headers.get('location') ?? '', BASE).pathname, `/${name}`);
+        } else {
+            assert.equal(docs.status, 200, `/docs/${name}`);
+            assert.equal(await docs.text(), await root.text(), `/docs/${name}`);
+        }
+    }
+});
 
 test('every Markdown twin answers in text/markdown with its title first', () =>
     each(urls.twins, async (url) => {

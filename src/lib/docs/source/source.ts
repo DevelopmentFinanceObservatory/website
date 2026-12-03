@@ -10,6 +10,8 @@ import { loader } from 'fumadocs-core/source';
 import { pageSchema } from 'fumadocs-core/source/schema';
 import { z } from 'zod';
 
+import { openDocsBucket } from './bucket.ts';
+import { createDocsPointer, type DocsPointer } from './pointer.ts';
 import { remarkAlerts, remarkCorpusLinks, remarkMermaid, remarkTabs } from './remark.ts';
 import { rewriteTwinLinks } from './twin.ts';
 import { writeVendoredCorpus } from './vendored.ts';
@@ -17,7 +19,9 @@ import { writeVendoredCorpus } from './vendored.ts';
 /**
  * The docs corpus: a directory in the layout of the docs corpus contract
  * (dfo-docs docs/contracts/docs-corpus.md), read by `@fumadocs/local-md`.
- * `DOCS_CORPUS_DIR` names the directory. Without it, the site serves the
+ * `DOCS_BUCKET` names a bucket, and the site serves the version its
+ * `current.json` names, checked once a minute (pointer.ts). Without it,
+ * `DOCS_CORPUS_DIR` names a directory, and without that the site serves the
  * vendored corpus under src/content/dfo-docs/, rewritten into the contract
  * layout in a temporary directory (see vendored.ts).
  *
@@ -216,17 +220,34 @@ const defaultDir = (): string => {
     return dir;
 };
 
-let live: Promise<DocsCorpus> | undefined;
+type Served = { fixed?: Promise<DocsCorpus>; pointer?: DocsPointer };
+
+// Next bundles the docs pages and the docs route handlers apart, each with
+// its own copy of this module, so the served corpus lives on globalThis: one
+// per process, one pointer check a minute, and every route on one version.
+const SERVED = Symbol.for('dfo.docs.served');
+const served = ((globalThis as { [SERVED]?: Served })[SERVED] ??= {});
 
 /** The corpus the site serves. */
 export const docsCorpus = (): Promise<DocsCorpus> => {
+    const bucket = process.env.DOCS_BUCKET;
+
+    if (bucket) {
+        served.pointer ??= createDocsPointer({
+            bucket: openDocsBucket(bucket),
+            open: openDocsCorpus,
+        });
+
+        return served.pointer.current();
+    }
+
     // A corpus that fails to open is tried again on the next call.
-    live ??= openDocsCorpus(defaultDir()).catch((error: unknown) => {
-        live = undefined;
+    served.fixed ??= openDocsCorpus(defaultDir()).catch((error: unknown) => {
+        served.fixed = undefined;
         throw error;
     });
 
-    return live;
+    return served.fixed;
 };
 
 /** The Markdown twin of a page: its title as a heading, then its body with

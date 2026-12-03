@@ -1,9 +1,10 @@
 import Link from 'next/link';
+import type { ReactElement } from 'react';
 
 import styles from './Docs.module.scss';
 import DocsScroll from './DocsScroll';
 import DocsTree from './DocsTree';
-import Markdown from './Markdown';
+import { renderMarkdown } from './Markdown';
 
 import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
@@ -18,8 +19,30 @@ import { navUrl, type DocsCorpus, type DocsSourcePage } from '@/lib/docs/source/
 // What DocsScroll aims at when the reader picks another page.
 const CONTENT_ID = 'docs-content';
 
+// Each page's rendered Markdown, kept per corpus version and page path. The
+// map goes with its corpus when docsCorpus() moves to a new version.
+const rendered = new WeakMap<DocsCorpus, Map<string, ReactElement>>();
+
+const pageBody = (corpus: DocsCorpus, page: DocsSourcePage): ReactElement => {
+    let byPath = rendered.get(corpus);
+
+    if (!byPath) {
+        byPath = new Map();
+        rendered.set(corpus, byPath);
+    }
+
+    let body = byPath.get(page.path);
+
+    if (!body) {
+        body = renderMarkdown(page.path, page.data.content);
+        byPath.set(page.path, body);
+    }
+
+    return body;
+};
+
 const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) => {
-    const { title, content, frontmatter } = page.data;
+    const { title, frontmatter } = page.data;
     const external = frontmatter.kind === 'external' ? frontmatter.external_url : undefined;
     const trail = corpus.trailOf(page);
 
@@ -41,7 +64,9 @@ const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) =>
                                 {trail.map((crumb) => (
                                     <li key={crumb.title}>
                                         {crumb.href ? (
-                                            <Link href={crumb.href}>{crumb.title}</Link>
+                                            <Link href={crumb.href} prefetch={false}>
+                                                {crumb.title}
+                                            </Link>
                                         ) : (
                                             crumb.title
                                         )}
@@ -65,7 +90,7 @@ const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) =>
                             <span className={styles.externalLink}>Open the {title} docs ↗</span>
                         </a>
                     ) : (
-                        <Markdown file={page.path} source={content} />
+                        pageBody(corpus, page)
                     )}
 
                     <p className={styles.raw}>
