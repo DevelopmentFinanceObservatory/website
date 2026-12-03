@@ -21,7 +21,11 @@ const REFUSED_ACTIONS = new Set(['duplicate', 'delete', 'unpublish']);
 
 export default defineConfig({
     name: 'dfo',
-    title: 'Development Finance Observatory',
+    // The navbar names any dataset other than the live site's.
+    title:
+        dataset === 'production'
+            ? 'Development Finance Observatory'
+            : `Development Finance Observatory (${dataset})`,
     projectId,
     dataset,
     plugins: [

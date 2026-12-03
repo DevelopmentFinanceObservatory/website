@@ -9,4 +9,11 @@ if (!projectId || !dataset) {
     throw new Error('Set SANITY_STUDIO_PROJECT_ID and SANITY_STUDIO_DATASET (cms/.env.example).');
 }
 
-export default defineCliConfig({ api: { projectId, dataset } });
+// Each Studio deployment has its own app id, which `sanity deploy` prints on
+// the first deploy. Unset, the deploy asks for a hostname.
+const appId = process.env.SANITY_STUDIO_APP_ID;
+
+export default defineCliConfig({
+    api: { projectId, dataset },
+    ...(appId ? { deployment: { appId } } : {}),
+});
