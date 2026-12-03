@@ -281,11 +281,22 @@ const hero = (raw: unknown, fallback: HeroCopy): HeroCopy => {
 };
 
 /** A path of the site as written, or null: one leading slash, then no
- *  space, quote, angle bracket or backslash. `//host` is another site. */
+ *  space, quote, angle bracket or backslash. `//host` is another site. A
+ *  browser resolves a `.` or `..` segment before it asks, and the server
+ *  decodes `%6c` to `l` before it matches a route, so a path that holds
+ *  either names another page, and the checks on a path would miss it. */
 export const path = (value: unknown): string | null => {
     const written = typeof value === 'string' ? value.trim() : '';
 
-    return written.length <= LIMITS.href && /^\/(?!\/)[^\s<>"\\]*$/.test(written) ? written : null;
+    if (written.length > LIMITS.href || !/^\/(?!\/)[^\s<>"\\]*$/.test(written)) {
+        return null;
+    }
+
+    const pathname = written.split(/[?#]/)[0] ?? '';
+
+    return !pathname.includes('%') && new URL(written, 'https://site.invalid').pathname === pathname
+        ? written
+        : null;
 };
 
 /** An anchor of the page as written, such as `#content`, or null. */

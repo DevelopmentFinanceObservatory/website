@@ -225,7 +225,12 @@ test('a label, an introduction or a title past its limit keeps the default', () 
 test('the hero button leads to an anchor, a path or an address, and nothing else', () => {
     const target = (scrollHref: unknown) => heroOf({ scrollHref }).scrollHref;
 
-    for (const kept of ['#content', '/data', '/data/sources?x=1', 'https://data.one.org/report']) {
+    for (const kept of [
+        '#content',
+        '/data',
+        '/data/sources?x=a%20b',
+        'https://data.one.org/report',
+    ]) {
         assert.equal(target(kept), kept);
     }
 
@@ -235,6 +240,11 @@ test('the hero button leads to an anchor, a path or an address, and nothing else
         '#',
         '//evil.example',
         '/a b',
+        // A browser asks for /library, which the hero button may not lead to.
+        '/data/../library',
+        '/data/%2e%2e/library',
+        '/./library',
+        '/%6cibrary',
         'javascript:alert(1)',
         7,
     ]) {
