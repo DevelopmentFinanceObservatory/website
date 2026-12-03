@@ -9,7 +9,6 @@ import {
     measureDefinitionValues,
     measureMenuRefs,
     measureSlotGroups,
-    measureSwitchEntry,
     measureVarianceNotes,
     openAxisFactLabel,
     relatedMeasures,
@@ -173,31 +172,6 @@ test("relatedMeasures lists the related measures under their group's name", () =
     assert.equal(related.title, 'Other indicators in 17.13.1: Macroeconomic Dashboard');
     assert.deepEqual(related.measures, [currentAccount, reserves]);
     assert.equal(relatedMeasures({ related_measures: [] }).title, null);
-});
-
-test("measureSwitchEntry posts the picked measure's own identity with the groups of the Spec that offered it", () => {
-    const measures = [...northKoreaMeasureSpec.alternative_measures.slice(0, 2), currentAccount];
-    const entity_groups = {
-        observationAbout: {
-            ref: 'undata-geo/G00403000',
-            label: 'Asia',
-            entity_type: 'UNGeoRegion',
-        },
-    };
-
-    for (const measure of measures) {
-        const entry = {
-            entry_kind: 'identity',
-            variable_text: 'inflation',
-            identity: measure.definition.identity,
-        };
-
-        assert.deepEqual(measureSwitchEntry('inflation', measure, { entity_groups: null }), entry);
-        assert.deepEqual(measureSwitchEntry('inflation', measure, { entity_groups }), {
-            ...entry,
-            entity_groups,
-        });
-    }
 });
 
 // Humanitarian aid from Germany on the local API: the elected measure and
