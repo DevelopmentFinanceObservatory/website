@@ -1,15 +1,14 @@
 /** Pure logic behind the measure token's "Select Measure" menu and the
- *  byline's unit menu: the alternatives and slot groups each offers, the
- *  identity entry a pick posts, and the note lines a varying open axis with
- *  no menu contributes. */
+ *  byline's unit menu: the alternatives and slot groups each offers, and the
+ *  note lines a varying open axis with no menu contributes. A pick posts its
+ *  part's entry with the measure's identity in place (useSearchRun's
+ *  `editMeasure`). */
 
 import type { GraphNode } from '../graph/wire.ts';
 
-import { specEntityGroups } from './datasetEntries.ts';
 import { keyRef } from './searchClient.ts';
 import { priceBasis } from './unitLabel.ts';
 import type {
-    DatasetIdentityEntry,
     GraphRef,
     MeasureAxisValue,
     RelatedMeasure,
@@ -89,16 +88,16 @@ export function measureAlternatives(
 }
 
 /** The alternatives the byline's unit token offers: the 'unit' entries,
- *  the same measure at another price basis. A pick posts
- *  `measureSwitchEntry`, the same resubmit as a measure switch. */
+ *  the same measure at another price basis. A pick posts the same
+ *  resubmit as a measure switch. */
 export function unitAlternatives(
     spec: Pick<MeasureMenuSpec, 'alternative_measures'>,
 ): SpecAlternativeMeasure[] {
     return (spec.alternative_measures ?? []).filter((alternative) => alternative.axis === 'unit');
 }
 
-/** A measure switch on one part: the alternative or related measure that
- *  part's resubmit posts (`measureSwitchEntry`). */
+/** A measure switch on one part: the alternative or related measure whose
+ *  identity that part's resubmit posts. */
 export interface MeasurePick {
     partIndex: number;
     measure: SpecAlternativeMeasure | RelatedMeasure;
@@ -166,23 +165,6 @@ export function measureVarianceNotes(
 
         return pickable ? [] : [`Results vary by ${label} (${fact.distinct_count} values)`];
     });
-}
-
-/** The resubmit entry a pick in the measure menu posts: the alternative's
- *  or related measure's own identity, from which the API resolves the
- *  membership, and the named groups of `spec`, the Spec whose menu offered
- *  the measure. */
-export function measureSwitchEntry(
-    variableText: string,
-    measure: Pick<SpecAlternativeMeasure | RelatedMeasure, 'definition'>,
-    spec: Pick<Spec, 'entity_groups'> | null | undefined,
-): DatasetIdentityEntry {
-    return {
-        entry_kind: 'identity',
-        variable_text: variableText,
-        identity: measure.definition.identity,
-        ...specEntityGroups(spec),
-    };
 }
 
 const axisValueKey = ({ axis, value }: MeasureAxisValue) => `${axis}=${value.ref}`;

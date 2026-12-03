@@ -85,10 +85,11 @@
  *   holds, and records `search.start_point`.
  * - `reset()`: abort everything, back to idle.
  * Indexed edit callbacks. Each posts a dataset_resubmit carrying every
- * part's current entry with just this index rewritten. editMeasure posts
- * the alternative's or related measure's own definition as the new spec,
- * not the part's current one. Every entry carries its part's operations
- * and the named groups of the Spec its identity derives from (see
+ * part's own entry (`Part.entry`) with just this index's identity
+ * rewritten, so the edited part keeps its origin, its question's asked, its
+ * operations and assumptions as the API gave them. editMeasure posts the
+ * alternative's or related measure's own identity in the entry. A pick
+ * posts the reading's ready entry. A part with no entry offers no edit (see
  * datasetEntries.ts).
  * - `replay(state, source)`: runs `state.query`, then, right after its `response`
  *   event, builds one entries list from the fresh parts with every stored
@@ -156,8 +157,9 @@ import type { PermalinkEdit, PermalinkState } from '@/lib/search/permalink';
 import {
     buildDatasetEntries,
     candidatePickEntry,
+    editsPostable,
+    identityEdit,
     sharedRefEntry,
-    specEntityGroups,
     type DatasetEntriesOverride,
 } from '@/lib/search/datasetEntries';
 import {
@@ -171,7 +173,7 @@ import {
     type StreamedObservations,
     withStreamedObservations,
 } from '@/lib/search/hydrate';
-import { measureSwitchEntry, type MeasurePick } from '@/lib/search/measureMenu';
+import type { MeasurePick } from '@/lib/search/measureMenu';
 import { buildReplayPlan, nextEditsByPart } from '@/lib/search/permalinkEdits';
 import { applyPartSources, sourcePost, type SourceRow } from '@/lib/search/sources';
 import {
@@ -198,7 +200,6 @@ import {
 import {
     type BaseIdentity,
     type CatalogueAnswer,
-    type DatasetIdentityEntry,
     type DatasetResubmitEntry,
     type DeclinedAnswer,
     type EntityRoleKey,
@@ -258,8 +259,7 @@ const addStep = (steps: string[], step: string): string[] =>
 
 /** A lightweight `HydratedPart[]` view straight off a fresh `Resolution`,
  *  with no trailing-events hydration (`buildDatasetEntries` reads each
- *  Spec's `identity` and `entity_groups`, already flat on
- *  `normalizeResponse`'s output).
+ *  part's `entry`, which the `response` event carries).
  *  `replay` uses this to build its entries list from the base run's just-
  *  landed response before React has re-rendered the hook's own `parts`. */
 function partsFromResponse(response: Resolution): HydratedPart[] {
@@ -1127,19 +1127,24 @@ export const useSearchRun = () => {
 
             const entries = buildDatasetEntries(basisParts, overrides);
 
+            // Null while a part has no entry (`editsPostable`), when the
+            // page offers no edit control.
+            if (!entries) return;
+
             postEntries(entries, overrides, indices, editKind, basisParts, rawQuery);
         },
         [parts, query, postEntries],
     );
 
-    const identityOverrideEntry = useCallback(
-        (partIndex: number, fromSpec: PartSpec, identity: BaseIdentity): DatasetIdentityEntry => ({
-            entry_kind: 'identity',
-            variable_text: parts[partIndex]?.variableText ?? '',
-            identity,
-            ...specEntityGroups(fromSpec),
-        }),
-        [parts],
+    // Posts one part's entry with `edit` applied to its identity. A part
+    // with no identity entry offers no edit.
+    const runIdentityEdit = useCallback(
+        (partIndex: number, edit: (identity: BaseIdentity) => BaseIdentity, kind: EditKind) => {
+            const override = identityEdit(parts[partIndex], edit);
+
+            if (override) runDatasetEdit(override, [partIndex], kind);
+        },
+        [parts, runDatasetEdit],
     );
 
     // Slot edit: route the resolved-slot binding to the right member of the
@@ -1153,57 +1158,45 @@ export const useSearchRun = () => {
             binding: Slot['binding'],
             entityRole: EntityRoleKey = 'observationAbout',
         ) => {
-            const identity = withResolvedSlotEdit(fromSpec, slotIndex, binding, entityRole);
-            const entry = identityOverrideEntry(partIndex, fromSpec, identity);
-
-            runDatasetEdit({ index: partIndex, entry }, [partIndex], 'slot');
+            runIdentityEdit(
+                partIndex,
+                (identity) =>
+                    withResolvedSlotEdit(
+                        { identity, slots: fromSpec.slots },
+                        slotIndex,
+                        binding,
+                        entityRole,
+                    ),
+                'slot',
+            );
         },
-        [identityOverrideEntry, runDatasetEdit],
+        [runIdentityEdit],
     );
 
     // A null/empty dcids is the unbind row or an Apply with nothing checked,
     // which drops the role from the identity.
     const editEntity = useCallback(
-        (partIndex: number, fromSpec: PartSpec, role: RoleAxis, dcids: string[] | null) => {
-            const identity = withEntityEdit(fromSpec.identity as BaseIdentity, role, dcids);
-            const entry = identityOverrideEntry(partIndex, fromSpec, identity);
-
-            runDatasetEdit({ index: partIndex, entry }, [partIndex], 'entity');
+        (partIndex: number, _fromSpec: PartSpec, role: RoleAxis, dcids: string[] | null) => {
+            runIdentityEdit(
+                partIndex,
+                (identity) => withEntityEdit(identity, role, dcids),
+                'entity',
+            );
         },
-        [identityOverrideEntry, runDatasetEdit],
+        [runIdentityEdit],
     );
 
     // A deliberate date edit sets identity.requested_window directly. 'when'
     // is not an identity slot, so the edit needs no slot binding at all.
     const editWindow = useCallback(
-        (partIndex: number, fromSpec: PartSpec, window: WindowApplyValue) => {
-            const identity: BaseIdentity = {
-                ...(fromSpec.identity as BaseIdentity),
-                requested_window: window,
-            };
-            const entry = identityOverrideEntry(partIndex, fromSpec, identity);
-
-            runDatasetEdit({ index: partIndex, entry }, [partIndex], 'window');
+        (partIndex: number, _fromSpec: PartSpec, window: WindowApplyValue) => {
+            runIdentityEdit(
+                partIndex,
+                (identity) => ({ ...identity, requested_window: window }),
+                'window',
+            );
         },
-        [identityOverrideEntry, runDatasetEdit],
-    );
-
-    // One part's facet-axis edit: binds the axis, or drops it.
-    const facetOverride = useCallback(
-        <A extends IdentityFacetAxis>(
-            partIndex: number,
-            fromSpec: PartSpec,
-            axis: A,
-            binding: IdentityFacetBinding[A] | null,
-        ): DatasetEntriesOverride => {
-            const identity = withFacetEdit(fromSpec.identity as BaseIdentity, axis, binding);
-
-            return {
-                index: partIndex,
-                entry: identityOverrideEntry(partIndex, fromSpec, identity),
-            };
-        },
-        [identityOverrideEntry],
+        [runIdentityEdit],
     );
 
     // Facet-axis edit with no sentence slot (the unit's request, the
@@ -1211,24 +1204,27 @@ export const useSearchRun = () => {
     const editFacet = useCallback(
         <A extends IdentityFacetAxis>(
             partIndex: number,
-            fromSpec: PartSpec,
+            _fromSpec: PartSpec,
             axis: A,
             binding: IdentityFacetBinding[A] | null,
         ) => {
-            runDatasetEdit(facetOverride(partIndex, fromSpec, axis, binding), [partIndex], 'facet');
+            runIdentityEdit(
+                partIndex,
+                (identity) => withFacetEdit(identity, axis, binding),
+                'facet',
+            );
         },
-        [facetOverride, runDatasetEdit],
+        [runIdentityEdit],
     );
 
-    // Candidate promote: post the candidate's own identity verbatim, with
-    // its reading's own assumptions.
+    // Candidate promote: post the reading's ready entry verbatim. A part
+    // that offers none for the reading offers no pick.
     const pickCandidate = useCallback(
         (partIndex: number, candidate: Spec) => {
             const part = parts[partIndex];
+            const entry = part && candidatePickEntry(part, candidate);
 
-            if (!part) return;
-
-            const entry = candidatePickEntry(part, candidate);
+            if (!entry) return;
 
             runDatasetEdit({ index: partIndex, entry }, [partIndex], 'pick');
         },
@@ -1239,15 +1235,15 @@ export const useSearchRun = () => {
     // price-basis switch moves each part to its own sibling measure.
     const editMeasure = useCallback(
         (picks: readonly MeasurePick[]) => {
+            const overrides = picks.map(({ partIndex, measure }) =>
+                identityEdit(parts[partIndex], () => measure.definition.identity),
+            );
+
+            // Every part a pick switches posts, or none does.
+            if (overrides.length === 0 || !overrides.every((one) => one !== null)) return;
+
             runDatasetEdit(
-                picks.map(({ partIndex, measure }) => ({
-                    index: partIndex,
-                    entry: measureSwitchEntry(
-                        parts[partIndex]?.variableText ?? '',
-                        measure,
-                        parts[partIndex]?.hydratedSpec,
-                    ),
-                })),
+                overrides,
                 picks.map(({ partIndex }) => partIndex),
                 'measure',
             );
@@ -1443,7 +1439,7 @@ export const useSearchRun = () => {
                 return;
             }
 
-            // One override per part, each from its own identity. Only a choice every bound part offers goes
+            // Each bound part's own identity rewritten. Only a choice every bound part offers goes
             // out (`sharedMethodServes`), the choices the shared menu lists.
             if (edit.axis === 'method') {
                 const bound = parts
@@ -1460,16 +1456,16 @@ export const useSearchRun = () => {
                     return;
                 }
 
+                const touched = bound.map((part) => part.index);
+
                 runDatasetEdit(
-                    bound.map((part) =>
-                        facetOverride(
-                            part.index,
-                            part.hydratedSpec,
-                            'measurementMethod',
-                            edit.binding,
-                        ),
-                    ),
-                    bound.map((part) => part.index),
+                    {
+                        rewriteIdentity: (identity, part) =>
+                            touched.includes(part.index)
+                                ? withFacetEdit(identity, 'measurementMethod', edit.binding)
+                                : identity,
+                    },
+                    touched,
                     'shared',
                 );
                 return;
@@ -1486,13 +1482,14 @@ export const useSearchRun = () => {
 
             runDatasetEdit({ rewriteIdentity }, touched, 'shared');
         },
-        [entityOptionsBySpec, facetOverride, parts, runDatasetEdit],
+        [entityOptionsBySpec, parts, runDatasetEdit],
     );
 
     return {
         phase,
         query,
         error,
+        editable: editsPostable(parts),
         sharedSteps,
         partSteps,
         partSentencePlans,

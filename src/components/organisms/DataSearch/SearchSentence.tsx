@@ -465,6 +465,9 @@ type SearchSentenceProps = {
     // An edit post is in flight (useSearchRun's `editPostInFlight`). A source row posts its
     // request as sent, so its pick waits for that response.
     editPostInFlight: boolean;
+    // The run can post an edit (useSearchRun's `editable`). While it cannot, every token reads
+    // as plain text.
+    editable: boolean;
     onEditSlot: (
         partIndex: number,
         spec: PartSpec,
@@ -520,6 +523,7 @@ type SearchSentenceHeadingProps = Pick<
     | 'placeOptionsBySpec'
     | 'baseStreamOpen'
     | 'editPostInFlight'
+    | 'editable'
     | 'onEditSlot'
     | 'onEditEntity'
     | 'onEditWindow'
@@ -785,6 +789,7 @@ export const SearchSentenceHeading = ({
     placeOptionsBySpec,
     baseStreamOpen,
     editPostInFlight,
+    editable,
     onEditSlot,
     onEditEntity,
     onEditWindow,
@@ -1939,6 +1944,10 @@ export const SearchSentenceHeading = ({
                 return null;
             }
 
+            if (!editable) {
+                return <span key={index}>{token.text}</span>;
+            }
+
             return renderSharedToken(token, index);
         }
 
@@ -1990,7 +1999,7 @@ export const SearchSentenceHeading = ({
             // plan carries as its own slot token opens a menu of the options
             // that settle it; a part whose plan carries none opens one menu
             // over every wording on its what-token.
-            if (wirePart.status === 'no_data' && offersAmbiguousPicker(wirePart)) {
+            if (wirePart.status === 'no_data' && editable && offersAmbiguousPicker(wirePart)) {
                 const groups = entityChoiceGroups(wirePart.no_data);
                 const pick = (option: NoDataOption) => {
                     const posted = entityChoicePart(option);
@@ -2071,7 +2080,7 @@ export const SearchSentenceHeading = ({
             return null;
         }
 
-        if (!hydratedPart.hydratedSpec) {
+        if (!hydratedPart.hydratedSpec || !editable) {
             return <span key={index}>{token.text}</span>;
         }
 

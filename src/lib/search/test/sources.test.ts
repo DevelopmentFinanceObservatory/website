@@ -28,6 +28,7 @@ import {
 } from '../types.ts';
 import { fixtures } from './fixtures/index.ts';
 import { noDataResponse } from './fixtures/no-data.ts';
+import { ownEntry, withOwnEntry } from './fixtures/partEntry.ts';
 import { resolution } from './fixtures/resolution.ts';
 import { servedAnswer, type ServedAnswer } from './fixtures/served-answer.ts';
 import { servedAid } from './fixtures/served-options.ts';
@@ -364,7 +365,7 @@ const twoParts = (): HydratedPart[] =>
         return {
             index,
             variableText: part.variable_text ?? null,
-            part,
+            part: withOwnEntry(part),
             hydratedSpec: known?.status === 'definite' ? known.spec : null,
             observationsPending: false,
             phase: 'done',
@@ -393,7 +394,7 @@ const restated = (part: HydratedPart, dcid: string): DatasetParsedEntry => {
  *  entry, the row's parsed entry at part 1. */
 const partOneRequest = (parts: HydratedPart[]) => {
     const own = restated(parts[1], 'dataset/IATI');
-    const [first] = buildDatasetEntries(parts);
+    const first = ownEntry(parts[0].part!)!;
 
     return {
         own,
