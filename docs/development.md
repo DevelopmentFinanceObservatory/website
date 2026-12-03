@@ -385,13 +385,19 @@ Add `act` and `expect` to each later segment, a `description`, further turns by 
 
 ## Visual checks
 
-`pnpm test:visual --base <url> --head <url>` screenshots the same routes on two running servers and reports the pixels that differ, so a styling change needs no committed baseline. Build the base revision and the head revision, start each on its own port with the same environment (the same `.env.local`, or the same `API_KEYS_ENABLED=false VISITOR_LIMITS_ENABLED=false` and database), and run:
+`pnpm test:visual --base <url> --head <url>` screenshots the same routes on two running servers and counts the pixels that differ, so a styling change needs no committed baseline. Build the base revision and the head revision, start each on its own port with the same environment (the same `.env.local`, or the same `API_KEYS_ENABLED=false VISITOR_LIMITS_ENABLED=false` and database), and run:
 
 ```sh
 pnpm test:visual --base http://localhost:3201 --head http://localhost:3202
 ```
 
-It captures the routes in `e2e/visual/routes.ts` (home, docs, a deep docs page, data, sources, about, AI policy, Studio, an embed 404 and the site 404) and one scripted capture that opens `/docs`, follows the header's home link and shoots the page after the client navigation. Each runs at 1440x900 and 390x844 in headless Chromium with reduced motion, loaded fonts, an idle network, and classic scrollbars drawn. `--out <dir>` sets the report directory (default `visual-report`, ignored by git) and `--threshold <fraction>` the share of pixels that may differ (default `0.001`, which is 0.1%). The directory holds `<route>-<viewport>.base.png`, `.head.png` and `.diff.png` for each capture and a `summary.json`. The command exits 1 when a capture exceeds the threshold, or fails to load. The browser installs as for the Studio replay test.
+The command refuses to run when `--base` and `--head` share an origin. It captures the routes in `e2e/visual/routes.ts` (home, docs, a deep docs page, data, sources, about, AI policy, Studio, an embed 404 and the site 404) and one scripted capture that opens `/docs`, follows the header's home link and shoots the page after the client navigation. That capture sets a window marker before the click and fails when the marker is gone on `/`, which means the link did a hard navigation. Each capture runs at 1440x900 and 390x844 in headless Chromium with reduced motion, loaded fonts, an idle network, and classic scrollbars drawn.
+
+Each route declares the status of its main document (200, or 404 for the two 404 routes). A capture fails when either server answers another status, when a page raises a `pageerror`, when the page size differs between the servers, or when a mask matches no element.
+
+Parts of the site animate or draw at random: the home page's canvas and Studio's example questions. They carry a `data-visual-noise` attribute, which the harness paints over, and `Math.random` is seeded. Other noise is measured. A capture shoots the base twice and the head once, one after the other, and the pixels that differ between the two base shots form a noise mask that the head comparison leaves out.
+
+A capture passes when no more than `--max-pixels <n>` pixels differ outside the masks and the noise (default `0`). `--out <dir>` sets the report directory (default `visual-report`, ignored by git). The directory holds `<route>-<viewport>.base.png`, `.head.png` and `.diff.png` for each capture and a `summary.json` with each capture's differing and noise pixel counts and its result. The command exits 1 when a capture fails, and 2 on bad arguments. The browser installs as for the Studio replay test.
 
 ## API client package
 

@@ -81,8 +81,17 @@ const docsRoute = async (pathname: string): Promise<Answer> => {
     return { status: docsPageByPath(pagePath) ? 200 : 404 };
 };
 
+// A route with `has` or `missing` depends on the request's headers, cookies or query, which
+// the URL list does not carry, so `answer` leaves it out.
+const dependsOnRequest = (route: { has?: unknown; missing?: unknown }): boolean =>
+    route.has !== undefined || route.missing !== undefined;
+
 const answer = async (url: string): Promise<Answer> => {
     for (const route of routes.redirects) {
+        if (dependsOnRequest(route)) {
+            continue;
+        }
+
         const params = match(route.source, url);
 
         if (params) {
@@ -105,6 +114,10 @@ const answer = async (url: string): Promise<Answer> => {
         }
 
         for (const route of phase) {
+            if (dependsOnRequest(route)) {
+                continue;
+            }
+
             const params = match(route.source, url);
 
             if (params) {
@@ -113,7 +126,26 @@ const answer = async (url: string): Promise<Answer> => {
         }
     }
 
-    return docsRoute(url);
+    const docs = await docsRoute(url);
+
+    if (docs.status !== 404) {
+        return docs;
+    }
+
+    // Fallback rewrites apply after the docs route answers 404.
+    for (const route of routes.fallback) {
+        if (dependsOnRequest(route)) {
+            continue;
+        }
+
+        const params = match(route.source, url);
+
+        if (params) {
+            return docsRoute(destination(route.destination, params));
+        }
+    }
+
+    return docs;
 };
 
 test('every docs page answers', async () => {

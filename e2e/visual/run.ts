@@ -3,8 +3,10 @@
  *
  *   pnpm test:visual --base http://localhost:3201 --head http://localhost:3202
  *
- * Options: `--out <dir>` (default `visual-report`), `--threshold <fraction>` (default 0.001,
- * which is 0.1% of a capture's pixels). Exits 1 when any capture exceeds the threshold.
+ * Options: `--out <dir>` (default `visual-report`), `--max-pixels <n>` (default 0, the most
+ * pixels a capture may differ in outside its masks and noise). Exits 1 when a capture differs,
+ * changes size, answers an unexpected status, raises a page error or fails to load, and 2 on
+ * bad arguments.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -13,51 +15,66 @@ import { parseArgs } from 'node:util';
 import { type Browser, chromium, type Page } from 'playwright-core';
 
 import {
-    type Comparison,
     compareImages,
-    DEFAULT_THRESHOLD,
-    exceedsThreshold,
-    parseThreshold,
+    DEFAULT_MAX_PIXELS,
+    exceedsMaxPixels,
+    measureNoise,
+    parseMaxPixels,
 } from './diff.ts';
 import { NAVIGATION, ROUTES, VIEWPORTS, type Viewport } from './routes.ts';
 
 type Capture = {
     name: string;
     viewport: Viewport;
+    // The main document's status on both servers.
+    status: number;
     css?: string;
     mask?: string[];
-    open: (page: Page, origin: string) => Promise<void>;
+    // Loads the page and returns the status of the main document.
+    open: (page: Page, origin: string) => Promise<number>;
 };
 
+async function goto(page: Page, url: string): Promise<number> {
+    const response = await page.goto(url, { waitUntil: 'networkidle' });
+    if (!response) throw new Error(`${url} gave no response`);
+    return response.status();
+}
+
 const captures: Capture[] = VIEWPORTS.flatMap((viewport) => [
-    ...ROUTES.map(({ name, path, css, mask }) => ({
+    ...ROUTES.map(({ name, path, status, css, mask }) => ({
         name,
         viewport,
+        status,
         css,
         mask,
-        open: async (page: Page, origin: string) => {
-            await page.goto(new URL(path, origin).href, { waitUntil: 'networkidle' });
-        },
+        open: (page: Page, origin: string) => goto(page, new URL(path, origin).href),
     })),
     {
         name: NAVIGATION.name,
         viewport,
+        status: 200,
+        mask: NAVIGATION.mask,
         open: async (page: Page, origin: string) => {
-            await page.goto(new URL(NAVIGATION.start, origin).href, { waitUntil: 'networkidle' });
+            const status = await goto(page, new URL(NAVIGATION.start, origin).href);
             await page.evaluate('window.__reseed()');
+            // A hard navigation loads a new document and drops the marker.
+            await page.evaluate('window.__clientNavigation = true');
             await Promise.all([
                 page.waitForURL((url) => url.pathname === NAVIGATION.end),
                 page.locator(NAVIGATION.linkSelector).first().click(),
             ]);
             await page.waitForLoadState('networkidle');
+            if ((await page.evaluate('window.__clientNavigation')) !== true) {
+                throw new Error(`${NAVIGATION.start} to ${NAVIGATION.end} was a hard navigation`);
+            }
+            return status;
         },
     },
 ]);
 
-// Hero scenes on the home page redraw on timers, so two loads of one build can differ. A
-// capture is retaken up to this many times and the closest pair is kept; a real change
-// shows in every pair.
-const ATTEMPTS = 3;
+// Each capture shoots the base twice and the head once. Pixels that differ between the two
+// base shots (hero scenes redraw on timers) are left out of the head comparison, so noise
+// never counts and a real change that touches only those pixels is the one thing missed.
 
 // Entrance animations and canvas scenes that start after the network goes idle.
 const SETTLE_MS = 1500;
@@ -84,7 +101,9 @@ async function scrollThrough(page: Page, step: number): Promise<void> {
     await page.evaluate(() => window.scrollTo(0, 0));
 }
 
-async function shoot(browser: Browser, capture: Capture, origin: string): Promise<Buffer> {
+type Shot = { png: Buffer; status: number };
+
+async function shoot(browser: Browser, capture: Capture, origin: string): Promise<Shot> {
     const context = await browser.newContext({
         viewport: { width: capture.viewport.width, height: capture.viewport.height },
         reducedMotion: 'reduce',
@@ -95,17 +114,35 @@ async function shoot(browser: Browser, capture: Capture, origin: string): Promis
         // each page load starts from the same seed.
         await context.addInitScript(SEED_RANDOM);
         const page = await context.newPage();
-        await capture.open(page, origin);
+        const pageErrors: string[] = [];
+        page.on('pageerror', (error) => pageErrors.push(error.message));
+        const status = await capture.open(page, origin);
+        if (status !== capture.status) {
+            throw new Error(`${origin} answered ${status}, expected ${capture.status}`);
+        }
         await page.evaluate(() => document.fonts.ready);
         await page.waitForLoadState('networkidle');
         await scrollThrough(page, capture.viewport.height);
         if (capture.css) await page.addStyleTag({ content: capture.css });
+        const masks = (capture.mask ?? []).map((selector) => ({
+            selector,
+            locator: page.locator(selector),
+        }));
+        for (const { selector, locator } of masks) {
+            if ((await locator.count()) === 0) {
+                throw new Error(`${origin} has no element for the mask ${selector}`);
+            }
+        }
         await page.waitForTimeout(SETTLE_MS);
-        return await page.screenshot({
+        const png = await page.screenshot({
             fullPage: true,
             animations: 'disabled',
-            mask: capture.mask?.map((selector: string) => page.locator(selector)),
+            mask: masks.map(({ locator }) => locator),
         });
+        if (pageErrors.length > 0) {
+            throw new Error(`${origin} raised page errors: ${pageErrors.join('; ')}`);
+        }
+        return { png, status };
     } finally {
         await context.close();
     }
@@ -116,16 +153,22 @@ const { values } = parseArgs({
         base: { type: 'string' },
         head: { type: 'string' },
         out: { type: 'string', default: 'visual-report' },
-        threshold: { type: 'string', default: String(DEFAULT_THRESHOLD) },
+        'max-pixels': { type: 'string', default: String(DEFAULT_MAX_PIXELS) },
     },
 });
 if (!values.base || !values.head) {
     console.error(
-        'usage: pnpm test:visual --base <url> --head <url> [--out <dir>] [--threshold <fraction>]',
+        'usage: pnpm test:visual --base <url> --head <url> [--out <dir>] [--max-pixels <n>]',
     );
     process.exit(2);
 }
-const threshold = parseThreshold(values.threshold ?? String(DEFAULT_THRESHOLD));
+if (new URL(values.base).origin === new URL(values.head).origin) {
+    console.error(
+        '--base and --head are the same origin, so the run would compare a server with itself',
+    );
+    process.exit(2);
+}
+const maxPixels = parseMaxPixels(values['max-pixels'] ?? String(DEFAULT_MAX_PIXELS));
 const out = values.out ?? 'visual-report';
 await mkdir(out, { recursive: true });
 
@@ -139,9 +182,9 @@ type Row = {
     name: string;
     viewport: string;
     differing: number;
-    ratio: number;
+    noise: number;
     sizeChanged: boolean;
-    failed: boolean;
+    result: 'pass' | 'fail';
     error?: string;
 };
 const rows: Row[] = [];
@@ -151,43 +194,41 @@ try {
         const label = `${capture.name}-${capture.viewport.name}`;
         const row = { name: capture.name, viewport: capture.viewport.name };
         try {
-            let best: { basePng: Buffer; headPng: Buffer; result: Comparison } | undefined;
-            for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-                const [basePng, headPng] = await Promise.all([
-                    shoot(browser, capture, values.base),
-                    shoot(browser, capture, values.head),
-                ]);
-                const result = compareImages(basePng, headPng);
-                if (!best || result.ratio < best.result.ratio) best = { basePng, headPng, result };
-                if (!exceedsThreshold(best.result.ratio, threshold)) break;
-            }
-            if (!best) throw new Error('no capture was taken');
-            const { basePng, headPng, result } = best;
+            // One after another, so the shots never compete for the machine.
+            const baseShot = await shoot(browser, capture, values.base);
+            const baseAgain = await shoot(browser, capture, values.base);
+            const headShot = await shoot(browser, capture, values.head);
+            const noise = measureNoise(baseShot.png, baseAgain.png);
+            const result = compareImages(baseShot.png, headShot.png, noise);
             await Promise.all([
-                writeFile(join(out, `${label}.base.png`), basePng),
-                writeFile(join(out, `${label}.head.png`), headPng),
+                writeFile(join(out, `${label}.base.png`), baseShot.png),
+                writeFile(join(out, `${label}.head.png`), headShot.png),
                 writeFile(join(out, `${label}.diff.png`), result.diff),
             ]);
-            const failed = exceedsThreshold(result.ratio, threshold);
+            const failed =
+                exceedsMaxPixels(result.differing, maxPixels) ||
+                result.sizeChanged ||
+                noise.sizeChanged;
             rows.push({
                 ...row,
                 differing: result.differing,
-                ratio: result.ratio,
+                noise: noise.count,
                 sizeChanged: result.sizeChanged,
-                failed,
+                result: failed ? 'fail' : 'pass',
             });
             console.log(
-                `${failed ? 'FAIL' : 'ok  '} ${label}: ${(result.ratio * 100).toFixed(3)}% differ` +
-                    (result.sizeChanged ? ' (page size changed)' : ''),
+                `${failed ? 'FAIL' : 'ok  '} ${label}: ${result.differing} px differ, ${noise.count} px noise` +
+                    (result.sizeChanged ? ' (page size changed)' : '') +
+                    (noise.sizeChanged ? ' (base size changed between shots)' : ''),
             );
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             rows.push({
                 ...row,
                 differing: 0,
-                ratio: 0,
+                noise: 0,
                 sizeChanged: false,
-                failed: true,
+                result: 'fail',
                 error: message,
             });
             console.log(`FAIL ${label}: ${message}`);
@@ -197,16 +238,16 @@ try {
     await browser.close();
 }
 
-const failures = rows.filter((row) => row.failed);
+const failures = rows.filter((row) => row.result === 'fail');
 await writeFile(
     join(out, 'summary.json'),
     JSON.stringify(
-        { base: values.base, head: values.head, threshold, rows, failures: failures.length },
+        { base: values.base, head: values.head, maxPixels, rows, failures: failures.length },
         null,
         2,
     ) + '\n',
 );
 console.log(
-    `${rows.length - failures.length}/${rows.length} captures within ${threshold * 100}%; report in ${out}`,
+    `${rows.length - failures.length}/${rows.length} captures passed (at most ${maxPixels} differing pixels); report in ${out}`,
 );
 process.exit(failures.length > 0 ? 1 : 0);
