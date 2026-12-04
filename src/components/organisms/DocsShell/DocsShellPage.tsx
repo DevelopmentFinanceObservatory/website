@@ -14,10 +14,12 @@ import {
 import DocsAddress from './DocsAddress';
 import DocsEssay from './DocsEssay';
 import DocsPageActions from './DocsPageActions';
+import { DocsPatternBlocks, DocsPatternEyebrow, DocsPatternList } from './DocsPattern';
 
 import DocsMermaid from '@/components/organisms/Docs/DocsMermaid';
 import { tabSetOf } from '@/lib/docs/source/blocks';
 import { essayOf } from '@/lib/docs/source/essays';
+import type { Pattern } from '@/lib/docs/source/patterns';
 import type { DocsSourcePage } from '@/lib/docs/source/source';
 import { twinHref } from '@/lib/docs/source/twin';
 import { SITE_ORIGIN } from '@/lib/site';
@@ -28,7 +30,9 @@ import { SITE_ORIGIN } from '@/lib/site';
  * the outline beside the body from 1280 px, and an "On this page" list above
  * the body below that; the body; then when the page last changed, and the
  * previous and next pages. A page that sets `template: essay` draws as an
- * essay (DocsEssay) instead.
+ * essay (DocsEssay) instead. A pattern (`pattern`) adds the eyebrow over the
+ * title and its building blocks under the page actions; the patterns index
+ * lists `patterns` after its body.
  */
 
 type Props = Record<string, unknown> & { children?: ReactNode };
@@ -155,7 +159,15 @@ const LastUpdated = ({ value }: { value: string | undefined }) => {
     );
 };
 
-const DocsShellPage = async ({ page }: { page: DocsSourcePage }) => {
+const DocsShellPage = async ({
+    page,
+    pattern,
+    patterns,
+}: {
+    page: DocsSourcePage;
+    pattern?: Pattern;
+    patterns?: Pattern[];
+}) => {
     const { title, description, frontmatter } = page.data;
     const external = frontmatter.kind === 'external' ? frontmatter.external_url : undefined;
     const rendered = external ? undefined : await (await page.data.load()).render(components);
@@ -176,6 +188,7 @@ const DocsShellPage = async ({ page }: { page: DocsSourcePage }) => {
 
     return (
         <DocsPage toc={toc} tableOfContentPopover={{ enabled: false }}>
+            {pattern && <DocsPatternEyebrow pattern={pattern} />}
             <DocsTitle>{title}</DocsTitle>
             <DocsDescription>{description}</DocsDescription>
             <DocsPageActions
@@ -183,6 +196,7 @@ const DocsShellPage = async ({ page }: { page: DocsSourcePage }) => {
                 twinUrl={`${SITE_ORIGIN}${markdownUrl}`}
                 title={title}
             />
+            {pattern && <DocsPatternBlocks blocks={pattern.blocks} />}
             {toc.length > 1 && (
                 <InlineTOC items={toc} className="docs-inline-toc xl:hidden">
                     On this page
@@ -200,6 +214,7 @@ const DocsShellPage = async ({ page }: { page: DocsSourcePage }) => {
                 ) : (
                     rendered?.body
                 )}
+                {patterns && <DocsPatternList patterns={patterns} />}
             </DocsBody>
             <LastUpdated value={frontmatter.last_modified} />
         </DocsPage>
