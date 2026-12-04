@@ -1,16 +1,16 @@
 # Editable site copy with Sanity
 
-Staff at ONE Data edit the site's static text in Sanity and see the change on the site without a developer and without a deploy. A working spike covers the home page's hero and metadata, the header and footer menus, and the footer's statement and contact copy. It runs locally against a throwaway Sanity project, and it is not deployed.
+Staff at ONE Data edit the site's static text in Sanity and see the change on the site without a developer and without a deploy. A working spike covers the home page's hero and metadata, the header and footer menus, and the footer's statement and contact copy. It runs locally against the `development` dataset of ONE Data's Sanity project, and it is not deployed.
 
-This document opens with the design at a glance, the approach proposed for the full content inventory, the three questions that need ONE Data's answer, and what ONE Data needs to provide. The choices and risks the delivery team settles itself are listed apart from the questions. How the spike works follows under [Reference][].
+This document opens with the design at a glance, the approach proposed for the full content inventory, the three questions that need ONE Data's answer, and what ONE Data needs to provide. The choices and risks Ode settles itself follow them. How the spike works follows under [Reference][].
 
 ## Contents
 
 - [At a glance][]
 - [Proposed approach][]
 - [Questions for ONE Data][]
-- [Settled by the delivery team][]
 - [Requests to ONE Data][]
+- [Settled by Ode][]
 - [Screenshots][]
 - [Reference][]
     - [What the spike builds][]
@@ -163,7 +163,7 @@ The spike has no image field, because the home page shows no image an editor wou
 
 The site's only editorial images are the two publication covers on `/about/publications`, which are files in `public/`, so the `publication` type in [Content model][] carries the first image field. The case images follow when their section returns.
 
-An image field is drawn in a box of a fixed ratio. The editor marks a hotspot in the Studio, and the site asks Sanity for the image cut to the box around that hotspot, so an upload of another ratio is cropped and the layout does not move. The Studio refuses an image smaller than the box. Sanity serves an SVG as uploaded, so the crop applies to raster uploads, and the site fits an SVG cover into its box itself. Where the image is served from is under [Settled by the delivery team][].
+An image field is drawn in a box of a fixed ratio. The editor marks a hotspot in the Studio, and the site asks Sanity for the image cut to the box around that hotspot, so an upload of another ratio is cropped and the layout does not move. The Studio refuses an image smaller than the box. Sanity serves an SVG as uploaded, so the crop applies to raster uploads, and the site fits an SVG cover into its box itself. Where the image is served from is under [Settled by Ode][].
 
 ## Questions for ONE Data
 
@@ -173,11 +173,21 @@ Three questions need ONE Data's answer, and the full build waits for them.
 2. **How many instances does each service run, and does Cloudflare cache the site's HTML?** Both decide how fast a publish shows in production, and only the services' settings answer them. The webhook reaches one instance, and the others follow within three minutes. A page is sent with `Cache-Control: s-maxage=60, stale-while-revalidate=60`. A Cloudflare rule that caches HTML on that header keeps a page for up to two more minutes, and the webhook purges nothing there. The proposal is that Cloudflare does not cache the site's HTML. If it must, the webhook route also purges Cloudflare, which needs a Cloudflare token on the service.
 3. **Who edits, and may each of them publish?** The proposal is that everyone who edits holds the Editor role and publishes, so the control is the list of Editors. The alternative is Contributors who draft and one or two Editors who publish. Each of them is a seat.
 
-## Settled by the delivery team
+## Requests to ONE Data
 
-These are choices and risks the delivery team owns. Each states what is proposed and how it is checked. None needs an answer, and an objection to any of them is welcome.
+1. **Growth for the Sanity project after its trial.** ONE Data's Sanity project holds the `production` and `development` datasets on a Growth trial, and the Editor role needs Growth. Each Editor and each Administrator is a seat at 15 USD a month, and Viewers are free. The plan's 250,000 API requests a month cover five instances that are busy all month, across both services, and each further 25,000 costs 1 USD.
+2. **The editors.** Who edits the site, and which of them publish ([Questions for ONE Data][] 3).
+3. **Three settings on each Cloud Run service** through `infra`, which are `SANITY_PROJECT_ID`, `SANITY_DATASET`, and `SANITY_WEBHOOK_SECRET` as a secret.
+4. **An address Sanity can reach** for each environment's `/api/cms/revalidate`, or word that the dev service is closed to the internet.
+5. **A Sanity deploy token as a CI secret.** The proposal is that CI deploys each Studio when its branch changes. A person with the Administrator role makes each Studio's first deploy, which sets its hostname.
+6. **A run on the dev deployment.** Several instances, a start from zero, and Cloudflare in front are untested (see [Test plan][]). Either access to the dev service's logs and settings, or a run of the test plan there by the maintainers.
+7. **An answer to [Questions for ONE Data][] 1 to 3** before the full build starts.
 
-- **How fresh the site is.** [Proposed approach][] 5 states the bounds. They follow from the periods, and the measurements on one local instance agree with them. Several instances, a start from zero, and Cloudflare in front are checked on the dev deployment ([Requests to ONE Data][] 7).
+## Settled by Ode
+
+These are choices and risks Ode owns. Each states what is proposed and how it is checked. None needs an answer, and an objection to any of them is welcome.
+
+- **How fresh the site is.** [Proposed approach][] 5 states the bounds. They follow from the periods, and the measurements on one local instance agree with them. Several instances, a start from zero, and Cloudflare in front are checked on the dev deployment ([Requests to ONE Data][] 6).
 - **Who pays for the 60-second period.** The running service does. An instance renders a page again at most once a minute while the page is visited, and reads Sanity at most once a minute. The build, CI, and the editors bear none of it. The period is also what lets a revision turn the CMS on and off with no rebuild.
 - **A missed webhook.** Sanity gives a delivery 30 seconds, retries a failed one twice at 30-second intervals, and then drops it, so a publish made while an instance restarts can go unreported. The periodic refresh covers it within three minutes.
 - **Long headlines.** The hero keeps its two-line limit. Its panel has a fixed height on desktop, and a third row of headline is cut off at the top. A hero whose panel grows is a design change outside this work.
@@ -189,17 +199,6 @@ These are choices and risks the delivery team owns. Each states what is proposed
 - **Where images are served from.** Sanity serves images from `cdn.sanity.io`, and a domain of the customer's own is an Enterprise add-on. A page that links there makes the visitor's browser call a third party, which the copy never does. The proposal is that the site fetches each image on the server and serves it from its own address. The first image field settles the means, a route of the site or Next's image optimiser, and is checked by a page load that makes no request to `cdn.sanity.io`.
 - **Legal links.** An editor can change and remove the links in the footer's bottom row, the link to the privacy policy included, down to one link. A link that must always show moves into the component, as "Privacy settings" is.
 - **The Sanity project's settings.** Sanity has no first-party Terraform provider. A checked-in script creates the webhook and the CORS origins through Sanity's API, run by an Administrator ([Settings and secrets][]).
-
-## Requests to ONE Data
-
-1. **The Growth plan for the Sanity project.** The delivery team creates the project and its `production` and `development` datasets, and the Editor role needs Growth. Each Editor and each Administrator is a seat at 15 USD a month, and Viewers are free. The plan's 250,000 API requests a month cover five instances that are busy all month, across both services, and each further 25,000 costs 1 USD. The spike ran on a throwaway project.
-2. **Access for the developer.** Add `krzys@huncwot.com` to ONE Data's Sanity organisation as an Administrator. The other members of the delivery team have access.
-3. **The editors.** Who edits the site, and which of them publish ([Questions for ONE Data][] 3).
-4. **Three settings on each Cloud Run service** through `infra`, which are `SANITY_PROJECT_ID`, `SANITY_DATASET`, and `SANITY_WEBHOOK_SECRET` as a secret.
-5. **An address Sanity can reach** for each environment's `/api/cms/revalidate`, or word that the dev service is closed to the internet.
-6. **A Sanity deploy token as a CI secret.** The proposal is that CI deploys each Studio when its branch changes. A person with the Administrator role makes each Studio's first deploy, which sets its hostname.
-7. **A run on the dev deployment.** Several instances, a start from zero, and Cloudflare in front are untested (see [Test plan][]). Either access to the dev service's logs and settings, or a run of the test plan there by the maintainers.
-8. **An answer to [Questions for ONE Data][] 1 to 3** before the full build starts.
 
 ## Screenshots
 
@@ -411,7 +410,7 @@ SANITY_PROJECT_ID=<id> SANITY_DATASET=development just dev
 [Who talks to what]: #who-talks-to-what
 [Proposed approach]: #proposed-approach
 [Questions for ONE Data]: #questions-for-one-data
-[Settled by the delivery team]: #settled-by-the-delivery-team
+[Settled by Ode]: #settled-by-ode
 [Requests to ONE Data]: #requests-to-one-data
 [Screenshots]: #screenshots
 [The home page, region by region]: #the-home-page-region-by-region
