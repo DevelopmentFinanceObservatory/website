@@ -49,8 +49,6 @@ test('markdownTwinPath maps docs pages and leaves other paths alone', () => {
         ['/docs/tech-blog', '/docs/tech-blog.md'],
         ['/docs/tech-blog/two-ids-for-every-number', '/docs/tech-blog/two-ids-for-every-number.md'],
         ['/docs/tech-blog/rss.xml', null],
-        ['/docs/changelog', '/docs/changelog.md'],
-        ['/docs/changelog/rss.xml', null],
         ['/docs/build.zip', null],
         ['/docs/', null],
         ['/docsy', null],

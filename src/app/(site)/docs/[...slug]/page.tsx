@@ -2,17 +2,11 @@ import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 
 import Docs from '@/components/organisms/Docs/Docs';
-import DocsChangelog from '@/components/organisms/DocsShell/DocsChangelog';
 import DocsEssayIndex from '@/components/organisms/DocsShell/DocsEssayIndex';
 import DocsShell from '@/components/organisms/DocsShell/DocsShell';
 import DocsShellPage from '@/components/organisms/DocsShell/DocsShellPage';
 import { docsHref } from '@/lib/docs/href';
 import { docsLayout } from '@/lib/docs/layout/current';
-import {
-    CHANGELOG_FEED_URL,
-    changelogEntries,
-    changelogFeedServed,
-} from '@/lib/docs/source/changelog';
 import { ESSAYS_FEED_URL, essays, essaysFeedServed } from '@/lib/docs/source/essays';
 import { patternOf, patterns } from '@/lib/docs/source/patterns';
 import { docsCorpus } from '@/lib/docs/source/source';
@@ -41,10 +35,6 @@ export const generateMetadata = async ({ params }: DocsPageProps): Promise<Metad
                 ...(page.data.frontmatter.template === 'essay-index' &&
                     essaysFeedServed(process.env.DOCS_FUMADOCS) && {
                         'application/rss+xml': ESSAYS_FEED_URL,
-                    }),
-                ...(page.data.frontmatter.template === 'changelog' &&
-                    changelogFeedServed(process.env.DOCS_FUMADOCS) && {
-                        'application/rss+xml': CHANGELOG_FEED_URL,
                     }),
             },
         },
@@ -75,8 +65,6 @@ const DocsPage = async ({ params }: DocsPageProps) => {
             <DocsShell corpus={corpus}>
                 {page.data.frontmatter.template === 'essay-index' ? (
                     <DocsEssayIndex page={page} essays={essays(corpus)} />
-                ) : page.data.frontmatter.template === 'changelog' ? (
-                    <DocsChangelog page={page} entries={changelogEntries(corpus)} />
                 ) : (
                     <DocsShellPage
                         page={page}

@@ -70,6 +70,6 @@ export const GET = docsRoute(
             return new Response('Not found', { status });
         }
 
-        return markdown(docsTwin(page, corpus));
+        return markdown(docsTwin(page));
     },
 );

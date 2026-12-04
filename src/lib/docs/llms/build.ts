@@ -124,8 +124,8 @@ export const llmsIndex = (corpus: DocsCorpus, api: LlmsApiOperations = []): stri
 };
 
 /** Every twin of `pages`, one after another. */
-const join = (corpus: DocsCorpus, pages: DocsSourcePage[]): string =>
-    pages.map((page) => docsTwin(page, corpus).trimEnd()).join('\n\n---\n\n') + '\n';
+const join = (pages: DocsSourcePage[]): string =>
+    pages.map((page) => docsTwin(page).trimEnd()).join('\n\n---\n\n') + '\n';
 
 // An operation in /llms-full.txt: title, method and path, description and
 // twin URL. The twin holds the parameters and schemas.
@@ -145,7 +145,7 @@ const apiBlock = (operation: ApiOperation): string => {
  * operations (`api`) in short (apiBlock).
  */
 export const llmsFullAll = (corpus: DocsCorpus, api: LlmsApiOperations = []): string => {
-    const docs = join(corpus, orderedPages(corpus));
+    const docs = join(orderedPages(corpus));
 
     if (api !== null && api.length === 0) {
         return docs;
@@ -160,5 +160,5 @@ export const llmsFullAll = (corpus: DocsCorpus, api: LlmsApiOperations = []): st
 export const llmsFullSection = (corpus: DocsCorpus, slug: string): string | undefined => {
     const section = sections(corpus).find((candidate) => candidate.slug === slug);
 
-    return section && join(corpus, section.pages);
+    return section && join(section.pages);
 };

@@ -60,7 +60,6 @@ export const prefersMarkdown = (header: string | null): boolean => {
  * by hand and markdownAccept.test.ts checks it against that directory.
  */
 export const APP_DOCS_ROUTES = [
-    '/docs/changelog/rss.xml',
     '/docs/llms-full.txt',
     '/docs/llms.txt',
     '/docs/status',
