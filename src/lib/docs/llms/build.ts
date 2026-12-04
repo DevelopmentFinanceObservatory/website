@@ -1,6 +1,7 @@
 import type * as PageTree from 'fumadocs-core/page-tree';
 
 import { SITE_ORIGIN } from '../../site.ts';
+import type { ApiOperation } from '../reference/reference.ts';
 import { docsTwin, navUrl, type DocsCorpus, type DocsSourcePage } from '../source/source.ts';
 import { LLMS_PREFACE, LLMS_SUMMARY, LLMS_TITLE } from './preface.ts';
 
@@ -77,12 +78,39 @@ const sectionTitle = (corpus: DocsCorpus, slug: string, pages: DocsSourcePage[])
     corpus.source.getPage([slug])?.data.title ??
     slug.charAt(0).toUpperCase() + slug.slice(1).replace(/-/g, ' ');
 
-/** /llms.txt: the preface, then every page as title, twin URL and description. */
-export const llmsIndex = (corpus: DocsCorpus): string => {
+/**
+ * The API reference's operations as the llms files list them: the
+ * operations, none (`[]`, while the new docs are off), or null while the
+ * site has no reference built because the API's document could not be read.
+ */
+export type LlmsApiOperations = readonly ApiOperation[] | null;
+
+const API_HEADING = '## API reference';
+
+const API_UNAVAILABLE = `The API reference is unavailable right now: the site could not read the API's OpenAPI document. The document is at ${SITE_ORIGIN}/openapi.json.`;
+
+const methodAndPath = (operation: ApiOperation): string =>
+    `\`${operation.method.toUpperCase()} ${operation.path}\``;
+
+const apiEntry = (operation: ApiOperation): string =>
+    `- [${operation.title}](${SITE_ORIGIN}${operation.url}.md): ${methodAndPath(operation)}`;
+
+/**
+ * /llms.txt: the preface, then every page as title, twin URL and
+ * description, and last the API reference's operations (`api`), each as
+ * title, twin URL, method and path.
+ */
+export const llmsIndex = (corpus: DocsCorpus, api: LlmsApiOperations = []): string => {
     const home = corpus.source.getPage([]);
     const groups = sections(corpus).map(({ slug, pages }) =>
         [`## ${sectionTitle(corpus, slug, pages)}`, ...pages.map(entry)].join('\n'),
     );
+
+    if (api === null) {
+        groups.push([API_HEADING, API_UNAVAILABLE].join('\n\n'));
+    } else if (api.length > 0) {
+        groups.push([API_HEADING, ...api.map(apiEntry)].join('\n'));
+    }
 
     return (
         [
@@ -99,8 +127,34 @@ export const llmsIndex = (corpus: DocsCorpus): string => {
 const join = (pages: DocsSourcePage[]): string =>
     pages.map((page) => docsTwin(page).trimEnd()).join('\n\n---\n\n') + '\n';
 
-/** /llms-full.txt: every twin in the corpus. */
-export const llmsFullAll = (corpus: DocsCorpus): string => join(orderedPages(corpus));
+// An operation in /llms-full.txt: title, method and path, description and
+// twin URL. The twin holds the parameters and schemas.
+const apiBlock = (operation: ApiOperation): string => {
+    const description = oneLine(operation.description);
+
+    return [
+        `## ${operation.title}`,
+        methodAndPath(operation),
+        ...(description ? [description] : []),
+        `Parameters and schemas: ${SITE_ORIGIN}${operation.url}.md`,
+    ].join('\n\n');
+};
+
+/**
+ * /llms-full.txt: every twin in the corpus, then the API reference's
+ * operations (`api`) in short (apiBlock).
+ */
+export const llmsFullAll = (corpus: DocsCorpus, api: LlmsApiOperations = []): string => {
+    const docs = join(orderedPages(corpus));
+
+    if (api !== null && api.length === 0) {
+        return docs;
+    }
+
+    const blocks = api === null ? [API_UNAVAILABLE] : api.map(apiBlock);
+
+    return `${docs}\n---\n\n${['# API reference', ...blocks].join('\n\n')}\n`;
+};
 
 /** /docs/<section>/llms-full.txt: the twins of one section, or undefined for an unknown one. */
 export const llmsFullSection = (corpus: DocsCorpus, slug: string): string | undefined => {

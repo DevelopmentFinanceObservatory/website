@@ -1,15 +1,56 @@
 import { docsRoute, logDocsRead } from '@/lib/docs/llms/log';
+import {
+    apiReferenceServed,
+    indexTwin,
+    operationAt,
+    operationTwin,
+    referenceSlugs,
+} from '@/lib/docs/reference/reference';
+import { apiReference, apiReferenceUnavailable } from '@/lib/docs/reference/served';
 import { docsCorpus, docsTwin } from '@/lib/docs/source/source';
 import { twinHref } from '@/lib/docs/source/twin';
 
 // The Markdown twin beside every docs page, for crawlers and agents: a rewrite
-// in next.config.ts maps /docs/<path>.md (and /docs.md) here. Dynamic so each
-// read reaches the request log.
+// in next.config.ts maps /docs/<path>.md (and /docs.md) here. An API
+// reference page's twin comes from the API document (src/lib/docs/reference),
+// and answers 503 while no reference is built; a path the built reference
+// lacks falls through to the corpus. Dynamic so each read reaches the
+// request log.
 export const dynamic = 'force-dynamic';
+
+const markdown = (text: string): Response =>
+    new Response(text, {
+        headers: {
+            'Content-Type': 'text/markdown; charset=utf-8',
+            'X-Content-Type-Options': 'nosniff',
+        },
+    });
 
 export const GET = docsRoute(
     async (request: Request, { params }: { params: Promise<{ slug?: string[] }> }) => {
         const slug = (await params).slug ?? [];
+        const operationSlugs = referenceSlugs(slug);
+
+        if (operationSlugs && apiReferenceServed(process.env.DOCS_FUMADOCS)) {
+            const reference = await apiReference();
+
+            if (!reference) {
+                logDocsRead(request, 503);
+
+                return apiReferenceUnavailable();
+            }
+
+            const operation = operationAt(reference, operationSlugs);
+
+            if (operationSlugs.length === 0 || operation) {
+                logDocsRead(request, 200);
+
+                return markdown(
+                    operation ? operationTwin(reference.document, operation) : indexTwin(reference),
+                );
+            }
+        }
+
         const corpus = await docsCorpus();
         // A moved page's twin moves with it (corpus.json `redirects`).
         const moved = corpus.redirect(slug.join('/'));
@@ -29,11 +70,6 @@ export const GET = docsRoute(
             return new Response('Not found', { status });
         }
 
-        return new Response(docsTwin(page), {
-            headers: {
-                'Content-Type': 'text/markdown; charset=utf-8',
-                'X-Content-Type-Options': 'nosniff',
-            },
-        });
+        return markdown(docsTwin(page));
     },
 );
