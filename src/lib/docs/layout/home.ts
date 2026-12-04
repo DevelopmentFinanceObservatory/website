@@ -3,65 +3,24 @@ import { remark } from 'remark';
 
 import { docsHref } from '../href.ts';
 import { corpusHref } from '../source/href.ts';
+import type { DocsHomeBlock } from '../source/source.ts';
 
 /**
- * The docs home, organised by what a reader came to do: three jobs for
- * people, one group for machines, and the pages that set up the MCP server.
- * Every link names a corpus page by its path under /docs, and the home takes
- * each link's title and note from that page's title and description, so a
- * renamed page shows its new title and a missing page drops out of the home
- * (resolveDocsHome) with a `docs_home_pages_missing` warning.
- *
- * dfo-docs lists every path here in `required-pages.yaml` (used_by "docs
- * home"), and its publish refuses a corpus that lacks one, as it does for the
- * paths in nav.ts. Add a path there before linking to it here.
+ * The docs home, organised by what a reader came to do: jobs for people, one
+ * group for machines, and the pages that set up the MCP server. The heading,
+ * the jobs, the Connect panel's text and every page list come from the `home`
+ * block in the corpus home's front matter (DocsHomeBlock); the machine
+ * entries stay here, since their addresses are site routes. Each link takes
+ * its title and note from its page, so a renamed page shows its new title and
+ * a missing page drops out of the home (resolveDocsHome) with a
+ * `docs_home_pages_missing` warning.
  */
-
-export type DocsHomeJob = {
-    /** The job's name, after its number. */
-    name: string;
-    /** The heading under the name: what the reader gets done. */
-    title: string;
-    lede: string;
-    paths: string[];
-};
 
 /** An entry for machines: the address a client calls, and either the corpus
  *  page that documents it (`path`) or the site URL that serves it (`href`). */
 export type DocsHomeMachine = { title: string; address: string } & (
     { path: string } | { href: string; note: string }
 );
-
-export const DOCS_HOME_JOBS: DocsHomeJob[] = [
-    {
-        name: 'Retrieve and cite',
-        title: 'Find a figure and say where it came from',
-        lede: 'Search the data, download it with its sources, check it, and cite the version you used.',
-        paths: [
-            'use/find-a-figure',
-            'data/where-the-numbers-come-from',
-            'data/known-limitations',
-            'data/cite',
-        ],
-    },
-    {
-        name: 'Explore and create',
-        title: 'Ask questions and make charts',
-        lede: 'Ask in plain language in Studio or in your own assistant, and share what you make.',
-        paths: [
-            'use/studio',
-            'use/connect-an-assistant',
-            'use/how-the-dfo-answers',
-            'use/when-it-cannot-answer',
-        ],
-    },
-    {
-        name: 'Build and embed',
-        title: 'Put DFO data in your page or code',
-        lede: 'Embed live charts, call the API from the SDKs or over HTTP, or connect an agent.',
-        paths: ['build/quickstart', 'build/embed', 'build/http-api', 'build/build-an-agent'],
-    },
-];
 
 export const DOCS_HOME_MACHINES: DocsHomeMachine[] = [
     { title: 'MCP server', address: '/mcp', path: 'reference/mcp' },
@@ -83,44 +42,46 @@ export const DOCS_HOME_MACHINES: DocsHomeMachine[] = [
         href: '/openapi.json',
         note: 'The public API as an OpenAPI document.',
     },
-    { title: 'Skills', address: '/docs/skills/<skill>.zip', path: 'use/skills-in-your-agent' },
-];
-
-/** The pages the MCP panel links to for setup. */
-export const DOCS_HOME_SETUP_PATHS = ['use/connect-an-assistant', 'build/build-an-agent'];
-
-/** Every corpus page the home links to, by path under /docs. */
-export const docsHomePaths = (): string[] => [
-    ...new Set([
-        ...DOCS_HOME_JOBS.flatMap((job) => job.paths),
-        ...DOCS_HOME_MACHINES.flatMap((entry) => ('path' in entry ? [entry.path] : [])),
-        ...DOCS_HOME_SETUP_PATHS,
-    ]),
+    { title: 'Skills', address: '/docs/skills/<skill>.zip', path: 'start/add-skills' },
 ];
 
 export type DocsHomeLink = { title: string; href: string; note: string };
 
 export type DocsHome = {
-    jobs: (Omit<DocsHomeJob, 'paths'> & { links: DocsHomeLink[] })[];
+    heading: string;
+    jobs: { name: string; title: string; lede: string; links: DocsHomeLink[] }[];
     machines: (DocsHomeLink & { address: string })[];
-    setup: DocsHomeLink[];
+    connect: { title: string; text: string; links: DocsHomeLink[] };
     /** The home's paths the corpus holds no page for, in the home's order. */
     missing: string[];
 };
 
-/** The home's links in `corpus`, each titled and described by its page. A
- *  path the corpus lacks drops out and is listed in `missing`. */
 /** What resolveDocsHome reads of a corpus (DocsCorpus has it): each page's
- *  title and description, by slugs. */
+ *  title and description, and the corpus home's `home` block, by slugs. */
 export type DocsHomeSource = {
     source: {
-        getPage: (
-            slugs: string[],
-        ) => { data: { title: string; description?: string | undefined } } | undefined;
+        getPage: (slugs: string[]) =>
+            | {
+                  data: {
+                      title: string;
+                      description?: string | undefined;
+                      frontmatter: { home?: DocsHomeBlock | undefined };
+                  };
+              }
+            | undefined;
     };
 };
 
-export const resolveDocsHome = (corpus: DocsHomeSource): DocsHome => {
+/** The home's links in `corpus`, each titled and described by its page. A
+ *  path the corpus lacks drops out and is listed in `missing`. Null when the
+ *  corpus home has no `home` block. */
+export const resolveDocsHome = (corpus: DocsHomeSource): DocsHome | null => {
+    const block = corpus.source.getPage([])?.data.frontmatter.home;
+
+    if (!block) {
+        return null;
+    }
+
     const missing = new Set<string>();
 
     const link = (path: string): DocsHomeLink | undefined => {
@@ -138,7 +99,7 @@ export const resolveDocsHome = (corpus: DocsHomeSource): DocsHome => {
     const links = (paths: string[]): DocsHomeLink[] =>
         paths.map(link).filter((found): found is DocsHomeLink => found !== undefined);
 
-    const jobs = DOCS_HOME_JOBS.map(({ paths, ...job }) => ({ ...job, links: links(paths) }));
+    const jobs = block.jobs.map(({ pages, ...job }) => ({ ...job, links: links(pages) }));
     const machines = DOCS_HOME_MACHINES.flatMap((entry) => {
         if (!('path' in entry)) {
             return [entry];
@@ -148,9 +109,13 @@ export const resolveDocsHome = (corpus: DocsHomeSource): DocsHome => {
 
         return found ? [{ ...found, title: entry.title, address: entry.address }] : [];
     });
-    const setup = links(DOCS_HOME_SETUP_PATHS);
+    const connect = {
+        title: block.connect.title,
+        text: block.connect.text,
+        links: links(block.connect.pages),
+    };
 
-    return { jobs, machines, setup, missing: [...missing] };
+    return { heading: block.heading, jobs, machines, connect, missing: [...missing] };
 };
 
 // The corpus versions whose missing home pages are logged: the home renders

@@ -1,5 +1,5 @@
 /**
- * Build with the DFO's patterns over the fixture corpus plus a
+ * The Build tab's patterns over the fixture corpus plus a
  * `build/patterns` folder: the pattern list with each pattern's building
  * blocks, the twins and llms.txt, and the corpus schema's refusal of
  * `blocks` that is not a list of paths.
@@ -43,7 +43,7 @@ const PATTERNS = {
         'id: "hub/build/patterns"\ntitle: "Patterns"\ntemplate: "pattern-index"\n',
     ),
     'build/patterns/live.md': page(
-        'id: "hub/build/patterns/live"\ntitle: "A live figure"\ndescription: "Redraws."\ntemplate: "pattern"\nstatus: "draft"\nblocks: ["use/studio", "build/gone", "build/embed", "use/studio"]\n',
+        'id: "hub/build/patterns/live"\ntitle: "A live figure"\ndescription: "Redraws."\ntemplate: "pattern"\nstatus: "draft"\nblocks: ["start/use-the-website", "build/gone", "build/embed", "start/use-the-website"]\n',
     ),
     'build/patterns/saved.md': page(
         'id: "hub/build/patterns/saved"\ntitle: "A fixed figure"\ntemplate: "pattern"\n',
@@ -59,7 +59,7 @@ const { llmsIndex } = await import('@/lib/docs/llms/build');
 const corpus = await openDocsCorpus(process.env.DOCS_CORPUS_DIR);
 
 test('patterns list by title with their building blocks by page title', () => {
-    const studio = corpus.source.getPage(['use', 'studio'])!;
+    const studio = corpus.source.getPage(['start', 'use-the-website'])!;
     const embed = corpus.source.getPage(['build', 'embed'])!;
 
     assert.deepEqual(
@@ -71,7 +71,7 @@ test('patterns list by title with their building blocks by page title', () => {
                 url: '/docs/build/patterns/live',
                 draft: true,
                 blocks: [
-                    { title: studio.data.title, url: '/docs/use/studio' },
+                    { title: studio.data.title, url: '/docs/start/use-the-website' },
                     { title: embed.data.title, url: '/docs/build/embed' },
                 ],
             },

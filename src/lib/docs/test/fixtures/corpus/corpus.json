@@ -3,5 +3,5 @@
     "version": "20261203T090000Z-4c73448",
     "generated_at": "2026-12-03T09:00:00Z",
     "generator_commit": "4c7344877f0a5d79721509237cf89308a128e79f",
-    "redirects": [{ "from": "get-started/first-steps", "to": "get-started/get-data" }]
+    "redirects": [{ "from": "get-started/first-steps", "to": "start/get-data" }]
 }

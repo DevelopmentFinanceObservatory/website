@@ -569,23 +569,23 @@
 }
 
 // The phone header: menu button, logo, and the account button with the
-// Studio's icon tools and the header slot; text buttons hide.
+// Studio's icon tools; text buttons hide.
 
-// `$header` selects the header itself, which takes the phone padding (a 36 px
-// button plus 12 px above and below makes 60 px, the docs offset). `$scope`
-// prefixes the rest at zero specificity, so `.dark` still colours the button.
+// The header takes the phone padding (a 36 px button plus 12 px above and
+// below makes 60 px, the docs offset). The rest sits at zero specificity, so
+// `.dark` still colours the button.
 
-@mixin phone-header($header: ".header", $scope: ":where(.header)") {
-    #{$header} {
+@mixin phone-header {
+    .header {
         padding: calc(#{rem(12)} + env(safe-area-inset-top)) rem(16) rem(12);
     }
 
-    #{$scope} .nav {
+    :where(.header) .nav {
         display: none;
     }
 
     // Matches the account Button's phone icon segment (rem(36)).
-    #{$scope} .menuTrigger {
+    :where(.header) .menuTrigger {
         @include flex(row, center, center);
 
         width: rem(36);
@@ -598,29 +598,13 @@
         transition: background-color 0.25s ease;
     }
 
-    #{$scope} .actions > *:not(.account, .tools, .slot) {
+    :where(.header) .actions > *:not(.account, .tools) {
         display: none;
     }
 }
 
 @include breakpoint(phone) {
     @include phone-header;
-}
-
-// A page that fills the slot (the Fumadocs docs layout) puts its drawer and
-// search buttons there below 768 px, where Fumadocs' script turns its sidebar
-// into a drawer, so the header takes its phone form up to that width.
-
-@media (min-width: $size-tablet) and (max-width: 767px) {
-    @include phone-header(
-        ".header:has(.slot:not(:empty))",
-        ":where(.header:has(.slot:not(:empty)))"
-    );
-}
-
-// What a page puts in the header (HeaderSlot) sits among the actions.
-.slot {
-    display: contents;
 }
 
 .divider {

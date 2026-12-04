@@ -1,7 +1,7 @@
 import { logWarning, type DocsCorpus, type DocsSourcePage } from './source.ts';
 
 /**
- * Build with the DFO's patterns: corpus pages whose front matter sets
+ * The Build tab's patterns: corpus pages whose front matter sets
  * `template: pattern` (dfo-docs docs/contracts/docs-corpus.md, "Patterns").
  * `build/patterns/index.md` sets `template: pattern-index` and lists them.
  * A pattern's `blocks` name the pages it combines by path, and the page

@@ -81,8 +81,8 @@ test('tab sets from one group share a persisted choice, keyed by their labels', 
 });
 
 test('the Open menu prefills Claude and ChatGPT, and copies the prompt for Gemini', () => {
-    const twin = 'https://developmentfinance.org/docs/use/find-a-figure.md';
-    const [claude, chatgpt, gemini] = docsAssistants(twin, 'Find a figure');
+    const twin = 'https://developmentfinance.org/docs/start/use-the-website.md';
+    const [claude, chatgpt, gemini] = docsAssistants(twin, 'Use the website');
     const promptOf = (href: string, key: string) => new URL(href).searchParams.get(key) ?? '';
 
     assert.equal(claude?.kind, 'link');

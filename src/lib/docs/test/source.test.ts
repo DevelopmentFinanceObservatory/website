@@ -37,7 +37,13 @@ test('every .md file in the corpus is a page', () => {
 test('the breadcrumb walks the nav folders above a page', () => {
     for (const [url, trail] of [
         ['/docs', []],
-        ['/docs/build/share', [{ title: 'Docs', href: '/docs' }, { title: 'Build with the DFO' }]],
+        [
+            '/docs/build/share',
+            [
+                { title: 'Docs', href: '/docs' },
+                { title: 'Build', href: '/docs/build' },
+            ],
+        ],
         // A folder's own index page stops at the folder.
         [
             '/docs/tools/oda-reader',
@@ -72,10 +78,10 @@ test('a page title names the site', () => {
 });
 
 test('a redirect names its target page path', () => {
-    assert.equal(corpus.redirect('get-started/first-steps'), 'get-started/get-data');
-    assert.equal(twinHref('get-started/get-data'), '/docs/get-started/get-data.md');
+    assert.equal(corpus.redirect('get-started/first-steps'), 'start/get-data');
+    assert.equal(twinHref('start/get-data'), '/docs/start/get-data.md');
     assert.equal(twinHref(''), '/docs.md');
-    assert.equal(corpus.redirect('get-started/get-data'), undefined);
+    assert.equal(corpus.redirect('start/get-data'), undefined);
     assert.deepEqual(corpus.redirectPaths, ['get-started/first-steps']);
 });
 

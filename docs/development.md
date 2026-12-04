@@ -387,11 +387,15 @@ The docs pages render in one of two layouts. `classic` is the site's own `Docs` 
 
 The area tabs come from the `tabs` list in the corpus's root `meta.json` (`{ "title", "icon", "paths" }` rows, docs corpus contract "Tabs"). A page belongs to the tab whose `paths` entry is its longest prefix on path-segment boundaries, and the docs home belongs to none. Each tab that holds a page becomes a root folder of the page tree, so the sidebar shows the tree of the current page's tab, and a tab with no pages is hidden. A corpus with no `tabs` list shows one sidebar over the whole tree and no tab row. `tabbedTree` in `src/lib/docs/layout/tabs.ts` holds the rules. A tab's `icon` names a site icon (`Icon`); a name the site lacks shows no icon.
 
-Below 768 px, where Fumadocs turns its sidebar into a drawer, the docs search and contents buttons sit in the site header. The header exposes a slot for them (`HeaderSlot` in `src/components/organisms/Header/HeaderSlot.tsx`), and while the slot holds anything the header takes its phone form below 768 px, where other pages switch at 660 px.
+The API reference at `/docs/reference/api`, built from dfo-apis's OpenAPI document (`src/lib/docs/reference`), is served only while `DOCS_FUMADOCS` is not `off` and `DOCS_API_REFERENCE` is `on` (`apiReferenceServed` in `src/lib/docs/reference/reference.ts`). Otherwise its pages and twins answer 404, it leaves the Reference tab, docs search, the sitemap and llms.txt, the Try-it proxy at `/api/docs/playground` answers 404, and the site never reads the OpenAPI document.
+
+The Technical blog, the corpus's `tech-blog` folder, is served once the corpus holds a finished essay: a page with `template: essay` and no `status: draft` (`essaysPublished` in `src/lib/docs/source/essays.ts`). Until then `openDocsCorpus` leaves the folder out, so its tab is hidden and its pages, twins and RSS feed answer 404. Publishing the first finished essay brings the blog in with that corpus version.
+
+Below 768 px, where Fumadocs turns its sidebar into a drawer, a docs bar under the site header shows the reader's place ("Docs › Reference › API") and opens the drawer (`DocsBar` in `src/components/organisms/DocsShell/DocsBar.tsx`). The drawer starts with the docs search box, then the area tabs, then the page tree.
 
 ## Docs search
 
-`GET /api/docs/search?query=<text>&limit=<n>` searches the docs corpus the site serves. It feeds the docs search dialog. `query` holds 1 to 200 characters and `limit` is 1 to 20 pages (default 8). The answer is JSON:
+`GET /api/docs/search?query=<text>&limit=<n>` searches the docs corpus the site serves. It feeds the docs search box (`DocsSearchBox`). `query` holds 1 to 200 characters and `limit` is 1 to 20 pages (default 8). The answer is JSON:
 
 ```json
 {

@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 
 import { docsFlagOf } from '@/lib/docs/layout/flag';
-import { API_REFERENCE_URL } from '@/lib/docs/reference/reference';
+import { API_REFERENCE_URL, apiReferenceServed } from '@/lib/docs/reference/reference';
 import { apiReference } from '@/lib/docs/reference/served';
 import { docsCorpus } from '@/lib/docs/source/source';
 import { libraryEnabled } from '@/lib/library/enabled';
@@ -37,11 +37,12 @@ const docsUrls = async (): Promise<string[]> => {
     }
 };
 
-// The API reference's pages, while DOCS_FUMADOCS is on: a crawler sends no
-// layout cookie, so under `preview` it gets the classic layout, which has no
-// reference pages. No reference built drops them.
+// The API reference's pages, while it is served (apiReferenceServed) and
+// DOCS_FUMADOCS is on: a crawler sends no layout cookie, so under `preview`
+// it gets the classic layout, which has no reference pages. No reference
+// built drops them.
 const apiReferenceUrls = async (): Promise<string[]> => {
-    if (docsFlagOf(process.env.DOCS_FUMADOCS) !== 'on') {
+    if (docsFlagOf(process.env.DOCS_FUMADOCS) !== 'on' || !apiReferenceServed(process.env)) {
         return [];
     }
 

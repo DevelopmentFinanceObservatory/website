@@ -14,9 +14,12 @@ import {
 import DocsAddress from './DocsAddress';
 import DocsEssay from './DocsEssay';
 import DocsPageActions from './DocsPageActions';
+import DocsPageFooter from './DocsPageFooter';
 import { DocsPatternBlocks, DocsPatternEyebrow, DocsPatternList } from './DocsPattern';
+import DocsTabList from './DocsTabList';
 
 import DocsMermaid from '@/components/organisms/Docs/DocsMermaid';
+import type { TabListGroup } from '@/lib/docs/layout/tabs';
 import { tabSetOf } from '@/lib/docs/source/blocks';
 import { essayOf } from '@/lib/docs/source/essays';
 import type { Pattern } from '@/lib/docs/source/patterns';
@@ -32,8 +35,9 @@ import { SITE_ORIGIN } from '@/lib/site';
  * previous and next pages. A page that sets `template: essay` draws as an
  * essay (DocsEssay) instead. A pattern (`pattern`) adds the
  * eyebrow over the title and its building blocks under the page actions; the
- * patterns index lists `patterns` after its body. A page whose template the
- * site does not know draws as a plain page.
+ * patterns index lists `patterns` after its body, and a tab-index page lists
+ * its tab's pages (`tabList`) there. A page whose template the site does not
+ * know draws as a plain page.
  */
 
 type Props = Record<string, unknown> & { children?: ReactNode };
@@ -47,12 +51,13 @@ const CALLOUT_TYPES: Record<string, 'info' | 'idea' | 'warn' | 'error'> = {
 };
 
 // The header a code block shows when its fence names no title: the fence's
-// language, by name where the name differs from the fence's word.
+// language, by name where the name differs from the fence's word. Shell
+// commands name where they run.
 const LANGUAGES: Record<string, string> = {
-    sh: 'Shell',
-    bash: 'Shell',
-    shell: 'Shell',
-    shellscript: 'Shell',
+    sh: 'Terminal',
+    bash: 'Terminal',
+    shell: 'Terminal',
+    shellscript: 'Terminal',
     json: 'JSON',
     jsonc: 'JSON',
     python: 'Python',
@@ -66,6 +71,7 @@ const LANGUAGES: Record<string, string> = {
     sql: 'SQL',
     text: 'Text',
     txt: 'Text',
+    plaintext: 'Text',
     http: 'HTTP',
 };
 
@@ -164,10 +170,12 @@ const DocsShellPage = async ({
     page,
     pattern,
     patterns,
+    tabList,
 }: {
     page: DocsSourcePage;
     pattern?: Pattern;
     patterns?: Pattern[];
+    tabList?: TabListGroup[];
 }) => {
     const { title, description, frontmatter } = page.data;
     const external = frontmatter.kind === 'external' ? frontmatter.external_url : undefined;
@@ -188,15 +196,20 @@ const DocsShellPage = async ({
     }
 
     return (
-        <DocsPage toc={toc} tableOfContentPopover={{ enabled: false }}>
+        <DocsPage
+            toc={toc}
+            tableOfContentPopover={{ enabled: false }}
+            breadcrumb={{ className: 'max-md:hidden' }}
+            slots={{ footer: DocsPageFooter }}
+        >
             {pattern && <DocsPatternEyebrow pattern={pattern} />}
-            <DocsTitle>{title}</DocsTitle>
-            <DocsDescription>{description}</DocsDescription>
             <DocsPageActions
                 markdownUrl={markdownUrl}
                 twinUrl={`${SITE_ORIGIN}${markdownUrl}`}
                 title={title}
+                lead={<DocsTitle>{title}</DocsTitle>}
             />
+            <DocsDescription>{description}</DocsDescription>
             {pattern && <DocsPatternBlocks blocks={pattern.blocks} />}
             {toc.length > 1 && (
                 <InlineTOC items={toc} className="docs-inline-toc xl:hidden">
@@ -216,6 +229,7 @@ const DocsShellPage = async ({
                     rendered?.body
                 )}
                 {patterns && <DocsPatternList patterns={patterns} />}
+                {tabList && <DocsTabList groups={tabList} />}
             </DocsBody>
             <LastUpdated value={frontmatter.last_modified} />
         </DocsPage>

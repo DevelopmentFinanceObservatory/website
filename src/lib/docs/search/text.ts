@@ -74,6 +74,16 @@ export const queryTerms = (query: string): string[] => [
     ),
 ];
 
+/** The number of `terms` (as queryTerms gives them) that start a word of `text`, as matchRanges matches them. */
+export const termsIn = (text: string, terms: readonly string[]): number => {
+    const words = text
+        .normalize('NFC')
+        .toLowerCase()
+        .split(/[^\p{L}\p{M}\p{N}]+/u);
+
+    return terms.filter((term) => words.some((word) => word.startsWith(term))).length;
+};
+
 /**
  * Where `query`'s words start a word of `text`, as `[start, end)` offsets
  * covering each whole word (`pin` marks `pinned`), case-insensitive and

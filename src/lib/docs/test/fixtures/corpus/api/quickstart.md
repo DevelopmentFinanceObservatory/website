@@ -13,4 +13,4 @@ response = httpx.get("https://developmentfinance.org/api/v1/datasets")
 print(response.status_code)
 ```
 
-Read [Get data](../get-started/get-data.md) for the routes that need no code.
+Read [Get data](../start/get-data.md) for the routes that need no code.

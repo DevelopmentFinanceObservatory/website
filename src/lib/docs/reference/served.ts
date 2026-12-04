@@ -64,8 +64,14 @@ const read = async (): Promise<ApiReference> => {
     return buildApiReference(publicOpenApi(document), DOCS_PLAYGROUND_PATH);
 };
 
-/** The API reference, or undefined while none has been built. */
+/** The API reference, or undefined while none has been built. Undefined,
+ *  without reading the API's document, while the reference is not served
+ *  (apiReferenceServed). */
 export const apiReference = (): Promise<ApiReference | undefined> => {
+    if (!apiReferenceServed(process.env)) {
+        return Promise.resolve(undefined);
+    }
+
     const now = Date.now();
 
     if (
@@ -124,19 +130,32 @@ export const requiredApiReference = async (): Promise<ApiReference> => {
  * read when the held one is stale or missing, and does not wait for it.
  */
 export const heldApiReference = (): ApiReference | undefined => {
+    if (!apiReferenceServed(process.env)) {
+        return undefined;
+    }
+
     void apiReference();
 
     return held.reference;
 };
 
+/** The API operations docs search covers: the held reference's, so a
+ *  search never waits for dfo-apis; none while the reference is not served
+ *  (apiReferenceServed) or none is built. */
+export const searchedApiOperations = (): readonly ApiOperation[] =>
+    heldApiReference()?.operations ?? [];
+
+/** The held reference's sidebar group, for the lists of tab-index twins;
+ *  undefined while the reference is not served or none is built. */
+export const servedApiFolder = (): ApiReference['folder'] | undefined => heldApiReference()?.folder;
+
 /**
- * The operations llms.txt and llms-full.txt list: none while DOCS_FUMADOCS
- * is off, and null while it is on and no reference is built.
+ * The operations llms.txt and llms-full.txt list: none while the reference
+ * is not served (apiReferenceServed), and null while it is and no reference
+ * is built.
  */
 export const servedApiOperations = async (): Promise<ApiOperation[] | null> =>
-    apiReferenceServed(process.env.DOCS_FUMADOCS)
-        ? ((await apiReference())?.operations ?? null)
-        : [];
+    apiReferenceServed(process.env) ? ((await apiReference())?.operations ?? null) : [];
 
 /** The answer to a twin of the API reference while no reference is built: 503. */
 export const apiReferenceUnavailable = (): Response =>

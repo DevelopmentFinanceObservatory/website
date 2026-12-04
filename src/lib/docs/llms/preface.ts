@@ -17,10 +17,11 @@ The DFO is not a forecast, a ranking of countries or a source of its own statist
 
 Which page answers which task:
 
-- Find data and answer a question with it: [Find a figure](/docs/use/find-a-figure.md) and [where the numbers come from](/docs/data/where-the-numbers-come-from.md).
-- Call the API from code: the [SDK quickstart](/docs/build/quickstart.md), [conventions](/docs/api/conventions.md) and [Use DFO data in your code](/docs/build/use-data-in-code.md).
-- Connect an assistant over MCP: [Connect an assistant](/docs/use/connect-an-assistant.md).
-- Teach an assistant a method with Skills: [What a skill is](/docs/use/skills.md) and [Use skills in your own agent](/docs/use/skills-in-your-agent.md).
-- Analyse and share a result in Studio, or embed a chart: [Analyse in Studio](/docs/use/studio.md) and [Embed a chart](/docs/build/embed.md).
+- Find data and answer a question with it: [Use the website](/docs/start/use-the-website.md) and [where the numbers come from](/docs/data/where-the-numbers-come-from.md).
+- Learn how an answer is made, and when there is none: [How the DFO answers a question](/docs/data/how-the-dfo-answers.md) and [When the DFO cannot answer](/docs/data/when-it-cannot-answer.md).
+- Call the API from code: the [SDK quickstart](/docs/start/quickstart.md), [conventions](/docs/api/conventions.md) and [Use a download in your code](/docs/build/use-a-download-in-code.md).
+- Connect an assistant over MCP: [Connect an assistant](/docs/start/connect-an-assistant.md).
+- Teach an assistant a method with Skills: [What a skill is](/docs/start/skills.md) and [Add DFO skills to your assistant](/docs/start/add-skills.md).
+- Analyse and share a result, or embed a chart: [Use the website](/docs/start/use-the-website.md) and [Embed a chart](/docs/build/embed.md).
 
 Every page has a Markdown twin at its URL plus \`.md\`. \`/llms-full.txt\` joins all twins, and \`/docs/<section>/llms-full.txt\` joins those of one section.`;

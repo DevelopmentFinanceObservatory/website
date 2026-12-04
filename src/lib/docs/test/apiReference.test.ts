@@ -13,7 +13,7 @@ import type * as PageTree from 'fumadocs-core/page-tree';
 
 import '../../test/serverModules.ts';
 
-import { tabbedTree } from '../layout/tabs.ts';
+import { tabbedTree, tabListMarkdown, tabListOf } from '../layout/tabs.ts';
 import { publicOpenApi, type OpenApiDocument } from '../../proxy/openapi.ts';
 import {
     buildApiReference,
@@ -114,6 +114,44 @@ test('the Reference tab lists every operation under API, one folder per surface'
         assert.deepEqual(pageUrls(api.children).sort(), operationUrls);
         assert.ok(!pageUrls(use!.children).some((url) => url.startsWith('/docs/reference/')));
     }
+
+    // On the tab's landing list (the Reference folder's index page) the API
+    // index and each surface carry a description: the index its own, a
+    // surface its OpenAPI tag's.
+    const landed: PageTree.Root = {
+        ...corpusTree,
+        children: corpusTree.children.map((node) =>
+            node.$id === 'reference' && node.type === 'folder'
+                ? { ...node, index: { type: 'page', name: 'Reference', url: '/docs/reference' } }
+                : node,
+        ),
+    };
+    const { tree: tabbed } = tabbedTree(withApiReference(landed, reference.folder), tabs, 'v1');
+    const groups = tabListOf(tabbed, '/docs/reference');
+    const listed = groups.map((group) => [
+        group.name,
+        group.pages.map((page) => [page.url, page.description]),
+    ]);
+
+    assert.deepEqual(listed, [
+        [undefined, [['/docs/reference/mcp', undefined]]],
+        [
+            'API',
+            [
+                ['/docs/reference/api', "The HTTP API's operations by surface."],
+                ['/docs/reference/api/search/resolve', 'Resolve a plain-language data question.'],
+                [
+                    '/docs/reference/api/datasets/get-definition',
+                    'Read dataset definitions and versions.',
+                ],
+                ['/docs/reference/api/codes/get-code', 'Look up a problem code.'],
+            ],
+        ],
+    ]);
+    assert.match(
+        tabListMarkdown(groups),
+        /^- \[Search\]\(\/docs\/reference\/api\/search\/resolve\.md\): Resolve a plain-language data question\.$/m,
+    );
 });
 
 test('a page carries only its own operation and the schemas it reaches, addressed to the site', () => {

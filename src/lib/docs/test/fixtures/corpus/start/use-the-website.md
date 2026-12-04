@@ -1,7 +1,7 @@
 ---
-id: hub/get-started/use-studio
-title: Use DFO Studio
-description: Ask a question in DFO Studio and read the answer's sources.
+id: hub/start/use-the-website
+title: Use the website
+description: Ask a question in Studio or download a dataset with its sources.
 ---
 
 1. Open [DFO Studio](/studio).
@@ -20,3 +20,5 @@ description: Ask a question in DFO Studio and read the answer's sources.
     :::
 
 1. Read the sources under the answer, which [Get data](get-data.md#download-a-file) explains.
+
+For code, use the [SDK quickstart](quickstart.md).

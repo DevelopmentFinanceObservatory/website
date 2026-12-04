@@ -1,3 +1,4 @@
+import { docsNavTree } from '@/lib/docs/layout/navTree';
 import { docsRoute, logDocsRead } from '@/lib/docs/llms/log';
 import {
     apiReferenceServed,
@@ -6,7 +7,11 @@ import {
     operationTwin,
     referenceSlugs,
 } from '@/lib/docs/reference/reference';
-import { apiReference, apiReferenceUnavailable } from '@/lib/docs/reference/served';
+import {
+    apiReference,
+    apiReferenceUnavailable,
+    servedApiFolder,
+} from '@/lib/docs/reference/served';
 import { docsCorpus, docsTwin } from '@/lib/docs/source/source';
 import { twinHref } from '@/lib/docs/source/twin';
 
@@ -31,7 +36,7 @@ export const GET = docsRoute(
         const slug = (await params).slug ?? [];
         const operationSlugs = referenceSlugs(slug);
 
-        if (operationSlugs && apiReferenceServed(process.env.DOCS_FUMADOCS)) {
+        if (operationSlugs && apiReferenceServed(process.env)) {
             const reference = await apiReference();
 
             if (!reference) {
@@ -70,6 +75,6 @@ export const GET = docsRoute(
             return new Response('Not found', { status });
         }
 
-        return markdown(docsTwin(page));
+        return markdown(docsTwin(page, docsNavTree(corpus, servedApiFolder()).tree));
     },
 );

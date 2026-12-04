@@ -1,5 +1,5 @@
 ---
-id: hub/use/connect-an-assistant
+id: hub/start/connect-an-assistant
 title: Connect an assistant
 description: Add the DFO server to an AI assistant.
 ---

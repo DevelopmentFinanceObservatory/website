@@ -28,10 +28,17 @@ export const API_REFERENCE_URL = `/docs/${API_REFERENCE_PATH}`;
 /** The index page's title, at API_REFERENCE_URL. */
 export const API_REFERENCE_TITLE = 'API reference';
 
-/** Whether the reference's twins and llms.txt entries are served: while
- *  DOCS_FUMADOCS (`flag`) is not off. An agent sends no layout cookie, so the
- *  flag alone decides, as for the docs feeds. */
-export const apiReferenceServed = (flag: string | undefined): boolean => docsFlagOf(flag) !== 'off';
+/** The index page's description: its lede, its meta description, and its
+ *  entry's line on the Reference tab's landing list. */
+export const API_REFERENCE_DESCRIPTION = "The HTTP API's operations by surface.";
+
+/** Whether the API reference is served (its pages, twins, sidebar entry,
+ *  search results, sitemap and llms.txt entries, and the Try-it proxy): while
+ *  DOCS_FUMADOCS is not off and DOCS_API_REFERENCE is `on`. An agent sends no
+ *  layout cookie, so the variables alone decide, as for the docs feeds. */
+export const apiReferenceServed = (env: Readonly<Record<string, string | undefined>>): boolean =>
+    docsFlagOf(env.DOCS_FUMADOCS) !== 'off' &&
+    env.DOCS_API_REFERENCE?.trim().toLowerCase() === 'on';
 
 /** The id the reference gives the document in Fumadocs OpenAPI. */
 const DOCUMENT_ID = 'dfo';
@@ -294,7 +301,12 @@ export const buildApiReference = async (
             type: 'folder',
             $id: API_REFERENCE_PATH,
             name: 'API',
-            index: { type: 'page', name: API_REFERENCE_TITLE, url: API_REFERENCE_URL },
+            index: {
+                type: 'page',
+                name: API_REFERENCE_TITLE,
+                description: API_REFERENCE_DESCRIPTION,
+                url: API_REFERENCE_URL,
+            },
             children: tree.children.map((node) => underReference(node, titles)),
         },
     };

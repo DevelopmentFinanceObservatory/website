@@ -4,9 +4,12 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import Docs from '@/components/organisms/Docs/Docs';
 import DocsHome from '@/components/organisms/DocsShell/DocsHome';
 import DocsShell from '@/components/organisms/DocsShell/DocsShell';
+import DocsShellPage from '@/components/organisms/DocsShell/DocsShellPage';
 import { docsHref } from '@/lib/docs/href';
 import { logDocsHomeMissing, resolveDocsHome } from '@/lib/docs/layout/home';
+import { docsNavTree } from '@/lib/docs/layout/navTree';
 import { docsLayout } from '@/lib/docs/layout/current';
+import { heldApiReference } from '@/lib/docs/reference/served';
 import { latestEssay } from '@/lib/docs/source/essays';
 import { docsCorpus } from '@/lib/docs/source/source';
 
@@ -20,7 +23,8 @@ export const dynamic = 'force-dynamic';
 
 // The corpus home (its index.md), or the page a `""` redirect names. The
 // Fumadocs layout draws its own home (DocsHome) from the corpus home's
-// opening and the pages it links to.
+// opening and its `home` block, and draws a corpus home without the block as
+// an ordinary page.
 const DocsIndexPage = async () => {
     const corpus = await docsCorpus();
     const moved = corpus.redirect('');
@@ -42,11 +46,17 @@ const DocsIndexPage = async () => {
     if ((await docsLayout()) === 'fumadocs') {
         const home = resolveDocsHome(corpus);
 
-        logDocsHomeMissing(corpus.version, home.missing);
+        if (home) {
+            logDocsHomeMissing(corpus.version, home.missing);
+        }
 
         return (
-            <DocsShell corpus={corpus}>
-                <DocsHome home={home} page={page} essay={latestEssay(corpus)} />
+            <DocsShell nav={docsNavTree(corpus, heldApiReference()?.folder)}>
+                {home ? (
+                    <DocsHome home={home} page={page} essay={latestEssay(corpus)} />
+                ) : (
+                    <DocsShellPage page={page} />
+                )}
             </DocsShell>
         );
     }

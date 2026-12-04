@@ -153,7 +153,9 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
         path.join(import.meta.dirname, '../../test/fixtures/openapi.json'),
         'utf8',
     );
+    let reads = 0;
     const apis = createServer((req, res) => {
+        reads += 1;
         res.writeHead(req.url === '/openapi.json' ? 200 : 404, {
             'content-type': 'application/json',
         }).end(fixture);
@@ -163,16 +165,22 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
     await once(apis, 'listening');
 
     const flag = process.env.DOCS_FUMADOCS;
+    const apiFlag = process.env.DOCS_API_REFERENCE;
 
     process.env.SEARCH_API_BASE = `http://127.0.0.1:${(apis.address() as AddressInfo).port}`;
     t.after(() => {
         apis.close();
         delete process.env.SEARCH_API_BASE;
 
-        if (flag === undefined) {
-            delete process.env.DOCS_FUMADOCS;
-        } else {
-            process.env.DOCS_FUMADOCS = flag;
+        for (const [name, value] of [
+            ['DOCS_FUMADOCS', flag],
+            ['DOCS_API_REFERENCE', apiFlag],
+        ] as const) {
+            if (value === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = value;
+            }
         }
     });
 
@@ -187,10 +195,21 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
     const slug = ['reference', 'api', 'datasets', 'get-definition'];
     const fullText = async () => (await full.GET(request('/llms-full.txt'))).text();
 
-    process.env.DOCS_FUMADOCS = 'off';
-    assert.deepEqual(await apiEntries(), []);
-    assert.doesNotMatch(await fullText(), /^# API reference$/m);
-    assert.equal((await operationTwin(slug)).status, 404);
+    // Not served, and the API's document never read, while DOCS_FUMADOCS is
+    // off or DOCS_API_REFERENCE is not `on`.
+    for (const [fumadocs, apiReference] of [
+        ['off', 'on'],
+        ['on', 'off'],
+    ]) {
+        process.env.DOCS_FUMADOCS = fumadocs;
+        process.env.DOCS_API_REFERENCE = apiReference;
+        assert.deepEqual(await apiEntries(), []);
+        assert.doesNotMatch(await fullText(), /^# API reference$/m);
+        assert.equal((await operationTwin(slug)).status, 404);
+    }
+
+    assert.equal(reads, 0);
+    process.env.DOCS_API_REFERENCE = 'on';
 
     // dfo-apis unreachable, with no reference built: the twins answer 503
     // and the llms files say the reference is unavailable.

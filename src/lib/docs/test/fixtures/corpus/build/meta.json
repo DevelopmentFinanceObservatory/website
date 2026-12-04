@@ -1,12 +1,4 @@
 {
-    "title": "Build with the DFO",
-    "pages": [
-        "share",
-        "embed",
-        "use-data-in-code",
-        "api-keys",
-        "quickstart",
-        "keys-and-limits",
-        "../api"
-    ]
+    "title": "Build",
+    "pages": ["share", "embed", "use-a-download-in-code", "api-keys", "../api", "keys-and-limits"]
 }

@@ -8,7 +8,7 @@ import * as shares from '@/app/api/v1/presentation/shares/[[...path]]/route';
 import * as search from '@/app/api/v1/search/[...path]/route';
 import * as codes from '@/app/codes/[code]/route';
 import { refuseCrossOrigin } from '@/lib/apiKeys/sameOrigin';
-import { docsFlagOf } from '@/lib/docs/layout/flag';
+import { apiReferenceServed } from '@/lib/docs/reference/reference';
 import {
     playgroundCall,
     type PlaygroundHandler,
@@ -61,8 +61,9 @@ const ROUTES: PlaygroundRoute[] = [
 ];
 
 export const POST = (req: NextRequest) => {
-    // The reference pages are served only while the new docs are.
-    if (docsFlagOf(process.env.DOCS_FUMADOCS) === 'off') {
+    // The proxy serves the reference pages' Try-it box, so it answers only
+    // while they are served.
+    if (!apiReferenceServed(process.env)) {
         return notFoundProblem(req.nextUrl.pathname);
     }
 

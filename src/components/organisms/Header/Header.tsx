@@ -7,7 +7,6 @@ import { usePathname } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 
 import styles from './Header.module.scss';
-import { useHeaderSlotRef } from './HeaderSlot';
 
 import Button from '@/components/atoms/Button/Button';
 import Icon from '@/components/atoms/Icon/Icon';
@@ -15,7 +14,7 @@ import AccountMenu from '@/components/molecules/AccountMenu/AccountMenu';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { useSiteNavigate } from '@/hooks/useSiteNavigate';
 import { isDocsHref } from '@/lib/docs/href';
-import { DOCS_MENU } from '@/lib/docs/nav';
+import { DOCS_MENU, DOCS_MENU_ACTION } from '@/lib/docs/nav';
 import { IS_SITE, siteHref } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
 
@@ -53,6 +52,7 @@ const navItems: {
         // The static list in lib/docs/nav, which dfo-docs required-pages.yaml
         // guarantees. Status is hidden for launch (src/app/(site)/docs/status/page.tsx).
         menu: DOCS_MENU,
+        action: DOCS_MENU_ACTION,
     },
 ];
 
@@ -112,7 +112,6 @@ const Header = ({
         return sitePath === section || (sitePath?.startsWith(`${section}/`) ?? false);
     };
     const navigate = useSiteNavigate();
-    const slotRef = useHeaderSlotRef();
 
     const headerRef = useRef<HTMLElement>(null);
     const navRef = useRef<HTMLElement>(null);
@@ -583,7 +582,6 @@ const Header = ({
                 <Button variant="dark" icon="arrow" wide onClick={() => navigate('/studio')}>
                     Open Studio
                 </Button>
-                <span ref={slotRef} className={styles.slot} />
                 <span className={styles.divider} aria-hidden="true" />
                 <AccountMenu className={styles.account} />
             </div>

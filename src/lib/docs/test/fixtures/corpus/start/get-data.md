@@ -1,9 +1,9 @@
 ---
-id: hub/get-started/get-data
+id: hub/start/get-data
 title: Get data
 description: The ways to get DFO data, from a file download to the API.
 source_repo: DevelopmentFinanceObservatory/docs
-source_path: content/hub/get-started/get-data.md
+source_path: content/hub/start/get-data.md
 source_commit: 4c7344877f0a5d79721509237cf89308a128e79f
 last_modified: '2026-11-27T15:51:59Z'
 ---
@@ -12,7 +12,7 @@ Pick the route that fits the task.
 
 | Route      | Best for            | Docs                                       |
 | ---------- | ------------------- | ------------------------------------------ |
-| Studio     | a quick answer      | [Use DFO Studio](use-studio.md)            |
+| Studio     | a quick answer      | [Use the website](use-the-website.md)      |
 | API        | code and pipelines  | [Quickstart](../api/quickstart.md)         |
 | ODA reader | OECD data in Python | [ODA reader](../tools/oda-reader/index.md) |
 

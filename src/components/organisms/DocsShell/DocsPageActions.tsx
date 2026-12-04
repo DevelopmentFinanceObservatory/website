@@ -1,6 +1,5 @@
 'use client';
 
-import { buttonVariants } from 'fumadocs-ui/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from 'fumadocs-ui/components/ui/popover';
 import type { ReactNode } from 'react';
 
@@ -9,12 +8,14 @@ import { useDocsCopy, type DocsCopyState } from './useDocsCopy';
 import Icon from '@/components/atoms/Icon/Icon';
 import { docsAssistants } from '@/lib/docs/layout/openIn';
 
-const BUTTON = buttonVariants({
-    variant: 'secondary',
-    size: 'sm',
-    className:
-        'gap-2 border-(--color-net-mid) bg-transparent hover:bg-(--color-pointed) data-popup-open:bg-(--color-pointed)',
-});
+// Ghost buttons on the page colour with a hairline, at the chrome size the
+// Open menu's items share. The copy button and the menu's chevron join into
+// one split button.
+const GHOST =
+    'inline-flex h-8 items-center gap-1.5 border border-(--color-net-mid) bg-transparent text-sm font-medium text-fd-foreground transition-colors duration-100 hover:bg-(--color-pointed) data-popup-open:bg-(--color-pointed)';
+const BUTTON = `${GHOST} rounded-md px-2.5`;
+const SPLIT_MAIN = `${GHOST} rounded-s-md px-2.5`;
+const SPLIT_MENU = `${GHOST} -ms-px rounded-e-md px-1.5`;
 
 const OPEN_LABEL = 'Open this page in an assistant or as Markdown';
 
@@ -41,9 +42,9 @@ const copyMarkdown = async (markdownUrl: string): Promise<void> => {
     await navigator.clipboard.write([new ClipboardItem({ 'text/plain': fetchTwin(markdownUrl) })]);
 };
 
-const COPY_MARKDOWN_TEXT: Record<DocsCopyState, string> = {
-    idle: 'Copy Markdown',
-    copied: 'Copied Markdown',
+const COPY_PAGE_TEXT: Record<DocsCopyState, string> = {
+    idle: 'Copy page',
+    copied: 'Copied page',
     failed: 'Could not copy',
 };
 
@@ -61,17 +62,6 @@ const LinkItem = ({ href, children }: { href: string; children: ReactNode }) => 
         </span>
     </a>
 );
-
-const CopyMarkdownItem = ({ markdownUrl }: { markdownUrl: string }) => {
-    const [state, onClick] = useDocsCopy(() => copyMarkdown(markdownUrl), markdownUrl);
-
-    return (
-        <button type="button" onClick={onClick} aria-live="polite">
-            <ItemIcon name={state === 'copied' ? 'check' : 'copy'} />
-            {COPY_MARKDOWN_TEXT[state]}
-        </button>
-    );
-};
 
 const PROMPT_NOTE: Record<DocsCopyState, string> = {
     idle: 'Copies the prompt to paste',
@@ -110,61 +100,86 @@ const CopyAndOpenItem = ({
 };
 
 /**
- * The page actions under a docs page's description: Copy Markdown, which
- * copies the page's Markdown twin, and Open, which hands the page to Claude,
- * ChatGPT or Gemini, copies its Markdown, or opens the twin. `twinUrl` is the
- * twin's absolute URL on the public site, which the assistants fetch.
+ * The title row of a docs page: `lead` (the page's h1) at the start, and the
+ * page actions at the end, level with the title's first line. The
+ * actions are one split button: Copy page, which copies the page's Markdown
+ * twin, joined to a chevron that opens the Open menu, which hands the page to
+ * Claude, ChatGPT or Gemini, or opens the twin. `twinUrl` is the twin's
+ * absolute URL on the public site, which the assistants fetch. A page with a
+ * feed (`feedUrl`) adds a button that opens it. Below 660 px the actions
+ * move under the title.
  */
 const DocsPageActions = ({
     markdownUrl,
     twinUrl,
     title,
+    feedUrl,
+    lead,
 }: {
     markdownUrl: string;
     twinUrl: string;
     title: string;
+    feedUrl?: string;
+    lead?: ReactNode;
 }) => {
     const [state, onCopy] = useDocsCopy(() => copyMarkdown(markdownUrl), markdownUrl);
 
     return (
-        <div className="not-prose flex flex-wrap gap-2 border-b pb-5">
-            <button type="button" className={BUTTON} onClick={onCopy} aria-live="polite">
-                <ItemIcon name={state === 'copied' ? 'check' : 'copy'} />
-                {COPY_MARKDOWN_TEXT[state]}
-            </button>
-            <Popover>
-                <PopoverTrigger className={BUTTON} aria-label={OPEN_LABEL}>
-                    Open
-                    <span data-docs-icon aria-hidden="true" className="text-fd-muted-foreground">
-                        <Icon name="chevron-down" />
-                    </span>
-                </PopoverTrigger>
-                <PopoverContent
-                    align="start"
-                    id="docs-open-menu"
-                    aria-label={OPEN_LABEL}
-                    className="flex flex-col border-(--color-grid-line-light) bg-fd-popover font-[family-name:var(--font-outfit)]"
-                >
-                    {docsAssistants(twinUrl, title).map((assistant) =>
-                        assistant.kind === 'link' ? (
-                            <LinkItem key={assistant.name} href={assistant.href}>
-                                Open in {assistant.name}
-                            </LinkItem>
-                        ) : (
-                            <CopyAndOpenItem
-                                key={assistant.name}
-                                href={assistant.href}
-                                prompt={assistant.prompt}
-                                name={assistant.name}
-                                twinUrl={twinUrl}
-                            />
-                        ),
-                    )}
-                    <hr className="my-1 border-(--color-grid-line-light)" />
-                    <CopyMarkdownItem markdownUrl={markdownUrl} />
-                    <LinkItem href={markdownUrl}>View as Markdown</LinkItem>
-                </PopoverContent>
-            </Popover>
+        <div className="docs-page-head not-prose">
+            {lead}
+            <div className="docs-page-actions">
+                <div role="group" aria-label="Page actions" className="flex">
+                    <button
+                        type="button"
+                        className={SPLIT_MAIN}
+                        onClick={onCopy}
+                        aria-live="polite"
+                    >
+                        <ItemIcon name={state === 'copied' ? 'check' : 'copy'} />
+                        {COPY_PAGE_TEXT[state]}
+                    </button>
+                    <Popover>
+                        <PopoverTrigger className={SPLIT_MENU} aria-label={OPEN_LABEL}>
+                            <span
+                                data-docs-icon
+                                aria-hidden="true"
+                                className="text-fd-muted-foreground"
+                            >
+                                <Icon name="chevron-down" />
+                            </span>
+                        </PopoverTrigger>
+                        <PopoverContent
+                            align="end"
+                            id="docs-open-menu"
+                            aria-label={OPEN_LABEL}
+                            className="flex flex-col border-(--color-grid-line-light) bg-fd-popover font-[family-name:var(--font-outfit)]"
+                        >
+                            {docsAssistants(twinUrl, title).map((assistant) =>
+                                assistant.kind === 'link' ? (
+                                    <LinkItem key={assistant.name} href={assistant.href}>
+                                        Open in {assistant.name}
+                                    </LinkItem>
+                                ) : (
+                                    <CopyAndOpenItem
+                                        key={assistant.name}
+                                        href={assistant.href}
+                                        prompt={assistant.prompt}
+                                        name={assistant.name}
+                                        twinUrl={twinUrl}
+                                    />
+                                ),
+                            )}
+                            <hr className="my-1 border-(--color-grid-line-light)" />
+                            <LinkItem href={markdownUrl}>View as Markdown</LinkItem>
+                        </PopoverContent>
+                    </Popover>
+                </div>
+                {feedUrl && (
+                    <a href={feedUrl} className={BUTTON}>
+                        RSS feed
+                    </a>
+                )}
+            </div>
         </div>
     );
 };

@@ -1,5 +1,5 @@
 ---
-id: hub/use/skills
+id: hub/start/skills
 title: What a skill is
 description: A skill teaches an assistant a method.
 ---

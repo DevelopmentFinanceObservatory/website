@@ -10,8 +10,8 @@ import type * as PageTree from 'fumadocs-core/page-tree';
 
 import '../../test/serverModules.ts';
 
-const { openDocsCorpus } = await import('@/lib/docs/source/source');
-const { docsPathOf, tabbedTree, tabIndexOf } = await import('@/lib/docs/layout/tabs');
+const { docsTwin, openDocsCorpus } = await import('@/lib/docs/source/source');
+const { docsPathOf, tabbedTree, tabIndexOf, tabListOf } = await import('@/lib/docs/layout/tabs');
 
 const corpus = await openDocsCorpus(path.join(import.meta.dirname, 'fixtures/corpus'));
 const tree = corpus.source.getPageTree();
@@ -30,7 +30,7 @@ const urlsOf = (nodes: PageTree.Node[]): string[] =>
         return [];
     });
 
-test('a page belongs to the tab whose entry is its longest prefix, on segment boundaries', () => {
+test('a page belongs to the tab whose entry is its longest prefix, the home to the first tab', () => {
     const tabs = [{ paths: ['build/share', 'mcp'] }, { paths: ['data'] }, { paths: ['build'] }];
 
     for (const [pagePath, tab] of [
@@ -42,11 +42,15 @@ test('a page belongs to the tab whose entry is its longest prefix, on segment bo
         ['buildings', -1],
         ['data/where-the-numbers-come-from', 1],
         ['mcp', 0],
-        ['', -1],
+        ['', 0],
         ['tools', -1],
     ] as const) {
         assert.equal(tabIndexOf(pagePath, tabs), tab, pagePath);
     }
+
+    assert.equal(tabIndexOf('', []), -1);
+    // A first tab with no paths is hidden, so the home belongs to no tab.
+    assert.equal(tabIndexOf('', [{ paths: [] }, { paths: ['data'] }]), -1);
 });
 
 test('a page path is its URL under /docs', () => {
@@ -63,29 +67,34 @@ test('a page path is its URL under /docs', () => {
     );
 });
 
-test('each tab with pages is a root folder of the tree, and every page but the home sits in one', () => {
+test('each tab with pages is a root folder of the tree, and every page sits in one', () => {
     const { tree: tabbed, tabs } = tabbedTree(tree, corpus.tabs, corpus.version);
 
-    // Reference and Technical blog hold no page, so neither shows.
+    // Technical blog holds no page, so it does not show. The first tab holds
+    // the home and links to it.
     assert.deepEqual(
         tabs.map((tab) => [tab.title, tab.url]),
         [
-            ['Use the DFO', '/docs/use/find-a-figure'],
-            ['Data', '/docs/data/where-the-numbers-come-from'],
-            ['Build with the DFO', '/docs/build/embed'],
+            ['Get started', '/docs'],
+            ['Data', '/docs/data'],
+            ['Build', '/docs/build'],
+            ['Reference', '/docs/reference'],
         ],
     );
     assert.equal(tabbed.$id, `docs:${corpus.version}`);
     assert.deepEqual(
         tabbed.children.map((node) => node.type === 'folder' && node.root && node.name),
-        ['Use the DFO', 'Data', 'Build with the DFO'],
+        ['Get started', 'Data', 'Build', 'Reference'],
     );
+    assert.deepEqual(urlsOf((tabbed.children[0] as PageTree.Folder).children).slice(0, 1), [
+        '/docs',
+    ]);
 
     const inTabs = tabbed.children.flatMap((root) =>
         root.type === 'folder' ? urlsOf(root.children) : [],
     );
     // The external link to pydeflate's own docs sits in Build with its folder.
-    const docsPages = urlsOf(tree.children).filter((url) => url !== '/docs');
+    const docsPages = urlsOf(tree.children);
 
     assert.deepEqual([...inTabs].sort(), [...docsPages].sort());
     assert.equal(new Set(inTabs).size, inTabs.length);
@@ -93,27 +102,144 @@ test('each tab with pages is a root folder of the tree, and every page but the h
 
 test("a page of one tab inside another tab's folder moves up to that folder's place", () => {
     const { tree: tabbed } = tabbedTree(tree, corpus.tabs, corpus.version);
-    const [use, , build] = tabbed.children as PageTree.Folder[];
+    const [start, , build] = tabbed.children as PageTree.Folder[];
     const label = (node: PageTree.Node) =>
         node.type === 'folder' ? `${String(node.name)}/` : String(node.name);
 
     // build/share sits where the Build folder sits in the corpus order.
-    assert.deepEqual(use!.children.map(label), [
-        'Use the DFO/',
-        'AI assistants (MCP)/',
-        'Get started/',
-        'Share live data or a snapshot',
-        'Skills/',
+    // The folder of the tab's first path holds the tab's pages, opens on the
+    // home, and stays open.
+    assert.deepEqual(start!.children.map(label), ['Get started/', 'Share live data or a snapshot']);
+    const landing = start!.children[0] as PageTree.Folder;
+    assert.equal(landing.index?.url, '/docs');
+    assert.deepEqual([landing.defaultOpen, landing.collapsible], [true, false]);
+    assert.deepEqual(landing.children.map(label), [
+        'Connect an assistant',
+        'What a skill is',
+        'Add DFO skills to your assistant',
+        'Use the website',
+        'SDK quickstart',
+        'Get data',
     ]);
-    assert.deepEqual(build!.children.map(label), ['Build with the DFO/', 'Python packages/']);
+    assert.deepEqual(build!.children.map(label), ['Build/', 'Python packages/']);
     assert.deepEqual((build!.children[0] as PageTree.Folder).children.map(label), [
         'Embed a chart',
-        'Use data in code',
+        'Use a download in your code',
         'Keys for the API',
-        'SDK quickstart',
-        'Keys and limits',
         'API/',
+        'Keys and limits',
     ]);
+});
+
+test("a tab-index page lists its tab's groups and pages from the sidebar tree, without itself", () => {
+    const { tree: tabbed } = tabbedTree(tree, corpus.tabs, corpus.version);
+    const listed = (url: string) =>
+        tabListOf(tabbed, url).map((group) => [
+            group.name === undefined ? null : String(group.name),
+            group.pages.map((page) => [page.url, page.description]),
+        ]);
+
+    assert.deepEqual(listed('/docs/data'), [
+        [
+            'Sources and coverage',
+            [
+                [
+                    '/docs/data/where-the-numbers-come-from',
+                    "How a publisher's release becomes a figure in the DFO.",
+                ],
+            ],
+        ],
+        [
+            'How answers are made',
+            [
+                ['/docs/data/how-the-dfo-answers', 'How the DFO turns a question into numbers.'],
+                [
+                    '/docs/data/when-it-cannot-answer',
+                    'What the DFO returns when no data fits the question.',
+                ],
+            ],
+        ],
+        ['Cite and reuse', [['/docs/data/cite', 'How to cite a figure.']]],
+    ]);
+    const links = (url: string) =>
+        tabListOf(tabbed, url).map((group) => [
+            group.name === undefined ? null : String(group.name),
+            group.pages.map((page) => `${String(page.name)} ${page.url}`),
+        ]);
+
+    // Pages in no named group, the one after the API folder included, form one
+    // group with no heading at the top. A folder further down with no index
+    // reads as one link under its name, to its first page.
+    assert.deepEqual(links('/docs/build'), [
+        [
+            null,
+            [
+                'Embed a chart /docs/build/embed',
+                'Use a download in your code /docs/build/use-a-download-in-code',
+                'Keys for the API /docs/build/api-keys',
+                'Keys and limits /docs/build/keys-and-limits',
+            ],
+        ],
+        ['API', ['Quickstart /docs/api/quickstart', 'Conventions /docs/api/conventions']],
+        [
+            'Python packages',
+            ['ODA /docs/tools/oda-reader', 'pydeflate https://jm-rivera.github.io/pydeflate/'],
+        ],
+    ]);
+    assert.deepEqual(links('/docs/reference'), [
+        [null, ['The MCP server /docs/reference/mcp']],
+        [
+            'Skills',
+            [
+                'What a skill is /docs/skills/what-a-skill-is',
+                'Use a skill in your agent /docs/skills/use-in-your-agent',
+                'All skills /docs/skills/oda-measures',
+            ],
+        ],
+    ]);
+    assert.equal(tabListOf(tabbed, '/docs/reference')[1]?.pages[2]?.description, undefined);
+    assert.deepEqual(tabListOf(tabbed, '/docs/nowhere'), []);
+});
+
+test("a tab-index page's twin lists its tab's pages as links to their twins", () => {
+    const { tree: tabbed } = tabbedTree(tree, corpus.tabs, corpus.version);
+    const data = corpus.source.getPage(['data'])!;
+
+    assert.equal(
+        docsTwin(data, tabbed),
+        [
+            '# Data',
+            '',
+            "These pages say where the DFO's numbers come from and how to reuse them.",
+            '',
+            '## Sources and coverage',
+            '',
+            "- [Where the numbers come from](/docs/data/where-the-numbers-come-from.md): How a publisher's release becomes a figure in the DFO.",
+            '',
+            '## How answers are made',
+            '',
+            '- [How the DFO answers a question](/docs/data/how-the-dfo-answers.md): How the DFO turns a question into numbers.',
+            '- [When the DFO cannot answer](/docs/data/when-it-cannot-answer.md): What the DFO returns when no data fits the question.',
+            '',
+            '## Cite and reuse',
+            '',
+            '- [Cite the DFO](/docs/data/cite.md): How to cite a figure.',
+            '',
+        ].join('\n'),
+    );
+    // Without the tree, the twin is the body alone.
+    assert.ok(!docsTwin(data).includes('## '));
+});
+
+test('a first tab with no paths is hidden, and the home sits in no tab', () => {
+    const [first, ...rest] = corpus.tabs!;
+    const { tree: tabbed, tabs } = tabbedTree(tree, [{ ...first!, paths: [] }, ...rest], 'v1');
+
+    assert.deepEqual(
+        tabs.map((tab) => tab.title),
+        ['Data', 'Build', 'Reference'],
+    );
+    assert.ok(!urlsOf(tabbed.children).includes('/docs'));
 });
 
 test('with no tabs list the tree is the corpus tree and there is no tab row', () => {

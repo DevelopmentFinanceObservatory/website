@@ -64,9 +64,10 @@ const BLOG = {
 process.env.DOCS_CORPUS_DIR = corpusWith(BLOG);
 
 const { docsTwin, openDocsCorpus } = await import('@/lib/docs/source/source');
-const { essays, essayDay, essayOf, latestEssay, ESSAY_AUTHOR } =
+const { essays, essaysFeed, essayDay, essayOf, latestEssay, ESSAY_AUTHOR } =
     await import('@/lib/docs/source/essays');
 const { patternOf } = await import('@/lib/docs/source/patterns');
+const { docsNavTree } = await import('@/lib/docs/layout/navTree');
 const { llmsIndex } = await import('@/lib/docs/llms/build');
 const rss = await import('@/app/(site)/docs/tech-blog/rss.xml/route');
 
@@ -165,6 +166,27 @@ test('essays keep their twins and their lines in llms.txt', () => {
 
 // The docs pointer refuses a version that loads fewer pages than it has .md
 // files (pointer.test.ts), so a page the schema refuses refuses the version.
+test('the blog stays out of the corpus until it has a finished essay', async () => {
+    const blogTab = (opened: Awaited<ReturnType<typeof openDocsCorpus>>) =>
+        docsNavTree(opened, undefined).tabs.find((tab) => tab.title === 'Technical blog');
+    const drafts = await openDocsCorpus(
+        corpusWith({
+            'tech-blog/meta.json': JSON.stringify({ title: 'Technical blog', pages: ['new'] }),
+            'tech-blog/index.md': BLOG['tech-blog/index.md'],
+            'tech-blog/new.md': BLOG['tech-blog/new.md'],
+        }),
+    );
+
+    assert.equal(blogTab(corpus)?.url, '/docs/tech-blog');
+    assert.equal(blogTab(drafts), undefined);
+    assert.deepEqual(
+        drafts.source.getPages().filter((page) => page.url.startsWith('/docs/tech-blog')),
+        [],
+    );
+    assert.ok(drafts.source.getPage([]));
+    assert.equal(essaysFeed(drafts), undefined);
+});
+
 test('the corpus schema refuses an essay with no date or a bad one', async (t) => {
     const logged = t.mock.method(console, 'error', () => {});
 

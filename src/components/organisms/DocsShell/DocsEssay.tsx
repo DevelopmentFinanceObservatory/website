@@ -18,10 +18,10 @@ export const DocsEssayTags = ({ tags }: { tags: string[] }) =>
     ));
 
 /**
- * One essay of the Technical blog: a link back to the list, the eyebrow
- * (Essay, date, reading time), the title and lede, a byline row with the
- * author, the tags and the page actions, then the body in a 46rem column
- * with no outline.
+ * One essay of the Technical blog: a link back to the list with the page
+ * actions at the row's end, the eyebrow (Essay, date, reading time), the
+ * title and lede, a byline row with the author and the tags, then the body in
+ * the page column with no outline.
  */
 const DocsEssay = ({
     essay,
@@ -39,7 +39,6 @@ const DocsEssay = ({
         tableOfContentPopover={{ enabled: false }}
         breadcrumb={{ enabled: false }}
         footer={{ enabled: false }}
-        className="docs-essay"
     >
         <DocsLink href={ESSAYS_URL} className="docs-essay-back">
             <span aria-hidden="true">←</span> Technical blog
@@ -48,12 +47,16 @@ const DocsEssay = ({
             Essay · <time dateTime={essay.day}>{essayDay(essay)}</time> · {essay.minutes} min read
             {essay.draft && <DocsDraftMark />}
         </p>
-        <DocsTitle className="docs-essay-title">{essay.title}</DocsTitle>
-        <DocsDescription className="docs-essay-lede">{essay.description}</DocsDescription>
+        <DocsPageActions
+            markdownUrl={markdownUrl}
+            twinUrl={twinUrl}
+            title={essay.title}
+            lead={<DocsTitle>{essay.title}</DocsTitle>}
+        />
+        <DocsDescription>{essay.description}</DocsDescription>
         <div className="docs-essay-byline">
             <span>By {essay.author}</span>
             <DocsEssayTags tags={essay.tags} />
-            <DocsPageActions markdownUrl={markdownUrl} twinUrl={twinUrl} title={essay.title} />
         </div>
         <DocsBody className="docs-essay-body">{body}</DocsBody>
     </DocsPage>

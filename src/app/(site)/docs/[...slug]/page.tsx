@@ -7,6 +7,9 @@ import DocsShell from '@/components/organisms/DocsShell/DocsShell';
 import DocsShellPage from '@/components/organisms/DocsShell/DocsShellPage';
 import { docsHref } from '@/lib/docs/href';
 import { docsLayout } from '@/lib/docs/layout/current';
+import { docsNavTree } from '@/lib/docs/layout/navTree';
+import { tabListOf } from '@/lib/docs/layout/tabs';
+import { heldApiReference } from '@/lib/docs/reference/served';
 import { ESSAYS_FEED_URL, essays, essaysFeedServed } from '@/lib/docs/source/essays';
 import { patternOf, patterns } from '@/lib/docs/source/patterns';
 import { docsCorpus } from '@/lib/docs/source/source';
@@ -61,8 +64,10 @@ const DocsPage = async ({ params }: DocsPageProps) => {
     // classic shell with a Fumadocs page after a DOCS_FUMADOCS or cookie
     // change. Fumadocs holds the page in its own <main>.
     if ((await docsLayout()) === 'fumadocs') {
+        const nav = docsNavTree(corpus, heldApiReference()?.folder);
+
         return (
-            <DocsShell corpus={corpus}>
+            <DocsShell nav={nav}>
                 {page.data.frontmatter.template === 'essay-index' ? (
                     <DocsEssayIndex page={page} essays={essays(corpus)} />
                 ) : (
@@ -72,6 +77,11 @@ const DocsPage = async ({ params }: DocsPageProps) => {
                         patterns={
                             page.data.frontmatter.template === 'pattern-index'
                                 ? patterns(corpus)
+                                : undefined
+                        }
+                        tabList={
+                            page.data.frontmatter.template === 'tab-index'
+                                ? tabListOf(nav.tree, page.url)
                                 : undefined
                         }
                     />

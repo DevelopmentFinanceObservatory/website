@@ -13,19 +13,24 @@ import { docsHref } from './href.ts';
  */
 const LINKED_DOCS_PATHS = [
     '',
-    'use/connect-an-assistant',
-    'use/find-a-figure',
-    'use/studio',
+    'start/connect-an-assistant',
+    'start/skills',
+    'start/add-skills',
+    'start/use-the-website',
+    'start/quickstart',
+    'data',
+    'data/how-the-dfo-answers',
+    'data/when-it-cannot-answer',
     'data/where-the-numbers-come-from',
-    'use/skills',
-    'use/skills-in-your-agent',
-    'tools/oda-reader',
     'data/cite',
-    'build/quickstart',
+    'build',
     'build/embed',
     'build/keys-and-limits',
+    'build/use-a-download-in-code',
     'api/conventions',
-    'build/use-data-in-code',
+    'tools/oda-reader',
+    'reference',
+    'reference/mcp',
 ] as const;
 
 export type LinkedDocsPath = (typeof LINKED_DOCS_PATHS)[number];
@@ -36,14 +41,16 @@ export const linkedDocsHref = (path: LinkedDocsPath): string => docsHref(path);
 /** Every docs page the site may link to from outside the docs, as site URLs. */
 export const LINKED_DOCS_HREFS: readonly string[] = LINKED_DOCS_PATHS.map(docsHref);
 
-/** The docs' top-level sections, each opening one of its pages. */
+/** The docs' areas, each opening the page its tab links to on the docs pages. */
 export const DOCS_MENU: { label: string; href: string }[] = [
-    { label: 'Home', href: linkedDocsHref('') },
-    { label: 'Connect an assistant', href: linkedDocsHref('use/connect-an-assistant') },
-    { label: 'Use the DFO', href: linkedDocsHref('use/find-a-figure') },
-    { label: 'Data', href: linkedDocsHref('data/where-the-numbers-come-from') },
-    { label: 'Build with the DFO', href: linkedDocsHref('build/quickstart') },
-    { label: 'Skills', href: linkedDocsHref('use/skills') },
-    { label: 'Python packages', href: linkedDocsHref('tools/oda-reader') },
-    { label: 'Cite the DFO', href: linkedDocsHref('data/cite') },
+    { label: 'Get started', href: linkedDocsHref('') },
+    { label: 'Data', href: linkedDocsHref('data') },
+    { label: 'Build', href: linkedDocsHref('build') },
+    { label: 'Reference', href: linkedDocsHref('reference') },
 ];
+
+/** The action row under the Docs menu: the first task most readers come for. */
+export const DOCS_MENU_ACTION = {
+    label: 'Connect',
+    href: linkedDocsHref('start/connect-an-assistant'),
+};

@@ -6,20 +6,43 @@ import type { DocsCorpus, DocsSourcePage } from './source.ts';
  * The Technical blog: corpus pages whose front matter sets `template: essay`
  * (dfo-docs docs/contracts/docs-corpus.md, "Essays"). The index page sets
  * `template: essay-index` and lists them, drafts with their mark; the feed at
- * /docs/tech-blog/rss.xml carries the finished ones.
+ * /docs/tech-blog/rss.xml carries the finished ones. The site serves the
+ * blog only once it has a finished essay (essaysPublished).
  */
 
 /** The byline of an essay whose front matter names no author. */
 export const ESSAY_AUTHOR = 'The DFO team';
 
+/** The blog's corpus folder. */
+export const ESSAYS_PATH = 'tech-blog';
+
 /** Where the index and the feed live. */
-export const ESSAYS_URL = '/docs/tech-blog';
+export const ESSAYS_URL = `/docs/${ESSAYS_PATH}`;
 export const ESSAYS_FEED_URL = `${ESSAYS_URL}/rss.xml`;
 
 /** Whether the feed is served: while DOCS_FUMADOCS (`flag`) is not off. A
  *  feed reader sends no layout cookie, so the flag alone decides, for the
  *  route and for the index page's alternate link. */
 export const essaysFeedServed = (flag: string | undefined): boolean => docsFlagOf(flag) !== 'off';
+
+/**
+ * Whether the corpus whose pages have the front matter `frontmatters` holds
+ * a finished essay: one with `template: essay` and no `status: draft`. Until
+ * it does, the site leaves the ESSAYS_PATH folder out of the corpus it opens
+ * (openDocsCorpus), so its tab, pages, twins, search results, sitemap and
+ * llms.txt entries and feed answer as if it were absent.
+ */
+export const essaysPublished = (
+    frontmatters: Iterable<{ template?: unknown; status?: unknown }>,
+): boolean => {
+    for (const { template, status } of frontmatters) {
+        if (template === 'essay' && status !== 'draft') {
+            return true;
+        }
+    }
+
+    return false;
+};
 
 const WORDS_PER_MINUTE = 220;
 
@@ -100,11 +123,20 @@ const element = (name: string, text: string): string => `<${name}>${escapeXml(te
  * The finished essays as an RSS 2.0 feed, newest first. A draft stays out:
  * a reader marks an item seen by its guid, so a draft announced once would
  * never reach them finished. The byline goes in `dc:creator`, since RSS's
- * own `author` holds an email address.
+ * own `author` holds an email address. Undefined while the corpus has no
+ * blog index, as while the blog has no finished essay (essaysPublished).
  */
-export const essaysFeed = (corpus: DocsCorpus, origin: string = SITE_ORIGIN): string => {
-    const list = essays(corpus).filter((essay) => !essay.draft);
+export const essaysFeed = (
+    corpus: DocsCorpus,
+    origin: string = SITE_ORIGIN,
+): string | undefined => {
     const index = corpus.source.getPage(ESSAYS_URL.split('/').slice(2));
+
+    if (!index) {
+        return undefined;
+    }
+
+    const list = essays(corpus).filter((essay) => !essay.draft);
     const items = list.map((essay) =>
         [
             '    <item>',
@@ -126,7 +158,7 @@ export const essaysFeed = (corpus: DocsCorpus, origin: string = SITE_ORIGIN): st
         `    ${element('title', 'DFO technical blog')}`,
         `    ${element('link', `${origin}${ESSAYS_URL}`)}`,
         `    <atom:link href="${escapeXml(`${origin}${ESSAYS_FEED_URL}`)}" rel="self" type="application/rss+xml"/>`,
-        `    ${element('description', index?.data.description ?? 'How the Development Finance Observatory is built and why.')}`,
+        `    ${element('description', index.data.description ?? 'How the Development Finance Observatory is built and why.')}`,
         '    <language>en-gb</language>',
         ...(list[0] ? [`    ${element('lastBuildDate', list[0].date.toUTCString())}`] : []),
         ...items,

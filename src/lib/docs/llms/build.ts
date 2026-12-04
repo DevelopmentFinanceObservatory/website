@@ -1,6 +1,7 @@
 import type * as PageTree from 'fumadocs-core/page-tree';
 
 import { SITE_ORIGIN } from '../../site.ts';
+import { docsNavTree } from '../layout/navTree.ts';
 import type { ApiOperation } from '../reference/reference.ts';
 import { docsTwin, navUrl, type DocsCorpus, type DocsSourcePage } from '../source/source.ts';
 import { LLMS_PREFACE, LLMS_SUMMARY, LLMS_TITLE } from './preface.ts';
@@ -123,9 +124,17 @@ export const llmsIndex = (corpus: DocsCorpus, api: LlmsApiOperations = []): stri
     );
 };
 
-/** Every twin of `pages`, one after another. */
-const join = (pages: DocsSourcePage[]): string =>
-    pages.map((page) => docsTwin(page).trimEnd()).join('\n\n---\n\n') + '\n';
+/** Every twin of `pages` in `corpus`, one after another. A tab-index page's
+ *  list reads the nav tree with the API reference's group (`apiFolder`). */
+const join = (
+    corpus: DocsCorpus,
+    pages: DocsSourcePage[],
+    apiFolder: PageTree.Folder | undefined,
+): string => {
+    const { tree } = docsNavTree(corpus, apiFolder);
+
+    return pages.map((page) => docsTwin(page, tree).trimEnd()).join('\n\n---\n\n') + '\n';
+};
 
 // An operation in /llms-full.txt: title, method and path, description and
 // twin URL. The twin holds the parameters and schemas.
@@ -142,10 +151,15 @@ const apiBlock = (operation: ApiOperation): string => {
 
 /**
  * /llms-full.txt: every twin in the corpus, then the API reference's
- * operations (`api`) in short (apiBlock).
+ * operations (`api`) in short (apiBlock). `apiFolder` is the held
+ * reference's sidebar group, which a tab-index page's list includes.
  */
-export const llmsFullAll = (corpus: DocsCorpus, api: LlmsApiOperations = []): string => {
-    const docs = join(orderedPages(corpus));
+export const llmsFullAll = (
+    corpus: DocsCorpus,
+    api: LlmsApiOperations = [],
+    apiFolder?: PageTree.Folder,
+): string => {
+    const docs = join(corpus, orderedPages(corpus), apiFolder);
 
     if (api !== null && api.length === 0) {
         return docs;
@@ -156,9 +170,14 @@ export const llmsFullAll = (corpus: DocsCorpus, api: LlmsApiOperations = []): st
     return `${docs}\n---\n\n${['# API reference', ...blocks].join('\n\n')}\n`;
 };
 
-/** /docs/<section>/llms-full.txt: the twins of one section, or undefined for an unknown one. */
-export const llmsFullSection = (corpus: DocsCorpus, slug: string): string | undefined => {
+/** /docs/<section>/llms-full.txt: the twins of one section, or undefined for
+ *  an unknown one. `apiFolder` as for llmsFullAll. */
+export const llmsFullSection = (
+    corpus: DocsCorpus,
+    slug: string,
+    apiFolder?: PageTree.Folder,
+): string | undefined => {
     const section = sections(corpus).find((candidate) => candidate.slug === slug);
 
-    return section && join(section.pages);
+    return section && join(corpus, section.pages, apiFolder);
 };

@@ -74,8 +74,8 @@ test('a query finds its page, heading and passage', async () => {
             'older sector list',
             {
                 title: 'Get data',
-                url: '/docs/get-started/get-data#download-a-file',
-                twin: '/docs/get-started/get-data.md',
+                url: '/docs/start/get-data#download-a-file',
+                twin: '/docs/start/get-data.md',
                 section: 'Get started',
                 heading: 'Download a file',
                 excerpt: 'Figures before 2010 use an older sector list.',
@@ -87,7 +87,7 @@ test('a query finds its page, heading and passage', async () => {
                 title: 'Share live data or a snapshot',
                 url: '/docs/build/share#live-or-snapshot',
                 twin: '/docs/build/share.md',
-                section: 'Build with the DFO',
+                section: 'Build',
                 heading: 'Live or snapshot',
             },
         ],
@@ -384,5 +384,69 @@ test('a section keeps its best passage and always has an excerpt', async (t) => 
         }
 
         check(found.sections);
+    }
+});
+
+test('pages rank by where the query matched, then DFO pages before package pages', async (t) => {
+    const page = (id: string, title: string, body: string, front = '') =>
+        `---\nid: hub/${id}\ntitle: ${title}\n${front}---\n\n${body}\n`;
+    const filler = 'A long passage of many plain words that say little about the topic at hand';
+    const rows: [string, Record<string, string>, string, string[]][] = [
+        [
+            'a title match outranks a shorter body match',
+            {
+                'build/wombat.md': page(
+                    'build/wombat',
+                    'A field guide to the wombat and its habits',
+                    `${filler}.`,
+                ),
+                'build/burrow.md': page('build/burrow', 'Burrows', 'Wombat.'),
+            },
+            'wombat',
+            ['/docs/build/wombat', '/docs/build/burrow'],
+        ],
+        [
+            'a DFO page comes before a package page that matches in the same place',
+            {
+                'tools/numbat.md': page('tools/numbat', 'Termites', 'Numbat.'),
+                'build/numbat.md': page('build/numbat', 'Ants', `${filler}, numbat.`),
+            },
+            'numbat',
+            ['/docs/build/numbat', '/docs/tools/numbat'],
+        ],
+        [
+            'a keyword match counts as a title match',
+            {
+                'build/parrot.md': page(
+                    'build/parrot',
+                    'Night birds',
+                    `${filler}.`,
+                    'keywords: [kakapo]\n',
+                ),
+                'build/kakapo.md': page('build/kakapo', 'Islands', 'Kakapo.'),
+            },
+            'kakapo',
+            ['/docs/build/parrot', '/docs/build/kakapo'],
+        ],
+        [
+            'a title holding every query word beats one holding some',
+            {
+                'build/quokka.md': page('build/quokka', 'Island', 'Island quokka.'),
+                'build/rottnest.md': page(
+                    'build/rottnest',
+                    'Notes on the island home of the quokka',
+                    `${filler}.`,
+                ),
+            },
+            'quokka island',
+            ['/docs/build/rottnest', '/docs/build/quokka'],
+        ],
+    ];
+
+    for (const [name, files, query, expected] of rows) {
+        const results = await searchDocs(await corpusWith(t, files), query, 10);
+        const urls = results.map(({ url }) => url).filter((url) => expected.includes(url));
+
+        assert.deepEqual(urls, expected, name);
     }
 });

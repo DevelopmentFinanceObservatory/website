@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 import Icon, { icons } from '@/components/atoms/Icon/Icon';
-import { docsPathOf, tabIndexOf, type DocsTabLink } from '@/lib/docs/layout/tabs';
+import { DOCS_HOME_URL, docsPathOf, tabIndexOf, type DocsTabLink } from '@/lib/docs/layout/tabs';
 
 const isIconName = (name: string | undefined): name is keyof typeof icons =>
     name !== undefined && Object.hasOwn(icons, name);
@@ -12,12 +12,20 @@ const isIconName = (name: string | undefined): name is keyof typeof icons =>
 /**
  * The docs area tabs from the corpus (tabbedTree): a row under the site
  * header from 768 px, and a list heading the contents drawer below it. The
- * tab the current page belongs to is marked; on the docs home none is.
+ * tab the current page belongs to is marked; the docs home belongs to the
+ * first tab, which links to it, unless that tab is hidden.
  */
 const DocsAreaTabs = ({ tabs, variant }: { tabs: DocsTabLink[]; variant: 'row' | 'drawer' }) => {
     const pathname = usePathname();
     const pagePath = docsPathOf(pathname);
-    const active = pagePath === null ? -1 : tabIndexOf(pagePath, tabs);
+    // The home marks the tab that links to it, which is hidden when the
+    // corpus's first tab names no paths.
+    const active =
+        pagePath === null
+            ? -1
+            : pagePath === ''
+              ? tabs.findIndex((tab) => tab.url === DOCS_HOME_URL)
+              : tabIndexOf(pagePath, tabs);
     const row = variant === 'row';
 
     if (tabs.length === 0) {
@@ -36,7 +44,7 @@ const DocsAreaTabs = ({ tabs, variant }: { tabs: DocsTabLink[]; variant: 'row' |
             <ul
                 className={
                     row
-                        ? 'mx-auto flex h-full max-w-[var(--fd-layout-width,97rem)] gap-8 px-6'
+                        ? 'mx-auto flex h-full max-w-[var(--fd-layout-width,97rem)] gap-8 px-4'
                         : 'flex flex-col gap-px'
                 }
             >

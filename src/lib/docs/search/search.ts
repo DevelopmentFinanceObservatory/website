@@ -1,9 +1,17 @@
 import { initAdvancedSearch, type AdvancedIndex } from 'fumadocs-core/search/server';
 
 import type { ApiOperation } from '../reference/reference.ts';
+import { ESSAYS_URL } from '../source/essays.ts';
 import type { DocsCorpus, DocsSourcePage } from '../source/source.ts';
 
-import { EXCERPT_LENGTH, excerptOf, headingPaths, passageText } from './text.ts';
+import {
+    EXCERPT_LENGTH,
+    excerptOf,
+    headingPaths,
+    passageText,
+    queryTerms,
+    termsIn,
+} from './text.ts';
 
 /**
  * Docs search over one corpus: Fumadocs' search server (an in-memory
@@ -15,6 +23,11 @@ import { EXCERPT_LENGTH, excerptOf, headingPaths, passageText } from './text.ts'
  * that docsCorpus() swaps for a new version, or a reference rebuilt from a
  * new API document, gets a new index on its first search, and the old one
  * goes with the old objects.
+ *
+ * The index finds candidate pages in BM25 order, which favours the shortest
+ * record holding a word. searchDocs ranks them again by where the query
+ * matched (rankOf), so a page named for the query comes before a page that
+ * mentions it in passing.
  */
 
 /** One matched section of a page. */
@@ -45,6 +58,8 @@ export type DocsSearchResult = {
 
 type PageEntry = {
     title: string;
+    /** The page's front matter `keywords`, which search matches as it matches the title. */
+    keywords: string[];
     url: string;
     section: string | null;
     /** Heading text by heading id. */
@@ -70,6 +85,53 @@ type CorpusIndex = {
 export const MAX_SECTIONS = 3;
 const HITS_PER_PAGE = 2 * MAX_SECTIONS;
 const RECORDS_PER_PAGE = HITS_PER_PAGE + 1;
+
+/** The pages asked of the index before ranking, so a page the index ranks low can still rise. */
+const CANDIDATE_PAGES = 40;
+
+/**
+ * The places a query can match on a page, best first: the title (with the
+ * page's keywords), a heading, the description, a passage.
+ */
+const TIER = { title: 0, heading: 1, description: 2, passage: 3, none: 4 } as const;
+
+/**
+ * Words a ranking leaves out of a query of several words, so "how to cite"
+ * ranks by "cite". A query of these words alone keeps them.
+ */
+const RANK_STOPWORDS = new Set([
+    'a',
+    'an',
+    'and',
+    'are',
+    'as',
+    'at',
+    'be',
+    'by',
+    'can',
+    'do',
+    'does',
+    'for',
+    'from',
+    'how',
+    'i',
+    'in',
+    'is',
+    'it',
+    'my',
+    'of',
+    'on',
+    'or',
+    'the',
+    'this',
+    'to',
+    'what',
+    'which',
+    'with',
+]);
+
+/** The external package docs and the Technical blog, which follow DFO's own pages on a tie. */
+const SECONDARY_URLS = ['/docs/tools', ESSAYS_URL];
 
 /** The section the API reference's operations list under. */
 export const API_SEARCH_SECTION = 'Reference';
@@ -103,11 +165,14 @@ const pageIndex = async (
 
     const trail = corpus.trailOf(page);
     const description = page.data.description ?? '';
+    const keywords = page.data.frontmatter.keywords ?? [];
 
     return {
         index: {
             id: page.url,
-            title: page.data.title,
+            // The page record holds the keywords beside the title, so a
+            // keyword alone finds the page.
+            title: [page.data.title, ...keywords].join(' '),
             description: description || undefined,
             url: page.url,
             breadcrumbs: trail.slice(1).map((crumb) => crumb.title),
@@ -115,6 +180,7 @@ const pageIndex = async (
         },
         entry: {
             title: page.data.title,
+            keywords,
             url: page.url,
             section: trail[1]?.title ?? null,
             headings: new Map(headings.map(({ id, content }) => [id, content])),
@@ -145,6 +211,7 @@ const operationIndex = (operation: ApiOperation): { index: AdvancedIndex; entry:
         },
         entry: {
             title: operation.title,
+            keywords: [],
             url: operation.url,
             section: API_SEARCH_SECTION,
             headings: new Map(),
@@ -245,14 +312,120 @@ const fallbackText = (entry: PageEntry, anchor: string): string => {
     );
 };
 
+type SearchHit = Awaited<ReturnType<CorpusIndex['search']>>[number];
+
+/** A page the index found, with its best hits in the index's order. */
+type Candidate = { entry: PageEntry; hits: SearchHit[] };
+
+/** How a candidate ranks: compared field by field, smaller first. */
+type Rank = { missing: number; tier: number; secondary: number; order: number };
+
 /**
- * The pages of `corpus` that match `query`, best first, at most `limit`.
- * Each result lists up to MAX_SECTIONS sections of its page, best first. A
- * matched passage gives its excerpt and heading path; a matched heading gives
- * the heading and the first passage under it; a matched title gives the
- * description or the first passage. A heading and a passage under it make one
- * section, shown with the passage's text. `operations` are the API
- * reference's, searched beside the corpus.
+ * The query's words a ranking counts: queryTerms without RANK_STOPWORDS,
+ * or all of them when nothing else is left.
+ */
+const rankTerms = (query: string): string[] => {
+    const terms = queryTerms(query);
+    const kept = terms.filter((term) => !RANK_STOPWORDS.has(term));
+
+    return kept.length > 0 ? kept : terms;
+};
+
+const isSecondary = (url: string): boolean =>
+    SECONDARY_URLS.some((prefix) => url === prefix || url.startsWith(`${prefix}/`));
+
+/**
+ * A candidate's rank. Its best place is the field holding the most query
+ * words, and of those the best tier (TIER), so a title holding every word
+ * comes before a title holding some. The external package docs and the
+ * Technical blog follow DFO's pages that match as well, and the index's
+ * BM25 order (`order`) settles the rest.
+ */
+const rankOf = ({ entry, hits }: Candidate, terms: string[], order: number): Rank => {
+    const fields: [number, string][] = [
+        [TIER.title, [entry.title, ...entry.keywords].join(' ')],
+        ...[...entry.headings.values()].map((heading): [number, string] => [TIER.heading, heading]),
+        [TIER.description, entry.description],
+        ...hits
+            .filter((hit) => hit.type === 'text')
+            .map((hit): [number, string] => [TIER.passage, hit.content]),
+    ];
+    let best = { found: 0, tier: TIER.none as number };
+
+    for (const [tier, text] of fields) {
+        const found = termsIn(text, terms);
+
+        if (found > best.found || (found > 0 && found === best.found && tier < best.tier)) {
+            best = { found, tier };
+        }
+    }
+
+    return {
+        missing: terms.length - best.found,
+        tier: best.tier,
+        secondary: isSecondary(entry.url) ? 1 : 0,
+        order,
+    };
+};
+
+const byRank = (a: Rank, b: Rank): number =>
+    a.missing - b.missing || a.tier - b.tier || a.secondary - b.secondary || a.order - b.order;
+
+/** A candidate as a result: its sections from its hits, best first. */
+const resultOf = ({ entry, hits }: Candidate, query: string): DocsSearchResult => {
+    // The best-ranked text hit under an anchor gives its excerpt; a heading
+    // hit holds its slot until a passage arrives.
+    const byAnchor = new Map<string, { text: string; passage: boolean }>();
+
+    for (const hit of hits) {
+        const anchor = anchorOf(hit.url);
+        const held = byAnchor.get(anchor);
+
+        if (hit.type === 'text') {
+            if (!held?.passage) {
+                byAnchor.set(anchor, { text: hit.content, passage: true });
+            }
+        } else if (!held) {
+            byAnchor.set(anchor, { text: '', passage: false });
+        }
+    }
+
+    if (byAnchor.size === 0) {
+        byAnchor.set('', {
+            text: entry.description || entry.firstPassage.values().next().value || '',
+            passage: false,
+        });
+    }
+
+    const sections = [...byAnchor]
+        .slice(0, MAX_SECTIONS)
+        .map(([anchor, { text }]): DocsSearchSection => ({
+            url: anchor ? `${entry.url}#${anchor}` : entry.url,
+            path: entry.paths.get(anchor) ?? [],
+            excerpt: excerptOf(text || fallbackText(entry, anchor), query, EXCERPT_LENGTH),
+        }));
+    const [best] = sections;
+    const bestAnchor = best ? anchorOf(best.url) : '';
+
+    return {
+        title: entry.title,
+        url: best?.url ?? entry.url,
+        twin: `${entry.url}.md`,
+        section: entry.section,
+        heading: entry.headings.get(bestAnchor) ?? null,
+        excerpt: best?.excerpt ?? '',
+        sections,
+    };
+};
+
+/**
+ * The pages of `corpus` that match `query`, best first (rankOf), at most
+ * `limit`. Each result lists up to MAX_SECTIONS sections of its page, best
+ * first. A matched passage gives its excerpt and heading path; a matched
+ * heading gives the heading and the first passage under it; a matched title
+ * gives the description or the first passage. A heading and a passage under
+ * it make one section, shown with the passage's text. `operations` are the
+ * API reference's, searched beside the corpus.
  */
 export const searchDocs = async (
     corpus: DocsCorpus,
@@ -261,81 +434,31 @@ export const searchDocs = async (
     operations: readonly ApiOperation[] = NO_OPERATIONS,
 ): Promise<DocsSearchResult[]> => {
     const { search, pages } = await docsSearchIndex(corpus, operations);
-    const records = await search(query, { limit: limit * RECORDS_PER_PAGE });
-    const results: DocsSearchResult[] = [];
-    let current: { entry: PageEntry; hits: (typeof records)[number][] } | undefined;
-
-    const flush = () => {
-        if (!current) {
-            return;
-        }
-
-        const { entry, hits } = current;
-        // The best-ranked text hit under an anchor gives its excerpt; a
-        // heading hit holds its slot until a passage arrives.
-        const byAnchor = new Map<string, { text: string; passage: boolean }>();
-
-        for (const hit of hits) {
-            const anchor = anchorOf(hit.url);
-            const held = byAnchor.get(anchor);
-
-            if (hit.type === 'text') {
-                if (!held?.passage) {
-                    byAnchor.set(anchor, { text: hit.content, passage: true });
-                }
-            } else if (!held) {
-                byAnchor.set(anchor, { text: '', passage: false });
-            }
-        }
-
-        if (byAnchor.size === 0) {
-            byAnchor.set('', {
-                text: entry.description || entry.firstPassage.values().next().value || '',
-                passage: false,
-            });
-        }
-
-        const sections = [...byAnchor]
-            .slice(0, MAX_SECTIONS)
-            .map(([anchor, { text }]): DocsSearchSection => ({
-                url: anchor ? `${entry.url}#${anchor}` : entry.url,
-                path: entry.paths.get(anchor) ?? [],
-                excerpt: excerptOf(text || fallbackText(entry, anchor), query, EXCERPT_LENGTH),
-            }));
-        const [best] = sections;
-        const bestAnchor = best ? anchorOf(best.url) : '';
-
-        results.push({
-            title: entry.title,
-            url: best?.url ?? entry.url,
-            twin: `${entry.url}.md`,
-            section: entry.section,
-            heading: entry.headings.get(bestAnchor) ?? null,
-            excerpt: best?.excerpt ?? '',
-            sections,
-        });
-        current = undefined;
-    };
+    const records = await search(query, {
+        limit: Math.max(limit, CANDIDATE_PAGES) * RECORDS_PER_PAGE,
+    });
+    const candidates: Candidate[] = [];
+    let current: Candidate | undefined;
 
     for (const record of records) {
         if (record.type === 'page') {
-            flush();
-
-            if (results.length >= limit) {
-                break;
-            }
-
             const entry = pages.get(record.url);
 
             current = entry ? { entry, hits: [] } : undefined;
+
+            if (current) {
+                candidates.push(current);
+            }
         } else {
             current?.hits.push(record);
         }
     }
 
-    if (results.length < limit) {
-        flush();
-    }
+    const terms = rankTerms(query);
 
-    return results;
+    return candidates
+        .map((candidate, order) => ({ candidate, rank: rankOf(candidate, terms, order) }))
+        .toSorted((a, b) => byRank(a.rank, b.rank))
+        .slice(0, limit)
+        .map(({ candidate }) => resultOf(candidate, query));
 };

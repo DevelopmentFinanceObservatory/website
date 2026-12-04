@@ -14,20 +14,26 @@ import { SITE_ORIGIN } from '@/lib/site';
 
 /**
  * The docs home in the Fumadocs page frame, organised by what a reader came
- * to do: a lede from the corpus home, three jobs for people, the endpoints
- * for machines, and the MCP server's address with its setup pages. The links
- * and their notes come from the corpus (resolveDocsHome). One column below
- * 1100 px.
+ * to do: a lede from the corpus home, the jobs for people, the endpoints for
+ * machines, and the MCP server's address with its setup pages. The heading,
+ * jobs, Connect text and links come from the corpus home's `home` block
+ * (resolveDocsHome). Under the lede, one bar carries the MCP server's
+ * address and the first Connect page; the Connect text stays in the data and
+ * out of the page. The heading, lede and latest essay sit in the page's text
+ * column; the Connect bar, the job grid and the endpoints (`docs-wide`) run
+ * to the page's width. One column below 1100 px.
  */
 
-const KEY =
-    'm-0 font-(family-name:--font-dm-mono) text-xs tracking-[0.06em] uppercase text-fd-muted-foreground';
-const ENTRY =
+export const KEY =
+    'm-0 font-(family-name:--font-dm-mono) text-xs tracking-[0.05em] uppercase text-fd-muted-foreground';
+export const ENTRY =
     '-mx-2.5 flex flex-col gap-0.5 rounded px-2.5 py-2 no-underline transition-colors duration-200 hover:bg-(--color-pointed)';
-const ENTRY_TITLE = 'text-[0.9375rem] font-medium text-fd-foreground';
-const ENTRY_NOTE = 'text-[0.8125rem] leading-[1.4] text-fd-muted-foreground';
+export const ENTRY_TITLE = 'text-base leading-6 font-medium text-fd-foreground';
+export const ENTRY_NOTE = 'text-sm text-fd-muted-foreground';
 const MORE =
-    'text-[0.9375rem] font-medium text-fd-foreground underline decoration-(--color-sage-dark) underline-offset-[0.2em]';
+    'text-base font-medium text-fd-foreground underline decoration-(--color-sage-dark) underline-offset-[0.2em]';
+
+const JOB_TITLE = 'm-0 text-2xl leading-[1.25] font-medium tracking-[-0.01em]';
 
 const JobKey = ({ index, name }: { index: number; name: string }) => (
     <p className={KEY}>
@@ -58,6 +64,8 @@ const DocsHome = ({
     const lede = docsHomeLede(page.path, page.data.content);
     // A group whose pages all dropped out of the corpus shows nothing.
     const jobs = home.jobs.filter((job) => job.links.length > 0);
+    // The bar has room for one setup page; the first is the reader's next step.
+    const [connectLink] = home.connect.links;
 
     return (
         <DocsPage
@@ -69,10 +77,9 @@ const DocsHome = ({
             footer={{ enabled: false }}
         >
             <header className="flex flex-col gap-3 pb-6">
-                <p className={KEY}>DFO docs</p>
-                <h1 className="m-0">What do you want to do?</h1>
+                <h1 className="m-0">{home.heading}</h1>
                 {lede.length > 0 && (
-                    <p className="m-0 max-w-[40rem] text-lg leading-normal text-fd-muted-foreground">
+                    <p className="m-0 text-fd-muted-foreground">
                         {lede.map((part, index) =>
                             part.href ? (
                                 <Link
@@ -91,8 +98,23 @@ const DocsHome = ({
                 )}
             </header>
 
+            {/* One bar under the lede: the title, the server address with its
+                Copy button, and the first setup page. */}
+            <section aria-labelledby="docs-connect" className="docs-home-connect">
+                <h2 id="docs-connect" className="docs-home-connect-title">
+                    {connectLink ? (
+                        <Link href={connectLink.href} prefetch={false}>
+                            {home.connect.title}
+                        </Link>
+                    ) : (
+                        home.connect.title
+                    )}
+                </h2>
+                <DocsAddress address={`${SITE_ORIGIN}/mcp`} label="Server address" />
+            </section>
+
             {jobs.length > 0 && (
-                <div className="grid grid-cols-1 gap-8 min-[1100px]:grid-cols-3">
+                <div className="docs-wide grid grid-cols-1 gap-8 min-[1100px]:grid-cols-3">
                     {jobs.map((job, index) => (
                         <section
                             key={job.name}
@@ -100,13 +122,10 @@ const DocsHome = ({
                             className="flex flex-col gap-2 border-t border-(--color-charcoal) pt-4"
                         >
                             <JobKey index={index + 1} name={job.name} />
-                            <h2
-                                id={`docs-job-${index + 1}`}
-                                className="m-0 text-xl leading-tight font-medium"
-                            >
+                            <h2 id={`docs-job-${index + 1}`} className={JOB_TITLE}>
                                 {job.title}
                             </h2>
-                            <p className="m-0 mb-2 text-[0.9375rem] leading-[1.45] text-fd-muted-foreground">
+                            <p className="m-0 mb-2 text-base leading-[1.625] text-fd-muted-foreground">
                                 {job.lede}
                             </p>
                             <ul className="m-0 list-none p-0">
@@ -122,11 +141,11 @@ const DocsHome = ({
             {home.machines.length > 0 && (
                 <section
                     aria-labelledby="docs-machines"
-                    className="mt-12 grid grid-cols-1 gap-8 border-t border-(--color-charcoal) pt-4 min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]"
+                    className="docs-wide mt-12 grid grid-cols-1 gap-8 border-t border-(--color-charcoal) pt-4 min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]"
                 >
                     <div className="flex flex-col gap-2">
                         <JobKey index={jobs.length + 1} name="For machines" />
-                        <h2 id="docs-machines" className="m-0 text-xl leading-tight font-medium">
+                        <h2 id="docs-machines" className={JOB_TITLE}>
                             Endpoints for agents and code
                         </h2>
                     </div>
@@ -135,7 +154,7 @@ const DocsHome = ({
                             const body = (
                                 <>
                                     <span className={ENTRY_TITLE}>{entry.title}</span>
-                                    <code className="font-(family-name:--font-dm-mono) text-[0.8125rem] text-(--color-mint-dark)">
+                                    <code className="font-(family-name:--font-dm-mono) text-sm text-(--color-mint-dark)">
                                         {entry.address}
                                     </code>
                                     <span className={ENTRY_NOTE}>{entry.note}</span>
@@ -163,48 +182,19 @@ const DocsHome = ({
                 </section>
             )}
 
-            {/* Text and setup links over the address: the page column caps the
-                panel near 1,100 px, too narrow for the three in one row. */}
-            <section
-                aria-labelledby="docs-connect"
-                className="docs-home-connect mt-12 grid grid-cols-1 items-center gap-4 rounded-md border border-(--color-net-mid) p-4 min-[1100px]:grid-cols-[minmax(0,1fr)_auto] min-[1100px]:gap-6 min-[1100px]:[&>.docs-address]:order-last min-[1100px]:[&>.docs-address]:col-span-2 min-[1100px]:px-6 min-[1100px]:py-5"
-            >
-                <div>
-                    <h2 id="docs-connect" className="m-0 text-xl leading-tight font-medium">
-                        Connect your assistant
-                    </h2>
-                    <p className="mt-1.5 mb-0 text-[0.9375rem] text-fd-muted-foreground">
-                        Add the DFO to your assistant with one address. The MCP server needs no
-                        account or token.
-                    </p>
-                </div>
-                <DocsAddress address={`${SITE_ORIGIN}/mcp`} label="Server address" />
-                {home.setup.length > 0 && (
-                    <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                        {home.setup.map((link) => (
-                            <li key={link.href}>
-                                <Link href={link.href} prefetch={false} className={MORE}>
-                                    {link.title}
-                                </Link>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </section>
-
             {essay && (
                 <section
                     aria-labelledby="docs-essay"
                     className="mt-12 flex flex-col gap-2 border-t border-(--color-charcoal) pt-4"
                 >
                     <p className={KEY}>Latest essay</p>
-                    <h2 id="docs-essay" className="m-0 text-xl leading-tight font-medium">
+                    <h2 id="docs-essay" className={JOB_TITLE}>
                         <Link href={essay.url} prefetch={false} className={MORE}>
                             {essay.title}
                         </Link>
                     </h2>
                     {essay.description && (
-                        <p className="m-0 max-w-[40rem] text-[0.9375rem] leading-[1.45] text-fd-muted-foreground">
+                        <p className="m-0 text-base text-fd-muted-foreground">
                             {essay.description}
                         </p>
                     )}

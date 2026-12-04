@@ -11,9 +11,16 @@ import { cache } from 'react';
 import { z } from 'zod';
 
 import { dfoCodeTheme } from '../design/codeTheme.ts';
-import { docsPathOf, tabIndexOf, type DocsTab } from '../layout/tabs.ts';
+import {
+    docsPathOf,
+    tabIndexOf,
+    tabListMarkdown,
+    tabListOf,
+    type DocsTab,
+} from '../layout/tabs.ts';
 
 import { openDocsBucket, type DocsBucket } from './bucket.ts';
+import { ESSAYS_PATH, essaysPublished } from './essays.ts';
 import { createDocsPointer, type DocsPointer } from './pointer.ts';
 import {
     remarkAddress,
@@ -39,8 +46,32 @@ import { blocksAsMarkdown, rewriteTwinLinks } from './twin.ts';
  * files change.
  */
 
+// A page path in front matter: no slash at either end.
+const frontmatterPath = z.string().regex(/^[^/](?:.*[^/])?$/);
+const homeLinks = z.array(frontmatterPath);
+const homeText = z.string().trim().min(1);
+
+// The docs home's text and page lists, on the corpus home (contract "Pages",
+// `template: home`).
+const docsHomeSchema = z.object({
+    heading: homeText,
+    jobs: z
+        .array(
+            z.object({
+                name: homeText,
+                title: homeText,
+                lede: homeText,
+                pages: homeLinks.min(1),
+            }),
+        )
+        .min(1),
+    connect: z.object({ title: homeText, text: homeText, pages: homeLinks }),
+});
+
+export type DocsHomeBlock = z.infer<typeof docsHomeSchema>;
+
 // An essay without a calendar `date` (contract "Essays") fails the schema, as
-// do malformed `blocks`. local-md then
+// do malformed `blocks` or `home`. local-md then
 // leaves the page out, and the docs pointer refuses a version
 // with fewer pages than .md files (pointer.ts), so the site keeps serving the
 // version before it.
@@ -60,9 +91,12 @@ const frontmatterSchema = pageSchema
         date: z.iso.date().optional(),
         author: z.string().trim().min(1).optional(),
         tags: z.array(z.string().trim().min(1)).optional(),
+        // Words docs search matches as it matches the title; no page shows them.
+        keywords: z.array(z.string().trim().min(1)).optional(),
         status: z.literal('draft').optional(),
         // A pattern's building blocks, as page paths (contract "Patterns").
-        blocks: z.array(z.string().regex(/^[^/](?:.*[^/])?$/)).optional(),
+        blocks: z.array(frontmatterPath).optional(),
+        home: docsHomeSchema.optional(),
     })
     .superRefine((frontmatter, context) => {
         if (frontmatter.template === 'essay' && frontmatter.date === undefined) {
@@ -178,9 +212,18 @@ const createLoader = async (dir: string) => {
 
     const files = await docs.staticSource();
     const root = files.files.find((file) => file.type === 'meta' && file.path === 'meta.json');
+    const published = essaysPublished(
+        files.files.flatMap((file) => (file.type === 'page' ? [file.data.frontmatter] : [])),
+    );
+    const served = published
+        ? files
+        : {
+              ...files,
+              files: files.files.filter((file) => !file.path.startsWith(`${ESSAYS_PATH}/`)),
+          };
 
     return {
-        source: loader({ source: files, baseUrl: '/docs' }),
+        source: loader({ source: served, baseUrl: '/docs' }),
         tabs: root?.type === 'meta' ? parseTabs(root.data.tabs) : undefined,
     };
 };
@@ -340,13 +383,25 @@ type Served = {
 const SERVED = Symbol.for('dfo.docs.served');
 const served = ((globalThis as { [SERVED]?: Served })[SERVED] ??= {});
 
-// Renders every page of a version as the docs pages do, before it goes live.
-// Imported when a version loads, so this module stays free of components and
-// `node --test` can load it.
-const renderCorpusPages = async (corpus: DocsCorpus): Promise<void> => {
+// Builds a version's docs search index, so its first search answers as fast
+// as the rest.
+const indexCorpus = async (corpus: DocsCorpus): Promise<void> => {
+    const [{ docsSearchIndex }, { searchedApiOperations }] = await Promise.all([
+        import('@/lib/docs/search/search'),
+        import('@/lib/docs/reference/served'),
+    ]);
+
+    await docsSearchIndex(corpus, searchedApiOperations());
+};
+
+// Renders every page of a version as the docs pages do, and builds its search
+// index, before it goes live. Imported when a version loads, so this module
+// stays free of components and `node --test` can load it.
+const prepareCorpus = async (corpus: DocsCorpus): Promise<void> => {
     const { renderCorpusPages: render } = await import('@/components/organisms/Docs/renderedPages');
 
     render(corpus);
+    await indexCorpus(corpus);
 };
 
 const servedBucket = (location: string) => {
@@ -358,7 +413,7 @@ const servedBucket = (location: string) => {
             pointer: createDocsPointer({
                 bucket,
                 open: openDocsCorpus,
-                prepare: renderCorpusPages,
+                prepare: prepareCorpus,
             }),
         };
     }
@@ -380,11 +435,19 @@ export const docsCorpus = cache((): Promise<DocsCorpus> => {
         return servedBucket(setting.bucket).pointer.current();
     }
 
-    // A corpus that fails to open is tried again on the next call.
-    served.fixed ??= openDocsCorpus(setting.dir).catch((error: unknown) => {
-        served.fixed = undefined;
-        throw error;
-    });
+    // A corpus that fails to open is tried again on the next call. Its search
+    // index builds in the background; a search before it finishes waits for it.
+    served.fixed ??= openDocsCorpus(setting.dir).then(
+        (corpus) => {
+            void indexCorpus(corpus).catch(() => undefined);
+
+            return corpus;
+        },
+        (error: unknown) => {
+            served.fixed = undefined;
+            throw error;
+        },
+    );
 
     return served.fixed;
 });
@@ -411,6 +474,14 @@ export const docsFiles = async (): Promise<
 
 /** The Markdown twin of a page: its title as a heading, then its body with
  *  each block the page draws in its plain Markdown form (blocksAsMarkdown)
- *  and relative links made absolute. */
-export const docsTwin = (page: DocsSourcePage): string =>
-    `# ${page.data.title}\n\n${rewriteTwinLinks(page.path, blocksAsMarkdown(page.data.content)).trimStart()}`;
+ *  and relative links made absolute. A tab-index page then lists its tab's
+ *  pages from `tree` (docsNavTree's), as the page does (tabListOf). */
+export const docsTwin = (page: DocsSourcePage, tree?: PageTree.Root): string => {
+    const twin = `# ${page.data.title}\n\n${rewriteTwinLinks(page.path, blocksAsMarkdown(page.data.content)).trimStart()}`;
+    const list =
+        tree && page.data.frontmatter.template === 'tab-index'
+            ? tabListMarkdown(tabListOf(tree, page.url))
+            : '';
+
+    return list ? `${twin.trimEnd()}\n\n${list}\n` : twin;
+};

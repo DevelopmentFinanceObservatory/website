@@ -1,6 +1,6 @@
 ---
-id: hub/use/skills-in-your-agent
-title: Use skills in your own agent
+id: hub/start/add-skills
+title: Add DFO skills to your assistant
 description: Load a skill in your agent.
 ---
 

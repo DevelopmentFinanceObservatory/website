@@ -13,7 +13,7 @@ const boxes = [
     {
         title: 'REST API',
         text: 'Turn a plain-English question into a dataset in CSV, Excel, or Parquet, with its sources and citation. Look up names and codes.',
-        href: linkedDocsHref('build/quickstart'),
+        href: linkedDocsHref('start/quickstart'),
     },
     {
         title: 'Python Packages',
@@ -23,7 +23,7 @@ const boxes = [
     {
         title: 'MCP Server',
         text: 'Connect the DFO to Claude, ChatGPT, or Gemini. Your assistant answers from DFO data and names the source of each number.',
-        href: linkedDocsHref('use/connect-an-assistant'),
+        href: linkedDocsHref('start/connect-an-assistant'),
     },
     {
         title: 'Embed Anywhere',
