@@ -8,6 +8,7 @@ import { pageBody } from './renderedPages';
 import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
 import { essayDay, essayOf, essays, type Essay } from '@/lib/docs/source/essays';
+import { patternOf, patterns } from '@/lib/docs/source/patterns';
 import { navUrl, type DocsCorpus, type DocsSourcePage } from '@/lib/docs/source/source';
 
 /**
@@ -16,7 +17,10 @@ import { navUrl, type DocsCorpus, type DocsSourcePage } from '@/lib/docs/source/
  * then the rendered markdown (or, for a package documented elsewhere, a card
  * that links out). An essay shows its date and draft mark under the title,
  * and the Technical blog's index (`template: essay-index`) lists the essays
- * as links. The Markdown twin of every page sits beside it at <url>.md.
+ * as links. A pattern draws as a plain page with a draft mark under the
+ * title, and the patterns index (`template: pattern-index`) lists the patterns
+ * as links after its body. The Markdown twin of every page sits beside it at
+ * <url>.md.
  */
 // What DocsScroll aims at when the reader picks another page.
 const CONTENT_ID = 'docs-content';
@@ -33,6 +37,7 @@ const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) =>
     const external = frontmatter.kind === 'external' ? frontmatter.external_url : undefined;
     const trail = corpus.trailOf(page);
     const essay = essayOf(page);
+    const pattern = patternOf(corpus, page);
 
     return (
         <section className={styles.section}>
@@ -71,6 +76,12 @@ const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) =>
                         </p>
                     )}
 
+                    {pattern?.draft && (
+                        <p className={styles.essayMeta}>
+                            <span className={styles.draft}>Draft</span>
+                        </p>
+                    )}
+
                     {frontmatter.template === 'essay-index' && (
                         <ul className={styles.essays}>
                             {essays(corpus).map((item) => (
@@ -100,6 +111,19 @@ const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) =>
                         </a>
                     ) : (
                         pageBody(corpus, page)
+                    )}
+
+                    {frontmatter.template === 'pattern-index' && (
+                        <ul className={styles.essays}>
+                            {patterns(corpus).map((item) => (
+                                <li key={item.url}>
+                                    <Link href={item.url} prefetch={false}>
+                                        {item.title}
+                                    </Link>
+                                    {item.draft && <span className={styles.draft}>Draft</span>}
+                                </li>
+                            ))}
+                        </ul>
                     )}
 
                     <p className={styles.raw}>

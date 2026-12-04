@@ -8,6 +8,7 @@ import DocsShellPage from '@/components/organisms/DocsShell/DocsShellPage';
 import { docsHref } from '@/lib/docs/href';
 import { docsLayout } from '@/lib/docs/layout/current';
 import { ESSAYS_FEED_URL, essays, essaysFeedServed } from '@/lib/docs/source/essays';
+import { patternOf, patterns } from '@/lib/docs/source/patterns';
 import { docsCorpus } from '@/lib/docs/source/source';
 
 type DocsPageProps = { params: Promise<{ slug: string[] }> };
@@ -65,7 +66,15 @@ const DocsPage = async ({ params }: DocsPageProps) => {
                 {page.data.frontmatter.template === 'essay-index' ? (
                     <DocsEssayIndex page={page} essays={essays(corpus)} />
                 ) : (
-                    <DocsShellPage page={page} />
+                    <DocsShellPage
+                        page={page}
+                        pattern={patternOf(corpus, page)}
+                        patterns={
+                            page.data.frontmatter.template === 'pattern-index'
+                                ? patterns(corpus)
+                                : undefined
+                        }
+                    />
                 )}
             </DocsShell>
         );

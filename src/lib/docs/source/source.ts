@@ -52,11 +52,13 @@ const frontmatterSchema = pageSchema
         source_path: z.string().optional(),
         source_commit: z.string().optional(),
         last_modified: z.string().optional(),
-        template: z.enum(['essay', 'essay-index']).optional(),
+        template: z.enum(['essay', 'essay-index', 'pattern', 'pattern-index']).optional(),
         date: z.iso.date().optional(),
         author: z.string().trim().min(1).optional(),
         tags: z.array(z.string().trim().min(1)).optional(),
         status: z.literal('draft').optional(),
+        // A pattern's building blocks, as page paths (contract "Patterns").
+        blocks: z.array(z.string().regex(/^[^/](?:.*[^/])?$/)).optional(),
     })
     .superRefine((frontmatter, context) => {
         if (frontmatter.template === 'essay' && frontmatter.date === undefined) {
@@ -81,7 +83,7 @@ const docsTabSchema = z.object({
     paths: z.array(z.string().regex(/^[^/](?:.*[^/])?$/)),
 });
 
-const logWarning = (message: string, fields: Record<string, unknown>) => {
+export const logWarning = (message: string, fields: Record<string, unknown>) => {
     console.warn(JSON.stringify({ severity: 'WARNING', message, ...fields }));
 };
 
