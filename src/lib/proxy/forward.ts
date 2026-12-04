@@ -66,7 +66,7 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * the account's limit on that surface and against the account's daily quota,
  * or refused with a 401 when the key is not valid (src/lib/proxy/access). A
  * Datasets API read the edge cache answers never reaches the proxy, so it is
- * neither counted nor checked. A CORS preflight (an OPTIONS with
+ * neither counted nor checked. A CORS preflight (an OPTIONS with Origin and
  * Access-Control-Request-Method) that forward() counts spends the 'preflight'
  * allowance of its address, apart from the call it clears, with no key,
  * visitor or daily count. On /mcp and on the Studio route a key is ignored: the call is anonymous and counted by
@@ -394,11 +394,15 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     // An answer the proxy makes itself, rather than relays.
     const own = (answer: Response): Response =>
         options.publicRead ? withPublicCors(answer) : answer;
-    // A CORS preflight (an OPTIONS that carries Access-Control-Request-Method)
-    // spends the 'preflight' allowance, so it cannot spend the last call of the
-    // allowance of the read it clears. Any other OPTIONS counts on its surface.
+    // A CORS preflight (an OPTIONS that carries both Origin and
+    // Access-Control-Request-Method) spends the 'preflight' allowance, so it
+    // cannot spend the last call of the allowance of the read it clears, and it
+    // goes upstream with no body. Any other OPTIONS counts on its surface and
+    // is forwarded as it came.
     const isPreflight =
-        req.method === 'OPTIONS' && req.headers.has('access-control-request-method');
+        req.method === 'OPTIONS' &&
+        req.headers.has('origin') &&
+        req.headers.has('access-control-request-method');
     const surface: Surface | undefined =
         options.surface !== undefined && isPreflight ? 'preflight' : options.surface;
     // Who the caller is and whether it is within its allowance, decided once.
@@ -455,7 +459,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         setAccount(headers, await options.account?.());
     }
 
-    const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+    const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && !isPreflight;
     const streamed = hasBody && options.body === undefined;
     let upstream: Response;
 

@@ -42,7 +42,7 @@ import type { RateVerdict } from './rateHeaders';
  *   RATE_LIMIT_PIN        calls per window per IP on /api/download-pin
  *                         (default 10)
  *   RATE_LIMIT_MCP        requests per window per IP on /mcp (default 300)
- *   RATE_LIMIT_PREFLIGHT  CORS preflights (an OPTIONS with
+ *   RATE_LIMIT_PREFLIGHT  CORS preflights (an OPTIONS with Origin and
  *                         Access-Control-Request-Method) per window per IP on
  *                         every counted surface together (default 600). Any
  *                         other OPTIONS counts on its own surface.
@@ -117,12 +117,12 @@ export const LIMITS = {
     // refill of one harness instance's tool-call bucket (5 a second), which
     // stays the ceiling on total spend.
     mcp: Number(process.env.RATE_LIMIT_MCP) || 300,
-    // A CORS preflight (an OPTIONS with Access-Control-Request-Method) on any
-    // counted surface, counted apart from the call it clears, so a preflight
+    // A CORS preflight (an OPTIONS with Origin and Access-Control-Request-Method)
+    // on any counted surface, counted apart from the call it clears, so a preflight
     // never spends that call's allowance. A browser sends one before each
     // cross-origin read that carries X-DFO-Client, as the SDK's do, until it
     // caches dfo-apis's answer for its max-age. The limit is generous because
-    // a preflight carries no credentials and no body, and finite so that
+    // a preflight goes upstream with no body and carries no credentials, and finite so that
     // preflights cannot flood dfo-apis.
     preflight: Number(process.env.RATE_LIMIT_PREFLIGHT) || 600,
 } as const;

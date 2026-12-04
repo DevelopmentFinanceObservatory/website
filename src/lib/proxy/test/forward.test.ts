@@ -28,6 +28,8 @@ const JSON_BODY = Buffer.from(
 const held = new Map<string, ServerResponse>();
 // The request headers the upstream last received, by path.
 const received = new Map<string, Record<string, string | string[] | undefined>>();
+// The body bytes the Graph variables route last received, as text.
+let receivedBody = '';
 
 // The upstream, one behaviour per path. /gzip gzips its body and labels it,
 // as dfo-apis may. /reset sends headers and closes before any body byte.
@@ -45,13 +47,20 @@ const upstream = createServer((req, res) => {
         const tagged = { etag: '"g1"', vary: 'Origin', 'cache-control': 'public, max-age=60' };
 
         if (req.method === 'OPTIONS') {
-            res.writeHead(req.headers.origin ? 200 : 400, {
-                'access-control-allow-origin': '*',
-                'access-control-allow-methods': 'GET',
-                'access-control-allow-headers': 'If-None-Match',
-                'access-control-max-age': '600',
-                vary: 'Origin',
-            }).end();
+            receivedBody = '';
+            req.on('data', (chunk: Buffer) => (receivedBody += chunk.toString()));
+            req.on('end', () =>
+                res
+                    .writeHead(req.headers.origin ? 200 : 400, {
+                        'access-control-allow-origin': '*',
+                        'access-control-allow-methods': 'GET',
+                        'access-control-allow-headers': 'If-None-Match',
+                        'access-control-allow-credentials': 'true',
+                        'access-control-max-age': '600',
+                        vary: 'Origin',
+                    })
+                    .end(),
+            );
         } else if (req.headers['if-none-match'] === '"g1"') {
             res.writeHead(304, tagged).end();
         } else {
@@ -59,6 +68,7 @@ const upstream = createServer((req, res) => {
                 ...tagged,
                 'content-type': 'application/json',
                 'access-control-allow-origin': '*',
+                'access-control-allow-credentials': 'true',
                 'access-control-expose-headers': 'ETag',
             }).end(JSON_BODY);
         }
@@ -341,6 +351,7 @@ test('forward: a Graph read sends If-None-Match and Origin and gets its ETag, Va
     assert.equal(res.headers.get('cache-control'), 'public, max-age=60');
     assert.equal(res.headers.get('access-control-allow-origin'), '*');
     assert.equal(res.headers.get('access-control-expose-headers'), 'ETag');
+    assert.equal(res.headers.get('access-control-allow-credentials'), null);
     assert.deepEqual(Buffer.from(await res.arrayBuffer()), JSON_BODY);
 });
 
@@ -404,16 +415,36 @@ test('forward: a Graph CORS preflight spends the preflight allowance, apart from
     }
 });
 
-test('forward: an OPTIONS without Access-Control-Request-Method counts on its surface', async () => {
-    counted.length = 0;
+const NOT_PREFLIGHTS = [
+    ['Access-Control-Request-Method', { origin: 'https://example.org' }],
+    ['Origin', { 'access-control-request-method': 'GET' }],
+] as const;
 
-    const res = await graphCall('/variables', {
+for (const [missing, headers] of NOT_PREFLIGHTS) {
+    test(`forward: an OPTIONS without ${missing} counts on its surface`, async () => {
+        counted.length = 0;
+
+        const res = await graphCall('/variables', { method: 'OPTIONS', headers });
+
+        assert.equal(res.status, missing === 'Origin' ? 400 : 200);
+        assert.deepEqual(counted, ['api']);
+    });
+}
+
+test('forward: a Graph CORS preflight sent with a body reaches upstream with no body', async () => {
+    const req = new NextRequestClass('http://site.test/api/v1/graph/variables', {
         method: 'OPTIONS',
-        headers: { origin: 'https://example.org' },
+        headers: {
+            origin: 'https://example.org',
+            'access-control-request-method': 'GET',
+        },
+        body: 'smuggled',
     });
 
+    const res = await Graph.OPTIONS(req, { params: Promise.resolve({ path: ['variables'] }) });
+
     assert.equal(res.status, 200);
-    assert.deepEqual(counted, ['api']);
+    assert.equal(receivedBody, '');
 });
 
 test("forward: the proxy's own 429 and 502 to a public Graph read carry CORS", async (t) => {
