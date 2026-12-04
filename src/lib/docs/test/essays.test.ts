@@ -154,7 +154,7 @@ test('the feed carries one escaped item per finished essay while the docs flag i
 test('essays keep their twins and their lines in llms.txt', () => {
     const essay = corpus.source.getPage(['tech-blog', 'new'])!;
 
-    assert.match(docsTwin(essay), /^# New\n\nBody\.\n/);
+    assert.match(docsTwin(essay, corpus), /^# New\n\nBody\.\n/);
     assert.match(
         llmsIndex(corpus),
         /^- Draft: \[New\]\(https:\/\/developmentfinance\.org\/docs\/tech-blog\/new\.md\): Two ids\.$/m,

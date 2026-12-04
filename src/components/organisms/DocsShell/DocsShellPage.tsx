@@ -7,16 +7,19 @@ import {
     Children,
     isValidElement,
     type ComponentProps,
+    type ComponentType,
     type ReactElement,
     type ReactNode,
 } from 'react';
 
 import DocsAddress from './DocsAddress';
+import DocsChangelogEntry from './DocsChangelogEntry';
 import DocsEssay from './DocsEssay';
 import DocsPageActions from './DocsPageActions';
 
 import DocsMermaid from '@/components/organisms/Docs/DocsMermaid';
 import { tabSetOf } from '@/lib/docs/source/blocks';
+import { changelogEntryOf } from '@/lib/docs/source/changelog';
 import { essayOf } from '@/lib/docs/source/essays';
 import type { DocsSourcePage } from '@/lib/docs/source/source';
 import { twinHref } from '@/lib/docs/source/twin';
@@ -28,7 +31,8 @@ import { SITE_ORIGIN } from '@/lib/site';
  * the outline beside the body from 1280 px, and an "On this page" list above
  * the body below that; the body; then when the page last changed, and the
  * previous and next pages. A page that sets `template: essay` draws as an
- * essay (DocsEssay) instead.
+ * essay (DocsEssay) instead, and one that sets `template: changelog-entry`
+ * as a changelog entry (DocsChangelogEntry).
  */
 
 type Props = Record<string, unknown> & { children?: ReactNode };
@@ -132,6 +136,13 @@ const components = {
     ),
 };
 
+/** A page's body and outline, rendered with the shell's Markdown components,
+ *  and `overrides` over them. */
+export const renderShellPage = async (
+    page: DocsSourcePage,
+    overrides: Record<string, ComponentType<never>> = {},
+) => (await page.data.load()).render({ ...components, ...overrides });
+
 const UPDATED = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
     month: 'long',
@@ -158,15 +169,27 @@ const LastUpdated = ({ value }: { value: string | undefined }) => {
 const DocsShellPage = async ({ page }: { page: DocsSourcePage }) => {
     const { title, description, frontmatter } = page.data;
     const external = frontmatter.kind === 'external' ? frontmatter.external_url : undefined;
-    const rendered = external ? undefined : await (await page.data.load()).render(components);
+    const rendered = external ? undefined : await renderShellPage(page);
     const toc = rendered?.toc ?? [];
     const markdownUrl = twinHref(page.slugs.join('/'));
     const essay = essayOf(page);
+    const entry = changelogEntryOf(page);
 
     if (essay) {
         return (
             <DocsEssay
                 essay={essay}
+                body={rendered?.body}
+                markdownUrl={markdownUrl}
+                twinUrl={`${SITE_ORIGIN}${markdownUrl}`}
+            />
+        );
+    }
+
+    if (entry) {
+        return (
+            <DocsChangelogEntry
+                entry={entry}
                 body={rendered?.body}
                 markdownUrl={markdownUrl}
                 twinUrl={`${SITE_ORIGIN}${markdownUrl}`}

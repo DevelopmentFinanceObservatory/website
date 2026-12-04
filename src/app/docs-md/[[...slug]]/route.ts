@@ -29,7 +29,7 @@ export const GET = docsRoute(
             return new Response('Not found', { status });
         }
 
-        return new Response(docsTwin(page), {
+        return new Response(docsTwin(page, corpus), {
             headers: {
                 'Content-Type': 'text/markdown; charset=utf-8',
                 'X-Content-Type-Options': 'nosniff',
