@@ -7,6 +7,13 @@ import { pageBody } from './renderedPages';
 
 import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
+import {
+    changelogDay,
+    changelogEntries,
+    changelogEntryOf,
+    versionLabel,
+    type ChangelogEntry,
+} from '@/lib/docs/source/changelog';
 import { essayDay, essayOf, essays, type Essay } from '@/lib/docs/source/essays';
 import { patternOf, patterns } from '@/lib/docs/source/patterns';
 import { navUrl, type DocsCorpus, type DocsSourcePage } from '@/lib/docs/source/source';
@@ -19,7 +26,10 @@ import { navUrl, type DocsCorpus, type DocsSourcePage } from '@/lib/docs/source/
  * and the Technical blog's index (`template: essay-index`) lists the essays
  * as links. A pattern draws as a plain page with a draft mark under the
  * title, and the patterns index (`template: pattern-index`) lists the patterns
- * as links after its body. The Markdown twin of every page sits beside it at
+ * as links after its body. A changelog entry shows its date and versions
+ * under the title, and the changelog's index (`template: changelog`) lists
+ * the entries as links. A page whose template the site does not know draws
+ * as a plain page. The Markdown twin of every page sits beside it at
  * <url>.md.
  */
 // What DocsScroll aims at when the reader picks another page.
@@ -32,12 +42,20 @@ const EssayDate = ({ essay }: { essay: Essay }) => (
     </>
 );
 
+const EntryDate = ({ entry }: { entry: ChangelogEntry }) => (
+    <>
+        <time dateTime={entry.day}>{changelogDay(entry)}</time>
+        {entry.versions.map((version) => ` · ${versionLabel(version)}`).join('')}
+    </>
+);
+
 const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) => {
     const { title, frontmatter } = page.data;
     const external = frontmatter.kind === 'external' ? frontmatter.external_url : undefined;
     const trail = corpus.trailOf(page);
     const essay = essayOf(page);
     const pattern = patternOf(corpus, page);
+    const entry = changelogEntryOf(page);
 
     return (
         <section className={styles.section}>
@@ -80,6 +98,27 @@ const Docs = ({ corpus, page }: { corpus: DocsCorpus; page: DocsSourcePage }) =>
                         <p className={styles.essayMeta}>
                             <span className={styles.draft}>Draft</span>
                         </p>
+                    )}
+
+                    {entry && (
+                        <p className={styles.essayMeta}>
+                            <EntryDate entry={entry} />
+                        </p>
+                    )}
+
+                    {frontmatter.template === 'changelog' && (
+                        <ul className={styles.essays}>
+                            {changelogEntries(corpus).map((item) => (
+                                <li key={item.url}>
+                                    <Link href={item.url} prefetch={false}>
+                                        {item.title}
+                                    </Link>
+                                    <span className={styles.essayMeta}>
+                                        <EntryDate entry={item} />
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
                     )}
 
                     {frontmatter.template === 'essay-index' && (

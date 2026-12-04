@@ -91,10 +91,11 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
 /** An essay's date as the index and the eyebrow show it: `3 Dec 2026`. */
 export const essayDay = (essay: Pick<Essay, 'date'>): string => DAY.format(essay.date);
 
-const escapeXml = (text: string): string =>
+export const escapeXml = (text: string): string =>
     text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-const element = (name: string, text: string): string => `<${name}>${escapeXml(text)}</${name}>`;
+export const element = (name: string, text: string): string =>
+    `<${name}>${escapeXml(text)}</${name}>`;
 
 /**
  * The finished essays as an RSS 2.0 feed, newest first. A draft stays out:

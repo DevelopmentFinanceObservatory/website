@@ -83,7 +83,7 @@ test('patterns list by title with their building blocks by page title', () => {
 test('patterns keep their twins and their lines in llms.txt, a draft marked', () => {
     const live = corpus.source.getPage(['build', 'patterns', 'live'])!;
 
-    assert.match(docsTwin(live), /^# A live figure\n\nBody\.\n/);
+    assert.match(docsTwin(live, corpus), /^# A live figure\n\nBody\.\n/);
     assert.match(
         llmsIndex(corpus),
         /^- Draft: \[A live figure\]\(https:\/\/developmentfinance\.org\/docs\/build\/patterns\/live\.md\): Redraws\.$/m,
