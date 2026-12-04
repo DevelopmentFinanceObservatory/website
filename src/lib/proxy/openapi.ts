@@ -31,12 +31,12 @@ const JSON_TYPE = /^application\/json\s*(?:;|$)/i;
 
 type JsonObject = Record<string, unknown>;
 
-type OpenApiDocument = JsonObject & {
+export type OpenApiDocument = JsonObject & {
     paths: JsonObject;
     components?: JsonObject & { schemas?: JsonObject };
 };
 
-const isDocument = (value: unknown): value is OpenApiDocument => {
+export const isDocument = (value: unknown): value is OpenApiDocument => {
     const document = asRecord(value);
 
     return (
@@ -172,6 +172,25 @@ const keptSchemas = (schemas: JsonObject, root: unknown): JsonObject => {
     return Object.fromEntries(Object.entries(schemas).filter(([name]) => found.has(name)));
 };
 
+// `document`'s component schemas cut to those the rest of `document` reaches.
+const withKeptSchemas = (document: OpenApiDocument): OpenApiDocument => {
+    if (!document.components?.schemas) {
+        return document;
+    }
+
+    const { schemas, ...others } = document.components;
+
+    return {
+        ...document,
+        components: {
+            ...document.components,
+            // Every member the document keeps counts as a root (the paths,
+            // webhooks, the other components), whatever dfo-apis adds later.
+            schemas: keptSchemas(schemas, { ...document, components: others }),
+        },
+    };
+};
+
 // How a call names its API key (src/lib/proxy/apiKey). A key is optional, so
 // the document's `security` leads with the empty requirement.
 const KEY_SECURITY_SCHEMES = {
@@ -204,17 +223,7 @@ export const publicOpenApi = (document: OpenApiDocument): OpenApiDocument => {
     // some generators to `//api/v1/...`.
     delete out.servers;
 
-    if (out.components?.schemas) {
-        const { schemas, ...others } = out.components;
-
-        out.components = {
-            ...out.components,
-            // Every member the document keeps counts as a root (the paths,
-            // webhooks, the other components), whatever dfo-apis adds later.
-            schemas: keptSchemas(schemas, { ...out, components: others }),
-        };
-    }
-
+    out.components = withKeptSchemas(out).components;
     out.components = {
         ...out.components,
         securitySchemes: {
@@ -225,6 +234,44 @@ export const publicOpenApi = (document: OpenApiDocument): OpenApiDocument => {
     out.security ??= [{}, { ApiKeyBearer: [] }, { ApiKeyHeader: [] }];
 
     return out;
+};
+
+// The keys of a path item that hold an operation (OpenAPI 3.2 adds `query`).
+const OPERATION_KEYS = new Set([
+    'get',
+    'put',
+    'post',
+    'delete',
+    'options',
+    'head',
+    'patch',
+    'trace',
+    'query',
+]);
+
+/**
+ * `document` cut to the operation `method` at `path`: that path item with its
+ * shared members and only that operation, no webhooks, and the component
+ * schemas it reaches. A docs API reference page carries this in its props
+ * instead of the whole document (about 700 KB).
+ */
+export const operationDocument = (
+    document: OpenApiDocument,
+    path: string,
+    method: string,
+): OpenApiDocument => {
+    const item = asRecord(document.paths[path]) ?? {};
+    const shared = Object.fromEntries(
+        Object.entries(item).filter(([key]) => !OPERATION_KEYS.has(key)),
+    );
+    const out: OpenApiDocument = {
+        ...document,
+        paths: { [path]: { ...shared, [method]: item[method] } },
+    };
+
+    delete out.webhooks;
+
+    return withKeptSchemas(out);
 };
 
 /**

@@ -1,5 +1,6 @@
 import { initAdvancedSearch, type AdvancedIndex } from 'fumadocs-core/search/server';
 
+import type { ApiOperation } from '../reference/reference.ts';
 import type { DocsCorpus, DocsSourcePage } from '../source/source.ts';
 
 import { EXCERPT_LENGTH, excerptOf, headingPaths, passageText } from './text.ts';
@@ -8,9 +9,12 @@ import { EXCERPT_LENGTH, excerptOf, headingPaths, passageText } from './text.ts'
  * Docs search over one corpus: Fumadocs' search server (an in-memory
  * zbsearch index of page titles, headings and passages) built from every
  * page's structured data, with each passage cleaned to prose (passageText).
- * One index is built per corpus object and kept while that object lives, so
- * a corpus that docsCorpus() swaps for a new version gets a new index on its
- * first search, and the old one goes with the old corpus.
+ * The API reference's operations join the index as one page each, with
+ * their method, path, summary and description. One index is built per
+ * corpus object and operation list, and kept while both live, so a corpus
+ * that docsCorpus() swaps for a new version, or a reference rebuilt from a
+ * new API document, gets a new index on its first search, and the old one
+ * goes with the old objects.
  */
 
 /** One matched section of a page. */
@@ -40,7 +44,8 @@ export type DocsSearchResult = {
 };
 
 type PageEntry = {
-    page: DocsSourcePage;
+    title: string;
+    url: string;
     section: string | null;
     /** Heading text by heading id. */
     headings: Map<string, string>;
@@ -66,7 +71,12 @@ export const MAX_SECTIONS = 3;
 const HITS_PER_PAGE = 2 * MAX_SECTIONS;
 const RECORDS_PER_PAGE = HITS_PER_PAGE + 1;
 
-const indexes = new WeakMap<DocsCorpus, Promise<CorpusIndex>>();
+/** The section the API reference's operations list under. */
+export const API_SEARCH_SECTION = 'Reference';
+
+const NO_OPERATIONS: readonly ApiOperation[] = [];
+
+const indexes = new WeakMap<DocsCorpus, WeakMap<readonly ApiOperation[], Promise<CorpusIndex>>>();
 
 const pageIndex = async (
     corpus: DocsCorpus,
@@ -104,7 +114,8 @@ const pageIndex = async (
             structuredData: { headings, contents },
         },
         entry: {
-            page,
+            title: page.data.title,
+            url: page.url,
             section: trail[1]?.title ?? null,
             headings: new Map(headings.map(({ id, content }) => [id, content])),
             paths: headingPaths(page.data.content, headings),
@@ -114,10 +125,44 @@ const pageIndex = async (
     };
 };
 
-const buildIndex = async (corpus: DocsCorpus): Promise<CorpusIndex> => {
-    const built = await Promise.all(
-        corpus.source.getPages().map((page) => pageIndex(corpus, page)),
-    );
+// An operation's page: its title, then its method and path and its
+// description as passages above the first heading.
+const operationIndex = (operation: ApiOperation): { index: AdvancedIndex; entry: PageEntry } => {
+    const signature = `${operation.method.toUpperCase()} ${operation.path}`;
+    const description = passageText(operation.description ?? '');
+    const contents = [signature, description]
+        .filter(Boolean)
+        .map((content) => ({ heading: undefined, content }));
+
+    return {
+        index: {
+            id: operation.url,
+            title: operation.title,
+            description: description || undefined,
+            url: operation.url,
+            breadcrumbs: [API_SEARCH_SECTION, 'API', operation.surface],
+            structuredData: { headings: [], contents },
+        },
+        entry: {
+            title: operation.title,
+            url: operation.url,
+            section: API_SEARCH_SECTION,
+            headings: new Map(),
+            paths: new Map(),
+            firstPassage: new Map([['', signature]]),
+            description: description || signature,
+        },
+    };
+};
+
+const buildIndex = async (
+    corpus: DocsCorpus,
+    operations: readonly ApiOperation[],
+): Promise<CorpusIndex> => {
+    const built = [
+        ...(await Promise.all(corpus.source.getPages().map((page) => pageIndex(corpus, page)))),
+        ...operations.map(operationIndex),
+    ];
     const server = initAdvancedSearch({
         indexes: built.map(({ index }) => index),
         search: { groupBy: { properties: ['page_id'], maxResult: HITS_PER_PAGE } },
@@ -129,20 +174,38 @@ const buildIndex = async (corpus: DocsCorpus): Promise<CorpusIndex> => {
 
     return {
         search: server.search,
-        pages: new Map(built.map(({ entry }) => [entry.page.url, entry])),
+        pages: new Map(built.map(({ entry }) => [entry.url, entry])),
     };
 };
 
-/** The search index of `corpus`, built on first use and kept with the corpus object. */
-export const docsSearchIndex = (corpus: DocsCorpus): Promise<CorpusIndex> => {
-    let index = indexes.get(corpus);
+/**
+ * The search index of `corpus` and the API reference's `operations`, built
+ * on first use and kept with the two objects.
+ */
+export const docsSearchIndex = (
+    corpus: DocsCorpus,
+    operations: readonly ApiOperation[] = NO_OPERATIONS,
+): Promise<CorpusIndex> => {
+    let byOperations = indexes.get(corpus);
+
+    if (!byOperations) {
+        byOperations = new WeakMap();
+        indexes.set(corpus, byOperations);
+    }
+
+    const kept = byOperations;
+    // Every empty list shares one index.
+    const key = operations.length > 0 ? operations : NO_OPERATIONS;
+    let index = kept.get(key);
 
     if (!index) {
-        index = buildIndex(corpus);
-        indexes.set(corpus, index);
-        index.catch(() => {
-            if (indexes.get(corpus) === index) {
-                indexes.delete(corpus);
+        const built = buildIndex(corpus, key);
+
+        index = built;
+        kept.set(key, built);
+        built.catch(() => {
+            if (kept.get(key) === built) {
+                kept.delete(key);
             }
         });
     }
@@ -188,14 +251,16 @@ const fallbackText = (entry: PageEntry, anchor: string): string => {
  * matched passage gives its excerpt and heading path; a matched heading gives
  * the heading and the first passage under it; a matched title gives the
  * description or the first passage. A heading and a passage under it make one
- * section, shown with the passage's text.
+ * section, shown with the passage's text. `operations` are the API
+ * reference's, searched beside the corpus.
  */
 export const searchDocs = async (
     corpus: DocsCorpus,
     query: string,
     limit: number,
+    operations: readonly ApiOperation[] = NO_OPERATIONS,
 ): Promise<DocsSearchResult[]> => {
-    const { search, pages } = await docsSearchIndex(corpus);
+    const { search, pages } = await docsSearchIndex(corpus, operations);
     const records = await search(query, { limit: limit * RECORDS_PER_PAGE });
     const results: DocsSearchResult[] = [];
     let current: { entry: PageEntry; hits: (typeof records)[number][] } | undefined;
@@ -206,7 +271,6 @@ export const searchDocs = async (
         }
 
         const { entry, hits } = current;
-        const { page } = entry;
         // The best-ranked text hit under an anchor gives its excerpt; a
         // heading hit holds its slot until a passage arrives.
         const byAnchor = new Map<string, { text: string; passage: boolean }>();
@@ -234,7 +298,7 @@ export const searchDocs = async (
         const sections = [...byAnchor]
             .slice(0, MAX_SECTIONS)
             .map(([anchor, { text }]): DocsSearchSection => ({
-                url: anchor ? `${page.url}#${anchor}` : page.url,
+                url: anchor ? `${entry.url}#${anchor}` : entry.url,
                 path: entry.paths.get(anchor) ?? [],
                 excerpt: excerptOf(text || fallbackText(entry, anchor), query, EXCERPT_LENGTH),
             }));
@@ -242,9 +306,9 @@ export const searchDocs = async (
         const bestAnchor = best ? anchorOf(best.url) : '';
 
         results.push({
-            title: page.data.title,
-            url: best?.url ?? page.url,
-            twin: `${page.url}.md`,
+            title: entry.title,
+            url: best?.url ?? entry.url,
+            twin: `${entry.url}.md`,
             section: entry.section,
             heading: entry.headings.get(bestAnchor) ?? null,
             excerpt: best?.excerpt ?? '',

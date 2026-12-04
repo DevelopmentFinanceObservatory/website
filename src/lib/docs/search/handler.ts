@@ -1,6 +1,7 @@
 import { LIMIT_TIER_HEADER } from '../../proxy/access.ts';
 import { rateLimitedProblem, requestInvalidProblem } from '../../proxy/problem.ts';
 import { rateHeaders, type RateVerdict } from '../../proxy/rateHeaders.ts';
+import type { ApiOperation } from '../reference/reference.ts';
 import type { DocsCorpus } from '../source/source.ts';
 
 import { searchDocs, type DocsSearchResult } from './search.ts';
@@ -29,6 +30,8 @@ export type DocsSearchResponse = {
 
 export type DocsSearchDeps = {
     corpus: () => Promise<DocsCorpus>;
+    /** The API reference's operations to search beside the corpus; none when absent. */
+    operations?: () => readonly ApiOperation[];
     /** Count one call from the request's caller and give the verdict. */
     hit: (request: Request) => Promise<RateVerdict>;
 };
@@ -66,7 +69,7 @@ const answer = async (request: Request, deps: DocsSearchDeps): Promise<Response>
     const body: DocsSearchResponse = {
         query,
         version: corpus.version,
-        results: await searchDocs(corpus, query, limit),
+        results: await searchDocs(corpus, query, limit, deps.operations?.()),
     };
 
     return Response.json(body, { headers: { 'Cache-Control': 'no-store' } });
