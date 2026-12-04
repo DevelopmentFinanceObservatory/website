@@ -8,9 +8,10 @@ import { SEARCH_API_SURFACES } from './surfaces.ts';
  *
  * A path under one of SEARCH_API_SURFACES moves from /api/<surface>/* to the
  * site's public /api/v1/<surface>/*, and /codes/* (src/app/codes) keeps its
- * address. Every other path is dropped: the skills API and the rest of the
- * presentation API, which the site does not proxy. The component schemas
- * only those paths used go with them.
+ * address. The same mapping rewrites `/api/<surface>/...` mentions in
+ * description and summary strings. Every other path is dropped: the skills
+ * API and the rest of the presentation API, which the site does not proxy.
+ * The component schemas only those paths used go with them.
  * The document carries no `servers`, so a client generated from it calls the
  * host that served it, whichever environment that is. It declares the
  * optional API key as a security scheme (bearer and X-API-Key), and as the
@@ -30,12 +31,12 @@ const JSON_TYPE = /^application\/json\s*(?:;|$)/i;
 
 type JsonObject = Record<string, unknown>;
 
-type OpenApiDocument = JsonObject & {
+export type OpenApiDocument = JsonObject & {
     paths: JsonObject;
     components?: JsonObject & { schemas?: JsonObject };
 };
 
-const isDocument = (value: unknown): value is OpenApiDocument => {
+export const isDocument = (value: unknown): value is OpenApiDocument => {
     const document = asRecord(value);
 
     return (
@@ -56,6 +57,70 @@ export const publicPath = (path: string): string | undefined => {
     );
 
     return surface ? `/api/v1${path.slice('/api'.length)}` : undefined;
+};
+
+// A mention of a dfo-apis path in prose, such as `POST /api/graph/node/{id}`.
+const PATH_MENTION = /(?<![\w.-])\/api\/[\w{}/-]+/g;
+
+// Keys whose string value is prose, and keys whose subtree holds sample data.
+const PROSE_KEYS = new Set(['description', 'summary']);
+const SAMPLE_KEYS = new Set(['example', 'examples', 'default', 'enum', 'const']);
+// Keys whose object value maps names (properties, response codes, media
+// types) to nodes, so a name such as `description` is not a keyword there.
+const NAME_MAPS = new Set([
+    'properties',
+    'patternProperties',
+    'schemas',
+    '$defs',
+    'definitions',
+    'responses',
+    'content',
+    'headers',
+    'links',
+    'callbacks',
+    'webhooks',
+    'securitySchemes',
+    'requestBodies',
+]);
+
+const mapProse = (node: unknown, isNameMap = false): unknown => {
+    if (Array.isArray(node)) {
+        return node.map((item) => mapProse(item));
+    }
+
+    const record = asRecord(node);
+
+    if (record === undefined) {
+        return node;
+    }
+
+    return Object.fromEntries(
+        Object.entries(record).map(([key, value]) => {
+            if (isNameMap) {
+                return [key, mapProse(value)];
+            }
+
+            if (SAMPLE_KEYS.has(key)) {
+                return [key, value];
+            }
+
+            if (PROSE_KEYS.has(key) && typeof value === 'string') {
+                return [
+                    key,
+                    value.replace(PATH_MENTION, (mention) => publicPath(mention) ?? mention),
+                ];
+            }
+
+            return [key, mapProse(value, NAME_MAPS.has(key))];
+        }),
+    );
+};
+
+/** `document` with every description and summary naming a published path at its public address. */
+const withPublicProse = (document: OpenApiDocument): OpenApiDocument => {
+    const mapped = asRecord(mapProse(document));
+
+    return mapped !== undefined && isDocument(mapped) ? mapped : document;
 };
 
 // A $ref's schema name: a URI fragment holding a JSON pointer (RFC 6901). A
@@ -107,6 +172,25 @@ const keptSchemas = (schemas: JsonObject, root: unknown): JsonObject => {
     return Object.fromEntries(Object.entries(schemas).filter(([name]) => found.has(name)));
 };
 
+// `document`'s component schemas cut to those the rest of `document` reaches.
+const withKeptSchemas = (document: OpenApiDocument): OpenApiDocument => {
+    if (!document.components?.schemas) {
+        return document;
+    }
+
+    const { schemas, ...others } = document.components;
+
+    return {
+        ...document,
+        components: {
+            ...document.components,
+            // Every member the document keeps counts as a root (the paths,
+            // webhooks, the other components), whatever dfo-apis adds later.
+            schemas: keptSchemas(schemas, { ...document, components: others }),
+        },
+    };
+};
+
 // How a call names its API key (src/lib/proxy/apiKey). A key is optional, so
 // the document's `security` leads with the empty requirement.
 const KEY_SECURITY_SCHEMES = {
@@ -133,23 +217,13 @@ export const publicOpenApi = (document: OpenApiDocument): OpenApiDocument => {
             return kept ? [[kept, item]] : [];
         }),
     );
-    const out: OpenApiDocument = { ...document, paths };
+    const out: OpenApiDocument = withPublicProse({ ...document, paths });
 
     // An upstream `servers` names dfo-apis's host, and a relative "/" leads
     // some generators to `//api/v1/...`.
     delete out.servers;
 
-    if (document.components?.schemas) {
-        const { schemas, ...others } = document.components;
-
-        out.components = {
-            ...document.components,
-            // Every member the document keeps counts as a root (the paths,
-            // webhooks, the other components), whatever dfo-apis adds later.
-            schemas: keptSchemas(schemas, { ...out, components: others }),
-        };
-    }
-
+    out.components = withKeptSchemas(out).components;
     out.components = {
         ...out.components,
         securitySchemes: {
@@ -160,6 +234,44 @@ export const publicOpenApi = (document: OpenApiDocument): OpenApiDocument => {
     out.security ??= [{}, { ApiKeyBearer: [] }, { ApiKeyHeader: [] }];
 
     return out;
+};
+
+// The keys of a path item that hold an operation (OpenAPI 3.2 adds `query`).
+const OPERATION_KEYS = new Set([
+    'get',
+    'put',
+    'post',
+    'delete',
+    'options',
+    'head',
+    'patch',
+    'trace',
+    'query',
+]);
+
+/**
+ * `document` cut to the operation `method` at `path`: that path item with its
+ * shared members and only that operation, no webhooks, and the component
+ * schemas it reaches. A docs API reference page carries this in its props
+ * instead of the whole document (about 700 KB).
+ */
+export const operationDocument = (
+    document: OpenApiDocument,
+    path: string,
+    method: string,
+): OpenApiDocument => {
+    const item = asRecord(document.paths[path]) ?? {};
+    const shared = Object.fromEntries(
+        Object.entries(item).filter(([key]) => !OPERATION_KEYS.has(key)),
+    );
+    const out: OpenApiDocument = {
+        ...document,
+        paths: { [path]: { ...shared, [method]: item[method] } },
+    };
+
+    delete out.webhooks;
+
+    return withKeptSchemas(out);
 };
 
 /**
