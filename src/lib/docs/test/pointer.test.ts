@@ -35,6 +35,7 @@ const { docsSearchIndex } = await import('@/lib/docs/search/search');
 const { openDocsBucket } = await import('@/lib/docs/source/bucket');
 const { createDocsPointer, CHECK_INTERVAL_MS } = await import('@/lib/docs/source/pointer');
 const { unpackCorpusArchive } = await import('@/lib/docs/source/archive');
+const { createDocsCorpusHandler, pointerStatus } = await import('@/lib/docs/source/corpusStatus');
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures/corpus');
 const V1 = '20261203T090000Z-4c73448';
@@ -517,6 +518,90 @@ test('a refused archive is not downloaded again, and each check logs its refusal
     await pointer.check();
     assert.equal((await pointer.current()).version, V2);
     assert.equal(refusals(lines).length, 5);
+});
+
+/** GET /api/docs/corpus over `pointer`: its status code and body. */
+const probe = async (pointer: Setup['pointer']) => {
+    const response = await createDocsCorpusHandler(() => pointerStatus(pointer))();
+
+    return {
+        status: response.status,
+        cache: response.headers.get('cache-control'),
+        body: (await response.json()) as Record<string, unknown>,
+    };
+};
+
+test('the corpus probe awaits a due check, so a new version is live before it answers', async (t) => {
+    const { publish, pointer, clock } = setup(t);
+
+    publish(V1, tarGz(corpusEntries(V1)));
+    assert.deepEqual(await probe(pointer), {
+        status: 200,
+        cache: 'no-store',
+        body: { live_version: V1, pointer_version: V1, fallback: false },
+    });
+
+    publish(V2, tarGz(corpusEntries(V2)));
+    clock.now += CHECK_INTERVAL_MS;
+
+    assert.deepEqual((await probe(pointer)).body, {
+        live_version: V2,
+        pointer_version: V2,
+        fallback: false,
+    });
+});
+
+test('the corpus probe reads nothing from the bucket inside the check interval', async (t) => {
+    let reads = 0;
+    let dir = '';
+    const { publish, pointer, clock, bucketDir } = setup(t, {
+        read: (name, max) => {
+            reads += 1;
+
+            return openDocsBucket(`file://${dir}`).read(name, max);
+        },
+    });
+
+    dir = bucketDir;
+    publish(V1, tarGz(corpusEntries(V1)));
+    await probe(pointer);
+
+    const afterLoad = reads;
+
+    publish(V2, tarGz(corpusEntries(V2)));
+    clock.now += CHECK_INTERVAL_MS - 1;
+
+    for (let call = 0; call < 3; call += 1) {
+        assert.equal((await probe(pointer)).body.live_version, V1);
+    }
+
+    assert.equal(reads, afterLoad);
+});
+
+test('the corpus probe answers 503 while current.json names a refused version, logging it at each due call', async (t) => {
+    const { publish, pointer, clock, lines } = setup(t);
+
+    publish(V1, tarGz(corpusEntries(V1)));
+    await probe(pointer);
+    publish(V2, tarGz(corpusEntries(V2)), { sha256: '0'.repeat(64) });
+
+    for (const expected of [1, 2]) {
+        clock.now += CHECK_INTERVAL_MS;
+        assert.deepEqual(await probe(pointer), {
+            status: 503,
+            cache: 'no-store',
+            body: { live_version: V1, pointer_version: V2, fallback: true },
+        });
+        assert.equal(refusals(lines).length, expected);
+    }
+
+    // Inside the interval: the same answer, and no new line.
+    assert.equal((await probe(pointer)).status, 503);
+    assert.equal(refusals(lines).length, 2);
+
+    publish(V2, tarGz(corpusEntries(V2)));
+    clock.now += CHECK_INTERVAL_MS;
+    assert.equal((await probe(pointer)).status, 200);
 });
 
 test('a failure to read the archive does not refuse its version', async (t) => {

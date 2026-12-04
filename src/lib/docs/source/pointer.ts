@@ -117,11 +117,29 @@ export type DocsPointerOptions = {
     log?: (line: Record<string, unknown>) => void;
 };
 
+/** What the site serves against what current.json names. */
+export type DocsCorpusStatus = {
+    /** The version the site serves, or null when it has none. */
+    live_version: string | null;
+    /** The version current.json named at the last check, or null when it
+     *  could not be read (or in DOCS_CORPUS_DIR mode, which has no pointer). */
+    pointer_version: string | null;
+    /** True when the site serves a version other than the one current.json
+     *  names: it refused that version, or could not read the pointer. */
+    fallback: boolean;
+};
+
 export type DocsPointer = {
     /** The live corpus, after a check when none is live yet. */
     current: () => Promise<DocsCorpus>;
     /** Runs a check now, or joins the one running. Never rejects. */
     check: () => Promise<void>;
+    /** Joins the running check, or runs one when the check interval has
+     *  passed since the last; otherwise does nothing, so calls inside the
+     *  interval read nothing from the bucket. Never rejects. */
+    refresh: () => Promise<void>;
+    /** The state after the last check. */
+    status: () => DocsCorpusStatus;
     /** The object prefix of the live version's `files/`, after a check when
      *  none is live yet. */
     files: () => Promise<string>;
@@ -154,6 +172,9 @@ export const createDocsPointer = ({
     log = logLine,
 }: DocsPointerOptions): DocsPointer => {
     let live: Live | undefined;
+    // The version current.json named at the last check; null until a check
+    // reads it, and after one that cannot.
+    let pointerVersion: string | null = null;
     let checkedAt = Number.NEGATIVE_INFINITY;
     let running: Promise<void> | undefined;
     // The archives refused for their content, by SHA-256, with the reason.
@@ -301,7 +322,9 @@ export const createDocsPointer = ({
         try {
             raw = await readPointer();
             pointer = pointerSchema.parse(raw);
+            pointerVersion = pointer.version;
         } catch (error) {
+            pointerVersion = null;
             refuse('pointer', undefined, reasonOf(error));
             await fallBack(raw, started);
 
@@ -388,8 +411,19 @@ export const createDocsPointer = ({
         return live;
     };
 
+    const refresh = (): Promise<void> =>
+        running ?? (now() - checkedAt >= intervalMs ? check() : Promise.resolve());
+
+    const status = (): DocsCorpusStatus => ({
+        live_version: live?.corpus.version ?? null,
+        pointer_version: pointerVersion,
+        fallback: live !== undefined && live.corpus.version !== pointerVersion,
+    });
+
     return {
         check,
+        refresh,
+        status,
         current: async () => (await currentLive()).corpus,
         files: async () => (await currentLive()).files,
     };

@@ -49,7 +49,11 @@ const octal = (header: Buffer, start: number, length: number): number => {
     const digits = field(header, start, length).trim();
 
     if (!/^[0-7]*$/.test(digits)) {
-        throw new CorpusArchiveError(`a tar header holds a malformed number: ${digits}`);
+        // The field's offset in the header, since its bytes may be binary
+        // and the reason reaches the log on every pointer check.
+        throw new CorpusArchiveError(
+            `a tar header holds a malformed number in the field at byte ${start}`,
+        );
     }
 
     return digits ? Number.parseInt(digits, 8) : 0;

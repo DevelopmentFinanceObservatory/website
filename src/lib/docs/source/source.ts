@@ -21,7 +21,8 @@ import {
 
 import { openDocsBucket, type DocsBucket } from './bucket.ts';
 import { ESSAYS_PATH, essaysPublished } from './essays.ts';
-import { createDocsPointer, type DocsPointer } from './pointer.ts';
+import { pointerStatus } from './corpusStatus.ts';
+import { createDocsPointer, type DocsCorpusStatus, type DocsPointer } from './pointer.ts';
 import { renderCorpusPages, type PageRenderer } from './prerender.ts';
 import {
     remarkAddress,
@@ -510,4 +511,28 @@ export const docsTwin = (page: DocsSourcePage, tree?: PageTree.Root): string => 
             : '';
 
     return list ? `${twin.trimEnd()}\n\n${list}\n` : twin;
+};
+
+/** The corpus the site serves against the one current.json names
+ *  (DocsCorpusStatus), after the pointer's check when one is due or running
+ *  (refresh). In DOCS_CORPUS_DIR mode the directory's version, with no
+ *  pointer; with no corpus set, or one that fails to open, no live version. */
+export const docsCorpusStatus = async (): Promise<DocsCorpusStatus> => {
+    const setting = docsCorpusSetting();
+    const none = { live_version: null, pointer_version: null, fallback: false };
+
+    if (!setting) {
+        return none;
+    }
+
+    if ('bucket' in setting) {
+        return pointerStatus(servedBucket(setting.bucket).pointer);
+    }
+
+    try {
+        return { ...none, live_version: (await docsCorpus()).version };
+    } catch {
+        // The 503 reports it; the docs pages surface the error itself.
+        return none;
+    }
 };
