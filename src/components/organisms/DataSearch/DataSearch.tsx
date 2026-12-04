@@ -65,6 +65,7 @@ import {
     type VersionLinkResult,
 } from '@/lib/search/searchClient';
 import { searchSharePart } from '@/lib/search/searchShareRequest';
+import { candidatePickEntry } from '@/lib/search/datasetEntries';
 import { REFINE_ANCHOR, revealThenOpen, tokenAnchor } from '@/lib/search/menuReveal';
 import { changeTarget, sameMenuChanges, type MenuChanges } from '@/lib/search/refineMenu';
 import {
@@ -256,6 +257,7 @@ const DataSearch = ({
         editMeasure,
         editDatasetOption,
         editPostInFlight,
+        editable,
         editParsed,
         editShared,
         editFacet,
@@ -269,7 +271,10 @@ const DataSearch = ({
 
     // Refine's one list and one open state: the heading's departures open it
     // at an entry, and the actions row's Refine button lists it.
-    const refine = answerRefineItems({ response, parts, optionsBySpec, entityOptionsBySpec });
+    // A run that cannot post an edit (`editable`) offers none.
+    const refine = editable
+        ? answerRefineItems({ response, parts, optionsBySpec, entityOptionsBySpec })
+        : [];
     const [refineOpen, setRefineOpen] = useState<RefineOpen | null>(null);
 
     // The heading's open token menu, and the menus it last drew with the
@@ -1565,6 +1570,7 @@ const DataSearch = ({
                                     placeOptionsBySpec={placeOptionsBySpec}
                                     baseStreamOpen={phase === 'loading'}
                                     editPostInFlight={editPostInFlight}
+                                    editable={editable}
                                     onEditSlot={editSlot}
                                     onEditEntity={editEntity}
                                     onEditWindow={editWindow}
@@ -1685,6 +1691,7 @@ const DataSearch = ({
                                     onEditParsed={editParsed}
                                     onPickDatasetOption={editDatasetOption}
                                     editPostInFlight={editPostInFlight}
+                                    editable={editable}
                                     onStudio={studioClick}
                                     question={query}
                                 />
@@ -1695,6 +1702,9 @@ const DataSearch = ({
                                     key={part.index}
                                     part={part.part}
                                     prefix={parts.length > 1 ? part.variableText : null}
+                                    canPick={(spec) =>
+                                        editable && candidatePickEntry(part, spec) !== null
+                                    }
                                     onPick={(spec) => {
                                         startAction()({
                                             action: 'pick_reading',

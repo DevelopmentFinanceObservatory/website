@@ -186,6 +186,7 @@ test("a definite part shares its Spec's groups beside the identity, and null whe
         operations: response.operations,
         assumptions: response.assumptions ?? null,
         definition: spec.definition,
+        entry: null,
     });
     assert.equal(
         searchSharePart({
@@ -195,6 +196,44 @@ test("a definite part shares its Spec's groups beside the identity, and null whe
         null,
     );
     assert.ok(readSearchShareRequest({ mode: 'live', query: 'aid', parts: [shared] }));
+});
+
+test('a definite part shares its own identity entry, which the request reads, and refuses a malformed one', () => {
+    const response = definite(resolution(fixtures['definite-rank-operation']).parts[0]);
+    const entry = {
+        entry_kind: 'identity' as const,
+        variable_text: 'aid',
+        identity: response.spec.identity!,
+        asked: { window: 'latest', excluded_datasets: ['dataset/IATI'] },
+        excluded_sources: ['provenance/IATI'],
+    };
+    const shared = searchSharePart({
+        index: 0,
+        variableText: response.variable_text ?? null,
+        part: { ...response, entry },
+        hydratedSpec: response.spec,
+        observationsPending: false,
+        phase: 'done',
+        editError: null,
+    });
+    const withEntry = (value: unknown) => ({
+        mode: 'live',
+        query: 'aid',
+        parts: [{ ...shared, entry: value }],
+    });
+
+    assert.equal(shared.entry, entry);
+    assert.deepEqual(readSearchShareRequest(withEntry(entry))?.parts[0].entry, entry);
+    assert.ok(readSearchShareRequest(withEntry(null)));
+    for (const malformed of [
+        { ...entry, entry_kind: 'candidates' },
+        { ...entry, identity: { ...entry.identity, entity_groups: null } },
+        { ...entry, variable_text: undefined },
+        { ...entry, assumptions: [{ kind: 'unknown_kind', binding_ref: '', text: 'x' }] },
+        [entry],
+    ]) {
+        assert.equal(readSearchShareRequest(withEntry(malformed)), null);
+    }
 });
 
 test('an unknown mode, an empty query or no parts is refused', () => {

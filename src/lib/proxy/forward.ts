@@ -22,6 +22,7 @@ import {
     clientResponseHeaders,
     dropEncodedLength,
     pick,
+    PUBLIC_READ_CORS,
     upstreamRequestHeaders,
     type HeaderPass,
 } from './headers';
@@ -49,8 +50,8 @@ import { readVisitor, visitorLimitsOn } from './visitor';
 /**
  * The platform proxy: the DFO APIs and the MCP servers mirrored 1:1 under
  * the site's own domain, so one public host serves the browser and outside
- * callers alike (the engines ship no CORS headers, and the harness token
- * must not reach a client). An /api/*, /openapi.json or /mcp call, and a
+ * callers alike (most engine routes ship no CORS headers, and the harness
+ * token must not reach a client). An /api/*, /openapi.json or /mcp call, and a
  * /codes call the route forwards, is rate-limited per IP: /mcp and the
  * Datasets API's routes below /api/v1/datasets/ each on their own
  * allowance, the rest on 'api' (src/lib/proxy/rateLimit; the X-RateLimit-*
@@ -66,8 +67,10 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * the account's limit on that surface and against the account's daily quota,
  * or refused with a 401 when the key is not valid (src/lib/proxy/access). A
  * Datasets API read the edge cache answers never reaches the proxy, so it is
- * neither counted nor checked. On /mcp and on the
- * Studio route a key is ignored: the call is anonymous and counted by
+ * neither counted nor checked. A CORS preflight (an OPTIONS with Origin and
+ * Access-Control-Request-Method) that forward() counts spends the 'preflight'
+ * allowance of its address, apart from the call it clears, with no key,
+ * visitor or daily count. On /mcp and on the Studio route a key is ignored: the call is anonymous and counted by
  * address. The key is never forwarded, on any route, in any header or scheme.
  * dfo-apis gets no caller Authorization at all. A call is forwarded with its
  * method, query, body, content headers, user-agent, x-dfo-client and every
@@ -240,6 +243,11 @@ export type ForwardOptions = {
     // Runs after the rate limit and before the upstream call; a Response it
     // returns is the answer instead (the Studio's prompt allowance).
     admit?: () => Promise<Response | null>;
+    // Whether the call is a read any origin may make (the Graph route's GET or
+    // HEAD of a PUBLIC_GRAPH_PATHS path): the proxy's own answers to it, a
+    // refusal or an unreachable upstream, carry PUBLIC_READ_CORS. The
+    // upstream's answers carry the CORS headers it sends.
+    publicRead?: boolean;
     // Reshapes the upstream response before it is relayed (/openapi.json's
     // public document). A throw, such as a body that fails while it is read,
     // answers as an unreachable upstream.
@@ -309,6 +317,21 @@ const withTier = (refusal: Response, { tier }: Access): Response => {
     });
 };
 
+/** `answer`, which the proxy made itself, with PUBLIC_READ_CORS added. */
+const withPublicCors = (answer: Response): Response => {
+    const headers = new Headers(answer.headers);
+
+    for (const [name, value] of Object.entries(PUBLIC_READ_CORS)) {
+        headers.set(name, value);
+    }
+
+    return new Response(answer.body, {
+        status: answer.status,
+        statusText: answer.statusText,
+        headers,
+    });
+};
+
 const KEYED_CACHE = 'private, no-store';
 const CREDENTIAL_VARY = ['Authorization', 'X-API-Key'];
 
@@ -371,23 +394,37 @@ export const cacheForCaller = (request: Headers, response: Headers): boolean => 
  * Cache-Control itself and then applies the rule (cacheForCaller).
  */
 export const relay = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
+    // An answer the proxy makes itself, rather than relays.
+    const own = (answer: Response): Response =>
+        options.publicRead ? withPublicCors(answer) : answer;
+    // A CORS preflight (an OPTIONS that carries both Origin and
+    // Access-Control-Request-Method) spends the 'preflight' allowance, so it
+    // cannot spend the last call of the allowance of the read it clears, and it
+    // goes upstream with no body. Any other OPTIONS counts on its surface and
+    // is forwarded as it came.
+    const isPreflight =
+        req.method === 'OPTIONS' &&
+        req.headers.has('origin') &&
+        req.headers.has('access-control-request-method');
+    const surface: Surface | undefined =
+        options.surface !== undefined && isPreflight ? 'preflight' : options.surface;
     // Who the caller is and whether it is within its allowance, decided once.
-    const honorsKeys = options.counted === undefined && surfaceHonorsKeys(options.surface);
+    const honorsKeys = options.counted === undefined && surfaceHonorsKeys(surface);
     const keysOn = keysEnabled();
     const access: Access =
         options.counted ??
         (await decideAccess(accessDeps, {
-            surface: options.surface,
+            surface,
             keys: honorsKeys && keysOn,
             headers: req.headers,
             ip: clientIp(req),
             daily: true,
         }));
 
-    logKeyUse(options.surface, access);
+    logKeyUse(surface, access);
 
     if (access.refusal) {
-        return access.refusal;
+        return own(access.refusal);
     }
 
     const limitHeaders = limitHeadersOf(access);
@@ -395,7 +432,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     const refusal = await options.admit?.();
 
     if (refusal) {
-        return withTier(refusal, access);
+        return own(withTier(refusal, access));
     }
 
     const headers = upstreamRequestHeaders(req.headers, new Headers(), options.pass?.request);
@@ -429,7 +466,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         setAccount(headers, await options.account?.());
     }
 
-    const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+    const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && !isPreflight;
     const streamed = hasBody && options.body === undefined;
     let upstream: Response;
 
@@ -449,7 +486,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     } catch {
         // No response, so the upstream is taken not to have received the
         // call: a connection reset after the body went out reads the same.
-        return unreachableProblem(options.unreachable, limitHeaders);
+        return own(unreachableProblem(options.unreachable, limitHeaders));
     }
 
     // The upstream answered `status`, so it received the call, and the
@@ -463,7 +500,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
             );
         }
 
-        return unreachableProblem(options.unreachable, limitHeaders, status);
+        return own(unreachableProblem(options.unreachable, limitHeaders, status));
     };
 
     if (options.rewrite) {

@@ -56,7 +56,7 @@ const verdict = (limit: number, used: number): RateVerdict => ({
 });
 
 const LIMITS: AnonymousLimits = {
-    address: { api: 120, datasets: 300, pin: 10, mcp: 300 },
+    address: { api: 120, datasets: 300, pin: 10, mcp: 300, preflight: 600 },
     cookieless: { api: 60, datasets: 300 },
     backstop: { api: 240, datasets: 600 },
     // Off here, so the per-minute tests see only the per-minute counts; the
