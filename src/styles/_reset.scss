@@ -1,40 +1,46 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-*,
-*::before,
-*::after {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-}
+// In the `reset` cascade layer, which every layered stylesheet outranks
+// (Tailwind and Fumadocs on /docs) and every unlayered site rule does too.
+// The docs stylesheet names `reset` first in the layer order.
 
-html {
-    text-size-adjust: 100%;
-    scroll-behavior: smooth;
+@layer reset {
+    *,
+    *::before,
+    *::after {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+    }
 
-    // Scroll anchoring corrects the scroll position when content shifts —
-    // with this many scroll-driven animations it causes occasional jumps.
-    overflow-anchor: none;
-}
+    html {
+        text-size-adjust: 100%;
+        scroll-behavior: smooth;
 
-body {
-    margin: 0;
-    color: var(--color-text);
-    background-color: var(--color-bg);
-}
+        // Scroll anchoring corrects the scroll position when content shifts —
+        // with this many scroll-driven animations it causes occasional jumps.
+        overflow-anchor: none;
+    }
 
-img {
-    max-width: 100%;
-    height: auto;
-    display: block;
-}
+    body {
+        margin: 0;
+        color: var(--color-text);
+        background-color: var(--color-bg);
+    }
 
-button,
-input {
-    font: inherit;
-}
+    img {
+        max-width: 100%;
+        height: auto;
+        display: block;
+    }
 
-a {
-    color: inherit;
+    button,
+    input {
+        font: inherit;
+    }
+
+    a {
+        color: inherit;
+    }
 }

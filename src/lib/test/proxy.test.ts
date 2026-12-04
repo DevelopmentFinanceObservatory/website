@@ -20,6 +20,8 @@ registerHooks({
 });
 
 process.env.CALLER_HMAC_KEY = 'test-caller-key';
+// The proxy reads only whether a corpus is set, so any value serves.
+process.env.DOCS_CORPUS_DIR = '/docs-corpus';
 
 const { config, proxy } = await import('../../proxy.ts');
 const { readVisitor } = await import('../proxy/visitor.ts');
@@ -34,7 +36,7 @@ test('the matcher runs on pages', () => {
         '/data?q=debt',
         '/graph-explorer',
         '/graph-explorer/seed',
-        '/docs/build/api-keys',
+        '/docs/build/keys-and-limits',
         '/studio/abc',
         '/s/abc',
         '/apiary',
@@ -137,4 +139,82 @@ test('a flagged Studio page answers 307 without the flag and sets the variant co
 
     assert.match(setCookie(local), /studio_variant=classic/);
     assert.doesNotMatch(setCookie(local), /studio_variant=[^,]*; Secure/i);
+});
+
+test('a docs page answers by Accept: Markdown is rewritten to the twin, every answer varies', () => {
+    const page = { 'sec-fetch-dest': 'document' };
+    const rewrite = (response: Response) => response.headers.get('x-middleware-rewrite');
+    const rows: [string, string | null, string | null, string[]][] = [
+        [
+            '/docs/build/keys-and-limits',
+            'text/markdown',
+            'https://developmentfinance.org/docs/build/keys-and-limits.md',
+            ['GET', 'HEAD'],
+        ],
+        [
+            '/docs',
+            'text/markdown, text/html;q=0.8',
+            'https://developmentfinance.org/docs.md',
+            ['GET'],
+        ],
+        ['/docs/build/keys-and-limits', 'text/html,*/*;q=0.8', null, ['GET']],
+        ['/docs', '*/*', null, ['GET']],
+        ['/docs', null, null, ['GET']],
+        ['/docs/build/keys-and-limits.md', 'text/markdown', null, ['GET']],
+        ['/docs/build.zip', 'text/markdown', null, ['GET']],
+    ];
+
+    for (const [path, accept, target, methods] of rows) {
+        for (const method of methods) {
+            const headers: Record<string, string> = accept ? { ...page, accept } : page;
+            const response = proxy(
+                new NextRequest(`https://developmentfinance.org${path}`, { method, headers }),
+            );
+
+            assert.equal(rewrite(response), target, `${method} ${path} ${accept}`);
+            assert.match(response.headers.get('vary') ?? '', /Accept/, path);
+        }
+    }
+
+    const post = proxy(
+        new NextRequest('https://developmentfinance.org/docs', {
+            method: 'POST',
+            headers: { accept: 'text/markdown' },
+        }),
+    );
+
+    assert.equal(rewrite(post), null);
+
+    const other = proxy(request('/about', { ...page, accept: 'text/markdown' }));
+
+    assert.equal(rewrite(other), null);
+    assert.equal(other.headers.get('vary'), null);
+});
+
+test('with no docs corpus set, a docs page answers 503 and other pages pass', (t) => {
+    const dir = process.env.DOCS_CORPUS_DIR;
+
+    // Next's testing import patches console.error into a call that throws
+    // outside a request, so the unconfigured line is caught here.
+    const logged = t.mock.method(console, 'error', () => {});
+
+    delete process.env.DOCS_CORPUS_DIR;
+    t.after(() => {
+        process.env.DOCS_CORPUS_DIR = dir;
+    });
+
+    for (const path of ['/docs', '/docs/build/keys-and-limits']) {
+        const response = proxy(request(path, { 'sec-fetch-dest': 'document' }));
+
+        assert.equal(response.status, 503, path);
+        assert.match(response.headers.get('cache-control') ?? '', /no-store/, path);
+    }
+
+    for (const path of ['/docs/status', '/about']) {
+        assert.equal(proxy(request(path)).headers.get('x-middleware-next'), '1', path);
+    }
+
+    const lines = logged.mock.calls.map((call) => JSON.parse(String(call.arguments[0])).message);
+
+    assert.deepEqual(lines, ['docs_corpus_unconfigured']);
 });

@@ -28,6 +28,7 @@ import {
 } from './headers';
 import { cacheLifetimes, createKeyVerifier } from './keyVerifier';
 import { keysEnabled } from './keysSwitch';
+import { DOCS_PLAYGROUND_SOURCE, isDocsPlaygroundCall, SOURCE_HEADER } from './playground';
 import { unreachableProblem } from './problem';
 import {
     admit,
@@ -110,10 +111,12 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * (src/lib/apisAuth matches on the target's origin), and names the caller in
  * x-dfo-caller and its surface in x-dfo-surface beside the
  * x-dfo-caller-principal secret (setApisCaller in src/lib/proxy/caller),
- * matched on the same origin. The caller is `ip:` and a digest of the
- * address, or `user:` and a digest of the account for a call with a valid
- * key. The other upstreams get none of them. A route names the caller to one
- * in x-dfo-caller and x-dfo-account instead.
+ * matched on the same origin. A call the docs playground built
+ * (src/lib/proxy/playground) also carries `x-dfo-source: docs-playground`.
+ * The caller is `ip:` and a digest of the address, or `user:` and a digest of
+ * the account for a call with a valid key. The other upstreams get none of
+ * them. A route names the caller to one in x-dfo-caller and x-dfo-account
+ * instead.
  *
  * The unversioned /api/search|datasets|graph|studio/* paths rewrite onto the
  * same handlers (next.config.ts), so both addresses answer alike.
@@ -454,6 +457,10 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
 
     if (apisTarget) {
         setApisCaller(headers, req.headers, undefined, accountName);
+
+        if (isDocsPlaygroundCall(req)) {
+            headers.set(SOURCE_HEADER, DOCS_PLAYGROUND_SOURCE);
+        }
     } else {
         setCaller(headers, options.caller);
         setAccount(headers, await options.account?.());

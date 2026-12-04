@@ -105,6 +105,50 @@ jobs:
                   PGPASSWORD: postgres
               run: pnpm test:studio-replay
 
+            # Every docs URL of the fixture corpus (e2e/docs/urls.test.ts),
+            # against the standalone server of the build above serving that
+            # corpus through DOCS_CORPUS_DIR. The published URL set is guarded
+            # in dfo-docs, whose publish refuses a version that drops a live
+            # page or a page in required-pages.yaml. The environment satisfies
+            # src/instrumentation.ts and reaches nothing: the search API and
+            # database addresses are a closed localhost port. The standalone
+            # server serves .next/static and public/ from beside it, as
+            # deploy/Dockerfile copies them.
+            - name: Docs URLs
+              run: |
+                  for dir in .next/static public; do
+                    if [ ! -e ".next/standalone/$dir" ]; then
+                      ln -s "$PWD/$dir" ".next/standalone/$dir"
+                    fi
+                  done
+
+                  origin=http://127.0.0.1:3100
+                  log="$RUNNER_TEMP/docs-site.log"
+                  NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=127.0.0.1 PORT=3100 \
+                    SEARCH_API_BASE=http://127.0.0.1:9 \
+                    DATABASE_URL=postgresql://docs:docs@127.0.0.1:9/docs \
+                    BETTER_AUTH_SECRET="$(openssl rand -base64 32)" BETTER_AUTH_URL="$origin" \
+                    API_KEYS_ENABLED=false VISITOR_LIMITS_ENABLED=false \
+                    DOCS_CORPUS_DIR="$PWD/src/lib/docs/test/fixtures/corpus" \
+                    node .next/standalone/server.js > "$log" 2>&1 &
+                  server=$!
+                  trap 'kill "$server"' EXIT
+
+                  for _ in $(seq 120); do
+                    if curl -sf -o /dev/null "$origin/docs"; then
+                      break
+                    fi
+                    sleep 0.5
+                  done
+
+                  if ! curl -sf -o /dev/null "$origin/docs"; then
+                    echo "::error::the standalone server did not serve /docs within 60 s."
+                    cat "$log"
+                    exit 1
+                  fi
+
+                  DOCS_E2E_BASE_URL="$origin" pnpm test:docs
+
             # dist/** is eslint-ignored (eslint.config.mjs), so this runs after
             # Lint rather than before it -- that ignore stays a convenience for
             # local developers, not a load-bearing ordering requirement for CI.

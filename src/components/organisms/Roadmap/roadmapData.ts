@@ -1,15 +1,14 @@
 /**
- * The Roadmap page content: the dfo-docs roadmap artefacts, pinned and
- * copied into src/content/dfo-docs by scripts/sync-dfo-docs.mjs — one index
- * (the tabs) and one file per track (its categories and entries). Read at
- * build time, so the page stays static; moving the pin is a re-run of the
- * script.
+ * The Roadmap page content: the dfo-docs roadmap, pinned and copied into
+ * src/content/roadmap by scripts/sync-roadmap.mjs: one index (the tabs) and
+ * one file per track (its categories and entries). Read at build time, so the
+ * page stays static; moving the pin is a re-run of the script.
  */
 
-import dataTrack from '@/content/dfo-docs/roadmap/data.json';
-import platformTrack from '@/content/dfo-docs/roadmap/platform.json';
-import aiToolsTrack from '@/content/dfo-docs/roadmap/ai-tools.json';
-import roadmapIndex from '@/content/dfo-docs/roadmap.json';
+import dataTrack from '@/content/roadmap/roadmap/data.json';
+import platformTrack from '@/content/roadmap/roadmap/platform.json';
+import aiToolsTrack from '@/content/roadmap/roadmap/ai-tools.json';
+import roadmapIndex from '@/content/roadmap/roadmap.json';
 
 type TrackEntry = {
     id: string;

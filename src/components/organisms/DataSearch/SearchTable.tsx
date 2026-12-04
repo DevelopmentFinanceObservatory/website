@@ -23,12 +23,12 @@ import {
     resolveObservationsOmission,
 } from '@/lib/search/view';
 import { tableCaptionNotes } from '@/lib/search/resultNotes';
-import type { PartSpec, Warning } from '@/lib/search/types';
+import type { SpecReading, Warning } from '@/lib/search/types';
 
 type TablePart = {
     index: number;
     variableText: string | null;
-    spec: PartSpec;
+    spec: SpecReading;
     warnings?: Pick<Warning, 'code' | 'message' | 'params'>[];
 };
 
