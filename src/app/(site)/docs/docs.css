@@ -1,0 +1,1004 @@
+/* Tailwind v4 and Fumadocs UI for the docs pages, and for no other page.
+
+   DocsShell imports this sheet, so both docs page routes load it whichever
+   layout they render, and Next keeps it after a client navigation away. Every
+   rule written here matches only docs markup: [data-docs-scope] (DocsShell's
+   wrapper) and what it holds, or a Fumadocs id:
+
+   - `reset` comes first in the layer order: the site's reset
+     (src/styles/_reset.scss and the `*` block of main.scss) sits in that
+     layer, under every Tailwind layer and every unlayered site rule.
+   - preflight.scoped.css and fumadocs-base.scoped.css are Tailwind's
+     preflight and Fumadocs' base rules limited to [data-docs-scope]. Both are
+     generated: run `node scripts/scope-docs-css.mts` after upgrading
+     tailwindcss or fumadocs-ui.
+   - `source(none)` keeps Tailwind from scanning the repository, where a word
+     such as `container` in any string would become a utility that matches the
+     site's own classes. Fumadocs lists its classes through `@source inline`
+     in its generated sheets, and the @source lines below add the docs
+     components.
+   - `--color-*: initial` drops Tailwind's palette, whose names (such as
+     `--color-yellow-800` and `--color-white`) are also site tokens. Docs
+     markup uses the `fd-*` colours below or a site token by name, as in
+     `bg-(--color-sage)`. */
+@layer reset, theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import './preflight.scoped.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@source './';
+@source '../../../components/organisms/DocsShell';
+
+/* fumadocs-ui/css/preset.css for the Docs layout, with its base rules
+   scoped. Its typography plugin is outside the package's exports, so it is
+   named by path. */
+@import './fumadocs-base.scoped.css';
+@import 'fumadocs-ui/css/lib/shiki.css';
+@import 'fumadocs-ui/css/generated/docs.css';
+@import 'fumadocs-ui/css/generated/shared.css';
+/* The class list of the API reference pages (DocsOpenApi): the preset holds
+   only an @source inline list, no rules. */
+@import 'fumadocs-openapi/css/preset.css';
+@plugin '../../../../node_modules/fumadocs-ui/dist/tailwind/typography.js';
+
+@theme {
+    --color-*: initial;
+}
+
+/* The DFO tokens (src/styles/_root.scss) in Fumadocs' colour slots. Static,
+   so the slots Fumadocs reads only at run time (the callout colours) are
+   emitted whether or not a class names them. */
+@theme static {
+    --color-fd-background: var(--color-bg);
+    --color-fd-foreground: var(--color-text);
+    --color-fd-muted: var(--color-media-bg);
+    --color-fd-muted-foreground: var(--color-text-muted);
+    --color-fd-popover: var(--color-popup);
+    --color-fd-popover-foreground: var(--color-text);
+    --color-fd-card: var(--color-bg);
+    --color-fd-card-foreground: var(--color-text);
+    --color-fd-border: var(--color-grid-line-light);
+    --color-fd-primary: var(--color-charcoal);
+    --color-fd-primary-foreground: var(--color-bg);
+    --color-fd-secondary: var(--color-pointed);
+    --color-fd-secondary-foreground: var(--color-text);
+    --color-fd-accent: color-mix(in srgb, var(--color-sage) 45%, transparent);
+    --color-fd-accent-foreground: var(--color-text);
+    --color-fd-ring: var(--color-sage-dark);
+    --color-fd-overlay: rgb(0 0 0 / 20%);
+    --color-fd-info: var(--color-periwinkle);
+    --color-fd-warning: var(--color-yellow-stat);
+    --color-fd-error: var(--color-red);
+    --color-fd-success: var(--color-mint-dark);
+    --color-fd-idea: var(--color-sage-dark);
+    --color-fd-diff-remove: color-mix(in srgb, var(--color-red) 12%, transparent);
+    --color-fd-diff-remove-symbol: var(--color-red);
+    --color-fd-diff-add: color-mix(in srgb, var(--color-mint-dark) 12%, transparent);
+    --color-fd-diff-add-symbol: var(--color-mint-dark);
+    --font-sans: var(--font-outfit);
+    --font-mono: var(--font-dm-mono);
+
+    /* The site's corners: 4 to 8 px, no pill cards. */
+    --radius-md: 0.25rem;
+    --radius-lg: 0.375rem;
+    --radius-xl: 0.5rem;
+    --radius-2xl: 0.5rem;
+
+    /* The palette names Fumadocs OpenAPI's method badges, status codes and
+       notices use, in DFO tones: GET green, POST indigo, PUT and PATCH
+       ochre, DELETE red. The site defines none of these names. */
+    --color-green-500: var(--color-mint-dark);
+    --color-green-600: var(--color-mint-dark);
+    --color-cyan-600: var(--color-mint-dark);
+    --color-blue-500: var(--color-select);
+    --color-blue-600: var(--color-select);
+    --color-red-400: var(--color-red);
+    --color-red-500: var(--color-red);
+    --color-red-600: var(--color-red);
+    --color-amber-500: var(--color-yellow-stat);
+    --color-amber-600: color-mix(in srgb, var(--color-yellow-stat) 40%, var(--color-charcoal));
+    --color-yellow-600: color-mix(in srgb, var(--color-yellow-stat) 40%, var(--color-charcoal));
+    --color-orange-600: color-mix(in srgb, var(--color-yellow-stat) 40%, var(--color-charcoal));
+    --color-black: #000;
+}
+
+/* ---- Offsets -----------------------------------------------------------
+   The site header is fixed, 3.75rem tall, and slides away on scroll down
+   (Header.tsx sets `data-nav-hidden` on <html>). The area tabs stick under
+   it, and Fumadocs offsets its sticky sidebar and outline by
+   --fd-banner-height, so all three follow the header. The offset is a
+   registered property, so it moves on the header's own 0.5 s curve. Below
+   768 px the tab row is gone and the docs bar (DocsBar) takes its place in
+   the layout's header row, as tall as --fd-header-height; the page, the
+   outline popover and the drawer start under it. */
+@property --docs-header-offset {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
+[data-docs-scope] {
+    --docs-header-offset: 3.75rem;
+    --docs-tabs-height: 3rem;
+    --fd-banner-height: calc(var(--docs-header-offset) + var(--docs-tabs-height));
+
+    /* The footer's top shadow (Footer.module.scss) reaches 84 px up, so the
+       last content and the sidebar's end stop above it. */
+    padding-block: 3.75rem 8rem;
+    font-family: var(--font-outfit);
+    color: var(--color-text);
+    transition: --docs-header-offset 0.5s cubic-bezier(0.5, 0, 0.2, 1);
+}
+
+:root[data-nav-hidden] [data-docs-scope] {
+    --docs-header-offset: 0px;
+}
+
+@media (width < 48rem) {
+    [data-docs-scope] {
+        --docs-tabs-height: 0px;
+    }
+
+    /* Fumadocs sets the header row's height on #nd-docs-layout with a
+       utility; this unlayered rule wins over it. */
+    [data-docs-scope] #nd-docs-layout {
+        --fd-header-height: 2.75rem;
+    }
+}
+
+/* The drawer and its overlay open under the site header and the docs bar.
+
+   fumadocs-ui offers no prop or slot for the drawer's overlay or for the
+   row that holds the drawer's close button, so these two rules follow the
+   markup of fumadocs-ui 16.19.9 (SidebarDrawer in
+   dist/layouts/docs/slots/sidebar.js), where the overlay comes just before
+   the drawer. src/lib/docs/test/scopedCss.test.ts pins that version: check
+   the phone drawer at 390 px after an upgrade. */
+#nd-sidebar-mobile,
+[data-docs-scope] .fixed.inset-0.z-40:has(+ #nd-sidebar-mobile) {
+    top: calc(var(--docs-header-offset) + var(--fd-header-height));
+}
+
+/* The drawer's own close button repeats the docs bar, which stays in view. */
+#nd-sidebar-mobile > div:first-child > div:first-child {
+    display: none;
+}
+
+/* Site icons inside docs markup. Icon.module.scss sizes some icons with
+   unlayered rules, which beat any utility. */
+[data-docs-icon] {
+    display: inline-flex;
+}
+
+[data-docs-icon] > svg {
+    width: 1rem;
+    height: 1rem;
+}
+
+/* ---- Sidebar and outline ---------------------------------------------- */
+#nd-sidebar {
+    font-size: 0.875rem;
+}
+
+/* Fumadocs pads the outline 1rem on the right; 1.5rem matches the
+   sidebar's inset on the other side. */
+#nd-toc {
+    padding-inline-end: 1.5rem;
+    font-size: 0.875rem;
+}
+
+#nd-sidebar p,
+#nd-sidebar-mobile p {
+    font-family: var(--font-dm-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+}
+
+/* Active, hover and focus marks in sage, no charcoal tint or blue ring.
+   Fumadocs' overlays sit at z-index 50 and the site header at 300. The
+   search dialog's backdrop renders inside the wrapper, and its panel portals
+   to <body> under its own id. */
+@layer utilities {
+    [data-docs-scope] [data-active='true'] {
+        background-color: var(--color-fd-accent);
+        color: var(--color-text);
+    }
+
+    :where([data-docs-scope]) :focus-visible,
+    :where(#fd-search-dialog-content) :focus-visible {
+        outline: 2px solid var(--color-sage-dark);
+        outline-offset: 2px;
+    }
+
+    [data-docs-scope] .z-50,
+    #fd-search-dialog-content {
+        z-index: 400;
+    }
+}
+
+/* ---- Page template: column ---------------------------------------------
+   Every page type sets its text in one column of 40rem that starts at the
+   left of Fumadocs' main track, so the left edge matches across the home,
+   tab landings, pages, the Technical blog and essays. Fumadocs centres the
+   article in the track; `justify-items: start` pins it left. The column caps
+   each child of the article and of its body; a `docs-wide` block (the home's
+   job columns and endpoints, a tab landing's list) runs to the
+   article's own width. */
+[data-docs-scope] [data-layout-main] {
+    justify-items: start;
+}
+
+[data-docs-scope] #nd-page > :not(.prose, .docs-wide),
+[data-docs-scope] #nd-page .prose > :not(.docs-wide) {
+    max-width: 40rem;
+}
+
+/* An API operation page (DocsApiPage) sets the operation's fields and code
+   samples side by side across the article, so its breadcrumb, title row and
+   foot run to the same width and Copy page ends level with the samples. */
+[data-docs-scope] #nd-page:has(.docs-api) > :not(.prose, .docs-wide) {
+    max-width: none;
+}
+
+/* ---- Page template: type scale -----------------------------------------
+   Six sizes in rem on the site's fluid root:
+
+   - 2.5rem h1 (2rem below 660 px)
+   - 1.5rem h2, home job titles, essay and pattern list titles
+   - 1.125rem lede, essay body and h3
+   - 1rem body prose and lists, landing entry and prev/next titles
+   - 0.875rem chrome: tabs, sidebar, outline, breadcrumb, actions, tables,
+     callouts, notes, meta lines and code block text
+   - 0.75rem DM Mono labels, uppercase at 0.05em
+
+   Line height runs from 1.625 for body text to 1.1 for the h1. */
+[data-docs-scope] #nd-page h1 {
+    font-size: 2.5rem;
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+}
+
+@media (width < 41.25rem) {
+    [data-docs-scope] #nd-page h1 {
+        font-size: 2rem;
+    }
+}
+
+/* The lede after the title, on every page type. With the article's 1rem gap
+   it sits 1.5rem above what follows. */
+[data-docs-scope] #nd-page h1 + p {
+    margin-bottom: 0.5rem;
+    font-size: 1.125rem;
+    line-height: 1.556;
+    color: var(--color-text-muted);
+}
+
+[data-docs-scope] .prose {
+    --tw-prose-body: var(--color-text);
+    --tw-prose-headings: var(--color-text);
+    --tw-prose-links: var(--color-text);
+    --tw-prose-bold: var(--color-text);
+}
+
+/* The article body only: the outline's links carry Fumadocs' `prose` class
+   too, and take the outline's size. */
+[data-docs-scope] #nd-page .prose {
+    font-size: 1rem;
+    line-height: 1.625;
+}
+
+/* Fumadocs sets a tab panel's text at 0.9375rem; lists in tabs match the
+   body beside them. */
+[data-docs-scope] #nd-page .prose [role='tabpanel'] {
+    font-size: 1rem;
+}
+
+[data-docs-scope] #nd-page [style*='--callout-color'] {
+    line-height: 1.571;
+}
+
+[data-docs-scope] .prose :where(p):not(:where(.not-prose *)) {
+    margin-block: 0.85em;
+}
+
+[data-docs-scope] .prose :where(h2):not(:where(.not-prose *)) {
+    margin-top: 2.25em;
+    margin-bottom: 0.6em;
+    font-size: 1.5rem;
+    font-weight: 500;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+}
+
+[data-docs-scope] .prose :where(h3):not(:where(.not-prose *)) {
+    margin-top: 1.75em;
+    margin-bottom: 0.5em;
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.444;
+}
+
+[data-docs-scope] .prose :where(li):not(:where(.not-prose *)) {
+    margin-block: 0.3em;
+}
+
+[data-docs-scope] .prose :where(table) {
+    font-size: 0.875rem;
+    line-height: 1.43;
+}
+
+[data-docs-scope] .prose :where(a):not(:where(.not-prose *)) {
+    text-decoration-color: var(--color-sage-dark);
+    text-underline-offset: 0.2em;
+}
+
+[data-docs-scope] .prose :where(:not(pre) > code):not(:where(.not-prose *)) {
+    padding: 0.1em 0.3em;
+    font-size: 0.875em;
+    background-color: var(--color-pointed);
+    border: 1px solid var(--color-grid-line-light);
+}
+
+#nd-toc a {
+    padding-block: 0.3rem;
+    line-height: 1.43;
+}
+
+/* ---- Page template: code -------------------------------------------------
+   Blocks sit on the page colour with a hairline. Every block has a header
+   strip (DocsShellPage gives an untitled block its language), which holds
+   the copy button. The token colours come from codeTheme.ts. */
+[data-docs-scope] figure.shiki {
+    background-color: var(--color-bg);
+    border-color: var(--color-net-mid);
+    border-radius: 0.375rem;
+}
+
+[data-docs-scope] figure.shiki > div:first-child:has(figcaption) {
+    height: 2.25rem;
+    background-color: var(--color-pointed);
+    border-color: var(--color-net-mid);
+}
+
+[data-docs-scope] figure.shiki figcaption,
+[data-docs-scope] kbd {
+    font-family: var(--font-dm-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+[data-docs-scope] figure.shiki pre,
+[data-docs-scope] figure.shiki code {
+    font-family: var(--font-dm-mono);
+}
+
+/* Fumadocs sets block text at 0.8125rem on the scroll container. */
+[data-docs-scope] figure.shiki pre {
+    font-size: 0.875rem;
+    line-height: 1.571;
+}
+
+/* ---- Page template: blocks around the body ----------------------------- */
+[data-docs-scope] .docs-inline-toc {
+    border-color: var(--color-grid-line-light);
+}
+
+[data-docs-scope] .docs-updated {
+    margin: 2rem 0 0;
+    padding-top: 1rem;
+    font-size: 0.875rem;
+    color: var(--color-text-muted);
+    border-top: 1px solid var(--color-grid-line-light);
+}
+
+[data-docs-scope] [role='tab'][aria-selected='true'] {
+    color: var(--color-text);
+    border-color: var(--color-gray-1600);
+}
+
+/* ---- Technical blog (DocsEssay, DocsEssayIndex) --------------------------
+   Essays and the blog index share the page column and type scale. The essay
+   body runs at 1.125rem and 1.65. Dates, eyebrows, tags and the draft mark
+   are DM Mono labels. */
+[data-docs-scope] .docs-essay-back {
+    width: fit-content;
+    font-size: 0.875rem;
+    color: var(--color-text-muted);
+    text-decoration: none;
+}
+
+[data-docs-scope] .docs-eyebrow {
+    margin: 0;
+    font-family: var(--font-dm-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+}
+
+[data-docs-scope] .docs-draft {
+    display: inline-block;
+    margin-left: 0.5rem;
+    padding: 0.1rem 0.4rem;
+    font-family: var(--font-dm-mono);
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1.3;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    vertical-align: middle;
+    color: var(--color-text);
+    background-color: color-mix(in srgb, var(--color-yellow-stat) 30%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-yellow-stat) 70%, transparent);
+    border-radius: 0.25rem;
+}
+
+[data-docs-scope] .docs-essay-byline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    align-items: center;
+    font-size: 0.875rem;
+}
+
+[data-docs-scope] .docs-tag {
+    padding: 0.1rem 0.45rem;
+    font-family: var(--font-dm-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+    border: 1px solid var(--color-net-mid);
+    border-radius: 0.25rem;
+}
+
+[data-docs-scope] #nd-page .prose.docs-essay-body {
+    font-size: 1.125rem;
+    line-height: 1.65;
+}
+
+/* One row per essay in one column: the date label, the title, the
+   description, then the meta line. One charcoal rule opens the list. */
+[data-docs-scope] .docs-essay-list {
+    margin: 1rem 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--color-charcoal);
+}
+
+[data-docs-scope] .docs-essay-list li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding-block: 1.25rem;
+    border-bottom: 1px solid var(--color-grid-line-light);
+}
+
+[data-docs-scope] .docs-essay-list time {
+    font-family: var(--font-dm-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+}
+
+[data-docs-scope] .docs-essay-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+}
+
+[data-docs-scope] .docs-essay-entry-title {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 500;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    color: var(--color-text);
+}
+
+[data-docs-scope] .docs-essay-entry-title a {
+    color: inherit;
+    text-decoration: none;
+}
+
+/* The title's link covers the whole row, so the row clicks through while the
+   link's name stays the title. */
+[data-docs-scope] .docs-essay-entry-title a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+
+[data-docs-scope] .docs-essay-entry-description {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--color-text-muted);
+}
+
+[data-docs-scope] .docs-essay-entry-meta {
+    display: flex;
+    margin: 0;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    font-size: 0.875rem;
+    color: var(--color-text-muted);
+}
+
+@media (hover: hover) {
+    [data-docs-scope] .docs-essay-list li:hover .docs-essay-entry-title a {
+        text-decoration: underline;
+        text-decoration-color: var(--color-sage-dark);
+        text-underline-offset: 0.2em;
+    }
+}
+
+/* ---- Patterns (DocsPattern) ----------------------------------------------
+   A pattern's building blocks sit under its lede: a DM Mono label, then each page in a hairline box. The patterns index lists one
+   row per pattern after its body. */
+[data-docs-scope] .docs-pattern-blocks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    align-items: center;
+}
+
+[data-docs-scope] .docs-pattern-blocks-label {
+    font-family: var(--font-dm-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+}
+
+[data-docs-scope] .docs-pattern-blocks ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+[data-docs-scope] .docs-pattern-blocks a {
+    display: inline-block;
+    padding: 0.25rem 0.625rem;
+    font-size: 0.875rem;
+    color: var(--color-text);
+    text-decoration: none;
+    border: 1px solid var(--color-net-mid);
+    border-radius: 0.25rem;
+}
+
+@media (hover: hover) {
+    [data-docs-scope] .docs-pattern-blocks a:hover {
+        background-color: var(--color-pointed);
+    }
+}
+
+[data-docs-scope] .docs-pattern-list {
+    margin: 2rem 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--color-charcoal);
+}
+
+[data-docs-scope] .docs-pattern-list > li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding-block: 1.25rem;
+    border-bottom: 1px solid var(--color-grid-line-light);
+}
+
+[data-docs-scope] .docs-pattern-list-title {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 500;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    color: var(--color-text);
+}
+
+[data-docs-scope] .docs-pattern-list-title a {
+    color: inherit;
+    text-decoration: none;
+}
+
+@media (hover: hover) {
+    [data-docs-scope] .docs-pattern-list-title a:hover {
+        text-decoration: underline;
+        text-decoration-color: var(--color-sage-dark);
+        text-underline-offset: 0.2em;
+    }
+}
+
+[data-docs-scope] .docs-pattern-list-description {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--color-text-muted);
+}
+
+/* ---- Address with copy (DocsAddress) ------------------------------------ */
+[data-docs-scope] .docs-address {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 0.75rem 1rem;
+    align-items: center;
+    margin-block: 1.25rem;
+    padding: 0.625rem 0.625rem 0.625rem 1rem;
+    border: 1px solid var(--color-net-mid);
+    border-radius: 0.375rem;
+}
+
+[data-docs-scope] .docs-address-label {
+    font-family: var(--font-dm-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+}
+
+[data-docs-scope] .docs-address-value {
+    overflow-wrap: anywhere;
+    font-family: var(--font-dm-mono);
+    font-size: 1rem;
+    color: var(--color-text);
+}
+
+[data-docs-scope] .docs-address-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: 2.25rem;
+    padding-inline: 0.75rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--color-gray-2800);
+    background-color: var(--color-yellow-800);
+    border: 0;
+    border-radius: 0.25rem;
+    cursor: pointer;
+    transition: background-color 0.25s ease;
+}
+
+[data-docs-scope] .docs-address-copy[data-checked] {
+    background-color: var(--color-sage);
+}
+
+@media (hover: hover) {
+    [data-docs-scope] .docs-address-copy:hover {
+        background-color: var(--color-sage);
+    }
+}
+
+@media (width < 41.25rem) {
+    [data-docs-scope] .docs-address {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.5rem;
+        padding: 0.75rem;
+    }
+
+    [data-docs-scope] .docs-address-value {
+        font-size: 0.875rem;
+    }
+
+    [data-docs-scope] .docs-address-copy {
+        justify-self: start;
+    }
+}
+
+/* ---- Docs home (DocsHome) ------------------------------------------------
+   The Connect bar under the lede: a hairline box on the page colour holding
+   the title label, the server address with its Copy button, and one setup
+   link, on one line from 1100 px. Below that the title and link share the
+   first line and the address and Copy button the second. Below 660 px the
+   address needs the whole second line, so the Copy button joins the title and
+   the link is left out. The address's own label stays for screen readers
+   only, since the title names the bar. */
+[data-docs-scope] .docs-home-connect {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem 1rem;
+    align-items: center;
+    margin-bottom: 1.5rem;
+    padding: 0.5rem 0.5rem 0.5rem 1rem;
+    border: 1px solid var(--color-net-mid);
+    border-radius: 0.375rem;
+}
+
+[data-docs-scope] .docs-home-connect .docs-address {
+    display: contents;
+}
+
+[data-docs-scope] .docs-home-connect .docs-address-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+[data-docs-scope] .docs-home-connect .docs-address-value {
+    grid-row: 2;
+    font-size: 0.875rem;
+}
+
+[data-docs-scope] .docs-home-connect .docs-address-copy {
+    grid-row: 2;
+    height: 2rem;
+}
+
+[data-docs-scope] .docs-home-connect-title {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+[data-docs-scope] .docs-home-connect-title a {
+    color: var(--color-text);
+    text-decoration: underline;
+    text-decoration-color: var(--color-sage-dark);
+    text-underline-offset: 0.2em;
+}
+
+@media (width < 41.25rem) {
+    [data-docs-scope] .docs-home-connect .docs-address-value {
+        grid-column: 1 / -1;
+    }
+
+    [data-docs-scope] .docs-home-connect .docs-address-copy {
+        grid-row: 1;
+        grid-column: 2;
+    }
+}
+
+@media (width >= 68.75rem) {
+    [data-docs-scope] .docs-home-connect {
+        display: flex;
+        gap: 1rem;
+    }
+
+    [data-docs-scope] .docs-home-connect .docs-address-value {
+        min-width: 0;
+    }
+}
+
+/* ---- Page head (DocsPageActions) -----------------------------------------
+   The title row: the h1 takes the room it needs and the actions sit level
+   with its first line, 2.75rem tall at h1 size against the 2rem buttons. */
+[data-docs-scope] .docs-page-head {
+    display: flex;
+    gap: 0.75rem 1.5rem;
+    align-items: flex-start;
+}
+
+[data-docs-scope] .docs-page-head > h1 {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+}
+
+[data-docs-scope] .docs-page-actions {
+    display: flex;
+    flex: none;
+    gap: 0.5rem;
+    margin-top: 0.375rem;
+    margin-left: auto;
+}
+
+@media (width < 660px) {
+    [data-docs-scope] .docs-page-head {
+        flex-wrap: wrap;
+    }
+
+    [data-docs-scope] .docs-page-actions {
+        margin-top: 0;
+        margin-left: 0;
+    }
+}
+
+/* ---- Open menu (DocsPageActions) ----------------------------------------
+   The menu portals to <body>, outside the wrapper, where the site's own link
+   and button rules apply; these rules are unlayered so they win. Its
+   positioner (Base UI's, role presentation with data-side) sits at z-index
+   50, under the site header (300). */
+[role='presentation'][data-side]:has(> #docs-open-menu) {
+    z-index: 400;
+}
+
+#docs-open-menu a,
+#docs-open-menu button {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.5rem;
+    font: inherit;
+    font-size: 0.875rem;
+    text-align: start;
+    text-decoration: none;
+    color: var(--color-text);
+    background-color: transparent;
+    border: 0;
+    border-radius: 0.25rem;
+    cursor: pointer;
+}
+
+@media (hover: hover) {
+    #docs-open-menu a:hover,
+    #docs-open-menu button:hover {
+        background-color: var(--color-fd-accent);
+    }
+}
+
+/* ---- API reference index (DocsApiIndex) ---------------------------------
+   One closed <details> per surface on hairlines: a chevron, the surface
+   name and its operation count, the description under them. Open, each
+   operation is a row of method and path (the link, DM Mono) beside its name
+   in muted text; the service endpoints close the surface on one line. Below
+   660 px the name drops under the path. */
+[data-docs-scope] .docs-api-index {
+    margin-top: 1rem;
+    border-top: 1px solid var(--color-net-mid);
+}
+
+[data-docs-scope] .docs-api-surface {
+    border-bottom: 1px solid var(--color-net-mid);
+}
+
+[data-docs-scope] .docs-api-surface > summary {
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    padding-block: 1rem;
+    list-style: none;
+    cursor: pointer;
+}
+
+[data-docs-scope] .docs-api-surface > summary::-webkit-details-marker {
+    display: none;
+}
+
+[data-docs-scope] .docs-api-surface-chevron {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin-top: 0.5rem;
+    color: var(--color-text-muted);
+    transform: rotate(-90deg);
+    transition: transform 150ms ease-out;
+}
+
+[data-docs-scope] .docs-api-surface[open] .docs-api-surface-chevron {
+    transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-docs-scope] .docs-api-surface-chevron {
+        transition: none;
+    }
+}
+
+[data-docs-scope] .docs-api-surface-head {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+[data-docs-scope] .docs-api-surface-title {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: baseline;
+}
+
+[data-docs-scope] .docs-api-surface-title h2 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 500;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+}
+
+[data-docs-scope] .docs-api-surface-count {
+    font-family: var(--font-dm-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+}
+
+[data-docs-scope] .docs-api-surface-description {
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--color-text-muted);
+}
+
+[data-docs-scope] .docs-api-operations {
+    margin: 0 0 0 1.75rem;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--color-grid-line-light);
+}
+
+[data-docs-scope] .docs-api-operations > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 12rem;
+    gap: 0.25rem 1.5rem;
+    align-items: baseline;
+    padding-block: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.43;
+    border-bottom: 1px solid var(--color-grid-line-light);
+}
+
+[data-docs-scope] .docs-api-operation-link {
+    display: grid;
+    grid-template-columns: 4.5rem minmax(0, 1fr);
+    font-family: var(--font-dm-mono);
+    color: var(--color-text);
+    text-decoration: none;
+}
+
+[data-docs-scope] .docs-api-method {
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    color: var(--color-text-muted);
+}
+
+[data-docs-scope] .docs-api-path {
+    overflow-wrap: anywhere;
+}
+
+[data-docs-scope] .docs-api-operation-name {
+    color: var(--color-text-muted);
+}
+
+[data-docs-scope] .docs-api-service {
+    margin: 0 0 0 1.75rem;
+    padding-block: 0.75rem 1rem;
+    font-size: 0.875rem;
+    color: var(--color-text-muted);
+}
+
+[data-docs-scope] .docs-api-service a {
+    color: var(--color-text);
+    text-decoration: underline;
+    text-decoration-color: var(--color-sage-dark);
+    text-underline-offset: 0.2em;
+}
+
+@media (hover: hover) {
+    [data-docs-scope] .docs-api-operation-link:hover .docs-api-path {
+        text-decoration: underline;
+        text-decoration-color: var(--color-sage-dark);
+        text-underline-offset: 0.2em;
+    }
+}
+
+@media (width < 41.25rem) {
+    [data-docs-scope] .docs-api-operations,
+    [data-docs-scope] .docs-api-service {
+        margin-left: 0;
+    }
+
+    [data-docs-scope] .docs-api-operations > li {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    [data-docs-scope] .docs-api-operation-name {
+        padding-left: 4.5rem;
+    }
+}

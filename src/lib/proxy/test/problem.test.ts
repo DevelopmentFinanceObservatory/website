@@ -59,7 +59,7 @@ test('rateLimitedProblem, cookielessLimitedProblem: a retryable 429 problem that
         members.add(Object.keys(body).sort().join());
 
         // Only the cookieless refusal links the API key page.
-        assert.equal(body.detail.includes('/docs/build/api-keys'), res === cookieless);
+        assert.equal(body.detail.includes('/docs/build/keys-and-limits'), res === cookieless);
     }
 
     assert.equal(members.size, 1);

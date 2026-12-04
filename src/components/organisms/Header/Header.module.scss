@@ -18,10 +18,6 @@
 
     padding-block: calc(#{rem(16)} + env(safe-area-inset-top)) rem(16);
     transition: translate 0.5s $ease-custom;
-
-    @include breakpoint(phone) {
-        padding: calc(#{rem(12)} + env(safe-area-inset-top)) rem(16) rem(12);
-    }
 }
 
 .hidden {
@@ -572,13 +568,24 @@
     }
 }
 
-@include breakpoint(phone) {
-    .nav {
+// The phone header: menu button, logo, and the account button with the
+// Studio's icon tools; text buttons hide.
+
+// The header takes the phone padding (a 36 px button plus 12 px above and
+// below makes 60 px, the docs offset). The rest sits at zero specificity, so
+// `.dark` still colours the button.
+
+@mixin phone-header {
+    .header {
+        padding: calc(#{rem(12)} + env(safe-area-inset-top)) rem(16) rem(12);
+    }
+
+    :where(.header) .nav {
         display: none;
     }
 
     // Matches the account Button's phone icon segment (rem(36)).
-    .menuTrigger {
+    :where(.header) .menuTrigger {
         @include flex(row, center, center);
 
         width: rem(36);
@@ -591,11 +598,13 @@
         transition: background-color 0.25s ease;
     }
 
-    // Phone keeps only the account button and the Studio's icon tools; text
-    // buttons hide.
-    .actions > *:not(.account, .tools) {
+    :where(.header) .actions > *:not(.account, .tools) {
         display: none;
     }
+}
+
+@include breakpoint(phone) {
+    @include phone-header;
 }
 
 .divider {
