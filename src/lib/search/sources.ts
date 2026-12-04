@@ -10,6 +10,7 @@ import { type DatasetEntriesOverride, foldDatasetEntries } from './datasetEntrie
 import { datasetOptionDetail, noDataDatasetOptions, partDatasetOptions } from './datasetOptions.ts';
 import {
     type DatasetResubmitEntry,
+    hasKey,
     type HydratedPart,
     knownPart,
     type Part,
@@ -44,7 +45,7 @@ const CAVEATS: Record<string, string> = {
 };
 
 export const sourceReasonLabel = (code: string | null | undefined): string =>
-    (code && Object.hasOwn(REASONS, code) && REASONS[code as SourceGreyReason]) || UNKNOWN_REASON;
+    (code && hasKey(REASONS, code) ? REASONS[code] : null) || UNKNOWN_REASON;
 
 export const sourceCaveatLabel = (code: string): string | null => CAVEATS[code] ?? null;
 
