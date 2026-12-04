@@ -112,7 +112,7 @@ test('sourceDataset describes a fully documented source with its publisher as cr
 
 test('sourceDataset gives the page URL the sitemap lists, without a dcid: prefix', () => {
     const ref = 'dc/d/WorldBank_WorldDevelopmentIndicators';
-    const listed = sitemapPaths({ docs: [], sourceIds: [ref], librarySlugs: null })
+    const listed = sitemapPaths({ docsUrls: [], sourceIds: [ref], librarySlugs: null })
         .filter((path) => path.startsWith('/data/sources/'))
         .map((path) => `${SITE_ORIGIN}${path}`);
 

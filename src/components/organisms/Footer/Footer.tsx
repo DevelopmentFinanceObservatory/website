@@ -15,7 +15,8 @@ import { revealIndex, useReveal } from '@/hooks/useReveal';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { enterProgress } from '@/utils/scroll';
 import { showPrivacySettings } from '@/lib/consent';
-import { DOCS_MENU } from '@/lib/docs/nav';
+import { isDocsHref } from '@/lib/docs/href';
+import { DOCS_MENU, DOCS_MENU_ACTION } from '@/lib/docs/nav';
 import { IS_SITE, siteHref } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
 import WorldMap from '@/components/atoms/WorldMap/WorldMap';
@@ -27,7 +28,7 @@ import WorldMap from '@/components/atoms/WorldMap/WorldMap';
 const columns = [
     { title: 'Data', links: ['Sources', 'Roadmap', 'Get Data', 'Library', 'Studio'] },
     // Status is hidden for launch — see src/app/(site)/docs/status/page.tsx.
-    { title: 'Docs', links: DOCS_MENU.map((entry) => entry.label) },
+    { title: 'Docs', links: [...DOCS_MENU, DOCS_MENU_ACTION].map((entry) => entry.label) },
     { title: 'About', links: ['About DFO', 'Publications', 'Contact us'] },
 ];
 
@@ -45,7 +46,9 @@ const FOOTER_ROUTES: Record<string, string> = {
     Sources: '/data/sources',
     Roadmap: '/data/roadmap',
     'Get Data': '/data',
-    ...Object.fromEntries(DOCS_MENU.map((entry) => [entry.label, entry.href])),
+    ...Object.fromEntries(
+        [...DOCS_MENU, DOCS_MENU_ACTION].map((entry) => [entry.label, entry.href]),
+    ),
 };
 
 const Footer = () => {
@@ -153,11 +156,16 @@ const Footer = () => {
                                                 <a href={FOOTER_ROUTES[link]}>{link}</a>
                                             ) : (
                                                 // /library is force-dynamic and reads
-                                                // the database, so it is not prefetched.
+                                                // the database, and docs pages render
+                                                // per request (isDocsHref), so neither
+                                                // is prefetched.
                                                 <Link
                                                     href={siteHref(FOOTER_ROUTES[link])}
                                                     prefetch={
-                                                        link === 'Library' ? false : undefined
+                                                        link === 'Library' ||
+                                                        isDocsHref(FOOTER_ROUTES[link])
+                                                            ? false
+                                                            : undefined
                                                     }
                                                 >
                                                     {link}

@@ -14,7 +14,7 @@
  * closes one where the site writes a value; code that reads one handles the unknown case.
  */
 
-import { PART_STATUSES } from '@developmentfinance/client';
+import { PART_STATUSES, type SourceReason } from '@developmentfinance/client/types';
 import type * as wire from '@developmentfinance/client/wire';
 
 /** The closed part of an open wire enum, holding the values this release names and omitting the
@@ -308,7 +308,11 @@ export type PartSourceYears = { first: number; last: number };
  *  whose request returns the part to its default source. */
 export type PartSourceKind = 'equivalent' | 'same_series' | 'default';
 
-/** Why a greyed source row offers no request (`SourceGreyReason`). */
+/** Why a greyed source row offers no request: the reasons the vendored client names, so a
+ *  reason it adds fails the typecheck of every map keyed by this type. */
+export type SourceGreyReason = Known<SourceReason>;
+
+/** Every `SourceGreyReason`, for tests that walk them. */
 export const SOURCE_GREY_REASONS = [
     'source_excluded',
     'role_not_published',
@@ -318,8 +322,7 @@ export const SOURCE_GREY_REASONS = [
     'facet_not_available',
     'no_data',
     'mint_failed',
-] as const;
-export type SourceGreyReason = (typeof SOURCE_GREY_REASONS)[number];
+] as const satisfies readonly SourceGreyReason[];
 
 /** One source of a part's answer (`PartSource`): a dataset declared to publish the quantity the
  *  first answer showed (`equivalent`), or another publisher of the answer's own StatVars
@@ -379,8 +382,9 @@ type UnsupportedPart = PagePart<wire.UnsupportedPart, object>;
 type KnownPart = DefinitePart | CandidatesPart | NoDataPart | UnsupportedPart;
 
 /** A part whose status this release does not know. Its members pass through, with the defaults
- *  `flattenPart` gives every part. */
-type UnknownPart = wire.UnknownPart & PartDefaults & PartExtras;
+ *  `flattenPart` gives every part. Every part the API sends carries `variable_text`, so the page
+ *  reads it as on a known part. */
+type UnknownPart = wire.UnknownPart & { variable_text?: string | null } & PartDefaults & PartExtras;
 
 /** One part of a resolution after normalisation. `isKnownPart` separates an unknown part before
  *  a switch on `status`. */
@@ -399,8 +403,12 @@ export function knownPart(part: Part | null | undefined): KnownPart | null {
     return part && isKnownPart(part) ? part : null;
 }
 
-/** A resolution with its parts normalised. */
-export type Resolution = Omit<wire.Resolution, 'parts'> & { parts: Part[] };
+/** A resolution with its parts normalised, and its `route` as `searchClient.normalizeResponse`
+ *  reads it: absent when the body held none or an unreadable one. */
+export type Resolution = Omit<wire.Resolution, 'parts' | 'route'> & {
+    parts: Part[];
+    route?: StudioRoute;
+};
 
 /** Every resolve response body after normalisation, discriminated on `kind`. A raw-text run
  *  that opted in to Studio routing may carry the router's `route`. */

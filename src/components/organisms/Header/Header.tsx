@@ -13,7 +13,8 @@ import Icon from '@/components/atoms/Icon/Icon';
 import AccountMenu from '@/components/molecules/AccountMenu/AccountMenu';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { useSiteNavigate } from '@/hooks/useSiteNavigate';
-import { DOCS_MENU } from '@/lib/docs/nav';
+import { isDocsHref } from '@/lib/docs/href';
+import { DOCS_MENU, DOCS_MENU_ACTION } from '@/lib/docs/nav';
 import { IS_SITE, siteHref } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
 
@@ -48,9 +49,10 @@ const navItems: {
         label: 'Docs',
         href: '/docs',
         section: '/docs',
-        // The corpus's own sections (dfo-docs nav). Status is hidden for
-        // launch — see src/app/(site)/docs/status/page.tsx.
+        // The static list in lib/docs/nav, which dfo-docs required-pages.yaml
+        // guarantees. Status is hidden for launch (src/app/(site)/docs/status/page.tsx).
         menu: DOCS_MENU,
+        action: DOCS_MENU_ACTION,
     },
 ];
 
@@ -496,6 +498,10 @@ const Header = ({
                                         >
                                             <Link
                                                 href={siteHref(entry.href)}
+                                                // Docs pages render per request (isDocsHref).
+                                                prefetch={
+                                                    isDocsHref(entry.href) ? false : undefined
+                                                }
                                                 className={classNames(
                                                     styles.menuItem,
                                                     styles.menuItemSub,
@@ -543,6 +549,7 @@ const Header = ({
                                 <Link
                                     key={entry.href}
                                     href={siteHref(entry.href)}
+                                    prefetch={isDocsHref(entry.href) ? false : undefined}
                                     className={styles.navMenuItem}
                                     style={{ '--i': index } as React.CSSProperties}
                                     data-current={sitePath === entry.href || undefined}

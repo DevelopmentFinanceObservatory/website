@@ -157,7 +157,7 @@ test('studioProxy: counts per visitor with a valid visitor token, else on the co
 
     assert.equal(refused.status, 429);
     assert.equal(document.code, 'rate_limited');
-    assert.ok(!document.detail.includes('/docs/build/api-keys'));
+    assert.ok(!document.detail.includes('/docs/build/keys-and-limits'));
 });
 
 test('studioProxy: forwards a guest read of a card’s places to the harness with its query', async (t) => {
