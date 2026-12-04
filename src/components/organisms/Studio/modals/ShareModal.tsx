@@ -3,6 +3,7 @@
 import classNames from 'classnames';
 import { useEffect, useRef, useState } from 'react';
 
+import { useStudioVariant } from '../hooks/studioContext';
 import { useCopied } from '../hooks/useCopied';
 import { browserLiveDeps } from '../hooks/useLiveCards';
 import PublishPanel from './PublishPanel';
@@ -12,6 +13,7 @@ import Button from '@/components/atoms/Button/Button';
 import Icon from '@/components/atoms/Icon/Icon';
 import Modal from '@/components/molecules/Modal/Modal';
 import SegmentedTabs from '@/components/molecules/SegmentedTabs/SegmentedTabs';
+import { useEmbedFallback } from '@/hooks/useEmbedFallback';
 import type { SavedConversation } from '@/lib/chat/history';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
 import type { CardRef, Widget } from '@/lib/chat/widgets';
@@ -26,6 +28,7 @@ import {
     cardDownloadMessage,
     fetchCardData,
 } from '@/lib/studio/cardDownload';
+import { embedFallbackPath, embedPageFallback, embedSnippet } from '@/lib/studio/embedSnippet';
 import {
     openShareLink,
     type ShareLink,
@@ -49,6 +52,14 @@ import {
  * offers each card's stored rows as a file from the export route
  * (src/lib/studio/cardDownload).
  *
+ * The embed code is the frame and the link to the share's page at first
+ * (`embedPageFallback`). Once the share is made, the dialog asks GET
+ * /api/share/<id>/embed-fallback for the text that follows the frame
+ * (src/lib/studio/embedSnippet) and shows the full code when it answers. A failed ask, or an answer that is not `complete` because a card
+ * could not be read, is asked again on the next visit to the embed code and
+ * after a few seconds (`useEmbedFallback`). A live share made a snapshot is
+ * asked afresh.
+ *
  * The server records `share.create` when it makes a link. Copying a link or
  * an embed code records `share.copy`, and a Data file saved to the device
  * records `studio.download` with `source: 'share_dialog'`.
@@ -57,7 +68,10 @@ import {
  * or a card in the Library (./PublishPanel).
  */
 
-export type ShareScope = { kind: 'whole' } | { kind: 'card'; id: string; title: string };
+export type ShareScope =
+    | { kind: 'whole' }
+    // `tab` is the tab a card's dialog opens on; Link without it.
+    | { kind: 'card'; id: string; title: string; tab?: 'link' | 'embed' };
 
 // A card's downloadable data (Data tab): the revision its file is built from,
 // and the card's kind for `studio.download`.
@@ -139,14 +153,12 @@ const origin = () => (typeof window === 'undefined' ? '' : window.location.origi
 
 const shareUrl = (id: string) => `${origin()}/s/${id}`;
 
-const embedSnippet = (id: string, title: string) =>
-    `<iframe src="${origin()}/embed/${id}" width="100%" height="640" style="border:0" title="${title.replace(/"/g, '&quot;')}"></iframe>`;
-
 // One card on the Data tab: its title and its file from the export route, in
 // the format and bundle chosen above the list.
 const DataRow = ({ datum, options }: { datum: ShareDatum; options: CardDataOptions }) => {
     const [downloading, setDownloading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const variant = useStudioVariant();
     const download = async () => {
         setDownloading(true);
         setError(null);
@@ -162,6 +174,7 @@ const DataRow = ({ datum, options }: { datum: ShareDatum; options: CardDataOptio
                 cardId: datum.ref.component_id,
                 shared: false,
                 source: 'share_dialog',
+                variant,
             } satisfies StudioDownloadProps);
         } catch (caught) {
             setError(
@@ -237,7 +250,7 @@ const ShareModal = ({
     guest,
     publish,
 }: ShareModalProps) => {
-    const firstTab = scope.kind === 'whole' ? 'conversation' : 'link';
+    const firstTab = scope.kind === 'whole' ? 'conversation' : (scope.tab ?? 'link');
     const [picked, setTab] = useState<string>(firstTab);
     // Publish is an admin's tab, so without `publish` the dialog shows its first.
     const tab = picked === 'publish' && !publish ? firstTab : picked;
@@ -312,6 +325,14 @@ const ShareModal = ({
         retryFailed();
     };
 
+    const showEmbed = scope.kind === 'whole' ? tab === 'canvas' : tab === 'embed';
+    // The text after the share's embed frame, asked once a share is shown there.
+    const {
+        fallback,
+        settled: fallbackSettled,
+        forget: forgetFallback,
+    } = useEmbedFallback(id ? embedFallbackPath(id) : null, open && showEmbed);
+
     const makeSnapshot = async () => {
         if (!key || !id) {
             return;
@@ -320,6 +341,8 @@ const ShareModal = ({
         setSwitching((prev) => ({ ...prev, [key]: 'busy' }));
 
         if (await snapshotShare(browserLiveDeps.fetch, id)) {
+            // The snapshot's fallback is asked for afresh.
+            forgetFallback(embedFallbackPath(id));
             setLinks((prev) => ({
                 ...prev,
                 [key]: { status: 'ready', id, mode: 'snapshot' },
@@ -334,7 +357,6 @@ const ShareModal = ({
     const embedTitle = scope.kind === 'card' ? scope.title : title;
     const pending = !!key && !link;
     const showLink = scope.kind === 'whole' ? tab !== 'data' : tab === 'link';
-    const showEmbed = scope.kind === 'whole' ? tab === 'canvas' : tab === 'embed';
     // A live link made a snapshot keeps its tab and reads as a snapshot.
     const shownMode: ShareMode = link?.status === 'ready' ? link.mode : linkMode;
     const canSwitch = hasMode && !guest && link?.status === 'ready' && link.mode === 'live';
@@ -493,12 +515,29 @@ const ShareModal = ({
                                     </>
                                 )}
                                 <CopyBox
-                                    value={id ? embedSnippet(id, embedTitle) : ''}
+                                    value={
+                                        id
+                                            ? embedSnippet({
+                                                  origin: origin(),
+                                                  id,
+                                                  title: embedTitle,
+                                                  fallback:
+                                                      fallback ??
+                                                      embedPageFallback(
+                                                          shownMode,
+                                                          `/s/${encodeURIComponent(id)}`,
+                                                      ),
+                                              })
+                                            : ''
+                                    }
                                     code
                                     pending={pending && !failed}
                                     pendingText={pendingText}
                                     onCopied={() => trackCopy('embed_code')}
                                 />
+                                {id && !fallback && !fallbackSettled && (
+                                    <p className={styles.note}>Adding the source and links…</p>
+                                )}
                             </>
                         )}
                         {canSwitch && (

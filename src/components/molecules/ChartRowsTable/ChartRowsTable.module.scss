@@ -1,0 +1,96 @@
+@use "variables" as *;
+@use "mixins" as *;
+
+// A data table in the page's quiet register: small Outfit, sage hairlines,
+// values right-aligned in tabular figures. The frame hugs the table and
+// scrolls past a set height, so a long series stays one screen tall.
+.frame {
+    width: fit-content;
+    min-width: min(100%, rem(320));
+    max-width: 100%;
+    max-height: rem(360);
+    margin-top: rem(12);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--color-stone-light) var(--color-grid-bg-light);
+    scrollbar-width: thin;
+    border: 1px solid var(--color-net-light);
+    border-radius: rem(4);
+
+    &:focus-visible {
+        outline: 1px solid var(--color-sage-dark);
+        outline-offset: 2px;
+    }
+}
+
+.table {
+    @include font-size(12px, 1.35);
+
+    width: 100%;
+    font-family: var(--font-outfit);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-charcoal);
+    letter-spacing: -0.01em;
+    border-collapse: separate;
+    border-spacing: 0;
+
+    // What every row shares, said once above the columns.
+    caption {
+        padding: rem(8) rem(10) rem(6);
+        color: var(--color-stone);
+        text-align: left;
+
+        b {
+            font-weight: 500;
+            color: var(--color-charcoal);
+        }
+    }
+
+    th,
+    td {
+        padding: rem(5) rem(10);
+        text-align: left;
+        white-space: nowrap;
+        border-bottom: 1px solid var(--color-net-light);
+    }
+
+    // The header holds its place while the rows scroll under it.
+    thead th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding-block: rem(6);
+        font-weight: 500;
+        color: var(--color-stone);
+        background-color: var(--color-grid-bg-light);
+    }
+
+    tbody th {
+        font-weight: 400;
+    }
+
+    tbody tr:last-child > * {
+        border-bottom: 0;
+    }
+
+    tbody tr:hover > * {
+        background-color: var(--color-grid-bg-light);
+    }
+
+    // A long series name wraps, so the frame stays inside the page.
+    .series {
+        white-space: normal;
+    }
+
+    // As narrow as its widest entry.
+    .period,
+    .unit {
+        width: 1%;
+    }
+
+    .value {
+        padding-left: rem(24);
+        text-align: right;
+    }
+}

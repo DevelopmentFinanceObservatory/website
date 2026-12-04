@@ -34,6 +34,13 @@ import { datasetsFetch } from './datasetsFetch.ts';
 
 export type { OperationEnvelope, OperationProgress };
 
+const rowCount = new Intl.NumberFormat('en-US');
+
+/** "1,234 of 2,500,000 rows written" for the download button's in-progress
+ *  label while an over-budget mint runs as a polled operation. */
+export const operationProgressText = (progress: OperationProgress): string =>
+    `${rowCount.format(progress.rows_written)} of ${rowCount.format(progress.estimate_rows)} rows written`;
+
 /** The shape of an operation id dfo-apis mints. */
 export const OPERATION_SHAPE = /^op_[a-f0-9]+$/;
 

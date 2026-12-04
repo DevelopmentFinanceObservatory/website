@@ -7,6 +7,7 @@ import { event } from '../../../db/schema';
 import { isBrowserEventName } from './browserEvents';
 import { dayVisitorResolver } from './dayVisitor';
 import { logEvent } from './eventLog';
+import { LAYOUT_EVENT_NAMES } from './studioLayoutEvents';
 import { parseInternalEng, withInternalEng } from './internalEng';
 import { redactSharePage, safeErrorCode } from './limits';
 import { posthogConfigured, sendEventToPosthog } from './posthog';
@@ -30,9 +31,11 @@ import { posthogConfigured, sendEventToPosthog } from './posthog';
  * - search.action     a click on a search answer (pick, download, share, ...)
  * - search.start_point  the starting point shown, with no search call
  * - search.studio_handoff  a Studio action on a search answer
+ * - search.route_stay  the reader stayed on the data search of a question the router sent to Studio
  * - studio.prompt     a prompt sent in the Studio (turn and intent, without the text)
  * - studio.card       a card the harness put on the canvas (kind, source, years, unit)
  * - studio.session_end  a Studio session left (turns, cards, pins)
+ * - studio.route_back  the way back to the data search after a routed move to Studio
  * - auth.signin       a sign-in (provider)
  * - guest.wall_hit    a guest ran out of free prompts
  * - feedback.submit   a feedback sent (kind)
@@ -48,6 +51,10 @@ import { posthogConfigured, sendEventToPosthog } from './posthog';
  *                     versions, host site, the viewer's caller digest)
  * - page.view         a page shown, on first load and on each in-app navigation, sent
  *                     whatever the visitor's consent (the path, as `page`)
+ * - studio.panel, studio.panel_page, studio.card_select, studio.focus,
+ *   studio.change, studio.sheet, studio.plan, studio.new_session
+ *                     the Prompt layout's own controls (STUDIO_LAYOUT_EVENTS in
+ *                     ./studioLayoutEvents, which lists each one's members)
  *
  * Every event the site's pages send (BROWSER_EVENT_NAMES) from a signed-out
  * visitor is stored with its daily visitor key (`day_visitor`, see
@@ -69,9 +76,11 @@ export const EVENT_NAMES = [
     'search.action',
     'search.start_point',
     'search.studio_handoff',
+    'search.route_stay',
     'studio.prompt',
     'studio.card',
     'studio.session_end',
+    'studio.route_back',
     'auth.signin',
     'guest.wall_hit',
     'feedback.submit',
@@ -83,6 +92,7 @@ export const EVENT_NAMES = [
     'studio.download',
     'data.view',
     'page.view',
+    ...LAYOUT_EVENT_NAMES,
 ] as const;
 
 export type EventName = (typeof EVENT_NAMES)[number];

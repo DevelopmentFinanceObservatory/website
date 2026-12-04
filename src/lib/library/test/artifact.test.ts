@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-    citation,
     filterArtifacts,
     filterOptions,
     type LibraryArtifact,
+    libraryDate,
     type LibraryFilters,
     parseList,
     serializeList,
+    textUpdated,
 } from '../artifact.ts';
 
 const artifact = (slug: string, partial: Partial<LibraryArtifact> = {}): LibraryArtifact => ({
@@ -24,7 +25,11 @@ const artifact = (slug: string, partial: Partial<LibraryArtifact> = {}): Library
     sources: [],
     steps: [],
     topics: [],
+    cardDates: [],
+    cardCites: [],
     publishedAt: '2026-12-12T10:00:00.000Z',
+    updatedAt: '2026-12-12T10:00:00.000Z',
+    revision: 0,
     ...partial,
 });
 
@@ -134,16 +139,12 @@ test('a list param keeps names with commas, each once', () => {
     assert.equal(serializeList([]), null);
 });
 
-test('the citation names the year, type, URL, access date and sources', () => {
-    assert.equal(
-        citation(ethiopia, 'https://developmentfinance.org', new Date('2027-01-27T09:00:00Z')),
-        'Development Finance Observatory (2026). Health ODA to Ethiopia, 2016–2024 [Chart]. ' +
-            'DFO Library. https://developmentfinance.org/library/eth-health-oda ' +
-            '(Accessed: 27 January 2027). Data: OECD CRS, World Bank IDS, 2024.',
-    );
-    assert.match(citation(climate, '', new Date()), /\)\.$/);
-    assert.match(
-        citation({ ...ethiopia, kind: 'key_number' }, '', new Date()),
-        / \[Key number\]\. /,
-    );
+test('libraryDate prints a moment as its UTC day', () => {
+    assert.equal(libraryDate('2026-12-12T23:30:00.000-05:00'), '13 December 2026');
+    assert.equal(libraryDate(new Date('2027-01-27T09:00:00Z')), '27 January 2027');
+});
+
+test('the text counts as updated only after publication', () => {
+    assert.equal(textUpdated(ethiopia), false);
+    assert.equal(textUpdated({ ...ethiopia, updatedAt: '2026-12-12T10:00:01.000Z' }), true);
 });

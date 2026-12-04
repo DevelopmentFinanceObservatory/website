@@ -28,6 +28,13 @@ export type ModalProps = {
     // a drawer opened beside the content it edits; a keyboard user then
     // cannot Tab into the dialog until they click it.
     autoFocus?: boolean;
+    // A CSS selector for the element inside the dialog that takes focus when
+    // it opens, in place of the first tabbable element (the close button).
+    initialFocus?: string;
+    // The element that takes focus on close when the one that opened the
+    // dialog has left the page, as a canvas card's source line does when
+    // its card moves over the dim.
+    returnFocus?: () => HTMLElement | null | undefined;
     className?: string;
     children: ReactNode;
 };
@@ -47,6 +54,8 @@ const Modal = ({
     fit = false,
     footer,
     autoFocus = false,
+    initialFocus,
+    returnFocus,
     className,
     children,
 }: ModalProps) => {
@@ -71,16 +80,27 @@ const Modal = ({
                         className,
                     )}
                     onOpenAutoFocus={(event) => {
+                        // The body means the opener left the page as the
+                        // dialog opened.
                         openerRef.current =
-                            document.activeElement instanceof HTMLElement
+                            document.activeElement instanceof HTMLElement &&
+                            document.activeElement !== document.body
                                 ? document.activeElement
                                 : null;
 
-                        if (!autoFocus) event.preventDefault();
+                        if (initialFocus) {
+                            event.preventDefault();
+                            content?.querySelector<HTMLElement>(initialFocus)?.focus();
+                        } else if (!autoFocus) {
+                            event.preventDefault();
+                        }
                     }}
                     onCloseAutoFocus={(event) => {
                         event.preventDefault();
-                        openerRef.current?.focus();
+
+                        const opener = openerRef.current;
+
+                        (opener?.isConnected ? opener : returnFocus?.())?.focus();
                     }}
                 >
                     <header className={styles.head}>

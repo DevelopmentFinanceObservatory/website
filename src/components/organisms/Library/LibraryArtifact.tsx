@@ -2,9 +2,11 @@ import classNames from 'classnames';
 import Link from 'next/link';
 import { Fragment } from 'react';
 
+import ArtifactEmbed from './ArtifactEmbed';
 import ArtifactToc from './ArtifactToc';
 import EditArtifact from './EditArtifact';
 import styles from './LibraryArtifact.module.scss';
+import { downloadName, LibraryChartData } from './LibraryChartData';
 import { KIND_ICONS, StatusBadge, TopicTags } from './parts';
 import ShareButton from './ShareButton';
 
@@ -15,12 +17,25 @@ import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
 import {
     artifactPath,
-    citation,
     KIND_LABELS,
+    LIBRARY_AUTHOR,
     type LibraryArtifact as Artifact,
-    publishedDate,
+    libraryDate,
+    type LibraryStep,
+    type ReplacementChoice,
+    textUpdated,
 } from '@/lib/library/artifact';
+import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
+import { cardCitations } from '@/lib/library/citation';
 import { parseProse } from '@/lib/library/prose';
+import { dataThroughText } from '@/lib/studio/dataThrough';
+import { embedPinsOf } from '@/lib/studio/embedHost';
+import type { EmbedFallback } from '@/lib/studio/embedSnippet';
+
+// The copy button's name for one form of a citation, naming its cards on a
+// page of several citations.
+const copyLabel = (form: string, cards: string | null) =>
+    `Copy the ${form} citation${cards ? ` for ${cards}` : ''}`;
 
 const pad = (index: number) => String(index + 1).padStart(2, '0');
 
@@ -49,38 +64,110 @@ const Prose = ({ text }: { text: string }) => (
     </>
 );
 
+// One step of the method as the card's info panel shows it, with the verb
+// and its object ("Get · Gross national income") and the step's sentence one
+// click away. A step stored without its two halves shows its title.
+const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
+    const label = (
+        <span className={styles.stepLabel}>
+            {step.verb && step.object ? (
+                <>
+                    <b>{step.verb}</b>
+                    <i className={styles.stepDot}>·</i>
+                    {step.object}
+                </>
+            ) : (
+                step.object || step.title
+            )}
+        </span>
+    );
+
+    return (
+        <li className={styles.step}>
+            <span className={styles.stepIndex}>{pad(index)}</span>
+            {step.detail ? (
+                <details className={styles.stepMore}>
+                    <summary className={styles.stepRow}>
+                        {label}
+                        <Icon name="chevron-down" className={styles.stepChevron} />
+                    </summary>
+                    <p className={styles.stepDetail}>{step.detail}</p>
+                </details>
+            ) : (
+                <span className={styles.stepRow}>{label}</span>
+            )}
+        </li>
+    );
+};
+
 /**
  * One Library artifact's page: the dark hero (back to the Library, title,
- * description), then the artifact drawn by its share's embed, the
- * publisher's text, the steps it was built by and its sources with the full
- * citation. Beside them, on the right, Share and Open in Studio and the
+ * description), then the artifact drawn by its share's embed with the bar
+ * under it (ArtifactEmbed), the publisher's text, its sources with the full
+ * citation, and the method, the steps it was built by. Beside them, on the
+ * right, Share and Open in Studio and the
  * artifact's type, status, publication and topics; on the left, the page's
  * sections. A phone stacks the artifact, the details, then the sections.
  *
- * `origin` is the site's own, for the citation. `accessed` is the day the
- * page was rendered, which the citation names. `canEdit` gives an admin the
- * Edit button under the two actions.
+ * A live artifact's data follows its source. The bar under a live chart,
+ * table, key number or canvas says how recent it is, and a data artifact's
+ * page names no period. A snapshot's details say how recent its data was
+ * when published, one period for a card and the earliest and latest for a
+ * canvas.
+ *
+ * `embedText` is the text after the embed frame the page read from its card
+ * loads (`libraryPageData`), which the Embed panel completes from its route
+ * when it is not `complete`. `origin` is the site's own, for the Share link.
+ * The citations (`cardCitations`) follow the card info panel's Short and
+ * Reference list forms and add the page's address, `citeAs`, for a live
+ * artifact as well as a snapshot. Each is retrieved on `accessed`, the day the
+ * page was rendered, and on a page of several sits under the titles of the
+ * cards it cites, matched through `dataIds`, the share's data card ids in page
+ * order. `replacements` gives an admin
+ * the Edit button under the two actions, with the artifacts on show its
+ * Delete can name as the replacement.
  */
 const LibraryArtifact = ({
     artifact,
+    chartData,
+    embedText,
     origin,
+    citeAs,
+    dataIds,
     accessed,
-    canEdit = false,
+    replacements,
 }: {
     artifact: Artifact;
+    chartData: readonly ChartData[];
+    embedText: EmbedFallback;
     origin: string;
+    citeAs: string;
+    dataIds: readonly string[];
     accessed: Date;
-    canEdit?: boolean;
+    replacements?: readonly ReplacementChoice[];
 }) => {
+    const dataThrough =
+        artifact.mode === 'snapshot'
+            ? dataThroughText(artifact.cardDates.map((dates) => dates.dataThrough))
+            : null;
     const studioHref =
         artifact.kind === 'data' ? `/data?share=${artifact.shareId}` : `/s/${artifact.shareId}`;
+    // A page of one card shows its data download in the bar under it, and a
+    // page of several shows each card's in its data section.
+    const single = artifact.kind !== 'canvas' && artifact.kind !== 'data' && chartData.length === 1;
+    const [first] = chartData;
+    const rowDownload =
+        single && first?.download && first.csvHref
+            ? { data: first.download, href: first.csvHref, name: downloadName(first) }
+            : null;
+    const citations = cardCitations(artifact, citeAs, accessed, { dataIds, charts: chartData });
     const sections = [
         { id: 'artifact', label: 'Artifact' },
         ...(artifact.content
             ? [{ id: 'findings', label: artifact.contentTitle ?? 'Key Findings' }]
             : []),
-        ...(artifact.steps.length > 0 ? [{ id: 'build-plan', label: 'Build Plan' }] : []),
         { id: 'sources', label: 'Sources' },
+        ...(artifact.steps.length > 0 ? [{ id: 'method', label: 'Method' }] : []),
     ];
 
     return (
@@ -111,16 +198,22 @@ const LibraryArtifact = ({
                             </Button>
                         </div>
                     ) : (
-                        <iframe
+                        <ArtifactEmbed
                             className={classNames(
                                 styles.frame,
                                 artifact.kind === 'canvas' && styles.frameCanvas,
                             )}
-                            src={`/embed/${artifact.shareId}`}
+                            shareId={artifact.shareId}
                             title={artifact.title}
-                            loading="lazy"
+                            canvas={artifact.kind === 'canvas'}
+                            pins={embedPinsOf(chartData)}
+                            download={rowDownload}
+                            embedText={embedText}
                         />
                     )}
+                    {chartData.map((data) => (
+                        <LibraryChartData key={data.id} data={data} downloadInRow={single} />
+                    ))}
                 </div>
 
                 <aside className={styles.aside}>
@@ -135,7 +228,9 @@ const LibraryArtifact = ({
                         >
                             Open in Studio
                         </Button>
-                        {canEdit && <EditArtifact artifact={artifact} />}
+                        {replacements && (
+                            <EditArtifact artifact={artifact} replacements={replacements} />
+                        )}
                     </div>
                     <dl className={styles.facts}>
                         <div className={styles.fact}>
@@ -152,14 +247,28 @@ const LibraryArtifact = ({
                             </dt>
                             <dd>
                                 {artifact.mode === 'live'
-                                    ? 'Showing latest data available from source'
-                                    : `Showing data as published on ${publishedDate(artifact.publishedAt)}`}
+                                    ? 'Live: follows the source'
+                                    : `Pinned: shows the data as published on ${libraryDate(artifact.publishedAt)}`}
                             </dd>
                         </div>
+                        {dataThrough && (
+                            <div className={styles.fact}>
+                                <dt>Data through</dt>
+                                <dd>{dataThrough}</dd>
+                            </div>
+                        )}
                         <div className={styles.fact}>
                             <dt>Published</dt>
-                            <dd>{publishedDate(artifact.publishedAt)} by DFO Data</dd>
+                            <dd>
+                                {libraryDate(artifact.publishedAt)} by {LIBRARY_AUTHOR}
+                            </dd>
                         </div>
+                        {textUpdated(artifact) && (
+                            <div className={styles.fact}>
+                                <dt>Text updated</dt>
+                                <dd>{libraryDate(artifact.updatedAt)}</dd>
+                            </div>
+                        )}
                         {artifact.topics.length > 0 && (
                             <div className={styles.fact}>
                                 <dt>Topics</dt>
@@ -178,25 +287,6 @@ const LibraryArtifact = ({
                                 {artifact.contentTitle ?? 'Key Findings'}
                             </h2>
                             <Prose text={artifact.content} />
-                        </section>
-                    )}
-
-                    {artifact.steps.length > 0 && (
-                        <section id="build-plan" className={styles.block}>
-                            <h2 className={styles.heading}>Build Plan</h2>
-                            <ol className={styles.steps}>
-                                {artifact.steps.map((step, index) => (
-                                    <li key={index} className={styles.step}>
-                                        <span className={styles.stepIndex}>{pad(index)}</span>
-                                        <div>
-                                            <p className={styles.stepTitle}>{step.title}</p>
-                                            {step.detail && (
-                                                <p className={styles.stepDetail}>{step.detail}</p>
-                                            )}
-                                        </div>
-                                    </li>
-                                ))}
-                            </ol>
                         </section>
                     )}
 
@@ -222,9 +312,35 @@ const LibraryArtifact = ({
                                 ))}
                             </ul>
                         )}
-                        <p className={styles.citationLabel}>Full Citation</p>
-                        <CodeBox value={citation(artifact, origin, accessed)} />
+                        {citations.map((cite, index) => (
+                            <div key={index} className={styles.citation}>
+                                {cite.label && <p className={styles.citationCard}>{cite.label}</p>}
+                                <p className={styles.citationLabel}>Short</p>
+                                <CodeBox
+                                    value={cite.short}
+                                    mono={false}
+                                    copyLabel={copyLabel('Short', cite.label)}
+                                />
+                                <p className={styles.citationLabel}>Reference list</p>
+                                <CodeBox
+                                    value={cite.full}
+                                    mono={false}
+                                    copyLabel={copyLabel('Reference list', cite.label)}
+                                />
+                            </div>
+                        ))}
                     </section>
+
+                    {artifact.steps.length > 0 && (
+                        <section id="method" className={styles.block}>
+                            <h2 className={styles.heading}>Method</h2>
+                            <ol className={styles.steps}>
+                                {artifact.steps.map((step, index) => (
+                                    <MethodStep key={index} step={step} index={index} />
+                                ))}
+                            </ol>
+                        </section>
+                    )}
                 </div>
             </div>
 

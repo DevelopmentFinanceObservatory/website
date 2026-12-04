@@ -43,9 +43,10 @@ const PinButton = ({ pinned, onPin }: Pick<CardExtras, 'pinned' | 'onPin'>) => (
 const DownloadMenu = ({
     onDownload,
     onDownloadImage,
-}: Pick<CardExtras, 'onDownload' | 'onDownloadImage'>) =>
+    onMenuOpenChange,
+}: Pick<CardExtras, 'onDownload' | 'onDownloadImage' | 'onMenuOpenChange'>) =>
     !onDownload && !onDownloadImage ? null : (
-        <DropdownMenu.Root modal={false}>
+        <DropdownMenu.Root modal={false} onOpenChange={onMenuOpenChange}>
             <DropdownMenu.Trigger asChild>
                 <button type="button" className={styles.menuBtn} aria-label="Download">
                     <Icon name="download" className={styles.actionIcon} />
@@ -80,9 +81,9 @@ const DownloadMenu = ({
 // The ⋮ card menu, riding the house Radix popup like the search slot menus.
 // Every row is wired: More Info, pin/unpin, share (link/embed of this card),
 // a prefilled chat follow-up, the unit panel (UnitPanel) on a card whose
-// frame offers other units, title edit, live view switching and remove.
-// Downloads are the button beside the pin (DownloadMenu). (Reorder from the
-// mock has no API behind it — not shown.)
+// frame offers other units, title edit, live view switching, a step
+// earlier or later in the board's reading order, and remove. Downloads are
+// the button beside the pin (DownloadMenu).
 //
 // Change unit opens its panel once the menu has gone. Opened from the row's
 // select, the panel mounts while the menu still holds focus, and at phone
@@ -91,6 +92,7 @@ const DownloadMenu = ({
 // The menu's close-focus event comes after its content has unmounted.
 const CardMenu = ({
     onOpenUnit,
+    unitHeld,
     pinned,
     view,
     viewChoices,
@@ -105,19 +107,32 @@ const CardMenu = ({
     onNote,
     onRemoveNote,
     onView,
+    onViewPlan,
+    onMenuOpenChange,
+    menuFit,
+    move,
 }: CardExtras & { onOpenUnit: (() => void) | null }) => {
     const unitAfterClose = useRef(false);
+    // After a move the menu hands focus back to its button, so the keyboard
+    // can open it again and step the card on.
+    const moved = useRef(false);
+    const triggerRef = useRef<HTMLButtonElement>(null);
 
     return (
-        <DropdownMenu.Root modal={false}>
+        <DropdownMenu.Root modal={false} onOpenChange={onMenuOpenChange}>
             <DropdownMenu.Trigger asChild>
-                <button type="button" className={styles.menuBtn} aria-label="Card menu">
+                <button
+                    ref={triggerRef}
+                    type="button"
+                    className={styles.menuBtn}
+                    aria-label="Card menu"
+                >
                     <Icon name="kebab" className={styles.actionIcon} />
                 </button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
                 <DropdownMenu.Content
-                    className={styles.cardMenu}
+                    className={classNames(styles.cardMenu, menuFit && styles.cardMenuFit)}
                     side="right"
                     align="start"
                     sideOffset={4}
@@ -129,10 +144,20 @@ const CardMenu = ({
                             unitAfterClose.current = false;
                             onOpenUnit?.();
                         }
+
+                        if (moved.current) {
+                            moved.current = false;
+                            triggerRef.current?.focus({ preventScroll: true });
+                        }
                     }}
                 >
                     <div className={styles.cardMenuSection}>
-                        {/* First, and in the menu at all: the attribution line
+                        {onViewPlan && (
+                            <MenuRow icon="list" onSelect={onViewPlan}>
+                                View Research Plan
+                            </MenuRow>
+                        )}
+                        {/* At the top, and in the menu at all: the attribution line
                         was the only way in, and it reads as a caption rather
                         than a control (QA-21). */}
                         {onInfo && (
@@ -154,6 +179,7 @@ const CardMenu = ({
                         {onOpenUnit && (
                             <MenuRow
                                 icon="unit"
+                                held={unitHeld}
                                 onSelect={() => {
                                     unitAfterClose.current = true;
                                 }}
@@ -194,6 +220,30 @@ const CardMenu = ({
                         </div>
                     )}
                     <div className={styles.cardMenuSection}>
+                        {move && (
+                            <>
+                                <MenuRow
+                                    icon="reorder"
+                                    disabled={!move.earlier}
+                                    onSelect={() => {
+                                        moved.current = true;
+                                        move.earlier?.();
+                                    }}
+                                >
+                                    Move earlier
+                                </MenuRow>
+                                <MenuRow
+                                    icon="reorder"
+                                    disabled={!move.later}
+                                    onSelect={() => {
+                                        moved.current = true;
+                                        move.later?.();
+                                    }}
+                                >
+                                    Move later
+                                </MenuRow>
+                            </>
+                        )}
                         <MenuRow icon="remove" onSelect={onRemove} danger>
                             Remove
                         </MenuRow>
@@ -204,22 +254,45 @@ const CardMenu = ({
     );
 };
 
-// One menu row: icon + label (red for the destructive one).
+// One menu row: icon + label (red for the destructive one). A row `held`
+// says why under its label and does nothing when chosen. It stays focusable,
+// so the reason is read with it.
 const MenuRow = ({
     icon,
     onSelect,
     danger,
+    held,
+    disabled,
     children,
 }: {
     icon: IconProps['name'];
     onSelect: () => void;
     danger?: boolean;
+    held?: string | null;
+    disabled?: boolean;
     children: React.ReactNode;
 }) => (
-    <DropdownMenu.Item asChild onSelect={onSelect}>
+    <DropdownMenu.Item
+        asChild
+        disabled={disabled}
+        onSelect={(event) => {
+            if (held) {
+                event.preventDefault();
+
+                return;
+            }
+
+            onSelect();
+        }}
+    >
         <button
             type="button"
-            className={classNames(styles.cardMenuRow, danger && styles.cardMenuDanger)}
+            className={classNames(
+                styles.cardMenuRow,
+                danger && styles.cardMenuDanger,
+                held && styles.cardMenuHeld,
+            )}
+            aria-disabled={held ? true : undefined}
         >
             <Icon
                 name={icon}
@@ -228,7 +301,10 @@ const MenuRow = ({
                     icon === 'info' && styles.cardMenuIconTight,
                 )}
             />
-            <span className={styles.cardMenuLabel}>{children}</span>
+            <span className={styles.cardMenuLabel}>
+                {children}
+                {held && <span className={styles.cardMenuReason}>{held}</span>}
+            </span>
         </button>
     </DropdownMenu.Item>
 );
@@ -335,8 +411,11 @@ const UnitPanel = ({
 const CardActions = (extras: CardExtras) => {
     const [unitOpen, setUnitOpen] = useState(false);
     const actionsRef = useRef<HTMLDivElement>(null);
-    const { unitOffer, onChangeUnit } = extras;
+    const { unitOffer, onChangeUnit, unitHeld } = extras;
     const unit = unitOffer && onChangeUnit ? { offer: unitOffer, send: onChangeUnit } : null;
+    // A panel open when changes become held closes, since its Send would
+    // send nothing.
+    if (unitOpen && unitHeld) setUnitOpen(false);
     const closeUnit = useCallback(() => setUnitOpen(false), []);
 
     if (extras.readOnly) {
@@ -352,6 +431,7 @@ const CardActions = (extras: CardExtras) => {
                 <DownloadMenu
                     onDownload={extras.onDownload}
                     onDownloadImage={extras.onDownloadImage}
+                    onMenuOpenChange={extras.onMenuOpenChange}
                 />
                 <PinButton pinned={extras.pinned} onPin={extras.onPin} />
                 <CardMenu {...extras} onOpenUnit={unit ? () => setUnitOpen(true) : null} />

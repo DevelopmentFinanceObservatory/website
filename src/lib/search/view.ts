@@ -4,13 +4,12 @@
  * only what it can render and falls back to em dashes.
  */
 
-import { originLine, viaLabel } from '../dataCommons.ts';
+import { originLine } from '../dataCommons.ts';
 import { capitalise } from '../capitalise.ts';
 import { groupSourceCodes, type SourceCodeGroups } from '../sourceCodes.ts';
 import { spaceCamel } from '../spaceCamel.ts';
 import type { MemberRef, MembersRead } from './definitionMembers.ts';
 import { coverageRichness, coverageState, partitionOptions } from './optionCoverage.ts';
-import type { OperationProgress } from './operationPoll';
 import { entityChoiceGroups } from './parsedEdit.ts';
 import type { EntityChoiceGroup } from './parsedEdit.ts';
 import { entityOptionDcid } from './pickerState.ts';
@@ -55,6 +54,7 @@ import {
     type Slot,
     type SlotOption,
     type Spec,
+    type MissingYear,
     type SpecReading,
     type TimeWindow,
     type UnitAlternative,
@@ -190,44 +190,6 @@ export const shapeOrigin = (shape: Shape | null | undefined): string | null => {
     const labels = origins.map((origin) => origin?.label).filter(Boolean);
 
     return labels.length ? `via ${labels.join(' and ')}` : null;
-};
-
-/** The provenance dcids a spec's own sentence names in its source slot: the
- *  bound source values, else the resolved sources the engine renders when
- *  the slot is unbound. Empty when the sentence names no source. */
-const sentenceSourceRefs = (spec: SpecReading): string[] => {
-    const named = (spec?.sentence_plan ?? []).some(
-        (token) => token?.kind === 'slot' && token.axis === 'source' && token.text,
-    );
-
-    if (!named) {
-        return [];
-    }
-
-    const binding = (spec?.slots ?? []).find((slot) => slot?.key?.axis === 'source')?.binding;
-    const refs: (GraphRef | null | undefined)[] =
-        binding?.kind === 'value'
-            ? [binding.value?.ref]
-            : binding?.kind === 'set'
-              ? binding.values.map((value) => value?.ref)
-              : (spec?.resolution?.resolved_sources ?? []);
-
-    return refs.map((ref) => ref?.ref).filter(isRef);
-};
-
-/** The origin beside a title built from the spec's own sentence (a
- *  candidate card, a Choose a Match row): shapeOrigin, less the publisher
- *  when the sentence's source slot already names it. A UN agency answer
- *  reads "... according to United Nations Children's Fund", so its line is
- *  "via UN System Data Commons" alone. */
-export const specOrigin = (spec: SpecReading): string | null => {
-    const upstream = spec?.shape?.upstream;
-
-    if (upstream && sentenceSourceRefs(spec).includes(upstream.source?.ref)) {
-        return viaLabel(upstream.data_commons);
-    }
-
-    return shapeOrigin(spec?.shape);
 };
 
 /** The origin of one of the spec's provenances, by dcid, from whichever
@@ -1621,10 +1583,12 @@ export const buildWhySummary = (
 };
 
 // The headline's role_counts keys, the graph's role property for each flow
-// role (dfo-apis search/models/coverage.py Headline).
-const HEADLINE_ROLES: [Exclude<EntityRoleKey, 'observationAbout'>, string][] = [
-    ['origin', 'financingProvider'],
-    ['destination', 'financingRecipient'],
+// role (dfo-apis search/models/coverage.py Headline). A response holds at most
+// one origin-axis role: `financingExtender` where the data names the extending
+// agency (IATI), `financingProvider` elsewhere.
+const HEADLINE_ROLES: [Exclude<EntityRoleKey, 'observationAbout'>, string[]][] = [
+    ['origin', ['financingProvider', 'financingExtender']],
+    ['destination', ['financingRecipient']],
 ];
 
 const andList = (labels: string[]): string =>
@@ -1649,6 +1613,21 @@ const roleScope = (count: number, members: number | null, noun: string): string 
     return `${formatCount(count)} of the ${formatCount(members)} ${noun}s that have data`;
 };
 
+// The series with no value in the headline year and where theirs end:
+// "241 other series end between 2015 and 2022", "1 other series ends in 2022".
+const missingYearClause = (missing: MissingYear | null | undefined): string | null => {
+    if (missing == null || missing.series < 1) {
+        return null;
+    }
+
+    const span =
+        missing.start_year === missing.end_year
+            ? `in ${missing.end_year}`
+            : `between ${missing.start_year} and ${missing.end_year}`;
+
+    return `${formatCount(missing.series)} other series ${missing.series === 1 ? 'ends' : 'end'} ${span}`;
+};
+
 /** The answer line "About this answer" opens with, composed from
  *  `headline` and `coverage.dimensions`: the year the figures are for, then,
  *  when the answer reads a role across its members, the values in that year
@@ -1656,7 +1635,8 @@ const roleScope = (count: number, members: number | null, noun: string): string 
  *  named provider or recipient has its own row, so the line leaves it out,
  *  and an answer with no open role ends at the year. Null without a
  *  headline, and for a single year the question named and no open role,
- *  which the Years row already states. */
+ *  which the Years row already states. A `latest` answer whose headline year
+ *  misses some series ends with how many, and where theirs end. */
 export const coverageSentence = (spec: SpecReading): string | null => {
     const headline = spec?.headline;
 
@@ -1664,8 +1644,10 @@ export const coverageSentence = (spec: SpecReading): string | null => {
         return null;
     }
 
-    const open = HEADLINE_ROLES.flatMap(([role, property]) => {
-        const count = headline.role_counts?.[property];
+    const open = HEADLINE_ROLES.flatMap(([role, properties]) => {
+        const count = properties
+            .map((property) => headline.role_counts?.[property])
+            .find((value) => value != null);
 
         if (entityLabels(spec, role).length > 0 || count == null) return [];
 
@@ -1686,11 +1668,18 @@ export const coverageSentence = (spec: SpecReading): string | null => {
         return counted ? `${headline.year} has ${counted}.` : null;
     }
 
+    // A series with a gap in the headline year can hold newer values, so the
+    // year is then the one the preview shows, not the latest with data.
+    const newerSeries = (headline.missing_year?.end_year ?? 0) > headline.year;
     const latest = headline.year_named
         ? 'the latest year with data in the years asked'
-        : 'the latest year with data';
+        : newerSeries
+          ? 'the year the preview shows'
+          : 'the latest year with data';
 
-    return `${headline.year} is ${latest}${counted ? `: ${counted}` : ''}.`;
+    const missing = missingYearClause(headline.missing_year);
+
+    return `${headline.year} is ${latest}${counted ? `: ${counted}` : ''}${missing ? `; ${missing}` : ''}.`;
 };
 
 /** The caption over the preview table for each part whose preview the API
@@ -2905,11 +2894,4 @@ export const detailRows = (spec: SpecReading, fileBytes: number | null = null): 
     return rows;
 };
 
-// ---------------------------------------------------------------------------
-// Operation progress (the async worker's 202 poll — see operationPoll.ts)
-// ---------------------------------------------------------------------------
-
-/** "1,234 of 2,500,000 rows written" for the download button's in-progress
- *  label while an over-budget mint runs as a polled operation. */
-export const operationProgressText = (progress: OperationProgress): string =>
-    `${formatCount(progress.rows_written)} of ${formatCount(progress.estimate_rows)} rows written`;
+export { operationProgressText } from './operationPoll.ts';

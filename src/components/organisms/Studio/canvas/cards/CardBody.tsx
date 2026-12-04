@@ -3,8 +3,8 @@ import KeyNumberCard from './KeyNumberCard';
 import LivePlaceholder from './LivePlaceholder';
 import TableCard from './TableCard';
 import TextCard from './TextCard';
-import type { CardExtras } from './types';
-import { type CardView, tableOf } from '../layout';
+import type { CardExtras, FitReport } from './types';
+import { type CardView, isSparkline, tableOf } from '../layout';
 
 import type { ChartWidget, Widget } from '@/lib/chat/widgets';
 import type { ThemeDerived } from '@/lib/studio/theme';
@@ -16,16 +16,32 @@ type CardBodyProps = {
     chartSource: ChartWidget | null;
     scale: number;
     theme: ThemeDerived;
-    // Every card reports the rows its content needs. A stat card's slot only
-    // grows to them (useSlots' fitRows).
+    // Every card reports the rows its content needs, with the heights it can
+    // take (FitReport). A one-series line view narrower than its readable width
+    // draws as a sparkline unless `extras.note` is set (layout's isSparkline).
     widthCells: number;
-    // The card's current height in cells. A chart keeps it while it fits.
+    // The card's own width when it is drawn narrower (a view narrower than
+    // the card); its form follows this width.
+    ownWidth?: number;
+    // The card's current height in cells, which a chart keeps while it fits.
     heightCells?: number;
-    onFit: (rows: number) => void;
-    // A chart's plot ratio when the user has set one, and where a height
-    // the user drags reports the ratio it stands for (see ChartCard).
+    // The height a card opened from a save holds until its first fit, which
+    // a table reads for the spare cells under its rows (TableCard).
+    loadedCells?: number;
+    onFit: (report: FitReport) => void;
+    // A chart's plot ratio or a ranking's row pitch when one is set, and
+    // where a height asked of the card (`ask`, in cells) reports the shape
+    // that gives it (see ChartCard).
     ratio?: number;
     onRatio?: (ratio: number) => void;
+    pitch?: number;
+    onPitch?: (pitch: number) => void;
+    ask?: number;
+    // The body rows a table view shows when a count is set, and where a new
+    // count is reported (see TableCard). Absent on a read-only sheet, where
+    // the count lives in the card.
+    shown?: number;
+    onShown?: (rows: number, by: 'press' | 'ask') => void;
     extras: CardExtras;
 };
 
@@ -42,10 +58,17 @@ const CardBody = ({
     scale,
     theme,
     widthCells,
+    ownWidth,
     heightCells,
+    loadedCells,
     onFit,
     ratio,
     onRatio,
+    pitch,
+    onPitch,
+    ask,
+    shown,
+    onShown,
     extras,
 }: CardBodyProps) => {
     // A live share's data card holds nothing to draw until its refresh
@@ -68,7 +91,11 @@ const CardBody = ({
                 key={view}
                 widget={tableOf(widget)}
                 widthCells={widthCells}
+                loadedCells={loadedCells}
                 onFit={onFit}
+                shown={shown}
+                onShown={onShown}
+                ask={ask}
                 {...extras}
             />
         );
@@ -87,6 +114,10 @@ const CardBody = ({
                 onFit={onFit}
                 ratio={ratio}
                 onRatio={onRatio}
+                pitch={pitch}
+                onPitch={onPitch}
+                ask={ask}
+                spark={isSparkline(widget, view, ownWidth ?? widthCells, !!extras.note)}
                 {...extras}
             />
         );
@@ -94,7 +125,16 @@ const CardBody = ({
 
     // A table whose data can't chart falls back to itself.
     return widget.kind === 'table' ? (
-        <TableCard widget={widget} widthCells={widthCells} onFit={onFit} {...extras} />
+        <TableCard
+            widget={widget}
+            widthCells={widthCells}
+            loadedCells={loadedCells}
+            onFit={onFit}
+            shown={shown}
+            onShown={onShown}
+            ask={ask}
+            {...extras}
+        />
     ) : null;
 };
 

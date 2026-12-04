@@ -1,14 +1,12 @@
+import { revalidateTag } from 'next/cache';
 import { headers } from 'next/headers';
 import { cache } from 'react';
 
 import {
     createOwnedShare,
-    createShare,
     keepForCleanup,
     ownerShareWrite,
     readShare,
-    SharesError,
-    takeDown,
     takeDownUserShares,
     type CreateShareBody,
     type ShareRecord,
@@ -20,6 +18,7 @@ import { ownsShare } from './shareTokens';
 import { apisFetch } from '@/lib/apisAuth';
 import { db } from '@/lib/db';
 import { setApisCaller } from '@/lib/proxy/caller';
+import { shareCacheTag } from '@/lib/share/cardLoad';
 import { searchApiBase } from '@/lib/searchApi';
 import type { SlotDeps } from '@/lib/studio/slotCards';
 
@@ -70,35 +69,6 @@ export const makeShare = (
 ): Promise<{ id: string }> =>
     createOwnedShare({ db, backend: sharesBackendFor(incoming) }, userId, body);
 
-/** Make a share whose write token the caller keeps, as the Library does
- *  in `library_artifact`. No `share_token` row is written, so the share
- *  belongs to no account. */
-export const makeTokenShare = (
-    incoming: Headers,
-    body: CreateShareBody,
-): Promise<{ id: string; writeToken: string }> => createShare(sharesBackendFor(incoming), body);
-
-/** Take down a share with its write token. Answers `done` once dfo-apis
- *  holds no such share, one it had already lost included, and otherwise
- *  the code of the failure (`SharesError`), so the caller can keep the
- *  token for another try or for an operator. */
-export const takeDownTokenShare = async (
-    incoming: Headers,
-    { shareId, writeToken }: { shareId: string; writeToken: string },
-): Promise<string> => {
-    try {
-        await takeDown(sharesBackendFor(incoming), shareId, writeToken);
-
-        return 'done';
-    } catch (error) {
-        if (error instanceof SharesError) {
-            return error.code === 'not_found' ? 'done' : error.code;
-        }
-
-        return String(error);
-    }
-};
-
 /** Keep a share no take-down removed in `share_cleanup`, for an operator,
  *  with the alerted `share_cleanup_recorded` line. */
 export const keepShareForCleanup = (row: {
@@ -108,12 +78,21 @@ export const keepShareForCleanup = (row: {
     reason: string;
 }): Promise<void> => keepForCleanup(db, row);
 
-/** Switch the caller's live share to snapshot, or take it down. */
+/** Switch the caller's live share to snapshot, or take it down. A write
+ *  that is done, or that finds the share already gone, expires the share's
+ *  cached entries (`shareCacheTag`) on this instance. */
 export const writeOwnShare = (
     incoming: Headers,
     write: { shareId: string; userId: string; action: 'snapshot' | 'delete' },
 ): ReturnType<typeof ownerShareWrite> =>
-    ownerShareWrite({ db, backend: sharesBackendFor(incoming) }, write);
+    ownerShareWrite(
+        {
+            db,
+            backend: sharesBackendFor(incoming),
+            expire: (shareId) => revalidateTag(shareCacheTag(shareId), { expire: 0 }),
+        },
+        write,
+    );
 
 /** Take down every share `userId` keeps a token for, before their account
  *  is deleted. Throws when one cannot be taken down. */

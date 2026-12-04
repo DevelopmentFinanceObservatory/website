@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
 import {
     cancelTurn,
@@ -14,21 +14,36 @@ import {
     isStaleRevision,
     mutateComposition,
     readState,
+    runApplyChange,
     runApplyChoice,
     runApplyUnit,
     runInterrupt,
+    runPlaceOptions,
+    runResume,
     runTurn,
+    heldTurnListener,
+    startHeldTurn,
     STATE_READ_ATTEMPTS,
+    takeHeldTurn,
     stopAction,
     watchAdmission,
     type CancelAnswer,
     type StopAction,
     whileBusy,
     type StreamRefusal,
+    handoffExtras,
+    type TurnExtras,
 } from '../studioClient.ts';
 import { cardUnitChange } from '../cardUnit.ts';
 import { widgetFromComponent } from '../widgets.ts';
-import type { ApplyChoiceSuggestion, ComponentCreated, StudioFrame, TurnRequest } from '../wire.ts';
+import type {
+    ApplyChoiceSuggestion,
+    ComponentCreated,
+    PlacesOptions,
+    Seed,
+    StudioFrame,
+    TurnRequest,
+} from '../wire.ts';
 
 test('fetchComponentRevision: a refused read is null and logs the ids and status', async (t) => {
     t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 502 }));
@@ -905,4 +920,573 @@ test('mutateComposition: a refusal rejects with a CompositionRefusal, and says w
             assert.equal(isStaleRevision(refusal), stale);
         });
     }
+});
+
+test('runApplyChange: a years change posts the harness fixture request, with no message', async (t) => {
+    const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(''));
+    const request = JSON.parse(
+        readFileSync(
+            new URL('./fixtures/request-22-turn-apply-change-window.json', import.meta.url),
+            'utf8',
+        ),
+    ) as TurnRequest;
+
+    assert.ok(request.apply_change);
+    await runApplyChange(request.conversation_id, request.apply_change, { onFrame: () => {} });
+
+    const init = fetch.mock.calls[0]?.arguments[1] as RequestInit;
+
+    assert.equal(fetch.mock.calls[0]?.arguments[0], '/api/studio/turn');
+    assert.deepEqual(JSON.parse(init.body as string), {
+        ...request,
+        client_features: ['unit_question', 'multi_select'],
+    });
+});
+
+test('runPlaceOptions reads a card role’s places, and says which failures a retry can mend', async (t) => {
+    const problem = (status: number, body: Record<string, unknown>) =>
+        Response.json(body, { status });
+    const answers: [string, () => Response | Promise<Response>, unknown][] = [
+        [
+            'an answer, narrowed',
+            () =>
+                Response.json({
+                    component_id: 'cmp_1',
+                    role: 'destination',
+                    options: [
+                        { id: 'country/UGA', label: 'Uganda' },
+                        { id: '', label: 'No id' },
+                        { label: 'No id at all' },
+                    ],
+                    truncated: true,
+                }),
+            {
+                kind: 'options',
+                options: [{ id: 'country/UGA', label: 'Uganda' }],
+                truncated: true,
+            },
+        ],
+        [
+            'an answer about another role',
+            () =>
+                Response.json({
+                    component_id: 'cmp_1',
+                    role: 'origin',
+                    options: [],
+                    truncated: false,
+                }),
+            { kind: 'failed', status: 200, code: null, detail: null, retry: true },
+        ],
+        [
+            'the harness could not read the places',
+            () =>
+                problem(503, {
+                    error: 'transient_unavailable',
+                    retry: 'retry_after_delay',
+                    detail: 'The places could not be read.',
+                    constraint_id: 'place_options_unavailable',
+                }),
+            {
+                kind: 'failed',
+                status: 503,
+                code: 'place_options_unavailable',
+                detail: 'The places could not be read.',
+                retry: true,
+            },
+        ],
+        [
+            'a deployment that lists no places',
+            () =>
+                problem(503, {
+                    error: 'capability_unavailable',
+                    retry: 'do_not_retry',
+                    detail: "Changing a card's places is not enabled on this deployment.",
+                }),
+            {
+                kind: 'failed',
+                status: 503,
+                code: 'capability_unavailable',
+                detail: "Changing a card's places is not enabled on this deployment.",
+                retry: false,
+            },
+        ],
+        [
+            'a card off the canvas',
+            () =>
+                problem(422, {
+                    error: 'constraint_violation',
+                    retry: 'do_not_retry',
+                    detail: 'This card can no longer change.',
+                    constraint_id: 'scope_choice_stale',
+                    pointer: '/component_id',
+                }),
+            {
+                kind: 'failed',
+                status: 422,
+                code: 'scope_choice_stale',
+                detail: 'This card can no longer change.',
+                retry: false,
+            },
+        ],
+        [
+            'no answer',
+            () => Promise.reject(new TypeError('fetch failed')),
+            { kind: 'failed', status: null, code: null, detail: null, retry: true },
+        ],
+        [
+            'no answer before the timeout',
+            () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')),
+            { kind: 'failed', status: null, code: null, detail: null, retry: true },
+        ],
+    ];
+
+    t.mock.method(console, 'warn', () => {});
+
+    for (const [name, answer, expected] of answers) {
+        const fetch = t.mock.method(globalThis, 'fetch', async () => answer());
+
+        assert.deepEqual(await runPlaceOptions('conv 1', 'cmp_1', 'destination'), expected, name);
+        assert.equal(
+            fetch.mock.calls[0]?.arguments[0],
+            '/api/studio/places?conversation_id=conv+1&component_id=cmp_1&role=destination',
+            name,
+        );
+        fetch.mock.restore();
+    }
+});
+
+test('runPlaceOptions rejects a read its caller aborted, also while the body is read', async (t) => {
+    const stop = new AbortController();
+
+    t.mock.method(globalThis, 'fetch', async () =>
+        Response.json({ component_id: 'cmp_1', role: 'destination', options: [] }),
+    );
+    t.mock.method(Response.prototype, 'json', async () => {
+        throw new DOMException('The read was aborted.', 'AbortError');
+    });
+    stop.abort();
+
+    await assert.rejects(runPlaceOptions('conv', 'cmp_1', 'destination', stop.signal), {
+        name: 'AbortError',
+    });
+});
+
+test('runPlaceOptions reads the harness fixture answer as it stands', async (t) => {
+    const answer = JSON.parse(
+        readFileSync(
+            new URL('./fixtures/response-01-places-options.json', import.meta.url),
+            'utf8',
+        ),
+    ) as PlacesOptions;
+
+    t.mock.method(globalThis, 'fetch', async () => Response.json(answer));
+
+    assert.deepEqual(await runPlaceOptions('conv', answer.component_id, answer.role), {
+        kind: 'options',
+        options: answer.options,
+        truncated: answer.truncated,
+    });
+});
+
+test('a stream-starting request carries hold_removals only when asked, else the body production sends', async (t) => {
+    const bodies: unknown[] = [];
+
+    t.mock.method(globalThis, 'fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)));
+
+        return new Response('data: {"event":"done","seq":1}\n\n');
+    });
+
+    const handlers = { onFrame: () => {} };
+    const unit = { currency: 'USD', prices: 'current' } as const;
+    const send = async (hold?: { holdRemovals: boolean }) => {
+        await runTurn('conv', 'hi', handlers, undefined, { after_turn: 2 }, hold);
+        await runApplyChoice(
+            'conv',
+            { choice_id: 'c', option_id: 'o', turn: 1, spec_id: 's' },
+            handlers,
+            undefined,
+            hold,
+        );
+        await runApplyUnit(
+            'conv',
+            { component_id: 'cmp', spec_id: 's', turn: 1, unit },
+            handlers,
+            undefined,
+            hold,
+        );
+        await runApplyChange(
+            'conv',
+            {
+                component_id: 'cmp',
+                spec_id: 's',
+                change: { kind: 'window', start_year: 2010, end_year: 2020 },
+            },
+            handlers,
+            undefined,
+            hold,
+        );
+        await runInterrupt('conv', 'i1', { decision: 'approve' }, handlers, undefined, hold);
+        await runResume('conv', 3, handlers, undefined, hold);
+    };
+    // The bodies a page sends without hold_removals, with the years change as
+    // the contract names it.
+    const features = ['unit_question', 'multi_select'];
+    const production = [
+        {
+            kind: 'turn.request',
+            schema_version: 1,
+            conversation_id: 'conv',
+            message: 'hi',
+            after_turn: 2,
+            client_features: features,
+        },
+        {
+            kind: 'turn.request',
+            schema_version: 1,
+            conversation_id: 'conv',
+            apply_choice: { choice_id: 'c', option_id: 'o', turn: 1, spec_id: 's' },
+            client_features: features,
+        },
+        {
+            kind: 'turn.request',
+            schema_version: 1,
+            conversation_id: 'conv',
+            apply_unit: { component_id: 'cmp', spec_id: 's', turn: 1, unit },
+            client_features: features,
+        },
+        {
+            kind: 'turn.request',
+            schema_version: 1,
+            conversation_id: 'conv',
+            apply_change: {
+                component_id: 'cmp',
+                spec_id: 's',
+                change: { kind: 'window', start_year: 2010, end_year: 2020 },
+            },
+            client_features: features,
+        },
+        {
+            kind: 'interrupt.response',
+            schema_version: 1,
+            conversation_id: 'conv',
+            interrupt_id: 'i1',
+            decision: 'approve',
+            client_features: features,
+        },
+        { kind: 'turn.resume', schema_version: 1, conversation_id: 'conv', turn_index: 3 },
+    ];
+
+    await send();
+    await send({ holdRemovals: false });
+    await send({ holdRemovals: true });
+
+    assert.deepEqual(bodies.slice(0, 6), production);
+    assert.deepEqual(bodies.slice(6, 12), production);
+    assert.deepEqual(
+        bodies.slice(12),
+        production.map((body) => ({ ...body, hold_removals: true })),
+    );
+});
+
+// A turn route whose stream the test writes: `write` sends a frame, `end`
+// closes the stream. The response names turn `turnIndex`.
+const heldHarness = (t: TestContext, { turnIndex = 3 } = {}) => {
+    const encoder = new TextEncoder();
+    let stream: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const fetch = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+        if (String(input) === '/api/studio/cancel') {
+            return new Response(null, { status: 204 });
+        }
+
+        return new Response(
+            new ReadableStream<Uint8Array>({
+                start(controller) {
+                    stream = controller;
+                },
+            }),
+            { headers: { 'x-dfo-turn-index': String(turnIndex) } },
+        );
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+    return {
+        fetch,
+        settle,
+        write: async (frame: object) => {
+            stream?.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+            await settle();
+        },
+        end: () => stream?.close(),
+    };
+};
+
+test('takeHeldTurn: a held turn is taken once, then answers adopted; an unknown or cancelled one is null', async (t) => {
+    heldHarness(t);
+
+    const { token } = startHeldTurn({ message: 'Aid to Ghana' });
+    const taken = takeHeldTurn(token);
+
+    assert.equal(taken !== null && taken !== 'adopted' && taken.message, 'Aid to Ghana');
+    assert.equal(takeHeldTurn(token), 'adopted');
+    assert.equal(takeHeldTurn('never-started'), null);
+
+    const cancelled = startHeldTurn({ message: 'Aid to Ghana' });
+
+    await cancelled.cancel();
+    assert.equal(takeHeldTurn(cancelled.token), null);
+});
+
+test('takeHeldTurn: an adopted turn replays what it heard, hears the rest live, and is let go once it settles', async (t) => {
+    const harness = heldHarness(t, { turnIndex: 3 });
+    const { token } = startHeldTurn({ message: 'Aid to Ghana' });
+
+    await harness.write({ event: 'turn.started', seq: 1 });
+
+    const taken = takeHeldTurn(token);
+
+    assert.ok(taken && taken !== 'adopted');
+
+    const heard: string[] = [];
+    const run = taken.run(
+        {
+            onTurnIndex: (index) => heard.push(`turn ${index}`),
+            onFrame: (frame) => heard.push(`${frame.event} ${frame.seq}`),
+        },
+        new AbortController().signal,
+    );
+
+    assert.deepEqual(heard, ['turn 3', 'turn.started 1']);
+    assert.notEqual(heldTurnListener(token), null);
+
+    await harness.write({ event: 'done', seq: 2 });
+    harness.end();
+    await run;
+
+    assert.deepEqual(heard, ['turn 3', 'turn.started 1', 'done 2']);
+    assert.equal(heldTurnListener(token), null);
+    assert.equal(takeHeldTurn(token), 'adopted');
+});
+
+test('takeHeldTurn: a refusal heard before adoption reaches the adopting onRefusal, and no error frame', async (t) => {
+    t.mock.method(globalThis, 'fetch', async () =>
+        Response.json({ code: 'rate_limited', upstream_status: null }, { status: 429 }),
+    );
+
+    const { token } = startHeldTurn({ message: 'Aid to Ghana' });
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    const taken = takeHeldTurn(token);
+    const refusals: number[] = [];
+    const frames: string[] = [];
+
+    assert.ok(taken && taken !== 'adopted');
+    await taken.run(
+        {
+            onFrame: (frame) => frames.push(frame.event),
+            onRefusal: (refusal) => refusals.push(refusal.status) > 0,
+        },
+        new AbortController().signal,
+    );
+
+    assert.deepEqual(refusals, [429]);
+    assert.deepEqual(frames, []);
+});
+
+// Studio's arrival and Get Data's held turn both send these members.
+test('handoffExtras carries the seeds and the prompt source a handover has, and nothing it lacks', () => {
+    const seeds = [{ spec: { kind: 'stand-in' } }] as unknown as Seed[];
+
+    assert.deepEqual(handoffExtras(seeds, 'search_example'), {
+        seed_spec: seeds,
+        prompt_source: 'search_example',
+    });
+    assert.deepEqual(handoffExtras(null, undefined), {});
+});
+
+test('startHeldTurn posts the request runTurn posts for the same members', async (t) => {
+    const { fetch } = heldHarness(t);
+    const extras: TurnExtras = { prompt_source: 'search_example', surface: 'studio' };
+
+    const { token } = startHeldTurn({ message: 'Aid to Ghana', extras });
+    const taken = takeHeldTurn(token, { source: 'search_example' });
+
+    assert.ok(taken && taken !== 'adopted');
+    void runTurn(taken.conversationId, 'Aid to Ghana', { onFrame: () => {} }, undefined, extras);
+
+    const [held, own] = fetch.mock.calls.map((call) => call.arguments[1] as RequestInit);
+
+    assert.deepEqual(JSON.parse(held?.body as string), JSON.parse(own?.body as string));
+    assert.deepEqual(held?.headers, own?.headers);
+});
+
+test('startHeldTurn: a cancel before the harness names the turn waits for it and names it', async (t) => {
+    const harness = heldHarness(t, { turnIndex: 4 });
+    const { cancel } = startHeldTurn({ message: 'Aid to Ghana' });
+
+    await cancel();
+
+    const sent = harness.fetch.mock.calls
+        .filter((call) => call.arguments[0] === '/api/studio/cancel')
+        .map((call) => JSON.parse((call.arguments[1] as RequestInit).body as string));
+
+    assert.deepEqual(
+        sent.map((body) => body.turn_index),
+        [4],
+    );
+});
+
+// The conversation of each turn `fetch` posted and of each cancel it sent,
+// in order, and whether each cancel was keepalive.
+const heldPosts = (fetch: ReturnType<typeof heldHarness>['fetch']) => {
+    const posts = fetch.mock.calls.map((call) => {
+        const init = call.arguments[1] as RequestInit;
+        const body = JSON.parse(init.body as string) as { conversation_id: string };
+
+        return { route: call.arguments[0], conversation: body.conversation_id, init };
+    });
+
+    return {
+        turns: posts
+            .filter((post) => post.route === '/api/studio/turn')
+            .map((post) => post.conversation),
+        cancels: posts
+            .filter((post) => post.route === '/api/studio/cancel')
+            .map((post) => ({
+                conversation: post.conversation,
+                keepalive: post.init.keepalive === true,
+            })),
+    };
+};
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('startHeldTurn: a moved turn Studio has not run in adoptLimitMs cancels itself, taken or not', async (t) => {
+    const harness = heldHarness(t);
+    const untaken = startHeldTurn({ message: 'Aid to Ghana', adoptLimitMs: 20 });
+    const reserved = startHeldTurn({ message: 'Aid to Ghana', adoptLimitMs: 20 });
+    const adopted = startHeldTurn({ message: 'Aid to Ghana', adoptLimitMs: 20 });
+
+    untaken.moved();
+    reserved.moved();
+    adopted.moved();
+    await harness.settle();
+    assert.notEqual(takeHeldTurn(reserved.token), null);
+
+    const taken = takeHeldTurn(adopted.token);
+
+    assert.ok(taken && taken !== 'adopted');
+    void taken.run({ onFrame: () => {} }, new AbortController().signal);
+    await wait(80);
+
+    const { turns, cancels } = heldPosts(harness.fetch);
+
+    assert.deepEqual(
+        cancels.toSorted((a, b) => turns.indexOf(a.conversation) - turns.indexOf(b.conversation)),
+        [
+            { conversation: turns[0], keepalive: false },
+            { conversation: turns[1], keepalive: false },
+        ],
+    );
+    assert.equal(takeHeldTurn(untaken.token), null);
+    harness.end();
+});
+
+test('startHeldTurn: onSpent runs once for a turn cancelled before Studio runs it, and never for one it runs', async (t) => {
+    const harness = heldHarness(t);
+    let spent = 0;
+    const onSpent = () => {
+        spent += 1;
+    };
+
+    // Cancelled twice: counted once, at the first cancel.
+    const stayed = startHeldTurn({ message: 'Aid to Ghana', onSpent });
+    const first = stayed.cancel();
+
+    assert.equal(spent, 1);
+    await Promise.all([first, stayed.cancel({ keepalive: true })]);
+    assert.equal(spent, 1);
+
+    // Taken and then cancelled by Studio (its gate declined it).
+    const declined = takeHeldTurn(startHeldTurn({ message: 'Aid to Ghana', onSpent }).token);
+
+    assert.ok(declined && declined !== 'adopted');
+    await declined.cancel();
+    assert.equal(spent, 2);
+
+    // Run: a later cancel does nothing.
+    const held = startHeldTurn({ message: 'Aid to Ghana', onSpent });
+    const ran = takeHeldTurn(held.token);
+
+    assert.ok(ran && ran !== 'adopted');
+    void ran.run({ onFrame: () => {} }, new AbortController().signal);
+    await Promise.all([ran.cancel(), held.cancel()]);
+    assert.equal(spent, 2);
+    assert.deepEqual(
+        heldPosts(harness.fetch).cancels.map(({ conversation }) => conversation),
+        heldPosts(harness.fetch).turns.slice(0, 2),
+    );
+    harness.end();
+});
+
+test('takeHeldTurn: a turn started for another seed token or prompt source is cancelled and answers null', async (t) => {
+    const harness = heldHarness(t);
+    let spent = 0;
+    const onSpent = () => {
+        spent += 1;
+    };
+    const extras: TurnExtras = { prompt_source: 'search_example' };
+    const seeds = startHeldTurn({ message: 'Aid to Ghana', extras, seedToken: 's1', onSpent });
+    const source = startHeldTurn({ message: 'Aid to Ghana', extras, seedToken: 's1', onSpent });
+    const match = startHeldTurn({ message: 'Aid to Ghana', extras, seedToken: 's1', onSpent });
+
+    assert.equal(takeHeldTurn(seeds.token, { seedToken: 's2', source: 'search_example' }), null);
+    assert.equal(takeHeldTurn(source.token, { seedToken: 's1' }), null);
+    assert.equal(spent, 2);
+    assert.notEqual(takeHeldTurn(match.token, { seedToken: 's1', source: 'search_example' }), null);
+    await harness.settle();
+    assert.equal(heldPosts(harness.fetch).cancels.length, 2);
+    assert.equal(spent, 2);
+});
+
+// The registry listens on the first window it sees, so one test covers
+// every pagehide case.
+test('startHeldTurn: pagehide cancels every turn Studio has not run, with keepalive, and a cancel waiting on the turn index goes with keepalive too', async (t) => {
+    const harness = heldHarness(t);
+    const page = new EventTarget();
+
+    Object.defineProperty(globalThis, 'window', { value: page, configurable: true });
+    t.after(() => Reflect.deleteProperty(globalThis, 'window'));
+
+    const untaken = startHeldTurn({ message: 'Aid to Ghana' });
+    const taken = startHeldTurn({ message: 'Aid to Ghana' });
+    const waiting = startHeldTurn({ message: 'Aid to Ghana' });
+    const adopted = takeHeldTurn(taken.token);
+
+    assert.ok(adopted && adopted !== 'adopted');
+    void adopted.run({ onFrame: () => {} }, new AbortController().signal);
+
+    // Cancelled before the harness names the turn, then the page goes.
+    const cancelled = waiting.cancel();
+
+    page.dispatchEvent(new Event('pagehide'));
+    await cancelled;
+    await harness.settle();
+
+    const { turns, cancels } = heldPosts(harness.fetch);
+
+    // Earlier tests leave turns in the registry, which the pagehide cancels
+    // too.
+    assert.deepEqual(
+        cancels
+            .filter(({ conversation }) => turns.includes(conversation))
+            .toSorted((a, b) => turns.indexOf(a.conversation) - turns.indexOf(b.conversation)),
+        [
+            { conversation: turns[0], keepalive: true },
+            { conversation: turns[2], keepalive: true },
+        ],
+    );
+    assert.equal(takeHeldTurn(untaken.token), null);
+    assert.equal(takeHeldTurn(waiting.token), null);
 });

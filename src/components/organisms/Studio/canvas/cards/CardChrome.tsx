@@ -9,7 +9,7 @@ import styles from './CardChrome.module.scss';
 import Icon from '@/components/atoms/Icon/Icon';
 import HoverPopup from '@/components/molecules/HoverPopup/HoverPopup';
 import { type CardInfo, sourceLine } from '@/lib/chat/widgets';
-import { leftOutOf } from '@/lib/studio/liveCards';
+import { faceCaveatsOf } from '@/lib/studio/liveCards';
 import { noteParts } from '@/lib/studio/noteLinks';
 
 // A chrome-bar tag ("Source Name") with its content in the house popup.
@@ -165,7 +165,7 @@ type CardChromeProps = {
 // The card's foot holds what its data leaves out (`info.leftOut`), then the
 // bar, then the user's note.
 const CardChrome = ({ note, ...bar }: CardChromeProps) => {
-    const leftOut = leftOutOf(bar.info);
+    const leftOut = faceCaveatsOf(bar.info);
 
     return leftOut.length > 0 || note ? (
         <div className={classNames(styles.foot, leftOut.length > 0 && styles.footLeftOut)}>

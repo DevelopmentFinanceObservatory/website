@@ -17,6 +17,8 @@ import {
     restoreCardRevisions,
     componentDataTarget,
     fetchCardData,
+    PINNED_FIRST_CHOICE,
+    pinnedDownloadHref,
     sharedCardAddress,
 } from '../cardDownload.ts';
 
@@ -182,7 +184,7 @@ test('fetchCardData: a refusal without a JSON body throws with no code', async (
     );
 });
 
-const SHARED = { shareId: 'shr 1', cardId: 'cmp_9f8e', slot: 2 };
+const SHARED = { shareId: 'shr 1', cardId: 'cmp_9f8e', slot: 2, live: true };
 
 test('fetchCardData: a card a slot draws asks that slot for the rows, any other card the export route', async (t) => {
     const asked: string[] = [];
@@ -195,24 +197,109 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
 
     const options = { format: 'parquet', bundle: false } as const;
     // A canvas share whose slot 2 draws the card.
-    const canvas = { id: 'shr 1', slots: { cmp_9f8e: 2 } };
+    const canvas = { id: 'shr 1', live: true, slots: { cmp_9f8e: 2 } };
     // A conversation share: no slot draws any card.
-    const conversation = { id: 'shr 1', slots: {} };
+    const conversation = { id: 'shr 1', live: true, slots: {} };
 
     assert.deepEqual(sharedCardAddress(canvas, 'cmp_9f8e'), SHARED);
     assert.equal(sharedCardAddress(conversation, 'cmp_9f8e'), null);
     // A conversation of the viewer's own, which is no share.
     assert.equal(sharedCardAddress(undefined, 'cmp_9f8e'), null);
 
+    // A live card names the card and frame it was drawn from, so its file
+    // holds them: the server's reference, or a fill's, which replaces it. A
+    // snapshot's slot serves its own pinned frame.
+    const pin = {
+        card: { component_id: 'cmp_9f8e', revision: 4 },
+        frame: { spec_id: 'spec_aid', content_version: 'cv 2' },
+    };
+    const reference = {
+        shareId: 'shr 1',
+        cardId: 'cmp_9f8e',
+        slot: 2,
+        ...pin,
+        mode: 'live' as const,
+        shareRevision: 3,
+        freshness: 'current' as const,
+    };
+    const drawn = { ...canvas, served: { cmp_9f8e: reference } };
+    const filled = { ...pin, frame: { spec_id: 'spec_aid', content_version: 'cv 3' } };
+
+    assert.deepEqual(sharedCardAddress(drawn, 'cmp_9f8e'), { ...SHARED, pin });
+    assert.deepEqual(
+        sharedCardAddress(drawn, 'cmp_9f8e', { served: { cmp_9f8e: { ...reference, ...filled } } }),
+        { ...SHARED, pin: filled },
+    );
+    assert.deepEqual(sharedCardAddress({ ...drawn, live: false }, 'cmp_9f8e'), {
+        ...SHARED,
+        live: false,
+    });
+
     for (const share of [canvas, conversation, undefined]) {
         await fetchCardData(REF, options, { shared: sharedCardAddress(share, 'cmp_9f8e') });
     }
+
+    // A Library page's card names the card and frame it drew.
+    await fetchCardData(REF, options, {
+        shared: {
+            ...SHARED,
+            pin: {
+                card: { component_id: 'cmp_9f8e', revision: 4 },
+                frame: { spec_id: 'spec_aid', content_version: 'cv 2' },
+            },
+        },
+    });
+
+    // A Library page's in-page download asks the route to name the file as
+    // its link does.
+    await fetchCardData(REF, options, { shared: SHARED, fileBase: 'aid-flows-2' });
 
     assert.deepEqual(asked, [
         '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false',
         '/api/presentation/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
         '/api/presentation/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
+        '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false&component_id=cmp_9f8e&revision=4&spec_id=spec_aid&content_version=cv+2',
+        '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false&name=aid-flows-2',
     ]);
+});
+
+test("pinnedDownloadHref: a shared card's link fetches the file of the choice on the page's pin", () => {
+    const csvHref =
+        '/library/aid-flows/data.csv?card=cmp_9f8e&component_id=cmp_9f8e&revision=4&spec_id=spec_aid&content_version=cv+2';
+    const link = {
+        csvHref,
+        shared: {
+            ...SHARED,
+            pin: {
+                card: { component_id: 'cmp_9f8e', revision: 4 },
+                frame: { spec_id: 'spec_aid', content_version: 'cv 2' },
+            },
+        },
+        fileBase: 'aid-flows-2',
+    };
+    const pinQuery = 'component_id=cmp_9f8e&revision=4&spec_id=spec_aid&content_version=cv+2';
+    const share = (file: string) =>
+        `/api/share/shr%201/cards/cmp_9f8e/data?slot=2&${file}&${pinQuery}&name=aid-flows-2`;
+
+    // Before hydration and before any choice, the link a reader without
+    // JavaScript follows.
+    assert.equal(pinnedDownloadHref(link, PINNED_FIRST_CHOICE), csvHref);
+
+    for (const [options, expected] of [
+        [{ format: 'csv', bundle: false }, csvHref],
+        [{ format: 'csv', bundle: true }, share('format=csv&bundle=true')],
+        [{ format: 'xlsx', bundle: false }, share('format=xlsx&bundle=false')],
+        [{ format: 'xlsx', bundle: true }, share('format=xlsx&bundle=true')],
+        [{ format: 'parquet', bundle: false }, share('format=parquet&bundle=false')],
+    ] as const) {
+        assert.equal(pinnedDownloadHref(link, options), expected, JSON.stringify(options));
+    }
+
+    // A share page gives no file name, so the route names the file itself.
+    assert.equal(
+        pinnedDownloadHref({ ...link, fileBase: undefined }, { format: 'xlsx', bundle: true }),
+        `/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=xlsx&bundle=true&${pinQuery}`,
+    );
 });
 
 // The share route's answers that are not a file: none may be saved as one.
@@ -249,6 +336,73 @@ for (const [name, response, code] of [
         );
     });
 }
+
+test('fetchCardData: a file whose body stops before its end throws with no code, the retryable failure', async (t) => {
+    t.mock.method(
+        globalThis,
+        'fetch',
+        async () =>
+            new Response(
+                new ReadableStream({
+                    start: (controller) => {
+                        controller.enqueue(new Uint8Array([80, 75]));
+                        controller.error(new TypeError('terminated'));
+                    },
+                }),
+                { headers: { 'content-type': 'application/zip' } },
+            ),
+    );
+
+    await assert.rejects(
+        fetchCardData(REF, { format: 'csv', bundle: true }, { shared: SHARED }),
+        (error: unknown) =>
+            error instanceof CardDownloadError &&
+            error.code === null &&
+            error.message === cardDownloadMessage(null),
+    );
+});
+
+test('cardDownloadMessage: a stale pin asks a live share to reload, and reads as gone anywhere else', async (t) => {
+    for (const code of ['frame_expired', 'frame_not_served']) {
+        const live = cardDownloadMessage(code, { live: true });
+        const snapshot = cardDownloadMessage(code, { live: false });
+
+        assert.notEqual(live, snapshot);
+        assert.notEqual(live, cardDownloadMessage(null));
+        assert.equal(snapshot, cardDownloadMessage('frame_unavailable'));
+        // Studio's own export names no share.
+        assert.equal(cardDownloadMessage(code), snapshot);
+    }
+
+    t.mock.method(
+        globalThis,
+        'fetch',
+        async () =>
+            new Response(JSON.stringify({ code: 'frame_expired', retryable: false }), {
+                status: 410,
+            }),
+    );
+
+    // A Library page's plain click fetches with the file's name, and shows
+    // the same sentence.
+    for (const [live, fileBase] of [
+        [true, undefined],
+        [false, undefined],
+        [true, 'aid-flows-2'],
+    ] as const) {
+        await assert.rejects(
+            fetchCardData(
+                REF,
+                { format: 'csv', bundle: false },
+                { shared: { ...SHARED, live }, fileBase },
+            ),
+            (error: unknown) =>
+                error instanceof CardDownloadError &&
+                error.code === 'frame_expired' &&
+                error.message === cardDownloadMessage('frame_expired', { live }),
+        );
+    }
+});
 
 test('cardDownloadMessage: a stalled export says what happened', () => {
     assert.match(cardDownloadMessage('backend_timeout'), /took too long/);

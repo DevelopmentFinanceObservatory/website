@@ -1,288 +1,1027 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { type Coming, type ComingType, ghostSpan, kindOf, placeholderOf } from './comingGhosts';
 import {
     type CardView,
     clamp,
-    findSpot,
-    heightRange,
+    isSparkline,
     LEAVE_MS,
-    MAX_COLS,
-    nearestSpot,
     type Rect,
     resolveCardView,
-    settleAround,
-    settleSpot,
+    type Slot,
     type Slots,
-    SPAN_MAX,
-    SPAN_MIN,
+    SPARK_W,
     spawnSpan,
-    tooCloseRects,
+    tidyFloor,
+    widthRange,
 } from './layout';
+import {
+    ARRIVAL_COLS,
+    arrive,
+    type DropTarget,
+    emptyRows,
+    type FitReport,
+    fit,
+    gather,
+    type LoadedPads,
+    moveTo,
+    originOf,
+    readingOrder,
+    rectsOf,
+    remove,
+    rename,
+    restoreChoices,
+    type RowsState,
+    rowsFromOrder,
+    rowsFromRects,
+    sameLayout,
+    saveOf,
+    setWidth,
+} from './rows';
+import { levelRows, readyRows, resizedCards, type TidyContext, tidyWidths } from './rowsTidy';
+import type { CardShapes } from '../hooks/useCanvasDocument';
 
 import type { CardLayout } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
-import { renameKey } from '@/lib/studio/cardReplace';
+import { standingFor } from '@/lib/studio/cardIdentity';
+
+export type SavedBoard = { layout: CardLayout; order: string[][][]; pads?: Record<string, number> };
+
+// What a board action did: 'unchanged' when the board was left as it was.
+export type BoardChange = 'changed' | 'unchanged';
+
+// How long Tidy's second step waits for the resized cards to measure
+// themselves before it levels the rows that are ready.
+const TIDY_WAIT_MS = 1000;
 
 type UseSlotsArgs = {
     widgets: Widget[];
-    pinnedIds: string[];
-    // Per-card view picks. A card's view decides whether its height is
-    // derived, and so the heights its slot may hold.
+    // Per-card view picks. A view decides the widths a card may take.
     views: Record<string, CardView>;
-    // A restored conversation's saved card rects — newcomers found here mount
-    // straight into their old spot and size instead of auto-placing.
+    // The saved notes by widget id. A noted card is never a sparkline, so a
+    // note added to one widens it to its readable minimum.
+    notes: Record<string, string>;
+    // The turn each harness card came in, so a turn's cards land together.
+    turns: Record<string, number>;
+    // A restored conversation's saved board, read once when it changes. The
+    // cards it names take their saved places, by `initialOrder` when the
+    // save has one and by the rects otherwise.
     initialLayout?: CardLayout;
-    // View width in cells: auto-placed newcomers stay inside the window.
+    initialOrder?: string[][][];
+    // The saved cells each content card is held over its need. A save
+    // without them predates pads (LoadedPads).
+    initialPads?: Record<string, number>;
+    // The width in cells the rows wrap at.
     viewCols: number;
-    // Reports the live layout after every settle, for persistence.
-    onLayoutChange?: (layout: CardLayout) => void;
-    // Cards that replaced another in its slot, new id → old id: the new
-    // card takes the old one's slot, place and size.
+    // Draws every card on a line of its own in reading order (oneColumn),
+    // the Prompt layout on a phone. The rows and the save are unchanged.
+    column?: boolean;
+    // Reports the board after every change, for persistence.
+    onLayoutChange?: (saved: SavedBoard) => void;
+    // Cards that replaced another, new id → old id. Each takes the old
+    // card's place and width.
     replacedIds?: Record<string, string>;
+    // The stored card shapes, kept with the board before a Tidy or Gather
+    // press, and the way to put them back on Undo.
+    shapes: CardShapes;
+    onShapesRestore?: (shapes: CardShapes) => void;
+    // The cards a running turn has announced (comingCards.ts). Each stands
+    // in the rows as a card of its turn until the card that names it lands
+    // in its place.
+    coming?: readonly Coming[];
+    // The card each turn was asked about, by turn. A turn with no card or
+    // placeholder on the board starts after the row of that card, or of the
+    // card that replaced it (replacedIds), while it stands.
+    anchors?: Readonly<Record<number, string>>;
+};
+
+/** A placeholder as the board draws it: its rect, its id in the rows
+ *  (`key`), and whether it is fading (under the card that took its place, or
+ *  where it stood). */
+export type GhostSlot = Rect & {
+    id: string;
+    key: string;
+    turn: number;
+    type: ComingType;
+    title: string;
+    leaving: boolean;
+};
+
+const NO_COMING: readonly Coming[] = [];
+const NO_ANCHORS: Readonly<Record<number, string>> = {};
+const NONE_CLAIMED: ReadonlySet<string> = new Set();
+
+// The rows id a placeholder stands under. Card ids are harness component
+// ids (`cmp_…`) and `text-<uuid>`, so none starts with `coming:`. Step ids
+// and so placeholder ids repeat from one turn to the next, so the key holds
+// the turn, and a card can name only a placeholder of its own turn.
+const ghostKey = (turn: number, id: string) => `coming:${turn}:${id}`;
+const keyOf = (ghost: Coming) => ghostKey(ghost.turn, ghost.id);
+
+const ghostSmall = (ghost: Coming | undefined) => !!ghost && kindOf(ghost.type) === 'key_number';
+
+// A key number or a note, and a key number's placeholder, which holds a key
+// number's place. Arrival and Tidy read this one rule.
+const smallIn =
+    (widgets: Record<string, Widget>, ghosts: Record<string, Coming>) => (id: string) =>
+        widgets[id] ? isSmall(widgets[id]) : ghostSmall(ghosts[id]);
+
+// A placeholder that left the rows, drawn for LEAVE_MS at the rect of the
+// card that took its place (`under`) while that card stands, and otherwise
+// at `rect`, where it last stood.
+type GhostLeaving = { ghost: Coming; under: string | null; rect: Rect; at: number };
+
+// A card taken off the board, drawn at its last rect while it fades. Its
+// place and size are kept for a replacement that arrives after it left.
+type Leaving = {
+    slot: Slot;
+    origin: DropTarget | null;
+    size: { w: number; h: number };
+    at: number;
+};
+
+type Board = {
+    rows: RowsState;
+    widgets: Record<string, Widget>;
+    z: Record<string, number>;
+    nextZ: number;
+    leaving: Record<string, Leaving>;
+    // The placeholders standing in the rows, by their rows id (ghostKey).
+    // The rows engine holds them as cards with no widget.
+    ghosts: Record<string, Coming>;
+    // The placeholders fading, by their rows id.
+    ghostsLeaving: Record<string, GhostLeaving>;
+    // The cards that took their placeholder's place in the board's last
+    // sync, which arrive with no wave and no view move.
+    claimed: ReadonlySet<string>;
+    // The cards of the board's last sync that redrew a card in its place
+    // while naming a placeholder of their turn, which left where it stood.
+    // The view goes to them, since it went to the placeholder.
+    redrawn: ReadonlySet<string>;
+    // The saved layout the board was last loaded from.
+    opened?: CardLayout;
+    // The board before the last Tidy or Gather press, for one level of
+    // Undo. A reader's move or resize and a change to a card clear it. A
+    // placeholder arriving, moving or leaving keeps it.
+    undo?: { rows: RowsState; shapes: CardShapes };
+    // Tidy's second step, waiting on the cards the first step resized, each
+    // with the width its settled report comes at. `late` is set once
+    // TIDY_WAIT_MS has passed since the press.
+    tidy?: { press: number; awaited: Record<string, number>; late: boolean };
+};
+
+const EMPTY_BOARD: Board = {
+    rows: emptyRows(),
+    widgets: {},
+    z: {},
+    nextZ: 1,
+    leaving: {},
+    ghosts: {},
+    ghostsLeaving: {},
+    claimed: NONE_CLAIMED,
+    redrawn: NONE_CLAIMED,
+};
+
+// The rows with every placeholder taken out, which a save is written from.
+// Returns the state itself when no placeholder stands.
+const withoutGhosts = (state: RowsState, ghosts: Record<string, Coming>): RowsState =>
+    Object.keys(ghosts).reduce((rows, id) => remove(rows, id), state);
+
+const isSmall = (widget: Widget | undefined) =>
+    widget?.kind === 'key_number' || widget?.kind === 'text';
+
+// The width a card keeps in its view. A sparkline stays at SPARK_W, and any
+// other width is clamped to the view's range.
+const widthIn = (widget: Widget, view: CardView | null, w: number, noted: boolean) => {
+    if (isSparkline(widget, view, w, noted)) {
+        return SPARK_W;
+    }
+
+    const { min, max } = widthRange(widget, view);
+
+    return clamp(w, min, max);
+};
+
+const withRows = (board: Board, rows: RowsState): Board =>
+    rows === board.rows ? board : { ...board, rows };
+
+const viewIn = (widget: Widget, views: Record<string, CardView>) =>
+    resolveCardView(widget, views[widget.id]).view;
+
+const tidyContext = (
+    state: RowsState,
+    widgets: Record<string, Widget>,
+    ghosts: Record<string, Coming>,
+    views: Record<string, CardView>,
+    notes: Record<string, string>,
+    cols: number,
+): TidyContext => ({
+    cols,
+    widthRange: (id) => {
+        const widget = widgets[id];
+
+        return widget
+            ? widthRange(widget, viewIn(widget, views))
+            : { min: state.size[id].w, max: state.size[id].w };
+    },
+    floor: (id) => {
+        const widget = widgets[id];
+
+        return widget ? tidyFloor(widget, viewIn(widget, views)) : state.size[id].w;
+    },
+    small: smallIn(widgets, ghosts),
+    sparkline: (id) => {
+        const widget = widgets[id];
+
+        return (
+            !!widget && isSparkline(widget, viewIn(widget, views), state.size[id].w, !!notes[id])
+        );
+    },
+});
+
+// One turn's cards gathered, or the state itself when fewer than two of them
+// are on the board or gathering moves none of them.
+const gathered = (
+    state: RowsState,
+    widgets: Record<string, Widget>,
+    ids: string[],
+    cols: number,
+): RowsState => {
+    const onBoard = ids.filter((id) => state.size[id]);
+
+    if (onBoard.length < 2) {
+        return state;
+    }
+
+    const next = gather(state, onBoard, {
+        cols: Math.max(cols, ARRIVAL_COLS),
+        small: (id) => isSmall(widgets[id]),
+    });
+
+    return JSON.stringify(next.rows) === JSON.stringify(state.rows) ? state : next;
+};
+
+type SyncArgs = Required<
+    Pick<
+        UseSlotsArgs,
+        'widgets' | 'views' | 'notes' | 'turns' | 'replacedIds' | 'coming' | 'anchors'
+    >
+> &
+    Pick<UseSlotsArgs, 'initialLayout' | 'initialOrder' | 'initialPads'> & {
+        cols: number;
+        column: boolean;
+        // When this sync ran, stamped on each card that leaves.
+        at: number;
+    };
+
+// Each turn's anchor followed to the card standing for it on the board, its
+// replacement when the answer redrew it under a new id. A turn whose anchor
+// has left the board has none.
+const standingAnchors = (
+    anchors: Readonly<Record<number, string>>,
+    rows: RowsState,
+    replacedIds: Readonly<Record<string, string>>,
+): Record<number, string> => {
+    const standing: Record<number, string> = {};
+    const onBoard = { has: (id: string) => !!rows.size[id] };
+
+    for (const [turn, id] of Object.entries(anchors)) {
+        const card = standingFor(id, onBoard, replacedIds);
+
+        if (card) {
+            standing[Number(turn)] = card;
+        }
+    }
+
+    return standing;
+};
+
+// The loading save with each saved card id followed to the card standing for
+// it on the board, so a replacement that reached the canvas before the save
+// loaded takes its predecessor's row, size and pad. An id with no standing
+// card keeps its saved id.
+const standingSave = (
+    args: Pick<SyncArgs, 'initialLayout' | 'initialOrder' | 'initialPads' | 'replacedIds'>,
+    byId: Readonly<Record<string, Widget>>,
+): Pick<SyncArgs, 'initialLayout' | 'initialOrder' | 'initialPads'> => {
+    const { initialLayout, initialOrder, initialPads, replacedIds } = args;
+    const onBoard = { has: (id: string) => !!byId[id] };
+    const standing = (id: string) => standingFor(id, onBoard, replacedIds) ?? id;
+    const rekey = <T>(record: Record<string, T> | undefined) =>
+        record &&
+        Object.fromEntries(Object.entries(record).map(([id, value]) => [standing(id), value]));
+
+    return {
+        initialLayout: rekey(initialLayout),
+        initialOrder: initialOrder?.map((row) => row.map((cell) => cell.map(standing))),
+        initialPads: rekey(initialPads),
+    };
+};
+
+// Feeds the widgets on the canvas to the rows: replacements take their old
+// card's place, a card that names a standing placeholder takes its place,
+// cards gone leave, a new save loads, the rest and new placeholders arrive,
+// and placeholders that left `coming` leave. Arriving before the departed
+// placeholders leave keeps a turn whose placeholder ids change in one
+// update in its place, since the turn always has a member.
+const sync = (prev: Board, args: SyncArgs): Board => {
+    const { widgets, views, notes, turns, replacedIds, coming, anchors, cols, column, at } = args;
+    const byId: Record<string, Widget> = Object.fromEntries(widgets.map((w) => [w.id, w]));
+    const loading = args.initialLayout !== prev.opened;
+    const { initialLayout, initialOrder, initialPads } = loading
+        ? standingSave(args, byId)
+        : { initialLayout: undefined, initialOrder: undefined, initialPads: undefined };
+    const viewOf = (widget: Widget) => viewIn(widget, views);
+    const ghosts = { ...prev.ghosts };
+    const ghostsLeaving = { ...prev.ghostsLeaving };
+    let ghostsChanged = false;
+    const ctx = {
+        cols: Math.max(cols, ARRIVAL_COLS),
+        turnOf: (id: string) => turns[id] ?? ghosts[id]?.turn,
+        small: smallIn(byId, ghosts),
+    };
+    const z = { ...prev.z };
+    let { rows, nextZ } = prev;
+    const leaving = { ...prev.leaving };
+    // The cards this sync seated in a replaced card's place.
+    const replaced = new Set<string>();
+
+    for (const [to, from] of Object.entries(replacedIds)) {
+        if (!byId[to] || rows.size[to]) {
+            continue;
+        }
+
+        const faded = leaving[from];
+
+        if (rows.size[from]) {
+            rows = rename(rows, from, to);
+        } else if (faded) {
+            rows = arrive(rows, [{ id: to, ...faded.size, small: isSmall(byId[to]) }], ctx);
+            rows = faded.origin ? moveTo(rows, to, faded.origin) : rows;
+            delete leaving[from];
+        } else {
+            continue;
+        }
+
+        z[to] = z[from] ?? nextZ++;
+        replaced.add(to);
+    }
+
+    // A card that names a placeholder of its turn standing in the rows takes
+    // its place: at its width and height when the kinds match, and at its
+    // own spawn size otherwise, which its first fit then corrects. A card
+    // that redrew a card in that card's place leaves the placeholder where
+    // it stood. A card naming one the board does not hold arrives as any
+    // card does.
+    const named = new Set<string>();
+    const claimed: string[] = [];
+    const redrawn: string[] = [];
+    let stood: Record<string, Rect> | null = null;
+
+    for (const widget of widgets) {
+        const id = placeholderOf(widget);
+        const turn = turns[widget.id];
+
+        if (!id || turn === undefined) {
+            continue;
+        }
+
+        const key = ghostKey(turn, id);
+        const ghost = ghosts[key];
+
+        named.add(key);
+
+        if (!ghost || !rows.size[key]) {
+            continue;
+        }
+
+        if (rows.size[widget.id]) {
+            if (replaced.has(widget.id)) {
+                stood ??= rectsOf(rows, cols, { column }).rects;
+                ghostsLeaving[key] = { ghost, under: null, rect: stood[key], at };
+                delete ghosts[key];
+                rows = remove(rows, key);
+                redrawn.push(widget.id);
+                ghostsChanged = true;
+            }
+
+            continue;
+        }
+
+        stood ??= rectsOf(rows, cols, { column }).rects;
+        rows = rename(
+            rows,
+            key,
+            widget.id,
+            kindOf(ghost.type) === widget.kind
+                ? null
+                : spawnSpan(widget, resolveCardView(widget, views[widget.id])),
+        );
+        ghostsLeaving[key] = { ghost, under: widget.id, rect: stood[key], at };
+        delete ghosts[key];
+        claimed.push(widget.id);
+        ghostsChanged = true;
+    }
+
+    const gone = Object.keys(rows.size).filter((id) => !byId[id] && !ghosts[id]);
+
+    if (gone.length) {
+        const { rects } = rectsOf(rows, cols, { column });
+
+        for (const id of gone) {
+            const widget = prev.widgets[id];
+
+            if (widget) {
+                leaving[id] = {
+                    slot: { ...rects[id], z: 0, widget, leaving: true },
+                    origin: originOf(rows, id),
+                    size: { w: rows.size[id].w, h: rows.size[id].h },
+                    at,
+                };
+            }
+
+            rows = remove(rows, id);
+        }
+    }
+
+    for (const id of Object.keys(leaving)) {
+        if (byId[id]) {
+            delete leaving[id];
+        }
+    }
+
+    if (loading) {
+        const named = widgets.filter((w) => !rows.size[w.id] && initialLayout?.[w.id]);
+
+        if (initialLayout && named.length) {
+            const pads: LoadedPads = {
+                pads: initialPads,
+                keyNumber: (id) => byId[id]?.kind === 'key_number',
+            };
+            const loaded = initialOrder
+                ? rowsFromOrder(
+                      named.map((w) => w.id),
+                      initialOrder,
+                      initialLayout,
+                      pads,
+                  )
+                : rowsFromRects(
+                      named.map((w) => ({ id: w.id, small: isSmall(w) })),
+                      initialLayout,
+                      pads,
+                  );
+
+            rows = {
+                rows: [...rows.rows, ...loaded.rows],
+                size: { ...rows.size, ...loaded.size },
+                drawn: rows.drawn,
+            };
+        }
+    }
+
+    // A card the loaded save sized but did not place keeps its saved size.
+    const arriving = widgets
+        .filter((w) => !rows.size[w.id])
+        .map((w) => {
+            const saved = loading ? initialLayout?.[w.id] : undefined;
+
+            return {
+                id: w.id,
+                turn: turns[w.id],
+                small: isSmall(w),
+                ...(saved
+                    ? { w: saved.w, h: saved.h }
+                    : spawnSpan(w, resolveCardView(w, views[w.id]))),
+            };
+        });
+
+    // Placeholders that left `coming` with no card fade where they stood.
+    const listed = new Set(coming.map(keyOf));
+    const departed = Object.keys(ghosts).filter((key) => !listed.has(key));
+    const last = departed.length ? rectsOf(rows, cols, { column }).rects : {};
+    const leave = (key: string) => {
+        const ghost = ghosts[key];
+
+        ghostsLeaving[key] = { ghost, under: null, rect: last[key], at };
+        delete ghosts[key];
+        ghostsChanged = true;
+    };
+
+    // A new placeholder takes the place of one of its turn that departed in
+    // the same update, so the turn keeps its place. The others arrive after
+    // the new cards, as cards of their turn. One whose card is on the canvas
+    // already is not drawn again.
+    for (const ghost of coming) {
+        const key = keyOf(ghost);
+
+        if (named.has(key)) {
+            continue;
+        }
+
+        if (ghosts[key]) {
+            if (ghosts[key] !== ghost) {
+                ghosts[key] = ghost;
+                ghostsChanged = true;
+            }
+
+            continue;
+        }
+
+        const heir = departed.findIndex((old) => ghosts[old]?.turn === ghost.turn);
+
+        ghosts[key] = ghost;
+        delete ghostsLeaving[key];
+        ghostsChanged = true;
+
+        if (heir >= 0) {
+            const [old] = departed.splice(heir, 1);
+
+            rows = rename(rows, old, key, ghostSpan(ghost));
+            leave(old);
+            continue;
+        }
+
+        arriving.push({
+            id: key,
+            turn: ghost.turn,
+            small: ghostSmall(ghost),
+            ...ghostSpan(ghost),
+        });
+    }
+
+    if (arriving.length) {
+        rows = arrive(rows, arriving, ctx, standingAnchors(anchors, rows, replacedIds));
+    }
+
+    // The rest of the departed leave last, so a turn they shared with new
+    // placeholders or cards always has a member, and their rows close.
+    for (const key of departed) {
+        leave(key);
+        rows = remove(rows, key);
+    }
+
+    for (const widget of widgets) {
+        const size = rows.size[widget.id];
+
+        if (!size) {
+            continue;
+        }
+
+        const w = widthIn(widget, viewOf(widget), size.w, !!notes[widget.id]);
+
+        if (w !== size.w) {
+            rows = setWidth(rows, widget.id, w);
+        }
+
+        z[widget.id] ??= nextZ++;
+    }
+
+    const sameWidgets =
+        widgets.length === Object.keys(prev.widgets).length &&
+        widgets.every((w) => prev.widgets[w.id] === w);
+    const sameLeaving =
+        Object.keys(leaving).length === Object.keys(prev.leaving).length &&
+        Object.keys(leaving).every((id) => leaving[id] === prev.leaving[id]);
+
+    if (rows === prev.rows && sameWidgets && sameLeaving && !ghostsChanged && !loading) {
+        return prev;
+    }
+
+    return {
+        rows,
+        widgets: byId,
+        z,
+        nextZ,
+        leaving,
+        ghosts: ghostsChanged ? ghosts : prev.ghosts,
+        ghostsLeaving: ghostsChanged ? ghostsLeaving : prev.ghostsLeaving,
+        claimed: claimed.length ? new Set(claimed) : NONE_CLAIMED,
+        redrawn: redrawn.length ? new Set(redrawn) : NONE_CLAIMED,
+        opened: args.initialLayout,
+        undo:
+            rows === prev.rows ||
+            sameLayout(withoutGhosts(rows, ghosts), withoutGhosts(prev.rows, prev.ghosts))
+                ? prev.undo
+                : undefined,
+        tidy: prev.tidy,
+    };
 };
 
 /**
- * Where every card sits. Places widgets as they stream in; widgets that
- * vanished (taken off the canvas, or a reset) fade out in place before
- * their slot is pruned. Newcomers get PRIORITY: they take the highest spot
- * honouring only pinned cards, and any unpinned veteran they crowd slides to
- * the nearest place that still fits. Also owns the content-fit of every card
- * (rows follow the content; a stat card's only grow to hold it) and the
- * z-order counter.
+ * Where every card sits, as a thin adapter over the Rows engine (`rows.ts`).
+ * It feeds the engine the widgets as they stream in, a loaded save, each
+ * card's fit, removals and replacements, and derives every card's rect at
+ * the committed view width. A card taken off the canvas leaves the rows at
+ * once and fades at its last rect, under its neighbours.
  */
 export const useSlots = ({
     widgets,
-    pinnedIds,
     views,
+    notes,
+    turns,
     initialLayout,
+    initialOrder,
+    initialPads,
     viewCols,
+    column = false,
     onLayoutChange,
     replacedIds,
+    shapes,
+    onShapesRestore,
+    coming = NO_COMING,
+    anchors = NO_ANCHORS,
 }: UseSlotsArgs) => {
-    const [slots, setSlots] = useState<Slots>({});
-    const zRef = useRef(1);
-    const leaveTimersRef = useRef<number[]>([]);
+    const [board, setBoard] = useState<Board>(EMPTY_BOARD);
 
-    useEffect(
-        () => () => leaveTimersRef.current.forEach((timer) => window.clearTimeout(timer)),
-        [],
-    );
-
-    // (rAF-wrapped by the house convention.)
+    // rAF-wrapped by the house convention.
     useEffect(() => {
         if (!viewCols) {
             return undefined;
         }
 
+        let timer = 0;
         const frame = requestAnimationFrame(() => {
-            const ids = new Set(widgets.map((widget) => widget.id));
-            const byId = new Map(widgets.map((widget) => [widget.id, widget]));
+            // Stamped before the timer below is set, so the timer prunes
+            // every card this sync takes off.
+            const at = performance.now();
 
-            setSlots((current) => {
-                // A replacement takes over its old card's slot, which stops
-                // fading if it had started.
-                const prev = Object.entries(replacedIds ?? {}).reduce((acc, [to, from]) => {
-                    const slot = acc[from];
+            setBoard((prev) =>
+                sync(prev, {
+                    widgets,
+                    views,
+                    notes,
+                    turns,
+                    replacedIds: replacedIds ?? {},
+                    coming,
+                    anchors,
+                    initialLayout,
+                    initialOrder,
+                    initialPads,
+                    cols: viewCols,
+                    column,
+                    at,
+                }),
+            );
 
-                    return slot && ids.has(to) && !acc[to]
-                        ? { ...renameKey(acc, from, to), [to]: { ...slot, leaving: false } }
-                        : acc;
-                }, current);
-                const next: Slots = {};
-                let changed = prev !== current;
+            // Prunes whatever finished fading, cards and placeholders, and
+            // does nothing when none left.
+            timer = window.setTimeout(() => {
+                const now = performance.now();
 
-                for (const [id, slot] of Object.entries(prev)) {
-                    if (ids.has(id)) {
-                        // Same card, possibly new content (an edited text
-                        // card): the slot re-points at the fresh widget. Its
-                        // height stays inside what its view allows, so a chart
-                        // switched to the table view comes back into the
-                        // grip's range. A new widget drops the old one's
-                        // need, and a stat card measures its own again.
-                        const fresh = byId.get(id)!;
-                        const { min, max } = heightRange(
-                            fresh,
-                            resolveCardView(fresh, views[id]).view,
-                        );
-                        const h = clamp(slot.h, min, max);
+                setBoard((prev) => {
+                    const kept = Object.entries(prev.leaving).filter(
+                        ([, gone]) => now - gone.at < LEAVE_MS,
+                    );
+                    const keptGhosts = Object.entries(prev.ghostsLeaving).filter(
+                        ([, gone]) => now - gone.at < LEAVE_MS,
+                    );
 
-                        if (fresh !== slot.widget || h !== slot.h) {
-                            next[id] = {
-                                ...slot,
-                                widget: fresh,
-                                h,
-                                need: fresh === slot.widget ? slot.need : undefined,
-                            };
-                            changed = true;
-                        } else {
-                            next[id] = slot;
-                        }
-                    } else if (slot.leaving) {
-                        next[id] = slot;
-                    } else {
-                        next[id] = { ...slot, leaving: true };
-                        changed = true;
-                    }
-                }
-
-                const newcomers = widgets.filter((widget) => !next[widget.id]);
-
-                if (newcomers.length === 0) {
-                    return changed ? next : current;
-                }
-
-                // Newcomers stack from the top, dodging the pinned cards…
-                const settled: Rect[] = Object.entries(next)
-                    .filter(([id, slot]) => pinnedIds.includes(id) && !slot.leaving)
-                    .map(([, slot]) => slot);
-                // …and, for the newcomers only, every other live card too.
-                const occupied: Rect[] = Object.entries(next)
-                    .filter(([, slot]) => !slot.leaving)
-                    .map(([, slot]) => slot);
-
-                for (const widget of newcomers) {
-                    // A restored card keeps its saved rect, its width clamped
-                    // to the kind's range and its height to what its view
-                    // allows; fresh ones auto-place at their spawn footprint.
-                    // A derived height refits once the card mounts.
-                    const saved = initialLayout?.[widget.id];
-                    const resolved = resolveCardView(widget, views[widget.id]);
-                    const rows = heightRange(widget, resolved.view);
-                    const { w, h } = saved
-                        ? {
-                              w: clamp(saved.w, SPAN_MIN[widget.kind].w, SPAN_MAX[widget.kind].w),
-                              h: clamp(saved.h, rows.min, rows.max),
-                          }
-                        : spawnSpan(widget, resolved);
-                    // A saved spot is honoured only while it's free — a card
-                    // put back later (chat chip → Add) whose old place is now
-                    // taken lands at the nearest free spot instead of on top.
-                    const savedSpot = saved ? { col: saved.col, row: saved.row } : null;
-                    const spot = savedSpot
-                        ? occupied.some((rect) => tooCloseRects({ ...savedSpot, w, h }, rect))
-                            ? (nearestSpot(savedSpot, w, h, occupied, MAX_COLS) ??
-                              findSpot(w, h, occupied, viewCols))
-                            : savedSpot
-                        : findSpot(w, h, occupied, viewCols);
-
-                    next[widget.id] = { ...spot, w, h, z: zRef.current++, widget };
-                    settled.push(next[widget.id]);
-                    occupied.push(next[widget.id]);
-                }
-
-                // Unpinned veterans make room: top-left order, keep the spot
-                // if it's still clear, otherwise slide to the nearest fit.
-                // (Newcomers already dodged them, so on a re-add nobody moves;
-                // this only bites when a saved rect had to be honoured.)
-                const veterans = Object.entries(next)
-                    .filter(
-                        ([id, slot]) =>
-                            !slot.leaving &&
-                            !pinnedIds.includes(id) &&
-                            !newcomers.some((widget) => widget.id === id),
-                    )
-                    .sort(([, a], [, b]) => a.row - b.row || a.col - b.col);
-
-                for (const [id, slot] of veterans) {
-                    if (settled.some((rect) => tooCloseRects(slot, rect))) {
-                        next[id] = { ...slot, ...settleSpot(slot, settled) };
-                    }
-
-                    settled.push(next[id]!);
-                }
-
-                return next;
-            });
-
-            // Prune whatever finished fading — a no-op when nothing left.
-            const timer = window.setTimeout(() => {
-                setSlots((prev) => {
-                    const entries = Object.entries(prev);
-                    const kept = entries.filter(([, slot]) => !slot.leaving);
-
-                    return kept.length === entries.length ? prev : Object.fromEntries(kept);
+                    return kept.length === Object.keys(prev.leaving).length &&
+                        keptGhosts.length === Object.keys(prev.ghostsLeaving).length
+                        ? prev
+                        : {
+                              ...prev,
+                              leaving: Object.fromEntries(kept),
+                              ghostsLeaving: Object.fromEntries(keptGhosts),
+                          };
                 });
             }, LEAVE_MS);
-
-            leaveTimersRef.current.push(timer);
         });
 
-        return () => cancelAnimationFrame(frame);
-    }, [widgets, pinnedIds, views, viewCols, initialLayout, replacedIds]);
+        return () => {
+            cancelAnimationFrame(frame);
+            window.clearTimeout(timer);
+        };
+    }, [
+        widgets,
+        views,
+        notes,
+        turns,
+        viewCols,
+        column,
+        initialLayout,
+        initialOrder,
+        initialPads,
+        replacedIds,
+        coming,
+        anchors,
+    ]);
 
-    // Every settle (placement, drop, swap, resize) reports the live layout —
-    // the parent persists it with the conversation.
-    useEffect(() => {
-        if (!onLayoutChange) {
-            return;
+    const { rects, height } = useMemo(
+        () => (viewCols ? rectsOf(board.rows, viewCols, { column }) : { rects: {}, height: 0 }),
+        [board.rows, viewCols, column],
+    );
+
+    const slots = useMemo(() => {
+        const next: Slots = {};
+
+        for (const [id, gone] of Object.entries(board.leaving)) {
+            next[id] = gone.slot;
         }
 
-        const layout: CardLayout = {};
+        for (const [id, rect] of Object.entries(rects)) {
+            const widget = board.widgets[id];
 
-        for (const [id, slot] of Object.entries(slots)) {
-            if (!slot.leaving) {
-                layout[id] = { col: slot.col, row: slot.row, w: slot.w, h: slot.h };
+            if (widget) {
+                next[id] = { ...rect, z: board.z[id] ?? 1, widget };
             }
         }
 
-        onLayoutChange(layout);
-    }, [slots, onLayoutChange]);
+        return next;
+    }, [rects, board.leaving, board.widgets, board.z]);
 
-    // Sets the slot's rows a card's content needs, within the range of its
-    // current view, and lets the neighbours make room. Pinned ones move too,
-    // since the card cannot take less. A stat card's slot only grows, so a
-    // height the user dragged larger holds, and it keeps the rows as its
-    // `need`, the floor of its grip (layout's floorRange).
-    const fitRows = useCallback(
-        (id: string, rows: number) => {
-            setSlots((prev) => {
-                const slot = prev[id];
+    const ghosts = useMemo(() => {
+        const drawn: GhostSlot[] = [];
 
-                if (!slot) {
-                    return prev;
-                }
+        for (const [key, ghost] of Object.entries(board.ghosts)) {
+            const rect = rects[key];
 
-                const { min, max } = heightRange(
-                    slot.widget,
-                    resolveCardView(slot.widget, views[id]).view,
-                );
+            if (rect) {
+                drawn.push({
+                    ...rect,
+                    id: ghost.id,
+                    key,
+                    turn: ghost.turn,
+                    type: ghost.type,
+                    title: ghost.title,
+                    leaving: false,
+                });
+            }
+        }
 
-                if (slot.widget.kind !== 'key_number') {
-                    const h = clamp(rows, min, max);
-
-                    return h === slot.h && slot.need === undefined
-                        ? prev
-                        : settleAround(
-                              { ...prev, [id]: { ...slot, h, need: undefined } },
-                              [id],
-                              pinnedIds,
-                              true,
-                          );
-                }
-
-                const need = clamp(rows, min, max);
-                const h = Math.max(slot.h, need);
-
-                if (h === slot.h && need === slot.need) {
-                    return prev;
-                }
-
-                const next = { ...prev, [id]: { ...slot, h, need } };
-
-                return h === slot.h ? next : settleAround(next, [id], pinnedIds, true);
+        for (const [key, { ghost, under, rect }] of Object.entries(board.ghostsLeaving)) {
+            drawn.push({
+                ...((under && rects[under]) || rect),
+                id: ghost.id,
+                key,
+                turn: ghost.turn,
+                type: ghost.type,
+                title: ghost.title,
+                leaving: true,
             });
-        },
-        [pinnedIds, views],
+        }
+
+        return drawn;
+    }, [rects, board.ghosts, board.ghostsLeaving]);
+
+    // A save is written from the rows with the placeholders taken out, so it
+    // has no holes. While placeholders stand, and at the change that takes
+    // the last of them, a save equal to the last one is not sent again, so
+    // an outline arriving, moving or leaving writes nothing.
+    const sent = useRef<{ json: string; ghosts: boolean } | null>(null);
+
+    useEffect(() => {
+        if (!onLayoutChange || !viewCols) {
+            return;
+        }
+
+        const standing = Object.keys(board.ghosts).length > 0;
+        const saved = saveOf(withoutGhosts(board.rows, board.ghosts), viewCols);
+        const json = JSON.stringify(saved);
+        const repeat = (standing || !!sent.current?.ghosts) && sent.current?.json === json;
+
+        sent.current = { json, ghosts: standing };
+
+        if (!repeat) {
+            onLayoutChange(saved);
+        }
+    }, [board.rows, board.ghosts, viewCols, onLayoutChange]);
+
+    // A reader's move or resize ends the chance to undo the last press and
+    // drops a pending second step of Tidy.
+    const update = useCallback(
+        (change: (rows: RowsState) => RowsState) =>
+            setBoard((prev) => {
+                const rows = change(prev.rows);
+
+                return rows === prev.rows
+                    ? prev
+                    : { ...prev, rows, undo: undefined, tidy: undefined };
+            }),
+        [],
     );
 
-    // Lift a card above everything else (a grab): it stays there.
-    const raise = useCallback((id: string) => {
-        setSlots((prev) =>
-            prev[id] ? { ...prev, [id]: { ...prev[id], z: zRef.current++ } } : prev,
-        );
-    }, []);
+    const fitCard = useCallback(
+        (id: string, report: FitReport) =>
+            setBoard((prev) => {
+                const rows = fit(prev.rows, id, report);
+                const { tidy } = prev;
 
-    return { slots, setSlots, fitRows, raise };
+                if (!tidy || !report.settled || tidy.awaited[id] !== report.width) {
+                    return withRows(prev, rows);
+                }
+
+                const awaited = { ...tidy.awaited };
+
+                delete awaited[id];
+
+                return { ...prev, rows, tidy: { ...tidy, awaited } };
+            }),
+        [],
+    );
+
+    // Tidy's second step is late once TIDY_WAIT_MS has passed since the
+    // press. It then levels only the rows whose cards have all reported.
+    const tidyPress = board.tidy?.press;
+    const tidyLate = board.tidy?.late;
+
+    useEffect(() => {
+        if (tidyPress === undefined || tidyLate) {
+            return undefined;
+        }
+
+        const timer = window.setTimeout(
+            () =>
+                setBoard((prev) =>
+                    prev.tidy?.press === tidyPress
+                        ? { ...prev, tidy: { ...prev.tidy, late: true } }
+                        : prev,
+                ),
+            TIDY_WAIT_MS,
+        );
+
+        return () => window.clearTimeout(timer);
+    }, [tidyPress, tidyLate]);
+
+    // The second step runs only on the rows the cards were last drawn from.
+    // A card answers a changed `ask` value only, so a report queued in the
+    // same commit must not clear an ask the step then sets to the same
+    // number. When other changes are queued the step waits for their commit.
+    useEffect(() => {
+        const { tidy } = board;
+
+        if (!tidy || (!tidy.late && Object.keys(tidy.awaited).length)) {
+            return undefined;
+        }
+
+        const shown = board.rows;
+        const frame = requestAnimationFrame(() =>
+            setBoard((prev) => {
+                if (!prev.tidy || prev.rows !== shown) {
+                    return prev;
+                }
+
+                const awaited = Object.keys(prev.tidy.awaited);
+                const rows = levelRows(
+                    prev.rows,
+                    awaited.length ? readyRows(prev.rows, awaited) : undefined,
+                    viewCols,
+                );
+
+                return { ...prev, rows, tidy: undefined };
+            }),
+        );
+
+        return () => cancelAnimationFrame(frame);
+    }, [board, viewCols]);
+
+    // Tidy canvas runs step one at once and step two once the resized cards
+    // have measured themselves at their new widths.
+    const tidy = (): BoardChange => {
+        const current = board.rows;
+        const ctx = tidyContext(current, board.widgets, board.ghosts, views, notes, viewCols);
+
+        if (
+            !viewCols ||
+            (tidyWidths(current, ctx) === current &&
+                levelRows(current, undefined, viewCols) === current)
+        ) {
+            return 'unchanged';
+        }
+
+        const press = performance.now();
+
+        setBoard((prev) => {
+            const rows = tidyWidths(
+                prev.rows,
+                tidyContext(prev.rows, prev.widgets, prev.ghosts, views, notes, viewCols),
+            );
+
+            return {
+                ...prev,
+                rows,
+                undo: { rows: prev.rows, shapes },
+                tidy: { press, awaited: resizedCards(prev.rows, rows), late: false },
+            };
+        });
+
+        return 'changed';
+    };
+
+    // A group whose turn has placeholders standing does not gather, since
+    // its later cards would land apart from it.
+    const canGather = (ids: string[]) => {
+        const running = new Set(Object.values(board.ghosts).map((ghost) => ghost.turn));
+
+        return (
+            !!viewCols &&
+            !ids.some((id) => running.has(turns[id])) &&
+            gathered(board.rows, board.widgets, ids, viewCols) !== board.rows
+        );
+    };
+
+    const gatherCards = (ids: string[]): BoardChange => {
+        if (!canGather(ids)) {
+            return 'unchanged';
+        }
+
+        setBoard((prev) => {
+            const rows = gathered(prev.rows, prev.widgets, ids, viewCols);
+
+            return rows === prev.rows
+                ? prev
+                : { ...prev, rows, undo: { rows: prev.rows, shapes }, tidy: undefined };
+        });
+
+        return 'changed';
+    };
+
+    // Puts back the rows, widths, pads, asks and shapes from before the last
+    // press, in one commit, and drops a pending second step. Each card keeps
+    // its present measurement (restoreChoices). A placeholder standing at
+    // the press goes back to its place then, and one that arrived since
+    // lands again by the arrival rule, as a card of its turn.
+    const undo = (): BoardChange => {
+        const { undo: before } = board;
+
+        if (!before) {
+            return 'unchanged';
+        }
+
+        setBoard((prev) => {
+            if (!prev.undo) {
+                return prev;
+            }
+
+            const snapshot = prev.undo.rows;
+            const since = readingOrder(prev.rows.rows).filter(
+                (id) => prev.ghosts[id] && !snapshot.size[id],
+            );
+            const restored = restoreChoices(
+                since.reduce((rows, id) => remove(rows, id), prev.rows),
+                snapshot,
+            );
+            const rows = since.length
+                ? arrive(
+                      restored,
+                      since.map((id) => ({
+                          id,
+                          turn: prev.ghosts[id].turn,
+                          small: ghostSmall(prev.ghosts[id]),
+                          w: prev.rows.size[id].w,
+                          h: prev.rows.size[id].h,
+                      })),
+                      {
+                          cols: Math.max(viewCols, ARRIVAL_COLS),
+                          turnOf: (id) => turns[id] ?? prev.ghosts[id]?.turn,
+                          small: smallIn(prev.widgets, prev.ghosts),
+                      },
+                      standingAnchors(anchors, restored, replacedIds ?? {}),
+                  )
+                : restored;
+
+            return { ...prev, rows, undo: undefined, tidy: undefined };
+        });
+        onShapesRestore?.(before.shapes);
+
+        return 'changed';
+    };
+
+    // Lifts a card above everything else (a grab), and it stays there.
+    const raise = useCallback(
+        (id: string) =>
+            setBoard((prev) =>
+                prev.z[id] === undefined
+                    ? prev
+                    : { ...prev, z: { ...prev.z, [id]: prev.nextZ }, nextZ: prev.nextZ + 1 },
+            ),
+        [],
+    );
+
+    // A reader's change to a card that moves no row, such as the rows a
+    // table shows, ends the chance to undo as `update` does.
+    const endUndo = useCallback(
+        () =>
+            setBoard((prev) =>
+                prev.undo || prev.tidy ? { ...prev, undo: undefined, tidy: undefined } : prev,
+            ),
+        [],
+    );
+
+    return {
+        slots,
+        ghosts,
+        claimed: board.claimed,
+        redrawn: board.redrawn,
+        rows: board.rows,
+        height,
+        canUndo: !!board.undo,
+        fitCard,
+        update,
+        endUndo,
+        raise,
+        actions: { tidy, undo, gather: gatherCards, canGather },
+    };
 };

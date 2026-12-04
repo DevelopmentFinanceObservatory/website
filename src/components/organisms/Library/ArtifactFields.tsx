@@ -1,12 +1,28 @@
 'use client';
 
 import * as Popover from '@radix-ui/react-popover';
-import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useState } from 'react';
+import {
+    type Dispatch,
+    type ReactNode,
+    type SetStateAction,
+    useEffect,
+    useId,
+    useState,
+} from 'react';
 
 import styles from './ArtifactFields.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
-import { addTopic, loadTopics } from '@/lib/library/client';
+import type { ArtifactMode } from '@/lib/library/artifact';
+import {
+    addTopic,
+    type EvergreenError,
+    type EvergreenWarning,
+    type EvergreenField,
+    loadTopics,
+    sameField,
+} from '@/lib/library/client';
+import type { Refusals } from '@/lib/library/fields';
 import { type ArtifactText, LIMITS } from '@/lib/library/publish';
 
 /**
@@ -19,19 +35,6 @@ import { type ArtifactText, LIMITS } from '@/lib/library/publish';
  * The topics are the Library's own list, read on mount. A publisher picks
  * from them, and adds one through the "+" beside them.
  */
-
-/** No text and no topic, with `title` to start from. */
-export const blankText = (title: string): ArtifactText => ({
-    title,
-    description: '',
-    contentTitle: null,
-    content: null,
-    topics: [],
-});
-
-/** Whether the text can be sent: it has a title and a description. */
-export const isComplete = (text: ArtifactText): boolean =>
-    text.title.trim() !== '' && text.description.trim() !== '';
 
 const AddTopic = ({
     onAdded,
@@ -126,6 +129,62 @@ const AddTopic = ({
     );
 };
 
+// Where each field shows, under its input.
+const HINTS: Record<EvergreenField, string> = {
+    title: 'Heads the page, the Library list and link previews.',
+    description: 'Shown under the title, in the Library list and in link previews.',
+    contentTitle: 'Heads the text section below the artifact. Left empty, it reads “Key Findings”.',
+    content: 'The text section below the artifact, under the content title.',
+};
+
+// The line above the fields. A snapshot's text is not held to the evergreen
+// rule, since its data stays as published.
+const RULE: Record<ArtifactMode, string> = {
+    live: 'Say what the data measures and how to read it. Leave the numbers to the chart, which refreshes after publication.',
+    snapshot:
+        'Say what the data measures and how to read it. A snapshot keeps its data as published, so the text can name its numbers.',
+};
+const FIELD_ORDER: readonly EvergreenField[] = ['title', 'description', 'contentTitle', 'content'];
+
+/** The refused sentences of one field, under it. `fix` is given to the first
+ *  refused field only, so the line shows once. */
+const FieldRefusals = ({
+    id,
+    errors,
+    warnings,
+    limits,
+    fix,
+}: {
+    id: string;
+    errors: readonly EvergreenError[];
+    warnings: readonly EvergreenWarning[];
+    limits: readonly string[];
+    fix: string | null;
+}) => (
+    <div className={styles.refused} id={id} role="alert">
+        {limits.map((detail) => (
+            <p key={detail}>{detail}</p>
+        ))}
+        <ul className={styles.refusedList}>
+            {errors.map((error) => (
+                <li key={`${error.start}-${error.end}`}>
+                    <q>{error.quote}</q> {error.reason}
+                </li>
+            ))}
+        </ul>
+        {fix && <p className={styles.refusedFix}>{fix}</p>}
+        {warnings.length > 0 && (
+            <ul className={styles.warned}>
+                {warnings.map((warning) => (
+                    <li key={`${warning.start}-${warning.end}`}>
+                        May change with the data: <q>{warning.quote}</q>
+                    </li>
+                ))}
+            </ul>
+        )}
+    </div>
+);
+
 type ArtifactFieldsProps = {
     value: ArtifactText;
     // A state setter, called with updaters so a change made while a request
@@ -134,9 +193,22 @@ type ArtifactFieldsProps = {
     // Shown under the title.
     address?: ReactNode;
     children?: ReactNode;
+    // The evergreen refusal of the last try, shown under the fields it names
+    // while they hold what was sent.
+    refusals?: Refusals | null;
+    // Whether the artifact follows its data, which decides the rule line.
+    mode?: ArtifactMode;
 };
 
-const ArtifactFields = ({ value, onChange, address, children }: ArtifactFieldsProps) => {
+const ArtifactFields = ({
+    value,
+    onChange,
+    address,
+    children,
+    refusals = null,
+    mode = 'live',
+}: ArtifactFieldsProps) => {
+    const ids = useId();
     // Null until the list arrives.
     const [topics, setTopics] = useState<string[] | null>(null);
     const [topicsError, setTopicsError] = useState<string | null>(null);
@@ -165,6 +237,52 @@ const ArtifactFields = ({ value, onChange, address, children }: ArtifactFieldsPr
     const reload = () =>
         void loadTopics().then((answer) => answer.ok && setTopics(answer.value.topics));
     const set = (patch: Partial<ArtifactText>) => onChange((current) => ({ ...current, ...patch }));
+    // The refusals that still hold, as the field holds what was sent.
+    const standing = (field: EvergreenField) =>
+        refusals && sameField(refusals.submitted, value, field)
+            ? {
+                  errors: refusals.errors.filter((error) => error.field === field),
+                  warnings: refusals.warnings.filter((warning) => warning.field === field),
+                  limits: refusals.limits
+                      .filter((limit) => limit.field === field)
+                      .map((limit) => limit.detail),
+              }
+            : { errors: [], warnings: [], limits: [] };
+    const fixField = FIELD_ORDER.find((field) => standing(field).errors.length > 0);
+    // What a field shows and sets for its refusals.
+    const refused = (field: EvergreenField) => {
+        const { errors, warnings, limits } = standing(field);
+        const invalid = errors.length > 0 || limits.length > 0;
+        const shown = invalid || warnings.length > 0;
+        const id = `${ids}-${field}-refused`;
+        const hintId = `${ids}-${field}-hint`;
+
+        return {
+            hint: (
+                <p className={styles.hint} id={hintId}>
+                    {HINTS[field]}
+                </p>
+            ),
+            input: {
+                ...(invalid ? { 'aria-invalid': true } : {}),
+                'aria-describedby': shown ? `${hintId} ${id}` : hintId,
+            },
+            list:
+                refusals && shown ? (
+                    <FieldRefusals
+                        id={id}
+                        errors={errors}
+                        warnings={warnings}
+                        limits={limits}
+                        fix={fixField === field ? refusals.fix : null}
+                    />
+                ) : null,
+        };
+    };
+    const title = refused('title');
+    const description = refused('description');
+    const contentTitle = refused('contentTitle');
+    const content = refused('content');
     const pick = (topic: string, on: boolean) =>
         onChange((current) => ({
             ...current,
@@ -179,30 +297,41 @@ const ArtifactFields = ({ value, onChange, address, children }: ArtifactFieldsPr
 
     return (
         <>
-            <label className={styles.field}>
-                <span className={styles.label}>Title</span>
-                <input
-                    className={styles.input}
-                    value={value.title}
-                    maxLength={LIMITS.title}
-                    placeholder="Enter title…"
-                    required
-                    onChange={(event) => set({ title: event.target.value })}
-                />
-            </label>
+            <p className={styles.rule}>{RULE[mode]}</p>
+            <div className={styles.group}>
+                <label className={styles.field}>
+                    <span className={styles.label}>Title</span>
+                    <input
+                        className={styles.input}
+                        value={value.title}
+                        maxLength={LIMITS.title}
+                        placeholder="Enter title…"
+                        required
+                        {...title.input}
+                        onChange={(event) => set({ title: event.target.value })}
+                    />
+                </label>
+                {title.hint}
+                {title.list}
+            </div>
             {address}
-            <label className={styles.field}>
-                <span className={styles.label}>Description</span>
-                <textarea
-                    className={styles.textarea}
-                    value={value.description}
-                    maxLength={LIMITS.description}
-                    placeholder="Enter description…"
-                    rows={3}
-                    required
-                    onChange={(event) => set({ description: event.target.value })}
-                />
-            </label>
+            <div className={styles.group}>
+                <label className={styles.field}>
+                    <span className={styles.label}>Description</span>
+                    <textarea
+                        className={styles.textarea}
+                        value={value.description}
+                        maxLength={LIMITS.description}
+                        placeholder="Enter description…"
+                        rows={3}
+                        required
+                        {...description.input}
+                        onChange={(event) => set({ description: event.target.value })}
+                    />
+                </label>
+                {description.hint}
+                {description.list}
+            </div>
             <fieldset className={styles.field}>
                 <legend className={styles.label}>Topics</legend>
                 <div className={styles.topics}>
@@ -240,27 +369,37 @@ const ArtifactFields = ({ value, onChange, address, children }: ArtifactFieldsPr
                 )}
             </fieldset>
             {children}
-            <label className={styles.field}>
-                <span className={styles.label}>Content Title (Optional)</span>
-                <input
-                    className={styles.input}
-                    value={value.contentTitle ?? ''}
-                    maxLength={LIMITS.contentTitle}
-                    placeholder="Enter content title…"
-                    onChange={(event) => set({ contentTitle: event.target.value || null })}
-                />
-            </label>
-            <label className={styles.field}>
-                <span className={styles.label}>Content (Optional)</span>
-                <textarea
-                    className={styles.textarea}
-                    value={value.content ?? ''}
-                    maxLength={LIMITS.content}
-                    placeholder="Enter text content…"
-                    rows={3}
-                    onChange={(event) => set({ content: event.target.value || null })}
-                />
-            </label>
+            <div className={styles.group}>
+                <label className={styles.field}>
+                    <span className={styles.label}>Content Title (Optional)</span>
+                    <input
+                        className={styles.input}
+                        value={value.contentTitle ?? ''}
+                        maxLength={LIMITS.contentTitle}
+                        placeholder="Enter content title…"
+                        {...contentTitle.input}
+                        onChange={(event) => set({ contentTitle: event.target.value || null })}
+                    />
+                </label>
+                {contentTitle.hint}
+                {contentTitle.list}
+            </div>
+            <div className={styles.group}>
+                <label className={styles.field}>
+                    <span className={styles.label}>Content (Optional)</span>
+                    <textarea
+                        className={styles.textarea}
+                        value={value.content ?? ''}
+                        maxLength={LIMITS.content}
+                        placeholder="Enter text content…"
+                        rows={3}
+                        {...content.input}
+                        onChange={(event) => set({ content: event.target.value || null })}
+                    />
+                </label>
+                {content.hint}
+                {content.list}
+            </div>
         </>
     );
 };

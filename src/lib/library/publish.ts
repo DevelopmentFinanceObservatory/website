@@ -8,9 +8,18 @@
  * the first one that fails is named by its JSON pointer.
  */
 
-import type { ArtifactKind, LibrarySource, LibraryStep } from './artifact.ts';
+import type {
+    ArtifactKind,
+    LibraryCardCite,
+    LibraryCardCredit,
+    LibrarySource,
+    LibraryStep,
+} from './artifact.ts';
+import { shownCardsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
-import type { ShareMode } from '../chat/shareMode.ts';
+import type { ShareMode, StudioShareRequest } from '../chat/shareMode.ts';
+import { pruneForShare } from '../chat/sharePrune.ts';
+import { sourcePath } from '../sources/url.ts';
 import type { PanelView } from '../studio/descriptionBlocks.ts';
 
 export const LIMITS = {
@@ -244,6 +253,63 @@ export const readSlug = (raw: unknown): Read<string | null> => {
           );
 };
 
+/** An edit's body: the text and topics, and the revision they were read at
+ *  (`LibraryArtifact.revision`). */
+export type ArtifactEdit = { text: ArtifactText; revision: number };
+
+/** Reads an edit: the text as `readArtifactText` reads it, and `revision`, a
+ *  whole number from 0. */
+export const readEdit = (body: unknown): Read<ArtifactEdit> => {
+    const text = readArtifactText(body);
+
+    if (!text.ok) {
+        return text;
+    }
+
+    const revision = isRecord(body) ? body.revision : undefined;
+
+    return typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
+        ? { ok: true, value: { text: text.value, revision } }
+        : refuse('/revision', 'Send the revision the text was loaded at.');
+};
+
+/**
+ * The `replacedBy` of a withdrawal or of a later change to it: the id of the
+ * artifact the withdrawn one's address links to, or null for none.
+ * `undefined` is an empty body, which a withdrawal reads as none. A body
+ * must be a JSON object, and with `required`, as a later change sends, it
+ * must hold `replacedBy`, null to clear it. A withdrawal's body may leave
+ * the member out.
+ */
+export const readReplacement = (
+    body: unknown,
+    { required = false }: { required?: boolean } = {},
+): Read<string | null> => {
+    if (body === undefined && !required) {
+        return { ok: true, value: null };
+    }
+
+    if (!isRecord(body)) {
+        return refuse('', 'Send a JSON object.');
+    }
+
+    if (!('replacedBy' in body)) {
+        return required
+            ? refuse('/replacedBy', 'Name the replacement by its id, or send null to clear it.')
+            : { ok: true, value: null };
+    }
+
+    const raw = body.replacedBy;
+
+    if (raw === null) {
+        return { ok: true, value: null };
+    }
+
+    return typeof raw === 'string' && raw.length > 0 && raw.length <= 64
+        ? { ok: true, value: raw }
+        : refuse('/replacedBy', 'Name the replacement by its id.');
+};
+
 /**
  * The publish key's slot in the Publish tab: one key per artifact picked,
  * mode and chosen slug (`readSlug`'s value, null while the slug follows the
@@ -289,6 +355,20 @@ export const readPublish = (body: unknown): Read<PublishRequest> => {
         },
     };
 };
+
+/**
+ * The cards a publish of `request` shows, in its canvas's order
+ * (`shownCardsOf`). The share
+ * it makes holds the same widgets in the same order with the same canvas
+ * fields (`studioShareBody`), so its page reads its data cards back in this
+ * order (`shownDataCardIds`).
+ */
+export const publishedCards = ({
+    saved,
+    kind,
+    cardId,
+}: Pick<StudioShareRequest, 'saved' | 'kind' | 'cardId'>) =>
+    shownCardsOf({ kind, saved: pruneForShare(saved, kind, cardId) });
 
 /**
  * The artifact's kind: `canvas` for a canvas, and for one card the card's
@@ -345,10 +425,119 @@ export const freeSlug = (base: string, taken: ReadonlySet<string>): string => {
 const clip = (text: string, max: number): string =>
     squeeze(text.replace(/\s+/g, ' ')).slice(0, max);
 
+/** A source's name as the Library keeps it, which a list param can carry.
+ *  The cut end is trimmed, so a kept name reads back unchanged and a drawn
+ *  credit's name compares with a stored one through it. */
+export const sourceName = (name: string): string =>
+    clip(name.replaceAll(SEPARATOR, '/'), LIMITS.line).trimEnd();
+
+/**
+ * How the Library cites one published card titled `title`. A card whose
+ * description gives a citation (`cite`) keeps it, and any other card keeps
+ * its own title. Every card keeps the names of the sources its panel view
+ * lists, each once, for its citation (`cardCitations` in ./citation.ts), and the
+ * sources it credits as its drawn copy credits them (`credited`, from
+ * `cardCreditsOf`), each once by key and name, for the embed's source line
+ * when the card cannot be drawn. `computed` marks a card DFO computed. Each
+ * value is cut to the Library's limits, a name as `sourceName` cuts it. The
+ * credits keep every source, as the drawn card's line credits every source.
+ */
+export const publishedCite = (
+    title: string,
+    view: PanelView | null,
+    cite: { text: string; title: string } | null,
+    credited: {
+        sources: readonly { key: string; name: string; licence: string | null }[];
+        computed: boolean;
+    } | null,
+): LibraryCardCite => {
+    const text = cite ? clip(cite.text, LIMITS.line) : '';
+    const dataset = cite ? clip(cite.title, LIMITS.line) : '';
+    const sources = [...new Set((view?.sources ?? []).map((source) => sourceName(source.name)))]
+        .filter(Boolean)
+        .slice(0, LIMITS.sources);
+    const credits = new Map<string, LibraryCardCredit>();
+
+    for (const { key, name, licence } of credited?.sources ?? []) {
+        const kept = sourceName(name);
+        const stated = licence ? clip(licence, LIMITS.line) : '';
+
+        const id = JSON.stringify([key, kept]);
+
+        if (key && kept && !credits.has(id)) {
+            credits.set(id, stated ? { key, name: kept, licence: stated } : { key, name: kept });
+        }
+    }
+
+    const facts = {
+        credits: [...credits.values()],
+        ...(credited?.computed ? { computed: true as const } : {}),
+    };
+
+    if (text && dataset) {
+        return { text, title: dataset, ...facts };
+    }
+
+    return { sources, title: clip(title, LIMITS.line), ...facts };
+};
+
+/**
+ * The citations an artifact stores (`cardCites`): one for each id of `ids`,
+ * the data cards its share's page shows in page order (`shownDataCardIds`),
+ * each `citeOf` the card of `cards`, the publisher's cards, with that id,
+ * and naming it as `card`. The embed text reads a card's citation by its
+ * id (`storedCreditsOf` in src/lib/share/storedCredits.ts), so the order
+ * `cards` come in does not decide which card a citation credits. An id none
+ * of `cards` holds gets no citation, so the publish refuses cards that
+ * `sameCardIds` rejects before it stores these.
+ */
+export const keyedCites = <Card extends { id: string }>(
+    ids: readonly string[],
+    cards: readonly Card[],
+    citeOf: (card: Card) => LibraryCardCite,
+): LibraryCardCite[] => {
+    const byId = new Map(cards.map((card) => [card.id, card]));
+
+    return ids.flatMap((id) => {
+        const card = byId.get(id);
+
+        return card ? [{ ...citeOf(card), card: id }] : [];
+    });
+};
+
+/**
+ * Whether `cardIds`, the ids of the publisher's data cards, name each of
+ * `ids`, the data cards its share's page shows (`shownDataCardIds`), exactly
+ * once, in any order. When they do not, `keyedCites` would store no
+ * citation for a shown card, so the publish refuses them (`cards_mismatch`).
+ */
+export const sameCardIds = (ids: readonly string[], cardIds: readonly string[]): boolean => {
+    const shown = new Set(ids);
+
+    return (
+        shown.size === ids.length &&
+        new Set(cardIds).size === cardIds.length &&
+        cardIds.length === ids.length &&
+        cardIds.every((id) => shown.has(id))
+    );
+};
+
+/**
+ * Runs `create`, which makes the share at dfo-apis, only when `cardIds` pass
+ * `sameCardIds` against `ids`. Null when they do not, with `create` never
+ * called, so a mismatch leaves no share behind.
+ */
+export const createIfCardsMatch = async <Created>(
+    ids: readonly string[],
+    cardIds: readonly string[],
+    create: () => Promise<Created>,
+): Promise<Created | null> => (sameCardIds(ids, cardIds) ? create() : null);
+
 /**
  * What the Library copies from the cards an artifact of `kind` shows, which
  * is every source they credit, each once by name, and, for an artifact of
- * one card, the steps it was made by. A canvas has no steps of its own.
+ * one card, the steps it was made by, each with its verb and object as
+ * the card's info panel names them and their joined `title`. A canvas has no steps of its own.
  * Each value is cut to the Library's limits, and a source page that is
  * neither https nor a source page of this site is left out.
  */
@@ -360,12 +549,10 @@ export const publishedFacts = (
 
     for (const view of views) {
         for (const source of view.sources) {
-            const name = clip(source.name.replaceAll(SEPARATOR, '/'), LIMITS.line);
+            const name = sourceName(source.name);
 
             if (name && !sources.has(name)) {
-                const url = sourceUrl(
-                    source.url ?? (source.page ? `/data/sources/${source.page}` : null),
-                );
+                const url = sourceUrl(source.url ?? (source.page ? sourcePath(source.page) : null));
 
                 sources.set(name, { name, url: url || null });
             }
@@ -381,6 +568,8 @@ export const publishedFacts = (
         steps: (made?.steps ?? [])
             .map((step) => ({
                 title: clip(step.verb ? `${step.verb} ${step.object}` : step.object, LIMITS.line),
+                verb: step.verb ? clip(step.verb, LIMITS.line) || null : null,
+                object: clip(step.object, LIMITS.line),
                 detail: step.detail ? clip(step.detail, LIMITS.line * 4) || null : null,
             }))
             .filter((step) => step.title)

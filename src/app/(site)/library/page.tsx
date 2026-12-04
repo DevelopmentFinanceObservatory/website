@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import Library from '@/components/organisms/Library/Library';
-import { libraryView } from '@/lib/library/admin';
+import { libraryView } from '@/lib/library/server';
 import { listArtifacts } from '@/lib/library/store';
 import { NOT_FOUND_METADATA, pageOpenGraph } from '@/lib/site';
 
@@ -26,6 +26,7 @@ export const generateMetadata = async (): Promise<Metadata> => {
     return {
         title: 'Library — DFO',
         description: DESCRIPTION,
+        alternates: { canonical: '/library' },
         openGraph: pageOpenGraph({ title: 'Library', description: DESCRIPTION }),
         ...(view === 'preview' && { robots: { index: false, follow: false } }),
     };

@@ -55,11 +55,7 @@ export type {
     ParsedPart,
     ProvenanceRef,
     RelatedMeasure,
-    ResubmitCandidate as DatasetCandidateIdentity,
-    ResubmitCandidatesEntry as DatasetCandidatesEntry,
-    ResubmitIdentityEntry as DatasetIdentityEntry,
     ResubmitParsedEntry as DatasetParsedEntry,
-    ResubmitPlaceholderEntry as DatasetPlaceholderEntry,
     ParsedEntity as ParsedPartEntity,
     RequestedOperation as Operation,
     RoleAxis,
@@ -161,8 +157,67 @@ export type IdentityFacetRefBinding = wire.IdentityBindingValue | wire.IdentityB
 /** An identity's requested window: every year, the latest year, or a range. */
 export type IdentityWindow = wire.BaseIdentity['requested_window'];
 
+/** What a part's question asked of its measure and window, and the datasets and organisations
+ *  it excluded (`PartAsked`). The vendored client does not declare it, so the page types it here.
+ *  The page posts it back as the API gave it and never builds one. */
+export type PartAsked = {
+    measure?: { axis: string; value: string; kind: 'named' | 'elected' | (string & {}) }[];
+    window: 'named' | 'latest' | 'all' | (string & {});
+    excluded_datasets?: string[];
+    exclusions?: {
+        phrase: string;
+        organisations?: { name: string; parties: string[] }[];
+        idle_spec_id?: string | null;
+    }[];
+};
+
+/** The answer a part was first given, before a switch to another source rebuilt it
+ *  (`PartOrigin`). The API writes it into every entry that keeps it; the page posts it as
+ *  received. */
+export type PartOrigin = {
+    identity: wire.BaseIdentity;
+    entity_groups?: Record<string, wire.EntityGroup> | null;
+    assumptions?: wire.Assumption[];
+    asked: PartAsked;
+    publishers?: { ref: string; label: string }[];
+    /** the spec_ids the origin's listed sources answer */
+    offers?: string[];
+};
+
+/** The members an entry carries that the vendored client does not declare: the part's origin, its
+ *  question's asked, and the provenances its sources exclude. */
+type EntryCarried = {
+    origin?: PartOrigin | null;
+    asked?: PartAsked | null;
+    excluded_sources?: string[];
+};
+
+/** A dataset_resubmit identity entry. */
+export type DatasetIdentityEntry = wire.ResubmitIdentityEntry & EntryCarried;
+
+/** One candidate of a candidates entry, with the asked of its reading. */
+export type DatasetCandidateIdentity = wire.ResubmitCandidate & { asked?: PartAsked | null };
+
+/** A dataset_resubmit candidates entry. */
+export type DatasetCandidatesEntry = Omit<wire.ResubmitCandidatesEntry, 'candidates'> & {
+    candidates: DatasetCandidateIdentity[];
+    excluded_sources?: string[];
+};
+
+/** A dataset_resubmit placeholder entry, with the origin and excluded sources of a no_data part. */
+export type DatasetPlaceholderEntry = wire.ResubmitPlaceholderEntry & Omit<EntryCarried, 'asked'>;
+
 /** One dataset_resubmit entry. */
-export type DatasetResubmitEntry = wire.DatasetResubmitInput['entries'][number];
+export type DatasetResubmitEntry =
+    | DatasetIdentityEntry
+    | DatasetCandidatesEntry
+    | DatasetPlaceholderEntry
+    | wire.ResubmitParsedEntry;
+
+/** A complete dataset_resubmit input, as the API builds it for a source row. */
+export type DatasetResubmitRequest = Omit<wire.DatasetResubmitInput, 'entries'> & {
+    entries: DatasetResubmitEntry[];
+};
 
 // ---------------------------------------------------------------------------
 // Page shapes (searchClient.normalizeResponse's output)
@@ -174,12 +229,22 @@ export type DatasetResubmitEntry = wire.DatasetResubmitInput['entries'][number];
  * Datasets API mints unregistered specs from it). Specs nested in `equivalent_readings` stay in
  * the wire form.
  */
-export type Spec = Omit<wire.ResolvedSpec, 'facet_options'> & {
+export type Spec = Omit<wire.ResolvedSpec, 'facet_options' | 'headline'> & {
+    headline?: SpecHeadline | null;
     spec_id: string;
     resolution: wire.ResolutionTrace;
     identity: SpecIdentity | null;
     definition: wire.SpecDefinition | null;
     facet_options?: FacetOptionsEntry[];
+};
+
+/** The series a `latest` answer holds with no value in the headline's year, how many and the span of
+ *  their own latest years. Absent from the headline when every series holds the year. */
+export type MissingYear = { series: number; start_year: number; end_year: number };
+
+/** A spec's headline, with `missing_year` which the generated wire type lacks. */
+export type SpecHeadline = NonNullable<wire.ResolvedSpec['headline']> & {
+    missing_year?: MissingYear | null;
 };
 
 /** One facet axis's options as the page holds them. The stream's `facet_options` event sends no
@@ -226,12 +291,87 @@ type PartDefaults = {
     departures: wire.Departure[];
 };
 
+/** One other dataset that answers the part's question. The vendored client does not declare the
+ *  field, so the page types it here. `input` is the complete resolve input to post as it stands. */
+export type DatasetOption = {
+    dataset: { ref: string; label: string };
+    measure_label: string;
+    measure_differs: boolean;
+    years: number[];
+    input: DatasetResubmitRequest;
+};
+
+/** The first and last year a source holds for a part's question (`PartSourceYears`). */
+export type PartSourceYears = { first: number; last: number };
+
+/** The kind of a source row: `equivalent` and `same_series` as below, and `default`, the row
+ *  whose request returns the part to its default source. */
+export type PartSourceKind = 'equivalent' | 'same_series' | 'default';
+
+/** Why a greyed source row offers no request (`SourceGreyReason`). */
+export const SOURCE_GREY_REASONS = [
+    'source_excluded',
+    'role_not_published',
+    'no_counterpart',
+    'not_declared',
+    'measure_not_published',
+    'facet_not_available',
+    'no_data',
+    'mint_failed',
+] as const;
+export type SourceGreyReason = (typeof SOURCE_GREY_REASONS)[number];
+
+/** One source of a part's answer (`PartSource`): a dataset declared to publish the quantity the
+ *  first answer showed (`equivalent`), or another publisher of the answer's own StatVars
+ *  (`same_series`). The vendored client does not declare it, so the page types it here. `request`
+ *  is the complete resolve input to post as it stands; the current row and a greyed row carry
+ *  none. `reason` and `caveats` are machine codes (`sourceReasonLabel`, `sourceCaveatLabel`). */
+export type PartSource = {
+    key: string;
+    label: string;
+    kind: PartSourceKind;
+    current: boolean;
+    status: 'offered' | 'greyed';
+    reason?: string | null;
+    measure_label?: string | null;
+    measure_differs: boolean;
+    years?: PartSourceYears | null;
+    series?: number | null;
+    caveats?: string[] | null;
+    request?: DatasetResubmitRequest | null;
+};
+
+/** One entry of the stream's provenance `facet_options` event `sources` (`PartSources`): the
+ *  complete list for the part at `part_index`. The event's `spec_id` names the Spec the part
+ *  answers with. */
+export type PartSources = { part_index: number; sources: PartSource[] };
+
+/** Members the API sends on a part that the vendored client does not declare. `sources` is absent
+ *  or empty when the part lists no source. `dataset_options` is the API's `dataset_options` shape
+ *  of the same menu; delete it with that field. `entry` is the dataset_resubmit entry that
+ *  reproduces the part, which every edit starts from; null for a part with no variable text (an
+ *  empty query's) and for one whose entry breaks a bound of the door. `asked` and `origin` are
+ *  the part's own, which its entry already carries. */
+type PartExtras = {
+    sources?: PartSource[] | null;
+    dataset_options?: DatasetOption[] | null;
+    entry?: DatasetResubmitEntry | null;
+    asked?: PartAsked | null;
+    origin?: PartOrigin | null;
+};
+
 type PagePart<TPart, TPayload> = Omit<TPart, keyof PartDefaults | keyof TPayload> &
     PartDefaults &
+    PartExtras &
     TPayload;
 
 type DefinitePart = PagePart<wire.DefinitePart, { spec: PartSpec }>;
-export type CandidatesPart = PagePart<wire.CandidatesPart, { candidates: CandidateSet }>;
+/** `reading_entries` is the ready identity entry that picks each shown reading, keyed by its
+ *  spec_id; absent where the part has no entry. */
+export type CandidatesPart = PagePart<
+    wire.CandidatesPart,
+    { candidates: CandidateSet; reading_entries?: Record<string, DatasetIdentityEntry> }
+>;
 export type NoDataPart = PagePart<wire.NoDataPart, { no_data: NoData }>;
 type UnsupportedPart = PagePart<wire.UnsupportedPart, object>;
 
@@ -240,7 +380,7 @@ type KnownPart = DefinitePart | CandidatesPart | NoDataPart | UnsupportedPart;
 
 /** A part whose status this release does not know. Its members pass through, with the defaults
  *  `flattenPart` gives every part. */
-type UnknownPart = wire.UnknownPart & PartDefaults;
+type UnknownPart = wire.UnknownPart & PartDefaults & PartExtras;
 
 /** One part of a resolution after normalisation. `isKnownPart` separates an unknown part before
  *  a switch on `status`. */
@@ -262,12 +402,25 @@ export function knownPart(part: Part | null | undefined): KnownPart | null {
 /** A resolution with its parts normalised. */
 export type Resolution = Omit<wire.Resolution, 'parts'> & { parts: Part[] };
 
-/** Every resolve response body after normalisation, discriminated on `kind`. */
-export type ResolveResponse = Resolution | wire.CatalogueAnswer | wire.DeclinedAnswer;
+/** Every resolve response body after normalisation, discriminated on `kind`. A raw-text run
+ *  that opted in to Studio routing may carry the router's `route`. */
+export type ResolveResponse = (Resolution | wire.CatalogueAnswer | wire.DeclinedAnswer) & {
+    route?: StudioRoute;
+};
 
 // ---------------------------------------------------------------------------
 // Stream payloads, hand-written because the OpenAPI document does not describe the SSE stream
 // ---------------------------------------------------------------------------
+
+/** The search API's verdict that a raw-text question belongs in Studio, on a run that sent
+ *  `studio_routing: true`. `auto` ends the run as a `requires_analysis` decline. `offer` arrives
+ *  as an early `route` frame and the run goes on. `probability` is the router's studio
+ *  probability, null when the route came from the question read's own `requires_analysis`. */
+export type StudioRoute = {
+    target: 'studio';
+    mode: 'auto' | 'offer';
+    probability: number | null;
+};
 
 /** Departures the stream's `done` event adds to one part. They are facts that depend on the
  *  observations read, which arrive after `response`. A folded part and the part it folded into

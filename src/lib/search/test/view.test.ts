@@ -394,6 +394,20 @@ test('coverageSentence names the scope of every count, with singular nouns for o
             sentence:
                 '2020 is the latest year with data in the years asked: 157 values from 34 providers.',
         },
+        {
+            spec: partialSpec({
+                headline: {
+                    year: 2024,
+                    year_named: false,
+                    observations: 157,
+                    series: 157,
+                    role_counts: { financingExtender: 34, financingRecipient: 1 },
+                },
+                entities: nigeria,
+                coverage: { dimensions: [] },
+            }),
+            sentence: '2024 is the latest year with data: 157 values from 34 providers.',
+        },
     ];
 
     // With a named recipient and no open role, the line ends at the year. A
@@ -429,6 +443,48 @@ test('coverageSentence names the scope of every count, with singular nouns for o
     }
 
     assert.equal(coverageSentence(partialSpec({ coverage: dimensions(145) })), null);
+});
+
+test('coverageSentence adds the series with no value in the headline year and where theirs end', () => {
+    const germany = [{ ref: 'country/DEU', label: 'Germany', role: 'origin' }];
+    const spec = (missingYear?: { series: number; start_year: number; end_year: number }) =>
+        partialSpec({
+            headline: {
+                year: 2024,
+                year_named: false,
+                observations: 155,
+                series: 155,
+                role_counts: { financingRecipient: 61 },
+                ...(missingYear && { missing_year: missingYear }),
+            },
+            entities: germany,
+            coverage: {
+                kind: 'breadth' as const,
+                dimensions: [{ label: 'recipients', count: 145 }],
+            },
+        });
+    const base = '2024 is the latest year with data: 155 values for 61 of the 145 recipients';
+
+    assert.equal(
+        coverageSentence(spec({ series: 241, start_year: 2015, end_year: 2022 })),
+        `${base} that have data; 241 other series end between 2015 and 2022.`,
+    );
+    assert.equal(
+        coverageSentence(spec({ series: 241, start_year: 2022, end_year: 2022 })),
+        `${base} that have data; 241 other series end in 2022.`,
+    );
+    assert.equal(
+        coverageSentence(spec({ series: 1, start_year: 2022, end_year: 2022 })),
+        `${base} that have data; 1 other series ends in 2022.`,
+    );
+    assert.equal(coverageSentence(spec()), `${base} that have data.`);
+    // Coverage elected 2024 but a series with a gap in it ends later, so 2024 is not the latest year.
+    const shown = coverageSentence(spec({ series: 3, start_year: 2023, end_year: 2025 }));
+
+    assert.equal(
+        shown,
+        '2024 is the year the preview shows: 155 values for 61 of the 145 recipients that have data; 3 other series end between 2023 and 2025.',
+    );
 });
 
 test('seriesPreviewCaptions counts the series a truncated preview holds, labelled per part', () => {
