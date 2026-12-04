@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { dataPageNoindex, NOINDEX_HEADER } from '@/lib/crawl';
-import { docsLayoutRedirect } from '@/lib/docs/layout/flag';
 import { docsCorpusSetting, docsUnconfiguredResponse } from '@/lib/docs/source/setting';
 import { isGraphExplorerPath, withRequestPath } from '@/lib/graphExplorer/signIn';
 import { isDocsPath, markdownTwinPath, prefersMarkdown } from '@/lib/proxy/markdownAccept';
@@ -66,15 +65,13 @@ const DATA_PATH = '/data';
 /**
  * A Studio page carrying `?studio=prompt|classic` answers 307 to itself
  * without the parameter and sets the session cookie the page reads
- * (variantRedirect). A docs page carrying `?docs=fumadocs|classic` does the
- * same for the docs layout (docsLayoutRedirect).
+ * (variantRedirect).
  */
 const layoutVariant = (request: NextRequest) => {
     const { pathname, search } = request.nextUrl;
-    const secure = secureCookieFor(request.nextUrl);
-    const redirect =
-        variantRedirect(pathname, search, { secure }) ??
-        docsLayoutRedirect(pathname, search, { secure });
+    const redirect = variantRedirect(pathname, search, {
+        secure: secureCookieFor(request.nextUrl),
+    });
 
     if (!redirect) {
         return null;
@@ -113,8 +110,8 @@ const pageResponse = (request: NextRequest) => {
 };
 
 /**
- * Every page request, document load or RSC fetch, gets its Studio or docs
- * layout redirect, Graph Explorer, docs or /data handling, then a `dfo_v`
+ * Every page request, document load or RSC fetch, gets its Studio layout
+ * redirect, Graph Explorer, docs or /data handling, then a `dfo_v`
  * visitor cookie when one is due (issueVisitorCookie).
  */
 export const proxy = (request: NextRequest) => {

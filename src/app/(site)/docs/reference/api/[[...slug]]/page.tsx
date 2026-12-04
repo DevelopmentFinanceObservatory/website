@@ -10,7 +10,6 @@ import DocsPageFooter from '@/components/organisms/DocsShell/DocsPageFooter';
 import DocsShell from '@/components/organisms/DocsShell/DocsShell';
 import { requestHost } from '@/lib/apiKeys/sameOrigin';
 import { asRecord } from '@/lib/asRecord';
-import { docsLayout } from '@/lib/docs/layout/current';
 import { docsNavTree } from '@/lib/docs/layout/navTree';
 import {
     API_REFERENCE_DESCRIPTION,
@@ -29,10 +28,9 @@ type ApiPageProps = { params: Promise<{ slug?: string[] }> };
 
 // The API reference (src/lib/docs/reference): at /docs/reference/api the
 // index of every surface and its operations, and below it one page per
-// operation of the API document dfo-apis serves now. Fumadocs docs layout
-// only, and only while the reference is served (apiReferenceServed): the
-// classic layout has no reference pages, so they answer 404 there, as they
-// do everywhere while DOCS_API_REFERENCE is not `on`. While no reference can be built a page answers 500
+// operation of the API document dfo-apis serves. The pages answer 404 while
+// the reference is not served (apiReferenceServed, DOCS_API_REFERENCE not
+// `on`). While no reference can be built a page answers 500
 // (requiredApiReference); a slug the built reference lacks is a 404. One
 // optional catch-all serves both, so the index keeps its Markdown twin
 // (src/lib/proxy/markdownAccept's APP_DOCS_ROUTES lists routes without one).
@@ -56,7 +54,7 @@ const requestOrigin = async (): Promise<string> => {
 export const generateMetadata = async ({ params }: ApiPageProps): Promise<Metadata> => {
     const slug = (await params).slug ?? [];
 
-    if ((await docsLayout()) !== 'fumadocs' || !apiReferenceServed(process.env)) {
+    if (!apiReferenceServed(process.env)) {
         return {};
     }
 
@@ -125,7 +123,7 @@ const ApiIndex = ({ reference }: { reference: ApiReference }) => (
 );
 
 const ApiReferencePage = async ({ params }: ApiPageProps) => {
-    if ((await docsLayout()) !== 'fumadocs' || !apiReferenceServed(process.env)) {
+    if (!apiReferenceServed(process.env)) {
         notFound();
     }
 

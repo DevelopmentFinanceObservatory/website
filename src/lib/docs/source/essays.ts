@@ -1,5 +1,4 @@
 import { SITE_ORIGIN } from '../../site.ts';
-import { docsFlagOf } from '../layout/flag.ts';
 import type { DocsCorpus, DocsSourcePage } from './source.ts';
 
 /**
@@ -19,11 +18,6 @@ export const ESSAYS_PATH = 'tech-blog';
 /** Where the index and the feed live. */
 export const ESSAYS_URL = `/docs/${ESSAYS_PATH}`;
 export const ESSAYS_FEED_URL = `${ESSAYS_URL}/rss.xml`;
-
-/** Whether the feed is served: while DOCS_FUMADOCS (`flag`) is not off. A
- *  feed reader sends no layout cookie, so the flag alone decides, for the
- *  route and for the index page's alternate link. */
-export const essaysFeedServed = (flag: string | undefined): boolean => docsFlagOf(flag) !== 'off';
 
 /**
  * Whether the corpus whose pages have the front matter `frontmatters` holds

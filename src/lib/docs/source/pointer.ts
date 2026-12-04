@@ -213,11 +213,13 @@ export const createDocsPointer = ({
                 );
             }
 
-            const pages = corpus.source.getPages();
-
-            if (pages.length !== markdown) {
-                throw new Error(`${pages.length} of ${markdown} .md files loaded as pages`);
+            // Counted before the blog hold, which leaves a draft-only
+            // tech-blog folder out of `source` (source.ts).
+            if (corpus.parsedPages !== markdown) {
+                throw new Error(`${corpus.parsedPages} of ${markdown} .md files loaded as pages`);
             }
+
+            const pages = corpus.source.getPages();
 
             // One page at a time, yielding after each: compiling is CPU work on
             // the request thread, and `Promise.all` would run it as one stretch.

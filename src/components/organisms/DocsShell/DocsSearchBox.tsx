@@ -14,7 +14,7 @@ import {
 
 import Icon from '@/components/atoms/Icon/Icon';
 import type { DocsSearchResponse } from '@/lib/docs/search/handler';
-import { matchRanges } from '@/lib/docs/search/text';
+import { matchRanges, resultsOfQuery, searchQuery } from '@/lib/docs/search/text';
 
 /**
  * The docs search as a box in the sidebar, with its results in a panel that
@@ -27,7 +27,6 @@ import { matchRanges } from '@/lib/docs/search/text';
  * width.
  */
 
-const MAX_QUERY_LENGTH = 200;
 const DELAY_MS = 100;
 const RETRY_FALLBACK_SECONDS = 30;
 
@@ -97,7 +96,7 @@ const Marked = ({ text, query }: { text: string; query: string }): ReactNode => 
 // earlier request still in flight is abandoned.
 const useDocsSearch = (text: string): State => {
     const [state, setState] = useState<State>({ status: 'idle' });
-    const query = text.trim().slice(0, MAX_QUERY_LENGTH);
+    const query = searchQuery(text);
 
     useEffect(() => {
         if (query === '') {
@@ -153,8 +152,10 @@ export const DocsSearchBox = () => {
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(0);
     const state = useDocsSearch(text);
-    const rows = state.status === 'done' ? state.rows : [];
-    const showPanel = open && text.trim() !== '' && state.status !== 'idle';
+    // Rows answer the box's current query only; until they do, nothing is selectable.
+    const rows = resultsOfQuery(text, state.status === 'done' ? state : undefined);
+    // The panel waits for the answer to the box's current query.
+    const showPanel = open && state.status !== 'idle' && state.query === searchQuery(text);
 
     // Cmd-K, Ctrl-K or "/" outside a text field puts the cursor in the box.
     useEffect(() => {

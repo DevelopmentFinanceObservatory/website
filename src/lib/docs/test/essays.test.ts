@@ -117,8 +117,7 @@ test('essays list newest first with their dates, bylines and reading times', () 
     assert.equal(latestEssay(corpus)?.url, '/docs/tech-blog/mid');
 });
 
-const feed = async (flag: string): Promise<Response> => {
-    process.env.DOCS_FUMADOCS = flag;
+const feed = async (): Promise<Response> => {
     const original = console.log;
 
     console.log = () => {};
@@ -130,10 +129,8 @@ const feed = async (flag: string): Promise<Response> => {
     }
 };
 
-test('the feed carries one escaped item per finished essay while the docs flag is on', async () => {
-    assert.equal((await feed('off')).status, 404);
-
-    const response = await feed('on');
+test('the feed carries one escaped item per finished essay', async () => {
+    const response = await feed();
     const xml = await response.text();
 
     assert.equal(response.status, 200);

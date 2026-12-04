@@ -154,6 +154,36 @@ test('the first request loads the version current.json names, every page compile
     );
 });
 
+test('an archive the dfo-docs publisher built loads, its draft-only blog held back', async (t) => {
+    // fixtures/producer/regenerate.py builds it with dfo-docs: a home, two
+    // guide pages, and a tech-blog whose one essay is a draft.
+    const archive = readFileSync(path.join(import.meta.dirname, 'fixtures/producer/corpus.tar.gz'));
+    const unpacked = mkdtempSync(path.join(tmpdir(), 'docs-producer-test-'));
+
+    t.after(() => rmSync(unpacked, { recursive: true, force: true }));
+    await unpackCorpusArchive(archive, unpacked);
+
+    const { version } = JSON.parse(readFileSync(path.join(unpacked, 'corpus.json'), 'utf8'));
+    const { publish, pointer, lines } = setup(t);
+
+    publish(version, archive);
+    t.mock.method(console, 'error', () => undefined);
+    await pointer.check();
+
+    assert.deepEqual(refusals(lines), []);
+
+    const corpus = await pointer.current();
+
+    assert.equal(corpus.version, version);
+    assert.deepEqual(
+        corpus.source
+            .getPages()
+            .map((page) => page.url)
+            .sort(),
+        ['/docs', '/docs/guide/next', '/docs/guide/start'],
+    );
+});
+
 test('an unchanged pointer keeps the live corpus and opens nothing', async (t) => {
     const { publish, pointer, clock, opened } = setup(t);
 

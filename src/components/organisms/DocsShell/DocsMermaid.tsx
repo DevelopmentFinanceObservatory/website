@@ -2,20 +2,18 @@
 
 import { useEffect, useId, useState } from 'react';
 
-import styles from './Docs.module.scss';
+import styles from './DocsMermaid.module.scss';
 
 /**
- * A `mermaid` fence, drawn (QA-11).
+ * A `mermaid` fence, drawn.
  *
- * Mermaid measures the text it lays out, so it needs a real browser —
- * rendering it at build the way the syntax colours are rendered would mean
- * running Chromium in CI for the one diagram the corpus has. So it draws on
- * the client instead, and the library is imported only once a diagram is
- * actually on the page: every other docs page pays nothing for it.
+ * Mermaid measures the text it lays out, so it needs a browser: drawing it
+ * on the server would mean running Chromium for the one diagram the corpus
+ * has. It draws on the client, and imports the library only once a diagram
+ * is on the page, so every other docs page loads none of it.
  *
- * Until it has drawn (and if it cannot), the source stays on the page as a
- * code block. A diagram whose syntax the corpus got wrong should look like
- * a mistake, not like a blank space.
+ * Until it has drawn, and when it cannot, the source stays on the page as a
+ * code block, so a diagram with broken syntax reads as a mistake on the page.
  */
 const DocsMermaid = ({ source }: { source: string }) => {
     const [svg, setSvg] = useState('');

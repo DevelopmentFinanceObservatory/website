@@ -244,10 +244,3 @@ export const remarkCorpusLinks =
     ({ dir }: { dir: string }) =>
     (tree: Root, file: { path: string }) =>
         rewriteLinks(tree, path.relative(dir, file.path).split(path.sep).join('/'));
-
-/** The same rewrite for one page's Markdown parsed outside the corpus, given
- *  the page's path in it (such as `tools/oda-reader/index.md`). */
-export const remarkPageLinks =
-    ({ file }: { file: string }) =>
-    (tree: Root) =>
-        rewriteLinks(tree, file);

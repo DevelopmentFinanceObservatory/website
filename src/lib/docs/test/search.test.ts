@@ -10,21 +10,19 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { createElement } from 'react';
+import { createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 
 import '../../test/serverModules.ts';
 
+import type { DocsSourcePage } from '@/lib/docs/source/source';
+
 const { openDocsCorpus } = await import('@/lib/docs/source/source');
 const { searchDocs, MAX_SECTIONS } = await import('@/lib/docs/search/search');
-const { excerptOf, matchRanges, headingPaths, EXCERPT_LENGTH } =
+const { excerptOf, matchRanges, headingPaths, resultsOfQuery, EXCERPT_LENGTH } =
     await import('@/lib/docs/search/text');
 const { createDocsSearchHandler } = await import('@/lib/docs/search/handler');
 const { createFallbackCounter } = await import('@/lib/proxy/limitFallback');
-const { remarkHeadingIds } = await import('@/lib/docs/search/headingIds');
-const { remarkAlerts, remarkMermaid, remarkTabs } = await import('@/lib/docs/source/remark');
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures/corpus');
 
@@ -47,26 +45,18 @@ const corpusWith = async (
     return openDocsCorpus(dir);
 };
 
-/** The heading ids of `markdown` rendered with the remark plugins Markdown.tsx
- *  runs before its link rewrite, in the same order. */
-const renderedIds = (markdown: string): string[] =>
-    [
-        ...renderToStaticMarkup(
-            createElement(
-                ReactMarkdown,
-                {
-                    remarkPlugins: [
-                        remarkGfm,
-                        remarkHeadingIds,
-                        remarkAlerts,
-                        remarkTabs,
-                        remarkMermaid,
-                    ],
-                },
-                markdown,
-            ),
-        ).matchAll(/<h[1-6] id="([^"]+)"/g),
+/** The heading ids on `page` as the docs page renders its body: the page's
+ *  compiled Markdown (DocsShellPage renders it with its own components,
+ *  which keep each heading's id). */
+const renderedIds = async (page: DocsSourcePage): Promise<string[]> => {
+    const { body } = await (await page.data.load()).render();
+
+    return [
+        ...renderToStaticMarkup(createElement(Fragment, null, body)).matchAll(
+            /<h[1-6] id="([^"]+)"/g,
+        ),
     ].map((match) => match[1]!);
+};
 
 test('a query finds its page, heading and passage', async () => {
     for (const [query, expected] of [
@@ -139,7 +129,7 @@ test('every search anchor is a heading id on the rendered page', async (t) => {
         const { headings } = await page.data.structuredData();
 
         assert.deepEqual(
-            renderedIds(page.data.content),
+            await renderedIds(page),
             headings.map(({ id }) => id),
             page.url,
         );
@@ -449,4 +439,12 @@ test('pages rank by where the query matched, then DFO pages before package pages
 
         assert.deepEqual(urls, expected, name);
     }
+});
+
+test('the search box selects only the results of the query in the box', () => {
+    const answered = { query: 'aid', rows: ['a', 'b'] };
+
+    assert.deepEqual(resultsOfQuery('  aid ', answered), ['a', 'b']);
+    assert.deepEqual(resultsOfQuery('aids', answered), []);
+    assert.deepEqual(resultsOfQuery('aid', undefined), []);
 });

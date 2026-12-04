@@ -3,7 +3,10 @@
  * the HTML they produce.
  */
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
+
+import type { Root } from 'mdast';
 
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -14,12 +17,22 @@ import { corpusHref } from '../source/href.ts';
 import {
     remarkAddress,
     remarkAlerts,
+    remarkCorpusLinks,
     remarkMermaid,
-    remarkPageLinks,
     remarkTabs,
 } from '../source/remark.ts';
 
-// The page renders through react-markdown with these plugins (Markdown.tsx).
+const CORPUS = '/corpus';
+
+// remarkCorpusLinks as the corpus loader (source.ts) runs it, on `file` inside
+// the corpus directory.
+const remarkPageLinks =
+    ({ file }: { file: string }) =>
+    (tree: Root) =>
+        remarkCorpusLinks({ dir: CORPUS })(tree, { path: path.join(CORPUS, file) });
+
+// The corpus plugins (source.ts) over react-markdown, which renders each
+// plugin's elements as plain HTML.
 const html = (markdown: string, file = 'build/share.md'): string =>
     renderToStaticMarkup(
         createElement(
@@ -94,7 +107,6 @@ test('a mermaid fence carries its source to the diagram element', () => {
     );
 });
 
-// The Fumadocs page (source.ts) adds remarkAddress; Markdown.tsx does not.
 const addressHtml = (markdown: string): string =>
     renderToStaticMarkup(
         createElement(Markdown, { remarkPlugins: [remarkGfm, remarkAddress] }, markdown),

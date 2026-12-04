@@ -211,10 +211,9 @@ const createLoader = async (dir: string) => {
     });
 
     const files = await docs.staticSource();
+    const pages = files.files.filter((file) => file.type === 'page');
     const root = files.files.find((file) => file.type === 'meta' && file.path === 'meta.json');
-    const published = essaysPublished(
-        files.files.flatMap((file) => (file.type === 'page' ? [file.data.frontmatter] : [])),
-    );
+    const published = essaysPublished(pages.map((file) => file.data.frontmatter));
     const served = published
         ? files
         : {
@@ -224,6 +223,7 @@ const createLoader = async (dir: string) => {
 
     return {
         source: loader({ source: served, baseUrl: '/docs' }),
+        parsedPages: pages.length,
         tabs: root?.type === 'meta' ? parseTabs(root.data.tabs) : undefined,
     };
 };
@@ -238,6 +238,9 @@ export type DocsCorpus = {
     dir: string;
     version: string;
     source: DocsLoader;
+    /** How many pages local-md parsed from the directory, counted before the
+     *  blog hold (essaysPublished) leaves the tech-blog folder out of `source`. */
+    parsedPages: number;
     /** The area tabs of the root meta.json, or undefined when it has none. */
     tabs: DocsTab[] | undefined;
     /** The target of the redirect from a page path (`""` is the home page). */
@@ -317,7 +320,7 @@ export const openDocsCorpus = async (dir: string): Promise<DocsCorpus> => {
     const info = corpusInfoSchema.parse(
         JSON.parse(readFileSync(path.join(dir, 'corpus.json'), 'utf8')),
     );
-    const { source, tabs } = await createLoader(dir);
+    const { source, parsedPages, tabs } = await createLoader(dir);
     const redirects = new Map(info.redirects.map(({ from, to }) => [from, to]));
     const tree = source.getPageTree();
 
@@ -350,6 +353,7 @@ export const openDocsCorpus = async (dir: string): Promise<DocsCorpus> => {
         dir,
         version: info.version,
         source,
+        parsedPages,
         tabs,
         redirect: (pagePath) => redirects.get(pagePath),
         redirectPaths: [...redirects.keys()],
@@ -398,9 +402,9 @@ const indexCorpus = async (corpus: DocsCorpus): Promise<void> => {
 // index, before it goes live. Imported when a version loads, so this module
 // stays free of components and `node --test` can load it.
 const prepareCorpus = async (corpus: DocsCorpus): Promise<void> => {
-    const { renderCorpusPages: render } = await import('@/components/organisms/Docs/renderedPages');
+    const { renderCorpusPages: render } = await import('@/components/organisms/DocsShell/pageBody');
 
-    render(corpus);
+    await render(corpus);
     await indexCorpus(corpus);
 };
 

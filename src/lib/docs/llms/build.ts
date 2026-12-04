@@ -149,15 +149,10 @@ const apiBlock = (operation: ApiOperation): string => {
     ].join('\n\n');
 };
 
-/**
- * /llms-full.txt: every twin in the corpus, then the API reference's
- * operations (`api`) in short (apiBlock). `apiFolder` is the held
- * reference's sidebar group, which a tab-index page's list includes.
- */
-export const llmsFullAll = (
+const buildFullAll = (
     corpus: DocsCorpus,
-    api: LlmsApiOperations = [],
-    apiFolder?: PageTree.Folder,
+    api: LlmsApiOperations,
+    apiFolder: PageTree.Folder | undefined,
 ): string => {
     const docs = join(corpus, orderedPages(corpus), apiFolder);
 
@@ -168,6 +163,47 @@ export const llmsFullAll = (
     const blocks = api === null ? [API_UNAVAILABLE] : api.map(apiBlock);
 
     return `${docs}\n---\n\n${['# API reference', ...blocks].join('\n\n')}\n`;
+};
+
+// The last /llms-full.txt, kept for the corpus version and API reference it
+// was built from. The text is about 500 KB and costs a few hundred
+// milliseconds to build, and a corpus version never changes once loaded.
+let fullCache: { key: string; apiFolder: PageTree.Folder | undefined; text: string } | undefined;
+let fullBuilds = 0;
+
+/** How many times llmsFullAll has built the text rather than reused it. */
+export const llmsFullBuilds = (): number => fullBuilds;
+
+/**
+ * /llms-full.txt: every twin in the corpus, then the API reference's
+ * operations (`api`) in short (apiBlock). `apiFolder` is the held
+ * reference's sidebar group, which a tab-index page's list includes. The text
+ * is built once per corpus version, API reference operations and `apiFolder`;
+ * one entry is kept.
+ */
+export const llmsFullAll = (
+    corpus: DocsCorpus,
+    api: LlmsApiOperations = [],
+    apiFolder?: PageTree.Folder,
+): string => {
+    const key = JSON.stringify([
+        corpus.dir,
+        corpus.version,
+        api?.map(({ url, title, description, method, path }) => [
+            url,
+            title,
+            description,
+            method,
+            path,
+        ]),
+    ]);
+
+    if (fullCache?.key !== key || fullCache.apiFolder !== apiFolder) {
+        fullBuilds += 1;
+        fullCache = { key, apiFolder, text: buildFullAll(corpus, api, apiFolder) };
+    }
+
+    return fullCache.text;
 };
 
 /** /docs/<section>/llms-full.txt: the twins of one section, or undefined for

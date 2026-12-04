@@ -4,7 +4,6 @@ import { createOpenAPI } from 'fumadocs-openapi/server';
 import type { Document } from 'fumadocs-openapi';
 
 import { asRecord } from '../../asRecord.ts';
-import { docsFlagOf } from '../layout/flag.ts';
 import { isDocument, operationDocument, type OpenApiDocument } from '../../proxy/openapi.ts';
 import { SITE_ORIGIN } from '../../site.ts';
 
@@ -34,10 +33,8 @@ export const API_REFERENCE_DESCRIPTION = "The HTTP API's operations by surface."
 
 /** Whether the API reference is served (its pages, twins, sidebar entry,
  *  search results, sitemap and llms.txt entries, and the Try-it proxy): while
- *  DOCS_FUMADOCS is not off and DOCS_API_REFERENCE is `on`. An agent sends no
- *  layout cookie, so the variables alone decide, as for the docs feeds. */
+ *  DOCS_API_REFERENCE is `on`. */
 export const apiReferenceServed = (env: Readonly<Record<string, string | undefined>>): boolean =>
-    docsFlagOf(env.DOCS_FUMADOCS) !== 'off' &&
     env.DOCS_API_REFERENCE?.trim().toLowerCase() === 'on';
 
 /** The id the reference gives the document in Fumadocs OpenAPI. */

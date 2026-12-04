@@ -19,7 +19,7 @@ process.env.DOCS_CORPUS_DIR = path.join(import.meta.dirname, '../../test/fixture
 const { LLMS_PREFACE } = await import('../preface');
 const { LINKED_DOCS_HREFS } = await import('../../nav');
 const { docsCorpus, docsTwin, openDocsCorpus } = await import('../../source/source');
-const { orderedPages } = await import('../build');
+const { llmsFullAll, llmsFullBuilds, orderedPages } = await import('../build');
 const index = await import('@/app/llms.txt/route');
 const full = await import('@/app/llms-full.txt/route');
 const section = await import('@/app/docs-llms-full/[section]/route');
@@ -123,6 +123,36 @@ test('each read writes one log line with path, agent class and status', async ()
     );
 });
 
+test('/llms-full.txt is built once per corpus version and API reference state', async (t) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'docs-llms-'));
+
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    cpSync(process.env.DOCS_CORPUS_DIR!, dir, { recursive: true });
+
+    const info = path.join(dir, 'corpus.json');
+    const first = await openDocsCorpus(dir);
+    const builds = llmsFullBuilds();
+    const text = llmsFullAll(first);
+
+    assert.equal(llmsFullBuilds(), builds + 1);
+    assert.equal(llmsFullAll(first), text);
+    assert.equal(llmsFullAll(await openDocsCorpus(dir)), text);
+    assert.equal(llmsFullBuilds(), builds + 1);
+
+    assert.ok(llmsFullAll(first, null).includes('# API reference'));
+    assert.equal(llmsFullBuilds(), builds + 2);
+
+    writeFileSync(
+        info,
+        JSON.stringify({
+            ...JSON.parse(readFileSync(info, 'utf8')),
+            version: '20261204T090000Z-aaaaaaa',
+        }),
+    );
+    llmsFullAll(await openDocsCorpus(dir), null);
+    assert.equal(llmsFullBuilds(), builds + 3);
+});
+
 test('an external package keeps its nav position', async (t) => {
     const dir = mkdtempSync(path.join(tmpdir(), 'docs-llms-'));
 
@@ -164,7 +194,6 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
     apis.listen(0, '127.0.0.1');
     await once(apis, 'listening');
 
-    const flag = process.env.DOCS_FUMADOCS;
     const apiFlag = process.env.DOCS_API_REFERENCE;
 
     process.env.SEARCH_API_BASE = `http://127.0.0.1:${(apis.address() as AddressInfo).port}`;
@@ -172,15 +201,10 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
         apis.close();
         delete process.env.SEARCH_API_BASE;
 
-        for (const [name, value] of [
-            ['DOCS_FUMADOCS', flag],
-            ['DOCS_API_REFERENCE', apiFlag],
-        ] as const) {
-            if (value === undefined) {
-                delete process.env[name];
-            } else {
-                process.env[name] = value;
-            }
+        if (apiFlag === undefined) {
+            delete process.env.DOCS_API_REFERENCE;
+        } else {
+            process.env.DOCS_API_REFERENCE = apiFlag;
         }
     });
 
@@ -195,18 +219,12 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
     const slug = ['reference', 'api', 'datasets', 'get-definition'];
     const fullText = async () => (await full.GET(request('/llms-full.txt'))).text();
 
-    // Not served, and the API's document never read, while DOCS_FUMADOCS is
-    // off or DOCS_API_REFERENCE is not `on`.
-    for (const [fumadocs, apiReference] of [
-        ['off', 'on'],
-        ['on', 'off'],
-    ]) {
-        process.env.DOCS_FUMADOCS = fumadocs;
-        process.env.DOCS_API_REFERENCE = apiReference;
-        assert.deepEqual(await apiEntries(), []);
-        assert.doesNotMatch(await fullText(), /^# API reference$/m);
-        assert.equal((await operationTwin(slug)).status, 404);
-    }
+    // Not served, and the API's document never read, while DOCS_API_REFERENCE
+    // is not `on`.
+    process.env.DOCS_API_REFERENCE = 'off';
+    assert.deepEqual(await apiEntries(), []);
+    assert.doesNotMatch(await fullText(), /^# API reference$/m);
+    assert.equal((await operationTwin(slug)).status, 404);
 
     assert.equal(reads, 0);
     process.env.DOCS_API_REFERENCE = 'on';
@@ -222,7 +240,6 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
 
     process.env.SEARCH_API_BASE = `http://127.0.0.1:${(closed.address() as AddressInfo).port}`;
     closed.close();
-    process.env.DOCS_FUMADOCS = 'on';
 
     for (const unavailable of [
         await operationTwin(slug),

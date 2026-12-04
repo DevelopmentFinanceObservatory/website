@@ -230,3 +230,15 @@ export const headingPaths = (
 
     return paths;
 };
+
+/** The longest query the docs search takes (MAX_QUERY in handler.ts). */
+const QUERY_LIMIT = 200;
+
+/** The query the docs search box sends for its text. */
+export const searchQuery = (text: string): string => text.trim().slice(0, QUERY_LIMIT);
+
+/** The results of `answered` when they belong to the query in the box, else none. */
+export const resultsOfQuery = <TRow>(
+    text: string,
+    answered: { query: string; rows: TRow[] } | undefined,
+): TRow[] => (answered && answered.query === searchQuery(text) ? answered.rows : []);
