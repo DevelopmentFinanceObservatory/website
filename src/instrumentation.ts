@@ -1,5 +1,10 @@
 import * as Sentry from '@sentry/nextjs';
 
+// The longest register() waits for the docs corpus to load. The website's
+// startup probe allows 120 s (12 tries, 10 s apart), and a load on startup
+// CPU takes a few seconds.
+const DOCS_LOAD_WAIT_MS = 60_000;
+
 /**
  * Runs once per server instance, before it serves its first request (see
  * node_modules/next/dist/docs/01-app/02-guides/instrumentation.md). This is
@@ -69,14 +74,39 @@ export async function register(): Promise<void> {
 
         console.warn(DOCS_UNCONFIGURED);
     } else {
-        // Loads the served corpus and builds its search index now, so the
-        // first reader after a start waits for neither. A failure here
-        // leaves the first request to load it, as before.
+        // Loads the served corpus and builds its search index before the
+        // server takes requests. Next opens the port first but holds every
+        // request until register() resolves, and the service's HTTP startup
+        // probe (dfo-infra, cloud-run-service startup_http_probe) passes
+        // only then, so the load runs on startup CPU rather than the
+        // throttled CPU of an idle instance (cpu_idle). The wait ends after
+        // DOCS_LOAD_WAIT_MS so a hung bucket read cannot use up the probe's
+        // budget. A failure or a timeout only warns: the first docs request
+        // then loads the corpus itself.
         const { docsCorpus } = await import('./lib/docs/source/source');
+        const loaded = docsCorpus().then(
+            () => 'loaded' as const,
+            (error: unknown) => {
+                console.warn(error instanceof Error ? error.message : String(error));
 
-        void docsCorpus().catch((error: unknown) => {
-            console.warn(error instanceof Error ? error.message : String(error));
-        });
+                return 'failed' as const;
+            },
+        );
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const outcome = await Promise.race([
+            loaded,
+            new Promise<'timed out'>((resolve) => {
+                timer = setTimeout(() => resolve('timed out'), DOCS_LOAD_WAIT_MS);
+            }),
+        ]);
+
+        clearTimeout(timer);
+
+        if (outcome === 'timed out') {
+            console.warn(
+                `The docs corpus did not load within ${DOCS_LOAD_WAIT_MS / 1000} s of startup; the server starts and the load continues.`,
+            );
+        }
     }
 
     const { tagSecrets } = await import('./lib/auth/keyTag');
