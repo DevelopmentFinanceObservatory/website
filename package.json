@@ -52,6 +52,7 @@
     "drizzle-orm": "^0.45.2",
     "free-email-domains": "^1.15.12",
     "fumadocs-core": "16.19.9",
+    "fumadocs-openapi": "12.6.9",
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.19.9",
     "html-to-image": "^1.11.13",
     "isbot": "5.2.2",

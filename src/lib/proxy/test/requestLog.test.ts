@@ -72,6 +72,34 @@ test('requestLogEntry: kind and prerender for pages, API calls, RSC, prefetch an
     }
 });
 
+test('requestLogEntry: source is docs_playground for the docs playground route only', () => {
+    const sourceOf = (path: string, headers: Record<string, string> = {}) =>
+        requestLogEntry({ path, method: 'POST', headers: new Headers(headers) }, undefined, {
+            status: 200,
+            finished: true,
+        }).source;
+
+    assert.equal(sourceOf('/api/docs/playground'), 'docs_playground');
+
+    const targetOf = (path: string, playgroundTarget: string | null) =>
+        requestLogEntry(
+            { path, method: 'POST', headers: new Headers(), playgroundTarget },
+            undefined,
+            { status: 200, finished: true },
+        ).playground_target;
+
+    assert.equal(
+        targetOf('/api/docs/playground', '/api/v1/search/resolve'),
+        '/api/v1/search/resolve',
+    );
+    assert.equal(targetOf('/api/v1/search/resolve', '/api/v1/search/resolve'), null);
+
+    for (const path of ['/api/v1/search/resolve', '/api/docs/search', '/api/docs/playground/x']) {
+        // A client's own X-DFO-Source names nothing here.
+        assert.equal(sourceOf(path, { 'x-dfo-source': 'docs-playground' }), null, path);
+    }
+});
+
 test('isStaticAsset: framework files, images and fonts, outside the API paths', () => {
     const cases: [string, boolean][] = [
         ['/_next/static/chunks/main.js', true],
@@ -264,6 +292,8 @@ test('logRequest: one line with the caller digest and no address or query', () =
             agent_name: null,
             prerender: false,
             tier: null,
+            source: null,
+            playground_target: null,
         },
     ]);
 
@@ -272,6 +302,20 @@ test('logRequest: one line with the caller digest and no address or query', () =
     for (const secret of [VISITOR, 'secret', 'token', 's3cret', 't0ken', 'Mozilla']) {
         assert.ok(!text.includes(secret), secret);
     }
+});
+
+test('logRequest: a playground line holds the target pathname, without host or query', () => {
+    const target = encodeURIComponent('https://site.test/api/v1/search/catalogue?key=secret');
+    const [line] = captureLog(serverRequest(`/api/docs/playground?url=${target}&method=GET`));
+
+    assert.deepEqual(
+        {
+            path: (line as { path: string }).path,
+            target: (line as { playground_target: string }).playground_target,
+        },
+        { path: '/api/docs/playground', target: '/api/v1/search/catalogue' },
+    );
+    assert.ok(!JSON.stringify(line).includes('secret'));
 });
 
 test('logRequest: no client address logs a null caller', () => {
@@ -560,6 +604,8 @@ test(
                 agent_name: null,
                 prerender: false,
                 tier: null,
+                source: null,
+                playground_target: null,
             },
         ]);
     },
