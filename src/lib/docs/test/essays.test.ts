@@ -66,7 +66,6 @@ process.env.DOCS_CORPUS_DIR = corpusWith(BLOG);
 const { docsTwin, openDocsCorpus } = await import('@/lib/docs/source/source');
 const { essays, essayDay, essayOf, latestEssay, ESSAY_AUTHOR } =
     await import('@/lib/docs/source/essays');
-const { changelogEntryOf } = await import('@/lib/docs/source/changelog');
 const { patternOf } = await import('@/lib/docs/source/patterns');
 const { llmsIndex } = await import('@/lib/docs/llms/build');
 const rss = await import('@/app/(site)/docs/tech-blog/rss.xml/route');
@@ -157,7 +156,7 @@ test('the feed carries one escaped item per finished essay while the docs flag i
 test('essays keep their twins and their lines in llms.txt', () => {
     const essay = corpus.source.getPage(['tech-blog', 'new'])!;
 
-    assert.match(docsTwin(essay, corpus), /^# New\n\nBody\.\n/);
+    assert.match(docsTwin(essay), /^# New\n\nBody\.\n/);
     assert.match(
         llmsIndex(corpus),
         /^- Draft: \[New\]\(https:\/\/developmentfinance\.org\/docs\/tech-blog\/new\.md\): Two ids\.$/m,
@@ -199,9 +198,6 @@ test('a page with a template the site does not know loads as a plain page', asyn
 
     assert.ok(future);
     assert.equal(logged.mock.callCount(), 0);
-    assert.deepEqual(
-        [essayOf(future), changelogEntryOf(future), patternOf(opened, future)],
-        [undefined, undefined, undefined],
-    );
-    assert.equal(docsTwin(future, opened), '# New\n\nBody.\n');
+    assert.deepEqual([essayOf(future), patternOf(opened, future)], [undefined, undefined]);
+    assert.equal(docsTwin(future), '# New\n\nBody.\n');
 });

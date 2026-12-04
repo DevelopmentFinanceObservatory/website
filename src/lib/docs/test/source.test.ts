@@ -80,7 +80,7 @@ test('a redirect names its target page path', () => {
 });
 
 test('a twin is the title, then the body with links made absolute', () => {
-    const twin = docsTwin(page('/docs/tools/oda-reader/getting-started'), corpus);
+    const twin = docsTwin(page('/docs/tools/oda-reader/getting-started'));
 
     assert.equal(
         twin,
@@ -98,7 +98,7 @@ test('a twin is the title, then the body with links made absolute', () => {
 });
 
 test('a twin writes a tab set as plain Markdown', () => {
-    const twin = docsTwin(page('/docs/build/share'), corpus);
+    const twin = docsTwin(page('/docs/build/share'));
 
     assert.doesNotMatch(twin, /:::|::tab/);
     assert.match(twin, /\n\*\*Live data\*\*\n\n1\. Open the share dialog\./);

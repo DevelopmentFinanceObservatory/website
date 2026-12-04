@@ -14,7 +14,6 @@ import { dfoCodeTheme } from '../design/codeTheme.ts';
 import { docsPathOf, tabIndexOf, type DocsTab } from '../layout/tabs.ts';
 
 import { openDocsBucket, type DocsBucket } from './bucket.ts';
-import { changelogEntryOf, changelogTwinLine, changelogTwinList } from './changelog.ts';
 import { createDocsPointer, type DocsPointer } from './pointer.ts';
 import {
     remarkAddress,
@@ -40,8 +39,8 @@ import { blocksAsMarkdown, rewriteTwinLinks } from './twin.ts';
  * files change.
  */
 
-// An essay or a changelog entry without a calendar `date` (contract "Essays",
-// "Changelog") fails the schema, as do malformed `versions` or `blocks`. local-md then
+// An essay without a calendar `date` (contract "Essays") fails the schema, as
+// do malformed `blocks`. local-md then
 // leaves the page out, and the docs pointer refuses a version
 // with fewer pages than .md files (pointer.ts), so the site keeps serving the
 // version before it.
@@ -64,14 +63,6 @@ const frontmatterSchema = pageSchema
         status: z.literal('draft').optional(),
         // A pattern's building blocks, as page paths (contract "Patterns").
         blocks: z.array(z.string().regex(/^[^/](?:.*[^/])?$/)).optional(),
-        versions: z
-            .array(
-                z.object({
-                    name: z.string().trim().min(1),
-                    version: z.string().trim().min(1),
-                }),
-            )
-            .optional(),
     })
     .superRefine((frontmatter, context) => {
         if (frontmatter.template === 'essay' && frontmatter.date === undefined) {
@@ -79,27 +70,6 @@ const frontmatterSchema = pageSchema
                 code: 'custom',
                 path: ['date'],
                 message: 'an essay needs a date (YYYY-MM-DD)',
-            });
-        }
-
-        if (frontmatter.template === 'changelog-entry' && frontmatter.date === undefined) {
-            context.addIssue({
-                code: 'custom',
-                path: ['date'],
-                message: 'a changelog entry needs a date (YYYY-MM-DD)',
-            });
-        }
-
-        const versions = frontmatter.versions ?? [];
-
-        if (
-            new Set(versions.map(({ name, version }) => `${name}\0${version}`)).size <
-            versions.length
-        ) {
-            context.addIssue({
-                code: 'custom',
-                path: ['versions'],
-                message: 'versions must not repeat a name and version',
             });
         }
     });
@@ -441,16 +411,6 @@ export const docsFiles = async (): Promise<
 
 /** The Markdown twin of a page: its title as a heading, then its body with
  *  each block the page draws in its plain Markdown form (blocksAsMarkdown)
- *  and relative links made absolute. A changelog entry's day and versions sit
- *  under the title, and the changelog index lists its entries after the body. */
-export const docsTwin = (page: DocsSourcePage, corpus: DocsCorpus): string => {
-    const entry = changelogEntryOf(page);
-    const head = `# ${page.data.title}\n\n${entry ? `${changelogTwinLine(entry)}\n\n` : ''}`;
-    const body = rewriteTwinLinks(page.path, blocksAsMarkdown(page.data.content)).trimStart();
-
-    if (page.data.frontmatter.template !== 'changelog') {
-        return `${head}${body}`;
-    }
-
-    return `${head}${body.trimEnd() && `${body.trimEnd()}\n\n`}${changelogTwinList(corpus)}\n`;
-};
+ *  and relative links made absolute. */
+export const docsTwin = (page: DocsSourcePage): string =>
+    `# ${page.data.title}\n\n${rewriteTwinLinks(page.path, blocksAsMarkdown(page.data.content)).trimStart()}`;

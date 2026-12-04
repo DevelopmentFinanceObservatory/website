@@ -96,15 +96,15 @@ export const llmsIndex = (corpus: DocsCorpus): string => {
 };
 
 /** Every twin of `pages`, one after another. */
-const join = (corpus: DocsCorpus, pages: DocsSourcePage[]): string =>
-    pages.map((page) => docsTwin(page, corpus).trimEnd()).join('\n\n---\n\n') + '\n';
+const join = (pages: DocsSourcePage[]): string =>
+    pages.map((page) => docsTwin(page).trimEnd()).join('\n\n---\n\n') + '\n';
 
 /** /llms-full.txt: every twin in the corpus. */
-export const llmsFullAll = (corpus: DocsCorpus): string => join(corpus, orderedPages(corpus));
+export const llmsFullAll = (corpus: DocsCorpus): string => join(orderedPages(corpus));
 
 /** /docs/<section>/llms-full.txt: the twins of one section, or undefined for an unknown one. */
 export const llmsFullSection = (corpus: DocsCorpus, slug: string): string | undefined => {
     const section = sections(corpus).find((candidate) => candidate.slug === slug);
 
-    return section && join(corpus, section.pages);
+    return section && join(section.pages);
 };

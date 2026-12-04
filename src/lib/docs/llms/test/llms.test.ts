@@ -82,7 +82,7 @@ test('/llms-full.txt joins every twin and a section file joins its own', async (
     const everything = await (await full.GET(request('/llms-full.txt'))).text();
 
     for (const page of corpus.source.getPages()) {
-        assert.ok(everything.includes(docsTwin(page, corpus).trimEnd()), page.url);
+        assert.ok(everything.includes(docsTwin(page).trimEnd()), page.url);
     }
 
     const response = await section.GET(request('/docs/build/llms-full.txt'), {
