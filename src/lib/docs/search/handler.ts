@@ -5,6 +5,7 @@ import type { ApiOperation } from '../reference/reference.ts';
 import type { DocsCorpus } from '../source/source.ts';
 
 import { searchDocs, type DocsSearchResult } from './search.ts';
+import { MAX_QUERY } from './text.ts';
 
 /**
  * GET /api/docs/search?query=<text>&limit=<n>: the docs search route's
@@ -17,7 +18,6 @@ import { searchDocs, type DocsSearchResult } from './search.ts';
  * `request_invalid`.
  */
 
-export const MAX_QUERY = 200;
 export const DEFAULT_LIMIT = 8;
 export const MAX_LIMIT = 20;
 

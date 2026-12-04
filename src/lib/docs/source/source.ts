@@ -22,6 +22,7 @@ import {
 import { openDocsBucket, type DocsBucket } from './bucket.ts';
 import { ESSAYS_PATH, essaysPublished } from './essays.ts';
 import { createDocsPointer, type DocsPointer } from './pointer.ts';
+import { renderCorpusPages, type PageRenderer } from './prerender.ts';
 import {
     remarkAddress,
     remarkAlerts,
@@ -201,7 +202,8 @@ const createLoader = async (dir: string) => {
                 themes: { light: dfoCodeTheme },
                 defaultColor: 'light',
                 // `language-*` on each <code>, which names the block's header
-                // (DocsShellPage) when the fence has no title.
+                // (`components.pre` in DocsShell/pageBody.tsx) when the fence
+                // has no title.
                 addLanguageClass: true,
                 // An unknown fence language would throw while compiling.
                 fallbackLanguage: 'text',
@@ -223,7 +225,7 @@ const createLoader = async (dir: string) => {
 
     return {
         source: loader({ source: served, baseUrl: '/docs' }),
-        parsedPages: pages.length,
+        parsedPages: pages.map((file) => ({ path: file.path, load: () => file.data.load() })),
         tabs: root?.type === 'meta' ? parseTabs(root.data.tabs) : undefined,
     };
 };
@@ -234,13 +236,16 @@ export type DocsSourcePage = NonNullable<ReturnType<DocsLoader['getPage']>>;
 
 export type DocsCrumb = { title: string; href?: string };
 
+export type DocsParsedPage = { path: string; load: () => Promise<unknown> };
+
 export type DocsCorpus = {
     dir: string;
     version: string;
     source: DocsLoader;
-    /** How many pages local-md parsed from the directory, counted before the
-     *  blog hold (essaysPublished) leaves the tech-blog folder out of `source`. */
-    parsedPages: number;
+    /** Every page local-md parsed from the directory, taken before the blog
+     *  hold (essaysPublished) leaves the tech-blog folder out of `source`:
+     *  its path in the corpus and the compile `source` pages share. */
+    parsedPages: DocsParsedPage[];
     /** The area tabs of the root meta.json, or undefined when it has none. */
     tabs: DocsTab[] | undefined;
     /** The target of the redirect from a page path (`""` is the home page). */
@@ -398,15 +403,32 @@ const indexCorpus = async (corpus: DocsCorpus): Promise<void> => {
     await docsSearchIndex(corpus, searchedApiOperations());
 };
 
-// Renders every page of a version as the docs pages do, and builds its search
-// index, before it goes live. Imported when a version loads, so this module
-// stays free of components and `node --test` can load it.
-const prepareCorpus = async (corpus: DocsCorpus): Promise<void> => {
-    const { renderCorpusPages: render } = await import('@/components/organisms/DocsShell/pageBody');
+/** The pointer's `prepare`: renders every page body with `renderPage`
+ *  (renderCorpusPages), then builds the search index with `index`. A page
+ *  that fails to render rejects it, and the pointer refuses the version. */
+export const prepareCorpusWith =
+    ({
+        renderPage,
+        index,
+    }: {
+        renderPage: PageRenderer;
+        index: (corpus: DocsCorpus) => Promise<void>;
+    }) =>
+    async (corpus: DocsCorpus): Promise<void> => {
+        await renderCorpusPages(corpus, renderPage);
+        await index(corpus);
+    };
 
-    await render(corpus);
-    await indexCorpus(corpus);
-};
+// The renderer is imported when a version loads, so this module stays free of
+// components and `node --test` can load it.
+const prepareCorpus = prepareCorpusWith({
+    renderPage: async (page) => {
+        const { prerenderPageBody } = await import('@/components/organisms/DocsShell/pageBody');
+
+        await prerenderPageBody(page);
+    },
+    index: indexCorpus,
+});
 
 const servedBucket = (location: string) => {
     if (!served.bucket) {

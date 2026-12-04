@@ -20,12 +20,18 @@ import path from 'node:path';
 import test from 'node:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
+import { createElement, Fragment } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
 import '../../test/serverModules.ts';
 
 import { dirEntries, tarGz, type TarEntry } from './tarball.ts';
 
-const { openDocsCorpus } = await import('@/lib/docs/source/source');
+const { openDocsCorpus, prepareCorpusWith } = await import('@/lib/docs/source/source');
 type DocsCorpus = Awaited<ReturnType<typeof openDocsCorpus>>;
+type DocsSourcePage = NonNullable<ReturnType<DocsCorpus['source']['getPage']>>;
+type BodyComponents = Parameters<Awaited<ReturnType<DocsSourcePage['data']['load']>>['render']>[0];
+const { docsSearchIndex } = await import('@/lib/docs/search/search');
 const { openDocsBucket } = await import('@/lib/docs/source/bucket');
 const { createDocsPointer, CHECK_INTERVAL_MS } = await import('@/lib/docs/source/pointer');
 const { unpackCorpusArchive } = await import('@/lib/docs/source/archive');
@@ -74,7 +80,7 @@ type SetupOptions = {
     /** Runs on each corpus the pointer opens, before its checks. */
     afterOpen?: (corpus: DocsCorpus) => void;
     /** The pointer's `prepare`. */
-    prepare?: (corpus: DocsCorpus) => void;
+    prepare?: (corpus: DocsCorpus) => void | Promise<void>;
 };
 
 const setup = (t: test.TestContext, { read, afterOpen, prepare }: SetupOptions = {}): Setup => {
@@ -137,6 +143,29 @@ const homeText = async (pointer: Setup['pointer']) =>
 const refusals = (lines: Record<string, unknown>[]) =>
     lines.filter((line) => line.message === 'docs_corpus_refused');
 
+/**
+ * A page renderer for prepareCorpusWith that runs every component: the page's
+ * compiled body with `components`, rendered to HTML by React DOM. The site's
+ * renderer (prerenderPageBody in DocsShell/pageBody.tsx) is a .tsx module
+ * bundled for React Server Components, which `node --test` cannot load.
+ */
+const reactRenderer =
+    (components: BodyComponents = {}) =>
+    async (page: DocsSourcePage): Promise<void> => {
+        const { body } = await (await page.data.load()).render(components);
+
+        renderToStaticMarkup(createElement(Fragment, null, body));
+    };
+
+/** The site's prepare with `renderPage`, and the search index it builds. */
+const prepareWith = (renderPage: (page: DocsSourcePage) => Promise<void>) =>
+    prepareCorpusWith({
+        renderPage,
+        index: async (corpus) => {
+            await docsSearchIndex(corpus, []);
+        },
+    });
+
 test('the first request loads the version current.json names, every page compiled', async (t) => {
     const { publish, pointer, lines, opened } = setup(t);
 
@@ -154,23 +183,37 @@ test('the first request loads the version current.json names, every page compile
     );
 });
 
-test('an archive the dfo-docs publisher built loads, its draft-only blog held back', async (t) => {
-    // fixtures/producer/regenerate.py builds it with dfo-docs: a home, two
-    // guide pages, and a tech-blog whose one essay is a draft.
-    const archive = readFileSync(path.join(import.meta.dirname, 'fixtures/producer/corpus.tar.gz'));
+// fixtures/producer/regenerate.py builds it with dfo-docs: a home, two guide
+// pages, and a tech-blog whose one essay is a draft.
+const PRODUCER_ARCHIVE = readFileSync(
+    path.join(import.meta.dirname, 'fixtures/producer/corpus.tar.gz'),
+);
+
+const producerVersion = async (t: test.TestContext): Promise<string> => {
     const unpacked = mkdtempSync(path.join(tmpdir(), 'docs-producer-test-'));
 
     t.after(() => rmSync(unpacked, { recursive: true, force: true }));
-    await unpackCorpusArchive(archive, unpacked);
+    await unpackCorpusArchive(PRODUCER_ARCHIVE, unpacked);
 
-    const { version } = JSON.parse(readFileSync(path.join(unpacked, 'corpus.json'), 'utf8'));
-    const { publish, pointer, lines } = setup(t);
+    return JSON.parse(readFileSync(path.join(unpacked, 'corpus.json'), 'utf8')).version;
+};
 
-    publish(version, archive);
-    t.mock.method(console, 'error', () => undefined);
+test('an archive the dfo-docs publisher built loads, its draft-only blog held back', async (t) => {
+    const version = await producerVersion(t);
+    const rendered: string[] = [];
+    const render = reactRenderer();
+    const { publish, pointer, lines } = setup(t, {
+        prepare: prepareWith(async (page) => {
+            await render(page);
+            rendered.push(page.url);
+        }),
+    });
+
+    publish(version, PRODUCER_ARCHIVE);
     await pointer.check();
 
     assert.deepEqual(refusals(lines), []);
+    assert.deepEqual(rendered.sort(), ['/docs', '/docs/guide/next', '/docs/guide/start']);
 
     const corpus = await pointer.current();
 
@@ -333,23 +376,47 @@ test('a page that fails to compile refuses the version', async (t) => {
     assert.equal(refusals(lines)[0]?.reason, 'compile failed');
 });
 
-test('a page that fails to render refuses the version', async (t) => {
-    const { publish, pointer, clock, lines } = setup(t, {
-        prepare: (corpus) => {
-            if (corpus.version === V2) {
-                throw new Error('render failed');
-            }
+test('a page whose component throws refuses the version', async (t) => {
+    const fine = reactRenderer();
+    const broken = reactRenderer({
+        'docs-callout': () => {
+            throw new Error('callout threw');
         },
     });
+    const { publish, pointer, clock, lines } = setup(t, {
+        prepare: prepareWith((page) =>
+            (page.url.startsWith('/docs/start') && version === V2 ? broken : fine)(page),
+        ),
+    });
+    let version = V1;
 
     publish(V1, tarGz(corpusEntries(V1)));
     await pointer.current();
+    version = V2;
     publish(V2, tarGz(corpusEntries(V2)));
     clock.now += CHECK_INTERVAL_MS;
     await pointer.check();
 
     assert.equal((await pointer.current()).version, V1);
-    assert.equal(refusals(lines)[0]?.reason, 'render failed');
+    assert.equal(refusals(lines)[0]?.reason, 'start/get-data.md did not render: callout threw');
+});
+
+test('a held draft page that fails to compile refuses the version', async (t) => {
+    const version = await producerVersion(t);
+    const { publish, pointer, lines } = setup(t, {
+        afterOpen: (corpus) => {
+            for (const page of corpus.parsedPages) {
+                if (page.path === 'tech-blog/first.md') {
+                    page.load = () => Promise.reject(new Error('draft compile failed'));
+                }
+            }
+        },
+    });
+
+    publish(version, PRODUCER_ARCHIVE);
+    await pointer.check();
+
+    assert.equal(refusals(lines)[0]?.reason, 'draft compile failed');
 });
 
 test('a fresh instance whose pointer names a refused version serves the previous one', async (t) => {
@@ -402,7 +469,7 @@ test('with no live version, a failed check is not repeated within the interval',
     assert.equal((await pointer.current()).version, V1);
 });
 
-test('a refused archive is neither downloaded nor logged again until the pointer names another', async (t) => {
+test('a refused archive is not downloaded again, and each check logs its refusal until the pointer names another', async (t) => {
     const archiveReads: number[] = [];
     let dir = '';
     const { publish, pointer, clock, bucketDir, lines } = setup(t, {
@@ -425,13 +492,31 @@ test('a refused archive is neither downloaded nor logged again until the pointer
         await pointer.check();
     }
 
+    // V1's archive, then V2's once.
     assert.equal(archiveReads.length, 2);
-    assert.equal(refusals(lines).length, 1);
+    assert.deepEqual(
+        refusals(lines).map(({ stage, version, live_version, reason }) => ({
+            stage,
+            version,
+            live_version,
+            reason,
+        })),
+        Array.from({ length: 5 }, () => ({
+            stage: 'version',
+            version: V2,
+            live_version: V1,
+            reason: refusals(lines)[0]?.reason,
+        })),
+    );
+    assert.match(String(refusals(lines)[0]?.reason), /SHA-256/);
 
     publish(V2, tarGz(corpusEntries(V2)));
     clock.now += CHECK_INTERVAL_MS;
     await pointer.check();
+    clock.now += CHECK_INTERVAL_MS;
+    await pointer.check();
     assert.equal((await pointer.current()).version, V2);
+    assert.equal(refusals(lines).length, 5);
 });
 
 test('a failure to read the archive does not refuse its version', async (t) => {

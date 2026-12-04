@@ -23,12 +23,14 @@ import type { DocsCorpus } from './source.ts';
  * temporary directory, opened, and checked before it is served: the archive
  * matches the pointer's SHA-256, every `.md` file became a page
  * (`@fumadocs/local-md` drops a page it cannot parse with one log line),
- * every page compiles, and `prepare` passes. Only then does the reference move and the replaced
- * version's directory go. Any failure keeps the live version and logs one
- * `docs_corpus_refused` line at ERROR, which the alert policy matches. A
- * refused archive, known by its SHA-256, is neither downloaded nor logged
- * again while the pointer names it. A failure to read the bucket is not a
- * refusal of the version, and the next check tries again.
+ * every page compiles (those of a held blog included), and `prepare` passes.
+ * Only then does the reference move and the replaced version's directory
+ * go. Any failure keeps the live version and logs one `docs_corpus_refused`
+ * line at ERROR, which the alert policy matches. A refused archive, known by
+ * its SHA-256, is not downloaded again while the pointer names it, and each
+ * check logs its refusal again with the same reason, so the alert stays open
+ * until the pointer names another version. A failure to read the bucket is
+ * not a refusal of the version, and the next check tries again.
  *
  * Nothing is read until the first docs request, so a bucket outage costs
  * /docs alone. An instance with no live version that cannot load the version
@@ -105,7 +107,8 @@ export type DocsPointerOptions = {
     /** Opens the corpus unpacked in a directory (openDocsCorpus). */
     open: (dir: string) => Promise<DocsCorpus>;
     /** Runs on every opened corpus before it goes live, and refuses the
-     *  version by throwing (source.ts renders every page here). */
+     *  version by throwing or rejecting (source.ts's prepareCorpusWith
+     *  renders every page body and builds the search index here). */
     prepare?: (corpus: DocsCorpus) => void | Promise<void>;
     intervalMs?: number;
     now?: () => number;
@@ -153,11 +156,12 @@ export const createDocsPointer = ({
     let live: Live | undefined;
     let checkedAt = Number.NEGATIVE_INFINITY;
     let running: Promise<void> | undefined;
-    // The archives refused for their content, by SHA-256. A fallback to
-    // `previous` is keyed by its version, which fixes its archive.
-    const refused = new Set<string>();
+    // The archives refused for their content, by SHA-256, with the reason.
+    // A fallback to `previous` is keyed by its version, which fixes its
+    // archive.
+    const refused = new Map<string, string>();
 
-    const refuse = (stage: string, version: string | undefined, error: unknown) =>
+    const refuse = (stage: string, version: string | undefined, reason: string) =>
         log({
             severity: 'ERROR',
             message: 'docs_corpus_refused',
@@ -165,7 +169,7 @@ export const createDocsPointer = ({
             bucket: bucket.location,
             version: version ?? null,
             live_version: live?.corpus.version ?? null,
-            reason: reasonOf(error),
+            reason,
         });
 
     const readPointer = async (): Promise<unknown> => {
@@ -213,18 +217,19 @@ export const createDocsPointer = ({
                 );
             }
 
-            // Counted before the blog hold, which leaves a draft-only
-            // tech-blog folder out of `source` (source.ts).
-            if (corpus.parsedPages !== markdown) {
-                throw new Error(`${corpus.parsedPages} of ${markdown} .md files loaded as pages`);
+            // Counted and compiled before the blog hold, which leaves a
+            // draft-only tech-blog folder out of `source` (source.ts), so a
+            // held page that does not compile refuses this version too.
+            if (corpus.parsedPages.length !== markdown) {
+                throw new Error(
+                    `${corpus.parsedPages.length} of ${markdown} .md files loaded as pages`,
+                );
             }
-
-            const pages = corpus.source.getPages();
 
             // One page at a time, yielding after each: compiling is CPU work on
             // the request thread, and `Promise.all` would run it as one stretch.
-            for (const page of pages) {
-                await page.data.load();
+            for (const page of corpus.parsedPages) {
+                await page.load();
                 await yieldToEventLoop();
             }
 
@@ -274,11 +279,13 @@ export const createDocsPointer = ({
 
             return next;
         } catch (error) {
+            const reason = reasonOf(error);
+
             if (error instanceof VersionRefused) {
-                refused.add(previous.data.previous);
+                refused.set(previous.data.previous, reason);
             }
 
-            refuse('previous', previous.data.previous, error);
+            refuse('previous', previous.data.previous, reason);
 
             return undefined;
         }
@@ -295,7 +302,7 @@ export const createDocsPointer = ({
             raw = await readPointer();
             pointer = pointerSchema.parse(raw);
         } catch (error) {
-            refuse('pointer', undefined, error);
+            refuse('pointer', undefined, reasonOf(error));
             await fallBack(raw, started);
 
             return;
@@ -305,10 +312,14 @@ export const createDocsPointer = ({
             return;
         }
 
-        // A refused archive stays refused, and silent, until the pointer
-        // names another; an instance with no live version still tries the
-        // previous one.
-        if (refused.has(pointer.sha256)) {
+        // A refused archive stays refused until the pointer names another,
+        // and is not read again. Each check logs the refusal again, so the
+        // alert on these lines stays open while the pointer names it; an
+        // instance with no live version still tries the previous one.
+        const cached = refused.get(pointer.sha256);
+
+        if (cached !== undefined) {
+            refuse('version', pointer.version, cached);
             await fallBack(raw, started);
 
             return;
@@ -319,11 +330,13 @@ export const createDocsPointer = ({
         try {
             next = await load(pointer);
         } catch (error) {
+            const reason = reasonOf(error);
+
             if (error instanceof VersionRefused) {
-                refused.add(pointer.sha256);
+                refused.set(pointer.sha256, reason);
             }
 
-            refuse('version', pointer.version, error);
+            refuse('version', pointer.version, reason);
             await fallBack(raw, started);
 
             return;

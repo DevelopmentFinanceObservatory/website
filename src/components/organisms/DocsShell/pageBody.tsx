@@ -1,7 +1,5 @@
 import 'server-only';
 
-import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
-
 import { Callout } from 'fumadocs-ui/components/callout';
 import { Tab, Tabs, TabsList, TabsTrigger } from 'fumadocs-ui/components/tabs';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
@@ -12,19 +10,20 @@ import {
     type ReactElement,
     type ReactNode,
 } from 'react';
+import { renderToReadableStream } from 'react-server-dom-webpack/server';
 
 import DocsAddress from './DocsAddress';
 import DocsMermaid from './DocsMermaid';
 
 import { tabSetOf } from '@/lib/docs/source/blocks';
-import type { DocsCorpus, DocsSourcePage } from '@/lib/docs/source/source';
+import type { DocsSourcePage } from '@/lib/docs/source/source';
 
 /**
  * A corpus page's body as DocsShellPage draws it: the page's compiled
  * Markdown rendered with Fumadocs' components and the elements of the corpus
- * blocks. The docs pointer renders every page of a version this way before
- * the version goes live (renderCorpusPages), so a page that fails to render
- * refuses the version.
+ * blocks. Before a version goes live, the docs pointer renders every page
+ * body through React's server component renderer (prerenderPageBody), so a
+ * page whose server components throw refuses the version.
  */
 
 type Props = Record<string, unknown> & { children?: ReactNode };
@@ -135,14 +134,51 @@ const components = {
 export const renderPageBody = async (page: DocsSourcePage) =>
     (await page.data.load()).render(components);
 
-/** Renders the body of every page of `corpus` that has one (an external
- *  package's page has none), and rejects when one fails. The check runs on
- *  the request thread, so it yields to the event loop after each page. */
-export const renderCorpusPages = async (corpus: DocsCorpus): Promise<void> => {
-    for (const page of corpus.source.getPages()) {
-        if (page.data.frontmatter.kind !== 'external') {
-            await renderPageBody(page);
-            await yieldToEventLoop();
-        }
+// Every client component the body uses resolves to a placeholder entry, so
+// the server renderer writes it as a reference, as it does for a request,
+// where the browser bundle supplies the module. The renderer looks the
+// reference up by its module id, or by the id without its `#export` suffix.
+const CLIENT_MODULES: Record<string, { id: string; chunks: string[]; name: string }> = new Proxy(
+    {},
+    {
+        get: (_target, key) =>
+            typeof key === 'string'
+                ? { id: key, chunks: [], name: key.split('#')[1] ?? '*' }
+                : undefined,
+    },
+);
+
+/**
+ * Renders `page`'s body with React's server component renderer, the one Next
+ * runs for the docs pages, and rejects with the first error a component
+ * throws. Every server component in the body runs, the docs components above
+ * and Fumadocs' server components included. A client component (a `'use
+ * client'` module, such as Fumadocs' Tabs, Heading and CodeBlock, DocsMermaid
+ * and DocsAddress) is written as a reference with its props: React DOM runs
+ * its code only when a request renders the page to HTML, so a client
+ * component that throws is outside this check. React DOM's server renderer
+ * cannot run here: under the `react-server` condition this module is bundled
+ * with, `react-dom/server` throws on import.
+ */
+export const prerenderPageBody = async (page: DocsSourcePage): Promise<void> => {
+    const { body } = await renderPageBody(page);
+    const errors: unknown[] = [];
+    const stream: ReadableStream<Uint8Array> = renderToReadableStream(<>{body}</>, CLIENT_MODULES, {
+        onError: (error: unknown) => {
+            errors.push(error);
+        },
+    });
+
+    // The renderer reports a component's error to onError and writes it
+    // into the stream, so the stream is read to its end and the error
+    // raised here.
+    const reader = stream.getReader();
+
+    while (!(await reader.read()).done) {
+        // Read on to the end of the stream.
+    }
+
+    if (errors.length > 0) {
+        throw errors[0];
     }
 };

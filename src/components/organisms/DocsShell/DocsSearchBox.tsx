@@ -48,6 +48,10 @@ const failureText = (response: Response | undefined): string => {
         return `You have searched too often. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
     }
 
+    if (response.ok) {
+        return 'The docs search sent an answer that could not be read. Try again in a moment.';
+    }
+
     return `The docs search failed with status ${response.status}. Try again in a moment.`;
 };
 
@@ -92,8 +96,9 @@ const Marked = ({ text, query }: { text: string; query: string }): ReactNode => 
     return parts.map((part, index) => <Fragment key={index}>{part}</Fragment>);
 };
 
-// The results of the box's text, `DELAY_MS` after the last keystroke. An
-// earlier request still in flight is abandoned.
+// The last answer to a search of the box's text, sent `DELAY_MS` after the
+// last keystroke. An earlier request still in flight is abandoned, and its
+// answer, or its failure, never reaches the state.
 const useDocsSearch = (text: string): State => {
     const [state, setState] = useState<State>({ status: 'idle' });
     const query = searchQuery(text);
@@ -109,27 +114,27 @@ const useDocsSearch = (text: string): State => {
 
             url.searchParams.set('query', query);
 
-            let response: Response;
+            let response: Response | undefined;
+            let next: State;
 
+            // An abort rejects the fetch, or the body read when it comes
+            // later, so both sit inside the try.
             try {
                 response = await fetch(url, { signal: controller.signal });
+                next = response.ok
+                    ? {
+                          status: 'done',
+                          query,
+                          // The route's own response type (src/lib/docs/search/handler.ts).
+                          rows: rowsOf((await response.json()) as DocsSearchResponse),
+                      }
+                    : { status: 'failed', query, text: failureText(response) };
             } catch {
-                if (!controller.signal.aborted) {
-                    setState({ status: 'failed', query, text: failureText(undefined) });
-                }
-                return;
+                next = { status: 'failed', query, text: failureText(response) };
             }
-
-            if (!response.ok) {
-                setState({ status: 'failed', query, text: failureText(response) });
-                return;
-            }
-
-            // The route's own response type (src/lib/docs/search/handler.ts).
-            const body = (await response.json()) as DocsSearchResponse;
 
             if (!controller.signal.aborted) {
-                setState({ status: 'done', query, rows: rowsOf(body) });
+                setState(next);
             }
         }, DELAY_MS);
 
@@ -152,10 +157,13 @@ export const DocsSearchBox = () => {
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(0);
     const state = useDocsSearch(text);
-    // Rows answer the box's current query only; until they do, nothing is selectable.
+    // Only rows that answer the box's current query can be selected or opened.
     const rows = resultsOfQuery(text, state.status === 'done' ? state : undefined);
-    // The panel waits for the answer to the box's current query.
-    const showPanel = open && state.status !== 'idle' && state.query === searchQuery(text);
+    // While the answer to a new query loads, the panel keeps the last answer,
+    // dimmed and inert, so it stays open as the reader types.
+    const stale = state.status !== 'idle' && state.query !== searchQuery(text);
+    const shownRows = state.status === 'done' ? state.rows : [];
+    const showPanel = open && state.status !== 'idle';
 
     // Cmd-K, Ctrl-K or "/" outside a text field puts the cursor in the box.
     useEffect(() => {
@@ -225,9 +233,16 @@ export const DocsSearchBox = () => {
             setActive((index) => (index - 1 + rows.length) % rows.length);
         } else if (event.key === 'Enter') {
             event.preventDefault();
-            go(rows[active]);
+
+            // A closed panel shows no row to open.
+            if (showPanel) {
+                go(rows[active]);
+            }
         } else if (event.key === 'Escape') {
             if (open && text !== '') {
+                // Chromium clears a search field on Escape; the first Escape
+                // closes the panel and keeps the text.
+                event.preventDefault();
                 setOpen(false);
             } else {
                 setText('');
@@ -250,7 +265,7 @@ export const DocsSearchBox = () => {
                     aria-expanded={showPanel}
                     aria-controls={listId}
                     aria-activedescendant={
-                        showPanel && rows[active] ? `${listId}-${active}` : undefined
+                        showPanel && !stale && rows[active] ? `${listId}-${active}` : undefined
                     }
                     autoComplete="off"
                     spellCheck={false}
@@ -266,12 +281,17 @@ export const DocsSearchBox = () => {
                 <kbd className="hidden font-(family-name:--font-dm-mono) text-xs lg:inline">⌘K</kbd>
             </label>
             {showPanel && (
-                <div className="absolute top-full left-0 z-50 mt-1 w-[min(28rem,calc(100vw-2rem))] max-md:w-full rounded border border-(--color-net-mid) bg-(--color-bg) p-1 shadow-lg">
+                <div
+                    aria-busy={stale}
+                    className={`absolute top-full left-0 z-50 mt-1 w-[min(28rem,calc(100vw-2rem))] max-md:w-full rounded border border-(--color-net-mid) bg-(--color-bg) p-1 shadow-lg transition-opacity ${
+                        stale ? 'opacity-50' : ''
+                    }`}
+                >
                     {state.status === 'failed' ? (
                         <p role="status" className="m-0 px-3 py-4 text-sm">
                             {state.text}
                         </p>
-                    ) : rows.length === 0 ? (
+                    ) : shownRows.length === 0 ? (
                         <p role="status" className="m-0 px-3 py-4 text-sm">
                             No docs match &ldquo;{state.query}&rdquo;. Try other words.
                         </p>
@@ -279,21 +299,29 @@ export const DocsSearchBox = () => {
                         <ul
                             id={listId}
                             role="listbox"
-                            className="m-0 max-h-[60vh] list-none overflow-y-auto p-0"
+                            className={`m-0 max-h-[60vh] list-none overflow-y-auto p-0 ${
+                                stale ? 'pointer-events-none' : ''
+                            }`}
                         >
-                            {rows.map((row, index) => (
+                            {shownRows.map((row, index) => (
                                 <li
                                     key={row.key}
                                     id={`${listId}-${index}`}
                                     role="option"
-                                    aria-selected={index === active}
-                                    className={`cursor-pointer rounded px-3 py-1.5 text-sm ${
-                                        row.kind === 'section' ? 'ps-6' : ''
-                                    } ${index === active ? 'bg-(--color-pointed)' : ''}`}
+                                    aria-selected={!stale && index === active}
+                                    aria-disabled={stale || undefined}
+                                    className={`rounded px-3 py-1.5 text-sm ${
+                                        stale ? '' : 'cursor-pointer'
+                                    } ${row.kind === 'section' ? 'ps-6' : ''} ${
+                                        !stale && index === active ? 'bg-(--color-pointed)' : ''
+                                    }`}
                                     onPointerEnter={() => setActive(index)}
                                     onPointerDown={(event) => {
                                         event.preventDefault();
-                                        go(row);
+
+                                        if (!stale) {
+                                            go(row);
+                                        }
                                     }}
                                 >
                                     {row.kind === 'page' ? (
