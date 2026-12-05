@@ -15,7 +15,17 @@ const votableEntries = async (): Promise<Set<string> | null> => {
         const { upcoming } = roadmapView(await servedRoadmap());
 
         return new Set(upcoming.filter((e) => e.stage === 'consideration').map((e) => e.id));
-    } catch {
+    } catch (error) {
+        // A version without a roadmap logs roadmap_missing in servedRoadmap;
+        // this line names any other cause, such as a corpus that will not load.
+        console.error(
+            JSON.stringify({
+                severity: 'ERROR',
+                message: 'roadmap_votes_unavailable',
+                error: error instanceof Error ? error.message : String(error),
+            }),
+        );
+
         return null;
     }
 };
