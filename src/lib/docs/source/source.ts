@@ -10,6 +10,7 @@ import { metaSchema as baseMetaSchema, pageSchema } from 'fumadocs-core/source/s
 import { cache } from 'react';
 import { z } from 'zod';
 
+import { readCorpusRoadmap, type RoadmapData } from '../../roadmap/corpusRoadmap.ts';
 import { dfoCodeTheme } from '../design/codeTheme.ts';
 import {
     docsPathOf,
@@ -249,6 +250,9 @@ export type DocsCorpus = {
     parsedPages: DocsParsedPage[];
     /** The area tabs of the root meta.json, or undefined when it has none. */
     tabs: DocsTab[] | undefined;
+    /** The roadmap the Roadmap page draws, or null when the version has none
+     *  (contract "Roadmap"). */
+    roadmap: RoadmapData | null;
     /** The target of the redirect from a page path (`""` is the home page). */
     redirect: (pagePath: string) => string | undefined;
     redirectPaths: string[];
@@ -320,12 +324,15 @@ const folderTrail = (
     return undefined;
 };
 
-/** Opens the corpus in `dir`: reads its `corpus.json`, then every page's front
- *  matter and every `meta.json`. Pages compile when first rendered. */
+/** Opens the corpus in `dir`: reads its `corpus.json` and its roadmap, then
+ *  every page's front matter and every `meta.json`. Pages compile when first
+ *  rendered. A roadmap that breaks its schemas rejects, so the docs pointer
+ *  refuses the version. */
 export const openDocsCorpus = async (dir: string): Promise<DocsCorpus> => {
     const info = corpusInfoSchema.parse(
         JSON.parse(readFileSync(path.join(dir, 'corpus.json'), 'utf8')),
     );
+    const roadmap = readCorpusRoadmap(dir);
     const { source, parsedPages, tabs } = await createLoader(dir);
     const redirects = new Map(info.redirects.map(({ from, to }) => [from, to]));
     const tree = source.getPageTree();
@@ -361,6 +368,7 @@ export const openDocsCorpus = async (dir: string): Promise<DocsCorpus> => {
         source,
         parsedPages,
         tabs,
+        roadmap,
         redirect: (pagePath) => redirects.get(pagePath),
         redirectPaths: [...redirects.keys()],
         titleOf: (page) => {

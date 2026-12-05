@@ -1,20 +1,20 @@
 import type { Metadata } from 'next';
-import { Suspense } from 'react';
 
 import Roadmap from '@/components/organisms/Roadmap/Roadmap';
+import { roadmapView } from '@/components/organisms/Roadmap/roadmapData';
+import { servedRoadmap } from '@/lib/roadmap/source';
 
 export const metadata: Metadata = {
     title: 'Roadmap — DFO',
     description: 'What is available in the graph and what is currently on the horizon.',
 };
 
-// Suspense: the tabs, toggle and filters read the URL (useSearchParams) on
-// a static page.
-const RoadmapPage = () => (
+// Rendered per request from the roadmap of the live docs corpus version.
+export const dynamic = 'force-dynamic';
+
+const RoadmapPage = async () => (
     <main>
-        <Suspense fallback={null}>
-            <Roadmap />
-        </Suspense>
+        <Roadmap view={roadmapView(await servedRoadmap())} />
     </main>
 );
 

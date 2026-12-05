@@ -5,7 +5,8 @@ Run from a dfo-docs checkout's environment, so the archive is the producer's own
     uv run --project <dfo-docs checkout> python src/lib/docs/test/fixtures/producer/regenerate.py
 
 The script writes a small registry to a temporary directory (a home page, two guide
-pages and a Technical blog whose only essay is a draft), builds its site corpus with
+pages, a Technical blog whose only essay is a draft, and a roadmap with one empty
+track), builds its site corpus with
 `dfo_docs.cli.main --site-out`, and archives that corpus with
 `dfo_docs.publish.read_corpus` and `build_archive`, as a publish does. The corpus
 version carries the build time and the dfo-docs commit, so each run gives new bytes.

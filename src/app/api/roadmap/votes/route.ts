@@ -1,14 +1,24 @@
 import { and, count, eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { UPCOMING } from '@/components/organisms/Roadmap/roadmapData';
+import { roadmapView } from '@/components/organisms/Roadmap/roadmapData';
 import { getUser } from '@/lib/auth/session';
 import { db } from '@/lib/db';
-import { requestInvalidProblem, unauthorizedProblem } from '@/lib/proxy/problem';
+import { problem, requestInvalidProblem, unauthorizedProblem } from '@/lib/proxy/problem';
+import { servedRoadmap } from '@/lib/roadmap/source';
 import { roadmapVote } from '../../../../../db/schema';
 
-// Only entries still under consideration take votes.
-const VOTABLE = new Set(UPCOMING.filter((e) => e.stage === 'consideration').map((e) => e.id));
+// Only entries still under consideration take votes, read from the roadmap
+// the Roadmap page draws, or null when there is none to read.
+const votableEntries = async (): Promise<Set<string> | null> => {
+    try {
+        const { upcoming } = roadmapView(await servedRoadmap());
+
+        return new Set(upcoming.filter((e) => e.stage === 'consideration').map((e) => e.id));
+    } catch {
+        return null;
+    }
+};
 
 // GET /api/roadmap/votes → { counts: { [entryId]: n }, mine: entryId[] }
 // Counts are public; `mine` is empty without an account.
@@ -45,8 +55,18 @@ export const POST = async (request: Request) => {
 
     const body = (await request.json().catch(() => null)) as { entryId?: unknown } | null;
     const entryId = typeof body?.entryId === 'string' ? body.entryId : '';
+    const votable = await votableEntries();
 
-    if (!VOTABLE.has(entryId)) {
+    if (!votable) {
+        return problem({
+            status: 503,
+            code: 'transient_unavailable',
+            detail: 'The roadmap is unavailable, so votes cannot be checked.',
+            retryable: true,
+        });
+    }
+
+    if (!votable.has(entryId)) {
         return requestInvalidProblem('The entry does not take votes.', '/entryId');
     }
 

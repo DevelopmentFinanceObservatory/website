@@ -6,15 +6,7 @@ import ReleaseModal from './ReleaseModal';
 import ReleaseTimeline from './ReleaseTimeline';
 import RequestBox from './RequestBox';
 import styles from './Roadmap.module.scss';
-import {
-    RELEASES,
-    ROADMAP_AREAS,
-    ROADMAP_GROUPS_BY_AREA,
-    UPCOMING,
-    type ReleaseEntry,
-    type RoadmapArea,
-    type RoadmapGroup,
-} from './roadmapData';
+import type { ReleaseEntry, RoadmapArea, RoadmapGroup, RoadmapView } from './roadmapData';
 import UpcomingStages from './UpcomingStages';
 
 import FilterChips from '@/components/molecules/FilterChips/FilterChips';
@@ -33,19 +25,7 @@ const VIEWS = [
     { id: 'released', label: 'Released' },
 ] as const;
 
-const AREA_IDS = new Set<string>(ROADMAP_AREAS.map((a) => a.id));
-const GROUP_IDS = new Set<string>(
-    Object.values(ROADMAP_GROUPS_BY_AREA).flatMap((groups) => groups.map((g) => g.id)),
-);
-const FIRST_AREA = ROADMAP_AREAS[0]?.id ?? 'data';
-
-const parseArea = (raw: string | null): RoadmapArea =>
-    raw && AREA_IDS.has(raw) ? raw : FIRST_AREA;
 const parseView = (raw: string | null): View => (raw === 'released' ? 'released' : 'upcoming');
-const parseFilter = (raw: string | null): RoadmapGroup[] =>
-    (raw ?? '').split(',').filter((id): id is RoadmapGroup => GROUP_IDS.has(id));
-const parseRelease = (raw: string | null): ReleaseEntry | null =>
-    RELEASES.find((r) => r.id === raw) ?? null;
 
 /**
  * Data → Roadmap: what's in the graph and what's on the horizon. The dark
@@ -54,12 +34,26 @@ const parseRelease = (raw: string | null): ReleaseEntry | null =>
  * filters, and either the staged sections or the release timeline (a card
  * opens the release panel). Everything lives in the URL:
  * ?tab=platform&view=released&filter=debt,climate&release=<id>.
- * Content: the pinned dfo-docs roadmap (see roadmapData).
+ * Content: the roadmap of the docs corpus version the site serves (see
+ * roadmapData).
  */
-const Roadmap = () => {
+const Roadmap = ({ view: content }: { view: RoadmapView }) => {
+    const { areas, groupsByArea, upcoming: allUpcoming, releases: allReleases } = content;
+    const areaIds = new Set<string>(areas.map((a) => a.id));
+    const groupIds = new Set<string>(
+        Object.values(groupsByArea).flatMap((groups) => groups.map((g) => g.id)),
+    );
+    const firstArea = areas[0]?.id ?? '';
+    const parseArea = (raw: string | null): RoadmapArea =>
+        raw && areaIds.has(raw) ? raw : firstArea;
+    const parseFilter = (raw: string | null): RoadmapGroup[] =>
+        (raw ?? '').split(',').filter((id): id is RoadmapGroup => groupIds.has(id));
+    const parseRelease = (raw: string | null): ReleaseEntry | null =>
+        allReleases.find((r) => r.id === raw) ?? null;
+
     const sectionRef = useReveal<HTMLElement>();
     const [area, setArea] = useUrlParam<RoadmapArea>('tab', parseArea, (a) =>
-        a === FIRST_AREA ? null : a,
+        a === firstArea ? null : a,
     );
     const [view, setView] = useUrlParam<View>('view', parseView, (v) =>
         v === 'upcoming' ? null : v,
@@ -97,7 +91,7 @@ const Roadmap = () => {
     };
 
     // The pool behind the filters: this area, this view.
-    const inArea = (view === 'upcoming' ? UPCOMING : RELEASES).filter(
+    const inArea = (view === 'upcoming' ? allUpcoming : allReleases).filter(
         (entry) => entry.area === area,
     );
     // An entry can sit under several categories: it counts, and matches, under each.
@@ -110,10 +104,10 @@ const Roadmap = () => {
     }, {});
     const matches = (groups: RoadmapGroup[]) =>
         selected.length === 0 || groups.some((group) => selected.includes(group));
-    const upcoming = UPCOMING.filter((e) => e.area === area && matches(e.groups));
-    const released = RELEASES.filter((e) => e.area === area && matches(e.groups)).sort((a, b) =>
-        b.date.localeCompare(a.date),
-    );
+    const upcoming = allUpcoming.filter((e) => e.area === area && matches(e.groups));
+    const released = allReleases
+        .filter((e) => e.area === area && matches(e.groups))
+        .sort((a, b) => b.date.localeCompare(a.date));
     const listKey = `${area}:${view}:${selected.join(',') || 'all'}`;
 
     return (
@@ -129,7 +123,7 @@ const Roadmap = () => {
                     {/* From the design: "Data" + rem(120) of air spans exactly the
                         rem(160) tongue, so the next tab starts where it ends. */}
                     <HeroTabs
-                        tabs={ROADMAP_AREAS}
+                        tabs={areas}
                         value={area}
                         onChange={switchArea}
                         air={120}
@@ -147,7 +141,7 @@ const Roadmap = () => {
                         onChange={(id) => switchView(id as View)}
                     />
                     <FilterChips
-                        groups={ROADMAP_GROUPS_BY_AREA[area] ?? []}
+                        groups={groupsByArea[area] ?? []}
                         counts={counts}
                         selected={selected}
                         onChange={setSelected}
