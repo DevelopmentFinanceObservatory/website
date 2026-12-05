@@ -24,8 +24,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: ./.github/workflows/build-migrate-deploy.yml
+    uses: ./.github/workflows/build-migrate-deploy.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
     # A called workflow sees no secrets, its environment's included, without this.
-    secrets: inherit
+    secrets: inherit  # zizmor: ignore[secrets-inherit] the environment's secrets reach the called workflow only this way
     with:
       environment: production

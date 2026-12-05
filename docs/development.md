@@ -124,15 +124,15 @@ wraps the pnpm scripts (listed under Scripts) plus the container and deploy
 workflows. `just` with no arguments lists everything. Install it with
 `brew install just` if you don't have it.
 
-| Section               | Recipes                                                                  |
-| --------------------- | ------------------------------------------------------------------------ |
-| Setup & Configuration | `setup`, `env`                                                           |
-| Development           | `dev`, `stack`, `mail-cert`, `start`, `optimize-svg`                     |
-| Database              | `db-up`, `db-migrate`, `db-reset`, `db-generate`                         |
-| Quality               | `lint`, `format`, `typecheck`, `test`, `build`, `studio-replay`, `check` |
-| Container             | `docker-build`, `run-local`, `clean`                                     |
-| Diagnostics           | `status`, `doctor`, `logs`, `deployed`                                   |
-| Deploy config         | `set-dev-deploy-vars`                                                    |
+| Section               | Recipes                                                                                              |
+| --------------------- | ---------------------------------------------------------------------------------------------------- |
+| Setup & Configuration | `setup`, `env`                                                                                       |
+| Development           | `dev`, `stack`, `mail-cert`, `start`, `optimize-svg`                                                 |
+| Database              | `db-up`, `db-migrate`, `db-reset`, `db-generate`                                                     |
+| Quality               | `lint`, `format`, `typecheck`, `test`, `build`, `studio-replay`, `bundles`, `workflow-lint`, `check` |
+| Container             | `docker-build`, `run-local`, `clean`                                                                 |
+| Diagnostics           | `status`, `doctor`, `logs`, `deployed`                                                               |
+| Deploy config         | `set-dev-deploy-vars`                                                                                |
 
 Run `just <recipe>` to see what each one does, or `just --list` for the
 one-line descriptions.
@@ -271,6 +271,8 @@ Changing any of these is fine if the workflows and `deploy/Dockerfile` change in
 - pnpm is the package manager, with a committed `pnpm-lock.yaml` and a `packageManager` field in `package.json`. The pnpm setup in `ci.yml` reads its version from that field and fails without it.
 - TypeScript runs in strict mode on the Next.js App Router.
 - `package.json` defines `lint`, `typecheck`, `test` and `build` scripts, which `ci.yml` runs.
+- `ci.yml` runs on every ready pull request, and `deploy.yml` calls it on every push to `dev`. It runs five jobs in parallel, each on its own checkout and install: `static` (client provenance, ESLint, Stylelint, typecheck), `test` (`pnpm test` against a Postgres service), `replay` (two shards, each building the site and playing half the Studio replay tests, with the first also checking the docs URLs), `bundles` (the five `db/` bundle builds and `scripts/check-bundles.sh`), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). The `ci` job passes only when every other job succeeds, and it is the check the branch rulesets require. `just check` runs the same steps one after another, except the docs URL check.
+- `deploy.yml` deploys to the dev service once `ci` passes, when the push changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`.
 - `next.config.ts` sets `output: 'standalone'`, so `deploy/Dockerfile` can copy the standalone server into the runtime image.
 
 ## Branches and releases
@@ -286,7 +288,7 @@ Changing any of these is fine if the workflows and `deploy/Dockerfile` change in
 
 ## Deployed services
 
-The services run in the `dev-fin-observatory` GCP project, region `northamerica-northeast1`. GitHub Actions builds the `dfo-website` image and updates the Cloud Run dev service on every push to `dev` that touches the image's inputs. `infra` owns the Cloud Run service definition (service account, scaling, secrets, environment variables); this repository's CI only swaps images onto the service `infra` defined. `just deployed` prints the live service's URL, revision and image, and `just logs` tails its logs.
+The services run in the `dev-fin-observatory` GCP project, region `northamerica-northeast1`. GitHub Actions builds the `dfo-website` image and updates the Cloud Run dev service after `ci` passes on a push to `dev` that changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`. `infra` owns the Cloud Run service definition (service account, scaling, secrets, environment variables). This repository's CI only swaps images onto the service `infra` defined. `just deployed` prints the live service's URL, revision and image, and `just logs` tails its logs.
 
 The `apis`, `ai` and `dcp` repositories run their own dev services. `apis` and `ai` return 404 at the root and serve Swagger UI at `/docs`. `deploy/README.md` lists the GitHub variables, secrets and GCP prerequisites.
 
@@ -439,11 +441,11 @@ The index lives in memory, one per corpus object (`src/lib/docs/search/`). The f
 
 ## Studio replay test
 
-`pnpm test:studio-replay` plays every recorded Studio conversation in `e2e/studio-replay/fixtures/` to its end on both layouts, `?studio=classic` and `?studio=prompt`, against the production build. It starts the standalone server on a free localhost port with a made-up environment that reaches nothing, opens each conversation in headless Chromium, and answers every request the page makes from the recording, so no model, harness or search service runs. A run fails on a console error, a page error, a request no route answers, a request the recording did not expect, or a page that does not show what the recording says: the plan or question at each pause, and at the end as many cards as the last canvas holds and the start of the last reply. `pnpm test` leaves it out. CI runs it after `Build`.
+`pnpm test:studio-replay` plays every recorded Studio conversation in `e2e/studio-replay/fixtures/` to its end on both layouts, `?studio=classic` and `?studio=prompt`, against the production build. It starts the standalone server on a free localhost port with a made-up environment that reaches nothing, opens each conversation in headless Chromium, and answers every request the page makes from the recording, so no model, harness or search service runs. A run fails on a console error, a page error, a request no route answers, a request the recording did not expect, or a page that does not show what the recording says. The page must show the plan or question at each pause, and at the end as many cards as the last canvas holds and the start of the last reply. `pnpm test` leaves it out. CI's `replay` job runs it after its build.
 
 The same run plays the chart on the Prompt layout at a phone's width and with reduced motion, card changes through the page's own controls (`e2e/studio-replay/regressions.ts`), with the harness's answers built from the recorded cards (`changes.ts`), and placeholders for coming cards (`placeholders.ts`), from recordings with the contract's `coming` and `placeholder_id` members added (`coming.ts`). A reply shown twice, a placeholder left at the end of a turn, and a second turn or answer request while a stream is open also fail it. Two of them need a signed-in reader, since only an account's page saves its conversation and reads the harness's state. For those, `account.ts` creates a database of the run's own on the Postgres that `pnpm test` uses (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`), migrates it, adds a test account with one session, and drops it at the end. The account, its session token and the site's auth secret are made per run and appear in no output. Without a reachable Postgres those two fail and name the variables to set. With `STUDIO_REPLAY_NO_DB=1` they are reported as skipped instead.
 
-Run it locally after `pnpm build`, or with `just studio-replay`, which builds first, with the `PG*` variables you give `pnpm test`. It takes about three minutes. The first run needs the browser: `pnpm exec playwright-core install --only-shell chromium`.
+Run it locally after `pnpm build`, or with `just studio-replay`, which builds first, with the `PG*` variables you give `pnpm test`. It takes about three minutes. `STUDIO_REPLAY_SHARD=i/n` runs the i-th test and every n-th after it, in the order the file declares them, so the runs for `1/n` to `n/n` together play every test once. CI runs `1/2` and `2/2` in parallel. A value other than `i/n` with `1 <= i <= n` fails the run before any test starts. Before the first run, install the browser with `pnpm exec playwright-core install --only-shell chromium`.
 
 ### Record or edit a scenario
 
@@ -487,7 +489,7 @@ just relock-client
 
 Write the sdk checkout's `git rev-parse HEAD` as `sdk.commit` and its `contract/SOURCE` as `spec_kit.commit` in the provenance file, both as full hashes. Name the sdk commit in the subject of the commit that vendors the tarball, as the earlier ones do (`chore(deps): vendor the client at sdk 82701c8`), and keep it in the pull request title, since a squash merge takes its subject from there. CI's `pnpm check:client-provenance` (`scripts/check-client-provenance.mjs`) fails when the provenance file names a tarball other than the one `package.json` installs, when either hash is not a full commit hash, or when the last commit that touched the tarball names no sdk commit or a different one from the provenance file. It reads the git log, so run it after committing.
 
-A new package version packs under a new file name. Point the `@developmentfinance/client` entry in `package.json` and the provenance file's `package` at it, delete the old tarball, then re-lock. `just relock-client` deletes the client's stale directory under `node_modules/.pnpm` (pnpm keeps an installed `file:` package of the same name and version, so a rebuilt tarball is otherwise ignored), has pnpm re-resolve the client's lockfile entries from the tarball with `pnpm install --lockfile-only --fix-lockfile`, runs `pnpm install --frozen-lockfile`, and imports the client to prove it loads. The re-lock needs the registry. It changes the client's entries and those of any dependency the new tarball adds. pnpm 10.5.2 also fills in deprecation notices and writes `eslint-plugin-import`'s peer suffix in one of two equivalent forms, so a re-lock can touch those few lines too. Commit the tarball and the lockfile together.
+A new package version packs under a new file name. Point the `@developmentfinance/client` entry in `package.json` and the provenance file's `package` at it, delete the old tarball, then re-lock. `just relock-client` deletes the client's stale directory under `node_modules/.pnpm` (pnpm keeps an installed `file:` package of the same name and version, so a rebuilt tarball is otherwise ignored), has pnpm re-resolve the client's lockfile entries from the tarball with `pnpm install --lockfile-only --fix-lockfile`, runs `pnpm install --frozen-lockfile`, and imports the client to prove it loads. The re-lock needs the registry. It changes the client's entries and those of any dependency the new tarball adds. pnpm 10.34.9 also fills in deprecation notices and writes `eslint-plugin-import`'s peer suffix in one of two equivalent forms, so a re-lock can touch those few lines too. Commit the tarball and the lockfile together.
 
 The tarball carries the statuses of the codes the proxy raises itself and not their descriptions. `src/lib/proxy/proxy-codes.json` holds the full file, copied from the spec-kit repository's `python/client-contract/src/dfo_client_contract/proxy-codes.json` and formatted with Prettier. Copy it again when the client contract changes it.
 

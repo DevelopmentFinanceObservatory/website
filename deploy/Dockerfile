@@ -8,18 +8,26 @@
 #
 #   docker buildx build -f deploy/Dockerfile -t <image> .
 
-FROM node:24-slim AS builder
-
-# Pinned to package.json's packageManager version so this build and CI's
-# pnpm/action-setup (which reads that field) can't drift.
-RUN npm install -g pnpm@10.5.2
+# Both stages pin node:24-slim to its multi-arch index digest, which resolves
+# to the amd64 image on CI and the arm64 image on an Apple silicon Mac.
+# node:24-slim
+FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS builder
 
 WORKDIR /app
 
-# Manifest, lockfile and the vendored tarballs they name (`file:vendor/...`)
-# first, so the dependency layer caches across source-only changes.
-COPY package.json pnpm-lock.yaml ./
+# Manifest, lockfile, pnpm settings (overrides and the build-script allowlist
+# the frozen install checks against the lockfile) and the vendored tarballs
+# they name (`file:vendor/...`) first, so the dependency layer caches across
+# source-only changes.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY vendor ./vendor
+
+# Installs the pnpm version package.json's packageManager names, so this build
+# and CI's pnpm/action-setup (which reads that field) use the same one. Any
+# `+sha512...` suffix is dropped, since npm takes a bare version.
+RUN version="$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '').split('+')[0]")" \
+    && npm install -g "pnpm@$version" \
+    && pnpm --version
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile
 
@@ -54,7 +62,8 @@ RUN pnpm run build:check-library-shares
 # same reason.
 RUN pnpm run build:backfill-card-cites
 
-FROM node:24-slim AS runtime
+# node:24-slim
+FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS runtime
 
 # node:24-slim already ships a `node` user at UID 1000, so let useradd pick
 # a free system UID rather than asking for one that is taken.

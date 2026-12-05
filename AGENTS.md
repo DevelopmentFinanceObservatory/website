@@ -6,7 +6,7 @@ The site runs Next.js 16, whose APIs changed after most training data. Read the 
 
 ## Commands
 
-- `just check` runs what CI runs, in CI's order: the client provenance check, lint (ESLint and Stylelint), typecheck, test, build and the Studio replay test (`pnpm test:studio-replay`, which needs the same Postgres as `test`). CI also builds the `db/` bundles and smoke-tests them, so a change under `db/` also runs `pnpm build:migrate`, `pnpm build:export-events`, `pnpm build:migrate-shares`, `pnpm build:check-library-shares` and `pnpm build:backfill-card-cites`.
+- `just check` runs what CI runs, one step after another: the client provenance check, lint (ESLint and Stylelint), typecheck, test, build, the Studio replay test (`pnpm test:studio-replay`, which needs the same Postgres as `test`), the `db/` bundle builds with their smoke test (`just bundles`, which runs `scripts/check-bundles.sh`), and actionlint and zizmor over `.github` (`just workflow-lint`). CI runs these as parallel jobs (`static`, `test`, `replay` in two shards, `bundles`, `workflow-lint`), and its `ci` job passes only when all of them do. CI also checks the docs URLs against the built site, which `just check` skips. `just bundles` alone covers a change under `db/`.
 - `just format` applies Prettier and the Stylelint fixes. Neither CI nor `just check` runs Prettier, so run it before committing.
 - `node --test path/to/file.test.ts` runs one test file. Tests that touch the database need Postgres (see the port trap below).
 - Report which checks ran and passed, and name any that did not run.
