@@ -68,12 +68,42 @@ const REFUSALS: Record<string, Record<string, (json: Record<string, unknown>) =>
             tracks: [{ id: 'data', label: 'Data', file: '../corpus.json' }],
         }),
     },
+    'a track with an empty label': {
+        'roadmap.json': (json) => {
+            (json.tracks as Record<string, unknown>[])[0]!.label = '';
+
+            return json;
+        },
+    },
     'a track document that names another track': {
         'roadmap/data.json': (json) => ({ ...json, track: 'platform' }),
     },
     'an entry status the site does not know': {
         'roadmap/data.json': (json) => {
             firstEntry(json).status = 'shipped';
+
+            return json;
+        },
+    },
+    'a released entry without released_on': {
+        'roadmap/data.json': (json) => {
+            const entry = firstEntry(json);
+
+            assert.equal(entry.status, 'released');
+            delete entry.released_on;
+
+            return json;
+        },
+    },
+    'a planned entry without expected': {
+        'roadmap/data.json': (json) => {
+            const entry = firstEntry(json);
+
+            for (const field of ['released_on', 'version', 'provenance']) {
+                delete entry[field];
+            }
+
+            entry.status = 'planned';
 
             return json;
         },

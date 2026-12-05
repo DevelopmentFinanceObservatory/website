@@ -7,25 +7,38 @@ import { z } from 'zod';
  * The roadmap in a docs corpus version (docs corpus contract, "Roadmap"):
  * `roadmap.json` names the tracks in tab order, and each track's categories
  * and entries sit in the document at the `file` its entry gives,
- * `roadmap/<track>.json`. The schemas follow dfo-docs'
- * `roadmap.schema.json` and `roadmap-track.schema.json` and read
- * `schema_version` 1 only, so a version written to another refuses its
- * corpus version and the site keeps the one before it.
+ * `roadmap/<track>.json`. The schemas below mirror dfo-docs'
+ * `roadmap.schema.json` and `roadmap-track.schema.json`, field for field and
+ * rule for rule, and the docs build checks its output against those, so the
+ * build and the site refuse the same roadmaps. A version written to another
+ * `schema_version` refuses its corpus version and the site keeps the one
+ * before it.
+ *
+ * One rule differs on purpose: these schemas let unknown fields through,
+ * where the published ones set `additionalProperties: false`. The contract
+ * keeps `schema_version` when a field is added, so a site still on this
+ * reader has to accept a corpus that carries the new field.
  */
 
 export const ROADMAP_INDEX_FILE = 'roadmap.json';
 
 const id = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 
+const buildFields = {
+    generated_at: z.iso.datetime(),
+    generator_commit: z.string().optional(),
+};
+
 const indexSchema = z.object({
     schema_version: z.literal(1),
+    ...buildFields,
     tracks: z
         .array(
             z.object({
                 id,
                 label: z.string().min(1),
                 description: z.string().optional(),
-                file: z.string(),
+                file: z.string().regex(/^roadmap\/[a-z0-9]+(-[a-z0-9]+)*\.json$/),
             }),
         )
         .min(1),
@@ -33,25 +46,66 @@ const indexSchema = z.object({
 
 const statusSchema = z.enum(['under-consideration', 'planned', 'in-development', 'released']);
 
-const entrySchema = z.object({
-    id,
-    title: z.string().min(1),
-    description: z.string(),
-    categories: z.array(id).optional(),
-    status: statusSchema,
-    // "2026-Q3"
-    expected: z
-        .string()
-        .regex(/^\d{4}-Q[1-4]$/)
-        .optional(),
-    released_on: z.iso.date().optional(),
-    version: z.string().optional(),
-    provenance: z.string().optional(),
-    url: z.url({ protocol: /^https$/ }).optional(),
-});
+const entrySchema = z
+    .object({
+        id: id.max(64),
+        title: z.string().min(1),
+        description: z.string(),
+        categories: z
+            .array(z.string())
+            .refine((ids) => new Set(ids).size === ids.length, 'categories repeat an id')
+            .optional(),
+        status: statusSchema,
+        // "2026-Q3"
+        expected: z
+            .string()
+            .regex(/^\d{4}-Q[1-4]$/)
+            .optional(),
+        released_on: z.iso.date().optional(),
+        version: z.string().optional(),
+        provenance: z
+            .string()
+            .regex(/^provenance\/[A-Za-z0-9]+$/)
+            .optional(),
+        url: z
+            .string()
+            .regex(/^https:\/\//)
+            .optional(),
+    })
+    // The schema's `allOf`: which fields each status requires and forbids.
+    .superRefine((entry, ctx) => {
+        const fail = (field: string, message: string) =>
+            ctx.addIssue({ code: 'custom', path: [field], message });
+
+        if (entry.status === 'released') {
+            if (entry.released_on === undefined) {
+                fail('released_on', 'a released entry needs released_on');
+            }
+
+            if (entry.expected !== undefined) {
+                fail('expected', 'a released entry carries no expected');
+            }
+
+            return;
+        }
+
+        for (const field of ['released_on', 'version', 'provenance'] as const) {
+            if (entry[field] !== undefined) {
+                fail(field, `only a released entry carries ${field}`);
+            }
+        }
+
+        if (
+            (entry.status === 'planned' || entry.status === 'in-development') &&
+            entry.expected === undefined
+        ) {
+            fail('expected', `a ${entry.status} entry needs expected`);
+        }
+    });
 
 const trackSchema = z.object({
     schema_version: z.literal(1),
+    ...buildFields,
     track: id,
     categories: z.array(z.object({ id, label: z.string().min(1) })),
     entries: z.array(entrySchema),

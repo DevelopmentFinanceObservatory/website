@@ -8,26 +8,33 @@ import { problem, requestInvalidProblem, unauthorizedProblem } from '@/lib/proxy
 import { servedRoadmap } from '@/lib/roadmap/source';
 import { roadmapVote } from '../../../../../db/schema';
 
+const votesUnavailable = (reason: string) => {
+    console.error(
+        JSON.stringify({ severity: 'ERROR', message: 'roadmap_votes_unavailable', reason }),
+    );
+
+    return null;
+};
+
 // Only entries still under consideration take votes, read from the roadmap
-// the Roadmap page draws, or null when there is none to read.
+// the Roadmap page draws, or null when there is none to read: the served
+// corpus version has no roadmap, or no corpus loads.
 const votableEntries = async (): Promise<Set<string> | null> => {
+    let roadmap;
+
     try {
-        const { upcoming } = roadmapView(await servedRoadmap());
-
-        return new Set(upcoming.filter((e) => e.stage === 'consideration').map((e) => e.id));
+        roadmap = await servedRoadmap();
     } catch (error) {
-        // A version without a roadmap logs roadmap_missing in servedRoadmap;
-        // this line names any other cause, such as a corpus that will not load.
-        console.error(
-            JSON.stringify({
-                severity: 'ERROR',
-                message: 'roadmap_votes_unavailable',
-                error: error instanceof Error ? error.message : String(error),
-            }),
-        );
-
-        return null;
+        return votesUnavailable(error instanceof Error ? error.message : String(error));
     }
+
+    if (!roadmap) {
+        return votesUnavailable('the served docs corpus version has no roadmap');
+    }
+
+    const { upcoming } = roadmapView(roadmap);
+
+    return new Set(upcoming.filter((e) => e.stage === 'consideration').map((e) => e.id));
 };
 
 // GET /api/roadmap/votes → { counts: { [entryId]: n }, mine: entryId[] }
