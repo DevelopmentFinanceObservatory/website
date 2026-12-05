@@ -10,6 +10,9 @@ type UrlParamOptions = {
     // current entry, which suits text typed into a field. 'push' adds an
     // entry, so a chip picked by hand can be undone with Back.
     history?: 'replace' | 'push';
+    // Params each write sets in the same history update, such as the track
+    // a release or a filter belongs to, so the URL it writes stands alone.
+    alongside?: Record<string, string>;
 };
 
 /**
@@ -24,7 +27,7 @@ export const useUrlParam = <T>(
     key: string,
     parse: (raw: string | null) => T,
     serialize: (value: T) => string | null,
-    { history = 'replace' }: UrlParamOptions = {},
+    { history = 'replace', alongside }: UrlParamOptions = {},
 ): [T, (next: T) => void] => {
     const params = useSearchParams();
     const raw = params.get(key);
@@ -67,7 +70,7 @@ export const useUrlParam = <T>(
 
             // An unchanged param takes no entry, so Back never lands where
             // it already is.
-            const url = urlAfterWrite(window.location.href, key, serialized);
+            const url = urlAfterWrite(window.location.href, key, serialized, alongside);
 
             if (!url) {
                 return;
@@ -79,7 +82,7 @@ export const useUrlParam = <T>(
                 window.history.replaceState(null, '', url);
             }
         },
-        [key, serialize, history],
+        [key, serialize, history, alongside],
     );
 
     return [value, set];

@@ -22,6 +22,11 @@ import { SITE_ORIGIN } from '@/lib/site';
  * out of the page. The heading, lede and latest essay sit in the page's text
  * column; the Connect bar, the job grid and the endpoints (`docs-wide`) run
  * to the page's width. One column below 1100 px.
+ *
+ * From 1100 px the jobs share one set of row tracks for the key, the title,
+ * the lede and each page entry: each job is a subgrid spanning those rows,
+ * and its page list a subgrid of its own, so a title or note that wraps to
+ * more lines moves the same row in every column.
  */
 
 export const KEY =
@@ -34,6 +39,8 @@ const MORE =
     'text-base font-medium text-fd-foreground underline decoration-(--color-sage-dark) underline-offset-[0.2em]';
 
 const JOB_TITLE = 'm-0 text-2xl leading-[1.25] font-medium tracking-[-0.01em]';
+// The rows a job spans above its page list: the key, the title and the lede.
+const JOB_HEAD_ROWS = 3;
 
 const JobKey = ({ index, name }: { index: number; name: string }) => (
     <p className={KEY}>
@@ -64,6 +71,9 @@ const DocsHome = ({
     const lede = docsHomeLede(page.path, page.data.content);
     // A group whose pages all dropped out of the corpus shows nothing.
     const jobs = home.jobs.filter((job) => job.links.length > 0);
+    // Every job spans as many entry rows as the longest list, so all of them
+    // end on the same row.
+    const jobPages = Math.max(0, ...jobs.map((job) => job.links.length));
     // The bar has room for one setup page; the first is the reader's next step.
     const [connectLink] = home.connect.links;
 
@@ -114,12 +124,20 @@ const DocsHome = ({
             </section>
 
             {jobs.length > 0 && (
-                <div className="docs-wide grid grid-cols-1 gap-8 min-[1100px]:grid-cols-3">
+                <div
+                    className="docs-wide grid grid-cols-1 gap-8 min-[1100px]:grid-cols-3 min-[1100px]:gap-y-0"
+                    style={
+                        {
+                            '--docs-job-rows': JOB_HEAD_ROWS + jobPages,
+                            '--docs-job-pages': jobPages,
+                        } as React.CSSProperties
+                    }
+                >
                     {jobs.map((job, index) => (
                         <section
                             key={job.name}
                             aria-labelledby={`docs-job-${index + 1}`}
-                            className="flex flex-col gap-2 border-t border-(--color-charcoal) pt-4"
+                            className="flex flex-col gap-2 border-t border-(--color-charcoal) pt-4 min-[1100px]:row-span-(--docs-job-rows) min-[1100px]:grid min-[1100px]:grid-rows-subgrid"
                         >
                             <JobKey index={index + 1} name={job.name} />
                             <h2 id={`docs-job-${index + 1}`} className={JOB_TITLE}>
@@ -128,7 +146,7 @@ const DocsHome = ({
                             <p className="m-0 mb-2 text-base leading-[1.625] text-fd-muted-foreground">
                                 {job.lede}
                             </p>
-                            <ul className="m-0 list-none p-0">
+                            <ul className="m-0 list-none p-0 min-[1100px]:row-span-(--docs-job-pages) min-[1100px]:grid min-[1100px]:grid-rows-subgrid min-[1100px]:gap-y-0">
                                 {job.links.map((link) => (
                                     <Entry key={link.href} link={link} />
                                 ))}
