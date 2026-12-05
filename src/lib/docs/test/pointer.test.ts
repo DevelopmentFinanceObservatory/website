@@ -185,7 +185,8 @@ test('the first request loads the version current.json names, every page compile
 });
 
 // fixtures/producer/regenerate.py builds it with dfo-docs: a home, two guide
-// pages, and a tech-blog whose one essay is a draft.
+// pages, a tech-blog whose one essay is a draft, and a roadmap with one empty
+// track.
 const PRODUCER_ARCHIVE = readFileSync(
     path.join(import.meta.dirname, 'fixtures/producer/corpus.tar.gz'),
 );
@@ -226,6 +227,9 @@ test('an archive the dfo-docs publisher built loads, its draft-only blog held ba
             .sort(),
         ['/docs', '/docs/guide/next', '/docs/guide/start'],
     );
+    assert.deepEqual(corpus.roadmap, {
+        tracks: [{ id: 'data', label: 'Data', categories: [], entries: [] }],
+    });
 });
 
 test('an unchanged pointer keeps the live corpus and opens nothing', async (t) => {
@@ -354,6 +358,45 @@ test('the page count must match the .md count', async (t) => {
     await pointer.check();
 
     assert.match(String(refusals(lines)[0]?.reason), /^\d+ of \d+ \.md files loaded as pages$/);
+});
+
+test('a roadmap that breaks its schema refuses the version; one without a roadmap loads', async (t) => {
+    const { publish, pointer, clock, lines } = setup(t);
+
+    publish(V1, tarGz(corpusEntries(V1)));
+    assert.deepEqual(
+        (await pointer.current()).roadmap?.tracks.map((track) => track.id),
+        ['data', 'platform', 'ai-tools'],
+    );
+    publish(
+        V2,
+        tarGz(
+            corpusEntries(V2, (entry) =>
+                entry.name === 'roadmap/data.json'
+                    ? {
+                          ...entry,
+                          data: String(entry.data).replace('"track": "data"', '"track": "other"'),
+                      }
+                    : entry,
+            ),
+        ),
+    );
+    clock.now += CHECK_INTERVAL_MS;
+    await pointer.check();
+
+    assert.equal((await pointer.current()).version, V1);
+    assert.equal(refusals(lines)[0]?.reason, 'roadmap/data.json holds track other');
+
+    const V3 = '20261205T090000Z-6e9566a';
+
+    publish(V3, tarGz(corpusEntries(V3).filter(({ name }) => !name.startsWith('roadmap'))));
+    clock.now += CHECK_INTERVAL_MS;
+    await pointer.check();
+
+    const current = await pointer.current();
+
+    assert.equal(current.version, V3);
+    assert.equal(current.roadmap, null);
 });
 
 test('a page that fails to compile refuses the version', async (t) => {
