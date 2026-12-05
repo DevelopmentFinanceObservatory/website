@@ -4,7 +4,7 @@ A static Next.js app served at `developmentfinance.org/prototypes`. Each prototy
 
 ## Set up
 
-Install at the repository root first, then here. The app runs on the root install's `next`, `react` and `typescript`. `pnpm build` and `pnpm read` also need [uv](https://docs.astral.sh/uv/), which runs `debt-thresholds`' Python pipeline.
+Install at the repository root first, then here. The app runs on the root install's `next`, `react` and `typescript`. `pnpm-workspace.yaml` here makes `prototypes/` its own pnpm workspace, so the install here uses this directory's lockfile and `.npmrc` and ignores the root's pnpm settings. `pnpm build` and `pnpm read` also need [uv](https://docs.astral.sh/uv/), which runs `debt-thresholds`' Python pipeline.
 
 ```sh
 pnpm install            # at the repository root
@@ -178,7 +178,7 @@ pnpm preview --port 8798   # when 8787 is taken
 - `.github/workflows/prototypes-daily.yml` dispatches the deploy on `prototypes` at 05:17 UTC every day with a 600-second pending bound, so the pages carry DFO's newest stored data. A failed read fails the build without deploying, and the last deploy stays live. GitHub mails a failed scheduled run to whoever last edited its schedule.
 - `.github/workflows/prototypes-sync.yml` merges every push to dev into `prototypes`, keeping `prototypes/` as `prototypes` has it, and dispatches the deploy, so the build uses dev's `src/`. A rerun dispatches the deploy again unless one of the head is queued, running or succeeded. When the merge conflicts outside `prototypes/`, or changes a workflow file, which the workflow's token may not push, it opens a pull request from `sync/dev-into-prototypes` into `prototypes` for a person to finish. Merge that pull request with "Create a merge commit": it makes dev's commits ancestors of `prototypes`, so later syncs merge from a current base and meet fewer of the same conflicts.
 
-The daily and sync workflows run from dev, since GitHub runs schedules and dispatches only from workflow files on the default branch, and dev holds `deploy-prototypes.yml` identical to the copy on `prototypes`. The deploy workflow reads two repository secrets: `CLOUDFLARE_API_TOKEN` (Workers Scripts edit on the account, Workers Routes edit and Zone read on `developmentfinance.org`) and `CLOUDFLARE_ACCOUNT_ID`. Without them, previews are skipped and a deploy fails naming the missing secret. `wrangler.jsonc` holds the Worker's name, route and assets settings.
+The daily and sync workflows run from dev, since GitHub runs schedules and dispatches only from workflow files on the default branch, and dev holds `deploy-prototypes.yml` identical to the copy on `prototypes`. The deploy workflow reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from GitHub environments. The deploy job runs in `prototypes`, limited to the `prototypes` branch, with a token that has Workers Scripts edit on the account and Workers Routes edit and Zone read on `developmentfinance.org`. The preview job runs in `prototypes-preview` with a token that has Workers Scripts edit only. A Cloudflare token cannot be limited to preview uploads, so the preview token can also deploy the Worker. An environment without its own secrets reads the repository-level ones. Without any, previews are skipped and a deploy fails naming the missing secret. `wrangler.jsonc` holds the Worker's name, route and assets settings.
 
 ## SDK versions
 

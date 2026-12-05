@@ -1,0 +1,3 @@
+# Makes prototypes/ its own pnpm workspace, so an install here reads this
+# directory's lockfile and .npmrc and ignores the repository root's
+# pnpm-workspace.yaml.
