@@ -11,7 +11,7 @@
 # Both stages pin node:24-slim to its multi-arch index digest, which resolves
 # to the amd64 image on CI and the arm64 image on an Apple silicon Mac.
 # node:24-slim
-FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS builder
+FROM node:25-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS builder
 
 WORKDIR /app
 
@@ -63,7 +63,7 @@ RUN pnpm run build:check-library-shares
 RUN pnpm run build:backfill-card-cites
 
 # node:24-slim
-FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS runtime
+FROM node:25-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS runtime
 
 # node:24-slim already ships a `node` user at UID 1000, so let useradd pick
 # a free system UID rather than asking for one that is taken.
