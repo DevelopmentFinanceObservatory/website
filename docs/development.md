@@ -4,7 +4,7 @@ Next.js 16 (App Router, Turbopack) + TypeScript + SCSS modules.
 
 ## Run locally
 
-Needs Node 22.18 or newer (CI and the container use Node 24). The database
+Needs Node 22.18 or newer (CI and the container use Node 26). The database
 scripts and `pnpm test` run `.ts` files directly, which older Node
 versions refuse. `just doctor` checks the version.
 

@@ -35,9 +35,9 @@ installs, build output, `.git`, `.claude`, env files, `docs/` and
 `scripts/`, `motion-kit/` and `e2e/` stay in it, because `next build`
 type-checks every file `tsconfig.json` includes.
 
-- Both stages start from `node:24-slim` pinned to its multi-arch index
+- Both stages start from `node:26-slim` pinned to its multi-arch index
   digest. Take a new digest from the `Digest` line of
-  `docker buildx imagetools inspect node:24-slim`. A digest from
+  `docker buildx imagetools inspect node:26-slim`. A digest from
   `docker images --digests` names one platform's image and fails on the
   other.
 - The builder installs the pnpm version in `package.json`'s

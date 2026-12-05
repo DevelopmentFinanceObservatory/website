@@ -8,10 +8,10 @@
 #
 #   docker buildx build -f deploy/Dockerfile -t <image> .
 
-# Both stages pin node:24-slim to its multi-arch index digest, which resolves
+# Both stages pin node:26-slim to its multi-arch index digest, which resolves
 # to the amd64 image on CI and the arm64 image on an Apple silicon Mac.
-# node:24-slim
-FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS builder
+# node:26-slim
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS builder
 
 WORKDIR /app
 
@@ -62,10 +62,10 @@ RUN pnpm run build:check-library-shares
 # same reason.
 RUN pnpm run build:backfill-card-cites
 
-# node:24-slim
-FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS runtime
+# node:26-slim
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime
 
-# node:24-slim already ships a `node` user at UID 1000, so let useradd pick
+# node:26-slim already ships a `node` user at UID 1000, so let useradd pick
 # a free system UID rather than asking for one that is taken.
 RUN groupadd --system app \
     && useradd --system --gid app --home-dir /app --no-create-home app
