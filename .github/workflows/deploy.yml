@@ -1,8 +1,8 @@
 name: Deploy
 
-# Auto-deploys on every push to dev that touches the website image's
-# inputs: the app source, its manifest/lockfile, deploy/Dockerfile, or the
-# deploy workflows themselves. prototypes/ is not among them and ships from
+# Runs ci.yml on every push to dev, then deploys once it passes, when the
+# push touches anything outside prototypes/ and deploy-prototypes.yml, the
+# paths deploy-prod.yml ignores. prototypes/ ships from
 # deploy-prototypes.yml. The steps live in build-migrate-deploy.yml,
 # which deploy-prod.yml also runs, so dev exercises exactly the steps
 # production runs. The deploy goes to the `dev` GitHub Environment, which
@@ -13,38 +13,36 @@ on:
     branches: [dev]
   workflow_dispatch: {}
 
-concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
 jobs:
+  # ci.yml runs with the contents: read grant above and needs no secrets.
+  ci:
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
+
   changes:
     runs-on: ubuntu-latest
     outputs:
       website: ${{ steps.filter.outputs.website }}
       environment: ${{ steps.env.outputs.environment }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
-      - uses: dorny/paths-filter@v4
+      # `every` makes a file count only when it matches all three patterns,
+      # so `website` is true when the push changes any file outside the two
+      # excluded paths. With the default `some`, '**' alone would match.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
+          predicate-quantifier: every
           filters: |
             website:
-              - 'src/**'
-              - 'public/**'
-              - 'db/**'
-              - 'drizzle.config.ts'
-              - 'package.json'
-              - 'pnpm-lock.yaml'
-              - 'next.config.*'
-              - 'tsconfig.json'
-              - 'deploy/Dockerfile'
-              - '.github/workflows/deploy.yml'
-              - '.github/workflows/build-migrate-deploy.yml'
+              - '**'
+              - '!prototypes/**'
+              - '!.github/workflows/deploy-prototypes.yml'
 
       # dev is the only branch that deploys. REF_NAME is read through
       # env: rather than interpolated into the script, so a branch name
@@ -63,14 +61,22 @@ jobs:
             ;;
           esac
 
+  # A manual dispatch always deploys. It has no push range, so paths-filter
+  # would compare the last commit alone and could skip the deploy.
   deploy:
-    needs: changes
-    if: needs.changes.outputs.website == 'true'
+    needs: [ci, changes]
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.website == 'true'
+    # One deploy runs at a time, and a newer push replaces a deploy still
+    # waiting. The concurrency sits on this job so CI runs for every push
+    # without waiting on a deploy.
+    concurrency:
+      group: deploy-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
-    uses: ./.github/workflows/build-migrate-deploy.yml
+    uses: ./.github/workflows/build-migrate-deploy.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
     # A called workflow sees no secrets, its environment's included, without this.
-    secrets: inherit
+    secrets: inherit  # zizmor: ignore[secrets-inherit] the environment's secrets reach the called workflow only this way
     with:
       environment: ${{ needs.changes.outputs.environment }}

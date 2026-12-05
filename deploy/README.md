@@ -3,7 +3,8 @@
 GitHub Actions in this repo builds the `dfo-website` image (the Next.js app
 in standalone output mode) and swaps it onto an existing Cloud Run service.
 It never creates or reconfigures a service. `deploy.yml` deploys dev
-on every push to `dev` that touches the image's inputs. `deploy-prod.yml`
+on every push to `dev` that changes a file outside `prototypes/` and
+`deploy-prototypes.yml`, once `ci.yml` passes on that commit. `deploy-prod.yml`
 deploys production on every push to `main` (or a manual dispatch from
 `main`). Both call `build-migrate-deploy.yml`, so dev and production run
 the same build, migration and deploy steps against their own GitHub
@@ -25,6 +26,27 @@ ${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/dfo-website:<tag>
 environment builds into its own Artifact Registry repo (`AR_REPO` in its
 GitHub Environment), and the migration Job and service are pointed at the
 pushed image's digest rather than the tag.
+
+## Image build
+
+`deploy/Dockerfile` builds from the repository root. `.dockerignore` keeps
+installs, build output, `.git`, `.claude`, env files, `docs/` and
+`prototypes/` out of the build context, which comes to about 30 MB.
+`scripts/`, `motion-kit/` and `e2e/` stay in it, because `next build`
+type-checks every file `tsconfig.json` includes.
+
+- Both stages start from `node:24-slim` pinned to its multi-arch index
+  digest. Take a new digest from the `Digest` line of
+  `docker buildx imagetools inspect node:24-slim`. A digest from
+  `docker images --digests` names one platform's image and fails on the
+  other.
+- The builder installs the pnpm version in `package.json`'s
+  `packageManager` field, and copies `pnpm-workspace.yaml` beside the
+  lockfile so the frozen install applies its overrides and build-script
+  settings.
+- `build-migrate-deploy.yml` reads and writes the layer cache in the
+  GitHub Actions cache under the `dfo-website` scope, with `mode=max` so
+  the dependency install layer is reused when only source files change.
 
 ## Schema migrations
 
