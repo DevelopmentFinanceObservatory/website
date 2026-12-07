@@ -29,8 +29,12 @@ demo-pack
 .pr-body-backup
 **/.DS_Store
 
-# Secrets. The build reads no env file.
+# Secrets. The build reads no env file. google-github-actions/auth writes
+# gha-creds-*.json to the workspace root before the image builds, and the
+# builder's `COPY . .` would carry it into a layer the GitHub Actions cache
+# exports.
 .env*
+gha-creds-*.json
 
 # Parts of the repository the image does not build
 prototypes
