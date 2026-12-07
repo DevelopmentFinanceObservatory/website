@@ -2,7 +2,7 @@
   "name": "dfo-website",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "pnpm@10.5.2",
+  "packageManager": "pnpm@10.34.9",
   "engines": {
     "node": ">=22.18"
   },
@@ -24,11 +24,11 @@
     "optimize:svg": "svgo -f src/assets -r",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "node db/migrate-local.ts",
-    "build:migrate": "esbuild db/migrate.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/migrate.cjs --external:pg-native",
-    "build:export-events": "esbuild db/export-events.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/export-events.cjs --external:pg-native",
-    "build:migrate-shares": "esbuild db/migrate-shares.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/migrate-shares.cjs --external:pg-native",
-    "build:check-library-shares": "esbuild db/check-library-shares.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/check-library-shares.cjs --external:pg-native",
-    "build:backfill-card-cites": "esbuild db/backfill-card-cites.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/backfill-card-cites.cjs --external:pg-native"
+    "build:migrate": "esbuild db/migrate.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/migrate.cjs --external:pg-native",
+    "build:export-events": "esbuild db/export-events.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/export-events.cjs --external:pg-native",
+    "build:migrate-shares": "esbuild db/migrate-shares.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/migrate-shares.cjs --external:pg-native",
+    "build:check-library-shares": "esbuild db/check-library-shares.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/check-library-shares.cjs --external:pg-native",
+    "build:backfill-card-cites": "esbuild db/backfill-card-cites.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/backfill-card-cites.cjs --external:pg-native"
   },
   "dependencies": {
     "@aws-sdk/client-sesv2": "3.1150.0",
@@ -39,7 +39,7 @@
     "@fontsource/outfit": "^5.3.0",
     "@fumadocs/local-md": "0.5.1",
     "@google-cloud/bigquery": "^9.4.0",
-    "@google-cloud/cloud-sql-connector": "^1.12.1",
+    "@google-cloud/cloud-sql-connector": "^1.13.1",
     "@radix-ui/react-dialog": "^1.1.23",
     "@radix-ui/react-dropdown-menu": "^2.1.24",
     "@radix-ui/react-popover": "^1.1.23",
@@ -98,10 +98,5 @@
     "svgo": "^4.0.2",
     "tailwindcss": "4.3.5",
     "typescript": "^5"
-  },
-  "pnpm": {
-    "ignoredBuiltDependencies": [
-      "free-email-domains"
-    ]
   }
 }
