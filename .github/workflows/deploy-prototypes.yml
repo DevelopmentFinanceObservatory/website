@@ -17,8 +17,7 @@ name: Deploy prototypes
 #
 # A push to `prototypes` that touches prototypes/, src/, the root manifest or
 # this file deploys to the production route, as does a dispatch on
-# `prototypes`. There is no approval gate. A Cloudflare token cannot be limited
-# to preview uploads, so any branch in this repository can deploy with it.
+# `prototypes`. There is no approval gate.
 #
 # A pull request into `prototypes` builds and, when the secrets exist, uploads
 # a preview version under the alias pr-<number>. Draft pull requests skip, as
@@ -29,11 +28,23 @@ name: Deploy prototypes
 # freshness is `pending`, the build reads again for at most the dispatch's
 # pending_bound_s seconds; pushes and pull requests take what DFO serves.
 #
-# Repository secrets (Settings > Secrets and variables > Actions):
-#   CLOUDFLARE_API_TOKEN  with Account > Workers Scripts > Edit, Zone > Workers
-#                         Routes > Edit and Zone > Zone > Read, the zone
-#                         resources limited to developmentfinance.org.
-#   CLOUDFLARE_ACCOUNT_ID the account that owns the zone and the Worker.
+# The deploy job runs in the `prototypes` environment and the preview job in
+# `prototypes-preview`. Each reads CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID (the account that owns the zone and the Worker) from
+# its environment, or from the repository when the environment has none.
+#   prototypes          A token with Account > Workers Scripts > Edit, Zone >
+#                       Workers Routes > Edit and Zone > Zone > Read, the zone
+#                       resources limited to developmentfinance.org. With the
+#                       environment's deployment branches limited to
+#                       `prototypes`, only that branch can read it.
+#   prototypes-preview  A token with Account > Workers Scripts > Edit only. A
+#                       Cloudflare token cannot be limited to preview uploads,
+#                       so this one can also deploy the Worker to the live
+#                       route. Any branch with a pull request into
+#                       `prototypes` can read it.
+# Until a repository admin creates both environments, limits `prototypes` to
+# its branch, gives each environment its own secrets and deletes the
+# repository-level ones, every branch can read the deploy token.
 
 # A dispatch that passes dispatch_id carries it in its run name, in
 # parentheses, so the workflow that dispatched it can find the run. Other runs
@@ -95,13 +106,15 @@ jobs:
         if: github.event.pull_request.draft != true
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v6
-
-            - uses: pnpm/action-setup@v4
-
-            - uses: actions/setup-node@v5
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  node-version: 24
+                  persist-credentials: false
+
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 26
                   cache: pnpm
                   cache-dependency-path: |
                       pnpm-lock.yaml
@@ -118,7 +131,7 @@ jobs:
             # (prototypes/app/debt-thresholds/_data/build.py), whose PEP 723
             # header pins its packages, so the cache follows that file.
             # setup-uv publishes no major tag after v7, so the release is pinned.
-            - uses: astral-sh/setup-uv@v10.4.0
+            - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
               with:
                   cache-dependency-glob: prototypes/app/*/_data/build.py
 
@@ -146,7 +159,7 @@ jobs:
             - run: pnpm check:dist
               working-directory: prototypes
 
-            - uses: actions/upload-artifact@v7
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: prototypes-dist
                   path: prototypes/dist
@@ -156,15 +169,18 @@ jobs:
     preview:
         needs: build
         if: github.event_name == 'pull_request'
+        environment: prototypes-preview
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v6
-
-            - uses: pnpm/action-setup@v4
-
-            - uses: actions/setup-node@v5
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  node-version: 24
+                  persist-credentials: false
+
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 26
                   cache: pnpm
                   cache-dependency-path: prototypes/pnpm-lock.yaml
 
@@ -186,7 +202,7 @@ jobs:
               working-directory: prototypes
 
             - if: steps.token.outputs.enabled == 'true'
-              uses: actions/download-artifact@v8
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: prototypes-dist
                   path: prototypes/dist
@@ -214,15 +230,18 @@ jobs:
     deploy:
         needs: build
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/prototypes'
+        environment: prototypes
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v6
-
-            - uses: pnpm/action-setup@v4
-
-            - uses: actions/setup-node@v5
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  node-version: 24
+                  persist-credentials: false
+
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 26
                   cache: pnpm
                   cache-dependency-path: prototypes/pnpm-lock.yaml
 
@@ -232,7 +251,7 @@ jobs:
               run: |
                   for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
                     if [ -z "${!name}" ]; then
-                      echo "::error::Repository secret $name is not set, so prototypes cannot deploy."
+                      echo "::error::Secret $name is not set in the prototypes environment, so prototypes cannot deploy."
                       exit 1
                     fi
                   done
@@ -240,7 +259,7 @@ jobs:
             - run: pnpm install --frozen-lockfile
               working-directory: prototypes
 
-            - uses: actions/download-artifact@v8
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: prototypes-dist
                   path: prototypes/dist

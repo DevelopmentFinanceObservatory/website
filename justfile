@@ -398,6 +398,19 @@ build:
 studio-replay: build
     pnpm test:studio-replay
 
+# Builds the db/ bundles the Cloud Run Jobs run, then loads each with no
+# environment and checks it names its first required setting
+# (scripts/check-bundles.sh).
+#
+# Build and smoke-test the db/ bundles
+bundles:
+    pnpm build:migrate
+    pnpm build:export-events
+    pnpm build:migrate-shares
+    pnpm build:check-library-shares
+    pnpm build:backfill-card-cites
+    scripts/check-bundles.sh
+
 # Checks vendor/developmentfinance-client.provenance.json against the commit
 # that vendored the tarball (see "API client package" in docs/development.md).
 #
@@ -405,8 +418,20 @@ studio-replay: build
 check-client-provenance:
     pnpm check:client-provenance
 
-# Everything ci.yml runs, in CI's order. Green here means green there.
-check: check-client-provenance lint typecheck test build studio-replay
+# Runs actionlint and zizmor at the versions ci.yml pins, over .github.
+# Needs Docker and uv.
+#
+# Lint the GitHub workflows
+workflow-lint:
+    docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+    uvx zizmor==1.33.1 --offline .github
+
+# ci.yml runs these as parallel jobs, and `just check` runs them one after
+# another. CI also serves the built site and checks the docs URLs, which
+# `just check` skips.
+#
+# Run the CI checks one after another
+check: check-client-provenance lint typecheck test build studio-replay bundles workflow-lint
 
 # ── Container ──────────────────────────────────────────
 
@@ -492,7 +517,8 @@ doctor:
     echo ""
     # ci.yml's pnpm/action-setup and deploy/Dockerfile both pin to package.json's
     # packageManager field, so a local mismatch is worth flagging on its own.
-    want=$(node -p "require('./package.json').packageManager.split('@')[1]")
+    # The field may carry a +sha512 hash after the version.
+    want=$(node -p "require('./package.json').packageManager.split('@')[1].split('+')[0]")
     have=$(pnpm --version 2>/dev/null || true)
     if [ "$have" = "$want" ]; then
         echo "  ok    pnpm $have matches package.json"
