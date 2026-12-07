@@ -35,8 +35,8 @@ phone/tablet on the same network, put the machine's LAN IP in
 The Studio has two layouts: `classic`, with the chat column, and `prompt`,
 with the prompt box over the canvas. `/studio?studio=prompt` or
 `?studio=classic` sets the `studio_variant` session cookie that picks one,
-and a page with no cookie draws `classic`. Shares and gallery items always
-draw `classic`. The cookie picks `prompt` only while `STUDIO_PROMPT_ENABLED`
+and a page with no cookie draws `prompt`. Shares and gallery items always
+draw `classic`. A page draws `prompt` only while `STUDIO_PROMPT_ENABLED`
 is `true`, `1`, `on` or `yes`. Unset or any other value draws `classic` on
 every page. Every `prompt` request carries `hold_removals`, which an older
 harness refuses, so turn the switch on after the harness that accepts
