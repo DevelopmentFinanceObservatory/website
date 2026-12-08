@@ -31,42 +31,61 @@ const call = async ({
         headers: header === null ? {} : { [SIGNATURE_HEADER_NAME]: header },
         body,
     });
-    let expired = 0;
+    const steps: string[] = [];
+    const tasks: (() => Promise<void>)[] = [];
     const response = await handleRevalidate(request, {
         secret: configured ? SECRET : undefined,
         now: () => NOW,
         expire: () => {
-            expired += 1;
+            steps.push('expire');
+        },
+        later: (task) => {
+            tasks.push(task);
+        },
+        settle: async () => {
+            steps.push('settle');
         },
     });
     const json = (await response.json()) as { code?: string };
 
-    return { status: response.status, code: json.code, expired, bodyRead: request.bodyUsed };
+    return {
+        status: response.status,
+        code: json.code,
+        expired: steps.filter((step) => step === 'expire').length,
+        bodyRead: request.bodyUsed,
+        steps,
+        /** Runs what the call left for after its answer. */
+        afterAnswer: () => Promise.all(tasks.map((task) => task())),
+    };
 };
 
-test('a call Sanity signed expires the copy once', async (t) => {
+test('a call Sanity signed expires the copy, and again once the renders under way settle', async (t) => {
     t.mock.method(console, 'info', () => {});
 
-    assert.deepEqual(await call(), { status: 200, code: undefined, expired: 1, bodyRead: true });
+    const { steps, afterAnswer, ...answered } = await call();
+
+    assert.deepEqual(answered, { status: 200, code: undefined, expired: 1, bodyRead: true });
+    await afterAnswer();
+    assert.deepEqual(steps, ['expire', 'settle', 'expire']);
 });
 
 test('without a secret the route does not exist', async () => {
-    assert.deepEqual(await call({ configured: false }), {
-        status: 404,
-        code: 'not_found',
-        expired: 0,
-        bodyRead: false,
-    });
+    const { status, code, expired, bodyRead } = await call({ configured: false });
+
+    assert.deepEqual(
+        { status, code, expired, bodyRead },
+        { status: 404, code: 'not_found', expired: 0, bodyRead: false },
+    );
 });
 
 test('a call with no signature is refused before its body is read', async () => {
     for (const signature of [null, 'not a signature']) {
-        assert.deepEqual(await call({ signature }), {
-            status: 401,
-            code: 'invalid_signature',
-            expired: 0,
-            bodyRead: false,
-        });
+        const { status, code, expired, bodyRead } = await call({ signature });
+
+        assert.deepEqual(
+            { status, code, expired, bodyRead },
+            { status: 401, code: 'invalid_signature', expired: 0, bodyRead: false },
+        );
     }
 });
 
@@ -132,6 +151,7 @@ test(
             expire: () => {
                 expired += 1;
             },
+            later: () => {},
             bodyReadMs: 10,
         });
 

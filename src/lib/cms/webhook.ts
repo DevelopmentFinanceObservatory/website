@@ -23,6 +23,14 @@ export const MAX_SIGNATURE_AGE_MS = 5 * 60_000;
 // open would otherwise keep the request until the platform ends it.
 const BODY_READ_MS = 5_000;
 
+// Next dates a cached entry by when it is stored, so a render that read the
+// old copy before the expiry and stores its page after it leaves the old
+// copy counted as fresh. The copy is expired again this long after the
+// first time: longer than the read's 3-second limit (READ_TIMEOUT_MS in
+// loader.ts) and the render that follows it. A render that takes longer
+// still can keep the old copy for the period.
+const SETTLE_MS = 10_000;
+
 const unsigned = (): Response =>
     problem({
         status: 401,
@@ -49,17 +57,24 @@ type RevalidateDeps = {
     expire: () => void;
     /** How long the body may take to arrive, in milliseconds. */
     bodyReadMs?: number;
+    /** Runs a task after the answer, as Next's `after` does. */
+    later: (task: () => Promise<void>) => void;
+    /** Waits before the second expiry, SETTLE_MS unless a test sets it. */
+    settle?: () => Promise<void>;
 };
+
+const wait = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
 
 /**
  * Answers a call to POST /api/cms/revalidate. Without a secret the route
  * does not exist. A call is refused before its body is read when it carries
  * no signature, after at most MAX_WEBHOOK_BODY bytes when it is larger, and
- * after `bodyReadMs` when its body does not end.
+ * after `bodyReadMs` when its body does not end. A signed call expires the
+ * copy, and again after `settle`, once it is answered.
  */
 export const handleRevalidate = async (
     request: Request,
-    { secret, now, expire, bodyReadMs = BODY_READ_MS }: RevalidateDeps,
+    { secret, now, expire, later, bodyReadMs = BODY_READ_MS, settle = wait }: RevalidateDeps,
 ): Promise<Response> => {
     if (!secret) {
         return notFoundProblem(REVALIDATE_PATH);
@@ -96,8 +111,16 @@ export const handleRevalidate = async (
         return unsigned();
     }
 
+    // Each correctly signed call expires the copy, a retry of a delivered
+    // call included. A retry costs up to two more renders of each page that
+    // is visited, so calls are not told apart by Sanity's idempotency-key.
     expire();
     console.info(JSON.stringify({ severity: 'INFO', event: 'cms.revalidate' }));
+    later(async () => {
+        await settle();
+        expire();
+        console.info(JSON.stringify({ severity: 'INFO', event: 'cms.revalidate.again' }));
+    });
 
     return Response.json({ revalidated: true }, { headers: { 'Cache-Control': 'no-store' } });
 };
