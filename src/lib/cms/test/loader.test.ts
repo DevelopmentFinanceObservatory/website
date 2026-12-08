@@ -163,6 +163,30 @@ test('a cached read older than two minutes is read again before a render uses it
     assert.equal(fetchMock.mock.callCount(), 2);
 });
 
+test('renders that find the same old read wait on one read again', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'] });
+
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => answer(edited));
+
+    await loadSiteCopy();
+    t.mock.timers.tick(121_000);
+    await Promise.all([loadSiteCopy(), loadSiteCopy(), loadSiteCopy()]);
+    assert.equal(fetchMock.mock.callCount(), 2);
+});
+
+test('a build uses the cached read whatever its age', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'] });
+
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => answer(edited));
+
+    await loadSiteCopy();
+    t.mock.timers.tick(121_000);
+    process.env.NEXT_PHASE = 'phase-production-build';
+    t.after(() => delete process.env.NEXT_PHASE);
+    await loadSiteCopy();
+    assert.equal(fetchMock.mock.callCount(), 1);
+});
+
 test('the CMS is off unless the project id is one Sanity could have issued', () => {
     assert.equal(cmsConfig({}), null);
     assert.equal(cmsConfig({ SANITY_PROJECT_ID: ' ' }), null);

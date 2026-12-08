@@ -28,6 +28,7 @@
 import 'server-only';
 
 import { unstable_cache } from 'next/cache.js';
+import { PHASE_PRODUCTION_BUILD } from 'next/constants.js';
 import { cache } from 'react';
 
 import { DEFAULTS, parseSiteCopy, SITE_COPY_QUERY, type SiteCopy } from './content.ts';
@@ -101,6 +102,13 @@ let lastGood: SiteCopy | null = null;
  * would leave the cache without an entry and the render without the tag and
  * the period: `null` (the CMS is off) asks nothing, and a failure is logged
  * here and stored as `failed`.
+ *
+ * The catch also takes an error Next throws to steer a render, which Next's
+ * guide hands back with `unstable_rethrow`. None reaches it: inside
+ * `unstable_cache` Next does not stop a render for a fetch, and loadSiteCopy
+ * reads again outside it only in a render on a server (`building`). Next's
+ * `unstable_rethrow` comes from next/navigation, which the webhook's route
+ * cannot load, and the build fails on it.
  */
 const readCopy = async (url: string | null): Promise<Read> => {
     if (url === null) {
@@ -141,6 +149,24 @@ const cachedRead = unstable_cache(readCopy, ['cms-site-copy'], {
     tags: [CMS_TAG],
 });
 
+// Whether `next build` is rendering. A build is handed a read of any age
+// from the cache an earlier build left, and a fetch outside the cache there
+// marks the page dynamic. The pages a build renders are past `expireTime`
+// when a server starts, so they render again before their first answer.
+const building = (): boolean => process.env.NEXT_PHASE === PHASE_PRODUCTION_BUILD;
+
+// The read again of an old entry that is under way, which renders that
+// start together share. Next also refreshes the entry behind each of them,
+// so a number of renders that find an old entry together ask Sanity one
+// more time than their number, and wait up to READ_TIMEOUT_MS while Sanity
+// is slow.
+let reading: Promise<Read> | null = null;
+
+const readAgain = (url: string | null): Promise<Read> =>
+    (reading ??= readCopy(url).finally(() => {
+        reading = null;
+    }));
+
 /**
  * The site's copy. Resolves on every path and never throws. `cache` makes
  * the header, the footer and the page of one render share a single call.
@@ -152,8 +178,8 @@ export const loadSiteCopy = cache(async (): Promise<SiteCopy> => {
 
     // A dynamic render is handed a cached read of any age, so an old one is
     // read again before the render goes on.
-    if (read.state !== 'off' && Date.now() - read.at > MAX_READ_AGE_MS) {
-        read = await readCopy(url);
+    if (!building() && read.state !== 'off' && Date.now() - read.at > MAX_READ_AGE_MS) {
+        read = await readAgain(url);
     }
 
     if (read.state === 'off') {
