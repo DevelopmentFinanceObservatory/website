@@ -1,25 +1,13 @@
 import Link from 'next/link';
 import type { ComponentPropsWithRef } from 'react';
 
-import { DEFAULTS, isLibraryHref } from '@/lib/cms/content';
 import { siteHref } from '@/lib/site';
 
-// The pages the site's own navigation leads to. They are static, so the
-// router may prefetch them, as it does the docs pages. Any other path is one
-// an editor typed, which may be a page that reads the database or the graph
-// on every render, and a prefetch would render it for each visitor who
-// scrolls its link into view.
-const PREFETCHED: ReadonlySet<string> = new Set(
-    [
-        ...DEFAULTS.nav.groups.flatMap((group) => group.links),
-        ...DEFAULTS.nav.buttons,
-        ...DEFAULTS.nav.legal,
-    ]
-        .map((entry) => entry.href)
-        .filter((href) => href.startsWith('/') && !isLibraryHref(href)),
-);
-
-const prefetched = (href: string): boolean => PREFETCHED.has(href) || href.startsWith('/docs');
+// The docs pages are static, so the router may prefetch them. Any other
+// path may render on every request, as /data, /data/sources and /studio do,
+// and a prefetch would render it for each visitor who scrolls its link into
+// view (AGENTS.md, "Traps"), so the router fetches it on the click.
+const prefetched = (href: string): boolean => href === '/docs' || href.startsWith('/docs/');
 
 type CmsLinkProps = Omit<ComponentPropsWithRef<'a'>, 'href'> & { href: string };
 

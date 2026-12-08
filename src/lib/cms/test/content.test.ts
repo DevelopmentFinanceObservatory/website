@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { documents } from '../../../../scripts/cms-seed.ts';
-import { DEFAULTS, isLibraryHref, LIMITS, parseSiteCopy, SITE_COPY_QUERY } from '../content.ts';
+import { SITE_ORIGIN } from '../../site.ts';
+import {
+    DEFAULTS,
+    isLibraryHref,
+    LIMITS,
+    parseSiteCopy,
+    SITE_COPY_QUERY,
+    sitePathOf,
+} from '../content.ts';
 
 /** The home page's hero as read from a hero module that holds `fields`. */
 const heroOf = (fields: Record<string, unknown>) =>
@@ -81,6 +89,8 @@ test('the credit needs a label and an address a browser may open', () => {
         { label: 'ONE Data', href: 'https:evil.example' },
         { label: 'ONE Data', href: 'https://user:secret@data.one.org' },
         { label: 'ONE Data', href: 'mailto:data@one.org' },
+        // The credit shows while the Library is closed.
+        { label: 'ONE Data', href: `${SITE_ORIGIN}/library` },
         { label: 'ONE Data', href: `https://data.one.org/${'x'.repeat(LIMITS.href)}` },
         { label: 'x'.repeat(LIMITS.label + 1), href: 'https://data.one.org' },
         { label: '', href: 'https://data.one.org' },
@@ -100,10 +110,13 @@ test('the funder statement keeps its links and drops an address that is no link'
                     { text: 'ONE Data', marks: ['k1'] },
                     { text: ' and ', marks: ['strong'] },
                     { text: 'someone', marks: ['k2'] },
+                    { text: ' in the Library', marks: ['k3'] },
                 ],
                 [
                     { _key: 'k1', _type: 'link', href: 'https://data.one.org' },
                     { _key: 'k2', _type: 'link', href: 'javascript:alert(1)' },
+                    // The footer shows while the Library is closed.
+                    { _key: 'k3', _type: 'link', href: `${SITE_ORIGIN}/library` },
                 ],
             ),
             block([{ text: 'Second paragraph.' }]),
@@ -113,6 +126,7 @@ test('the funder statement keeps its links and drops an address that is no link'
             { text: 'ONE Data', href: 'https://data.one.org' },
             { text: ' and ' },
             { text: 'someone' },
+            { text: ' in the Library' },
             { text: ' ' },
             { text: 'Second paragraph.' },
         ],
@@ -222,15 +236,10 @@ test('a label, an introduction or a title past its limit keeps the default', () 
     assert.equal(copy.contactLabel, DEFAULTS.contactLabel);
 });
 
-test('the hero button leads to an anchor, a path or an address, and nothing else', () => {
+test('the hero button leads to an anchor or a path, and nothing else', () => {
     const target = (scrollHref: unknown) => heroOf({ scrollHref }).scrollHref;
 
-    for (const kept of [
-        '#content',
-        '/data',
-        '/data/sources?x=a%20b',
-        'https://data.one.org/report',
-    ]) {
+    for (const kept of ['#content', '/data', '/data/sources?x=a%20b']) {
         assert.equal(target(kept), kept);
     }
 
@@ -245,6 +254,8 @@ test('the hero button leads to an anchor, a path or an address, and nothing else
         '/data/%2e%2e/library',
         '/./library',
         '/%6cibrary',
+        // Another website opens in a new tab, under a downward arrow.
+        'https://data.one.org/report',
         'javascript:alert(1)',
         7,
     ]) {
@@ -318,19 +329,33 @@ test('the navigation is read as groups of links, and a group or a link that is n
     assert.deepEqual(nav.legal, DEFAULTS.nav.legal);
 });
 
-test('the header takes two groups, the footer four, and no group leaves the defaults', () => {
-    const group = (label: string) => ({ label, header: true, links: [page('A page', '/about')] });
+test('the header takes the first two groups it shows a link of, the footer four, and no group leaves the defaults', () => {
+    const group = (label: string, entry = page('A page', '/about', true)) => ({
+        label,
+        header: true,
+        links: [entry],
+    });
     const { groups } = parseSiteCopy({
-        navigation: { groups: ['One', 'Two', 'Three', 'Four', 'Five'].map(group) },
+        navigation: {
+            groups: [
+                group('One'),
+                // Marked for the header with no link marked for it, or with
+                // only the Library, which the header leaves out.
+                group('Unmarked', page('A page', '/about')),
+                group('Library', page('Library', '/library', true)),
+                group('Two'),
+                group('Three'),
+            ],
+        },
     }).nav;
 
     assert.deepEqual(
         groups.map(({ label, header }) => [label, header]),
         [
             ['One', true],
+            ['Unmarked', false],
+            ['Library', false],
             ['Two', true],
-            ['Three', false],
-            ['Four', false],
         ],
     );
 
@@ -386,6 +411,19 @@ test('each place a link sits has its own bounds', () => {
     assert.equal(nav.legal.length, LIMITS.legalLinks);
 });
 
+test('an address names a page of the site by its path alone', () => {
+    for (const [href, page] of [
+        ['/about#team', '/about'],
+        ['/data?country=KE', '/data'],
+        [`${SITE_ORIGIN}/about?x=1#team`, '/about'],
+        ['https://data.one.org/about', null],
+        ['mailto:data@one.org', null],
+        ['#content', null],
+    ] as const) {
+        assert.equal(sitePathOf(href), page, href);
+    }
+});
+
 test('a link to the Library is read in a group and nowhere else', () => {
     for (const [href, library] of [
         ['/library', true],
@@ -394,6 +432,14 @@ test('a link to the Library is read in a group and nowhere else', () => {
         ['/library#top', true],
         ['/library-notes', false],
         ['/data', false],
+        // A full address on the site's host leads to the same page.
+        [`${SITE_ORIGIN}/library`, true],
+        [`${SITE_ORIGIN}/library/an-artifact?type=chart`, true],
+        [`${SITE_ORIGIN.replace('://', '://www.')}/library`, true],
+        [`${SITE_ORIGIN}/%6cibrary`, true],
+        [`${SITE_ORIGIN}./library`, true],
+        [`${SITE_ORIGIN}/data`, false],
+        ['https://example.org/library', false],
     ] as const) {
         assert.equal(isLibraryHref(href), library, href);
     }

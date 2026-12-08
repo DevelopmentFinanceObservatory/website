@@ -1,6 +1,6 @@
 import { defineArrayMember, defineField, defineType } from 'sanity';
 
-import { attributionLength, email, filled, LIMITS, website } from './limits';
+import { attributionLength, email, filled, LIMITS, websiteNotLibrary } from './limits';
 
 export const siteSettings = defineType({
     name: 'siteSettings',
@@ -31,7 +31,8 @@ export const siteSettings = defineType({
                                         name: 'href',
                                         title: 'Address',
                                         type: 'url',
-                                        validation: (rule) => rule.required().custom(website),
+                                        validation: (rule) =>
+                                            rule.required().custom(websiteNotLibrary),
                                     }),
                                 ],
                             },

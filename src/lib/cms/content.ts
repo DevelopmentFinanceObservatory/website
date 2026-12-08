@@ -18,7 +18,7 @@ export type HeroCopy = {
     phoneLines: string[];
     description: string;
     scrollLabel: string;
-    /** Where the button leads: an anchor of the page, a path, or an address. */
+    /** Where the button leads: an anchor of the page or a path of the site. */
     scrollHref: string;
     credit: { label: string; href: string };
 };
@@ -234,6 +234,14 @@ export const link = (value: unknown): string | null => {
     return username === '' && password === '' ? address : null;
 };
 
+/** An https address that does not lead to the Library, for a link that
+ *  shows whether the Library is open or not (isLibraryHref). */
+export const outward = (value: unknown): string | null => {
+    const address = link(value);
+
+    return address && !isLibraryHref(address) ? address : null;
+};
+
 /** The headline's lines, or null unless there are 1 to `maxLines` of them and
  *  each is 1 to `maxLength` characters. */
 const lines = (value: unknown, maxLines: number, maxLength: number): string[] | null => {
@@ -246,10 +254,11 @@ const lines = (value: unknown, maxLines: number, maxLength: number): string[] | 
     return read.every((line) => line !== null) ? read : null;
 };
 
-/** Where the hero's button may lead: an anchor of the page, a path of the
- *  site other than the Library, or an https address. */
+/** Where the hero's button may lead: an anchor of the page or a path of the
+ *  site other than the Library. The button draws a downward arrow, which
+ *  does not fit a link that opens another website in a new tab. */
 export const target = (value: unknown): string | null => {
-    const read = anchor(value) ?? path(value) ?? link(value);
+    const read = anchor(value) ?? path(value);
 
     return read && !isLibraryHref(read) ? read : null;
 };
@@ -260,7 +269,7 @@ const hero = (raw: unknown, fallback: HeroCopy): HeroCopy => {
     const fields = record(raw);
     const credit = record(fields.credit);
     const creditLabel = text(credit.label, LIMITS.label);
-    const creditHref = link(credit.href);
+    const creditHref = outward(credit.href);
     const wide = lines(fields.lines, LIMITS.heroLines, LIMITS.heroLine);
 
     return {
@@ -306,13 +315,48 @@ export const anchor = (value: unknown): string | null => {
     return /^#[A-Za-z][\w-]{0,63}$/.test(written) ? written : null;
 };
 
+// The site's own host, which SITE_ORIGIN in src/lib/site.ts also names.
+// content.ts has no imports, so it holds its own copy.
+const SITE_HOST = 'developmentfinance.org';
+
 /**
- * Whether a path leads to the Library, whatever its query or fragment. The
- * Library shows only while LIBRARY_ENABLED is on, which the footer asks the
- * server, so a link to it belongs in a group and nowhere else.
+ * The page of this site an address leads to, without its query or fragment:
+ * the path of a path, the decoded path of an https address on the site's own
+ * host, and null for any other address.
+ */
+export const sitePathOf = (href: string): string | null => {
+    if (href.startsWith('/')) {
+        return href.split(/[?#]/)[0] ?? '';
+    }
+
+    if (!URL.canParse(href)) {
+        return null;
+    }
+
+    const { protocol, hostname, pathname } = new URL(href);
+    // `developmentfinance.org.` names the same host.
+    const host = hostname.replace(/\.$/, '');
+
+    if (protocol !== 'https:' || (host !== SITE_HOST && host !== `www.${SITE_HOST}`)) {
+        return null;
+    }
+
+    // The server decodes `%6c` to `l` before it matches a route.
+    try {
+        return decodeURIComponent(pathname);
+    } catch {
+        return pathname;
+    }
+};
+
+/**
+ * Whether an address leads to the Library, whatever its query or fragment,
+ * written as a path or as a full address on the site's host. The Library
+ * shows only while LIBRARY_ENABLED is on, which the footer asks the server,
+ * so a link to it belongs in a group and nowhere else.
  */
 export const isLibraryHref = (href: string): boolean => {
-    const pathname = href.split(/[?#]/)[0];
+    const pathname = sitePathOf(href);
 
     return pathname === '/library' || (pathname?.startsWith('/library/') ?? false);
 };
@@ -369,7 +413,8 @@ const defaultGroups = (contactEmail: string): NavGroup[] =>
 /**
  * The navigation's groups. A group needs a label and, unless it lists the
  * docs sections, one link. The header takes the first LIMITS.headerGroups
- * groups marked for it. With no group left, the defaults stand.
+ * groups marked for it that hold a link it shows. With no group left, the
+ * defaults stand.
  */
 const navGroups = (raw: unknown, contactEmail: string): NavGroup[] => {
     let headerRoom: number = LIMITS.headerGroups;
@@ -396,7 +441,12 @@ const navGroups = (raw: unknown, contactEmail: string): NavGroup[] => {
         })
         .slice(0, LIMITS.navGroups)
         .map((group) => {
-            const header = group.header && headerRoom > 0;
+            // A group with no link the header shows takes no place there,
+            // since the header leaves it out (navItemsOf in Header.tsx).
+            const shown =
+                group.docs ||
+                group.links.some((entry) => entry.header && !isLibraryHref(entry.href));
+            const header = group.header && shown && headerRoom > 0;
 
             headerRoom -= header ? 1 : 0;
 
@@ -469,7 +519,7 @@ const attribution = (raw: unknown): Span[] | null => {
         const hrefs = new Map<unknown, string>();
 
         for (const def of Array.isArray(block.markDefs) ? block.markDefs.map(record) : []) {
-            const href = def._type === 'link' ? link(def.href) : null;
+            const href = def._type === 'link' ? outward(def.href) : null;
 
             if (href) {
                 hrefs.set(def._key, href);

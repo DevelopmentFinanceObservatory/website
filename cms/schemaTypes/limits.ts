@@ -1,6 +1,6 @@
 // The bounds of each field, from the website's own module, so the Studio
 // refuses exactly what the site would not show. content.ts has no imports.
-import { link, LIMITS } from '../../src/lib/cms/content.ts';
+import { link, LIMITS, outward } from '../../src/lib/cms/content.ts';
 
 // The site's own predicates, so the Studio refuses exactly what the site
 // would replace with its default.
@@ -27,3 +27,13 @@ export const website = (value: string | undefined): true | string =>
     value === undefined || link(value) !== null
         ? true
         : `Write a full address that starts with https://, up to ${LIMITS.href} characters.`;
+
+/** A validation for an address of another website on a link that shows
+ *  whether the Library is open or not, as the site's `outward` reads it. */
+export const websiteNotLibrary = (value: string | undefined): true | string => {
+    const valid = website(value);
+
+    return valid !== true || value === undefined || outward(value) !== null
+        ? valid
+        : 'This link shows while the Library is closed, so it cannot lead to the Library.';
+};

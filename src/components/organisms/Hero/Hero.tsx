@@ -24,8 +24,8 @@ type HeroProps = {
     lines: string[];
     /** the phone's own breaking of the same copy; falls back to `lines` */
     phoneLines?: string[];
-    /** the cue under the tagline and where it goes: an anchor of the page,
-     *  a path of the site, or another website (CmsLink) */
+    /** the cue under the tagline and where it goes: an anchor of the page
+     *  or a path of the site (CmsLink) */
     scrollLabel: string;
     scrollHref: string;
     /** the paragraph beside the cue — omitted where the page has none */

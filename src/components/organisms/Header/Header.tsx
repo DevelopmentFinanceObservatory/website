@@ -14,7 +14,7 @@ import Icon from '@/components/atoms/Icon/Icon';
 import AccountMenu from '@/components/molecules/AccountMenu/AccountMenu';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { useSiteNavigate } from '@/hooks/useSiteNavigate';
-import { DEFAULTS, isLibraryHref, type Navigation } from '@/lib/cms/content';
+import { DEFAULTS, isLibraryHref, type Navigation, sitePathOf } from '@/lib/cms/content';
 import { DOCS_MENU } from '@/lib/docs/nav';
 import { IS_SITE, siteHref } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
@@ -51,7 +51,7 @@ const navItemsOf = ({ groups }: Navigation): NavItem[] =>
                 menu: menu.map(({ key, label, href }) => ({ key, label, href })),
                 paths: group.docs
                     ? ['/docs']
-                    : menu.map((entry) => entry.href).filter((href) => href.startsWith('/')),
+                    : menu.flatMap((entry) => sitePathOf(entry.href) ?? []),
             };
         })
         // A group with no link the header shows would be a label over an
@@ -115,12 +115,31 @@ const Header = ({
         (navItems.find((item) => item.id === id)?.paths ?? []).some(
             (path) => sitePath === path || (sitePath?.startsWith(`${path}/`) ?? false),
         );
+    // Whether a link leads to the page shown, whatever its query or fragment.
+    // An address of another website leads to no page of the site.
+    const isPage = (href: string) => sitePath !== null && sitePathOf(href) === sitePath;
     const navigate = useSiteNavigate();
-    // A button to a path of the site moves within the app. Any other address
-    // opens in a new tab, as a link to it does (CmsLink).
-    const go = (href: string) =>
-        href.startsWith('/') ? navigate(href) : window.open(href, '_blank', 'noopener,noreferrer');
+    // A button to a path of the site moves within the app, and one to a mail
+    // address hands it to the mail app, as the footer's contact button does.
+    // Any other address opens in a new tab, as a link to it does (CmsLink).
+    const go = (href: string) => {
+        if (href.startsWith('/')) {
+            navigate(href);
+        } else if (href.startsWith('mailto:')) {
+            window.location.assign(href);
+        } else {
+            window.open(href, '_blank', 'noopener,noreferrer');
+        }
+    };
     const buttonHrefs = new Set(nav.buttons.map((button) => button.href));
+    // The phone menu lists the buttons first, so a section leaves out the
+    // pages they lead to, and a section left with none is left out.
+    const phoneItems = navItems
+        .map((item) => ({
+            ...item,
+            menu: item.menu.filter((entry) => !buttonHrefs.has(entry.href)),
+        }))
+        .filter((item) => item.menu.length > 0);
 
     const headerRef = useRef<HTMLElement>(null);
     const navRef = useRef<HTMLElement>(null);
@@ -465,13 +484,13 @@ const Header = ({
                             </CmsLink>
                         </DropdownMenu.Item>
                     ))}
-                    {navItems.length > 0 && (
+                    {phoneItems.length > 0 && (
                         <DropdownMenu.Separator className={styles.menuSeparator} />
                     )}
                     {/* The sections as headings, their pages indented
                         under each. A page the buttons above lead to is not
                         repeated here. */}
-                    {navItems.map(({ label, id, menu }) => (
+                    {phoneItems.map(({ label, id, menu }) => (
                         <Fragment key={id}>
                             <button
                                 type="button"
@@ -496,28 +515,26 @@ const Header = ({
                                 inert={openSection !== id}
                             >
                                 <div className={styles.menuSubInner}>
-                                    {menu
-                                        .filter((entry) => !buttonHrefs.has(entry.href))
-                                        .map((entry) => (
-                                            <DropdownMenu.Item
-                                                key={entry.key}
-                                                asChild
-                                                onSelect={() => setMenuInstant(true)}
+                                    {menu.map((entry) => (
+                                        <DropdownMenu.Item
+                                            key={entry.key}
+                                            asChild
+                                            onSelect={() => setMenuInstant(true)}
+                                        >
+                                            <CmsLink
+                                                href={entry.href}
+                                                className={classNames(
+                                                    styles.menuItem,
+                                                    styles.menuItemSub,
+                                                )}
+                                                aria-current={
+                                                    isPage(entry.href) ? 'page' : undefined
+                                                }
                                             >
-                                                <CmsLink
-                                                    href={entry.href}
-                                                    className={classNames(
-                                                        styles.menuItem,
-                                                        styles.menuItemSub,
-                                                    )}
-                                                    aria-current={
-                                                        sitePath === entry.href ? 'page' : undefined
-                                                    }
-                                                >
-                                                    {entry.label}
-                                                </CmsLink>
-                                            </DropdownMenu.Item>
-                                        ))}
+                                                {entry.label}
+                                            </CmsLink>
+                                        </DropdownMenu.Item>
+                                    ))}
                                 </div>
                             </div>
                         </Fragment>
@@ -555,7 +572,7 @@ const Header = ({
                                     href={entry.href}
                                     className={styles.navMenuItem}
                                     style={{ '--i': index } as React.CSSProperties}
-                                    data-current={sitePath === entry.href || undefined}
+                                    data-current={isPage(entry.href) || undefined}
                                     onClick={() => setOpenNav(null)}
                                 >
                                     <span className={styles.navMenuLabel}>{entry.label}</span>

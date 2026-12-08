@@ -21,10 +21,12 @@ const address = (
     }
 
     if (kind === 'url') {
-        return website(href);
-    }
+        const valid = website(href);
 
-    if (path(href) === null) {
+        if (valid !== true) {
+            return valid;
+        }
+    } else if (path(href) === null) {
         return 'Write a path of the site, such as /data/sources.';
     }
 

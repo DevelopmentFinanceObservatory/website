@@ -1,6 +1,6 @@
 import { defineArrayMember, defineField, defineType } from 'sanity';
 
-import { filled, LIMITS, target, website } from '../limits';
+import { filled, LIMITS, target, websiteNotLibrary } from '../limits';
 
 const headline = (
     name: string,
@@ -65,8 +65,7 @@ export const hero = defineType({
         defineField({
             name: 'scrollHref',
             title: 'Button target',
-            description:
-                '#content scrolls to the first section, /data is a page of the site, and https://… is another website.',
+            description: '#content scrolls to the first section, and /data is a page of the site.',
             type: 'string',
             validation: (rule) =>
                 rule
@@ -74,7 +73,7 @@ export const hero = defineType({
                     .custom((href) =>
                         target(href) !== null
                             ? true
-                            : 'Write an anchor such as #content, a path such as /data, or an https:// address. The Library is not a target.',
+                            : 'Write an anchor such as #content or a path such as /data. The Library and other websites are not targets.',
                     ),
         }),
         defineField({
@@ -92,7 +91,7 @@ export const hero = defineType({
                     name: 'href',
                     title: 'Link',
                     type: 'url',
-                    validation: (rule) => rule.required().custom(website),
+                    validation: (rule) => rule.required().custom(websiteNotLibrary),
                 }),
             ],
         }),
