@@ -119,7 +119,7 @@ A field has a length limit where the design has a fixed box. The hero's panel ha
 
 Only the server reads Sanity, so the browser makes no request to it. The dataset is public, so the site holds no token. Three rules bound how old the copy on a page can be, and [How fresh the site is][] has the measurements.
 
-- **With the webhook, the next request.** Sanity calls the site on publish, and the instance it reaches expires its cached read and its rendered pages.
+- **With the webhook, the next request.** Sanity calls the site on publish, and the instance it reaches expires its cached read and its rendered pages, and expires them again ten seconds later. Next dates a cached page by when it is stored, so a render that read the old copy before the first expiry and stored its page after it would keep the old copy as fresh. The second expiry replaces that page.
 - **Without it, three minutes.** The cached read lasts 60 seconds. A prerendered page is fresh for 60 seconds and is served for at most 120 (`expireTime` in `next.config.ts`), and past that it renders before it answers. A page rendered on each request, such as `/data`, reads Sanity again itself when its cached read is older than 120 seconds. An instance the webhook missed therefore shows a publish within three minutes, however long the page went unvisited.
 - **A new instance, its first request.** The pages in the image are older than 120 seconds when an instance starts, so each renders with Sanity's copy before its first answer.
 
@@ -235,10 +235,10 @@ Three documents exist once each in the dataset, and the site reads them by fixed
 The code:
 
 - `src/lib/cms/content.ts` holds the defaults, the limits, the query, and `parseSiteCopy`, which narrows Sanity's answer field by field. Each module has one reader (`hero`, `seo`) that takes the page's defaults.
-- `src/lib/cms/loader.ts` reads and caches the copy (`loadSiteCopy`) with `unstable_cache` and a 3 s timeout, as `src/lib/search/catalogueLoader.ts` reads the catalogue. Every render goes through the cached read, whether the CMS is on, off, or failing, so every page carries the cache tag and the period. A render that is handed a cached read older than 120 seconds reads Sanity again before it goes on.
+- `src/lib/cms/loader.ts` reads and caches the copy (`loadSiteCopy`) with `unstable_cache` and a 3 s timeout, as `src/lib/search/catalogueLoader.ts` reads the catalogue. Every render goes through the cached read, whether the CMS is on, off, or failing, so every page carries the cache tag and the period. A render on a server that is handed a cached read older than 120 seconds reads Sanity again before it goes on. A build does not, since its cache can hold an earlier build's read, and a read outside the cache there marks the page dynamic.
 - `next.config.ts` sets `expireTime` to 120 seconds, so a prerendered page older than that renders before it answers.
 - `src/lib/cms/webhook.ts`, behind `src/app/api/cms/revalidate/route.ts`, takes Sanity's webhook. It refuses a call with no signature or one signed more than five minutes from the present, reads at most 10 kB within five seconds, checks the signature with `@sanity/webhook`, and expires the `cms` cache tag.
-- `SiteHeader` and `SiteFooter` are server components that load the copy and pass it to `Header` and `Footer`. An editor adds, removes, reorders, and relabels links and sets where each leads: a path of the site, another website, or the contact email. A path is refused when it holds a `.` or `..` segment or a percent-encoded character, since the browser or the server would read it as another path, as `/data/../library` is. `CmsLink` draws every such link, with router prefetch off for a path an editor typed.
+- `SiteHeader` and `SiteFooter` are server components that load the copy and pass it to `Header` and `Footer`. An editor adds, removes, reorders, and relabels links and sets where each leads: a path of the site, another website, or the contact email. A link to the Library, as a path or as a full address on the site's host, shows in a group only. A path is refused when it holds a `.` or `..` segment or a percent-encoded character, since the browser or the server would read it as another path, as `/data/../library` is. `CmsLink` draws every such link, with router prefetch on for the docs pages only, since `/data`, `/data/sources`, and `/studio` render on each request.
 - Three things stay in the components. A group marked as documentation lists the docs corpus's own sections. A link to `/library` is read only inside a group, and shows only in the footer while `LIBRARY_ENABLED` is on. "Privacy settings" is a button of the consent banner.
 - `cms/` is the Studio. `schemaTypes/` holds the three documents and `schemaTypes/modules/` the modules. The structure lists the three documents and offers no way to create, duplicate, or delete one.
 - `scripts/cms-seed.ts` prints the defaults as Sanity documents for `sanity dataset import`.
@@ -249,20 +249,20 @@ The code:
 
 - **What.** One GROQ query returns all three documents, with `perspective=published`.
 - **When.** A page render calls `loadSiteCopy`. The answer is cached for 60 seconds under the tag `cms`. A prerendered page is fresh for the same period, is served from the cache while it renders again for up to 120 seconds, and past that renders before it answers. A page rendered on each request is handed the cached read whatever its age, so `loadSiteCopy` reads again when that read is older than 120 seconds. An instance with a warm cache asks Sanity about once a minute.
-- **Revalidation.** Sanity's webhook fires on create, update, and delete of the three document types and calls `POST /api/cms/revalidate`. The route verifies the signature and expires the tag. The next render reads Sanity again.
+- **Revalidation.** Sanity's webhook fires on create, update, and delete of the three document types and calls `POST /api/cms/revalidate`. The route verifies the signature, expires the tag, answers, and expires the tag again ten seconds later. The next render reads Sanity again.
 - **Which host.** The read goes to the live API (`<project>.api.sanity.io`). The API CDN can answer with the document as it was before the publish that fired the webhook.
 
 ### How fresh the site is
 
 Each row is one measurement on `next build` and `next start` locally, with one instance.
 
-| Path                                                                                        | Result                                                                                                   |
-| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Publish with the webhook                                                                    | The first request after the webhook showed the new copy, rendered in 133 ms.                             |
-| Publish with no webhook, and no request for the page in 130 s                               | The first request showed the new copy, rendered before the answer in 179 ms.                             |
-| Publish with no webhook, and a request for the page 85 s later                              | That request was served the old page from the cache in 18 ms. The request 4 s later showed the new copy. |
-| Publish with no webhook, and no request in 130 s for `/data`, which renders on each request | The first request showed the new copy, in 154 ms.                                                        |
-| A build with no Sanity variables, started with them set more than 120 s after it            | The first request showed Sanity's copy, rendered before the answer in 293 ms.                            |
+| Path                                                                                        | Result                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Publish with the webhook                                                                    | The route answered in 16 ms, and the first request after it showed the new copy, rendered in 312 ms. The second expiry ran ten seconds later, and the next request rendered the page again, in 137 ms. |
+| Publish with no webhook, and no request for the page in 130 s                               | The first request showed the new copy, rendered before the answer in 179 ms.                                                                                                                           |
+| Publish with no webhook, and a request for the page 85 s later                              | That request was served the old page from the cache in 18 ms. The request 4 s later showed the new copy.                                                                                               |
+| Publish with no webhook, and no request in 130 s for `/data`, which renders on each request | The first request showed the new copy, in 154 ms.                                                                                                                                                      |
+| A build with no Sanity variables, started with them set more than 120 s after it            | The first request showed Sanity's copy, rendered before the answer in 293 ms.                                                                                                                          |
 
 - **The three-minute bound.** With no webhook, a page rendered just before the cached read expires holds copy up to 60 seconds old, and is served for up to 120 seconds more. Past that it renders before it answers, and that render reads Sanity again. The bound is derived from those periods. The rows above measure the two sides of the 120 seconds.
 - **A draft.** The site asks for published documents, and the public API returns no drafts, so a draft never shows.
@@ -281,12 +281,13 @@ Each row is one measurement on `next build` and `next start` locally, with one i
 | Sanity answers an error or times out (3 s)                       | The last copy this instance read. Before its first good read, the built-in copy.                                                        |
 | Sanity is down during the build                                  | The build passes and prerenders the built-in copy.                                                                                      |
 | An address is not an `https` address or a path of the site       | In the funder statement the words show as plain text. A menu link is left out. The credit line and the hero button keep their defaults. |
+| The hero button leads to another website or to the Library       | The button keeps its default. Its downward arrow does not fit a new tab, and the Library may be closed.                                 |
 | A link has no label, a label past its limit, or no valid address | That link is left out, and the list's other links show.                                                                                 |
 | A list of links is longer than its limit                         | The links up to the limit show.                                                                                                         |
 | The header buttons or the legal links hold no valid link         | That list's defaults.                                                                                                                   |
 | A menu group has no label, or holds no valid link                | That group is left out, and the other groups show.                                                                                      |
 | No menu group is left                                            | The default groups.                                                                                                                     |
-| More than two groups are marked for the header                   | The first two show in the header, and the others in the footer only.                                                                    |
+| More than two groups are marked for the header                   | The first two that hold a link the header shows appear in the header, and the others in the footer only.                                |
 | The headline holds too many lines, or one that is too long       | The default headline, whole.                                                                                                            |
 
 A failed read logs `cms: the read failed` and is cached for the period, so the instance asks again a minute later.
@@ -368,11 +369,12 @@ Passed:
 - As an Editor in the Studio: change the hero headline and button label, the contact address, and the funder statement with a new link in it, add a legal link to another website, publish each, and see each on the site.
 - A required field left empty is refused at publish.
 - A webhook sent by Sanity itself to the local server, on the dev server and on a production build.
-- The route refuses a wrong secret, a changed body, and a missing signature with 401, and answers 404 with no secret set. Unit tests cover those, a signature ten minutes from the present, one as old as Sanity's last retry (accepted), a body over 10 kB (413), and a body that stays open (400).
+- The route refuses a wrong secret, a changed body, and a missing signature with 401, and answers 404 with no secret set. Unit tests cover those, a signature ten minutes from the present, one as old as Sanity's last retry (accepted), a body over 10 kB (413), a body that stays open (400), and the second expiry after the answer.
 - The periodic refresh alone, on a production build: a prerendered page asked for inside its 120 seconds, one left alone past them, and a page rendered on each request left alone past them.
 - A build with no Sanity variables, served with them set, as the Docker image is built and run.
 - A build and a server with a project id that does not exist. The build passes and every page shows the built-in copy.
-- The parser, the cache, the cached failure, the last-copy fallback, and the webhook, in 28 unit tests in `src/lib/cms/test`.
+- A build over the cache an earlier build left, with a read older than two minutes in it. The build reads nothing outside the cache, and `/docs/[...slug]` stays static.
+- The parser, the cache, the cached failure, the last-copy fallback, and the webhook, in 31 unit tests in `src/lib/cms/test`.
 - The limits at their bounds, with no clipping in the hero at 1440 by 900 and 1280 by 720, and no overlap in the header or overflow in the footer from 1440 to 390 px wide.
 
 Not tested, and why:
@@ -380,11 +382,12 @@ Not tested, and why:
 - **Several server instances.** The local server is one process.
 - **A cache in front of the site.** There is no Cloudflare locally.
 - **An instance that starts within 120 seconds of its build.** The local server started later than that.
-- **Renders after the response on Cloud Run.** A page served from the cache renders again once the response is sent, and Cloud Run can withhold CPU from an instance between requests.
+- **Work after the response on Cloud Run.** A page served from the cache renders again once the response is sent, and the webhook's second expiry runs ten seconds after its answer. Cloud Run can withhold CPU from an instance between requests, which delays both.
 - **The Contributor role, and an Editor trying to deploy a Studio.** One low-privilege account was available, and no Studio was deployed.
 - **`sanity deploy`.** It publishes a Studio at a public address, which waits for the decision on who deploys. The Studio was built with `sanity build` and run with `sanity dev`.
 - **An image on a page.** The spike has no image field.
 - **A network failure to Sanity on a running server.** The unknown-project test exercises an HTTP error on a real server. A read Sanity leaves unanswered for three seconds and a failed request are covered by unit tests with a stubbed `fetch`.
+- **A render under way when the webhook arrives.** The second expiry rests on Next's source, where a cached page is dated when it is stored, a route's tag expiry applies when the route answers, and one made in `after` when that task ends. No run reproduced the race it closes.
 - **Sanity's retry of a failed webhook.** The five-minute limit on a signature's age rests on Sanity's documented policy of two retries at 30-second intervals.
 - **A refresh in the background followed by an outage.** The loader keeps the copy of a read no render consumed, and no unit test reaches that path.
 
