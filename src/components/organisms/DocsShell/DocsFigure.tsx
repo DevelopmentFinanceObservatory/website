@@ -6,8 +6,8 @@ import DocsFigureSteps from './DocsFigureSteps';
 
 /**
  * A `figure` fence (remark.ts): two SVG drawings, inlined so their text takes
- * the page's fonts and their parts can be shown step by step, and drawn by
- * CSS alone: the wide one from 481 px, the narrow one below. remarkFigure
+ * the page's fonts and their parts can be shown step by step. CSS picks one
+ * by the width of the drawing's box (docs.css, "Figures"). remarkFigure
  * reads and sanitises both files from the corpus version as the page
  * compiles, so `wideSvg` and `narrowSvg` are markup this component inserts
  * as it is.

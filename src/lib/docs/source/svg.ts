@@ -10,7 +10,9 @@ import sax from 'sax';
  *
  * A page holds both drawings of a figure, and may hold several figures, so
  * every id in a file and every reference to one takes a prefix unique to
- * that drawing on the page.
+ * that drawing on the page, and so does every @keyframes name. A `<style>`
+ * element's rules reach the page's whole document, so every selector is
+ * scoped to the drawing's root `<svg>` by that root's id.
  */
 
 /** The largest SVG file a page inlines. */
@@ -293,7 +295,87 @@ const refuse = (what: string): never => {
     throw new SvgRefusal(what);
 };
 
-type Context = { prefix: string; references: Set<string> };
+type Context = {
+    prefix: string;
+    references: Set<string>;
+    /** The id the root `<svg>` is written with, which scopes its rules. */
+    scope: string;
+    /** The names the file's @keyframes rules define. */
+    keyframes: Set<string>;
+};
+
+// Elements whose content is text alone.
+const TEXT_ONLY = new Set(['title', 'desc', 'style']);
+
+// A quoted CSS string. checkStylesheet has refused escapes and line breaks
+// in strings by the time this applies, so a string ends at its next quote.
+const CSS_STRING = /("[^"]*"|'[^']*')/;
+
+/** `selectors`, the comma list before a style rule's block, with each `#id`
+ *  outside a string given the drawing's prefix and each selector scoped to
+ *  the drawing: one that opens with the `svg` type binds that compound to
+ *  the root, and any other matches inside the root. */
+const scopeSelectors = (selectors: string, context: Context): string => {
+    const list = [''];
+    let depth = 0;
+
+    for (const [index, token] of selectors.split(CSS_STRING).entries()) {
+        if (index % 2) {
+            list[list.length - 1] += token;
+            continue;
+        }
+
+        for (const char of token.replace(/#([A-Za-z_][\w-]*)/g, `#${context.prefix}$1`)) {
+            if (char === '(') {
+                depth += 1;
+            } else if (char === ')') {
+                depth -= 1;
+            }
+
+            if (char === ',' && depth === 0) {
+                list.push('');
+            } else {
+                list[list.length - 1] += char;
+            }
+        }
+    }
+
+    return list
+        .map((selector) => {
+            const lead = /^\s*/.exec(selector)![0];
+            const body = selector.slice(lead.length);
+
+            if (!body.trim()) {
+                refuse('an empty CSS selector');
+            }
+
+            return /^svg(?![\w-])/i.test(body)
+                ? `${lead}svg#${context.scope}${body.slice(3)}`
+                : `${lead}#${context.scope} ${body}`;
+        })
+        .join(',');
+};
+
+/** `declarations`, the text of one rule's block, with each name in an
+ *  `animation` or `animation-name` value that the file's @keyframes define
+ *  given the drawing's prefix. */
+const prefixAnimationNames = (declarations: string, context: Context): string =>
+    declarations
+        .split(CSS_STRING)
+        .map((token, index) =>
+            index % 2
+                ? token
+                : token.replace(
+                      /(^|[;{\s])(animation(?:-name)?\s*:)([^;]*)/gi,
+                      (_all: string, before: string, property: string, value: string) =>
+                          `${before}${property}${value.replace(
+                              /(?<![\w-])[A-Za-z_-][\w-]*(?![\w-])/g,
+                              (name) =>
+                                  context.keyframes.has(name) ? `${context.prefix}${name}` : name,
+                          )}`,
+                  ),
+        )
+        .join('');
 
 /** CSS text with its comments removed and each `url(#id)` given the
  *  drawing's prefix. Refuses any function outside CSS_FUNCTIONS, a `url()`
@@ -334,14 +416,20 @@ const checkCss = (css: string, context: Context): string => {
     );
 };
 
-/** A `<style>` element's text: checkCss, then every `#id` in a selector
- *  given the drawing's prefix. Only style rules and @media, @supports and
- *  @keyframes blocks are allowed. */
+/** A `<style>` element's text: checkCss, then every selector scoped to the
+ *  drawing (scopeSelectors) and every @keyframes name given its prefix.
+ *  Only style rules and @media, @supports and @keyframes blocks are
+ *  allowed, and a string may not run across a line. */
 const checkStylesheet = (css: string, context: Context): string => {
     const text = checkCss(css, context);
     const stack: ('rules' | 'keyframes' | 'declarations')[] = [];
     let out = '';
     let prelude = '';
+    let block = '';
+
+    for (const name of text.matchAll(/@keyframes\s+([A-Za-z_-][\w-]*)/gi)) {
+        context.keyframes.add(name[1]!);
+    }
 
     for (let index = 0; index < text.length; index += 1) {
         const char = text[index]!;
@@ -356,8 +444,12 @@ const checkStylesheet = (css: string, context: Context): string => {
 
             const string = text.slice(index, end + 1);
 
+            if (/[\r\n\f]/.test(string)) {
+                refuse('a line break inside a CSS string');
+            }
+
             if (level === 'declarations') {
-                out += string;
+                block += string;
             } else {
                 prelude += string;
             }
@@ -373,9 +465,12 @@ const checkStylesheet = (css: string, context: Context): string => {
 
             if (char === '}') {
                 stack.pop();
+                out += `${prefixAnimationNames(block, context)}}`;
+                block = '';
+            } else {
+                block += char;
             }
 
-            out += char;
             continue;
         }
 
@@ -409,13 +504,17 @@ const checkStylesheet = (css: string, context: Context): string => {
             }
 
             stack.push(kind!);
-            out += `${prelude}{`;
+            out += `${
+                kind === 'keyframes'
+                    ? prelude.replace(
+                          /^(\s*@keyframes\s+)([A-Za-z_-][\w-]*)/i,
+                          `$1${context.prefix}$2`,
+                      )
+                    : prelude
+            }{`;
         } else {
             stack.push('declarations');
-            out +=
-                level === 'rules'
-                    ? `${prelude.replace(/#([A-Za-z_][\w-]*)/g, `#${context.prefix}$1`)}{`
-                    : `${prelude}{`;
+            out += `${level === 'rules' ? scopeSelectors(prelude, context) : prelude}{`;
         }
 
         prelude = '';
@@ -431,8 +530,9 @@ const checkStylesheet = (css: string, context: Context): string => {
 type SvgElement = { name: string; attributes: Record<string, string> };
 
 /** The attributes of `element` as written back, checked and prefixed.
- *  The root's own name attributes give way to `className`, `role="img"`
- *  and `alt`. */
+ *  The root's own name attributes and `aria-hidden` give way to
+ *  `className`, `role="img"` and `alt`, and a root without an id takes
+ *  `context.scope`. */
 const writeAttributes = (
     element: SvgElement,
     root: { className: string; alt: string } | null,
@@ -441,6 +541,7 @@ const writeAttributes = (
 ): string => {
     const written: string[] = root
         ? [
+              ...(element.attributes.id === undefined ? [`id="${context.scope}"`] : []),
               `class="${escapeAttribute(root.className)}"`,
               'role="img"',
               `aria-label="${escapeAttribute(root.alt)}"`,
@@ -465,7 +566,14 @@ const writeAttributes = (
 
         if (
             root &&
-            ['class', 'role', 'aria-label', 'aria-labelledby', 'aria-describedby'].includes(name)
+            [
+                'class',
+                'role',
+                'aria-label',
+                'aria-labelledby',
+                'aria-describedby',
+                'aria-hidden',
+            ].includes(name)
         ) {
             continue;
         }
@@ -517,9 +625,12 @@ const writeAttributes = (
 /**
  * `svg`, the text of the figure file `name`, as markup ready to sit in a
  * page: the root `<svg>` given `className`, `role="img"` and `alt` as its
- * `aria-label`, every id and reference prefixed with `idPrefix`, and only
- * allowlisted elements, attributes and style text written back. The XML
- * prolog, doctype and comments are dropped. Throws an error naming `name`
+ * `aria-label`, every id, reference and @keyframes name prefixed with
+ * `idPrefix`, every style rule scoped to the root, and only allowlisted
+ * elements, attributes and style text written back. A root without an id
+ * of its own takes `${idPrefix}-root`, which no prefixed file id can equal.
+ * A leading byte order mark, the XML prolog, the doctype and comments are
+ * dropped. Throws an error naming `name`
  * when the file is not well-formed XML, has a root other than one `<svg>`,
  * or holds anything outside the allowlist.
  */
@@ -539,7 +650,12 @@ export const sanitiseSvg = ({
     // Only XML's own entities; @types/sax predates the option.
     const options: sax.SAXOptions & { strictEntities: boolean } = { strictEntities: true };
     const parser = sax.parser(true, options);
-    const context: Context = { prefix: idPrefix, references: new Set() };
+    const context: Context = {
+        prefix: idPrefix,
+        references: new Set(),
+        scope: `${idPrefix}-root`,
+        keyframes: new Set(),
+    };
     const ids = new Set<string>();
     const open: string[] = [];
     let out = '';
@@ -582,14 +698,22 @@ export const sanitiseSvg = ({
             if (element.name !== 'svg') {
                 refuse(`the root element <${element.name}>, which is not <svg>`);
             }
+
+            const id = element.attributes.id;
+
+            if (id !== undefined) {
+                context.scope = `${idPrefix}${id}`;
+            }
         }
 
         if (!ELEMENTS.has(element.name)) {
             refuse(`the element <${element.name}>`);
         }
 
-        if (styleText !== null) {
-            refuse('an element inside <style>');
+        const parent = open.at(-1);
+
+        if (parent !== undefined && TEXT_ONLY.has(parent)) {
+            refuse(`an element inside <${parent}>`);
         }
 
         out += `<${element.name}${writeAttributes(
@@ -617,7 +741,7 @@ export const sanitiseSvg = ({
     };
 
     try {
-        parser.write(svg).close();
+        parser.write(svg.replace(/^\uFEFF/, '')).close();
 
         if (!roots) {
             refuse('no root element');

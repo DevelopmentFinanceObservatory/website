@@ -1040,8 +1040,11 @@
 }
 
 /* ---- Figures -------------------------------------------------------------
-   A `figure` fence (DocsFigure) inlines two SVG files: the wide one from
-   481 px, the narrow one below. A stepped figure also holds its numbered list.
+   A `figure` fence (DocsFigure) inlines two SVG files, and the width of
+   the drawing's own box picks one: the wide one from 610 px, the narrow one
+   below. The essay's wide files are 640 units across with labels down to
+   10.5 units, so from 610 px their smallest label draws at 10 px or more.
+   A stepped figure also holds its numbered list.
    Without JavaScript the page shows the whole figure, then the plain list.
    DocsFigureSteps sets `data-figure-steps` once it hydrates and swaps the
    list for a step selector: a square button per step, a pause button, and
@@ -1056,6 +1059,7 @@
 }
 
 [data-docs-scope] .docs-figure-graphic {
+    container: docs-figure / inline-size;
     background: var(--color-bg);
 }
 
@@ -1069,7 +1073,7 @@
     display: none;
 }
 
-@media (width < 30.0625rem) {
+@container docs-figure (width < 610px) {
     [data-docs-scope] .docs-figure-wide {
         display: none;
     }
@@ -1227,6 +1231,16 @@
             calc(59 * var(--docs-rem))
         );
         max-width: none;
+    }
+
+    /* The tall narrow drawing has no place beside the steps, so the wide
+       one stays whatever the drawing's width. */
+    [data-docs-scope] .docs-figure[data-figure-steps] .docs-figure-wide {
+        display: block;
+    }
+
+    [data-docs-scope] .docs-figure[data-figure-steps] .docs-figure-narrow {
+        display: none;
     }
 
     [data-docs-scope] .docs-figure[data-figure-steps] .docs-figure-run {

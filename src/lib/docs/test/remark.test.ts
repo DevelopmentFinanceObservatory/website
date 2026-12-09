@@ -211,14 +211,14 @@ test('a figure fence becomes a figure carrying its two drawings, read against th
             .replace(/&lt;/g, '<')
             .replace(/&gt;/g, '>'),
     ]);
-    const drawing = (box: string, id: string) =>
-        `<svg class="docs-figure-svg" role="img" aria-label="One drawing." viewBox="${box}"><rect id="${id}" width="4" height="4"></rect></svg>`;
+    const drawing = (box: string, prefix: string) =>
+        `<svg id="${prefix}-root" class="docs-figure-svg" role="img" aria-label="One drawing." viewBox="${box}"><rect id="${prefix}r" width="4" height="4"></rect></svg>`;
 
     assert.deepEqual(drawings, [
-        ['wide', drawing('0 0 4 4', 'docs-figure-1-wide-r')],
-        ['narrow', drawing('0 0 8 8', 'docs-figure-1-narrow-r')],
-        ['wide', drawing('0 0 4 4', 'docs-figure-2-wide-r')],
-        ['narrow', drawing('0 0 8 8', 'docs-figure-2-narrow-r')],
+        ['wide', drawing('0 0 4 4', 'docs-figure-1-wide-')],
+        ['narrow', drawing('0 0 8 8', 'docs-figure-1-narrow-')],
+        ['wide', drawing('0 0 4 4', 'docs-figure-2-wide-')],
+        ['narrow', drawing('0 0 8 8', 'docs-figure-2-narrow-')],
     ]);
 });
 
