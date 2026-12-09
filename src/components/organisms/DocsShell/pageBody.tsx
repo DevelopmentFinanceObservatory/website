@@ -13,6 +13,8 @@ import {
 import { renderToReadableStream } from 'react-server-dom-webpack/server';
 
 import DocsAddress from './DocsAddress';
+import DocsFigure from './DocsFigure';
+import DocsNote from './DocsNote';
 import DocsMermaid from './DocsMermaid';
 
 import { tabSetOf } from '@/lib/docs/source/blocks';
@@ -119,11 +121,30 @@ const components = {
             </Tabs>
         );
     },
+    // A phrase with a note (remarkNotes): two spans, the phrase and the note.
+    'docs-note': ({ children }: Props) => {
+        const parts = Children.toArray(children).filter((child): child is ReactElement<Props> =>
+            isValidElement(child),
+        );
+        const part = (name: string) =>
+            parts.find((child) => child.props[name] !== undefined)?.props.children;
+
+        return <DocsNote phrase={part('data-note-phrase')} note={part('data-note-text')} />;
+    },
     // local-md gives images no dimensions, which next/image requires.
     // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- alt comes from the Markdown spread
     img: (props: ComponentProps<'img'>) => <img {...props} />,
     'docs-tab': ({ children }: Props) => <div>{children}</div>,
     'docs-mermaid': (props: Props) => <DocsMermaid source={String(props['data-source'])} />,
+    'docs-figure': ({ children, ...props }: Props) => (
+        <DocsFigure
+            wideSvg={String(props['data-wide-svg'])}
+            narrowSvg={String(props['data-narrow-svg'])}
+            stepped={props['data-stepped'] === 'true'}
+        >
+            {children}
+        </DocsFigure>
+    ),
     'docs-address': (props: Props) => (
         <DocsAddress address={String(props['data-address'])} label={String(props['data-label'])} />
     ),
@@ -153,12 +174,12 @@ const CLIENT_MODULES: Record<string, { id: string; chunks: string[]; name: strin
  * runs for the docs pages, and rejects with the first error a component
  * throws. Every server component in the body runs, the docs components above
  * and Fumadocs' server components included. A client component (a `'use
- * client'` module, such as Fumadocs' Tabs, Heading and CodeBlock, DocsMermaid
- * and DocsAddress) is written as a reference with its props: React DOM runs
- * its code only when a request renders the page to HTML, so a client
- * component that throws is outside this check. React DOM's server renderer
- * cannot run here: under the `react-server` condition this module is bundled
- * with, `react-dom/server` throws on import.
+ * client'` module, such as Fumadocs' Tabs, Heading and CodeBlock, DocsMermaid,
+ * DocsAddress, DocsFigureSteps and DocsNote) is written as a reference with
+ * its props: React DOM runs its code only when a request renders the page to
+ * HTML, so a client component that throws is outside this check. React DOM's
+ * server renderer cannot run here: under the `react-server` condition this
+ * module is bundled with, `react-dom/server` throws on import.
  */
 export const prerenderPageBody = async (page: DocsSourcePage): Promise<void> => {
     const { body } = await renderPageBody(page);

@@ -1038,3 +1038,268 @@
         padding-left: calc(4.5 * var(--docs-rem));
     }
 }
+
+/* ---- Figures -------------------------------------------------------------
+   A `figure` fence (DocsFigure) inlines two SVG files, and the width of
+   the drawing's own box picks one: the wide one from 610 px, the narrow one
+   below. The essay's wide files are 640 units across with labels down to
+   10.5 units, so from 610 px their smallest label draws at 10 px or more.
+   A stepped figure also holds its numbered list.
+   Without JavaScript the page shows the whole figure, then the plain list.
+   DocsFigureSteps sets `data-figure-steps` once it hydrates and swaps the
+   list for a step selector: a square button per step, a pause button, and
+   the steps' sentences. Below 75rem the squares run in a row under the
+   figure, wrapping onto more rows when the steps outrun the width, with the
+   chosen sentence beneath them; from 75rem they run down beside it, each
+   beside its sentence, and the figure widens past the text column into the
+   free page. The SVG files hold the rules that mute every step but the
+   chosen one, keyed on the `data-at` DocsFigureSteps sets on them. */
+[data-docs-scope] .docs-figure {
+    margin: calc(2 * var(--docs-rem)) 0;
+}
+
+[data-docs-scope] .docs-figure-graphic {
+    container: docs-figure / inline-size;
+    background: var(--color-bg);
+}
+
+[data-docs-scope] .docs-figure-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+[data-docs-scope] .docs-figure-narrow {
+    display: none;
+}
+
+@container docs-figure (width < 610px) {
+    [data-docs-scope] .docs-figure-wide {
+        display: none;
+    }
+
+    /* The narrow drawing is drawn for a phone, about 343 px wide; past 420 px
+       it grows taller than a tablet screen, so it stops there and centres. */
+    [data-docs-scope] .docs-figure-narrow {
+        display: block;
+        max-width: 420px;
+        margin-inline: auto;
+    }
+}
+
+[data-docs-scope] .docs-figure-caption {
+    margin-top: calc(0.75 * var(--docs-rem));
+    font-size: calc(0.875 * var(--docs-rem));
+    font-style: italic;
+    line-height: 1.5;
+    color: var(--color-text-muted);
+}
+
+[data-docs-scope] .docs-figure-lines {
+    margin: calc(1.5 * var(--docs-rem)) 0 0;
+    padding-left: calc(1.5 * var(--docs-rem));
+}
+
+[data-docs-scope] .docs-figure-lines > li {
+    margin-block: 0.5em;
+}
+
+/* Below 75rem the squares form a row that wraps, with the pause button at
+   its end. Every sentence shares one cell under the row, so the block keeps
+   the height of the longest and the page below stays put. */
+[data-docs-scope] .docs-figure-steps {
+    margin-top: calc(0.75 * var(--docs-rem));
+}
+
+[data-docs-scope] .docs-figure-squares {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+[data-docs-scope] .docs-figure-sentences {
+    display: grid;
+    margin-top: calc(0.5 * var(--docs-rem));
+}
+
+[data-docs-scope] .docs-figure-sentence {
+    grid-area: 1 / 1;
+    margin: 0;
+    font-size: var(--docs-rem);
+    line-height: 1.55;
+    color: var(--color-text);
+    visibility: hidden;
+}
+
+[data-docs-scope] .docs-figure-sentence[data-current] {
+    visibility: visible;
+}
+
+[data-docs-scope] .docs-figure-step,
+[data-docs-scope] .docs-figure-toggle {
+    display: grid;
+    place-items: center;
+    width: calc(1.5 * var(--docs-rem));
+    height: calc(1.5 * var(--docs-rem));
+    padding: 0;
+    color: var(--color-text);
+    cursor: pointer;
+    background: none;
+    border: 0;
+    border-radius: 2px;
+}
+
+[data-docs-scope] .docs-figure-box {
+    position: relative;
+    display: block;
+    box-sizing: border-box;
+    width: calc(0.9375 * var(--docs-rem));
+    height: calc(0.9375 * var(--docs-rem));
+    overflow: hidden;
+    border: 1.25px solid currentcolor;
+    border-radius: 2px;
+}
+
+[data-docs-scope] .docs-figure-step:hover .docs-figure-box {
+    background: color-mix(in srgb, currentcolor 15%, transparent);
+}
+
+/* The current step's square is solid while the steps stand still. While
+   they run it is tinted and fills over the dwell time, and the end of the
+   fill advances the step (DocsFigureSteps). */
+[data-docs-scope] .docs-figure-step[aria-current] .docs-figure-box {
+    background: currentcolor;
+}
+
+[data-docs-scope] .docs-figure[data-running] .docs-figure-step[aria-current] .docs-figure-box {
+    background: color-mix(in srgb, currentcolor 20%, transparent);
+}
+
+[data-docs-scope] .docs-figure-fill {
+    position: absolute;
+    inset: 0;
+    background: currentcolor;
+    transform: scaleX(0);
+    transform-origin: left;
+    animation: docs-figure-fill 3s linear forwards paused;
+}
+
+[data-docs-scope] .docs-figure[data-running] .docs-figure-fill {
+    animation-play-state: running;
+}
+
+/* Reduced motion keeps the clock and drops the movement. The square fills
+   at the end of the dwell. */
+@media (prefers-reduced-motion: reduce) {
+    [data-docs-scope] .docs-figure-fill {
+        animation-timing-function: steps(1, end);
+    }
+}
+
+@keyframes docs-figure-fill {
+    to {
+        transform: scaleX(1);
+    }
+}
+
+[data-docs-scope] .docs-figure-icon {
+    display: block;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.25;
+}
+
+[data-docs-scope] .docs-figure-icon [data-fill] {
+    fill: currentcolor;
+    stroke: none;
+}
+
+[data-docs-scope] .docs-figure-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+    clip-path: inset(50%);
+}
+
+/* From 75rem the steps run down beside the drawing, which keeps at least
+   560 px there. The figure runs to `--fig-room`, the width from its left
+   edge to the window's right (DocsFigureSteps), less a margin, and stops
+   where the drawing matches the text column. */
+@media (width >= 75rem) {
+    [data-docs-scope] #nd-page .prose > .docs-figure[data-figure-steps] {
+        width: min(
+            calc(var(--fig-room, 100%) - calc(2 * var(--docs-rem))),
+            calc(59 * var(--docs-rem))
+        );
+        max-width: none;
+    }
+
+    /* The tall narrow drawing has no place beside the steps, so the wide
+       one stays whatever the drawing's width. */
+    [data-docs-scope] .docs-figure[data-figure-steps] .docs-figure-wide {
+        display: block;
+    }
+
+    [data-docs-scope] .docs-figure[data-figure-steps] .docs-figure-narrow {
+        display: none;
+    }
+
+    [data-docs-scope] .docs-figure[data-figure-steps] .docs-figure-run {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) calc(17 * var(--docs-rem));
+        gap: calc(2 * var(--docs-rem));
+        align-items: center;
+    }
+
+    [data-docs-scope] .docs-figure-steps {
+        display: grid;
+        grid-template-columns: calc(1.5 * var(--docs-rem)) minmax(0, 1fr);
+        gap: calc(0.6 * var(--docs-rem)) calc(0.5 * var(--docs-rem));
+        align-items: start;
+        margin-top: 0;
+    }
+
+    /* Each square shares a grid row with its sentence. */
+    [data-docs-scope] .docs-figure-squares,
+    [data-docs-scope] .docs-figure-sentences {
+        display: contents;
+    }
+
+    [data-docs-scope] .docs-figure-step {
+        grid-row: var(--fig-step);
+        grid-column: 1;
+    }
+
+    [data-docs-scope] .docs-figure-toggle {
+        grid-row: auto;
+        grid-column: 1;
+        margin-top: calc(0.25 * var(--docs-rem));
+    }
+
+    [data-docs-scope] .docs-figure-sentence {
+        grid-row: var(--fig-step);
+        grid-column: 2;
+        padding-top: calc(0.1 * var(--docs-rem));
+        font-size: calc(0.875 * var(--docs-rem));
+        line-height: 1.45;
+        color: var(--color-text-faded);
+        visibility: visible;
+    }
+
+    [data-docs-scope] .docs-figure-sentence[data-current] {
+        color: var(--color-text);
+    }
+
+    [data-docs-scope] .docs-figure[data-figure-steps] .docs-figure-caption {
+        max-width: calc(40 * var(--docs-rem));
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    [data-docs-scope] .docs-figure-sentence {
+        transition: color 0.3s cubic-bezier(0.165, 0.84, 0.44, 1);
+    }
+}
