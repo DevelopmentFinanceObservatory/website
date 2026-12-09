@@ -26,6 +26,8 @@
         "/docs/start/quickstart",
         "/docs/start/skills",
         "/docs/start/use-the-website",
+        "/docs/tech-blog",
+        "/docs/tech-blog/first-essay",
         "/docs/tools/oda-reader",
         "/docs/tools/oda-reader/getting-started",
         "/docs/tools/pydeflate"
@@ -57,6 +59,8 @@
         "/docs/start/quickstart.md",
         "/docs/start/skills.md",
         "/docs/start/use-the-website.md",
+        "/docs/tech-blog.md",
+        "/docs/tech-blog/first-essay.md",
         "/docs/tools/oda-reader.md",
         "/docs/tools/oda-reader/getting-started.md",
         "/docs/tools/pydeflate.md"

@@ -4,7 +4,7 @@
  * refusal of an essay without a date.
  */
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -15,22 +15,13 @@ const FIXTURE = path.join(import.meta.dirname, 'fixtures/corpus');
 
 const page = (front: string, body = 'Body.\n') => `---\n${front}---\n\n${body}`;
 
-/** The fixture corpus in a temporary directory, with `files` written over it
- *  and `tech-blog` added to the root nav and its tab. */
+/** The fixture corpus in a temporary directory, its `tech-blog` folder
+ *  replaced by `files`. */
 const corpusWith = (files: Record<string, string>): string => {
     const dir = mkdtempSync(path.join(tmpdir(), 'docs-essays-'));
 
     cpSync(FIXTURE, dir, { recursive: true });
-
-    const metaPath = path.join(dir, 'meta.json');
-    const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as {
-        pages: string[];
-        tabs: { title: string; paths: string[] }[];
-    };
-
-    meta.pages.push('tech-blog');
-    meta.tabs.find((tab) => tab.title === 'Technical blog')!.paths.push('tech-blog');
-    writeFileSync(metaPath, JSON.stringify(meta));
+    rmSync(path.join(dir, 'tech-blog'), { recursive: true });
 
     for (const [name, text] of Object.entries(files)) {
         mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });

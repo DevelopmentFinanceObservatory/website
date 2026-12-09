@@ -70,8 +70,7 @@ test('a page path is its URL under /docs', () => {
 test('each tab with pages is a root folder of the tree, and every page sits in one', () => {
     const { tree: tabbed, tabs } = tabbedTree(tree, corpus.tabs, corpus.version);
 
-    // Technical blog holds no page, so it does not show. The first tab holds
-    // the home and links to it.
+    // The first tab holds the home and links to it.
     assert.deepEqual(
         tabs.map((tab) => [tab.title, tab.url]),
         [
@@ -79,12 +78,13 @@ test('each tab with pages is a root folder of the tree, and every page sits in o
             ['Data', '/docs/data'],
             ['Build', '/docs/build'],
             ['Reference', '/docs/reference'],
+            ['Technical blog', '/docs/tech-blog'],
         ],
     );
     assert.equal(tabbed.$id, `docs:${corpus.version}`);
     assert.deepEqual(
         tabbed.children.map((node) => node.type === 'folder' && node.root && node.name),
-        ['Get started', 'Data', 'Build', 'Reference'],
+        ['Get started', 'Data', 'Build', 'Reference', 'Technical blog'],
     );
     assert.deepEqual(urlsOf((tabbed.children[0] as PageTree.Folder).children).slice(0, 1), [
         '/docs',
@@ -231,9 +231,14 @@ test("a tab-index page's twin lists its tab's pages as links to their twins", ()
     assert.ok(!docsTwin(data).includes('## '));
 });
 
-test('a first tab with no paths is hidden, and the home sits in no tab', () => {
+test('a tab with no paths is hidden, and with the first one hidden the home sits in no tab', () => {
     const [first, ...rest] = corpus.tabs!;
-    const { tree: tabbed, tabs } = tabbedTree(tree, [{ ...first!, paths: [] }, ...rest], 'v1');
+    const blog = rest.pop()!;
+    const { tree: tabbed, tabs } = tabbedTree(
+        tree,
+        [{ ...first!, paths: [] }, ...rest, { ...blog, paths: [] }],
+        'v1',
+    );
 
     assert.deepEqual(
         tabs.map((tab) => tab.title),
