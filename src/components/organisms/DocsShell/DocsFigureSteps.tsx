@@ -34,8 +34,9 @@ const subscribeToVisibility = (onChange: () => void) => {
  * shows a step selector: one square button per step, a pause button, and
  * each step's sentence. A button's name carries its step's plain `text`, so
  * the sentences shown beside the buttons are inert: hidden from assistive
- * technology and holding nothing to focus. The chosen step is `data-at` on the figure's SVGs,
- * whose own rules draw that step's parts in full ink and mute the rest.
+ * technology and holding nothing to focus. The chosen step is `data-at` on
+ * the figure's SVGs, whose own rules draw that step's parts in full ink and
+ * mute the rest.
  *
  * The steps advance on their own while at least half the drawing is in view
  * and the tab is visible. The current step's square fills over the dwell
@@ -73,8 +74,8 @@ const DocsFigureSteps = ({
         () => false,
     );
     const [at, setAt] = useState(1);
-    // Null until the reader presses a button: the steps then play unless
-    // the reader asks for reduced motion.
+    // Null until the reader presses a button. While null, the steps play
+    // unless the reader asks for reduced motion.
     const [chosenPlaying, setChosenPlaying] = useState<boolean | null>(null);
     const [inView, setInView] = useState(false);
     const [announcement, setAnnouncement] = useState('');
@@ -102,7 +103,7 @@ const DocsFigureSteps = ({
                 const viewport = entry.rootBounds?.height ?? innerHeight;
                 const needed = Math.min(entry.boundingClientRect.height, viewport) / 2;
 
-                // The browser can report a crossing a hair below it.
+                // The browser can report a crossing just below it.
                 setInView(entry.isIntersecting && shown >= needed - 1);
             },
             { threshold: Array.from({ length: 21 }, (_, index) => index / 20) },

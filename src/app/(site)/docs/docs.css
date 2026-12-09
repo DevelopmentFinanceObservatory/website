@@ -1104,9 +1104,9 @@
     margin-block: 0.5em;
 }
 
-/* Below 75rem: a row of squares that wraps, the pause button at its end,
-   and every sentence in one cell under the row, so the block keeps the
-   height of the longest and the page below never moves. */
+/* Below 75rem the squares form a row that wraps, with the pause button at
+   its end. Every sentence shares one cell under the row, so the block keeps
+   the height of the longest and the page below stays put. */
 [data-docs-scope] .docs-figure-steps {
     margin-top: calc(0.75 * var(--docs-rem));
 }
@@ -1187,8 +1187,8 @@
     animation-play-state: running;
 }
 
-/* Reduced motion keeps the clock and drops the movement: the square fills at
-   the end of the dwell. */
+/* Reduced motion keeps the clock and drops the movement. The square fills
+   at the end of the dwell. */
 @media (prefers-reduced-motion: reduce) {
     [data-docs-scope] .docs-figure-fill {
         animation-timing-function: steps(1, end);

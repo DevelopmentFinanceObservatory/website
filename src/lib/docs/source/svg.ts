@@ -630,9 +630,9 @@ const writeAttributes = (
  * elements, attributes and style text written back. A root without an id
  * of its own takes `${idPrefix}-root`, which no prefixed file id can equal.
  * A leading byte order mark, the XML prolog, the doctype and comments are
- * dropped. Throws an error naming `name`
- * when the file is not well-formed XML, has a root other than one `<svg>`,
- * or holds anything outside the allowlist.
+ * dropped. Throws an error naming `name` when the file is not well-formed
+ * XML, has a root other than one `<svg>`, or holds anything outside the
+ * allowlist.
  */
 export const sanitiseSvg = ({
     name,
