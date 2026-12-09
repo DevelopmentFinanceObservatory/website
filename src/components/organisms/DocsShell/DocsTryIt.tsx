@@ -30,7 +30,7 @@ const HEAD =
     'flex h-9 items-center gap-3 border-(--color-net-mid) bg-(--color-pointed) px-4 not-last:border-b';
 const LABEL =
     'shrink-0 font-(family-name:--font-dm-mono) text-xs tracking-[0.05em] uppercase text-fd-muted-foreground';
-const MONO = 'font-(family-name:--font-dm-mono) text-[0.8125rem]';
+const MONO = 'font-(family-name:--font-dm-mono) text-[calc(0.8125*var(--docs-rem))]';
 const SEND =
     'inline-flex h-7 shrink-0 items-center rounded-md border border-(--color-net-mid) bg-transparent px-3 text-sm font-medium text-fd-foreground transition-colors duration-100 hover:bg-(--color-pointed) disabled:opacity-60';
 const OUTPUT = `${MONO} m-0 max-h-96 overflow-auto border-t border-(--color-net-mid) px-4 py-3 leading-5 whitespace-pre`;
@@ -259,7 +259,7 @@ const DocsTryIt = ({ path, method }: APIPlaygroundProps) => {
             {hasJsonBody && (
                 <textarea
                     aria-label="Request body (JSON)"
-                    className={`${MONO} block max-h-[28rem] w-full resize-y bg-transparent px-4 py-3 leading-5 text-fd-foreground`}
+                    className={`${MONO} block max-h-[calc(28*var(--docs-rem))] w-full resize-y bg-transparent px-4 py-3 leading-5 text-fd-foreground`}
                     spellCheck={false}
                     rows={rowsOf(body)}
                     value={body}

@@ -167,7 +167,7 @@ const DocsHome = ({
                             Endpoints for agents and code
                         </h2>
                     </div>
-                    <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-x-6 gap-y-1 p-0">
+                    <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(calc(13*var(--docs-rem)),1fr))] gap-x-6 gap-y-1 p-0">
                         {home.machines.map((entry) => {
                             const body = (
                                 <>

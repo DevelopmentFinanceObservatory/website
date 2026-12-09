@@ -45,6 +45,38 @@
     --color-*: initial;
 }
 
+/* The docs unit. The site's root font follows the window width (main.scss),
+   so a rem in a narrow window measures up to 28 px. Docs sizes use this unit
+   in its place: 16 px, growing with the window from 1,280 px to 18 px at
+   1,440 px, as the root does there. It sits on the root so the search panel,
+   which portals to <body>, reads it too; outside the docs it is unused.
+   Container widths stay in rem: Tailwind writes them into @container
+   queries, which take no var(). */
+:root {
+    --docs-rem: clamp(16px, 1.25vw, 18px);
+}
+
+@theme {
+    --spacing: calc(0.25 * var(--docs-rem));
+    --text-xs: calc(0.75 * var(--docs-rem));
+    --text-sm: calc(0.875 * var(--docs-rem));
+    --text-base: var(--docs-rem);
+    --text-lg: calc(1.125 * var(--docs-rem));
+    --text-xl: calc(1.25 * var(--docs-rem));
+    --text-2xl: calc(1.5 * var(--docs-rem));
+    --text-3xl: calc(1.875 * var(--docs-rem));
+    --text-4xl: calc(2.25 * var(--docs-rem));
+    --text-5xl: calc(3 * var(--docs-rem));
+    --text-6xl: calc(3.75 * var(--docs-rem));
+    --text-7xl: calc(4.5 * var(--docs-rem));
+    --text-8xl: calc(6 * var(--docs-rem));
+    --text-9xl: calc(8 * var(--docs-rem));
+    --radius-xs: calc(0.125 * var(--docs-rem));
+    --radius-sm: calc(0.25 * var(--docs-rem));
+    --radius-3xl: calc(1.5 * var(--docs-rem));
+    --radius-4xl: calc(2 * var(--docs-rem));
+}
+
 /* The DFO tokens (src/styles/_root.scss) in Fumadocs' colour slots. Static,
    so the slots Fumadocs reads only at run time (the callout colours) are
    emitted whether or not a class names them. */
@@ -79,10 +111,10 @@
     --font-mono: var(--font-dm-mono);
 
     /* The site's corners: 4 to 8 px, no pill cards. */
-    --radius-md: 0.25rem;
-    --radius-lg: 0.375rem;
-    --radius-xl: 0.5rem;
-    --radius-2xl: 0.5rem;
+    --radius-md: calc(0.25 * var(--docs-rem));
+    --radius-lg: calc(0.375 * var(--docs-rem));
+    --radius-xl: calc(0.5 * var(--docs-rem));
+    --radius-2xl: calc(0.5 * var(--docs-rem));
 
     /* The palette names Fumadocs OpenAPI's method badges, status codes and
        notices use, in DFO tones: GET green, POST indigo, PUT and PATCH
@@ -118,14 +150,16 @@
 }
 
 [data-docs-scope] {
+    /* The site header's height, in the site's own rem. */
     --docs-header-offset: 3.75rem;
-    --docs-tabs-height: 3rem;
+    --docs-tabs-height: calc(3 * var(--docs-rem));
     --fd-banner-height: calc(var(--docs-header-offset) + var(--docs-tabs-height));
 
     /* The footer's top shadow (Footer.module.scss) reaches 84 px up, so the
        last content and the sidebar's end stop above it. */
-    padding-block: 3.75rem 8rem;
+    padding-block: 3.75rem calc(8 * var(--docs-rem));
     font-family: var(--font-outfit);
+    font-size: var(--docs-rem);
     color: var(--color-text);
     transition: --docs-header-offset 0.5s cubic-bezier(0.5, 0, 0.2, 1);
 }
@@ -142,7 +176,7 @@
     /* Fumadocs sets the header row's height on #nd-docs-layout with a
        utility; this unlayered rule wins over it. */
     [data-docs-scope] #nd-docs-layout {
-        --fd-header-height: 2.75rem;
+        --fd-header-height: calc(2.75 * var(--docs-rem));
     }
 }
 
@@ -171,26 +205,26 @@
 }
 
 [data-docs-icon] > svg {
-    width: 1rem;
-    height: 1rem;
+    width: var(--docs-rem);
+    height: var(--docs-rem);
 }
 
 /* ---- Sidebar and outline ---------------------------------------------- */
 #nd-sidebar {
-    font-size: 0.875rem;
+    font-size: calc(0.875 * var(--docs-rem));
 }
 
 /* Fumadocs pads the outline 1rem on the right; 1.5rem matches the
    sidebar's inset on the other side. */
 #nd-toc {
-    padding-inline-end: 1.5rem;
-    font-size: 0.875rem;
+    padding-inline-end: calc(1.5 * var(--docs-rem));
+    font-size: calc(0.875 * var(--docs-rem));
 }
 
 #nd-sidebar p,
 #nd-sidebar-mobile p {
     font-family: var(--font-dm-mono);
-    font-size: 0.75rem;
+    font-size: calc(0.75 * var(--docs-rem));
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--color-text-muted);
@@ -232,7 +266,7 @@
 
 [data-docs-scope] #nd-page > :not(.prose, .docs-wide),
 [data-docs-scope] #nd-page .prose > :not(.docs-wide) {
-    max-width: 40rem;
+    max-width: calc(40 * var(--docs-rem));
 }
 
 /* An API operation page (DocsApiPage) sets the operation's fields and code
@@ -255,7 +289,7 @@
 
    Line height runs from 1.625 for body text to 1.1 for the h1. */
 [data-docs-scope] #nd-page h1 {
-    font-size: 2.5rem;
+    font-size: calc(2.5 * var(--docs-rem));
     font-weight: 500;
     line-height: 1.1;
     letter-spacing: -0.02em;
@@ -263,15 +297,15 @@
 
 @media (width < 41.25rem) {
     [data-docs-scope] #nd-page h1 {
-        font-size: 2rem;
+        font-size: calc(2 * var(--docs-rem));
     }
 }
 
 /* The lede after the title, on every page type. With the article's 1rem gap
    it sits 1.5rem above what follows. */
 [data-docs-scope] #nd-page h1 + p {
-    margin-bottom: 0.5rem;
-    font-size: 1.125rem;
+    margin-bottom: calc(0.5 * var(--docs-rem));
+    font-size: calc(1.125 * var(--docs-rem));
     line-height: 1.556;
     color: var(--color-text-muted);
 }
@@ -286,14 +320,14 @@
 /* The article body only: the outline's links carry Fumadocs' `prose` class
    too, and take the outline's size. */
 [data-docs-scope] #nd-page .prose {
-    font-size: 1rem;
+    font-size: var(--docs-rem);
     line-height: 1.625;
 }
 
 /* Fumadocs sets a tab panel's text at 0.9375rem; lists in tabs match the
    body beside them. */
 [data-docs-scope] #nd-page .prose [role='tabpanel'] {
-    font-size: 1rem;
+    font-size: var(--docs-rem);
 }
 
 [data-docs-scope] #nd-page [style*='--callout-color'] {
@@ -307,7 +341,7 @@
 [data-docs-scope] .prose :where(h2):not(:where(.not-prose *)) {
     margin-top: 2.25em;
     margin-bottom: 0.6em;
-    font-size: 1.5rem;
+    font-size: calc(1.5 * var(--docs-rem));
     font-weight: 500;
     line-height: 1.25;
     letter-spacing: -0.01em;
@@ -316,7 +350,7 @@
 [data-docs-scope] .prose :where(h3):not(:where(.not-prose *)) {
     margin-top: 1.75em;
     margin-bottom: 0.5em;
-    font-size: 1.125rem;
+    font-size: calc(1.125 * var(--docs-rem));
     font-weight: 600;
     line-height: 1.444;
 }
@@ -326,7 +360,7 @@
 }
 
 [data-docs-scope] .prose :where(table) {
-    font-size: 0.875rem;
+    font-size: calc(0.875 * var(--docs-rem));
     line-height: 1.43;
 }
 
@@ -343,7 +377,7 @@
 }
 
 #nd-toc a {
-    padding-block: 0.3rem;
+    padding-block: calc(0.3 * var(--docs-rem));
     line-height: 1.43;
 }
 
@@ -354,11 +388,11 @@
 [data-docs-scope] figure.shiki {
     background-color: var(--color-bg);
     border-color: var(--color-net-mid);
-    border-radius: 0.375rem;
+    border-radius: calc(0.375 * var(--docs-rem));
 }
 
 [data-docs-scope] figure.shiki > div:first-child:has(figcaption) {
-    height: 2.25rem;
+    height: calc(2.25 * var(--docs-rem));
     background-color: var(--color-pointed);
     border-color: var(--color-net-mid);
 }
@@ -366,7 +400,7 @@
 [data-docs-scope] figure.shiki figcaption,
 [data-docs-scope] kbd {
     font-family: var(--font-dm-mono);
-    font-size: 0.75rem;
+    font-size: calc(0.75 * var(--docs-rem));
     letter-spacing: 0.05em;
     text-transform: uppercase;
 }
@@ -378,7 +412,7 @@
 
 /* Fumadocs sets block text at 0.8125rem on the scroll container. */
 [data-docs-scope] figure.shiki pre {
-    font-size: 0.875rem;
+    font-size: calc(0.875 * var(--docs-rem));
     line-height: 1.571;
 }
 
@@ -388,9 +422,9 @@
 }
 
 [data-docs-scope] .docs-updated {
-    margin: 2rem 0 0;
-    padding-top: 1rem;
-    font-size: 0.875rem;
+    margin: calc(2 * var(--docs-rem)) 0 0;
+    padding-top: var(--docs-rem);
+    font-size: calc(0.875 * var(--docs-rem));
     color: var(--color-text-muted);
     border-top: 1px solid var(--color-grid-line-light);
 }
@@ -406,7 +440,7 @@
    are DM Mono labels. */
 [data-docs-scope] .docs-essay-back {
     width: fit-content;
-    font-size: 0.875rem;
+    font-size: calc(0.875 * var(--docs-rem));
     color: var(--color-text-muted);
     text-decoration: none;
 }
@@ -414,7 +448,7 @@
 [data-docs-scope] .docs-eyebrow {
     margin: 0;
     font-family: var(--font-dm-mono);
-    font-size: 0.75rem;
+    font-size: calc(0.75 * var(--docs-rem));
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--color-text-muted);
@@ -422,10 +456,10 @@
 
 [data-docs-scope] .docs-draft {
     display: inline-block;
-    margin-left: 0.5rem;
-    padding: 0.1rem 0.4rem;
+    margin-left: calc(0.5 * var(--docs-rem));
+    padding: calc(0.1 * var(--docs-rem)) calc(0.4 * var(--docs-rem));
     font-family: var(--font-dm-mono);
-    font-size: 0.75rem;
+    font-size: calc(0.75 * var(--docs-rem));
     font-weight: 400;
     line-height: 1.3;
     letter-spacing: 0.05em;
@@ -434,37 +468,37 @@
     color: var(--color-text);
     background-color: color-mix(in srgb, var(--color-yellow-stat) 30%, transparent);
     border: 1px solid color-mix(in srgb, var(--color-yellow-stat) 70%, transparent);
-    border-radius: 0.25rem;
+    border-radius: calc(0.25 * var(--docs-rem));
 }
 
 [data-docs-scope] .docs-essay-byline {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem 0.75rem;
+    gap: calc(0.5 * var(--docs-rem)) calc(0.75 * var(--docs-rem));
     align-items: center;
-    font-size: 0.875rem;
+    font-size: calc(0.875 * var(--docs-rem));
 }
 
 [data-docs-scope] .docs-tag {
-    padding: 0.1rem 0.45rem;
+    padding: calc(0.1 * var(--docs-rem)) calc(0.45 * var(--docs-rem));
     font-family: var(--font-dm-mono);
-    font-size: 0.75rem;
+    font-size: calc(0.75 * var(--docs-rem));
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--color-text-muted);
     border: 1px solid var(--color-net-mid);
-    border-radius: 0.25rem;
+    border-radius: calc(0.25 * var(--docs-rem));
 }
 
 [data-docs-scope] #nd-page .prose.docs-essay-body {
-    font-size: 1.125rem;
+    font-size: calc(1.125 * var(--docs-rem));
     line-height: 1.65;
 }
 
 /* One row per essay in one column: the date label, the title, the
    description, then the meta line. One charcoal rule opens the list. */
 [data-docs-scope] .docs-essay-list {
-    margin: 1rem 0 0;
+    margin: var(--docs-rem) 0 0;
     padding: 0;
     list-style: none;
     border-top: 1px solid var(--color-charcoal);
@@ -474,14 +508,14 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 0.375rem;
-    padding-block: 1.25rem;
+    gap: calc(0.375 * var(--docs-rem));
+    padding-block: calc(1.25 * var(--docs-rem));
     border-bottom: 1px solid var(--color-grid-line-light);
 }
 
 [data-docs-scope] .docs-essay-list time {
     font-family: var(--font-dm-mono);
-    font-size: 0.75rem;
+    font-size: calc(0.75 * var(--docs-rem));
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--color-text-muted);
@@ -490,12 +524,12 @@
 [data-docs-scope] .docs-essay-entry {
     display: flex;
     flex-direction: column;
-    gap: 0.375rem;
+    gap: calc(0.375 * var(--docs-rem));
 }
 
 [data-docs-scope] .docs-essay-entry-title {
     margin: 0;
-    font-size: 1.5rem;
+    font-size: calc(1.5 * var(--docs-rem));
     font-weight: 500;
     line-height: 1.25;
     letter-spacing: -0.01em;
@@ -517,7 +551,7 @@
 
 [data-docs-scope] .docs-essay-entry-description {
     margin: 0;
-    font-size: 1rem;
+    font-size: var(--docs-rem);
     line-height: 1.5;
     color: var(--color-text-muted);
 }
@@ -526,9 +560,9 @@
     display: flex;
     margin: 0;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: calc(0.5 * var(--docs-rem));
     align-items: center;
-    font-size: 0.875rem;
+    font-size: calc(0.875 * var(--docs-rem));
     color: var(--color-text-muted);
 }
 
@@ -546,13 +580,13 @@
 [data-docs-scope] .docs-pattern-blocks {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem 0.75rem;
+    gap: calc(0.5 * var(--docs-rem)) calc(0.75 * var(--docs-rem));
     align-items: center;
 }
 
 [data-docs-scope] .docs-pattern-blocks-label {
     font-family: var(--font-dm-mono);
-    font-size: 0.75rem;
+    font-size: calc(0.75 * var(--docs-rem));
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--color-text-muted);
@@ -561,7 +595,7 @@
 [data-docs-scope] .docs-pattern-blocks ul {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.375rem;
+    gap: calc(0.375 * var(--docs-rem));
     margin: 0;
     padding: 0;
     list-style: none;
@@ -569,12 +603,12 @@
 
 [data-docs-scope] .docs-pattern-blocks a {
     display: inline-block;
-    padding: 0.25rem 0.625rem;
-    font-size: 0.875rem;
+    padding: calc(0.25 * var(--docs-rem)) calc(0.625 * var(--docs-rem));
+    font-size: calc(0.875 * var(--docs-rem));
     color: var(--color-text);
     text-decoration: none;
     border: 1px solid var(--color-net-mid);
-    border-radius: 0.25rem;
+    border-radius: calc(0.25 * var(--docs-rem));
 }
 
 @media (hover: hover) {
@@ -584,7 +618,7 @@
 }
 
 [data-docs-scope] .docs-pattern-list {
-    margin: 2rem 0 0;
+    margin: calc(2 * var(--docs-rem)) 0 0;
     padding: 0;
     list-style: none;
     border-top: 1px solid var(--color-charcoal);
@@ -593,14 +627,14 @@
 [data-docs-scope] .docs-pattern-list > li {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    padding-block: 1.25rem;
+    gap: calc(0.5 * var(--docs-rem));
+    padding-block: calc(1.25 * var(--docs-rem));
     border-bottom: 1px solid var(--color-grid-line-light);
 }
 
 [data-docs-scope] .docs-pattern-list-title {
     margin: 0;
-    font-size: 1.5rem;
+    font-size: calc(1.5 * var(--docs-rem));
     font-weight: 500;
     line-height: 1.25;
     letter-spacing: -0.01em;
@@ -622,7 +656,7 @@
 
 [data-docs-scope] .docs-pattern-list-description {
     margin: 0;
-    font-size: 1rem;
+    font-size: var(--docs-rem);
     line-height: 1.5;
     color: var(--color-text-muted);
 }
@@ -631,17 +665,18 @@
 [data-docs-scope] .docs-address {
     display: grid;
     grid-template-columns: auto 1fr auto;
-    gap: 0.75rem 1rem;
+    gap: calc(0.75 * var(--docs-rem)) var(--docs-rem);
     align-items: center;
-    margin-block: 1.25rem;
-    padding: 0.625rem 0.625rem 0.625rem 1rem;
+    margin-block: calc(1.25 * var(--docs-rem));
+    padding: calc(0.625 * var(--docs-rem)) calc(0.625 * var(--docs-rem))
+        calc(0.625 * var(--docs-rem)) var(--docs-rem);
     border: 1px solid var(--color-net-mid);
-    border-radius: 0.375rem;
+    border-radius: calc(0.375 * var(--docs-rem));
 }
 
 [data-docs-scope] .docs-address-label {
     font-family: var(--font-dm-mono);
-    font-size: 0.75rem;
+    font-size: calc(0.75 * var(--docs-rem));
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--color-text-muted);
@@ -650,22 +685,22 @@
 [data-docs-scope] .docs-address-value {
     overflow-wrap: anywhere;
     font-family: var(--font-dm-mono);
-    font-size: 1rem;
+    font-size: var(--docs-rem);
     color: var(--color-text);
 }
 
 [data-docs-scope] .docs-address-copy {
     display: inline-flex;
     align-items: center;
-    gap: 0.375rem;
-    height: 2.25rem;
-    padding-inline: 0.75rem;
-    font-size: 0.875rem;
+    gap: calc(0.375 * var(--docs-rem));
+    height: calc(2.25 * var(--docs-rem));
+    padding-inline: calc(0.75 * var(--docs-rem));
+    font-size: calc(0.875 * var(--docs-rem));
     font-weight: 500;
     color: var(--color-gray-2800);
     background-color: var(--color-yellow-800);
     border: 0;
-    border-radius: 0.25rem;
+    border-radius: calc(0.25 * var(--docs-rem));
     cursor: pointer;
     transition: background-color 0.25s ease;
 }
@@ -683,12 +718,12 @@
 @media (width < 41.25rem) {
     [data-docs-scope] .docs-address {
         grid-template-columns: minmax(0, 1fr);
-        gap: 0.5rem;
-        padding: 0.75rem;
+        gap: calc(0.5 * var(--docs-rem));
+        padding: calc(0.75 * var(--docs-rem));
     }
 
     [data-docs-scope] .docs-address-value {
-        font-size: 0.875rem;
+        font-size: calc(0.875 * var(--docs-rem));
     }
 
     [data-docs-scope] .docs-address-copy {
@@ -707,12 +742,13 @@
 [data-docs-scope] .docs-home-connect {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.5rem 1rem;
+    gap: calc(0.5 * var(--docs-rem)) var(--docs-rem);
     align-items: center;
-    margin-bottom: 1.5rem;
-    padding: 0.5rem 0.5rem 0.5rem 1rem;
+    margin-bottom: calc(1.5 * var(--docs-rem));
+    padding: calc(0.5 * var(--docs-rem)) calc(0.5 * var(--docs-rem)) calc(0.5 * var(--docs-rem))
+        var(--docs-rem);
     border: 1px solid var(--color-net-mid);
-    border-radius: 0.375rem;
+    border-radius: calc(0.375 * var(--docs-rem));
 }
 
 [data-docs-scope] .docs-home-connect .docs-address {
@@ -730,17 +766,17 @@
 
 [data-docs-scope] .docs-home-connect .docs-address-value {
     grid-row: 2;
-    font-size: 0.875rem;
+    font-size: calc(0.875 * var(--docs-rem));
 }
 
 [data-docs-scope] .docs-home-connect .docs-address-copy {
     grid-row: 2;
-    height: 2rem;
+    height: calc(2 * var(--docs-rem));
 }
 
 [data-docs-scope] .docs-home-connect-title {
     margin: 0;
-    font-size: 0.875rem;
+    font-size: calc(0.875 * var(--docs-rem));
     font-weight: 500;
     white-space: nowrap;
 }
@@ -766,7 +802,7 @@
 @media (width >= 68.75rem) {
     [data-docs-scope] .docs-home-connect {
         display: flex;
-        gap: 1rem;
+        gap: var(--docs-rem);
     }
 
     [data-docs-scope] .docs-home-connect .docs-address-value {
@@ -779,7 +815,7 @@
    with its first line, 2.75rem tall at h1 size against the 2rem buttons. */
 [data-docs-scope] .docs-page-head {
     display: flex;
-    gap: 0.75rem 1.5rem;
+    gap: calc(0.75 * var(--docs-rem)) calc(1.5 * var(--docs-rem));
     align-items: flex-start;
 }
 
@@ -792,8 +828,8 @@
 [data-docs-scope] .docs-page-actions {
     display: flex;
     flex: none;
-    gap: 0.5rem;
-    margin-top: 0.375rem;
+    gap: calc(0.5 * var(--docs-rem));
+    margin-top: calc(0.375 * var(--docs-rem));
     margin-left: auto;
 }
 
@@ -821,17 +857,17 @@
 #docs-open-menu button {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: calc(0.5 * var(--docs-rem));
     width: 100%;
-    padding: 0.5rem;
+    padding: calc(0.5 * var(--docs-rem));
     font: inherit;
-    font-size: 0.875rem;
+    font-size: calc(0.875 * var(--docs-rem));
     text-align: start;
     text-decoration: none;
     color: var(--color-text);
     background-color: transparent;
     border: 0;
-    border-radius: 0.25rem;
+    border-radius: calc(0.25 * var(--docs-rem));
     cursor: pointer;
 }
 
@@ -849,7 +885,7 @@
    in muted text; the service endpoints close the surface on one line. Below
    660 px the name drops under the path. */
 [data-docs-scope] .docs-api-index {
-    margin-top: 1rem;
+    margin-top: var(--docs-rem);
     border-top: 1px solid var(--color-net-mid);
 }
 
@@ -859,9 +895,9 @@
 
 [data-docs-scope] .docs-api-surface > summary {
     display: flex;
-    gap: 0.75rem;
+    gap: calc(0.75 * var(--docs-rem));
     align-items: flex-start;
-    padding-block: 1rem;
+    padding-block: var(--docs-rem);
     list-style: none;
     cursor: pointer;
 }
@@ -872,9 +908,9 @@
 
 [data-docs-scope] .docs-api-surface-chevron {
     flex: none;
-    width: 1rem;
-    height: 1rem;
-    margin-top: 0.5rem;
+    width: var(--docs-rem);
+    height: var(--docs-rem);
+    margin-top: calc(0.5 * var(--docs-rem));
     color: var(--color-text-muted);
     transform: rotate(-90deg);
     transition: transform 150ms ease-out;
@@ -894,19 +930,19 @@
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: calc(0.25 * var(--docs-rem));
 }
 
 [data-docs-scope] .docs-api-surface-title {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.25rem 0.75rem;
+    gap: calc(0.25 * var(--docs-rem)) calc(0.75 * var(--docs-rem));
     align-items: baseline;
 }
 
 [data-docs-scope] .docs-api-surface-title h2 {
     margin: 0;
-    font-size: 1.5rem;
+    font-size: calc(1.5 * var(--docs-rem));
     font-weight: 500;
     line-height: 1.25;
     letter-spacing: -0.01em;
@@ -914,20 +950,20 @@
 
 [data-docs-scope] .docs-api-surface-count {
     font-family: var(--font-dm-mono);
-    font-size: 0.75rem;
+    font-size: calc(0.75 * var(--docs-rem));
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--color-text-muted);
 }
 
 [data-docs-scope] .docs-api-surface-description {
-    font-size: 1rem;
+    font-size: var(--docs-rem);
     line-height: 1.5;
     color: var(--color-text-muted);
 }
 
 [data-docs-scope] .docs-api-operations {
-    margin: 0 0 0 1.75rem;
+    margin: 0 0 0 calc(1.75 * var(--docs-rem));
     padding: 0;
     list-style: none;
     border-top: 1px solid var(--color-grid-line-light);
@@ -935,25 +971,25 @@
 
 [data-docs-scope] .docs-api-operations > li {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 12rem;
-    gap: 0.25rem 1.5rem;
+    grid-template-columns: minmax(0, 1fr) calc(12 * var(--docs-rem));
+    gap: calc(0.25 * var(--docs-rem)) calc(1.5 * var(--docs-rem));
     align-items: baseline;
-    padding-block: 0.5rem;
-    font-size: 0.875rem;
+    padding-block: calc(0.5 * var(--docs-rem));
+    font-size: calc(0.875 * var(--docs-rem));
     line-height: 1.43;
     border-bottom: 1px solid var(--color-grid-line-light);
 }
 
 [data-docs-scope] .docs-api-operation-link {
     display: grid;
-    grid-template-columns: 4.5rem minmax(0, 1fr);
+    grid-template-columns: calc(4.5 * var(--docs-rem)) minmax(0, 1fr);
     font-family: var(--font-dm-mono);
     color: var(--color-text);
     text-decoration: none;
 }
 
 [data-docs-scope] .docs-api-method {
-    font-size: 0.75rem;
+    font-size: calc(0.75 * var(--docs-rem));
     letter-spacing: 0.05em;
     color: var(--color-text-muted);
 }
@@ -967,9 +1003,9 @@
 }
 
 [data-docs-scope] .docs-api-service {
-    margin: 0 0 0 1.75rem;
-    padding-block: 0.75rem 1rem;
-    font-size: 0.875rem;
+    margin: 0 0 0 calc(1.75 * var(--docs-rem));
+    padding-block: calc(0.75 * var(--docs-rem)) var(--docs-rem);
+    font-size: calc(0.875 * var(--docs-rem));
     color: var(--color-text-muted);
 }
 
@@ -999,6 +1035,6 @@
     }
 
     [data-docs-scope] .docs-api-operation-name {
-        padding-left: 4.5rem;
+        padding-left: calc(4.5 * var(--docs-rem));
     }
 }
