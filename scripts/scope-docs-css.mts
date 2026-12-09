@@ -15,6 +15,9 @@
 // rewritten selector matches the header, the footer, or any element outside
 // the wrapper and the panel.
 //
+// A length in rem becomes the docs unit (`--docs-rem`, docs.css), since the
+// site's root font follows the window width.
+//
 // The search panel (#fd-search-dialog-content) portals to <body>, outside
 // the wrapper, and fumadocs-ui gives its portal no container prop. The panel
 // takes the root rules and the `*` rules, and its contents take the rest.
@@ -77,6 +80,12 @@ const inBaseLayer = (rule: Rule): boolean => {
     return false;
 };
 
+/** `value` with each rem length written in the docs unit. */
+const inDocsUnit = (value: string): string =>
+    value.replace(/(?<![\w.])(-?\d*\.?\d+)rem\b/g, (_, n: string) =>
+        n === '1' ? 'var(--docs-rem)' : `calc(${n} * var(--docs-rem))`,
+    );
+
 type Sheet = { file: string; source: string; css: string; selectors: number };
 
 const scopeSheet = (
@@ -93,6 +102,9 @@ const scopeSheet = (
         if (!inKeyframes(rule) && pick(rule)) {
             selectors += scopeRule(rule);
         }
+    });
+    ast.walkDecls((decl) => {
+        decl.value = inDocsUnit(decl.value);
     });
 
     if (selectors === 0) {
