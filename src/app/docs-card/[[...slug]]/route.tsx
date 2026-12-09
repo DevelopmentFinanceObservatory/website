@@ -30,7 +30,9 @@ export const GET = async (
     if (!card) {
         const fallback = await SiteOpenGraphImage();
 
-        fallback.headers.set('Cache-Control', CACHE_CONTROL);
+        // Uncached, so a card that falls back during a corpus outage is drawn
+        // again on the next fetch of the same versioned URL.
+        fallback.headers.set('Cache-Control', 'no-store');
 
         return fallback;
     }

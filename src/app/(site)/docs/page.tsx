@@ -14,6 +14,8 @@ import { latestEssay } from '@/lib/docs/source/essays';
 import { docsCorpus } from '@/lib/docs/source/source';
 import { requestOrigin } from '@/lib/requestOrigin';
 
+const TITLE = 'Documentation — DFO';
+
 // The corpus home's description and link preview, under the site's own
 // title for the docs.
 export const generateMetadata = async (): Promise<Metadata> => {
@@ -21,12 +23,12 @@ export const generateMetadata = async (): Promise<Metadata> => {
     const page = corpus.source.getPage([]);
 
     if (!page) {
-        return { title: 'Documentation — DFO' };
+        return { title: TITLE };
     }
 
     return {
         ...docsPageMetadata(corpus, page, await requestOrigin()),
-        title: 'Documentation — DFO',
+        title: TITLE,
     };
 };
 

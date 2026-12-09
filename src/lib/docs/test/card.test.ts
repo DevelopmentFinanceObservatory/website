@@ -12,7 +12,8 @@ import '../../test/serverModules.ts';
 
 process.env.DOCS_CORPUS_DIR = path.join(import.meta.dirname, 'fixtures/corpus');
 
-const { docsCard, shorten } = await import('@/lib/docs/card');
+const { docsCard } = await import('@/lib/docs/card');
+const { shorten } = await import('@/lib/shorten');
 
 const cases: [string, string[], unknown][] = [
     [

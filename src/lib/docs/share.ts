@@ -3,7 +3,7 @@ import 'server-only';
 import type { Metadata } from 'next';
 
 import { CARD_SIZE, CARD_TYPE, DFO_ORGANIZATION, pageOpenGraph, SITE_ORIGIN } from '../site.ts';
-import { docsCardOf } from './card.ts';
+import { DOCS_HOME_TITLE, docsCardOf } from './card.ts';
 import { ESSAY_AUTHOR, ESSAYS_FEED_URL, ESSAYS_URL, essayOf } from './source/essays.ts';
 import type { DocsCorpus, DocsSourcePage } from './source/source.ts';
 
@@ -15,12 +15,8 @@ import type { DocsCorpus, DocsSourcePage } from './source/source.ts';
  * SITE_ORIGIN, the site search engines index.
  */
 
-/** The home page's title in the corpus is "Home", which names nothing in a
- *  preview; its card says the same. */
-const HOME_TITLE = 'Documentation';
-
 const titleOf = (page: DocsSourcePage): string =>
-    page.url === '/docs' ? HOME_TITLE : page.data.title;
+    page.url === '/docs' ? DOCS_HOME_TITLE : page.data.title;
 
 /** The page's card (src/app/docs-card) on `origin`. The corpus version in
  *  the query gives each version's card its own URL, so caches refresh. */

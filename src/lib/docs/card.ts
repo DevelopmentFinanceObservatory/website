@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { shorten } from '../shorten.ts';
 import { SITE_NAME } from '../site.ts';
 import { docsPathOf, tabIndexOf } from './layout/tabs.ts';
 import { essayDay, essayOf } from './source/essays.ts';
@@ -17,17 +18,8 @@ const TITLE_MAX = 90;
 const LINE_MAX = 110;
 const BLOG_KICKER = 'Technical blog';
 
-/** At most `max` characters, cut at a word break when one is near. */
-export const shorten = (text: string, max: number): string => {
-    if (text.length <= max) {
-        return text;
-    }
-
-    const cut = text.slice(0, max - 1);
-    const space = cut.lastIndexOf(' ');
-
-    return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
-};
+/** The docs home's name in previews: its corpus title, "Home", names nothing. */
+export const DOCS_HOME_TITLE = 'Documentation';
 
 /**
  * The card for the page at `slug` (empty for the docs home), or undefined
@@ -52,7 +44,7 @@ export const docsCardOf = (corpus: DocsCorpus, slug: string[]): DocsCard | undef
     // The home page's title ("Home") and the blog index's title, which is the
     // blog kicker itself, say nothing on their own, so both cards name the site.
     if (page.url === '/docs') {
-        return { kicker: SITE_NAME, title: 'Documentation', line: description };
+        return { kicker: SITE_NAME, title: DOCS_HOME_TITLE, line: description };
     }
 
     if (page.data.frontmatter.template === 'essay-index') {
@@ -76,17 +68,14 @@ export const docsCardOf = (corpus: DocsCorpus, slug: string[]): DocsCard | undef
 };
 
 /** The card for `slug` in the served corpus, or undefined when there is
- *  none, including while the corpus is unset or fails to open. */
+ *  none, including while the corpus is unset or fails to open and when the
+ *  page cannot be read as a card. */
 export const docsCard = async (slug: string[]): Promise<DocsCard | undefined> => {
-    let corpus: DocsCorpus;
-
     try {
-        corpus = await docsCorpus();
+        return docsCardOf(await docsCorpus(), slug);
     } catch (error) {
-        console.error('docs_card_corpus_unavailable', { error: String(error) });
+        console.error('docs_card_unavailable', { slug: slug.join('/'), error: String(error) });
 
         return undefined;
     }
-
-    return docsCardOf(corpus, slug);
 };
