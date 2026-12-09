@@ -18,7 +18,9 @@ import {
     remarkAddress,
     remarkAlerts,
     remarkCorpusLinks,
+    remarkFigure,
     remarkMermaid,
+    remarkNotes,
     remarkTabs,
 } from '../source/remark.ts';
 
@@ -30,6 +32,12 @@ const remarkPageLinks =
     ({ file }: { file: string }) =>
     (tree: Root) =>
         remarkCorpusLinks({ dir: CORPUS })(tree, { path: path.join(CORPUS, file) });
+
+// remarkFigure as the corpus loader runs it, on `file` inside the corpus directory.
+const remarkPageFigure =
+    ({ file }: { file: string }) =>
+    (tree: Root) =>
+        remarkFigure({ dir: CORPUS })(tree, { path: path.join(CORPUS, file) });
 
 // The corpus plugins (source.ts) over react-markdown, which renders each
 // plugin's elements as plain HTML.
@@ -43,6 +51,8 @@ const html = (markdown: string, file = 'build/share.md'): string =>
                     remarkAlerts,
                     remarkTabs,
                     remarkMermaid,
+                    remarkNotes,
+                    [remarkPageFigure, { file }],
                     [remarkPageLinks, { file }],
                 ],
             },
@@ -150,5 +160,83 @@ test('a corpus link becomes its site URL', () => {
         ['build/share.md', '../../outside.md', '../../outside.md'],
     ]) {
         assert.equal(corpusHref(file!, href!), expected, `${file} ${href}`);
+    }
+});
+
+const FENCE = (extra = '') =>
+    `\`\`\`figure\nwide: figures/a.svg\nnarrow: ../figs/b.svg\nalt: One drawing.\n${extra}\`\`\``;
+
+test('a figure fence becomes a figure with its paths resolved against the page', () => {
+    assert.equal(
+        html(FENCE(), 'blog/essay.md'),
+        '<docs-figure data-wide="blog/figures/a.svg" data-narrow="figs/b.svg" data-alt="One drawing."></docs-figure>',
+    );
+});
+
+test('a stepped figure takes the numbered list after it, and a plain one leaves it', () => {
+    const list = '\n\n1. One.\n2. Two.';
+
+    assert.equal(
+        html(`${FENCE('stepped: true\n')}${list}`, 'blog/essay.md'),
+        '<docs-figure data-wide="blog/figures/a.svg" data-narrow="figs/b.svg" data-alt="One drawing." data-stepped="true"><ol>\n<li>One.</li>\n<li>Two.</li>\n</ol></docs-figure>',
+    );
+    assert.match(
+        html(`${FENCE('stepped: false\n')}${list}`, 'blog/essay.md'),
+        /<\/docs-figure>\n<ol>/,
+    );
+});
+
+test('a wholly italic paragraph after a figure becomes its caption, and other text stays', () => {
+    const caption = '\n\n*Fig. 1. One drawing.*';
+
+    assert.equal(
+        html(`${FENCE()}${caption}`, 'blog/essay.md'),
+        '<docs-figure data-wide="blog/figures/a.svg" data-narrow="figs/b.svg" data-alt="One drawing."><figcaption class="docs-figure-caption">Fig. 1. One drawing.</figcaption></docs-figure>',
+    );
+    assert.match(
+        html(`${FENCE('stepped: true\n')}\n\n1. One.${caption}`, 'blog/essay.md'),
+        /<\/ol><figcaption class="docs-figure-caption">Fig\. 1\. One drawing\.<\/figcaption><\/docs-figure>$/,
+    );
+    assert.match(
+        html(`${FENCE()}\n\n*Fig. 1.* One drawing.`, 'blog/essay.md'),
+        /<\/docs-figure>\n<p><em>Fig\. 1\.<\/em> One drawing\.<\/p>$/,
+    );
+});
+
+test('a bracketed phrase before a footnote reference becomes a note, and a bare reference stays a footnote', () => {
+    const page = html(
+        'Tools that work [across publishers][^a]. Data [^b]\n\n[^a]: [SDMX](https://sdmx.org) does it.\n\n[^b]: Plain.\n',
+    );
+
+    assert.match(
+        page,
+        /Tools that work <docs-note><span data-note-phrase="">across publishers<\/span><span data-note-text=""><a href="https:\/\/sdmx.org">SDMX<\/a> does it.<\/span><\/docs-note>\./,
+    );
+    assert.match(page, /<li id="user-content-fn-b">/);
+    assert.doesNotMatch(page, /user-content-fn-a"/);
+});
+
+test('an invalid figure fence is an error that names the page', () => {
+    for (const [markdown, reason] of [
+        [FENCE().replace('alt: One drawing.\n', ''), /needs "alt"/],
+        [FENCE().replace('wide: figures/a.svg\n', ''), /needs "wide"/],
+        [FENCE().replace('narrow: ../figs/b.svg\n', ''), /needs "narrow"/],
+        [FENCE('size: 3\n'), /unknown key "size"/],
+        [FENCE('alt: Again.\n'), /repeats the key "alt"/],
+        [FENCE('stepped: yes\n'), /true or false/],
+        [FENCE().replace('../figs/b.svg', '../../b.svg'), /leaves the corpus/],
+        [FENCE('stepped: true\n'), /needs a numbered list/],
+        [`${FENCE('stepped: true\n')}\n\n- A bullet.`, /needs a numbered list/],
+    ] as const) {
+        assert.throws(
+            () => html(markdown, 'blog/essay.md'),
+            (error: Error) => {
+                assert.match(error.message, /^blog\/essay\.md: /);
+                assert.match(error.message, reason);
+
+                return true;
+            },
+            markdown,
+        );
     }
 });
