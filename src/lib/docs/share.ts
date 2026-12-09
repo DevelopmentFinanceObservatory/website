@@ -11,7 +11,7 @@ import type { DocsCorpus, DocsSourcePage } from './source/source.ts';
  * What a docs page tells link previews and search engines: its metadata
  * (title, description, Open Graph, alternates) and its schema.org JSON-LD.
  * Link previews name the card and the page on the request origin, so a dev
- * link previews from dev; the canonical link and the JSON-LD name
+ * link previews from dev. The canonical link and the JSON-LD name
  * SITE_ORIGIN, the site search engines index.
  */
 
@@ -89,7 +89,7 @@ export const docsPageMetadata = (
  * `BlogPosting` for an essay, a `Blog` for the blog index and a
  * `TechArticle` for any other page, with a `BreadcrumbList` of the trail's
  * linked crumbs and the page itself. The byline ESSAY_AUTHOR names the
- * Observatory, which is the author; any other byline names a person.
+ * Observatory as the author. Any other byline names a person.
  */
 export const docsStructuredData = (corpus: DocsCorpus, page: DocsSourcePage): object => {
     const url = `${SITE_ORIGIN}${page.url}`;
@@ -125,7 +125,7 @@ export const docsStructuredData = (corpus: DocsCorpus, page: DocsSourcePage): ob
                 publisher: DFO_ORGANIZATION,
             };
 
-    // A crumb without an href is a folder with no page of its own; Google
+    // A crumb without an href is a folder with no page of its own. Google
     // asks for a URL on every item but the last.
     const crumbs = corpus
         .trailOf(page)

@@ -10,8 +10,9 @@ import { CARD_SIZE, SITE_ORIGIN } from '@/lib/site';
 export const dynamic = 'force-dynamic';
 
 // ImageResponse defaults to a one-year immutable cache, but a page's card
-// changes when the corpus does; the `?v=` version in the og:image URL makes a
-// new corpus a new URL, and this bounds what a cache keeps without it.
+// changes with the corpus. The `?v=` version in the og:image URL gives a new
+// corpus a new URL, and this header bounds what a cache keeps for a URL
+// fetched without it.
 const CACHE_CONTROL = `public, max-age=${REVALIDATE_SECONDS}, must-revalidate`;
 
 /**
@@ -68,12 +69,14 @@ export const GET = async (
                 style={{
                     display: 'flex',
                     marginTop: 28,
-                    // The full width of the centre square, so a title of about
-                    // 26 characters sits on one line.
-                    width: 620,
+                    // The title runs wider than the centre square: Slack's
+                    // square thumbnail is too small to read text in, and the
+                    // full card shows everywhere else. At 76px a title of up
+                    // to 30 characters sits on one line.
+                    width: 1040,
                     justifyContent: 'center',
                     textWrap: 'balance',
-                    fontSize: card.title.length > 48 ? 44 : 56,
+                    fontSize: card.title.length <= 30 ? 76 : card.title.length <= 48 ? 60 : 48,
                     fontWeight: 500,
                     lineHeight: 1.1,
                     letterSpacing: -1,
