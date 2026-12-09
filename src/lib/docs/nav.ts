@@ -31,6 +31,7 @@ const LINKED_DOCS_PATHS = [
     'tools/oda-reader',
     'reference',
     'reference/mcp',
+    'tech-blog',
 ] as const;
 
 export type LinkedDocsPath = (typeof LINKED_DOCS_PATHS)[number];
@@ -47,6 +48,7 @@ export const DOCS_MENU: { label: string; href: string }[] = [
     { label: 'Data', href: linkedDocsHref('data') },
     { label: 'Build', href: linkedDocsHref('build') },
     { label: 'Reference', href: linkedDocsHref('reference') },
+    { label: 'Technical blog', href: linkedDocsHref('tech-blog') },
 ];
 
 /** The action row under the Docs menu: the first task most readers come for. */
