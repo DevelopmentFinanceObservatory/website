@@ -4,16 +4,32 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import DocsHome from '@/components/organisms/DocsShell/DocsHome';
 import DocsShell from '@/components/organisms/DocsShell/DocsShell';
 import DocsShellPage from '@/components/organisms/DocsShell/DocsShellPage';
+import JsonLd from '@/components/atoms/JsonLd/JsonLd';
 import { docsHref } from '@/lib/docs/href';
 import { logDocsHomeMissing, resolveDocsHome } from '@/lib/docs/layout/home';
 import { docsNavTree } from '@/lib/docs/layout/navTree';
 import { heldApiReference } from '@/lib/docs/reference/served';
+import { docsPageMetadata, docsStructuredData } from '@/lib/docs/share';
 import { latestEssay } from '@/lib/docs/source/essays';
 import { docsCorpus } from '@/lib/docs/source/source';
+import { requestOrigin } from '@/lib/requestOrigin';
 
-export const metadata: Metadata = {
-    title: 'Documentation — DFO',
-    alternates: { types: { 'text/markdown': '/docs.md' } },
+const TITLE = 'Documentation — DFO';
+
+// The corpus home's description and link preview, under the site's own
+// title for the docs.
+export const generateMetadata = async (): Promise<Metadata> => {
+    const corpus = await docsCorpus();
+    const page = corpus.source.getPage([]);
+
+    if (!page) {
+        return { title: TITLE };
+    }
+
+    return {
+        ...docsPageMetadata(corpus, page, await requestOrigin()),
+        title: TITLE,
+    };
 };
 
 // Rendered per request from the live corpus version (see [...slug]/page.tsx).
@@ -44,13 +60,16 @@ const DocsIndexPage = async () => {
 
     // Fumadocs holds the page in its own <main>.
     return (
-        <DocsShell nav={docsNavTree(corpus, heldApiReference()?.folder)}>
-            {home ? (
-                <DocsHome home={home} page={page} essay={latestEssay(corpus)} />
-            ) : (
-                <DocsShellPage page={page} />
-            )}
-        </DocsShell>
+        <>
+            <JsonLd data={docsStructuredData(corpus, page)} />
+            <DocsShell nav={docsNavTree(corpus, heldApiReference()?.folder)}>
+                {home ? (
+                    <DocsHome home={home} page={page} essay={latestEssay(corpus)} />
+                ) : (
+                    <DocsShellPage page={page} />
+                )}
+            </DocsShell>
+        </>
     );
 };
 

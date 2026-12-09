@@ -1,6 +1,5 @@
 import { DocsBody, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 
 import DocsApiIndex from '@/components/organisms/DocsShell/DocsApiIndex';
@@ -8,7 +7,6 @@ import DocsApiPage from '@/components/organisms/DocsShell/DocsApiPage';
 import DocsPageActions from '@/components/organisms/DocsShell/DocsPageActions';
 import DocsPageFooter from '@/components/organisms/DocsShell/DocsPageFooter';
 import DocsShell from '@/components/organisms/DocsShell/DocsShell';
-import { requestHost } from '@/lib/apiKeys/sameOrigin';
 import { asRecord } from '@/lib/asRecord';
 import { docsNavTree } from '@/lib/docs/layout/navTree';
 import {
@@ -22,7 +20,8 @@ import {
 import { apiReference, requiredApiReference } from '@/lib/docs/reference/served';
 import { docsCorpus } from '@/lib/docs/source/source';
 import { twinHref } from '@/lib/docs/source/twin';
-import { SITE_ORIGIN } from '@/lib/site';
+import { requestOrigin } from '@/lib/requestOrigin';
+import { pageOpenGraph, SITE_ORIGIN } from '@/lib/site';
 
 type ApiPageProps = { params: Promise<{ slug?: string[] }> };
 
@@ -36,20 +35,8 @@ type ApiPageProps = { params: Promise<{ slug?: string[] }> };
 // (src/lib/proxy/markdownAccept's APP_DOCS_ROUTES lists routes without one).
 export const dynamic = 'force-dynamic';
 
+const INDEX_URL = `/docs/${API_REFERENCE_PATH}`;
 const INDEX_TWIN = twinHref(API_REFERENCE_PATH);
-
-// The origin the reader asked for, which the code samples and the
-// playground call: the first X-Forwarded-Proto entry, else http for a local
-// host and https for any other.
-const requestOrigin = async (): Promise<string> => {
-    const incoming = await headers();
-    const host = requestHost(incoming) ?? 'localhost';
-    const proto =
-        incoming.get('x-forwarded-proto')?.split(',')[0]?.trim() ||
-        (/^(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(host) ? 'http' : 'https');
-
-    return `${proto}://${host}`;
-};
 
 export const generateMetadata = async ({ params }: ApiPageProps): Promise<Metadata> => {
     const slug = (await params).slug ?? [];
@@ -62,7 +49,15 @@ export const generateMetadata = async ({ params }: ApiPageProps): Promise<Metada
         return {
             title: `${API_REFERENCE_TITLE} — DFO Docs`,
             description: API_REFERENCE_DESCRIPTION,
-            alternates: { types: { 'text/markdown': INDEX_TWIN } },
+            alternates: {
+                canonical: `${SITE_ORIGIN}${INDEX_URL}`,
+                types: { 'text/markdown': INDEX_TWIN },
+            },
+            openGraph: pageOpenGraph({
+                title: API_REFERENCE_TITLE,
+                description: API_REFERENCE_DESCRIPTION,
+                url: `${await requestOrigin()}${INDEX_URL}`,
+            }),
         };
     }
 
@@ -75,7 +70,15 @@ export const generateMetadata = async ({ params }: ApiPageProps): Promise<Metada
     return {
         title: `${pageTitle(page)} — API reference — DFO Docs`,
         description: page.data.description,
-        alternates: { types: { 'text/markdown': `${page.url}.md` } },
+        alternates: {
+            canonical: `${SITE_ORIGIN}${page.url}`,
+            types: { 'text/markdown': `${page.url}.md` },
+        },
+        openGraph: pageOpenGraph({
+            title: pageTitle(page),
+            description: page.data.description,
+            url: `${await requestOrigin()}${page.url}`,
+        }),
     };
 };
 

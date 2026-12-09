@@ -43,7 +43,7 @@ export const siteHref = (path: string): string => SITE_LINK_ORIGIN + path;
 export const CARD_SIZE = { width: 1200, height: 630 };
 export const CARD_TYPE = 'image/png';
 
-type Card = { url: string; width: number; height: number; type: string; alt?: string };
+export type Card = { url: string; width: number; height: number; type: string; alt?: string };
 
 /** The site's own card, drawn by app/opengraph-image.tsx. */
 export const SITE_CARD: Card = {
@@ -65,14 +65,24 @@ export const pageOpenGraph = ({
     title,
     description,
     image = SITE_CARD,
+    url,
+    publishedTime,
+    authors,
 }: {
     title: string;
-    description: string;
+    /** Left out when undefined, so the page never borrows the site's. */
+    description?: string;
     image?: Card | null;
+    url?: string;
+    publishedTime?: string;
+    authors?: string[];
 }): NonNullable<Metadata['openGraph']> => ({
     type: 'article',
     siteName: SITE_NAME,
     title,
-    description,
+    ...(description !== undefined && { description }),
+    ...(url !== undefined && { url }),
     ...(image && { images: image }),
+    ...(publishedTime !== undefined && { publishedTime }),
+    ...(authors !== undefined && { authors }),
 });
