@@ -166,7 +166,7 @@ type ExampleLayout = NonNullable<
 const renderAPIExampleLayout: ExampleLayout = ({ selector, usageTabs, responseTabs }) => (
     <div className="prose-no-margin flex min-h-0 flex-col">
         {selector}
-        <div className="flex max-h-[24rem] shrink-0 flex-col">{usageTabs}</div>
+        <div className="flex max-h-[calc(24*var(--docs-rem))] shrink-0 flex-col">{usageTabs}</div>
         {responseTabs}
     </div>
 );

@@ -146,8 +146,8 @@
     counter-increment: step;
     justify-content: center;
     align-items: center;
-    font-size: 0.875rem;
-    line-height: 1.25rem;
+    font-size: calc(0.875 * var(--docs-rem));
+    line-height: calc(1.25 * var(--docs-rem));
     display: flex;
     position: absolute;
     @apply size-8 -inset-s-4 rounded-full;

@@ -29,7 +29,9 @@ import {
     remarkAddress,
     remarkAlerts,
     remarkCorpusLinks,
+    remarkFigure,
     remarkMermaid,
+    remarkNotes,
     remarkTabs,
 } from './remark.ts';
 import { DOCS_UNCONFIGURED, docsCorpusSetting } from './setting.ts';
@@ -192,7 +194,9 @@ const createLoader = async (dir: string) => {
                 remarkAlerts,
                 remarkTabs,
                 remarkMermaid,
+                [remarkFigure, { dir }],
                 remarkAddress,
+                [remarkNotes, { dir }],
                 [remarkCorpusLinks, { dir }],
             ],
             remarkCodeTabOptions: false,

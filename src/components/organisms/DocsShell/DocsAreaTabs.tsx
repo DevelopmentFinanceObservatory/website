@@ -44,7 +44,7 @@ const DocsAreaTabs = ({ tabs, variant }: { tabs: DocsTabLink[]; variant: 'row' |
             <ul
                 className={
                     row
-                        ? 'mx-auto flex h-full max-w-[var(--fd-layout-width,97rem)] gap-8 px-4'
+                        ? 'mx-auto flex h-full max-w-[var(--fd-layout-width,calc(97*var(--docs-rem)))] gap-8 px-4'
                         : 'flex flex-col gap-px'
                 }
             >
