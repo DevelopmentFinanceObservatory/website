@@ -1078,8 +1078,12 @@
         display: none;
     }
 
+    /* The narrow drawing is drawn for a phone, about 343 px wide; past 420 px
+       it grows taller than a tablet screen, so it stops there and centres. */
     [data-docs-scope] .docs-figure-narrow {
         display: block;
+        max-width: 420px;
+        margin-inline: auto;
     }
 }
 
