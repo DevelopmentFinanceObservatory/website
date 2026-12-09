@@ -15,7 +15,7 @@ export type DocsCard = {
 };
 
 const TITLE_MAX = 90;
-const LINE_MAX = 110;
+const LINE_MAX = 140;
 const BLOG_KICKER = 'Technical blog';
 
 /** The docs home's name in previews: its corpus title, "Home", names nothing. */

@@ -89,10 +89,10 @@ export const GET = async (
                     style={{
                         display: 'flex',
                         marginTop: 24,
-                        width: 560,
+                        width: 900,
                         textWrap: 'balance',
                         justifyContent: 'center',
-                        fontSize: 24,
+                        fontSize: 28,
                         lineHeight: 1.3,
                         color: '#5e5e52',
                     }}
