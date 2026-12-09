@@ -3,6 +3,10 @@
 import { useCopyButton } from 'fumadocs-ui/utils/use-copy-button';
 import { useState, type MouseEventHandler } from 'react';
 
+import { trackDocsAction } from './docsEvents';
+
+import type { DocsAction } from '@/lib/events/docsAction';
+
 export type DocsCopyState = 'idle' | 'copied' | 'failed';
 
 /**
@@ -10,11 +14,13 @@ export type DocsCopyState = 'idle' | 'copied' | 'failed';
  * clipboard; when it rejects, the state reads `failed` for as long as a copy
  * reads `copied`, and the error is logged with `url`, the address being
  * copied or fetched. Fumadocs' hook leaves a rejection unhandled and shows
- * nothing, so the rejection stops here.
+ * nothing, so the rejection stops here. Each copy records `action` with its
+ * outcome as `docs.action`.
  */
 export const useDocsCopy = (
     copy: () => Promise<void>,
     url: string,
+    action: DocsAction,
 ): [state: DocsCopyState, onClick: MouseEventHandler] => {
     const [failed, setFailed] = useState(false);
     const [shown, onClick] = useCopyButton(async () => {
@@ -22,8 +28,10 @@ export const useDocsCopy = (
 
         try {
             await copy();
+            trackDocsAction(action, true);
         } catch (error) {
             setFailed(true);
+            trackDocsAction(action, false);
             console.error('docs_copy_failed', { url, error });
         }
     });

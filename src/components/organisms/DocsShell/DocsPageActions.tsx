@@ -3,10 +3,12 @@
 import { Popover, PopoverContent, PopoverTrigger } from 'fumadocs-ui/components/ui/popover';
 import type { ReactNode } from 'react';
 
+import { trackDocsAction } from './docsEvents';
 import { useDocsCopy, type DocsCopyState } from './useDocsCopy';
 
 import Icon from '@/components/atoms/Icon/Icon';
 import { docsAssistants } from '@/lib/docs/layout/openIn';
+import type { DocsAction } from '@/lib/events/docsAction';
 
 // Ghost buttons on the page colour with a hairline, at the chrome size the
 // Open menu's items share. The copy button and the menu's chevron join into
@@ -54,8 +56,21 @@ const ItemIcon = ({ name }: { name: 'copy' | 'check' | 'arrow-up-right' }) => (
     </span>
 );
 
-const LinkItem = ({ href, children }: { href: string; children: ReactNode }) => (
-    <a href={href} target="_blank" rel="noreferrer noopener">
+const LinkItem = ({
+    href,
+    action,
+    children,
+}: {
+    href: string;
+    action: DocsAction;
+    children: ReactNode;
+}) => (
+    <a
+        href={href}
+        target="_blank"
+        rel="noreferrer noopener"
+        onClick={() => trackDocsAction(action)}
+    >
         {children}
         <span className="ms-auto">
             <ItemIcon name="arrow-up-right" />
@@ -79,10 +94,13 @@ const CopyAndOpenItem = ({
 }: {
     href: string;
     prompt: string;
-    name: string;
+    name: 'Gemini';
     twinUrl: string;
 }) => {
-    const [state, onClick] = useDocsCopy(() => navigator.clipboard.writeText(prompt), twinUrl);
+    const [state, onClick] = useDocsCopy(() => navigator.clipboard.writeText(prompt), twinUrl, {
+        action: 'open_assistant',
+        assistant: name,
+    });
 
     return (
         <a href={href} target="_blank" rel="noreferrer noopener" onClick={onClick}>
@@ -122,7 +140,9 @@ const DocsPageActions = ({
     feedUrl?: string;
     lead?: ReactNode;
 }) => {
-    const [state, onCopy] = useDocsCopy(() => copyMarkdown(markdownUrl), markdownUrl);
+    const [state, onCopy] = useDocsCopy(() => copyMarkdown(markdownUrl), markdownUrl, {
+        action: 'copy_page',
+    });
 
     return (
         <div className="docs-page-head not-prose">
@@ -156,7 +176,14 @@ const DocsPageActions = ({
                         >
                             {docsAssistants(twinUrl, title).map((assistant) =>
                                 assistant.kind === 'link' ? (
-                                    <LinkItem key={assistant.name} href={assistant.href}>
+                                    <LinkItem
+                                        key={assistant.name}
+                                        href={assistant.href}
+                                        action={{
+                                            action: 'open_assistant',
+                                            assistant: assistant.name,
+                                        }}
+                                    >
                                         Open in {assistant.name}
                                     </LinkItem>
                                 ) : (
@@ -170,12 +197,18 @@ const DocsPageActions = ({
                                 ),
                             )}
                             <hr className="my-1 border-(--color-grid-line-light)" />
-                            <LinkItem href={markdownUrl}>View as Markdown</LinkItem>
+                            <LinkItem href={markdownUrl} action={{ action: 'view_markdown' }}>
+                                View as Markdown
+                            </LinkItem>
                         </PopoverContent>
                     </Popover>
                 </div>
                 {feedUrl && (
-                    <a href={feedUrl} className={BUTTON}>
+                    <a
+                        href={feedUrl}
+                        className={BUTTON}
+                        onClick={() => trackDocsAction({ action: 'rss' })}
+                    >
                         RSS feed
                     </a>
                 )}

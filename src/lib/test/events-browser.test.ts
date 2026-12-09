@@ -12,6 +12,8 @@ test('POST /api/events takes the browser names and refuses server events', async
         ['page.view', true],
         ['studio.route_back', true],
         ['search.route_stay', true],
+        ['docs.search', true],
+        ['docs.action', true],
         ['data.view', false],
         ['share.copy', true],
         ['share.open', false],

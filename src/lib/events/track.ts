@@ -51,6 +51,10 @@ import { posthogConfigured, sendEventToPosthog } from './posthog';
  *                     versions, host site, the viewer's caller digest)
  * - page.view         a page shown, on first load and on each in-app navigation, sent
  *                     whatever the visitor's consent (the path, as `page`)
+ * - docs.search       a docs search, sent when its results close or one opens (the query,
+ *                     the result count, whether it failed, the opened result's URL and rank)
+ * - docs.action       a docs page action (copy the page or an address, open the page in an
+ *                     assistant, view it as Markdown, open the RSS feed), with a copy's outcome
  * - studio.panel, studio.panel_page, studio.card_select, studio.focus,
  *   studio.change, studio.sheet, studio.plan, studio.new_session
  *                     the Prompt layout's own controls (STUDIO_LAYOUT_EVENTS in
@@ -92,6 +96,8 @@ export const EVENT_NAMES = [
     'studio.download',
     'data.view',
     'page.view',
+    'docs.search',
+    'docs.action',
     ...LAYOUT_EVENT_NAMES,
 ] as const;
 

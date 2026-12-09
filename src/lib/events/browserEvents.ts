@@ -28,6 +28,8 @@ export const BROWSER_EVENT_NAMES = [
     'share.copy',
     'guest.wall_hit',
     'page.view',
+    'docs.search',
+    'docs.action',
     ...LAYOUT_EVENT_NAMES,
 ] as const satisfies readonly EventName[];
 

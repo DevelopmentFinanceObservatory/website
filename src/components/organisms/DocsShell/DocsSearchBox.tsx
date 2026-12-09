@@ -14,6 +14,7 @@ import {
 
 import Icon from '@/components/atoms/Icon/Icon';
 import type { DocsSearchResponse } from '@/lib/docs/search/handler';
+import { track } from '@/lib/events/client';
 import { matchRanges, resultsOfQuery, searchQuery } from '@/lib/docs/search/text';
 
 /**
@@ -25,6 +26,9 @@ import { matchRanges, resultsOfQuery, searchQuery } from '@/lib/docs/search/text
  * closes the panel, and Cmd-K, Ctrl-K or "/" puts the cursor in the box. On a
  * phone the box heads the contents drawer, and its panel takes the drawer's
  * width.
+ *
+ * A search records `docs.search` once per answered query: when the reader
+ * opens one of its results, or when the panel closes on it.
  */
 
 const DELAY_MS = 100;
@@ -165,6 +169,41 @@ export const DocsSearchBox = () => {
     const shownRows = state.status === 'done' ? state.rows : [];
     const showPanel = open && state.status !== 'idle';
 
+    // The last answered query, and the last one `docs.search` recorded.
+    const answered = useRef<{ query: string; results: number; failed: boolean } | null>(null);
+    const recorded = useRef<string | null>(null);
+
+    useEffect(() => {
+        if (state.status !== 'idle') {
+            answered.current = {
+                query: state.query,
+                results: state.status === 'done' ? state.rows.length : 0,
+                failed: state.status === 'failed',
+            };
+        }
+    }, [state]);
+
+    const record = useCallback((opened?: { url: string; rank: number }) => {
+        const last = answered.current;
+
+        if (!last || (!opened && recorded.current === last.query)) {
+            return;
+        }
+
+        recorded.current = last.query;
+        track('docs.search', {
+            ...last,
+            opened: opened?.url ?? null,
+            rank: opened?.rank ?? null,
+        });
+    }, []);
+
+    useEffect(() => {
+        if (!showPanel) {
+            record();
+        }
+    }, [showPanel, record]);
+
     // Cmd-K, Ctrl-K or "/" outside a text field puts the cursor in the box.
     useEffect(() => {
         const onKey = (event: globalThis.KeyboardEvent) => {
@@ -211,16 +250,17 @@ export const DocsSearchBox = () => {
     }, [open]);
 
     const go = useCallback(
-        (row: Row | undefined) => {
+        (row: Row | undefined, rank: number) => {
             if (!row) {
                 return;
             }
 
+            record({ url: row.url, rank });
             setOpen(false);
             inputRef.current?.blur();
             router.push(row.url);
         },
-        [router],
+        [router, record],
     );
 
     const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -236,7 +276,7 @@ export const DocsSearchBox = () => {
 
             // A closed panel shows no row to open.
             if (showPanel) {
-                go(rows[active]);
+                go(rows[active], active);
             }
         } else if (event.key === 'Escape') {
             if (open && text !== '') {
@@ -320,7 +360,7 @@ export const DocsSearchBox = () => {
                                         event.preventDefault();
 
                                         if (!stale) {
-                                            go(row);
+                                            go(row, index);
                                         }
                                     }}
                                 >
