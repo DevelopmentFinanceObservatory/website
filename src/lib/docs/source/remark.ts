@@ -1,9 +1,21 @@
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-import type { Blockquote, Data, Node, Nodes, Parent, Root, RootContent } from 'mdast';
+import type {
+    Blockquote,
+    Data,
+    FootnoteDefinition,
+    List,
+    Node,
+    Nodes,
+    Parent,
+    Root,
+    RootContent,
+} from 'mdast';
 
 import { addressLabelOf } from './blocks.ts';
 import { corpusHref } from './href.ts';
+import { FIGURE_SVG_MAX_BYTES, sanitiseSvg } from './svg.ts';
 
 /**
  * The remark plugins that read the corpus contract's block syntax (GitHub
@@ -11,7 +23,10 @@ import { corpusHref } from './href.ts';
  * They emit elements named `docs-*`, which the renderer maps to components:
  * `docs-callout` (`data-kind`, and `data-title` when the alert opens with a
  * bold line), `docs-tabs`, `docs-tab` (`data-label`) and `docs-mermaid`
- * (`data-source`), and `docs-address` (`data-address`, `data-label`).
+ * (`data-source`), `docs-address` (`data-address`, `data-label`) and
+ * `docs-figure` (`data-wide-svg` and `data-narrow-svg`, the sanitised markup
+ * of its two drawings, and `data-stepped` when the figure builds step by
+ * step), and `docs-note`, a phrase with a note shown on hover or focus.
  */
 
 /** The address block remarkAddress folds a fence into; remark-rehype draws
@@ -203,6 +218,222 @@ export const remarkMermaid = () => (tree: Root) => {
     });
 };
 
+const FIGURE_KEYS = ['wide', 'narrow', 'alt', 'stepped'] as const;
+
+/** The key and value lines of a `figure` fence, resolved for the page `file`
+ *  (a path relative to the corpus root). Throws an error naming the page. */
+const readFigureFence = (value: string, file: string) => {
+    const fields = new Map<string, string>();
+
+    for (const line of value.split('\n')) {
+        if (!line.trim()) {
+            continue;
+        }
+
+        const colon = line.indexOf(':');
+        const key = colon === -1 ? line.trim() : line.slice(0, colon).trim();
+        const text = colon === -1 ? '' : line.slice(colon + 1).trim();
+
+        if (!(FIGURE_KEYS as readonly string[]).includes(key)) {
+            throw new Error(`${file}: a figure fence has the unknown key "${key}"`);
+        }
+
+        if (fields.has(key)) {
+            throw new Error(`${file}: a figure fence repeats the key "${key}"`);
+        }
+
+        fields.set(key, text);
+    }
+
+    for (const key of ['wide', 'narrow', 'alt']) {
+        if (!fields.get(key)) {
+            throw new Error(`${file}: a figure fence needs "${key}"`);
+        }
+    }
+
+    const stepped = fields.get('stepped');
+
+    if (stepped !== undefined && stepped !== 'true' && stepped !== 'false') {
+        throw new Error(`${file}: a figure fence's "stepped" is true or false`);
+    }
+
+    const resolve = (key: 'wide' | 'narrow'): string => {
+        const resolved = path.posix.normalize(
+            path.posix.join(path.posix.dirname(file), fields.get(key)!),
+        );
+
+        if (resolved.startsWith('..') || path.posix.isAbsolute(resolved)) {
+            throw new Error(`${file}: the figure's "${key}" path leaves the corpus`);
+        }
+
+        return resolved;
+    };
+
+    return {
+        wide: resolve('wide'),
+        narrow: resolve('narrow'),
+        alt: fields.get('alt')!,
+        stepped: stepped === 'true',
+    };
+};
+
+// The phrasing a step of a stepped figure may hold. A step's sentence sits
+// beside a button that already speaks it, so it holds nothing a reader could
+// focus or follow.
+const STEP_PHRASING = new Set(['text', 'emphasis', 'strong', 'delete', 'inlineCode']);
+
+const isStepPhrasing = (node: Nodes): boolean =>
+    STEP_PHRASING.has(node.type) &&
+    (!('children' in node) || node.children.every((child) => isStepPhrasing(child)));
+
+/** The steps of a stepped figure, checked: each item one paragraph of text,
+ *  emphasis and code, drawn tight (no `<p>` inside the item) and carrying
+ *  its plain text as `data-step-text`. Throws an error naming the page. */
+const readSteps = (list: List, page: string): void => {
+    list.spread = false;
+
+    list.children.forEach((item, index) => {
+        const paragraph = item.children[0];
+
+        if (
+            item.children.length !== 1 ||
+            paragraph?.type !== 'paragraph' ||
+            !paragraph.children.every((child) => isStepPhrasing(child))
+        ) {
+            throw new Error(
+                `${page}: step ${index + 1} of a stepped figure is one paragraph of text, without links, images, notes or HTML`,
+            );
+        }
+
+        item.spread = false;
+        item.data = {
+            ...item.data,
+            hProperties: { 'data-step-text': plainText(paragraph).replace(/\s+/g, ' ').trim() },
+        };
+    });
+};
+
+/** The text of the figure file at `name` (a path inside the corpus at
+ *  `dir`), sanitised for the page (svg.ts). Throws an error naming the page. */
+const readFigureSvg = (
+    dir: string,
+    page: string,
+    name: string,
+    idPrefix: string,
+    alt: string,
+): string => {
+    const file = path.join(dir, ...name.split('/'));
+    const size = statSync(file, { throwIfNoEntry: false });
+
+    if (!size?.isFile()) {
+        throw new Error(`${page}: the figure file ${name} is not in the corpus`);
+    }
+
+    if (size.size > FIGURE_SVG_MAX_BYTES) {
+        throw new Error(
+            `${page}: the figure file ${name} is larger than ${FIGURE_SVG_MAX_BYTES} bytes`,
+        );
+    }
+
+    try {
+        return sanitiseSvg({
+            name,
+            svg: readFileSync(file, 'utf8'),
+            idPrefix,
+            className: 'docs-figure-svg',
+            alt,
+        });
+    } catch (error) {
+        throw new Error(`${page}: ${error instanceof Error ? error.message : String(error)}`, {
+            cause: error,
+        });
+    }
+};
+
+/** A `figure` fence (`wide`, `narrow`, `alt` and optional `stepped` lines)
+ *  becomes a `docs-figure` element carrying the markup of its two SVG files,
+ *  read from the corpus version at `dir` as the page compiles, resolved
+ *  against the page and sanitised (svg.ts), with the alt text as each
+ *  drawing's label. Each drawing's ids take a prefix unique on the page.
+ *  With `stepped: true` the ordered list right after the fence moves inside
+ *  the element as its steps (readSteps). A paragraph that is wholly italic,
+ *  right after the fence (or after the steps), moves inside it as a
+ *  `figcaption`. An invalid fence, step or file throws an error that names
+ *  the page. */
+export const remarkFigure =
+    ({ dir }: { dir: string }) =>
+    (tree: Root, file: { path: string }) => {
+        const page = path.relative(dir, file.path).split(path.sep).join('/');
+        let figures = 0;
+
+        walk(tree, (node) => {
+            if (!('children' in node)) {
+                return;
+            }
+
+            const children = node.children as RootContent[];
+
+            for (let index = 0; index < children.length; index += 1) {
+                const child = children[index]!;
+
+                if (child.type !== 'code' || child.lang !== 'figure') {
+                    continue;
+                }
+
+                const { wide, narrow, alt, stepped } = readFigureFence(child.value, page);
+                const list = children[index + 1];
+
+                if (stepped && (list?.type !== 'list' || !list.ordered)) {
+                    throw new Error(`${page}: a stepped figure needs a numbered list after it`);
+                }
+
+                if (stepped) {
+                    readSteps(list as List, page);
+                }
+
+                figures += 1;
+
+                const wideSvg = readFigureSvg(dir, page, wide, `docs-figure-${figures}-wide-`, alt);
+                const narrowSvg = readFigureSvg(
+                    dir,
+                    page,
+                    narrow,
+                    `docs-figure-${figures}-narrow-`,
+                    alt,
+                );
+                const next = children[index + (stepped ? 2 : 1)];
+                const emphasis =
+                    next?.type === 'paragraph' &&
+                    next.children.length === 1 &&
+                    next.children[0]!.type === 'emphasis'
+                        ? next.children[0]
+                        : undefined;
+                const caption = emphasis && {
+                    type: 'paragraph',
+                    data: {
+                        hName: 'figcaption',
+                        hProperties: { className: 'docs-figure-caption' },
+                    },
+                    children: emphasis.children,
+                };
+
+                // mdast has no figure node; this one is named only by `data.hName`.
+                children.splice(index, (stepped ? 2 : 1) + (caption ? 1 : 0), {
+                    type: 'docsFigure',
+                    data: {
+                        hName: 'docs-figure',
+                        hProperties: {
+                            'data-wide-svg': wideSvg,
+                            'data-narrow-svg': narrowSvg,
+                            ...(stepped ? { 'data-stepped': 'true' } : {}),
+                        },
+                    },
+                    children: [...(stepped ? [list!] : []), ...(caption ? [caption] : [])],
+                } as unknown as RootContent);
+            }
+        });
+    };
+
 /** A `text` fence holding only an address a reader pastes elsewhere
  *  (blocks.ts) becomes a `docs-address` element, ahead of the highlighter. */
 export const remarkAddress = () => (tree: Root) => {
@@ -229,6 +460,95 @@ export const remarkAddress = () => (tree: Root) => {
         });
     });
 };
+
+// A bracketed phrase at the end of a text run, straight before a footnote
+// reference: `[across publishers][^note]`.
+const NOTE_PHRASE = /\[([^[\]]+)\]$/;
+
+/**
+ * `[phrase][^name]` becomes a `docs-note` element: the phrase, which shows
+ * the footnote's text on hover or focus, then that text, each in a `span`.
+ * GFM parses the bracketed phrase as plain text, so a renderer without this
+ * plugin shows it in brackets with a numbered footnote. A footnote used only
+ * by notes leaves the page's footnote list; a reference with no phrase
+ * before it stays a footnote. A note's footnote is one paragraph, since the
+ * note sits inside a sentence; any other footnote used as a note throws an
+ * error naming the page.
+ */
+export const remarkNotes =
+    ({ dir }: { dir: string }) =>
+    (tree: Root, file: { path: string }) => {
+        const page = path.relative(dir, file.path).split(path.sep).join('/');
+        const definitions = new Map<string, FootnoteDefinition>();
+        const plainRefs = new Set<string>();
+
+        for (const child of tree.children) {
+            if (child.type === 'footnoteDefinition') {
+                definitions.set(child.identifier, child);
+            }
+        }
+
+        const used = new Set<string>();
+
+        walk(tree, (node) => {
+            if (!('children' in node)) {
+                return;
+            }
+
+            const children = node.children as RootContent[];
+
+            for (let index = 0; index < children.length; index++) {
+                const ref = children[index]!;
+
+                if (ref.type !== 'footnoteReference') {
+                    continue;
+                }
+
+                const before = children[index - 1];
+                const phrase = before?.type === 'text' ? NOTE_PHRASE.exec(before.value) : null;
+                const definition = definitions.get(ref.identifier);
+
+                if (!phrase || !definition || before?.type !== 'text') {
+                    plainRefs.add(ref.identifier);
+                    continue;
+                }
+
+                const [paragraph, ...rest] = definition.children;
+
+                if (paragraph?.type !== 'paragraph' || rest.length) {
+                    throw new Error(
+                        `${page}: the note [^${ref.label ?? ref.identifier}] is one paragraph`,
+                    );
+                }
+
+                before.value = before.value.slice(0, phrase.index);
+                used.add(ref.identifier);
+                children[index] = {
+                    type: 'paragraph',
+                    data: { hName: 'docs-note' },
+                    children: [
+                        {
+                            type: 'emphasis',
+                            data: { hName: 'span', hProperties: { 'data-note-phrase': '' } },
+                            children: [{ type: 'text', value: phrase[1]! }],
+                        },
+                        {
+                            type: 'emphasis',
+                            data: { hName: 'span', hProperties: { 'data-note-text': '' } },
+                            children: paragraph.children,
+                        },
+                    ],
+                } as unknown as RootContent;
+            }
+        });
+
+        tree.children = tree.children.filter(
+            (child) =>
+                child.type !== 'footnoteDefinition' ||
+                !used.has(child.identifier) ||
+                plainRefs.has(child.identifier),
+        );
+    };
 
 const rewriteLinks = (tree: Root, file: string) => {
     walk(tree, (node) => {

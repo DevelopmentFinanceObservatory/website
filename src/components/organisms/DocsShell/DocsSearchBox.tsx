@@ -283,7 +283,7 @@ export const DocsSearchBox = () => {
             {showPanel && (
                 <div
                     aria-busy={stale}
-                    className={`absolute top-full left-0 z-50 mt-1 w-[min(28rem,calc(100vw-2rem))] max-md:w-full rounded border border-(--color-net-mid) bg-(--color-bg) p-1 shadow-lg transition-opacity ${
+                    className={`absolute top-full left-0 z-50 mt-1 w-[min(calc(28*var(--docs-rem)),calc(100vw-2*var(--docs-rem)))] max-md:w-full rounded border border-(--color-net-mid) bg-(--color-bg) p-1 shadow-lg transition-opacity ${
                         stale ? 'opacity-50' : ''
                     }`}
                 >

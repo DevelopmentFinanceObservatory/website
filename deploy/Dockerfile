@@ -65,6 +65,20 @@ RUN pnpm run build:backfill-card-cites
 # node:26-slim
 FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime
 
+# The runtime never runs npm, npx or corepack: the start command is
+# `node server.js` and every Job command is a bundled `node dist/*.cjs`.
+# Removing them drops the npm that node:26-slim bundles, whose tar carries
+# CVE-2026-140230 to CVE-2026-140252.
+#
+# The base image's openssl (3.5.x, CVE-2026-107494 and CVE-2026-124709) and
+# libzstd1 (CVE-2026-124851) lag their fixed Debian builds, so upgrade
+# them here. Drop the upgrade once the base image digest carries the fixes.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        openssl libssl3t64 openssl-provider-legacy libzstd1 \
+    && rm -rf /var/lib/apt/lists/*
+
 # node:26-slim already ships a `node` user at UID 1000, so let useradd pick
 # a free system UID rather than asking for one that is taken.
 RUN groupadd --system app \

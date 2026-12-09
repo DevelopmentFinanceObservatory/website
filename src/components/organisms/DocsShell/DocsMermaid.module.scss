@@ -4,21 +4,21 @@
 // The fence's source, shown until the diagram draws.
 .code {
     pre {
-        @include font-size(13px, 1.5);
-
-        padding: rem(14) rem(16);
+        font-size: calc(0.8125 * var(--docs-rem));
+        line-height: 1.5;
+        padding: calc(0.875 * var(--docs-rem)) var(--docs-rem);
         overflow-x: auto;
         font-family: var(--font-dm-mono);
         background-color: var(--color-white);
         border: 1px solid var(--color-net-mid);
-        border-radius: rem(6);
+        border-radius: calc(0.375 * var(--docs-rem));
     }
 }
 
 // The drawn diagram. The SVG carries its own colours from the house palette;
 // this gives it the page's margins and lets a wide diagram scroll.
 .diagram {
-    margin: rem(20) 0;
+    margin: calc(1.25 * var(--docs-rem)) 0;
     overflow-x: auto;
     text-align: center;
 

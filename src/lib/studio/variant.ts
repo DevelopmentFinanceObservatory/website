@@ -13,10 +13,10 @@ export const VARIANT_PARAM = 'studio';
 /** The session cookie that carries the picked variant across Studio pages. */
 export const VARIANT_COOKIE = 'studio_variant';
 
-/** The variant a parameter or cookie value names: anything but `prompt` is
- *  `classic`. */
+/** The variant a parameter or cookie value names: anything but `classic` is
+ *  `prompt`, so a visitor with no cookie gets the prompt layout. */
 export const variantOf = (value: string | undefined): StudioVariant =>
-    value === 'prompt' ? 'prompt' : 'classic';
+    value === 'classic' ? 'classic' : 'prompt';
 
 /** Whether STUDIO_PROMPT_ENABLED (`value`) lets a page show the prompt
  *  variant. Off unless set to `true`, `1`, `on` or `yes`, since every prompt
