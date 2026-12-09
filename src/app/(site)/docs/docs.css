@@ -1044,9 +1044,10 @@
    481 px, the narrow one below. A stepped figure also holds its numbered list.
    Without JavaScript the page shows the whole figure, then the plain list.
    DocsFigureSteps sets `data-figure-steps` once it hydrates and swaps the
-   list for a step selector: a square button per step, its sentence, and a
-   pause button. Below 75rem the squares run in a row under the figure with
-   the chosen sentence beneath them; from 75rem they run down beside it, each
+   list for a step selector: a square button per step, a pause button, and
+   the steps' sentences. Below 75rem the squares run in a row under the
+   figure, wrapping onto more rows when the steps outrun the width, with the
+   chosen sentence beneath them; from 75rem they run down beside it, each
    beside its sentence, and the figure widens past the text column into the
    free page. The SVG files hold the rules that mute every step but the
    chosen one, keyed on the `data-at` DocsFigureSteps sets on them. */
@@ -1095,29 +1096,25 @@
     margin-block: 0.5em;
 }
 
-/* Below 75rem: a row of squares, the pause button at its end, and every
-   sentence in one cell under the row, so the row keeps the height of the
-   longest and the page below never moves. */
+/* Below 75rem: a row of squares that wraps, the pause button at its end,
+   and every sentence in one cell under the row, so the block keeps the
+   height of the longest and the page below never moves. */
 [data-docs-scope] .docs-figure-steps {
-    display: grid;
-    grid-template-columns: repeat(8, calc(1.5 * var(--docs-rem))) minmax(0, 1fr);
-    gap: calc(0.5 * var(--docs-rem)) 0;
-    align-items: start;
     margin-top: calc(0.75 * var(--docs-rem));
 }
 
-[data-docs-scope] .docs-figure-step {
-    grid-row: 1;
-    grid-column: var(--fig-step);
+[data-docs-scope] .docs-figure-squares {
+    display: flex;
+    flex-wrap: wrap;
 }
 
-[data-docs-scope] .docs-figure-toggle {
-    grid-row: 1;
+[data-docs-scope] .docs-figure-sentences {
+    display: grid;
+    margin-top: calc(0.5 * var(--docs-rem));
 }
 
 [data-docs-scope] .docs-figure-sentence {
-    grid-row: 2;
-    grid-column: 1 / -1;
+    grid-area: 1 / 1;
     margin: 0;
     font-size: var(--docs-rem);
     line-height: 1.55;
@@ -1240,9 +1237,17 @@
     }
 
     [data-docs-scope] .docs-figure-steps {
+        display: grid;
         grid-template-columns: calc(1.5 * var(--docs-rem)) minmax(0, 1fr);
         gap: calc(0.6 * var(--docs-rem)) calc(0.5 * var(--docs-rem));
+        align-items: start;
         margin-top: 0;
+    }
+
+    /* Each square shares a grid row with its sentence. */
+    [data-docs-scope] .docs-figure-squares,
+    [data-docs-scope] .docs-figure-sentences {
+        display: contents;
     }
 
     [data-docs-scope] .docs-figure-step {

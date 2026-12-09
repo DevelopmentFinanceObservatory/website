@@ -4,17 +4,13 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from 'rea
 
 import DocsFigureSteps from './DocsFigureSteps';
 
-import { streamFile } from '@/lib/docs/source/bucket';
-import { docsFiles } from '@/lib/docs/source/source';
-import { FIGURE_SVG_MAX_BYTES, prepareSvg, refuseUnsafeSvg } from '@/lib/docs/source/svg';
-
 /**
- * A `figure` fence (remark.ts): two SVG files from the corpus, inlined so
- * their text takes the page's fonts and their parts can be shown step by
- * step, and drawn by CSS alone: the wide one from 481 px, the narrow one
- * below. The files are read where the page body renders, from the corpus
- * directory or the bucket, so the prerender before a version goes live reads
- * them too, and a missing or unsafe file refuses that version.
+ * A `figure` fence (remark.ts): two SVG drawings, inlined so their text takes
+ * the page's fonts and their parts can be shown step by step, and drawn by
+ * CSS alone: the wide one from 481 px, the narrow one below. remarkFigure
+ * reads and sanitises both files from the corpus version as the page
+ * compiles, so `wideSvg` and `narrowSvg` are markup this component inserts
+ * as it is.
  *
  * A stepped figure takes its numbered list among `children`. The list items
  * become the steps, which DocsFigureSteps shows one at a time beside the
@@ -22,45 +18,7 @@ import { FIGURE_SVG_MAX_BYTES, prepareSvg, refuseUnsafeSvg } from '@/lib/docs/so
  * JavaScript. A `figcaption` among `children` closes the figure.
  */
 
-const readBytes = async (name: string): Promise<Uint8Array | null> => {
-    const source = await docsFiles();
-
-    if (!('dir' in source)) {
-        // Throws once the object runs past the cap, without buffering the rest.
-        return source.bucket.read(`${source.prefix}${name}`, FIGURE_SVG_MAX_BYTES);
-    }
-
-    const file = await streamFile(source.dir, name);
-
-    if (!file) {
-        return null;
-    }
-
-    // A file on disk reports its size, so an oversized one is never read.
-    if ((file.size ?? 0) > FIGURE_SVG_MAX_BYTES) {
-        await file.body.cancel();
-
-        throw new Error(`the figure file ${name} is larger than ${FIGURE_SVG_MAX_BYTES} bytes`);
-    }
-
-    return new Uint8Array(await new Response(file.body).arrayBuffer());
-};
-
-const readSvg = async (name: string): Promise<string> => {
-    const bytes = await readBytes(name);
-
-    if (!bytes) {
-        throw new Error(`the figure file ${name} is not in the corpus`);
-    }
-
-    const svg = new TextDecoder().decode(bytes);
-
-    refuseUnsafeSvg(name, svg);
-
-    return svg;
-};
-
-type ListItem = ReactElement<{ children?: ReactNode }>;
+type ListItem = ReactElement<{ children?: ReactNode; 'data-step-text'?: string }>;
 
 /** The element of `type` among `children`, if there is one. */
 const childOf = (children: ReactNode, type: string) =>
@@ -69,40 +27,32 @@ const childOf = (children: ReactNode, type: string) =>
             isValidElement(child) && child.type === type,
     );
 
-/** The content of each item of the list among `children`. */
-const stepsOf = (children: ReactNode): ReactNode[] =>
+/** Each item of the list among `children`: its content, and its plain text
+ *  (readSteps in remark.ts). */
+const stepsOf = (children: ReactNode) =>
     Children.toArray(childOf(children, 'ol')?.props.children)
         .filter((item): item is ListItem => isValidElement(item))
-        .map((item) => item.props.children);
+        .map((item) => ({
+            content: item.props.children,
+            text: item.props['data-step-text'] ?? '',
+        }));
 
-const DocsFigure = async ({
-    wide,
-    narrow,
-    alt,
+const DocsFigure = ({
+    wideSvg,
+    narrowSvg,
     stepped,
     children,
 }: {
-    wide: string;
-    narrow: string;
-    alt: string;
+    wideSvg: string;
+    narrowSvg: string;
     stepped: boolean;
     children?: ReactNode;
 }) => {
-    const [wideSvg, narrowSvg] = await Promise.all([readSvg(wide), readSvg(narrow)]);
     const graphic = (
         <div className="docs-figure-graphic" data-graphic>
-            <div
-                className="docs-figure-wide"
-                dangerouslySetInnerHTML={{
-                    __html: prepareSvg(wide, wideSvg, 'docs-figure-svg', alt),
-                }}
-            />
-            <div
-                className="docs-figure-narrow"
-                dangerouslySetInnerHTML={{
-                    __html: prepareSvg(narrow, narrowSvg, 'docs-figure-svg', alt),
-                }}
-            />
+            {/* Sanitised by remarkFigure (svg.ts) as the page compiled. */}
+            <div className="docs-figure-wide" dangerouslySetInnerHTML={{ __html: wideSvg }} />
+            <div className="docs-figure-narrow" dangerouslySetInnerHTML={{ __html: narrowSvg }} />
         </div>
     );
 
@@ -126,7 +76,7 @@ const DocsFigure = async ({
             fallback={
                 <ol className="docs-figure-lines">
                     {steps.map((step, index) => (
-                        <li key={index}>{step}</li>
+                        <li key={index}>{step.content}</li>
                     ))}
                 </ol>
             }

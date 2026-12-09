@@ -196,7 +196,7 @@ const createLoader = async (dir: string) => {
                 remarkMermaid,
                 [remarkFigure, { dir }],
                 remarkAddress,
-                remarkNotes,
+                [remarkNotes, { dir }],
                 [remarkCorpusLinks, { dir }],
             ],
             remarkCodeTabOptions: false,

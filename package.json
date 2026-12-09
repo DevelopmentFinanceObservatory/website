@@ -66,6 +66,7 @@
     "react-markdown": "^10.1.0",
     "remark": "^15",
     "remark-gfm": "^4.0.1",
+    "sax": "1.6.1",
     "shiki": "^4.6.0",
     "zod": "^4"
   },
@@ -81,6 +82,7 @@
     "@types/pngjs": "^6.0.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/sax": "1.2.7",
     "drizzle-kit": "^0.31.10",
     "esbuild": "^0.28.1",
     "eslint": "^9",

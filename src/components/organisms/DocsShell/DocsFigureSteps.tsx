@@ -1,9 +1,7 @@
 'use client';
 
 import {
-    Fragment,
     useEffect,
-    useId,
     useRef,
     useState,
     useSyncExternalStore,
@@ -33,8 +31,10 @@ const subscribeToVisibility = (onChange: () => void) => {
  * The frame of a stepped figure (DocsFigure), and the only code it ships to
  * the browser. Before it hydrates, and without JavaScript, the page shows the
  * whole figure and `fallback`, the plain numbered list. Once hydrated it
- * shows a step selector: one square button per step beside its sentence,
- * and a pause button. The chosen step is `data-at` on the figure's SVGs,
+ * shows a step selector: one square button per step, a pause button, and
+ * each step's sentence. A button's name carries its step's plain `text`, so
+ * the sentences shown beside the buttons are inert: hidden from assistive
+ * technology and holding nothing to focus. The chosen step is `data-at` on the figure's SVGs,
  * whose own rules draw that step's parts in full ink and mute the rest.
  *
  * The steps advance on their own while at least half the drawing is in view
@@ -52,12 +52,11 @@ const DocsFigureSteps = ({
     caption,
 }: {
     graphic: ReactNode;
-    steps: ReactNode[];
+    steps: { content: ReactNode; text: string }[];
     fallback: ReactNode;
     caption?: ReactNode;
 }) => {
     const root = useRef<HTMLElement>(null);
-    const id = useId();
     const hydrated = useSyncExternalStore(
         subscribeToNothing,
         () => true,
@@ -177,9 +176,7 @@ const DocsFigureSteps = ({
     const choose = (step: number) => {
         setAt(step);
         setChosenPlaying(false);
-        setAnnouncement(
-            `Step ${step}: ${document.getElementById(`${id}-sentence-${step}`)?.textContent ?? ''}`,
-        );
+        setAnnouncement(`Step ${step}: ${steps[step - 1]?.text ?? ''}`);
     };
 
     if (!hydrated) {
@@ -204,20 +201,17 @@ const DocsFigureSteps = ({
             <div className="docs-figure-run">
                 {graphic}
                 <div className="docs-figure-steps" role="group" aria-label="Steps of the figure">
-                    {steps.map((sentence, index) => {
-                        const step = index + 1;
-                        const buttonId = `${id}-step-${step}`;
-                        const sentenceId = `${id}-sentence-${step}`;
+                    <div className="docs-figure-squares">
+                        {steps.map(({ text }, index) => {
+                            const step = index + 1;
 
-                        return (
-                            <Fragment key={step}>
+                            return (
                                 <button
+                                    key={step}
                                     type="button"
-                                    id={buttonId}
                                     className="docs-figure-step"
                                     style={{ '--fig-step': step } as CSSProperties}
                                     aria-current={step === at ? 'step' : undefined}
-                                    aria-labelledby={`${buttonId} ${sentenceId}`}
                                     onClick={() => choose(step)}
                                 >
                                     <span className="docs-figure-box" aria-hidden="true">
@@ -229,37 +223,46 @@ const DocsFigureSteps = ({
                                             />
                                         )}
                                     </span>
-                                    <span className="docs-figure-hidden">Step {step}:</span>
+                                    <span className="docs-figure-hidden">
+                                        Step {step}: {text}
+                                    </span>
                                 </button>
-                                {/* The button's name carries the sentence, so a screen reader skips the copy shown beside it. */}
+                            );
+                        })}
+                        <button
+                            type="button"
+                            className="docs-figure-toggle"
+                            aria-label={playing ? 'Pause steps' : 'Play steps'}
+                            onClick={() => setChosenPlaying(!playing)}
+                        >
+                            <span className="docs-figure-box" aria-hidden="true">
+                                <svg viewBox="0 0 10 10" className="docs-figure-icon">
+                                    {playing ? (
+                                        <path d="M3 2.5v5M7 2.5v5" />
+                                    ) : (
+                                        <path d="M3.25 2.25 7.75 5 3.25 7.75Z" data-fill />
+                                    )}
+                                </svg>
+                            </span>
+                        </button>
+                    </div>
+                    <div className="docs-figure-sentences">
+                        {steps.map(({ content }, index) => {
+                            const step = index + 1;
+
+                            return (
                                 <p
-                                    id={sentenceId}
+                                    key={step}
                                     className="docs-figure-sentence"
                                     style={{ '--fig-step': step } as CSSProperties}
                                     data-current={step === at ? '' : undefined}
-                                    aria-hidden="true"
+                                    inert
                                 >
-                                    {sentence}
+                                    {content}
                                 </p>
-                            </Fragment>
-                        );
-                    })}
-                    <button
-                        type="button"
-                        className="docs-figure-toggle"
-                        aria-label={playing ? 'Pause steps' : 'Play steps'}
-                        onClick={() => setChosenPlaying(!playing)}
-                    >
-                        <span className="docs-figure-box" aria-hidden="true">
-                            <svg viewBox="0 0 10 10" className="docs-figure-icon">
-                                {playing ? (
-                                    <path d="M3 2.5v5M7 2.5v5" />
-                                ) : (
-                                    <path d="M3.25 2.25 7.75 5 3.25 7.75Z" data-fill />
-                                )}
-                            </svg>
-                        </span>
-                    </button>
+                            );
+                        })}
+                    </div>
                 </div>
                 <div className="docs-figure-hidden" aria-live="polite">
                     {announcement}

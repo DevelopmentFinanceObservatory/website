@@ -138,9 +138,8 @@ const components = {
     'docs-mermaid': (props: Props) => <DocsMermaid source={String(props['data-source'])} />,
     'docs-figure': ({ children, ...props }: Props) => (
         <DocsFigure
-            wide={String(props['data-wide'])}
-            narrow={String(props['data-narrow'])}
-            alt={String(props['data-alt'])}
+            wideSvg={String(props['data-wide-svg'])}
+            narrowSvg={String(props['data-narrow-svg'])}
             stepped={props['data-stepped'] === 'true'}
         >
             {children}
