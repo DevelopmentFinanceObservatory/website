@@ -248,5 +248,40 @@
         "name": "stylesheet-processing-instruction",
         "svg": "<?xml-stylesheet href=\"x.css\"?><svg/>",
         "expect": "refused"
+    },
+    {
+        "name": "href-with-nel",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><g id=\"a\"/><use href=\"&#133;#a\"/></svg>",
+        "expect": "refused"
+    },
+    {
+        "name": "selector-after-bom",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><style>&#xFEFF;{a:b}</style></svg>",
+        "expect": "refused"
+    },
+    {
+        "name": "url-with-no-break-space",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><linearGradient id=\"a\"/><rect fill=\"url(&#160;#a)\"/></svg>",
+        "expect": "ok"
+    },
+    {
+        "name": "at-rule-after-no-break-space",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><style>&#160;@media screen{a{b:c}}</style></svg>",
+        "expect": "ok"
+    },
+    {
+        "name": "javascript-with-long-s",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect fill=\"java&#383;cript:x\"/></svg>",
+        "expect": "ok"
+    },
+    {
+        "name": "doctype-system-id-with-bracket",
+        "svg": "<!DOCTYPE svg SYSTEM \"a[b.dtd\"><svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+        "expect": "refused"
+    },
+    {
+        "name": "whitespace-before-xml-declaration",
+        "svg": "\n <?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+        "expect": "ok"
     }
 ]
