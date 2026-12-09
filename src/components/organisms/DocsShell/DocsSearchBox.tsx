@@ -27,8 +27,8 @@ import { matchRanges, resultsOfQuery, searchQuery } from '@/lib/docs/search/text
  * phone the box heads the contents drawer, and its panel takes the drawer's
  * width.
  *
- * A search records `docs.search` once per answered query: when the reader
- * opens one of its results, or when the panel closes on it.
+ * A search records `docs.search` when the reader opens one of its results,
+ * and when the panel closes on an answered query not yet recorded.
  */
 
 const DELAY_MS = 100;
