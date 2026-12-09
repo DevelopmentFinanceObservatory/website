@@ -69,14 +69,13 @@ export const GET = async (
                 style={{
                     display: 'flex',
                     marginTop: 28,
-                    // The title runs wider than the centre square: Slack's
-                    // square thumbnail is too small to read text in, and the
-                    // full card shows everywhere else. At 76px a title of up
-                    // to 30 characters sits on one line.
-                    width: 1040,
+                    // Every line stays inside the centre 630px square, which
+                    // Slack crops the card to for its thumbnail, so a title
+                    // larger than one line allows wraps to balanced lines.
+                    width: 580,
                     justifyContent: 'center',
                     textWrap: 'balance',
-                    fontSize: card.title.length <= 30 ? 76 : card.title.length <= 48 ? 60 : 48,
+                    fontSize: card.title.length <= 30 ? 72 : card.title.length <= 48 ? 56 : 44,
                     fontWeight: 500,
                     lineHeight: 1.1,
                     letterSpacing: -1,
@@ -89,10 +88,10 @@ export const GET = async (
                     style={{
                         display: 'flex',
                         marginTop: 24,
-                        width: 900,
+                        width: 580,
                         textWrap: 'balance',
                         justifyContent: 'center',
-                        fontSize: 28,
+                        fontSize: 26,
                         lineHeight: 1.3,
                         color: '#5e5e52',
                     }}
