@@ -87,6 +87,7 @@ test('with no project id the site asks nothing, and the render is cached under t
 for (const [label, respond] of [
     ['a 503', async () => answer(null, 503)],
     ['a 200 that carries no result', async () => new Response('{}', { status: 200 })],
+    ['a 200 that carries no list', async () => new Response('{"result":{}}', { status: 200 })],
     [
         'a failed request',
         async (): Promise<Response> => {
@@ -97,10 +98,13 @@ for (const [label, respond] of [
     test(`before any good read, ${label} serves the defaults and is cached like a read`, async (t) => {
         t.mock.method(console, 'warn', () => {});
 
+        const refused = t.mock.method(console, 'error', () => {});
         const fetchMock = t.mock.method(globalThis, 'fetch', respond);
 
         assert.deepEqual(await loadSiteCopy(), FILE_COPY);
         assert.deepEqual(await loadSiteCopy(), FILE_COPY);
+        // A failed read refuses no document.
+        assert.equal(refused.mock.callCount(), 0);
         // One request per period while Sanity is down, and the page keeps
         // its tag, so a publish after the outage reaches it.
         assert.equal(fetchMock.mock.callCount(), 1);

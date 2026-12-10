@@ -142,8 +142,7 @@ let lastGood: Copies | null = null;
 /** Each document's copy from Sanity's answer, over `previous`: a document
  *  that passes its reader replaces its earlier copy, and one that is refused
  *  or missing keeps it and logs the refusal. */
-const takeDocuments = (result: unknown, previous: Copies): Copies => {
-    const documents = Array.isArray(result) ? result : [];
+const takeDocuments = (documents: unknown[], previous: Copies): Copies => {
     const take = <Id extends DocumentId>(id: Id): Copies[Id] => {
         const read = readDocument(id, documentOf(documents, id));
 
@@ -201,9 +200,14 @@ const readCopy = async (url: string | null): Promise<Read> => {
 
         const body: unknown = await res.json();
 
-        // A 200 without `result` is an answer to another question.
-        if (typeof body !== 'object' || body === null || !('result' in body)) {
-            throw new Error('Sanity answered without a result');
+        // A 200 without a list of documents is an answer to another question.
+        if (
+            typeof body !== 'object' ||
+            body === null ||
+            !('result' in body) ||
+            !Array.isArray(body.result)
+        ) {
+            throw new Error('Sanity answered without a list of documents');
         }
 
         // Remembered here as well as in loadSiteCopy, because a refresh
@@ -218,7 +222,9 @@ const readCopy = async (url: string | null): Promise<Read> => {
     }
 };
 
-const cachedRead = unstable_cache(readCopy, ['cms-site-copy'], {
+// The key names the shape of the entry (`Read`), so an entry a build with
+// another shape left in .next/cache is not handed to this one.
+const cachedRead = unstable_cache(readCopy, ['cms-site-copies'], {
     revalidate: REVALIDATE_SECONDS,
     tags: [CMS_TAG],
 });
