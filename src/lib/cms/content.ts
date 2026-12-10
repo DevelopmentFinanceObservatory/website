@@ -1,11 +1,14 @@
 /**
- * The editable copy of the site and the shape Sanity's answer is narrowed to.
- * DEFAULTS is the copy the site ships with. `parseSiteCopy` reads the answer
- * of SITE_COPY_QUERY field by field, and a field that is missing, empty, or
- * out of bounds keeps its default, so a half-filled document changes only
- * the fields it holds.
+ * The editable copy of the site and the checks a Sanity document passes
+ * before the site shows it. The site reads three documents, and each has one
+ * reader (`readDocument`). A reader returns the document's copy, or refuses
+ * the whole document and names the first field that fails and why, so a
+ * document shows as an editor published it or not at all. The copy file
+ * (src/lib/cms/test/fixtures/copy.ndjson) holds a version of each that
+ * passes.
  *
- * Pure, with no imports, so client components and `node --test` can load it.
+ * Pure, with no imports, so client components, the Studio (cms/schemaTypes)
+ * and `node --test` can load it.
  */
 
 /** A run of text, linked when `href` is set. */
@@ -64,94 +67,35 @@ export type SiteCopy = {
     contactLabel: string;
 };
 
-export const DEFAULTS: SiteCopy = {
-    home: {
-        hero: {
-            lines: ['Development Finance', 'Data. Simplified.'],
-            phoneLines: ['Development', 'Finance Data.', 'Simplified.'],
-            description:
-                'The DFO integrates data on aid, debt, climate and health finance, domestic budgets, and remittances into a single open platform, where every number is traceable to its source.',
-            scrollLabel: 'Get Started',
-            scrollHref: '#content',
-            credit: { label: 'Built on Data Commons by Google', href: 'https://datacommons.org' },
-        },
-        seo: {
-            title: 'DFO — Development Finance Observatory',
-            description:
-                'The Development Finance Observatory integrates aid, debt, climate and health finance, domestic budgets, and remittances into a single open platform, where every number is traceable to its source.',
-        },
-    },
-    nav: {
-        groups: [
-            {
-                key: 'data',
-                label: 'Data',
-                header: true,
-                docs: false,
-                links: [
-                    { key: 'sources', label: 'Sources', href: '/data/sources', header: true },
-                    { key: 'roadmap', label: 'Roadmap', href: '/data/roadmap', header: true },
-                    { key: 'get-data', label: 'Get Data', href: '/data', header: true },
-                    { key: 'library', label: 'Library', href: '/library', header: false },
-                    { key: 'studio', label: 'Studio', href: '/studio', header: false },
-                ],
-            },
-            { key: 'docs', label: 'Docs', header: true, docs: true, links: [] },
-            {
-                key: 'about',
-                label: 'About',
-                header: false,
-                docs: false,
-                links: [
-                    { key: 'about-dfo', label: 'About DFO', href: '/about', header: false },
-                    {
-                        key: 'publications',
-                        label: 'Publications',
-                        href: '/about/publications',
-                        header: false,
-                    },
-                    {
-                        key: 'contact',
-                        label: 'Contact us',
-                        href: 'mailto:data@one.org',
-                        header: false,
-                    },
-                ],
-            },
-        ],
-        buttons: [
-            { key: 'get-data', label: 'Get Data', href: '/data' },
-            { key: 'open-studio', label: 'Open Studio', href: '/studio' },
-        ],
-        legal: [
-            {
-                key: 'privacy',
-                label: 'Privacy Policy',
-                href: 'https://www.one.org/info/privacy-policy/',
-            },
-            { key: 'ai-policy', label: 'AI Policy', href: '/ai-policy' },
-        ],
-    },
-    attribution: [
-        {
-            text: 'The Development Finance Observatory is an initiative by ONE Data. It was built with support from ',
-        },
-        { text: 'The Rockefeller Foundation', href: 'https://www.rockefellerfoundation.org/' },
-        { text: ' via its public charity, RF Catalytic Capital, and ' },
-        { text: 'Google.org', href: 'https://www.google.org/' },
-        { text: ', and with technical support from ' },
-        { text: 'Google Data Commons', href: 'https://datacommons.org' },
-        { text: '.' },
-    ],
-    contactEmail: 'data@one.org',
-    contactHeading:
-        'If you work in government, research, journalism, or as an institutional partner, this is being built for you. And we’d love to hear from you.',
-    contactLabel: 'Contact us',
+/** The ids of the documents the site reads, which are also their types. */
+export const DOCUMENT_IDS = ['homePage', 'navigation', 'siteSettings'] as const;
+
+export type DocumentId = (typeof DOCUMENT_IDS)[number];
+
+/** Each document's copy as its reader returns it. */
+export type Copies = {
+    homePage: SiteCopy['home'];
+    navigation: Navigation;
+    siteSettings: Pick<
+        SiteCopy,
+        'attribution' | 'contactEmail' | 'contactHeading' | 'contactLabel'
+    >;
 };
+
+/** Why a field fails: it is absent or blank, of another type or shape, past
+ *  its length, holds more items than its place has room for, or holds an
+ *  address or a combination the site does not show. */
+export type RefusalReason = 'missing' | 'malformed' | 'too-long' | 'too-many' | 'not-allowed';
+
+/** The first field of a document that fails, as a path into the document
+ *  such as `hero.lines[1]` or `groups[0].links[2].href`. */
+export type Refusal = { field: string; reason: RefusalReason };
+
+export type Read<T> = { ok: true; copy: T } | { ok: false; refusal: Refusal };
 
 /**
  * The bounds of each field. The Studio imports them for its validation
- * (cms/schemaTypes), and `parseSiteCopy` enforces them again.
+ * (cms/schemaTypes), and the readers enforce them again.
  *
  * The hero's panel has a fixed height on desktop, measured at 1440 by 900 and
  * 1280 by 720: two rows of headline fit above an introduction of five lines,
@@ -189,21 +133,25 @@ export const LIMITS = {
     href: 2048,
 } as const;
 
-/** One read for every page: the three singletons by their fixed ids. */
-export const SITE_COPY_QUERY = `{
-  "home": *[_id == "homePage"][0]{ hero, seo },
-  "navigation": *[_id == "navigation"][0]{ groups, headerButtons, legalLinks },
-  "settings": *[_id == "siteSettings"][0]{
-    attribution, contactEmail, contactHeading, contactLabel
-  }
-}`;
+/** One read for every page: the published documents the site reads, whole. */
+export const SITE_COPY_QUERY = `*[_id in ${JSON.stringify(DOCUMENT_IDS)}]`;
+
+// The API version is a date Sanity keeps answering as it did on that day.
+const API_VERSION = 'v2025-02-19';
+
+/** The query's address on the live API, for the published documents. The
+ *  API CDN is left out because it can answer with a document as it was
+ *  before its last publish. */
+export const queryUrl = (
+    { projectId, dataset }: { projectId: string; dataset: string },
+    query: string,
+): string =>
+    `https://${projectId}.api.sanity.io/${API_VERSION}/data/query/${dataset}?${new URLSearchParams({
+        query,
+        perspective: 'published',
+    })}`;
 
 const EMAIL = /^[^\s@<>"?#%&:,;]+@[^\s@<>"?#%&:,;]+\.[^\s@<>"?#%&:,;]+$/;
-
-const record = (value: unknown): Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : {};
 
 /** The trimmed string, or null when it holds no letter or digit, is too
  *  long, or is another type. */
@@ -242,18 +190,6 @@ export const outward = (value: unknown): string | null => {
     return address && !isLibraryHref(address) ? address : null;
 };
 
-/** The headline's lines, or null unless there are 1 to `maxLines` of them and
- *  each is 1 to `maxLength` characters. */
-const lines = (value: unknown, maxLines: number, maxLength: number): string[] | null => {
-    if (!Array.isArray(value) || value.length === 0 || value.length > maxLines) {
-        return null;
-    }
-
-    const read = value.map((line) => text(line, maxLength));
-
-    return read.every((line) => line !== null) ? read : null;
-};
-
 /** Where the hero's button may lead: an anchor of the page or a path of the
  *  site other than the Library. The button draws a downward arrow, which
  *  does not fit a link that opens another website in a new tab. */
@@ -261,32 +197,6 @@ export const target = (value: unknown): string | null => {
     const read = anchor(value) ?? path(value);
 
     return read && !isLibraryHref(read) ? read : null;
-};
-
-/** A hero module as a page document holds it, over `fallback`, the page's
- *  built-in hero. The credit is read as a pair of label and address. */
-const hero = (raw: unknown, fallback: HeroCopy): HeroCopy => {
-    const fields = record(raw);
-    const credit = record(fields.credit);
-    const creditLabel = text(credit.label, LIMITS.label);
-    const creditHref = outward(credit.href);
-    const wide = lines(fields.lines, LIMITS.heroLines, LIMITS.heroLine);
-
-    return {
-        lines: wide ?? fallback.lines,
-        // A headline without its own phone breaking is drawn as the wide
-        // one. The default phone lines belong to the default headline, and
-        // a phone breaking is read only beside a headline that was read.
-        phoneLines:
-            (wide && lines(fields.phoneLines, LIMITS.heroPhoneLines, LIMITS.heroPhoneLine)) ??
-            wide ??
-            fallback.phoneLines,
-        description: text(fields.description, LIMITS.description) ?? fallback.description,
-        scrollLabel: text(fields.scrollLabel, LIMITS.label) ?? fallback.scrollLabel,
-        scrollHref: target(fields.scrollHref) ?? fallback.scrollHref,
-        credit:
-            creditLabel && creditHref ? { label: creditLabel, href: creditHref } : fallback.credit,
-    };
 };
 
 /** A path of the site as written, or null: one leading slash, then no
@@ -313,6 +223,15 @@ export const anchor = (value: unknown): string | null => {
     const written = typeof value === 'string' ? value.trim() : '';
 
     return /^#[A-Za-z][\w-]{0,63}$/.test(written) ? written : null;
+};
+
+/** A plain address with one `@` and a dotted host, or null. The characters
+ *  that start a query, a fragment, an escape or a scheme are refused, since
+ *  the address is set after `mailto:` as written. */
+export const email = (value: unknown): string | null => {
+    const read = text(value, LIMITS.email);
+
+    return read && EMAIL.test(read) ? read : null;
 };
 
 // The site's own host, which SITE_ORIGIN in src/lib/site.ts also names.
@@ -361,177 +280,246 @@ export const isLibraryHref = (href: string): boolean => {
     return pathname === '/library' || (pathname?.startsWith('/library/') ?? false);
 };
 
-/** Sanity keys every array item. An item written without a key is keyed by
- *  its place, under a prefix no Sanity key carries. */
-const keyOf = (item: Record<string, unknown>, index: number): string =>
-    typeof item._key === 'string' ? item._key : `at:${index}`;
-
-/** Where a link sits. A group's link may lead to the Library, and a header
- *  button's label is short. */
-type LinkPlace = { maxLabel: number; library: boolean };
-
-const IN_GROUP: LinkPlace = { maxLabel: LIMITS.navLabel, library: true };
-
-/**
- * A menu link, or null when it lacks a label or an address. A link of kind
- * `contact` writes to the site's contact address, so the address has one
- * home.
- */
-const navLink = (
-    raw: unknown,
-    index: number,
-    contactEmail: string,
-    place: LinkPlace,
-): NavLink | null => {
-    const item = record(raw);
-    const label = text(item.label, place.maxLabel);
-    const href =
-        item.kind === 'contact' ? `mailto:${contactEmail}` : (path(item.href) ?? link(item.href));
-
-    return label && href && (place.library || !isLibraryHref(href))
-        ? { key: keyOf(item, index), label, href }
-        : null;
-};
-
-const navLinks = (raw: unknown, max: number, contactEmail: string, place: LinkPlace): NavLink[] =>
-    (Array.isArray(raw) ? raw : [])
-        .flatMap((item, index) => navLink(item, index, contactEmail, place) ?? [])
-        .slice(0, max);
-
-/** The default navigation with its contact link on the site's contact
- *  address. */
-const defaultGroups = (contactEmail: string): NavGroup[] =>
-    DEFAULTS.nav.groups.map((group) => ({
-        ...group,
-        links: group.links.map((entry) =>
-            entry.href === `mailto:${DEFAULTS.contactEmail}`
-                ? { ...entry, href: `mailto:${contactEmail}` }
-                : entry,
-        ),
-    }));
-
-/**
- * The navigation's groups. A group needs a label and, unless it lists the
- * docs sections, one link. The header takes the first LIMITS.headerGroups
- * groups marked for it that hold a link it shows. With no group left, the
- * defaults stand.
- */
-const navGroups = (raw: unknown, contactEmail: string): NavGroup[] => {
-    let headerRoom: number = LIMITS.headerGroups;
-
-    const groups = (Array.isArray(raw) ? raw : [])
-        .map(record)
-        .flatMap((group, index): NavGroup[] => {
-            const label = text(group.label, LIMITS.headerLabel);
-            const docs = group.docs === true;
-            const rawLinks = Array.isArray(group.links) ? group.links : [];
-            const links = docs
-                ? []
-                : rawLinks
-                      .flatMap((item, at) => {
-                          const read = navLink(item, at, contactEmail, IN_GROUP);
-
-                          return read ? [{ ...read, header: record(item).header === true }] : [];
-                      })
-                      .slice(0, LIMITS.navLinks);
-
-            return label && (docs || links.length > 0)
-                ? [{ key: keyOf(group, index), label, header: group.header === true, docs, links }]
-                : [];
-        })
-        .slice(0, LIMITS.navGroups)
-        .map((group) => {
-            // A group with no link the header shows takes no place there,
-            // since the header leaves it out (navItemsOf in Header.tsx).
-            const shown =
-                group.docs ||
-                group.links.some((entry) => entry.header && !isLibraryHref(entry.href));
-            const header = group.header && shown && headerRoom > 0;
-
-            headerRoom -= header ? 1 : 0;
-
-            return { ...group, header };
-        });
-
-    return groups.length > 0 ? groups : defaultGroups(contactEmail);
-};
-
-const nav = (raw: unknown, contactEmail: string): Navigation => {
-    const navigation = record(raw);
-    const buttons = navLinks(navigation.headerButtons, LIMITS.headerButtons, contactEmail, {
-        maxLabel: LIMITS.headerLabel,
-        library: false,
-    });
-    const legal = navLinks(navigation.legalLinks, LIMITS.legalLinks, contactEmail, {
-        maxLabel: LIMITS.navLabel,
-        library: false,
-    });
-
-    return {
-        groups: navGroups(navigation.groups, contactEmail),
-        buttons: buttons.length > 0 ? buttons : DEFAULTS.nav.buttons,
-        legal: legal.length > 0 ? legal : DEFAULTS.nav.legal,
-    };
-};
-
-/** An SEO module as a page document holds it, over the page's built-in one. */
-const seo = (raw: unknown, fallback: Seo): Seo => {
-    const fields = record(raw);
-
-    return {
-        title: text(fields.title, LIMITS.seoTitle) ?? fallback.title,
-        description: text(fields.description, LIMITS.seoDescription) ?? fallback.description,
-    };
-};
-
 /** The characters an editor typed into the funder statement: its blocks'
  *  spans, without the space the site sets between two blocks. The Studio
  *  counts with the same function. */
 export const attributionLength = (blocks: unknown): number =>
     (Array.isArray(blocks) ? blocks : [])
-        .map(record)
+        .map((block) => (isRecord(block) ? block : {}))
         .reduce(
             (sum, block) =>
                 sum +
-                (Array.isArray(block.children) ? block.children : [])
-                    .map(record)
-                    .reduce(
-                        (inner, child) =>
-                            inner + (typeof child.text === 'string' ? child.text.length : 0),
-                        0,
-                    ),
+                (Array.isArray(block.children) ? block.children : []).reduce(
+                    (inner: number, child: unknown) =>
+                        inner +
+                        (isRecord(child) && typeof child.text === 'string' ? child.text.length : 0),
+                    0,
+                ),
             0,
         );
 
-/**
- * The funder statement as runs of text: every block's spans in order, a span
- * linked when one of its marks names a link whose address parses. Blocks are
- * joined by a space, since the footer sets the statement as one paragraph.
- */
-const attribution = (raw: unknown): Span[] | null => {
-    if (!Array.isArray(raw)) {
-        return null;
+// What a reader throws to refuse its document. readDocument catches it.
+class Refused extends Error {
+    readonly refusal: Refusal;
+
+    constructor(refusal: Refusal) {
+        super(`${refusal.field}: ${refusal.reason}`);
+        this.refusal = refusal;
+    }
+}
+
+const refuse = (field: string, reason: RefusalReason): never => {
+    throw new Refused({ field, reason });
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const absent = (value: unknown): boolean => value === undefined || value === null;
+
+/** Absent, or a string of spaces. */
+const blank = (value: unknown): boolean =>
+    absent(value) || (typeof value === 'string' && value.trim() === '');
+
+/** An object field. */
+const fields = (value: unknown, field: string): Record<string, unknown> =>
+    isRecord(value) ? value : refuse(field, absent(value) ? 'missing' : 'malformed');
+
+/** A string field of 1 to `max` characters with a letter or a digit. */
+const string = (value: unknown, field: string, max: number): string => {
+    if (typeof value !== 'string') {
+        return refuse(field, absent(value) ? 'missing' : 'malformed');
     }
 
+    return text(value, max) ?? refuse(field, value.trim().length > max ? 'too-long' : 'missing');
+};
+
+/** An array field of `min` to `max` items. */
+const list = (value: unknown, field: string, min: number, max: number): unknown[] => {
+    if (!Array.isArray(value)) {
+        return refuse(field, absent(value) ? 'missing' : 'malformed');
+    }
+
+    return value.length < min
+        ? refuse(field, 'missing')
+        : value.length > max
+          ? refuse(field, 'too-many')
+          : value;
+};
+
+/** An address field that `check` allows. */
+const address = (
+    value: unknown,
+    field: string,
+    check: (value: unknown) => string | null,
+): string => {
+    if (blank(value) || typeof value !== 'string') {
+        return refuse(field, blank(value) ? 'missing' : 'malformed');
+    }
+
+    return check(value) ?? refuse(field, 'not-allowed');
+};
+
+/** Sanity keys every array item. An item written without a key is keyed by
+ *  its place, under a prefix no Sanity key carries. */
+const keyOf = (item: Record<string, unknown>, index: number): string =>
+    typeof item._key === 'string' ? item._key : `at:${index}`;
+
+const lines = (value: unknown, field: string, maxLines: number, maxLength: number): string[] =>
+    list(value, field, 1, maxLines).map((line, index) =>
+        string(line, `${field}[${index}]`, maxLength),
+    );
+
+/** The hero module of a page document. */
+const hero = (raw: unknown, field: string): HeroCopy => {
+    const hero = fields(raw, field);
+    const wide = lines(hero.lines, `${field}.lines`, LIMITS.heroLines, LIMITS.heroLine);
+    const phone = hero.phoneLines;
+    // Read in the order the Studio lists the fields, so the refusal names
+    // the first one that fails.
+    const phoneLines =
+        absent(phone) || (Array.isArray(phone) && phone.length === 0)
+            ? // A headline without its own phone breaking is drawn as the wide one.
+              wide
+            : lines(phone, `${field}.phoneLines`, LIMITS.heroPhoneLines, LIMITS.heroPhoneLine);
+    const description = string(hero.description, `${field}.description`, LIMITS.description);
+    const scrollLabel = string(hero.scrollLabel, `${field}.scrollLabel`, LIMITS.label);
+    const scrollHref = address(hero.scrollHref, `${field}.scrollHref`, target);
+    const credit = fields(hero.credit, `${field}.credit`);
+
+    return {
+        lines: wide,
+        phoneLines,
+        description,
+        scrollLabel,
+        scrollHref,
+        credit: {
+            label: string(credit.label, `${field}.credit.label`, LIMITS.label),
+            href: address(credit.href, `${field}.credit.href`, outward),
+        },
+    };
+};
+
+/** The SEO module of a page document. */
+const seo = (raw: unknown, field: string): Seo => {
+    const seo = fields(raw, field);
+
+    return {
+        title: string(seo.title, `${field}.title`, LIMITS.seoTitle),
+        description: string(seo.description, `${field}.description`, LIMITS.seoDescription),
+    };
+};
+
+/** The address a link of kind `contact` carries until siteCopyOf sets the
+ *  contact email of the settings after it. The navigation and the settings
+ *  are separate documents, read and refused on their own. */
+const CONTACT_HREF = 'mailto:';
+
+/** A menu link: a page of the site, another website, or the contact email.
+ *  A link outside a group cannot lead to the Library. */
+const navLink = (
+    raw: unknown,
+    field: string,
+    index: number,
+    maxLabel: number,
+    inGroup: boolean,
+): NavLink => {
+    const item = fields(raw, field);
+    const label = string(item.label, `${field}.label`, maxLabel);
+    const href =
+        item.kind === 'contact'
+            ? CONTACT_HREF
+            : item.kind === 'url'
+              ? address(item.href, `${field}.href`, link)
+              : item.kind === 'page'
+                ? address(item.href, `${field}.href`, path)
+                : refuse(`${field}.kind`, absent(item.kind) ? 'missing' : 'malformed');
+
+    if (!inGroup && isLibraryHref(href)) {
+        refuse(`${field}.href`, 'not-allowed');
+    }
+
+    return { key: keyOf(item, index), label, href };
+};
+
+const navLinks = (raw: unknown, field: string, max: number, maxLabel: number): NavLink[] =>
+    list(raw, field, 1, max).map((item, index) =>
+        navLink(item, `${field}[${index}]`, index, maxLabel, false),
+    );
+
+/**
+ * A group of the navigation. A group needs a label and, unless it lists the
+ * docs, one link. A group in the header needs a link the header shows, which
+ * is a link marked for it that does not lead to the Library.
+ */
+const navGroup = (raw: unknown, field: string, index: number): NavGroup => {
+    const group = fields(raw, field);
+    const label = string(group.label, `${field}.label`, LIMITS.headerLabel);
+    const header = group.header === true;
+    const docs = group.docs === true;
+    const links = docs
+        ? []
+        : list(group.links, `${field}.links`, 1, LIMITS.navLinks).map((item, at) => ({
+              ...navLink(item, `${field}.links[${at}]`, at, LIMITS.navLabel, true),
+              header: isRecord(item) && item.header === true,
+          }));
+
+    if (header && !docs && !links.some((entry) => entry.header && !isLibraryHref(entry.href))) {
+        refuse(`${field}.links`, 'missing');
+    }
+
+    return { key: keyOf(group, index), label, header, docs, links };
+};
+
+const navigation = (document: Record<string, unknown>): Navigation => {
+    const groups = list(document.groups, 'groups', 1, LIMITS.navGroups).map((group, index) =>
+        navGroup(group, `groups[${index}]`, index),
+    );
+
+    if (groups.filter((group) => group.header).length > LIMITS.headerGroups) {
+        refuse('groups', 'too-many');
+    }
+
+    return {
+        groups,
+        buttons: navLinks(
+            document.headerButtons,
+            'headerButtons',
+            LIMITS.headerButtons,
+            LIMITS.headerLabel,
+        ),
+        legal: navLinks(document.legalLinks, 'legalLinks', LIMITS.legalLinks, LIMITS.navLabel),
+    };
+};
+
+/**
+ * The funder statement as runs of text: every block's spans in order, a span
+ * linked when one of its marks names a link annotation. Blocks are joined by
+ * a space, since the footer sets the statement as one paragraph. A mark that
+ * names no link, such as a decorator, is left out.
+ */
+const attribution = (raw: unknown): Span[] => {
+    const blocks = list(raw, 'attribution', 1, Number.POSITIVE_INFINITY);
     const spans: Span[] = [];
 
-    for (const block of raw.map(record)) {
+    blocks.forEach((value, index) => {
+        const field = `attribution[${index}]`;
+        const block = fields(value, field);
+        const defs = Array.isArray(block.markDefs) ? block.markDefs : [];
         const hrefs = new Map<unknown, string>();
 
-        for (const def of Array.isArray(block.markDefs) ? block.markDefs.map(record) : []) {
-            const href = def._type === 'link' ? outward(def.href) : null;
-
-            if (href) {
-                hrefs.set(def._key, href);
+        defs.forEach((def, at) => {
+            if (isRecord(def) && def._type === 'link') {
+                hrefs.set(def._key, address(def.href, `${field}.markDefs[${at}].href`, outward));
             }
-        }
+        });
 
         if (spans.length > 0) {
             spans.push({ text: ' ' });
         }
 
-        for (const child of Array.isArray(block.children) ? block.children.map(record) : []) {
-            if (typeof child.text !== 'string' || child.text === '') {
+        for (const child of Array.isArray(block.children) ? block.children : []) {
+            if (!isRecord(child) || typeof child.text !== 'string' || child.text === '') {
                 continue;
             }
 
@@ -540,40 +528,71 @@ const attribution = (raw: unknown): Span[] | null => {
 
             spans.push(href ? { text: child.text, href } : { text: child.text });
         }
+    });
+
+    if (spans.every((span) => span.text.trim() === '')) {
+        refuse('attribution', 'missing');
     }
 
-    const blank = spans.every((span) => span.text.trim() === '');
-
-    return blank || attributionLength(raw) > LIMITS.attribution ? null : spans;
+    return attributionLength(raw) > LIMITS.attribution ? refuse('attribution', 'too-long') : spans;
 };
 
-/** A plain address with one `@` and a dotted host, or null. The characters
- *  that start a query, a fragment, an escape or a scheme are refused, since
- *  the address is set after `mailto:` as written. */
-export const email = (value: unknown): string | null => {
-    const read = text(value, LIMITS.email);
-
-    return read && EMAIL.test(read) ? read : null;
+const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copies[Id] } = {
+    homePage: (document) => ({ hero: hero(document.hero, 'hero'), seo: seo(document.seo, 'seo') }),
+    navigation,
+    siteSettings: (document) => ({
+        attribution: attribution(document.attribution),
+        contactEmail:
+            email(document.contactEmail) ??
+            refuse('contactEmail', blank(document.contactEmail) ? 'missing' : 'malformed'),
+        contactHeading: string(document.contactHeading, 'contactHeading', LIMITS.contactHeading),
+        contactLabel: string(document.contactLabel, 'contactLabel', LIMITS.navLabel),
+    }),
 };
 
-/** The site's copy from the answer of SITE_COPY_QUERY. Any value that is not
- *  the expected shape, `null` included, reads as the defaults. */
-export const parseSiteCopy = (raw: unknown): SiteCopy => {
-    const answer = record(raw);
-    const home = record(answer.home);
-    const settings = record(answer.settings);
-    const contactEmail = email(settings.contactEmail) ?? DEFAULTS.contactEmail;
+/** A document's copy, or the refusal of the whole document. */
+export const readDocument = <Id extends DocumentId>(id: Id, raw: unknown): Read<Copies[Id]> => {
+    try {
+        return { ok: true, copy: READERS[id](fields(raw, 'document')) };
+    } catch (error) {
+        if (error instanceof Refused) {
+            return { ok: false, refusal: error.refusal };
+        }
+
+        throw error;
+    }
+};
+
+/** The documents of a copy file, one JSON document per line, as `sanity
+ *  dataset import` reads them. */
+export const documentsOf = (ndjson: string): unknown[] =>
+    ndjson
+        .split('\n')
+        .filter((line) => line.trim() !== '')
+        .map((line) => JSON.parse(line) as unknown);
+
+/** The document with `id` among `documents`, or undefined. */
+export const documentOf = (documents: unknown[], id: DocumentId): unknown =>
+    documents.find((document) => isRecord(document) && document._id === id);
+
+/** The site's copy from the three documents' copies, with every contact link
+ *  on the contact email of the settings. */
+export const siteCopyOf = ({ homePage, navigation, siteSettings }: Copies): SiteCopy => {
+    const contact = <Entry extends NavLink>(entry: Entry): Entry =>
+        entry.href === CONTACT_HREF
+            ? { ...entry, href: `mailto:${siteSettings.contactEmail}` }
+            : entry;
 
     return {
-        home: {
-            hero: hero(home.hero, DEFAULTS.home.hero),
-            seo: seo(home.seo, DEFAULTS.home.seo),
+        home: homePage,
+        nav: {
+            groups: navigation.groups.map((group) => ({
+                ...group,
+                links: group.links.map(contact),
+            })),
+            buttons: navigation.buttons.map(contact),
+            legal: navigation.legal.map(contact),
         },
-        nav: nav(answer.navigation, contactEmail),
-        attribution: attribution(settings.attribution) ?? DEFAULTS.attribution,
-        contactEmail,
-        contactHeading:
-            text(settings.contactHeading, LIMITS.contactHeading) ?? DEFAULTS.contactHeading,
-        contactLabel: text(settings.contactLabel, LIMITS.navLabel) ?? DEFAULTS.contactLabel,
+        ...siteSettings,
     };
 };

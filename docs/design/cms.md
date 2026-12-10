@@ -245,14 +245,14 @@ Three documents exist once each in the dataset, and the site reads them by fixed
 
 The code:
 
-- `src/lib/cms/content.ts` holds the defaults, the limits, the query, and `parseSiteCopy`, which narrows Sanity's answer field by field and falls back to a field's default. Each module has one reader (`hero`, `seo`) that takes the page's defaults.
-- `src/lib/cms/loader.ts` reads and caches the copy (`loadSiteCopy`) with `unstable_cache` and a 3 s timeout, and reads again when a render is handed a cached read older than 120 seconds.
+- `src/lib/cms/content.ts` holds the limits, the query, and one reader per document (`readDocument`), which returns the document's copy or refuses the whole document, naming the first field that fails and why. Each module has one reader (`hero`, `seo`). `src/lib/cms/test/fixtures/copy.ndjson` is the copy file: a version of each document that passes.
+- `src/lib/cms/loader.ts` reads and caches the copy (`loadSiteCopy`) with `unstable_cache` and a 3 s timeout, and reads again when a render is handed a cached read older than 120 seconds. A refused document keeps its last version that passed, and the copy file stands before the first good read.
 - `next.config.ts` sets `expireTime` to 120 seconds, so a prerendered page older than that renders before it answers.
 - `src/lib/cms/webhook.ts`, behind `src/app/api/cms/revalidate/route.ts`, takes Sanity's webhook, checks its signature with `@sanity/webhook`, and expires the `cms` cache tag, once on the call and again ten seconds later.
 - `SiteHeader` and `SiteFooter` are server components that load the copy and pass it to `Header` and `Footer`. An editor adds, removes, reorders, and relabels links and sets where each leads: a path of the site, another website, or the contact email. A link to the Library, as a path or as a full address on the site's host, shows in a group only. A path is refused when it holds a `.` or `..` segment or a percent-encoded character, since the browser or the server would read it as another path, as `/data/../library` is. `CmsLink` draws every such link with router prefetch off, since `/data`, `/data/sources`, `/studio`, and the docs pages render on each request.
 - Three things stay in the components. A group marked as documentation lists the docs areas and the action row of `src/lib/docs/nav.ts`. A link to `/library` is read only inside a group, and shows only in the footer while `LIBRARY_ENABLED` is on. "Privacy settings" is a button of the consent banner.
 - `cms/` is the Studio. `schemaTypes/` holds the three documents and `schemaTypes/modules/` the modules. The structure lists the three documents and offers no way to create, duplicate, or delete one.
-- `scripts/cms-seed.ts` prints the defaults as Sanity documents for `sanity dataset import`.
+- `scripts/cms-copy.ts` writes the copy file from a dataset, and `sanity dataset import` seeds a dataset from it.
 
 ### What the full build changes
 
@@ -320,7 +320,7 @@ One singleton per page, made of modules, and collections for repeated items.
 - **Modules are settled against the inventory.** A section that two pages share becomes a module. A section only one page has stays a group of fields on that page's document.
 - **Menus are content, and flags are code.** Editors own the links, their order, and their addresses. Feature flags (`LIBRARY_ENABLED`), the Docs menu, which comes from `src/lib/docs/nav.ts`, and prefetch rules stay in the components.
 - **One home for a value.** The contact email is one field. The contact button, any link of kind "contact email", and the AI policy page read it. The header and the footer read the same groups, so a label is edited once.
-- **Long rich text needs a renderer.** The About sections and the AI policy use `@portabletext/react`. The spike's funder statement is one paragraph with links, which `parseSiteCopy` narrows to runs of text.
+- **Long rich text needs a renderer.** The About sections and the AI policy use `@portabletext/react`. The spike's funder statement is one paragraph with links, which its reader narrows to runs of text.
 - **Source and publisher details come from the API.** The site has no collection of people, publishers, or source descriptions.
 
 ### Roles
@@ -390,9 +390,8 @@ pnpm install
 pnpm exec sanity login
 pnpm dev                    # http://localhost:3333
 
-# In a second shell, from the repository root: seed the dataset with the site's copy
-node scripts/cms-seed.ts > /tmp/dfo-cms-seed.ndjson
-(cd cms && pnpm exec sanity dataset import /tmp/dfo-cms-seed.ndjson --dataset development --missing)
+# Seed an empty dataset with the copy file
+pnpm exec sanity dataset import ../src/lib/cms/test/fixtures/copy.ndjson --dataset development --missing
 
 # The site, from the repository root
 SANITY_PROJECT_ID=<id> SANITY_DATASET=development just dev

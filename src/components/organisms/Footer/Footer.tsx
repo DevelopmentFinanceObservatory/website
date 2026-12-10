@@ -15,7 +15,7 @@ import { revealIndex, useReveal } from '@/hooks/useReveal';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { enterProgress } from '@/utils/scroll';
 import { showPrivacySettings } from '@/lib/consent';
-import { DEFAULTS, isLibraryHref, type SiteCopy } from '@/lib/cms/content';
+import { isLibraryHref, type SiteCopy } from '@/lib/cms/content';
 import { DOCS_LINKS } from '@/lib/docs/nav';
 import { IS_SITE } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
@@ -27,7 +27,7 @@ export type FooterCopy = Pick<
     'nav' | 'attribution' | 'contactEmail' | 'contactHeading' | 'contactLabel'
 >;
 
-const Footer = ({ copy = DEFAULTS }: { copy?: FooterCopy }) => {
+const Footer = ({ copy }: { copy: FooterCopy }) => {
     const pathname = usePathname();
     const footerRef = useReveal<HTMLElement>(0);
     const dfoRef = useRef<HTMLDivElement>(null);

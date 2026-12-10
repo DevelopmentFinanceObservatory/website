@@ -80,6 +80,9 @@ export const hero = defineType({
             name: 'credit',
             title: 'Credit line',
             type: 'object',
+            // Sanity checks the label and the link only once the credit has
+            // a value.
+            validation: (rule) => rule.required(),
             fields: [
                 defineField({
                     name: 'label',

@@ -18,20 +18,39 @@
  * `expireTime`, and a page rendered while Sanity is down is rendered again
  * once it answers.
  *
+ * Each document of the answer goes through its reader (`readDocument` in
+ * content.ts). A document that passes replaces the instance's earlier
+ * version of it, and a document that is refused or missing keeps that
+ * version and logs `cms_copy_refused`. Before its first good read an
+ * instance holds the copy file's documents (COPY_FILE).
+ *
  * Without SANITY_PROJECT_ID the cached read makes no request and the site
- * renders DEFAULTS. A failed read is cached like a good one, so an instance
- * with an entry asks a Sanity that is down once per period, and renders that
- * start together on an empty cache each ask. It logs a warning and serves
- * the last copy this instance read, or DEFAULTS before its first good read.
+ * renders the copy file. A failed read is cached like a good one, so an
+ * instance with an entry asks a Sanity that is down once per period, and
+ * renders that start together on an empty cache each ask. It logs a warning
+ * and serves the last copy this instance read.
  */
 
 import 'server-only';
+
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 import { unstable_cache } from 'next/cache.js';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants.js';
 import { cache } from 'react';
 
-import { DEFAULTS, parseSiteCopy, SITE_COPY_QUERY, type SiteCopy } from './content.ts';
+import {
+    type Copies,
+    type DocumentId,
+    documentOf,
+    documentsOf,
+    queryUrl,
+    readDocument,
+    SITE_COPY_QUERY,
+    type SiteCopy,
+    siteCopyOf,
+} from './content.ts';
 
 export const CMS_TAG = 'cms';
 
@@ -39,9 +58,6 @@ const REVALIDATE_SECONDS = 60;
 
 // The copy is on every page. A slower answer holds up the render.
 const READ_TIMEOUT_MS = 3000;
-
-// The API version is a date Sanity keeps answering as it did on that day.
-const API_VERSION = 'v2025-02-19';
 
 type CmsConfig = { projectId: string; dataset: string };
 
@@ -74,28 +90,86 @@ export const cmsConfig = (
     return null;
 };
 
-/** The query's address on the live API. The API CDN is left out because it
- *  can answer with the document as it was before the publish that expired
- *  the tag. */
-export const queryUrl = ({ projectId, dataset }: CmsConfig, query: string): string =>
-    `https://${projectId}.api.sanity.io/${API_VERSION}/data/query/${dataset}?${new URLSearchParams({
-        query,
-        perspective: 'published',
-    })}`;
-
 // How old a cached read may be when a render uses it, which is the age
 // `expireTime` allows a prerendered page.
 const MAX_READ_AGE_MS = 120_000;
 
-/** What the cached read holds: Sanity's answer, or why there is none, and
- *  when Sanity was asked. */
+/** What the cached read holds: the copies Sanity's answer gave, or why
+ *  there is none, and when Sanity was asked. */
 type Read =
-    | { state: 'read'; result: unknown; at: number }
+    | { state: 'read'; copies: Copies; at: number }
     | { state: 'off' }
     | { state: 'failed'; at: number };
 
-// The last copy this instance read.
-let lastGood: SiteCopy | null = null;
+// The copy file, run from the repository's root as `next build`, `next dev`
+// and `node --test` are.
+const COPY_FILE = path.join(process.cwd(), 'src/lib/cms/test/fixtures/copy.ndjson');
+
+let fileCopies: Copies | null = null;
+
+/** The copy file's documents, read once. Throws when one is missing or
+ *  refused, since the site then has no copy of it to show. */
+const copiesOfFile = (): Copies => {
+    if (fileCopies) {
+        return fileCopies;
+    }
+
+    const documents = documentsOf(readFileSync(COPY_FILE, 'utf8'));
+    const read = <Id extends DocumentId>(id: Id): Copies[Id] => {
+        const result = readDocument(id, documentOf(documents, id));
+
+        if (!result.ok) {
+            const { field, reason } = result.refusal;
+
+            throw new Error(`cms: the copy file's ${id} is refused at ${field} (${reason})`);
+        }
+
+        return result.copy;
+    };
+
+    fileCopies = {
+        homePage: read('homePage'),
+        navigation: read('navigation'),
+        siteSettings: read('siteSettings'),
+    };
+
+    return fileCopies;
+};
+
+// The last copies this instance read.
+let lastGood: Copies | null = null;
+
+/** Each document's copy from Sanity's answer, over `previous`: a document
+ *  that passes its reader replaces its earlier copy, and one that is refused
+ *  or missing keeps it and logs the refusal. */
+const takeDocuments = (result: unknown, previous: Copies): Copies => {
+    const documents = Array.isArray(result) ? result : [];
+    const take = <Id extends DocumentId>(id: Id): Copies[Id] => {
+        const read = readDocument(id, documentOf(documents, id));
+
+        if (read.ok) {
+            return read.copy;
+        }
+
+        console.error(
+            JSON.stringify({
+                severity: 'ERROR',
+                message: 'cms_copy_refused',
+                document: id,
+                field: read.refusal.field,
+                reason: read.refusal.reason,
+            }),
+        );
+
+        return previous[id];
+    };
+
+    return {
+        homePage: take('homePage'),
+        navigation: take('navigation'),
+        siteSettings: take('siteSettings'),
+    };
+};
 
 /**
  * The read behind the cache. It resolves on every path, because a throw
@@ -134,9 +208,9 @@ const readCopy = async (url: string | null): Promise<Read> => {
 
         // Remembered here as well as in loadSiteCopy, because a refresh
         // in the background stores an answer no render has read.
-        lastGood = parseSiteCopy(body.result);
+        lastGood = takeDocuments(body.result, lastGood ?? copiesOfFile());
 
-        return { state: 'read', result: body.result, at: Date.now() };
+        return { state: 'read', copies: lastGood, at: Date.now() };
     } catch (error) {
         console.warn('cms: the read failed, serving the last copy read', error);
 
@@ -168,7 +242,9 @@ const readAgain = (url: string | null): Promise<Read> =>
     }));
 
 /**
- * The site's copy. Resolves on every path and never throws. `cache` makes
+ * The site's copy. A failed or refused read of Sanity serves the last copy
+ * that passed, and it throws only when the copy file is missing or refused
+ * (copiesOfFile), which the tests of the copy file rule out. `cache` makes
  * the header, the footer and the page of one render share a single call.
  */
 export const loadSiteCopy = cache(async (): Promise<SiteCopy> => {
@@ -183,12 +259,12 @@ export const loadSiteCopy = cache(async (): Promise<SiteCopy> => {
     }
 
     if (read.state === 'off') {
-        return DEFAULTS;
+        return siteCopyOf(copiesOfFile());
     }
 
     if (read.state === 'read') {
-        lastGood = parseSiteCopy(read.result);
+        lastGood = read.copies;
     }
 
-    return lastGood ?? DEFAULTS;
+    return siteCopyOf(lastGood ?? copiesOfFile());
 });

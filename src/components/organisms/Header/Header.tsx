@@ -14,7 +14,7 @@ import Icon from '@/components/atoms/Icon/Icon';
 import AccountMenu from '@/components/molecules/AccountMenu/AccountMenu';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { useSiteNavigate } from '@/hooks/useSiteNavigate';
-import { DEFAULTS, isLibraryHref, type Navigation, sitePathOf } from '@/lib/cms/content';
+import { isLibraryHref, type Navigation, sitePathOf } from '@/lib/cms/content';
 import { DOCS_LINKS, DOCS_MENU_ACTION } from '@/lib/docs/nav';
 import { IS_SITE, siteHref } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
@@ -58,6 +58,9 @@ const navItemsOf = ({ groups }: Navigation): NavItem[] =>
         // A group with no link the header shows would be a label over an
         // empty dropdown.
         .filter((item) => item.menu.length > 0);
+
+// The Studio's bars (variant `studio`) draw no menu and are given none.
+const NO_NAVIGATION: Navigation = { groups: [], buttons: [], legal: [] };
 
 type IndicatorPosition = { left: number; width: number };
 
@@ -104,7 +107,7 @@ const Header = ({
     children,
     titleAfter,
     tools,
-    nav = DEFAULTS.nav,
+    nav = NO_NAVIGATION,
 }: HeaderProps) => {
     const studio = variant === 'studio';
     const navItems = navItemsOf(nav);

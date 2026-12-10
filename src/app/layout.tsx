@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from 'next';
 
 import Analytics from '@/components/atoms/Analytics/Analytics';
 import PageView from '@/components/atoms/PageView/PageView';
-import { DEFAULTS } from '@/lib/cms/content';
 import { SITE_NAME, SITE_ORIGIN } from '@/lib/site';
 
 import '@fontsource/outfit/300.css';
@@ -16,9 +15,8 @@ import '@fontsource/dm-mono/500.css';
 
 import '@/styles/main.scss';
 
-// The site's default title and description are the home page's, which the
-// CMS can replace for `/` (src/app/(site)/page.tsx).
-const { title: SITE_TITLE, description: SITE_DESCRIPTION } = DEFAULTS.home.seo;
+const SITE_DESCRIPTION =
+    'The Development Finance Observatory integrates aid, debt, climate and health finance, domestic budgets, and remittances into a single open platform, where every number is traceable to its source.';
 
 // Link previews need absolute image URLs, so the base is the production
 // origin (lib/site.ts). Without it Next writes localhost. Pages that set no
@@ -26,7 +24,7 @@ const { title: SITE_TITLE, description: SITE_DESCRIPTION } = DEFAULTS.home.seo;
 // app/opengraph-image.tsx.
 export const metadata: Metadata = {
     metadataBase: new URL(SITE_ORIGIN),
-    title: SITE_TITLE,
+    title: 'DFO — Development Finance Observatory',
     description: SITE_DESCRIPTION,
     openGraph: {
         type: 'website',
