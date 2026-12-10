@@ -15,6 +15,7 @@ import {
     cellNumber,
     compact,
     isPercentUnit,
+    isRelativeChangeUnit,
     percentNumber,
     type StatValue,
 } from '../studio/statFace.ts';
@@ -47,6 +48,16 @@ export type CardInfo = {
     sourceCount: number;
     indicatorCount: number;
     years: { start: string; end: string } | null;
+    // The card's period fields, as dfo-apis states them: whether its window
+    // stays as published or moves with new data, the window's first and last
+    // period in its grain, that grain, and N for a window of the latest N
+    // periods; each absent where the platform gave none. The details' period
+    // row reads these alone (`periodRow`).
+    periodMode?: 'fixed' | 'rolling';
+    periodStart?: string;
+    periodEnd?: string;
+    latestPeriods?: number;
+    periodGrain?: 'year' | 'month' | 'day';
     // The unit in words with its magnitude and price basis ("US Dollar, millions,
     // constant 2023 prices").
     unit: string | null;
@@ -206,9 +217,14 @@ export type Widget = KeyNumberWidget | ChartWidget | TableWidget | TextWidget;
 const shortLabel = (label: string): string => label.replace(/\s*\(.*?\)/g, '').trim() || label;
 
 /** A chart's value-axis tick and tooltip number in the chart's unit: a
- *  percentage with a % sign ("5.33%"), any other value compacted ("37.0K"). */
+ *  percentage with a % sign ("5.33%"), a relative change scaled by 100 to a
+ *  per cent (0.3158 is "31.58%"), any other value compacted ("37.0K"). */
 export const formatAxis = (value: number, unit?: string): string =>
-    isPercentUnit(unit) ? `${percentNumber(value)}%` : compact(value);
+    isRelativeChangeUnit(unit)
+        ? `${percentNumber(value * 100)}%`
+        : isPercentUnit(unit)
+          ? `${percentNumber(value)}%`
+          : compact(value);
 
 /** A card's source credit, read as the lead, the first name, then "+{more} more":
  *  "Source: OECD CRS", "Sources: OECD CRS +1 more", or "Source: DFO

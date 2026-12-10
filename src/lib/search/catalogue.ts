@@ -22,8 +22,9 @@ import type {
 export type CatalogueExample = CatalogueExampleSentence;
 
 /** What DFO holds as a whole. `indicators` counts the StatVars search can
- *  serve and `datasets` the source datasets behind them. */
-export type CatalogueCounts = Counts;
+ *  serve and `datasets` the source datasets behind them. The page shows no
+ *  split by origin, so it reads no `by_origin`. */
+export type CatalogueCounts = Omit<Counts, 'by_origin'>;
 
 /** The whole catalogue (`GET /api/search/catalogue`). */
 export type SearchCatalogue = Omit<CatalogueResponse, 'counts'> & { counts: CatalogueCounts };

@@ -3,7 +3,8 @@
 GitHub Actions in this repo builds the `dfo-website` image (the Next.js app
 in standalone output mode) and swaps it onto an existing Cloud Run service.
 It never creates or reconfigures a service. `deploy.yml` deploys dev
-on every push to `dev` that touches the image's inputs. `deploy-prod.yml`
+on every push to `dev` that changes a file outside `prototypes/` and
+`deploy-prototypes.yml`, once `ci.yml` passes on that commit. `deploy-prod.yml`
 deploys production on every push to `main` (or a manual dispatch from
 `main`). Both call `build-migrate-deploy.yml`, so dev and production run
 the same build, migration and deploy steps against their own GitHub
@@ -25,6 +26,27 @@ ${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/dfo-website:<tag>
 environment builds into its own Artifact Registry repo (`AR_REPO` in its
 GitHub Environment), and the migration Job and service are pointed at the
 pushed image's digest rather than the tag.
+
+## Image build
+
+`deploy/Dockerfile` builds from the repository root. `.dockerignore` keeps
+installs, build output, `.git`, `.claude`, env files, `docs/` and
+`prototypes/` out of the build context, which comes to about 30 MB.
+`scripts/`, `motion-kit/` and `e2e/` stay in it, because `next build`
+type-checks every file `tsconfig.json` includes.
+
+- Both stages start from `node:26-slim` pinned to its multi-arch index
+  digest. Take a new digest from the `Digest` line of
+  `docker buildx imagetools inspect node:26-slim`. A digest from
+  `docker images --digests` names one platform's image and fails on the
+  other.
+- The builder installs the pnpm version in `package.json`'s
+  `packageManager` field, and copies `pnpm-workspace.yaml` beside the
+  lockfile so the frozen install applies its overrides and build-script
+  settings.
+- `build-migrate-deploy.yml` reads and writes the layer cache in the
+  GitHub Actions cache under the `dfo-website` scope, with `mode=max` so
+  the dependency install layer is reused when only source files change.
 
 ## Schema migrations
 
@@ -273,6 +295,7 @@ The app defines the definitive contract once it exists. Known so far:
 | `RATE_LIMIT_DATASETS`                    | Calls per window per address on the Datasets API's routes below `/api/v1/datasets/`, counted apart from `/api`; default 300                                                                                                                                                                  |
 | `RATE_LIMIT_PIN`                         | Calls per window per address on `/api/download-pin`; default 10                                                                                                                                                                                                                              |
 | `RATE_LIMIT_MCP`                         | Requests per window per address on `/mcp`; default 300, above `/api` because a vendor's address can carry many users                                                                                                                                                                         |
+| `RATE_LIMIT_PREFLIGHT`                   | CORS preflights (an `OPTIONS` with `Access-Control-Request-Method`) per window per address on every counted route together, counted apart from the calls they clear. Any other `OPTIONS` counts on its route's allowance; default 600                                                        |
 | `RATE_LIMIT_API_ANON`                    | Calls per window per address on `/api` from a caller with no valid `dfo_v` visitor cookie, while visitor limits are on; default 20. A caller with the cookie counts per visitor at `RATE_LIMIT_API`. The Datasets API's cookieless limit stays `RATE_LIMIT_DATASETS`                         |
 | `RATE_LIMIT_API_BACKSTOP`                | Anonymous calls per window per address on `/api` while visitor limits are on, with a visitor cookie or without; default 240                                                                                                                                                                  |
 | `RATE_LIMIT_DATASETS_BACKSTOP`           | The same for the Datasets API's routes; default 500                                                                                                                                                                                                                                          |

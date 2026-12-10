@@ -3,12 +3,6 @@ import type { ComponentPropsWithRef } from 'react';
 
 import { siteHref } from '@/lib/site';
 
-// The docs pages are static, so the router may prefetch them. Any other
-// path may render on every request, as /data, /data/sources and /studio do,
-// and a prefetch would render it for each visitor who scrolls its link into
-// view (AGENTS.md, "Traps"), so the router fetches it on the click.
-const prefetched = (href: string): boolean => href === '/docs' || href.startsWith('/docs/');
-
 type CmsLinkProps = Omit<ComponentPropsWithRef<'a'>, 'href'> & { href: string };
 
 /**
@@ -20,7 +14,11 @@ type CmsLinkProps = Omit<ComponentPropsWithRef<'a'>, 'href'> & { href: string };
 const CmsLink = ({ href, children, ...rest }: CmsLinkProps) => {
     if (href.startsWith('/')) {
         return (
-            <Link href={siteHref(href)} prefetch={prefetched(href) ? undefined : false} {...rest}>
+            // An editor can link any path, and many render on every request
+            // (/data, /data/sources, /studio and the docs pages). A prefetch
+            // renders such a page for each visitor who scrolls its link into
+            // view (AGENTS.md, "Traps"), so the router fetches on the click.
+            <Link href={siteHref(href)} prefetch={false} {...rest}>
                 {children}
             </Link>
         );

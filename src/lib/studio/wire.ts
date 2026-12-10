@@ -188,6 +188,16 @@ export type FactSummary = {
     series: FactSeries[];
     attribution: Attribution;
     window?: { start: string; end: string } | null;
+    // The period fields dfo-apis states: whether the window stays as
+    // published or moves with new data, the first and last period of the
+    // window the card draws in its grain, that grain, and N for a window of
+    // the latest N periods. The stream's card frames and the component read
+    // both carry them.
+    period_mode?: 'fixed' | 'rolling';
+    period_start?: string;
+    period_end?: string;
+    latest_periods?: number;
+    period_grain?: 'year' | 'month' | 'day';
     // The card's unit in the shapes its payload's `unit` takes. Read
     // through payload.ts's `asUnit`.
     unit?: PayloadUnit | null;

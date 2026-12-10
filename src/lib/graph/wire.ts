@@ -5,7 +5,7 @@
 
 import type { NodesResponse } from '@developmentfinance/client/wire';
 
-export type { GraphNode } from '@developmentfinance/client';
+export type { GraphNode } from '@developmentfinance/client/types';
 export type {
     DatasetEntry,
     DocumentErrorEntry,

@@ -1,22 +1,35 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildDatasetEntries, candidatePickEntry, sharedRefEntry } from '../datasetEntries.ts';
-import { withEntityEdit } from '../promote.ts';
+import {
+    buildDatasetEntries,
+    candidatePickEntry,
+    type DatasetEntriesOverride,
+    editsPostable,
+    identityEdit,
+    sharedRefEntry,
+} from '../datasetEntries.ts';
+import { withEntityEdit, withFacetEdit, withResolvedSlotEdit } from '../promote.ts';
 import { restorePlaceholderParts } from '../searchClient.ts';
 import {
     type Assumption,
+    type BaseIdentity,
     type DatasetCandidatesEntry,
     type DatasetIdentityEntry,
     type DatasetParsedEntry,
+    type DatasetPlaceholderEntry,
+    type DatasetResubmitEntry,
     type HydratedPart,
     knownPart,
     type Part,
+    type PartAsked,
+    type PartOrigin,
     type Resolution,
     type Spec,
 } from '../types.ts';
 import { readable, resolution } from './fixtures/resolution.ts';
 import { fixtures, type FixtureName } from './fixtures/index.ts';
+import { withOwnEntry } from './fixtures/partEntry.ts';
 
 /** The fixture's normalized parts as a settled run holds them. */
 function hydratedParts(name: FixtureName): HydratedPart[] {
@@ -37,9 +50,10 @@ function hydratedParts(name: FixtureName): HydratedPart[] {
     });
 }
 
-/** The assumptions a known part carries; none for an unknown one. */
-const assumptionsOf = (part: HydratedPart): Assumption[] | undefined =>
-    knownPart(part.part)?.assumptions;
+/** `part` at `index`, carrying `members` as the API sends them. */
+function withMembers(part: HydratedPart, index: number, members: object): HydratedPart {
+    return { ...part, index, part: { ...part.part!, ...members } as Part };
+}
 
 /** The specs of a candidates part. */
 function candidateSpecs(part: HydratedPart): Spec[] {
@@ -48,6 +62,346 @@ function candidateSpecs(part: HydratedPart): Spec[] {
     assert.ok(known?.status === 'candidates');
     return known.candidates.specs.map(readable);
 }
+
+const everyPlace: Assumption = {
+    kind: 'place_scope',
+    binding_ref: 'where:',
+    refs: [],
+    text: 'every place',
+};
+const everyProvider: Assumption = {
+    kind: 'open_role',
+    binding_ref: 'origin:',
+    refs: [],
+    text: 'every provider',
+};
+
+// What the aid question asked: a latest year, two measure values, a dataset
+// its source mention excluded, an organisation left out as a source, and a
+// mention that removed nothing.
+const asked: PartAsked = {
+    measure: [
+        { axis: 'financialFlowType', value: 'Disbursement', kind: 'elected' },
+        { axis: 'nettingBasis', value: 'Net', kind: 'named' },
+    ],
+    window: 'latest',
+    excluded_datasets: ['dataset/IATI'],
+    exclusions: [
+        {
+            phrase: 'excluding the World Bank',
+            organisations: [{ name: 'World Bank', parties: ['IDA', 'IBRD'] }],
+        },
+        { phrase: 'excluding the IMF', organisations: [], idle_spec_id: 'spec_aidcrs' },
+    ],
+};
+
+/** The aid part (served-multi part 0) after a switch to another source, with
+ *  the entry the API gives it: its identity with the question's latest
+ *  window, its groups, operations and assumptions, the origin it was
+ *  switched from with that origin's offers, the question's asked and the
+ *  provenances its sources exclude. */
+function aidPart(): { part: HydratedPart; entry: DatasetIdentityEntry } {
+    const [part] = hydratedParts('served-multi');
+    const identity = part.hydratedSpec!.identity!;
+    const origin: PartOrigin = {
+        identity: {
+            ...identity,
+            facets: {
+                provenance: { state: 'value', ref: 'provenance/OECDCreditorReportingSystem' },
+            },
+        },
+        entity_groups: null,
+        assumptions: [everyPlace],
+        asked,
+        publishers: [
+            {
+                ref: 'provenance/OECDCreditorReportingSystem',
+                label: 'OECD Creditor Reporting System',
+            },
+        ],
+        offers: ['spec_aiddac1', 'spec_aidiati'],
+    };
+    const entry: DatasetIdentityEntry = {
+        entry_kind: 'identity',
+        variable_text: part.variableText ?? 'aid',
+        identity: { ...identity, requested_window: { kind: 'latest' } },
+        entity_groups: { origin: { ref: null, label: 'G7 countries' } },
+        operations: [{ verb: 'rank', phrase: 'top 5 donors', over: 'origin' }],
+        assumptions: [everyProvider, everyPlace],
+        origin,
+        asked,
+        excluded_sources: ['provenance/OECDCreditorReportingSystem'],
+    };
+
+    return { part: withMembers(part, 0, { entry, asked, origin }), entry };
+}
+
+/** The multi-candidate part at index 1 with its candidates entry and the
+ *  ready entry that picks each reading, both carrying the question's asked
+ *  and excluded sources. */
+function candidatesPart(): {
+    part: HydratedPart;
+    entry: DatasetCandidatesEntry;
+    picks: Record<string, DatasetIdentityEntry>;
+} {
+    const [part] = hydratedParts('multi-candidate');
+    const specs = candidateSpecs(part);
+    const readingAssumptions = (i: number) =>
+        i === 0 ? [everyProvider, everyPlace] : [everyPlace];
+    const entry: DatasetCandidatesEntry = {
+        entry_kind: 'candidates',
+        variable_text: part.variableText ?? 'aid',
+        ordering: 'broadest_first',
+        truncated: false,
+        candidates: specs.map((spec, i) => ({
+            identity: spec.identity!,
+            assumptions: readingAssumptions(i),
+            asked,
+        })),
+        excluded_sources: ['provenance/IATI'],
+    };
+    const picks = Object.fromEntries(
+        specs.map((spec, i): [string, DatasetIdentityEntry] => [
+            spec.spec_id,
+            {
+                entry_kind: 'identity',
+                variable_text: entry.variable_text,
+                identity: spec.identity!,
+                assumptions: readingAssumptions(i),
+                asked,
+                excluded_sources: ['provenance/IATI'],
+            },
+        ]),
+    );
+
+    return { part: withMembers(part, 1, { entry, reading_entries: picks }), entry, picks };
+}
+
+/** A no_data part at index 2 whose entry restates it as a placeholder with
+ *  its origin and excluded sources. */
+function noDataPart(): { part: HydratedPart; entry: DatasetPlaceholderEntry } {
+    const [part] = hydratedParts('entity-ambiguous');
+    const { entry: aid } = aidPart();
+    const entry: DatasetPlaceholderEntry = {
+        entry_kind: 'placeholder',
+        variable_text: part.variableText ?? 'aid',
+        status: 'no_data',
+        reason: 'no_observations',
+        origin: aid.origin,
+        excluded_sources: ['provenance/IATI'],
+    };
+
+    assert.equal(part.part?.status, 'no_data');
+    return { part: withMembers(part, 2, { entry }), entry };
+}
+
+/** The three parts and the entry the API put on each. */
+function apiParts() {
+    const aid = aidPart();
+    const candidates = candidatesPart();
+    const noData = noDataPart();
+
+    return {
+        parts: [aid.part, candidates.part, noData.part],
+        entries: [aid.entry, candidates.entry, noData.entry] as DatasetResubmitEntry[],
+        aid: aid.entry,
+        picks: candidates.picks,
+    };
+}
+
+test('with no edit every part posts the entry the API put on it, unchanged', () => {
+    const { parts, entries } = apiParts();
+
+    assert.deepEqual(buildDatasetEntries(parts), entries);
+});
+
+// Each edit the sentence offers, built as useSearchRun builds it, and the
+// identity it should post: the entry's own identity with only the edited
+// member changed.
+const identityEdits: {
+    kind: string;
+    edit: (identity: BaseIdentity, spec: Spec) => BaseIdentity;
+    expected: (identity: BaseIdentity) => BaseIdentity;
+}[] = [
+    {
+        kind: 'date',
+        edit: (identity) => ({
+            ...identity,
+            requested_window: { kind: 'range', start_year: 2015, end_year: 2020 },
+        }),
+        expected: (identity) => ({
+            ...identity,
+            requested_window: { kind: 'range', start_year: 2015, end_year: 2020 },
+        }),
+    },
+    {
+        kind: 'place',
+        edit: (identity) => withEntityEdit(identity, 'origin', ['country/DEU']),
+        expected: (identity) => ({
+            ...identity,
+            entities: { ...identity.entities, origin: ['country/DEU'] },
+        }),
+    },
+    {
+        kind: 'place removed',
+        edit: (identity) => withEntityEdit(identity, 'origin', null),
+        expected: (identity) => {
+            const entities = { ...identity.entities };
+
+            delete entities.origin;
+            return { ...identity, entities };
+        },
+    },
+    {
+        kind: 'breakdown',
+        edit: (identity, spec) =>
+            withResolvedSlotEdit({ identity, slots: spec.slots }, 1, {
+                kind: 'value',
+                value: { value_kind: 'code', ref: { ref: 'CRSPurpose12220', label: 'Health' } },
+            }),
+        expected: (identity) => ({
+            ...identity,
+            slots: identity.slots.map((slot) =>
+                slot.property === 'crsPurpose'
+                    ? { ...slot, binding: { state: 'value', ref: 'CRSPurpose12220' } }
+                    : slot,
+            ),
+        }),
+    },
+    {
+        kind: 'unit',
+        edit: (identity) =>
+            withFacetEdit(identity, 'unit', {
+                state: 'value',
+                request: { currency: 'EUR', prices: 'current' },
+            }),
+        expected: (identity) => ({
+            ...identity,
+            facets: {
+                ...identity.facets,
+                unit: { state: 'value', request: { currency: 'EUR', prices: 'current' } },
+            },
+        }),
+    },
+    {
+        kind: 'method',
+        edit: (identity) =>
+            withFacetEdit(identity, 'measurementMethod', {
+                state: 'value',
+                ref: 'OECDGrantEquivalent',
+            }),
+        expected: (identity) => ({
+            ...identity,
+            facets: {
+                ...identity.facets,
+                measurementMethod: { state: 'value', ref: 'OECDGrantEquivalent' },
+            },
+        }),
+    },
+];
+
+test("an identity edit posts the part's own entry with only the edited member of its identity changed", () => {
+    for (const { kind, edit, expected } of identityEdits) {
+        const { parts, entries, aid } = apiParts();
+        const spec = readable(parts[0].hydratedSpec!);
+        const override = identityEdit(parts[0], (identity) => edit(identity, spec));
+
+        assert.ok(override, kind);
+        assert.deepEqual(
+            buildDatasetEntries(parts, override),
+            [{ ...aid, identity: expected(aid.identity) }, entries[1], entries[2]],
+            kind,
+        );
+    }
+});
+
+test("a measure switch posts the part's own entry with the measure's identity in place", () => {
+    const { parts, entries, aid } = apiParts();
+    const measure: BaseIdentity = {
+        ...aid.identity,
+        slots: aid.identity.slots.map((slot) =>
+            slot.property === 'financialFlowType'
+                ? { ...slot, binding: { state: 'value', ref: 'Commitment' } }
+                : slot,
+        ),
+    };
+    const override = identityEdit(parts[0], () => measure);
+
+    assert.ok(override);
+    assert.deepEqual(buildDatasetEntries(parts, override), [
+        { ...aid, identity: measure },
+        entries[1],
+        entries[2],
+    ]);
+});
+
+test('a shared edit rewrites the identity of every identity entry and leaves the rest of each as given', () => {
+    const { parts, entries, aid } = apiParts();
+    const toGermany = (entry: DatasetResubmitEntry): DatasetResubmitEntry =>
+        entry.entry_kind === 'identity'
+            ? {
+                  ...entry,
+                  identity: {
+                      ...entry.identity,
+                      entities: { ...entry.identity.entities, origin: ['country/DEU'] },
+                  },
+              }
+            : entry;
+
+    assert.deepEqual(
+        buildDatasetEntries([...parts, withMembers(parts[0], 3, {})], {
+            rewriteIdentity: (identity) => withEntityEdit(identity, 'origin', ['country/DEU']),
+        }),
+        [...entries, aid].map(toGermany),
+    );
+});
+
+test("a pick posts the reading's ready entry verbatim, and every other part its own entry", () => {
+    const { parts, entries, picks } = apiParts();
+    const specs = candidateSpecs(parts[1]);
+
+    assert.equal(specs.length, Object.keys(picks).length);
+    for (const spec of specs) {
+        const entry = candidatePickEntry(parts[1], spec);
+
+        assert.ok(entry);
+        assert.equal(entry, picks[spec.spec_id]);
+        assert.deepEqual(buildDatasetEntries(parts, { index: 1, entry }), [
+            entries[0],
+            picks[spec.spec_id],
+            entries[2],
+        ]);
+    }
+});
+
+test('a run with a part that has no entry offers no edit, and no list is built over it', () => {
+    const { parts } = apiParts();
+    const bare = withMembers(parts[0], 0, { entry: null });
+    const unpicked = withMembers(parts[1], 1, { reading_entries: undefined });
+    const restated = congoPick(hydratedParts('entity-ambiguous')[0], 'country/COD');
+    const overrides: DatasetEntriesOverride[] = [
+        { index: 0, entry: restated },
+        { index: 1, entry: restated },
+        { rewriteIdentity: (identity) => identity },
+    ];
+
+    assert.equal(editsPostable(parts), true);
+    assert.equal(editsPostable([bare, parts[1], parts[2]]), false);
+    // The predicate the page's controls read is the one the post reads: an
+    // edit of any part, the one without an entry included, builds no list.
+    for (const override of overrides) {
+        assert.equal(buildDatasetEntries([bare, parts[1], parts[2]], override), null);
+    }
+    assert.equal(
+        identityEdit(bare, (identity) => identity),
+        null,
+    );
+    assert.equal(
+        identityEdit(parts[1], (identity) => identity),
+        null,
+    );
+    assert.equal(candidatePickEntry(unpicked, candidateSpecs(unpicked)[0]), null);
+});
 
 /** A `parsed` entry for `part`: its restatement with `dcid` pinned on the
  *  "Congo" wording, as an entity_ambiguous option posts it. */
@@ -63,22 +417,14 @@ function congoPick(part: HydratedPart, dcid: string): DatasetParsedEntry {
     return { entry_kind: 'parsed', part: { ...restatement, entities } };
 }
 
-test('buildDatasetEntries posts the pick as the parsed entry at its part', () => {
-    const parts = hydratedParts('entity-ambiguous');
-    const entry = congoPick(parts[0], 'country/COD');
-
-    assert.deepEqual(buildDatasetEntries(parts, { index: 0, entry }), [entry]);
-});
-
-test('a pick on part 1 of two posts the parsed entry there and keeps part 0 as its own entry', () => {
+test('a parsed edit on part 1 of two keeps part 0 as the entry the API gave it', () => {
     const parts = hydratedParts('two-part-ambiguous');
+    const { entry: aid } = aidPart();
+    const first = withMembers(parts[0], 0, { entry: aid });
+    const second = { ...parts[1], part: withOwnEntry(parts[1].part!) };
     const entry = congoPick(parts[1], 'country/COD');
-    const entries = buildDatasetEntries(parts, { index: 1, entry });
 
-    assert.equal(entries.length, 2);
-    assert.deepEqual(entries[0], buildDatasetEntries(parts)[0]);
-    assert.equal(entries[0].entry_kind, 'identity');
-    assert.deepEqual(entries[1], entry);
+    assert.deepEqual(buildDatasetEntries([first, second], { index: 1, entry }), [aid, entry]);
 });
 
 test("the pick's answer lands at part 1 and part 0 keeps its dataset", () => {
@@ -105,237 +451,20 @@ test("the pick's answer lands at part 1 and part 0 keeps its dataset", () => {
     assert.equal(merged.status, 'definite');
 });
 
-test("buildDatasetEntries carries a part's operations on its own entry", () => {
-    const parts = hydratedParts('definite-rank-operation');
-    const [entry] = buildDatasetEntries(parts);
-
-    assert.equal(entry.entry_kind, 'identity');
-    assert.deepEqual((entry as DatasetIdentityEntry).operations, [
-        { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
-    ]);
-});
-
-test("buildDatasetEntries carries a part's operations on an edit's override entry", () => {
-    const parts = hydratedParts('definite-rank-operation');
-    const [base] = buildDatasetEntries(parts) as DatasetIdentityEntry[];
-    const override: DatasetIdentityEntry = { ...base, operations: undefined };
-    const [entry] = buildDatasetEntries(parts, { index: 0, entry: override });
-
-    assert.deepEqual((entry as DatasetIdentityEntry).operations, parts[0].part?.operations);
-});
-
-test("buildDatasetEntries posts a parsed entry's part unchanged, its own operations kept", () => {
-    const parts = hydratedParts('definite-rank-operation');
-    const picked: DatasetParsedEntry = {
-        entry_kind: 'parsed',
-        part: { variable_text: 'aid', operations: [] },
-    };
-    const [entry] = buildDatasetEntries(parts, { index: 0, entry: picked });
-
-    assert.ok(parts[0].part?.operations?.length);
-    assert.equal(entry, picked);
-});
-
-test("buildDatasetEntries echoes a part's assumptions on its identity entry, an edit's included", () => {
-    const parts = hydratedParts('broad-truncated');
-    const assumptions = assumptionsOf(parts[0]);
-    const [own] = buildDatasetEntries(parts) as DatasetIdentityEntry[];
-    const override: DatasetIdentityEntry = { ...own, assumptions: undefined };
-    const [edited] = buildDatasetEntries(parts, { index: 0, entry: override });
-
-    assert.ok(assumptions?.length);
-    assert.deepEqual(own.assumptions, assumptions);
-    assert.deepEqual((edited as DatasetIdentityEntry).assumptions, assumptions);
-});
-
-test("an edit that carries its own echo keeps it over the part's list", () => {
-    const parts = hydratedParts('broad-truncated');
-    const [own] = buildDatasetEntries(parts) as DatasetIdentityEntry[];
-    const [replayed] = buildDatasetEntries(parts, {
-        index: 0,
-        entry: { ...own, assumptions: [] },
-    }) as DatasetIdentityEntry[];
-
-    assert.ok(assumptionsOf(parts[0])?.length);
-    assert.deepEqual(replayed.assumptions, []);
-});
-
-test('buildDatasetEntries echoes an empty assumptions list, which states none', () => {
-    const [part] = hydratedParts('definite-single');
-    const stated: HydratedPart = { ...part, part: { ...part.part!, assumptions: [] } };
-    const [entry] = buildDatasetEntries([stated]) as DatasetIdentityEntry[];
-
-    assert.deepEqual(entry.assumptions, []);
-});
-
-test('an identity edit of a no_data part posts no echo, so the edit reads fresh', () => {
-    const [own] = buildDatasetEntries(hydratedParts('definite-single')) as DatasetIdentityEntry[];
-    const [refused] = hydratedParts('entity-ambiguous');
-    const stated: HydratedPart = { ...refused, part: { ...refused.part!, assumptions: [] } };
-    const override: DatasetIdentityEntry = { ...own, assumptions: undefined };
-    const [entry] = buildDatasetEntries([stated], { index: 0, entry: override });
-
-    assert.equal(stated.part?.status, 'no_data');
-    assert.equal((entry as DatasetIdentityEntry).assumptions, undefined);
-});
-
-test('buildDatasetEntries leaves assumptions off a response without them and off every other entry kind', () => {
-    const [definite] = buildDatasetEntries(hydratedParts('definite-single'));
-    const [candidates] = hydratedParts('multi-candidate');
-    const assumed: HydratedPart = {
-        ...candidates,
-        part: {
-            ...candidates.part!,
-            assumptions: [
-                { kind: 'place_scope', binding_ref: 'where:', refs: [], text: 'every place' },
-            ],
-        },
+test("a stored share part replays its stored entry, which keeps the part's origin and asked", () => {
+    const { entry: aid } = aidPart();
+    const ref = {
+        variableText: 'aid',
+        identity: aid.origin!.identity,
+        entityGroups: null,
+        operations: [],
+        assumptions: null,
     };
 
-    assert.equal('assumptions' in definite, false);
-    assert.equal('assumptions' in buildDatasetEntries([assumed])[0], false);
+    assert.equal(sharedRefEntry({ ...ref, entry: aid }), aid);
 });
 
-const everyPlace: Assumption = {
-    kind: 'place_scope',
-    binding_ref: 'where:',
-    refs: [],
-    text: 'every place',
-};
-const everyProvider: Assumption = {
-    kind: 'open_role',
-    binding_ref: 'origin:',
-    refs: [],
-    text: 'every provider',
-};
-
-/** The multi-candidate part with `reading_assumptions` as given. The first
- *  reading reads an open role the second lacks, so the part's own list holds
- *  only the place scope both share. */
-function candidatesWithReadings(
-    readings: (specIds: string[]) => Record<string, Assumption[]> | undefined,
-): HydratedPart {
-    const [part] = hydratedParts('multi-candidate');
-    const specIds = candidateSpecs(part).map((spec) => spec.spec_id);
-
-    return {
-        ...part,
-        part: {
-            ...part.part!,
-            assumptions: [everyPlace],
-            reading_assumptions: readings(specIds),
-        },
-    };
-}
-
-const twoReadings = ([first, second]: string[]) => ({
-    [first]: [everyProvider, everyPlace],
-    [second]: [everyPlace],
-});
-
-test("a pick echoes the picked reading's own assumptions, not the readings' shared list", () => {
-    const part = candidatesWithReadings(twoReadings);
-    const [first, second] = candidateSpecs(part);
-
-    for (const [spec, expected] of [
-        [first, [everyProvider, everyPlace]],
-        [second, [everyPlace]],
-    ] as const) {
-        const entry = candidatePickEntry(part, spec);
-        const [posted] = buildDatasetEntries([part], { index: 0, entry });
-
-        assert.equal(posted.entry_kind, 'identity');
-        assert.deepEqual((posted as DatasetIdentityEntry).identity, spec.identity);
-        assert.deepEqual((posted as DatasetIdentityEntry).assumptions, expected);
-    }
-});
-
-test("a candidates entry echoes each reading's own assumptions on its candidate", () => {
-    const [entry] = buildDatasetEntries([candidatesWithReadings(twoReadings)]);
-
-    assert.equal(entry.entry_kind, 'candidates');
-    assert.deepEqual(
-        (entry as DatasetCandidatesEntry).candidates.map((candidate) => candidate.assumptions),
-        [[everyProvider, everyPlace], [everyPlace]],
-    );
-});
-
-test('a reading the response gives no list for posts no echo, on a pick or a candidate', () => {
-    for (const part of [
-        candidatesWithReadings(() => undefined),
-        candidatesWithReadings(([first]) => ({ [first]: [] })),
-    ]) {
-        const specs = candidateSpecs(part);
-        const pick = candidatePickEntry(part, specs[1]);
-        const [posted] = buildDatasetEntries([part], { index: 0, entry: pick });
-        const [entry] = buildDatasetEntries([part]) as DatasetCandidatesEntry[];
-
-        assert.equal('assumptions' in posted, false);
-        assert.equal('assumptions' in entry.candidates[1], false);
-    }
-
-    const stated = candidatesWithReadings(([first]) => ({ [first]: [] }));
-    const [entry] = buildDatasetEntries([stated]) as DatasetCandidatesEntry[];
-
-    assert.deepEqual(entry.candidates[0].assumptions, []);
-});
-
-test('buildDatasetEntries leaves operations off a part that has none', () => {
-    const [entry] = buildDatasetEntries(hydratedParts('definite-single'));
-
-    assert.equal('operations' in entry, false);
-});
-
-test("an identity entry and each candidate post their own Spec's groups beside the identity", () => {
-    const eu = {
-        origin: { ref: 'africa', label: 'Africa', entity_type: 'Continent' },
-    };
-    const g7 = { origin: { ref: null, label: 'G7 countries' } };
-    const [definite] = hydratedParts('definite-single');
-    const [candidates] = hydratedParts('multi-candidate');
-    const candidatesPart = knownPart(candidates.part);
-
-    assert.ok(candidatesPart?.status === 'candidates');
-
-    const [first, ...others] = candidatesPart.candidates.specs;
-    const parts: HydratedPart[] = [
-        { ...definite, hydratedSpec: { ...definite.hydratedSpec!, entity_groups: eu } },
-        {
-            ...candidates,
-            index: 1,
-            part: {
-                ...candidatesPart,
-                candidates: {
-                    ...candidatesPart.candidates,
-                    specs: [{ ...first, entity_groups: g7 }, ...others],
-                },
-            },
-        },
-    ];
-    const [identityEntry, candidatesEntry] = buildDatasetEntries(parts);
-
-    assert.ok(
-        identityEntry.entry_kind === 'identity' && candidatesEntry.entry_kind === 'candidates',
-    );
-    assert.deepEqual(identityEntry.entity_groups, eu);
-    assert.equal('entity_groups' in identityEntry.identity, false);
-    assert.deepEqual(candidatesEntry.candidates[0], {
-        identity: first.identity,
-        entity_groups: g7,
-    });
-    assert.deepEqual(candidatesEntry.candidates[1], { identity: others[0].identity });
-
-    // A fan-out edit rewrites the identity and leaves the entry's groups as posted.
-    const [rewritten] = buildDatasetEntries(parts, {
-        rewriteIdentity: (identity) => withEntityEdit(identity, 'origin', ['country/DEU']),
-    });
-
-    assert.ok(rewritten.entry_kind === 'identity');
-    assert.deepEqual(rewritten.identity.entities?.origin, ['country/DEU']);
-    assert.deepEqual(rewritten.entity_groups, eu);
-});
-
-test('a stored share part replays its groups beside the identity, and no member when it has none', () => {
+test('a share stored before shares kept the entry replays its identity, groups, operations and assumptions', () => {
     const identity = hydratedParts('definite-single')[0].hydratedSpec!.identity;
     const groups = {
         origin: { ref: 'africa', label: 'Africa', entity_type: 'Continent' },
@@ -347,6 +476,7 @@ test('a stored share part replays its groups beside the identity, and no member 
         operations: [],
         assumptions: null,
     };
+    const [operation] = hydratedParts('definite-rank-operation')[0].part!.operations!;
 
     assert.deepEqual(sharedRefEntry(ref), {
         entry_kind: 'identity',
@@ -359,26 +489,9 @@ test('a stored share part replays its groups beside the identity, and no member 
         variable_text: '',
         identity,
     });
-
-    const [operation] = hydratedParts('definite-rank-operation')[0].part!.operations!;
-
-    assert.deepEqual(sharedRefEntry({ ...ref, operations: [operation] }), {
-        entry_kind: 'identity',
-        variable_text: 'aid',
-        identity,
-        entity_groups: groups,
-        operations: [operation],
-    });
-});
-
-test('a stored share part echoes its assumptions, [] included, and a share stored before them posts none', () => {
-    const [part] = hydratedParts('broad-truncated');
-    const identity = part.hydratedSpec!.identity;
-    const assumptions = assumptionsOf(part)!;
-    const ref = { variableText: 'aid', identity, entityGroups: null, operations: [] };
-
-    assert.ok(assumptions.length);
-    assert.deepEqual(sharedRefEntry({ ...ref, assumptions }).assumptions, assumptions);
+    assert.deepEqual(sharedRefEntry({ ...ref, operations: [operation] }).operations, [operation]);
+    assert.deepEqual(sharedRefEntry({ ...ref, assumptions: [everyPlace] }).assumptions, [
+        everyPlace,
+    ]);
     assert.deepEqual(sharedRefEntry({ ...ref, assumptions: [] }).assumptions, []);
-    assert.equal('assumptions' in sharedRefEntry({ ...ref, assumptions: null }), false);
 });

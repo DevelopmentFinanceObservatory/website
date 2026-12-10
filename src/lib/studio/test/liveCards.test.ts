@@ -5,6 +5,7 @@
  * held card.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import type { SlotPin } from '../../chat/apisShares.ts';
@@ -15,10 +16,12 @@ import type { LiveCard, LiveFactSummary } from '../liveBackend.ts';
 import {
     cardLiveOf,
     cardsToFill,
+    factsOf as liveFactsOf,
     isLiveCanvas,
     LIVE_CLIENT_CODES,
     LIVE_REFRESH_CONCURRENCY,
     liveCardFailure,
+    embedCardsOf,
     faceCaveatsOf,
     liveFailureKind,
     type LiveCardOutcome,
@@ -652,6 +655,34 @@ test('an error answer carries what the back end said about retrying', async () =
     });
 });
 
+test('an embed draws a combined-reporters caveat on the card face', () => {
+    const input = JSON.parse(
+        readFileSync(
+            new URL('./fixtures/descriptions/description-computed-quotient.json', import.meta.url),
+            'utf8',
+        ),
+    ).input;
+    const combined = {
+        kind: 'reporters_combined',
+        text: 'France and Germany report as one reporter.',
+    };
+    const description = { ...input, caveats: [...input.caveats, combined] };
+    const withCaveat = {
+        ...saved,
+        widgets: saved.widgets.map((widget) =>
+            widget.kind !== 'text' && widget.id === 'cmp_chart'
+                ? { ...widget, info: { ...widget.info!, description } }
+                : widget,
+        ),
+    };
+    const view = sharedViewOf({ ...row('card', null), data: withCaveat });
+    const faces = embedCardsOf(view)
+        .filter((widget) => widget.kind !== 'text')
+        .map((widget) => faceCaveatsOf(widget.info));
+
+    assert.ok(faces.flat().includes(combined.text));
+});
+
 test('a card names what its data left out wherever it is shown', () => {
     const gap = '2 series have no 2025 value: Tanzania, Uganda';
     const withGap = {
@@ -873,4 +904,49 @@ test('the browser fills the data cards of a live share its page did not draw, an
         }),
         true,
     );
+});
+
+test('a refreshed card carries the period fields dfo-apis read for it, and nothing else', () => {
+    const [heldChart] = sharedViewOf(row('canvas', 'live')).saved.widgets;
+    const answer = liveCardOf(CURRENT['cmp_chart']!);
+    const infoOf = (card: LiveCard) => {
+        const widget = widgetFromLiveCard(heldChart!, card);
+
+        assert.ok(widget && widget.kind !== 'text' && widget.info);
+
+        return widget.info;
+    };
+    const rolling = infoOf({
+        ...answer,
+        period_mode: 'rolling',
+        period_start: '2020',
+        period_end: '2024',
+        latest_periods: 5,
+        period_grain: 'year',
+    });
+
+    assert.deepEqual(
+        [
+            rolling.periodMode,
+            rolling.periodStart,
+            rolling.periodEnd,
+            rolling.latestPeriods,
+            rolling.periodGrain,
+        ],
+        ['rolling', '2020', '2024', 5, 'year'],
+    );
+
+    const plain = infoOf(answer);
+
+    for (const key of ['periodMode', 'periodStart', 'periodEnd', 'latestPeriods', 'periodGrain']) {
+        assert.ok(!(key in plain), key);
+    }
+
+    // A member a read adds beside the period fields stays out of the summary.
+    const read: LiveCard = Object.assign({ retention: { pinned: false } }, answer, {
+        period_mode: 'fixed' as const,
+    });
+
+    assert.ok(!('retention' in liveFactsOf(read, undefined)));
+    assert.equal(liveFactsOf(read, undefined).period_mode, 'fixed');
 });

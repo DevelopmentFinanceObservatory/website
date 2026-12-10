@@ -1,5 +1,5 @@
 import { getShare, makeShare } from '@/lib/chat/shareStore';
-import type { Assumption, EntityGroup, Operation } from '@/lib/search/types';
+import type { Assumption, DatasetIdentityEntry, EntityGroup, Operation } from '@/lib/search/types';
 import { searchApiBase } from '@/lib/searchApi';
 import { registerDefinitions } from './registerDefinitions.ts';
 import { searchShareOf, searchSharePayload, type Captured } from './searchSharePayload.ts';
@@ -33,6 +33,9 @@ export type SearchShareRef = {
     operations: Operation[];
     // Null for a share stored without assumptions.
     assumptions: Assumption[] | null;
+    // The part's own entry, which the replay posts. Null for a share
+    // stored before shares kept it.
+    entry?: DatasetIdentityEntry | null;
     contentVersion: string | null;
     // The file a snapshot captured and pinned. Null for a live share, and
     // for a snapshot stored before digests were kept.

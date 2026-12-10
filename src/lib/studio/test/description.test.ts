@@ -1575,6 +1575,10 @@ test("the card face reads a described card's coverage gaps and a legacy card's l
     const stepped = { kind: 'break_in_series', text: 'Step s2 left out 2019.', step: 's2' };
     const estimated = { kind: 'estimated', text: 'Some values are estimates.' };
     const summed = { kind: 'reporters_summed', text: 'Reporters report each other.' };
+    const combined = {
+        kind: 'reporters_combined',
+        text: 'France and Germany report as one reporter.',
+    };
 
     // A provisional value, or a break a step names, stays in More Info.
     assert.deepEqual(faceCaveatsOf({ description: provisional, leftOut: ['ignored'] }), []);
@@ -1596,6 +1600,16 @@ test("the card face reads a described card's coverage gaps and a legacy card's l
             }),
         }),
         [coverageGap!.text, summed.text],
+    );
+    // Combined reporters show beside the figure too, in the order served.
+    assert.deepEqual(
+        faceCaveatsOf({
+            description: described({
+                ...quotient,
+                caveats: [...(quotient['caveats'] as unknown[]), estimated, combined, summed],
+            }),
+        }),
+        [coverageGap!.text, combined.text, summed.text],
     );
     assert.deepEqual(faceCaveatsOf({ leftOut: ['No 2024 value for Ghana.'] }), [
         'No 2024 value for Ghana.',

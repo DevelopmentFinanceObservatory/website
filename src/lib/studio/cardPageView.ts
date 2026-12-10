@@ -28,7 +28,7 @@ import type {
     PanelTerm,
     PanelView,
 } from './descriptionBlocks';
-import { cardDescription, cardSources, panelViewOf } from './infoPanel.ts';
+import { cardDescription, cardPeriodRow, cardSources, panelViewOf } from './infoPanel.ts';
 import { approvedView, type ApprovedPlan } from './plan.ts';
 import type { CardPlan } from './planLink';
 import type { DecisionKind } from './wire';
@@ -129,9 +129,10 @@ const row = (key: string, label: string, value: string): MeasureRow => ({
 });
 
 // `aboutRows` writes a count per listed dimension, then the period (labelled
-// `Years` or `Period`) when the description has one, then the unit when it
-// has one. The description says which of the last two are there, so the rows
-// are keyed by place.
+// `Years` or `Period`) when the card's period fields or, for a card saved
+// without them, its description state one (`periodRow`), then the unit when
+// the description has one. Those say which of the last two are there, so the
+// rows are keyed by place.
 const describedMeasures = (
     view: DescribedView,
     widget: Widget,
@@ -139,7 +140,7 @@ const describedMeasures = (
 ): MeasureRow[] => {
     const about = widget.info ? cardDescription(widget.info)?.about : undefined;
     const hasUnit = !!about?.unit;
-    const hasPeriod = !!(about?.drawn?.period ?? about?.period);
+    const hasPeriod = !!(widget.info && cardPeriodRow(widget.info));
     const counts = view.rows.length - Number(hasUnit) - Number(hasPeriod);
     const keyed = view.rows.map((entry, index) => {
         if (index < counts) {

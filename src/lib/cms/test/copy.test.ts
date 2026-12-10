@@ -1,0 +1,247 @@
+/**
+ * `copy.ts`: the copy held in memory, read from Sanity beside a request at
+ * most once per interval, document by document.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { documentsOf } from '../content.ts';
+import { type CmsCopyOptions, createCmsCopy, READ_INTERVAL_MS } from '../copy.ts';
+
+const FILE = documentsOf(readFileSync(new URL('fixtures/copy.ndjson', import.meta.url), 'utf8'));
+
+const SANITY = { projectId: 'abc123', dataset: 'development' };
+
+type Doc = Record<string, unknown> & { _id: string };
+
+/** The copy file's documents at revision `rev`, with the home page's
+ *  headline set to `lines`. */
+const published = (rev: string, ...lines: unknown[]): Doc[] =>
+    (FILE as Doc[]).map((document) =>
+        document._id === 'homePage'
+            ? { ...document, _rev: rev, hero: { ...(document.hero as object), lines } }
+            : { ...document, _rev: `${document._id}-1` },
+    );
+
+const answer = (result: unknown, status = 200): Response =>
+    new Response(JSON.stringify(status === 200 ? { result } : { error: 'refused' }), { status });
+
+/** A copy on a clock the test moves, answering with whatever `respond`
+ *  returns, and logging into `lines`. */
+const setup = (respond: () => Promise<Response>, options: Partial<CmsCopyOptions> = {}) => {
+    let clock = 1_000_000;
+    const lines: Record<string, unknown>[] = [];
+    const calls: { url: string; init: RequestInit }[] = [];
+    const copy = createCmsCopy({
+        documents: FILE,
+        sanity: SANITY,
+        now: () => clock,
+        fetch: (url, init) => {
+            calls.push({ url, init });
+
+            return respond();
+        },
+        log: (line) => lines.push(line),
+        ...options,
+    });
+
+    return {
+        copy,
+        lines,
+        calls,
+        tick: (ms: number) => {
+            clock += ms;
+        },
+        headline: () => copy.current().homePage.hero.lines,
+    };
+};
+
+test('the copy starts from the documents it is given, and a refused one stops it', () => {
+    const { copy } = setup(async () => answer([]), { sanity: null });
+
+    assert.deepEqual(copy.current().homePage.hero.lines, [
+        'Development Finance',
+        'Data. Simplified.',
+    ]);
+    assert.throws(
+        () => createCmsCopy({ documents: published('r1', 'x'.repeat(100)), sanity: null }),
+        (error: Error) => {
+            assert.deepEqual(error.cause, {
+                document: 'homePage',
+                field: 'hero.lines[0]',
+                reason: 'too-long',
+            });
+
+            return true;
+        },
+    );
+});
+
+test('with no project the copy asks nothing', async () => {
+    const { copy, calls, tick } = setup(async () => answer(published('r2', 'Edited')), {
+        sanity: null,
+    });
+
+    copy.current();
+    tick(READ_INTERVAL_MS * 3);
+    copy.current();
+    await copy.read();
+    assert.equal(calls.length, 0);
+});
+
+test('the first request starts one read beside it, and requests meanwhile share it', async () => {
+    const { copy, calls, headline, lines } = setup(async () => answer(published('r2', 'Edited')));
+
+    // The request is answered from the copy as it stands.
+    assert.deepEqual(headline(), ['Development Finance', 'Data. Simplified.']);
+    headline();
+    headline();
+    await copy.read();
+
+    assert.equal(calls.length, 1);
+    assert.deepEqual(headline(), ['Edited']);
+    assert.equal(new URL(calls[0]!.url).hostname, 'abc123.api.sanity.io');
+    // Every document's revision is new to a copy that started from the file.
+    assert.deepEqual(
+        lines.map(({ message, documents }) => [message, documents]),
+        [['cms_copy_loaded', ['homePage', 'navigation', 'siteSettings']]],
+    );
+});
+
+test('a request inside the interval reads nothing, and the first one after it reads again', async () => {
+    let rev = 'r2';
+    const { copy, calls, tick, headline, lines } = setup(async () =>
+        answer(published(rev, `Headline ${rev}`)),
+    );
+
+    await copy.read();
+    rev = 'r3';
+    tick(READ_INTERVAL_MS - 1);
+    headline();
+    assert.equal(calls.length, 1);
+
+    tick(1);
+    headline();
+    await copy.read();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(headline(), ['Headline r3']);
+    // Only the document whose revision changed is logged.
+    assert.deepEqual(lines.at(-1)?.documents, ['homePage']);
+});
+
+test('a refused document keeps its last version, the others go live, and each read logs it again', async () => {
+    let documents = published('r2', 'A good headline');
+    const { copy, tick, headline, lines } = setup(async () => answer(documents));
+
+    await copy.read();
+
+    documents = published('r3', 'x'.repeat(100)).map((document) =>
+        document._id === 'siteSettings'
+            ? { ...document, _rev: 'settings-2', contactLabel: 'Edited label' }
+            : document,
+    );
+
+    for (let read = 0; read < 2; read += 1) {
+        tick(READ_INTERVAL_MS);
+        await copy.read();
+    }
+
+    assert.deepEqual(headline(), ['A good headline']);
+    assert.equal(copy.current().siteSettings.contactLabel, 'Edited label');
+
+    const refusals = lines.filter(({ message }) => message === 'cms_copy_refused');
+
+    assert.equal(refusals.length, 2);
+    assert.equal(refusals[1]?.live_rev, 'r2');
+    // The first read loaded all three documents and the next one the edited
+    // settings. The last read found no new revision and logs no load.
+    assert.deepEqual(
+        lines.map(({ message, documents }) => [message, documents]),
+        [
+            ['cms_copy_loaded', ['homePage', 'navigation', 'siteSettings']],
+            ['cms_copy_refused', undefined],
+            ['cms_copy_loaded', ['siteSettings']],
+            ['cms_copy_refused', undefined],
+        ],
+    );
+    assert.deepEqual(refusals[0], {
+        severity: 'ERROR',
+        message: 'cms_copy_refused',
+        document: 'homePage',
+        rev: 'r3',
+        live_rev: 'r2',
+        field: 'hero.lines[0]',
+        reason: 'too-long',
+    });
+});
+
+test('a document missing from the answer keeps its last version and is logged as refused', async () => {
+    const { copy, headline, lines } = setup(async () =>
+        answer(published('r2', 'Edited').filter(({ _id }) => _id !== 'homePage')),
+    );
+
+    await copy.read();
+    assert.deepEqual(headline(), ['Development Finance', 'Data. Simplified.']);
+    assert.deepEqual(
+        lines
+            .filter(({ message }) => message === 'cms_copy_refused')
+            .map(({ document, field }) => [document, field]),
+        [['homePage', 'document']],
+    );
+});
+
+for (const [label, respond] of [
+    ['a 503', async () => answer(null, 503)],
+    ['a 200 that carries no list', async () => new Response('{"result":{}}', { status: 200 })],
+    [
+        'a failed request',
+        async (): Promise<Response> => {
+            throw new TypeError('fetch failed');
+        },
+    ],
+] as const) {
+    test(`${label} keeps the copy, is logged, and waits the interval`, async () => {
+        const { copy, calls, tick, headline, lines } = setup(respond);
+
+        headline();
+        await copy.read();
+        assert.deepEqual(headline(), ['Development Finance', 'Data. Simplified.']);
+        assert.deepEqual(
+            lines.map(({ message }) => message),
+            ['cms_copy_read_failed'],
+        );
+
+        // headline() above ran inside the interval and started nothing.
+        assert.equal(calls.length, 1);
+        tick(READ_INTERVAL_MS);
+        headline();
+        await copy.read();
+        assert.equal(calls.length, 2);
+    });
+}
+
+test(
+    'a read Sanity leaves unanswered is given up after the timeout',
+    { timeout: 5_000 },
+    async (t) => {
+        const timer = new AbortController();
+        const timeout = t.mock.method(AbortSignal, 'timeout', () => timer.signal);
+        const { copy, lines } = setup(async () => answer([]), {
+            fetch: (_url, init) =>
+                new Promise<Response>((_resolve, reject) => {
+                    init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+                }),
+        });
+        const read = copy.read();
+
+        assert.deepEqual(
+            timeout.mock.calls.map(({ arguments: [ms] }) => ms),
+            [3000],
+        );
+        timer.abort(new DOMException('The operation timed out', 'TimeoutError'));
+        await read;
+        assert.deepEqual(lines.at(-1)?.message, 'cms_copy_read_failed');
+        assert.deepEqual(lines.at(-1)?.reason, 'The operation timed out');
+    },
+);

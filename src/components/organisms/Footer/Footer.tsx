@@ -15,8 +15,8 @@ import { revealIndex, useReveal } from '@/hooks/useReveal';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { enterProgress } from '@/utils/scroll';
 import { showPrivacySettings } from '@/lib/consent';
-import { DEFAULTS, isLibraryHref, type SiteCopy } from '@/lib/cms/content';
-import { DOCS_MENU } from '@/lib/docs/nav';
+import { isLibraryHref, type SiteCopy } from '@/lib/cms/content';
+import { DOCS_LINKS } from '@/lib/docs/nav';
 import { IS_SITE } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
 import WorldMap from '@/components/atoms/WorldMap/WorldMap';
@@ -27,21 +27,21 @@ export type FooterCopy = Pick<
     'nav' | 'attribution' | 'contactEmail' | 'contactHeading' | 'contactLabel'
 >;
 
-const Footer = ({ copy = DEFAULTS }: { copy?: FooterCopy }) => {
+const Footer = ({ copy }: { copy: FooterCopy }) => {
     const pathname = usePathname();
     const footerRef = useReveal<HTMLElement>(0);
     const dfoRef = useRef<HTMLDivElement>(null);
     const reducedMotion = usePrefersReducedMotion();
     const libraryEnabled = useLibraryEnabled() === true;
-    // Each group of the navigation is a column. A `docs` group lists the
-    // corpus's own sections (Status is hidden for launch, see
-    // src/app/(site)/docs/status/page.tsx).
+    // Each group of the navigation is a column. A `docs` group lists the docs
+    // areas and the action row of src/lib/docs/nav (Status is hidden for
+    // launch, see src/app/(site)/docs/status/page.tsx).
     const columns = copy.nav.groups
         .map(({ key, label, docs, links }) => ({
             key,
             title: label,
             links: (docs
-                ? DOCS_MENU.map((entry) => ({ ...entry, key: entry.href }))
+                ? DOCS_LINKS.map((entry) => ({ ...entry, key: entry.href }))
                 : links
             ).filter(
                 // The Library shows only while LIBRARY_ENABLED is on.

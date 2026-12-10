@@ -1,0 +1,64 @@
+/**
+ * Writes the copy file, src/lib/cms/test/fixtures/copy.ndjson, from the
+ * published documents of a Sanity dataset, one JSON document per line:
+ *
+ *   node scripts/cms-copy.ts <project id> <dataset>
+ *
+ * Every document must pass its reader (`readDocument` in
+ * src/lib/cms/content.ts), so the file holds a copy the site shows. The file
+ * is also the seed of an empty dataset, and `--missing` leaves a document
+ * that already exists untouched:
+ *
+ *   (cd cms && pnpm exec sanity dataset import ../src/lib/cms/test/fixtures/copy.ndjson --dataset <dataset> --missing)
+ */
+
+import { writeFileSync } from 'node:fs';
+
+import {
+    DOCUMENT_IDS,
+    documentOf,
+    queryUrl,
+    readDocument,
+    SITE_COPY_QUERY,
+} from '../src/lib/cms/content.ts';
+
+const COPY_FILE = new URL('../src/lib/cms/test/fixtures/copy.ndjson', import.meta.url);
+
+const [projectId, dataset] = process.argv.slice(2);
+
+if (!projectId || !dataset) {
+    console.error('Usage: node scripts/cms-copy.ts <project id> <dataset>');
+    process.exit(1);
+}
+
+const res = await fetch(queryUrl({ projectId, dataset }, SITE_COPY_QUERY));
+
+if (res.status !== 200) {
+    console.error(`Sanity answered HTTP ${res.status}`);
+    process.exit(1);
+}
+
+const { result } = (await res.json()) as { result: unknown };
+const documents = Array.isArray(result) ? result : [];
+const lines: string[] = [];
+
+for (const id of DOCUMENT_IDS) {
+    const document = documentOf(documents, id) as Record<string, unknown> | undefined;
+    const read = readDocument(id, document);
+
+    if (!read.ok) {
+        console.error(`${id} is refused at ${read.refusal.field} (${read.refusal.reason})`);
+        process.exit(1);
+    }
+
+    // The dataset's own bookkeeping (_rev, _createdAt, _updatedAt) is left
+    // out, since an import writes its own.
+    const kept = Object.entries(document ?? {}).filter(
+        ([name]) => !name.startsWith('_') || name === '_id' || name === '_type',
+    );
+
+    lines.push(JSON.stringify(Object.fromEntries(kept)));
+}
+
+writeFileSync(COPY_FILE, `${lines.join('\n')}\n`);
+console.log(`Wrote ${DOCUMENT_IDS.length} documents to ${COPY_FILE.pathname}`);
