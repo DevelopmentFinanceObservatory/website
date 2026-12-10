@@ -1,0 +1,214 @@
+import {
+    type Copies,
+    DOCUMENT_IDS,
+    type DocumentId,
+    documentOf,
+    queryUrl,
+    readDocument,
+    SITE_COPY_QUERY,
+} from './content.ts';
+
+/**
+ * The site's copy held in memory: for each document, the last version that
+ * passed its reader (`readDocument` in content.ts). Pages take the copy as it
+ * is and never wait on Sanity.
+ *
+ * A request that finds the last read older than the read interval starts one
+ * read of Sanity beside it, and requests that arrive while it runs share it.
+ * The read runs inside a request because Cloud Run throttles the CPU between
+ * requests, so a timer cannot be trusted to fire (the docs pointer,
+ * src/lib/docs/source/pointer.ts, works the same way).
+ *
+ * A read is one query for the published documents. A document that passes
+ * replaces its copy, and the documents whose `_rev` changed are logged in one
+ * `cms_copy_loaded` line. A document that is refused or missing keeps the
+ * last version that passed and logs `cms_copy_refused` at ERROR, and every
+ * later read that finds the same version logs it again, so an alert on the
+ * line stays open until an editor publishes a version that passes. A read
+ * that fails or outlasts READ_TIMEOUT_MS keeps the copy, logs
+ * `cms_copy_read_failed`, and the next read waits the interval.
+ *
+ * The copy starts from the documents it is given, and each of them must
+ * pass.
+ */
+
+export const READ_INTERVAL_MS = 60_000;
+
+// The read runs beside a request and holds up none, so the timeout bounds how
+// long a read can hold the slot that requests share.
+export const READ_TIMEOUT_MS = 3_000;
+
+/** A document's copy and the revision it was read at (null for a copy that
+ *  started from a file, which carries none). */
+type Entry<Id extends DocumentId> = { copy: Copies[Id]; rev: string | null };
+
+type Live = { [Id in DocumentId]: Entry<Id> };
+
+export type CmsCopyOptions = {
+    /** The documents the copy starts from. Each must pass its reader. */
+    documents: unknown[];
+    /** The project and dataset to read, or null to keep the copy as it
+     *  started and ask nothing. */
+    sanity: { projectId: string; dataset: string } | null;
+    intervalMs?: number;
+    now?: () => number;
+    fetch?: (url: string, init: RequestInit) => Promise<Response>;
+    log?: (line: Record<string, unknown>) => void;
+};
+
+export type CmsCopy = {
+    /** The copy as it stands. Starts a read beside the caller when the last
+     *  one is older than the read interval. */
+    current: () => Copies;
+    /** Reads Sanity now, or joins the read running. Never rejects. */
+    read: () => Promise<void>;
+};
+
+const logLine = (line: Record<string, unknown>) => {
+    const text = JSON.stringify(line);
+
+    if (line.severity === 'ERROR') {
+        console.error(text);
+    } else {
+        console.log(text);
+    }
+};
+
+const revOf = (document: unknown): string | null => {
+    const rev = (document as { _rev?: unknown } | undefined)?._rev;
+
+    return typeof rev === 'string' ? rev : null;
+};
+
+export const createCmsCopy = ({
+    documents,
+    sanity,
+    intervalMs = READ_INTERVAL_MS,
+    now = Date.now,
+    // Looked up at each read, so a fetch installed after the copy is made is used.
+    fetch = (url, init) => globalThis.fetch(url, init),
+    log = logLine,
+}: CmsCopyOptions): CmsCopy => {
+    const start = <Id extends DocumentId>(id: Id): Entry<Id> => {
+        const document = documentOf(documents, id);
+        const read = readDocument(id, document);
+
+        if (!read.ok) {
+            const { field, reason } = read.refusal;
+
+            throw new Error(`cms: the starting copy's ${id} is refused at ${field} (${reason})`, {
+                cause: { document: id, ...read.refusal },
+            });
+        }
+
+        return { copy: read.copy, rev: revOf(document) };
+    };
+
+    let live: Live = {
+        homePage: start('homePage'),
+        navigation: start('navigation'),
+        siteSettings: start('siteSettings'),
+    };
+    let readAt = Number.NEGATIVE_INFINITY;
+    let running: Promise<void> | undefined;
+
+    /** Document `id` from a read's answer when it passes, and its live
+     *  entry when it is refused or missing. */
+    const take = <Id extends DocumentId>(id: Id, answer: unknown[]): Entry<Id> => {
+        const document = documentOf(answer, id);
+        const rev = revOf(document);
+        const read = readDocument(id, document);
+
+        if (!read.ok) {
+            log({
+                severity: 'ERROR',
+                message: 'cms_copy_refused',
+                document: id,
+                rev,
+                live_rev: live[id].rev,
+                field: read.refusal.field,
+                reason: read.refusal.reason,
+            });
+
+            return live[id];
+        }
+
+        return { copy: read.copy, rev };
+    };
+
+    const run = async (sanity: NonNullable<CmsCopyOptions['sanity']>) => {
+        readAt = now();
+
+        try {
+            // `no-store` keeps the answer out of Next's data cache, so each
+            // read sees the last publish.
+            const res = await fetch(queryUrl(sanity, SITE_COPY_QUERY), {
+                cache: 'no-store',
+                signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+            });
+
+            if (res.status !== 200) {
+                throw new Error(`Sanity answered HTTP ${res.status}`);
+            }
+
+            const body = (await res.json()) as { result?: unknown } | null;
+            const answer = body?.result;
+
+            // A 200 without a list of documents is an answer to another question.
+            if (!Array.isArray(answer)) {
+                throw new Error('Sanity answered without a list of documents');
+            }
+
+            const next: Live = {
+                homePage: take('homePage', answer),
+                navigation: take('navigation', answer),
+                siteSettings: take('siteSettings', answer),
+            };
+            const changed = DOCUMENT_IDS.filter((id) => next[id].rev !== live[id].rev);
+
+            live = next;
+
+            if (changed.length > 0) {
+                log({
+                    severity: 'INFO',
+                    message: 'cms_copy_loaded',
+                    documents: changed,
+                    read_ms: now() - readAt,
+                });
+            }
+        } catch (error) {
+            log({
+                severity: 'WARNING',
+                message: 'cms_copy_read_failed',
+                reason: error instanceof Error ? error.message : String(error),
+                read_ms: now() - readAt,
+            });
+        }
+    };
+
+    const read = (): Promise<void> => {
+        if (!sanity) {
+            return Promise.resolve();
+        }
+
+        running ??= run(sanity).finally(() => {
+            running = undefined;
+        });
+
+        return running;
+    };
+
+    const current = (): Copies => {
+        if (sanity && now() - readAt >= intervalMs) {
+            void read();
+        }
+
+        return {
+            homePage: live.homePage.copy,
+            navigation: live.navigation.copy,
+            siteSettings: live.siteSettings.copy,
+        };
+    };
+
+    return { current, read };
+};
