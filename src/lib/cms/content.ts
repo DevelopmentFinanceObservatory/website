@@ -30,8 +30,8 @@ export type NavLink = { key: string; label: string; href: string };
 /**
  * A group of the navigation: a column of the footer and, when `header` is
  * set, a menu of the header. A link shows in that menu when its own `header`
- * is set. A `docs` group has no links of its own and lists the sections of
- * the documentation, which come from the docs corpus.
+ * is set. A `docs` group has no links of its own and lists the docs areas
+ * and the action row of src/lib/docs/nav.
  */
 export type NavGroup = {
     key: string;

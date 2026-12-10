@@ -15,7 +15,7 @@ import AccountMenu from '@/components/molecules/AccountMenu/AccountMenu';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { useSiteNavigate } from '@/hooks/useSiteNavigate';
 import { DEFAULTS, isLibraryHref, type Navigation, sitePathOf } from '@/lib/cms/content';
-import { DOCS_MENU } from '@/lib/docs/nav';
+import { DOCS_LINKS, DOCS_MENU_ACTION } from '@/lib/docs/nav';
 import { IS_SITE, siteHref } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
 
@@ -33,8 +33,9 @@ type NavItem = {
     paths: string[];
 };
 
-// The corpus's own sections (dfo-docs nav) fill a `docs` group. Status is
-// hidden for launch (src/app/(site)/docs/status/page.tsx). Library stays
+// A `docs` group lists the docs areas and the action row of src/lib/docs/nav,
+// which dfo-docs required-pages.yaml guarantees. Status is hidden for launch
+// (src/app/(site)/docs/status/page.tsx). Library stays
 // out of the header, since it shows only while LIBRARY_ENABLED is on, which
 // the footer asks the server and the header does not.
 const navItemsOf = ({ groups }: Navigation): NavItem[] =>
@@ -42,7 +43,7 @@ const navItemsOf = ({ groups }: Navigation): NavItem[] =>
         .filter((group) => group.header)
         .map((group) => {
             const menu: NavMenuEntry[] = group.docs
-                ? DOCS_MENU.map((entry) => ({ ...entry, key: entry.href }))
+                ? DOCS_LINKS.map((entry) => ({ ...entry, key: entry.href }))
                 : group.links.filter((entry) => entry.header && !isLibraryHref(entry.href));
 
             return {
@@ -131,13 +132,17 @@ const Header = ({
             window.open(href, '_blank', 'noopener,noreferrer');
         }
     };
-    const buttonHrefs = new Set(nav.buttons.map((button) => button.href));
     // The phone menu lists the buttons first, so a section leaves out the
-    // pages they lead to, and a section left with none is left out.
+    // pages they lead to, and a section left with none is left out. The docs'
+    // action row shows in the dropdown and the footer only.
+    const phoneHidden = new Set([
+        ...nav.buttons.map((button) => button.href),
+        DOCS_MENU_ACTION.href,
+    ]);
     const phoneItems = navItems
         .map((item) => ({
             ...item,
-            menu: item.menu.filter((entry) => !buttonHrefs.has(entry.href)),
+            menu: item.menu.filter((entry) => !phoneHidden.has(entry.href)),
         }))
         .filter((item) => item.menu.length > 0);
 

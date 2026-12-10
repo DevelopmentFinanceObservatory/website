@@ -1,62 +1,59 @@
 name: CI
 
-# Runs on every ready pull request and on every push to dev, with no path
-# filter. Once ci is a required check, filtering by path would leave a
-# docs-only PR without a triggered run, and the merge would block forever.
-# A draft pull request runs nothing; marking it ready starts the run. main
-# moves through a pull request whose own run tested the merge, so main has no
-# push trigger.
+# Runs on every ready pull request, with no path filter. Once ci is a required
+# check, filtering by path would leave a docs-only PR without a triggered run,
+# and the merge would block forever. A draft pull request runs nothing.
+# Marking it ready starts the run. deploy.yml calls this workflow on every
+# push to dev and deploys only when it passes. main moves through a pull
+# request whose own run tested the merge, so main runs no push build.
+#
+# The jobs run in parallel, each on its own checkout and install. The `ci`
+# job waits for all of them and is the check the branch rulesets require.
 #
 # The contract is the conventions in docs/development.md: pnpm with a committed
 # lockfile, and `lint`, `typecheck`, `test`, `build` scripts in package.json,
 # plus `lint:css` (stylelint).
 
 on:
-    push:
-        branches: [dev]
     # fix/** and feat/** cover a stacked PR, whose base is the branch below it.
     # `ready_for_review` starts the run when a draft is marked ready.
     pull_request:
         branches: [main, dev, 'fix/**', 'feat/**']
         types: [opened, synchronize, reopened, ready_for_review]
+    workflow_call: {}
 
+# A new push to a pull request cancels its running checks. Each dev commit
+# runs in full under its own SHA. The prefix is a literal. Inside
+# workflow_call, github.workflow names the caller, and group names compare
+# case-insensitively, so a prefix built from github.workflow would match
+# deploy.yml's own `deploy-` group.
+concurrency:
+    group: ci-${{ github.event.pull_request.number || github.sha }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# A called workflow gets no more than its caller grants, and deploy.yml grants
+# contents: read.
 permissions:
     contents: read
 
 jobs:
-    ci:
+    static:
         if: github.event.pull_request.draft != true
         runs-on: ubuntu-latest
-
-        # Backs the Test step below. Migration 0000's grant/revoke assertions and
-        # the advisory-lock concurrency test both need a real Postgres to run
-        # against, not a mock. Version matches deploy/Dockerfile's runtime target
-        # (postgres:18.4). The service container tag only needs the major version.
-        services:
-            postgres:
-                image: postgres:18
-                env:
-                    POSTGRES_PASSWORD: postgres
-                ports:
-                    - 5432:5432
-                options: >-
-                    --health-cmd="pg_isready -U postgres"
-                    --health-interval=5s
-                    --health-timeout=5s
-                    --health-retries=10
-
         steps:
             # Full history: the client provenance check reads the subject of the
-            # last commit that touched the vendored tarball.
-            - uses: actions/checkout@v6
+            # last commit that touched the vendored tarball. No job here pushes,
+            # so none keeps the token in .git/config.
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0
+                  persist-credentials: false
 
-            - uses: pnpm/action-setup@v4
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-            - uses: actions/setup-node@v5
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
-                  node-version: 24
+                  node-version: 26
                   cache: pnpm
 
             - name: Install
@@ -79,6 +76,43 @@ jobs:
             - name: Typecheck
               run: pnpm typecheck
 
+    test:
+        if: github.event.pull_request.draft != true
+        runs-on: ubuntu-latest
+
+        # Migration 0000's grant/revoke assertions and the advisory-lock
+        # concurrency test both need a real Postgres to run against.
+        # Version matches deploy/Dockerfile's runtime target
+        # (postgres:18.4). The service container tag only needs the major
+        # version.
+        services:
+            postgres:
+                image: postgres:18
+                env:
+                    POSTGRES_PASSWORD: postgres
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd="pg_isready -U postgres"
+                    --health-interval=5s
+                    --health-timeout=5s
+                    --health-retries=10
+
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 26
+                  cache: pnpm
+
+            - name: Install
+              run: pnpm install --frozen-lockfile
+
             - name: Test
               env:
                   PGHOST: localhost
@@ -87,8 +121,68 @@ jobs:
                   PGPASSWORD: postgres
               run: pnpm test
 
+    # Each shard builds the site itself, which takes about as long as
+    # passing .next between jobs would, and keeps the standalone server's
+    # symlinked node_modules intact. STUDIO_REPLAY_SHARD splits the
+    # registered tests by index (e2e/studio-replay/studioReplay.test.ts).
+    replay:
+        if: github.event.pull_request.draft != true
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                shard: [1, 2]
+
+        # The signed-in replay tests create a database of their own on it.
+        services:
+            postgres:
+                image: postgres:18
+                env:
+                    POSTGRES_PASSWORD: postgres
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd="pg_isready -U postgres"
+                    --health-interval=5s
+                    --health-timeout=5s
+                    --health-retries=10
+
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 26
+                  cache: pnpm
+
+            - name: Install
+              run: pnpm install --frozen-lockfile
+
+            # Next keeps its build cache, Turbopack's included, in .next/cache.
+            # A source change misses the exact key and starts from the last
+            # cache for the same lockfile. Both shards build the same tree, so
+            # only shard 1 saves.
+            - name: Restore the Next build cache
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .next/cache
+                  key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'public/**', 'next.config.*', 'tsconfig.json') }}
+                  restore-keys: |
+                      next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+
             - name: Build
               run: pnpm build
+
+            - name: Save the Next build cache
+              if: matrix.shard == 1
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .next/cache
+                  key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'public/**', 'next.config.*', 'tsconfig.json') }}
 
             # The Studio replay test plays recorded conversations on both
             # layouts against the build above, in headless Chromium with no
@@ -103,144 +197,119 @@ jobs:
                   PGPORT: 5432
                   PGUSER: postgres
                   PGPASSWORD: postgres
+                  STUDIO_REPLAY_SHARD: ${{ matrix.shard }}/2
               run: pnpm test:studio-replay
 
-            # dist/** is eslint-ignored (eslint.config.mjs), so this runs after
-            # Lint rather than before it -- that ignore stays a convenience for
-            # local developers, not a load-bearing ordering requirement for CI.
-            - name: Build migrate bundle
-              run: pnpm build:migrate
-
-            # Loads the real bundle with no connection env set at all, so a
-            # regression in the esbuild config or the entrypoint's wiring (a
-            # broken import, a bundling target mismatch) surfaces here instead of
-            # first appearing when deploy.yml's migration Job runs it. Asserts on
-            # STDERR content, not just the exit code. A bundle that fails to load
-            # at all (a syntax error, a missing export) also exits 1, so an
-            # exit-code-only check can't tell "loaded and failed its env check" --
-            # the only outcome this step should accept -- from "never loaded".
-            - name: Smoke test migrate bundle
+            # Every docs URL of the fixture corpus (e2e/docs/urls.test.ts),
+            # against the standalone server of the build above serving that
+            # corpus through DOCS_CORPUS_DIR. The published URL set is guarded
+            # in dfo-docs, whose publish refuses a version that drops a live
+            # page or a page in required-pages.yaml. The environment satisfies
+            # src/instrumentation.ts and reaches nothing: the search API and
+            # database addresses are a closed localhost port. The standalone
+            # server serves .next/static and public/ from beside it, as
+            # deploy/Dockerfile copies them. It runs in the first shard only.
+            - name: Docs URLs
+              if: matrix.shard == 1
               run: |
-                  set +e
-                  stderr_output=$(node dist/migrate.cjs 2>&1 >/dev/null)
-                  status=$?
-                  set -e
+                  for dir in .next/static public; do
+                    if [ ! -e ".next/standalone/$dir" ]; then
+                      ln -s "$PWD/$dir" ".next/standalone/$dir"
+                    fi
+                  done
 
-                  echo "$stderr_output"
+                  origin=http://127.0.0.1:3100
+                  log="$RUNNER_TEMP/docs-site.log"
+                  NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=127.0.0.1 PORT=3100 \
+                    SEARCH_API_BASE=http://127.0.0.1:9 \
+                    DATABASE_URL=postgresql://docs:docs@127.0.0.1:9/docs \
+                    BETTER_AUTH_SECRET="$(openssl rand -base64 32)" BETTER_AUTH_URL="$origin" \
+                    API_KEYS_ENABLED=false VISITOR_LIMITS_ENABLED=false \
+                    DOCS_CORPUS_DIR="$PWD/src/lib/docs/test/fixtures/corpus" \
+                    node .next/standalone/server.js > "$log" 2>&1 &
+                  server=$!
+                  trap 'kill "$server"' EXIT
 
-                  if [ "$status" -eq 0 ]; then
-                    echo "::error::migrate bundle exited 0 with no environment configured; expected it to fail naming the missing WEBSITE_DB_NAME env var."
+                  for _ in $(seq 120); do
+                    if curl -sf -o /dev/null "$origin/docs"; then
+                      break
+                    fi
+                    sleep 0.5
+                  done
+
+                  if ! curl -sf -o /dev/null "$origin/docs"; then
+                    echo "::error::the standalone server did not serve /docs within 60 s."
+                    cat "$log"
                     exit 1
                   fi
 
-                  case "$stderr_output" in
-                  *"missing required environment variable WEBSITE_DB_NAME"*)
-                    ;;
-                  *)
-                    echo "::error::migrate bundle's stderr did not mention the missing WEBSITE_DB_NAME env var -- it may have failed to load at all rather than failing its env check."
-                    exit 1
-                    ;;
-                  esac
+                  DOCS_E2E_BASE_URL="$origin" pnpm test:docs
 
-            - name: Build event export bundle
-              run: pnpm build:export-events
+    # Builds the db/ bundles the Cloud Run Jobs run and loads each with no
+    # environment, so a regression in the esbuild config or an entrypoint's
+    # wiring fails here, before deploy.yml's migration Job runs it.
+    # scripts/check-bundles.sh says what each bundle must print.
+    bundles:
+        if: github.event.pull_request.draft != true
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
 
-            # The same check for the event export Job's bundle: with no
-            # environment it must load and fail naming its first setting.
-            - name: Smoke test event export bundle
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 26
+                  cache: pnpm
+
+            - name: Install
+              run: pnpm install --frozen-lockfile
+
+            - name: Build bundles
               run: |
-                  set +e
-                  stderr_output=$(node dist/export-events.cjs 2>&1 >/dev/null)
-                  status=$?
-                  set -e
+                  pnpm build:migrate
+                  pnpm build:export-events
+                  pnpm build:migrate-shares
+                  pnpm build:check-library-shares
+                  pnpm build:backfill-card-cites
 
-                  echo "$stderr_output"
+            - name: Smoke test bundles
+              run: scripts/check-bundles.sh
 
-                  if [ "$status" -eq 0 ]; then
-                    echo "::error::event export bundle exited 0 with no environment configured; expected it to fail naming the missing EXPORT_BQ_PROJECT env var."
-                    exit 1
-                  fi
+    # actionlint (with shellcheck over every run block) and zizmor read the
+    # files under .github only. The actionlint image is pinned by digest
+    # and zizmor by release. zizmor runs offline, so the gate depends on
+    # no outside data and gives the same answer as `just workflow-lint`.
+    workflow-lint:
+        if: github.event.pull_request.draft != true
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
 
-                  case "$stderr_output" in
-                  *"missing required environment variable EXPORT_BQ_PROJECT"*)
-                    ;;
-                  *)
-                    echo "::error::event export bundle's stderr did not mention the missing EXPORT_BQ_PROJECT env var -- it may have failed to load at all rather than failing its env check."
-                    exit 1
-                    ;;
-                  esac
+            - name: actionlint
+              run: >-
+                  docker run --rm --volume "$PWD:/repo" --workdir /repo
+                  rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+                  -color
 
-            - name: Build share migration bundle
-              run: pnpm build:migrate-shares
+            - name: zizmor
+              run: pipx run --spec zizmor==1.33.1 zizmor --offline .github
 
-            # The same check for the share migration Job's bundle.
-            - name: Smoke test share migration bundle
+    # The check the branch rulesets require. A skipped required check counts
+    # as passed, so this job carries no condition beyond the draft one, and
+    # it fails when any job it needs failed, was cancelled or was skipped. needs.replay.result covers every shard.
+    ci:
+        if: always() && github.event.pull_request.draft != true
+        needs: [static, test, replay, bundles, workflow-lint]
+        runs-on: ubuntu-latest
+        steps:
+            - name: Every job passed
+              env:
+                  RESULTS: ${{ toJSON(needs.*.result) }}
               run: |
-                  set +e
-                  stderr_output=$(node dist/migrate-shares.cjs 2>&1 >/dev/null)
-                  status=$?
-                  set -e
-
-                  echo "$stderr_output"
-
-                  if [ "$status" -eq 0 ]; then
-                    echo "::error::share migration bundle exited 0 with no environment configured; expected it to fail naming the missing PRESENTATION_SHARE_IMPORT_PRINCIPAL env var."
-                    exit 1
-                  fi
-
-                  case "$stderr_output" in
-                  *"missing required environment variable PRESENTATION_SHARE_IMPORT_PRINCIPAL"*)
-                    ;;
-                  *)
-                    echo "::error::share migration bundle's stderr did not mention the missing PRESENTATION_SHARE_IMPORT_PRINCIPAL env var -- it may have failed to load at all rather than failing its env check."
-                    exit 1
-                    ;;
-                  esac
-
-            - name: Build Library share check bundle
-              run: pnpm build:check-library-shares
-
-            # The same check for the Library share check Job's bundle.
-            - name: Smoke test Library share check bundle
-              run: |
-                  set +e
-                  stderr_output=$(node dist/check-library-shares.cjs 2>&1 >/dev/null)
-                  status=$?
-                  set -e
-
-                  echo "$stderr_output"
-
-                  if [ "$status" -eq 0 ]; then
-                    echo "::error::Library share check bundle exited 0 with no environment configured; expected it to fail naming the missing SEARCH_API_BASE env var."
-                    exit 1
-                  fi
-
-                  case "$stderr_output" in
-                  *"missing required environment variable SEARCH_API_BASE"*)
-                    ;;
-                  *)
-                    echo "::error::Library share check bundle's stderr did not mention the missing SEARCH_API_BASE env var -- it may have failed to load at all rather than failing its env check."
-                    exit 1
-                    ;;
-                  esac
-
-            - name: Build card citation backfill bundle
-              run: pnpm build:backfill-card-cites
-
-            # The backfill runs by hand, so its smoke test asks for its usage,
-            # which it prints before it reads any setting, and checks that the
-            # bundle loads and exits 0.
-            - name: Smoke test card citation backfill bundle
-              run: |
-                  stdout_output=$(node dist/backfill-card-cites.cjs --help)
-
-                  echo "$stdout_output"
-
-                  case "$stdout_output" in
-                  *"--write"*)
-                    ;;
-                  *)
-                    echo "::error::card citation backfill bundle's --help did not print its usage."
-                    exit 1
-                    ;;
-                  esac
+                  echo "$RESULTS"
+                  jq -e 'all(. == "success")' <<< "$RESULTS"

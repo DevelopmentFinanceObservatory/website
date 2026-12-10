@@ -37,6 +37,7 @@ import StudioMove from './StudioMove';
 import StudioOffer from './StudioOffer';
 import type { DatasetDownloaded } from './useDatasetDownload';
 import { type RunRoute, useSearchRun } from './useSearchRun';
+import VersionSnapshot from './VersionSnapshot';
 import type { ChangeAction } from './WhyPanel';
 
 import Button from '@/components/atoms/Button/Button';
@@ -57,12 +58,14 @@ import { shareCopyProps } from '@/lib/events/shareCopy';
 import {
     createSearchShare,
     fetchSearchShare,
+    fetchSnapshotObservations,
     fetchVersionLink,
     type OpenedSearchShare,
     type SearchShareMode,
     type VersionLinkResult,
 } from '@/lib/search/searchClient';
 import { searchSharePart } from '@/lib/search/searchShareRequest';
+import { candidatePickEntry } from '@/lib/search/datasetEntries';
 import { REFINE_ANCHOR, revealThenOpen, tokenAnchor } from '@/lib/search/menuReveal';
 import { changeTarget, sameMenuChanges, type MenuChanges } from '@/lib/search/refineMenu';
 import {
@@ -100,8 +103,20 @@ import {
     routeMove,
     type RouteStayTrigger,
 } from '@/lib/search/studioRoute';
-import { hasDefiniteSpec, isKnownPart, type SentenceToken } from '@/lib/search/types';
-import { parseVersionLink, type VersionLink, versionLinkHref } from '@/lib/search/versionLink';
+import {
+    hasDefiniteSpec,
+    isKnownPart,
+    type SentenceToken,
+    type SpecObservations,
+} from '@/lib/search/types';
+import {
+    parseVersionLink,
+    type StoredVersion,
+    retentionText,
+    type VersionLink,
+    versionLinkHref,
+    type VersionRetention,
+} from '@/lib/search/versionLink';
 import { observationsPendingText } from '@/lib/search/view';
 import { handoffPromptSource } from '@/lib/studio/examples';
 import {
@@ -241,6 +256,8 @@ const DataSearch = ({
         pickCandidate,
         editMeasure,
         editDatasetOption,
+        editPostInFlight,
+        editable,
         editParsed,
         editShared,
         editFacet,
@@ -254,7 +271,10 @@ const DataSearch = ({
 
     // Refine's one list and one open state: the heading's departures open it
     // at an entry, and the actions row's Refine button lists it.
-    const refine = answerRefineItems({ response, parts, optionsBySpec, entityOptionsBySpec });
+    // A run that cannot post an edit (`editable`) offers none.
+    const refine = editable
+        ? answerRefineItems({ response, parts, optionsBySpec, entityOptionsBySpec })
+        : [];
     const [refineOpen, setRefineOpen] = useState<RefineOpen | null>(null);
 
     // The heading's open token menu, and the menus it last drew with the
@@ -369,11 +389,19 @@ const DataSearch = ({
     const [openedShare, setOpenedShare] = useState<OpenedSearchShare | null>(null);
     const openedShareRef = useRef<OpenedSearchShare | null>(null);
     // A version link the page could not open: unknown, expired or revoked
-    // (`gone`), unreadable (`failed`), or a definition Search cannot replay
-    // (`download_only`).
+    // (`gone`), unreadable (`failed`), or the latest data of a definition
+    // Search cannot replay (`unreplayable`).
     const [linkRefusal, setLinkRefusal] = useState<{
         link: VersionLink;
-        result: Exclude<VersionLinkResult, { kind: 'opened' }>;
+        result: Exclude<VersionLinkResult, { kind: 'opened' | 'stored' }>;
+    } | null>(null);
+    // How long the opened version link's version is kept, for the snapshot line.
+    const [linkRetention, setLinkRetention] = useState<VersionRetention | null>(null);
+    // A version link to a version Search cannot replay, shown from its stored
+    // rows; `observations` is undefined while they load, null when unreadable.
+    const [storedView, setStoredView] = useState<{
+        version: StoredVersion;
+        observations?: SpecObservations | null;
     } | null>(null);
     // The route of a move the reader stayed out of during its hold (Escape
     // or the callout's button), kept as an offer while the page searches the
@@ -391,6 +419,8 @@ const DataSearch = ({
         openedShareRef.current = null;
         setOpenedShare(null);
         setLinkRefusal(null);
+        setLinkRetention(null);
+        setStoredView(null);
     }, []);
     // Opens a share, or a link read as one, and keeps it as the view's
     // origin until the user moves on from it.
@@ -854,6 +884,26 @@ const DataSearch = ({
         // share after every reset.
     }, [searchParams, enterShare]);
 
+    // Reads a stored version's rows into the stored view, unless the page has
+    // moved to another link or version since.
+    const loadStoredRows = useCallback((version: StoredVersion) => {
+        const key = startedRef.current;
+        const { specId, contentVersion } = version.link;
+
+        setStoredView({ version });
+        void fetchSnapshotObservations(specId, contentVersion).then((observations) => {
+            if (!observations) {
+                console.warn('Stored version rows could not be loaded', { specId, contentVersion });
+            }
+
+            if (startedRef.current === key) {
+                setStoredView((prev) =>
+                    prev?.version === version ? { version, observations } : prev,
+                );
+            }
+        });
+    }, []);
+
     // A version link (?spec=<id>&v=<cv>, printed in every downloaded bundle,
     // or ?spec=<id> for the latest data): the Datasets API's own document
     // stands in for a share's stored references, and the view opens like a
@@ -887,11 +937,17 @@ const DataSearch = ({
 
             if (result.kind === 'opened') {
                 enterShare(result.shared, 'version_link');
+                setLinkRetention(result.retention);
+            } else if (result.kind === 'stored') {
+                // Recorded as the start of the view, since no search run
+                // records the open as it does for a replayed link.
+                track('search.start_point', { source: 'version_link' });
+                loadStoredRows(result.version);
             } else {
                 setLinkRefusal({ link, result });
             }
         });
-    }, [searchParams, enterShare, leaveShare, clearPrompt]);
+    }, [searchParams, enterShare, leaveShare, clearPrompt, loadStoredRows]);
 
     // The latest data for a link's dataset, under its own ?spec= link. An
     // opened link already holds the identity and replays it live, its key
@@ -1106,10 +1162,10 @@ const DataSearch = ({
 
         prevSearchRef.current = search;
 
-        if (search === '' && left !== '' && phase !== 'idle') {
+        if (search === '' && left !== '' && (phase !== 'idle' || storedView || linkRefusal)) {
             startNewRef.current();
         }
-    }, [searchParams, phase]);
+    }, [searchParams, phase, storedView, linkRefusal]);
 
     // Picking a card fills the prompt with its phrasing. The engine runs
     // only when the user submits it, and from a result screen this steps
@@ -1154,13 +1210,12 @@ const DataSearch = ({
     }, [query, edits]);
 
     const typing = draft.trim().length > 0;
+    const linkRetentionText = linkRetention && retentionText(linkRetention, new Date());
     const refusalVersion = linkRefusal?.link.contentVersion;
     const refusalText = !linkRefusal
         ? null
-        : linkRefusal.result.kind === 'download_only'
-          ? refusalVersion
-              ? "This version of the dataset can't be opened on the site."
-              : "This dataset can't be opened on the site."
+        : linkRefusal.result.kind === 'unreplayable'
+          ? "This dataset can't be opened on the site."
           : linkRefusal.result.kind === 'failed'
             ? 'This dataset could not be loaded.'
             : refusalVersion
@@ -1287,7 +1342,16 @@ const DataSearch = ({
             data-nav-dark="true"
             data-arrival={arrivedRouteOff ? 'route' : undefined}
         >
-            {phase === 'idle' && (
+            {phase === 'idle' && storedView && (
+                <VersionSnapshot
+                    version={storedView.version}
+                    observations={storedView.observations}
+                    onStartNew={startNew}
+                    onRetry={() => loadStoredRows(storedView.version)}
+                />
+            )}
+
+            {phase === 'idle' && !storedView && (
                 <div className={styles.idle} data-typing={typing || undefined}>
                     <div className={styles.idlePrompt}>
                         <p className={styles.queryLabel} aria-hidden={!typing}>
@@ -1305,26 +1369,16 @@ const DataSearch = ({
                         {linkRefusal && !typing && (
                             <p className={styles.linkRefusal} role="alert">
                                 {refusalText}
-                                {linkRefusal.result.kind === 'download_only'
-                                    ? linkRefusal.result.download && (
-                                          <a
-                                              className={styles.shareLatest}
-                                              href={linkRefusal.result.download.href}
-                                              download
-                                          >
-                                              Download it (
-                                              {linkRefusal.result.download.format.toUpperCase()})
-                                          </a>
-                                      )
-                                    : linkRefusal.link.contentVersion && (
-                                          <button
-                                              type="button"
-                                              className={styles.shareLatest}
-                                              onClick={() => openLatest(null, linkRefusal.link)}
-                                          >
-                                              Open the latest data
-                                          </button>
-                                      )}
+                                {linkRefusal.result.kind !== 'unreplayable' &&
+                                    linkRefusal.link.contentVersion && (
+                                        <button
+                                            type="button"
+                                            className={styles.shareLatest}
+                                            onClick={() => openLatest(null, linkRefusal.link)}
+                                        >
+                                            Open the latest data
+                                        </button>
+                                    )}
                             </p>
                         )}
                         {typing && (
@@ -1392,6 +1446,9 @@ const DataSearch = ({
                                     <p className={styles.shareNote}>
                                         Snapshot · data as of{' '}
                                         {localShortDateText(new Date(openedShare.createdAt))}
+                                        {openedShare.link &&
+                                            linkRetentionText &&
+                                            ` · ${linkRetentionText}`}
                                         <button
                                             type="button"
                                             className={styles.shareLatest}
@@ -1512,6 +1569,8 @@ const DataSearch = ({
                                     entityOptionsBySpec={entityOptionsBySpec}
                                     placeOptionsBySpec={placeOptionsBySpec}
                                     baseStreamOpen={phase === 'loading'}
+                                    editPostInFlight={editPostInFlight}
+                                    editable={editable}
                                     onEditSlot={editSlot}
                                     onEditEntity={editEntity}
                                     onEditWindow={editWindow}
@@ -1576,6 +1635,7 @@ const DataSearch = ({
                                     <SearchSentenceBody
                                         parts={parts}
                                         optionsBySpec={optionsBySpec}
+                                        editPostInFlight={editPostInFlight}
                                         onEditSlot={editSlot}
                                         onEditEntity={editEntity}
                                         onEditFacet={editFacet}
@@ -1630,6 +1690,8 @@ const DataSearch = ({
                                     onPick={applySuggestion}
                                     onEditParsed={editParsed}
                                     onPickDatasetOption={editDatasetOption}
+                                    editPostInFlight={editPostInFlight}
+                                    editable={editable}
                                     onStudio={studioClick}
                                     question={query}
                                 />
@@ -1640,6 +1702,9 @@ const DataSearch = ({
                                     key={part.index}
                                     part={part.part}
                                     prefix={parts.length > 1 ? part.variableText : null}
+                                    canPick={(spec) =>
+                                        editable && candidatePickEntry(part, spec) !== null
+                                    }
                                     onPick={(spec) => {
                                         startAction()({
                                             action: 'pick_reading',

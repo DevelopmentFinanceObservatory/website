@@ -1,6 +1,8 @@
 import type { MetadataRoute } from 'next';
 
-import { DOCS_PAGES } from '@/lib/docs/corpus';
+import { API_REFERENCE_URL, apiReferenceServed } from '@/lib/docs/reference/reference';
+import { apiReference } from '@/lib/docs/reference/served';
+import { docsCorpus } from '@/lib/docs/source/source';
 import { libraryEnabled } from '@/lib/library/enabled';
 import { librarySlugs } from '@/lib/library/store';
 import { SITE_ORIGIN } from '@/lib/site';
@@ -23,6 +25,31 @@ const sourceIds = async (): Promise<string[]> => {
     }
 };
 
+// A docs corpus that cannot load, or none set, drops the docs pages.
+const docsUrls = async (): Promise<string[]> => {
+    try {
+        return (await docsCorpus()).source.getPages().map((page) => page.url);
+    } catch (error) {
+        console.error('sitemap: the docs pages are left out', error);
+
+        return [];
+    }
+};
+
+// The API reference's pages, while it is served (apiReferenceServed). No
+// reference built drops them.
+const apiReferenceUrls = async (): Promise<string[]> => {
+    if (!apiReferenceServed(process.env)) {
+        return [];
+    }
+
+    const reference = await apiReference();
+
+    return reference
+        ? [API_REFERENCE_URL, ...reference.operations.map((operation) => operation.url)]
+        : [];
+};
+
 // A database failure drops the artifact pages for the same reason.
 const artifactSlugs = async (): Promise<string[]> => {
     try {
@@ -36,7 +63,7 @@ const artifactSlugs = async (): Promise<string[]> => {
 
 const sitemap = async (): Promise<MetadataRoute.Sitemap> =>
     sitemapPaths({
-        docs: DOCS_PAGES,
+        docsUrls: [...(await docsUrls()), ...(await apiReferenceUrls())],
         sourceIds: await sourceIds(),
         librarySlugs: libraryEnabled() ? await artifactSlugs() : null,
     }).map((path) => ({

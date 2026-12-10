@@ -4,7 +4,7 @@ Next.js 16 (App Router, Turbopack) + TypeScript + SCSS modules.
 
 ## Run locally
 
-Needs Node 22.18 or newer (CI and the container use Node 24). The database
+Needs Node 22.18 or newer (CI and the container use Node 26). The database
 scripts and `pnpm test` run `.ts` files directly, which older Node
 versions refuse. `just doctor` checks the version.
 
@@ -35,8 +35,8 @@ phone/tablet on the same network, put the machine's LAN IP in
 The Studio has two layouts: `classic`, with the chat column, and `prompt`,
 with the prompt box over the canvas. `/studio?studio=prompt` or
 `?studio=classic` sets the `studio_variant` session cookie that picks one,
-and a page with no cookie draws `classic`. Shares and gallery items always
-draw `classic`. The cookie picks `prompt` only while `STUDIO_PROMPT_ENABLED`
+and a page with no cookie draws `prompt`. Shares and gallery items always
+draw `classic`. A page draws `prompt` only while `STUDIO_PROMPT_ENABLED`
 is `true`, `1`, `on` or `yes`. Unset or any other value draws `classic` on
 every page. Every `prompt` request carries `hold_removals`, which an older
 harness refuses, so turn the switch on after the harness that accepts
@@ -124,15 +124,15 @@ wraps the pnpm scripts (listed under Scripts) plus the container and deploy
 workflows. `just` with no arguments lists everything. Install it with
 `brew install just` if you don't have it.
 
-| Section               | Recipes                                                                  |
-| --------------------- | ------------------------------------------------------------------------ |
-| Setup & Configuration | `setup`, `env`                                                           |
-| Development           | `dev`, `stack`, `mail-cert`, `start`, `optimize-svg`                     |
-| Database              | `db-up`, `db-migrate`, `db-reset`, `db-generate`                         |
-| Quality               | `lint`, `format`, `typecheck`, `test`, `build`, `studio-replay`, `check` |
-| Container             | `docker-build`, `run-local`, `clean`                                     |
-| Diagnostics           | `status`, `doctor`, `logs`, `deployed`                                   |
-| Deploy config         | `set-dev-deploy-vars`                                                    |
+| Section               | Recipes                                                                                              |
+| --------------------- | ---------------------------------------------------------------------------------------------------- |
+| Setup & Configuration | `setup`, `env`                                                                                       |
+| Development           | `dev`, `stack`, `mail-cert`, `start`, `optimize-svg`                                                 |
+| Database              | `db-up`, `db-migrate`, `db-reset`, `db-generate`                                                     |
+| Quality               | `lint`, `format`, `typecheck`, `test`, `build`, `studio-replay`, `bundles`, `workflow-lint`, `check` |
+| Container             | `docker-build`, `run-local`, `clean`                                                                 |
+| Diagnostics           | `status`, `doctor`, `logs`, `deployed`                                                               |
+| Deploy config         | `set-dev-deploy-vars`                                                                                |
 
 Run `just <recipe>` to see what each one does, or `just --list` for the
 one-line descriptions.
@@ -271,6 +271,8 @@ Changing any of these is fine if the workflows and `deploy/Dockerfile` change in
 - pnpm is the package manager, with a committed `pnpm-lock.yaml` and a `packageManager` field in `package.json`. The pnpm setup in `ci.yml` reads its version from that field and fails without it.
 - TypeScript runs in strict mode on the Next.js App Router.
 - `package.json` defines `lint`, `typecheck`, `test` and `build` scripts, which `ci.yml` runs.
+- `ci.yml` runs on every ready pull request, and `deploy.yml` calls it on every push to `dev`. It runs five jobs in parallel, each on its own checkout and install: `static` (client provenance, ESLint, Stylelint, typecheck), `test` (`pnpm test` against a Postgres service), `replay` (two shards, each building the site and playing half the Studio replay tests, with the first also checking the docs URLs), `bundles` (the five `db/` bundle builds and `scripts/check-bundles.sh`), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). The `ci` job passes only when every other job succeeds, and it is the check the branch rulesets require. `just check` runs the same steps one after another, except the docs URL check.
+- `deploy.yml` deploys to the dev service once `ci` passes, when the push changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`.
 - `next.config.ts` sets `output: 'standalone'`, so `deploy/Dockerfile` can copy the standalone server into the runtime image.
 
 ## Branches and releases
@@ -286,7 +288,7 @@ Changing any of these is fine if the workflows and `deploy/Dockerfile` change in
 
 ## Deployed services
 
-The services run in the `dev-fin-observatory` GCP project, region `northamerica-northeast1`. GitHub Actions builds the `dfo-website` image and updates the Cloud Run dev service on every push to `dev` that touches the image's inputs. `infra` owns the Cloud Run service definition (service account, scaling, secrets, environment variables); this repository's CI only swaps images onto the service `infra` defined. `just deployed` prints the live service's URL, revision and image, and `just logs` tails its logs.
+The services run in the `dev-fin-observatory` GCP project, region `northamerica-northeast1`. GitHub Actions builds the `dfo-website` image and updates the Cloud Run dev service after `ci` passes on a push to `dev` that changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`. `infra` owns the Cloud Run service definition (service account, scaling, secrets, environment variables). This repository's CI only swaps images onto the service `infra` defined. `just deployed` prints the live service's URL, revision and image, and `just logs` tails its logs.
 
 The `apis`, `ai` and `dcp` repositories run their own dev services. `apis` and `ai` return 404 at the root and serve Swagger UI at `/docs`. `deploy/README.md` lists the GitHub variables, secrets and GCP prerequisites.
 
@@ -349,6 +351,84 @@ Two held-out sets, which no fit reads, check the rule on artifacts that share no
 
 `prototypes/` lives on the `prototypes` branch and builds and deploys apart from the website. `deploy-prototypes.yml` publishes that branch to `developmentfinance.org/prototypes*` on each push to it and previews pull requests into it. `prototypes-sync.yml` merges every push to `dev` into `prototypes`, opening a pull request when the merge conflicts or touches `.github/workflows/`, and `prototypes-daily.yml` rebuilds it every morning so its figures follow DFO. `deploy.yml` and `deploy-prod.yml` ignore `prototypes/`. Branch from `prototypes` to work on a prototype; its `prototypes/README.md` covers adding one, building and previewing locally, and the deploy secrets.
 
+## Docs corpus
+
+The site serves `/docs`, the Markdown twins, the llms files and docs search from one corpus, in the layout of the docs corpus contract (`docs/contracts/docs-corpus.md` in the `dfo-docs` repository). Two settings choose where it comes from, read in this order:
+
+- `DOCS_BUCKET` names the bucket the `dfo-docs` publisher writes: a bucket name or `gs://<name>` on Cloud Run, or a `file://` URL or absolute path for a directory laid out the same way. The site serves the version that `current.json` names.
+- `DOCS_CORPUS_DIR` names a corpus directory, read once per process.
+
+With neither set, the docs pages, Markdown twins, llms files, docs search and skill zips answer 503, the first such request logs a `docs_corpus_unconfigured` line, the Roadmap page fails and its vote writes answer 503, and the rest of the site works. A production server refuses to start without one of the two (`src/instrumentation.ts`). At startup the server loads the served corpus before it takes requests, waiting up to 8 s (`DOCS_LOAD_WAIT_MS` in `src/instrumentation.ts`, run by `awaitDocsWarmup` in `src/lib/docs/source/warmup.ts`), and logs a warning when the load fails or outlasts the wait. After a timeout the load keeps running and the first docs request waits for it. After a failure with `DOCS_BUCKET`, docs requests answer 500 until the pointer's 60 s check interval has passed, even when the bucket has recovered, and the first request after that loads the corpus again. After a failure with `DOCS_CORPUS_DIR`, the first docs request opens the directory again. Next opens the port before that wait ends and holds requests until it does, so Cloud Run's HTTP startup probe on `/robots.txt` keeps a new instance out of traffic, and on full CPU, until the corpus has loaded. For a local run without a published corpus, set `DOCS_CORPUS_DIR` to the absolute path of the fixture corpus, `src/lib/docs/test/fixtures/corpus`.
+
+The Roadmap page (`/data/roadmap`) and `POST /api/roadmap/votes` read the roadmap from the same corpus version, the `roadmap.json` and `roadmap/<track>.json` files the contract describes, through `src/lib/roadmap/`. The docs pointer refuses a version whose roadmap breaks its schemas, as it refuses a page that fails to compile. A version without a roadmap still serves the docs, and every instance treats it alike: the Roadmap page answers 200 with a "roadmap unavailable" line and a `noindex` robots tag, vote writes answer 503 with a `roadmap_votes_unavailable` line, and a `roadmap_missing` line goes to the log at ERROR, once per version and then at most once a minute. While no corpus loads, the Roadmap page fails as the docs pages do, and vote writes answer 503.
+
+The page keeps its state in the query (`view`, `tab`, `filter`, `release`), so `/data/roadmap?view=released&tab=<track>&release=<id>` is a release's permalink, with the release's title and description in its metadata (`src/lib/roadmap/released.ts`). Release and category links always name the track, so they survive a reordering of the tracks. `/data/roadmap/released.md` is the Markdown twin of the Released view, every track or the one `?tab=` names, narrowed by `?filter=`. The page's copy button builds the same Markdown from the roadmap the page rendered, so it copies what the reader sees. Reads of the twin log `docs_read` like the docs twins.
+
+The header, footer, Build tools and API keys links into the docs come from a fixed list in `src/lib/docs/nav.ts`, so the root layout never reads the corpus and a corpus outage costs only the docs routes and the Roadmap page. Each path in that list is in `required-pages.yaml` in `dfo-docs`, whose publish refuses a corpus that lacks one, and refuses a version that drops a page the live version serves without a redirect. The sitemap lists the pages of the live corpus, and leaves them out with a logged line when the corpus cannot load.
+
+The docs home (`DocsHome`) links to a second fixed list of pages, `DOCS_HOME_JOBS`, `DOCS_HOME_MACHINES` and `DOCS_HOME_SETUP_PATHS` in `src/lib/docs/layout/home.ts`, and takes each link's title and note from the page's title and description. Each of those paths belongs in `required-pages.yaml` with `used_by: docs home`, so add a path there before linking to it. A path the live corpus lacks drops out of the home, a group left with no links shows nothing, and the first request on that version logs a `docs_home_pages_missing` line.
+
+With `DOCS_BUCKET` set, the first docs request reads `current.json` and loads the version it names, so a bucket outage costs only the docs routes and the Roadmap page. After that, a docs request that finds the pointer more than 60 s old starts one check and is answered from the live version while the check runs. A new version is unpacked into its own directory under the system's temporary directory, and every page is opened and compiled before the site serves it, the pages of a held blog included. The site keeps the live version and logs a `docs_corpus_refused` line at ERROR when the pointer cannot be read or the new version fails a check: an archive that does not match the pointer's SHA-256, a broken archive, another contract version, a page that does not parse or compile, a page body whose server components throw. That last check renders each served page's body through React's server component renderer, as a request does (`prerenderPageBody` in `src/components/organisms/DocsShell/pageBody.tsx`, run by `renderCorpusPages` in `src/lib/docs/source/prerender.ts`). Client components, such as tab sets, code blocks and diagrams, run only when a request renders the page to HTML, so a client component that throws is outside the check. The compiled pages are kept for the pages to serve. It logs `docs_corpus_loaded` when it moves to a version. It does not download a refused archive again while `current.json` names it, and each check (the first docs request after 60 s) logs the same `docs_corpus_refused` line again, so the alert on that line stays open until the pointer names another version. An instance with no live version whose pointer names a version it refuses loads the pointer's `previous` version instead and logs `docs_corpus_loaded` with `fallback: true`; when neither loads, docs requests answer 500 at once until 60 s have passed. `src/lib/docs/source/pointer.ts` holds the rules.
+
+`GET /api/docs/corpus` is the route an uptime check calls. Cloud Run throttles the CPU of an idle instance, so a check started beside a page request can stall once the page has answered. This route waits for the check. When 60 s have passed since the last check it runs one, when a check is running it joins it, and otherwise it answers from the last check, so calls inside the interval read nothing from the bucket. It answers `{ "live_version", "pointer_version", "fallback" }` with `Cache-Control: no-store`: 200 when the site serves the version `current.json` names, and 503 when it serves a fallback (a refused version, or a pointer it cannot read) or has no corpus. With `DOCS_CORPUS_DIR` it answers 200 with the directory's version and a null `pointer_version`. The route writes no log line of its own. A due check logs as any check does, so a probe once a minute keeps a refused version's `docs_corpus_refused` lines coming. `src/lib/docs/source/corpusStatus.ts` holds the handler.
+
+The skill zips at `/docs/<path>.zip` come from the live version's `files/` in the bucket (`src/app/docs-files`), or from the `DOCS_CORPUS_DIR` corpus, where they sit at their paths.
+
+Cloud Run reads the bucket with the runtime service account's token from the metadata server, so a `gs://` bucket works only there. For a local run, publish a corpus to a directory and point the site at it:
+
+```bash
+# in dfo-docs: build a corpus, then publish it into a directory bucket
+uv run dfo-docs-publish --site-out <corpus dir> --bucket /tmp/docs-bucket
+# in the website
+DOCS_BUCKET=file:///tmp/docs-bucket just start
+```
+
+`pnpm test:docs` checks a running site against the URL list of the fixture corpus, `src/lib/docs/test/fixtures/corpus-urls.json`, so the site under test serves that corpus through `DOCS_CORPUS_DIR`, as CI's "Docs URLs" step does. With `DOCS_E2E_BUCKET_DIR` set to the directory the site reads, it also publishes a new version there, checks that the site serves it within a check interval, checks that a corrupt version after it is refused, then puts the pointer back and removes the versions it wrote.
+
+## Docs layout
+
+The docs pages render in the Fumadocs docs layout (`DocsShell` in `src/components/organisms/DocsShell`, which each docs page renders around its body): area tabs under the site header, a sidebar with the docs search button, and the page with its outline.
+
+The area tabs come from the `tabs` list in the corpus's root `meta.json` (`{ "title", "icon", "paths" }` rows, docs corpus contract "Tabs"). A page belongs to the tab whose `paths` entry is its longest prefix on path-segment boundaries, and the docs home belongs to none. Each tab that holds a page becomes a root folder of the page tree, so the sidebar shows the tree of the current page's tab, and a tab with no pages is hidden. A corpus with no `tabs` list shows one sidebar over the whole tree and no tab row. `tabbedTree` in `src/lib/docs/layout/tabs.ts` holds the rules. A tab's `icon` names a site icon (`Icon`); a name the site lacks shows no icon.
+
+The API reference at `/docs/reference/api`, built from dfo-apis's OpenAPI document (`src/lib/docs/reference`), is served only while `DOCS_API_REFERENCE` is `on` (`apiReferenceServed` in `src/lib/docs/reference/reference.ts`). Otherwise its pages and twins answer 404, it leaves the Reference tab, docs search, the sitemap and llms.txt, the Try-it proxy at `/api/docs/playground` answers 404, and the site never reads the OpenAPI document.
+
+The Technical blog, the corpus's `tech-blog` folder, is served once the corpus holds a finished essay: a page with `template: essay` and no `status: draft` (`essaysPublished` in `src/lib/docs/source/essays.ts`). Until then `openDocsCorpus` leaves the folder out, so its tab is hidden and its pages, twins and RSS feed answer 404. Publishing the first finished essay brings the blog in with that corpus version.
+
+Below 768 px, where Fumadocs turns its sidebar into a drawer, a docs bar under the site header shows the reader's place ("Docs › Reference › API") and opens the drawer (`DocsBar` in `src/components/organisms/DocsShell/DocsBar.tsx`). The drawer starts with the docs search box, then the area tabs, then the page tree.
+
+## Docs search
+
+`GET /api/docs/search?query=<text>&limit=<n>` searches the docs corpus the site serves. It feeds the docs search box (`DocsSearchBox`). `query` holds 1 to 200 characters and `limit` is 1 to 20 pages (default 8). The answer is JSON:
+
+```json
+{
+    "query": "share embed",
+    "version": "20261203T090000Z-4c73448",
+    "results": [
+        {
+            "title": "Share live data or a snapshot",
+            "url": "/docs/build/share#live-or-snapshot",
+            "twin": "/docs/build/share.md",
+            "section": "Build with the DFO",
+            "heading": "Live or snapshot",
+            "excerpt": "A live link reads the data each time it opens.",
+            "sections": [
+                {
+                    "url": "/docs/build/share#live-or-snapshot",
+                    "path": ["Live or snapshot"],
+                    "excerpt": "A live link reads the data each time it opens."
+                }
+            ]
+        }
+    ]
+}
+```
+
+`results` lists one entry per page, best first. `url` carries the matched heading's anchor when there is one. `twin` is the page's Markdown twin, and null for a page that links out to an external package's docs. `section` is the top-level docs section, null for a page at the top. `heading` is null for a passage above the page's first heading. `excerpt` is plain prose of about 160 characters around the first matched word, with the corpus's alert and tab syntax removed. `sections` lists up to three matched sections of the page, best first, the first being `url`, `heading` and `excerpt`. Each section has its `url`, its heading `path` (from the first heading below the page title down to its own, empty above the first heading) and its `excerpt`. `version` names the corpus the results come from.
+
+The index lives in memory, one per corpus object (`src/lib/docs/search/`). The first search after a new corpus loads builds it. The route takes no API key and counts against no visitor allowance. Each address gets `RATE_LIMIT_DOCS_SEARCH` calls per rate-limit window (default 300), on a counter of its own. A call over it answers 429 `rate_limited` with `Retry-After`, and a bad `query` or `limit` answers 400 `request_invalid`.
+
 ## Scripts
 
 | Script                    | What it does                                                       |
@@ -369,11 +449,11 @@ Two held-out sets, which no fit reads, check the rule on artifacts that share no
 
 ## Studio replay test
 
-`pnpm test:studio-replay` plays every recorded Studio conversation in `e2e/studio-replay/fixtures/` to its end on both layouts, `?studio=classic` and `?studio=prompt`, against the production build. It starts the standalone server on a free localhost port with a made-up environment that reaches nothing, opens each conversation in headless Chromium, and answers every request the page makes from the recording, so no model, harness or search service runs. A run fails on a console error, a page error, a request no route answers, a request the recording did not expect, or a page that does not show what the recording says: the plan or question at each pause, and at the end as many cards as the last canvas holds and the start of the last reply. `pnpm test` leaves it out. CI runs it after `Build`.
+`pnpm test:studio-replay` plays every recorded Studio conversation in `e2e/studio-replay/fixtures/` to its end on both layouts, `?studio=classic` and `?studio=prompt`, against the production build. It starts the standalone server on a free localhost port with a made-up environment that reaches nothing, opens each conversation in headless Chromium, and answers every request the page makes from the recording, so no model, harness or search service runs. A run fails on a console error, a page error, a request no route answers, a request the recording did not expect, or a page that does not show what the recording says. The page must show the plan or question at each pause, and at the end as many cards as the last canvas holds and the start of the last reply. `pnpm test` leaves it out. CI's `replay` job runs it after its build.
 
 The same run plays the chart on the Prompt layout at a phone's width and with reduced motion, card changes through the page's own controls (`e2e/studio-replay/regressions.ts`), with the harness's answers built from the recorded cards (`changes.ts`), and placeholders for coming cards (`placeholders.ts`), from recordings with the contract's `coming` and `placeholder_id` members added (`coming.ts`). A reply shown twice, a placeholder left at the end of a turn, and a second turn or answer request while a stream is open also fail it. Two of them need a signed-in reader, since only an account's page saves its conversation and reads the harness's state. For those, `account.ts` creates a database of the run's own on the Postgres that `pnpm test` uses (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`), migrates it, adds a test account with one session, and drops it at the end. The account, its session token and the site's auth secret are made per run and appear in no output. Without a reachable Postgres those two fail and name the variables to set. With `STUDIO_REPLAY_NO_DB=1` they are reported as skipped instead.
 
-Run it locally after `pnpm build`, or with `just studio-replay`, which builds first, with the `PG*` variables you give `pnpm test`. It takes about three minutes. The first run needs the browser: `pnpm exec playwright-core install --only-shell chromium`.
+Run it locally after `pnpm build`, or with `just studio-replay`, which builds first, with the `PG*` variables you give `pnpm test`. It takes about three minutes. `STUDIO_REPLAY_SHARD=i/n` runs the i-th test and every n-th after it, in the order the file declares them, so the runs for `1/n` to `n/n` together play every test once. CI runs `1/2` and `2/2` in parallel. A value other than `i/n` with `1 <= i <= n` fails the run before any test starts. Before the first run, install the browser with `pnpm exec playwright-core install --only-shell chromium`.
 
 ### Record or edit a scenario
 
@@ -387,9 +467,25 @@ node e2e/studio-replay/fromStream.ts <name> "<question>" turn.sse [interrupt.sse
 
 Add `act` and `expect` to each later segment, a `description`, further turns by hand, and the name to `SCENARIOS` in `e2e/studio-replay/scenario.ts`. The repository is public, so before committing a fixture, reword any question a person typed unless it is one of the landing page's examples (`src/lib/studio/examples.ts`), and search it for credentials, tokens, email addresses, internal hostnames and session links. Keep every value as the harness sent it.
 
+## Visual checks
+
+`pnpm test:visual --base <url> --head <url>` screenshots the same routes on two running servers and counts the pixels that differ, so a styling change needs no committed baseline. Build the base revision and the head revision, start each on its own port with the same environment (the same `.env.local`, or the same `API_KEYS_ENABLED=false VISITOR_LIMITS_ENABLED=false` and database), and run:
+
+```sh
+pnpm test:visual --base http://localhost:3201 --head http://localhost:3202
+```
+
+The command refuses to run when `--base` and `--head` share an origin. It captures the routes in `e2e/visual/routes.ts` (home, docs, a deep docs page, data, sources, about, AI policy, Studio, an embed 404 and the site 404) and one scripted capture that opens `/docs`, follows the header's home link and shoots the page after the client navigation. That capture sets a window marker before the click and fails when the marker is gone on `/`, which means the link did a hard navigation. Each capture runs at 1440x900 and 390x844 in headless Chromium with reduced motion, loaded fonts, an idle network, and classic scrollbars drawn.
+
+Each route declares the status of its main document (200, or 404 for the two 404 routes). A capture fails when either server answers another status, when a page raises a `pageerror`, when the page size differs between the servers, or when a mask matches no element.
+
+Parts of the site animate or draw at random: the home page's canvas and Studio's example questions. They carry a `data-visual-noise` attribute, which the harness paints over, and `Math.random` is seeded. Other noise is measured. A capture shoots the base twice and the head once, one after the other, and the pixels that differ between the two base shots form a noise mask that the head comparison leaves out.
+
+A capture passes when no more than `--max-pixels <n>` pixels differ outside the masks and the noise (default `0`). `--out <dir>` sets the report directory (default `visual-report`, ignored by git). The directory holds `<route>-<viewport>.base.png`, `.head.png` and `.diff.png` for each capture and a `summary.json` with each capture's differing and noise pixel counts and its result. The command exits 1 when a capture fails, and 2 on bad arguments. The browser installs as for the Studio replay test.
+
 ## API client package
 
-The Search, Datasets and Graph types come from `@developmentfinance/client`, vendored as `vendor/developmentfinance-client-0.1.0.tgz`. The tarball is the `typescript/` package of the sdk repository, built and packed. It records only its package version, so `vendor/developmentfinance-client.provenance.json` beside it names the sdk commit it was packed from and the spec-kit revision that commit's `contract/SOURCE` pins. To refresh the tarball, pack that package into `vendor/`, update the provenance file, and re-lock:
+The Search, Datasets and Graph types come from `@developmentfinance/client`, vendored as `vendor/developmentfinance-client-0.10.0.tgz`. The tarball is the `typescript/` package of the sdk repository, built and packed. It records only its package version, so `vendor/developmentfinance-client.provenance.json` beside it names the sdk commit it was packed from and the spec-kit revision that commit's `contract/SOURCE` pins. To refresh the tarball, pack that package into `vendor/`, update the provenance file, and re-lock:
 
 ```sh
 cd <sdk checkout>/typescript
@@ -401,13 +497,14 @@ just relock-client
 
 Write the sdk checkout's `git rev-parse HEAD` as `sdk.commit` and its `contract/SOURCE` as `spec_kit.commit` in the provenance file, both as full hashes. Name the sdk commit in the subject of the commit that vendors the tarball, as the earlier ones do (`chore(deps): vendor the client at sdk 82701c8`), and keep it in the pull request title, since a squash merge takes its subject from there. CI's `pnpm check:client-provenance` (`scripts/check-client-provenance.mjs`) fails when the provenance file names a tarball other than the one `package.json` installs, when either hash is not a full commit hash, or when the last commit that touched the tarball names no sdk commit or a different one from the provenance file. It reads the git log, so run it after committing.
 
-A new package version packs under a new file name. Point the `@developmentfinance/client` entry in `package.json` and the provenance file's `package` at it, delete the old tarball, then re-lock. `just relock-client` deletes the client's stale directory under `node_modules/.pnpm` (pnpm keeps an installed `file:` package of the same name and version, so a rebuilt tarball is otherwise ignored), has pnpm re-resolve the client's lockfile entries from the tarball with `pnpm install --lockfile-only --fix-lockfile`, runs `pnpm install --frozen-lockfile`, and imports the client to prove it loads. The re-lock needs the registry. It changes the client's entries and those of any dependency the new tarball adds. pnpm 10.5.2 also fills in deprecation notices and writes `eslint-plugin-import`'s peer suffix in one of two equivalent forms, so a re-lock can touch those few lines too. Commit the tarball and the lockfile together.
+A new package version packs under a new file name. Point the `@developmentfinance/client` entry in `package.json` and the provenance file's `package` at it, delete the old tarball, then re-lock. `just relock-client` deletes the client's stale directory under `node_modules/.pnpm` (pnpm keeps an installed `file:` package of the same name and version, so a rebuilt tarball is otherwise ignored), has pnpm re-resolve the client's lockfile entries from the tarball with `pnpm install --lockfile-only --fix-lockfile`, runs `pnpm install --frozen-lockfile`, and imports the client to prove it loads. The re-lock needs the registry. It changes the client's entries and those of any dependency the new tarball adds. pnpm 10.34.9 also fills in deprecation notices and writes `eslint-plugin-import`'s peer suffix in one of two equivalent forms, so a re-lock can touch those few lines too. Commit the tarball and the lockfile together.
 
 The tarball carries the statuses of the codes the proxy raises itself and not their descriptions. `src/lib/proxy/proxy-codes.json` holds the full file, copied from the spec-kit repository's `python/client-contract/src/dfo_client_contract/proxy-codes.json` and formatted with Prettier. Copy it again when the client contract changes it.
 
 ## Conventions
 
 - Styles: global partials live in `src/styles` (`_variables`, `_mixins`, `_breakpoints`, …). They are on the Sass load path, so import them from anywhere as `@use "variables" as *;` with no relative paths. Fluid rem sizing, `html { font-size: vw(16px) }`, scales the whole layout with the viewport (separate bases for desktop, tablet and phone, see `$widths`). Size things with `rem()` and `@include font-size()`, and write every design px value as `rem(x)`. Breakpoints are `@include breakpoint(phone)` (< 660px) and `@include breakpoint(tablet)` (660–1023px).
+- Tailwind is for the docs pages only. `src/app/(site)/docs/docs.css` compiles Tailwind v4 (`@tailwindcss/postcss`, `postcss.config.mjs`) with `source(none)`, and its `@source` lines name the only files it scans: `src/app/(site)/docs` and `src/components/organisms/DocsShell`. Write Tailwind classes there and nowhere else; every other component uses its SCSS module. Next keeps a route's stylesheet after a client navigation away from it, so no rule in `docs.css` may match markup outside the docs layout: key a rule to `[data-docs-scope]`, which `DocsShell` renders, or to a Fumadocs id. Tailwind's preflight and Fumadocs' base rules come in through `preflight.scoped.css` and `fumadocs-base.scoped.css`, which `node scripts/scope-docs-css.mts` writes from the installed packages, each rule limited to `[data-docs-scope]`, Fumadocs' search panel (`#fd-search-dialog-content`, which portals to `<body>`), and their contents; run it after upgrading `tailwindcss` or `fumadocs-ui`, and `src/lib/docs/test/scopedCss.test.ts` fails until you do. Tailwind's colour palette is off, since its names (`--color-yellow-800`, `--color-white`) are site tokens: use the `fd-*` colours, which `docs.css` maps to the site tokens, or a token by name (`bg-(--color-sage)`). The site's reset (`_reset.scss` and the `*` block in `main.scss`) sits in the `reset` cascade layer, below Tailwind's layers. Unlayered site rules beat every Tailwind utility, so a site component inside the docs layout, such as `Icon`, keeps the sizes its SCSS module gives it unless an unlayered rule in `docs.css` sets them.
 - Colors and fonts: components use `var(--color-*)` and `var(--font-*)`, and do not use `$color-*` or `$font-*` directly. The custom properties are emitted once in `src/styles/_root.scss` from the SCSS palette in `_variables.scss`, so add new colors in both places. CSS vars let sections re-theme parts of the UI by overriding them locally (for example, the header changes theme depending on what is underneath it). SCSS variables are for what CSS vars cannot do: breakpoints, sizes, and `rem()` math.
 - Fonts: Outfit (300–800) and DM Mono (300–500), self-hosted via `@fontsource` and imported in `src/app/layout.tsx`.
 - Icons: put the SVG in `src/assets/svg/`, register it in the `icons` map in `src/components/atoms/Icon/Icon.tsx`, and use it as `<Icon name="arrow" />`. SVGR compiles SVGs to React components (Turbopack rule in `next.config.ts`), so use `stroke="currentColor"` for icons to inherit text color. Static image imports are disabled (`images.disableStaticImages`), so reference bitmaps from `public/` by URL.

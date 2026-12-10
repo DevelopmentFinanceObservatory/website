@@ -160,7 +160,11 @@ const StudioLanding = ({
                             )}
                         >
                             <div ref={tryPanelRef} className={styles.accordionInner}>
-                                <div className={styles.suggestions} data-reveal-group="trigger">
+                                <div
+                                    className={styles.suggestions}
+                                    data-reveal-group="trigger"
+                                    data-visual-noise
+                                >
                                     {examples.map((suggestion, index) => (
                                         <button
                                             key={suggestion}

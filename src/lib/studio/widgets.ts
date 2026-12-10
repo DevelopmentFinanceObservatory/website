@@ -551,6 +551,55 @@ const describedSources = (description: Description): CardSource[] =>
             retrieved: null,
         }));
 
+const PERIOD_GRAINS: ReadonlySet<unknown> = new Set(['year', 'month', 'day']);
+
+/** A card's period fields, from the period fields of its fact summary
+ *  alone. A member outside its form is left out, and the window's two ends
+ *  only together. */
+const periodInfoOf = (facts: FactSummary): CardPeriodInfo => {
+    const {
+        period_mode: mode,
+        period_start: start,
+        period_end: end,
+        latest_periods: count,
+        period_grain: grain,
+    } = facts;
+
+    return {
+        ...((mode === 'fixed' || mode === 'rolling') && { periodMode: mode }),
+        ...(typeof start === 'string' &&
+            typeof end === 'string' && { periodStart: start, periodEnd: end }),
+        ...(typeof count === 'number' &&
+            Number.isInteger(count) &&
+            count >= 1 && { latestPeriods: count }),
+        ...(grain !== undefined && PERIOD_GRAINS.has(grain) && { periodGrain: grain }),
+    };
+};
+
+type CardPeriodInfo = Pick<
+    CardInfo,
+    'periodMode' | 'periodStart' | 'periodEnd' | 'latestPeriods' | 'periodGrain'
+>;
+
+const PERIOD_INFO_KEYS = [
+    'periodMode',
+    'periodStart',
+    'periodEnd',
+    'latestPeriods',
+    'periodGrain',
+] as const satisfies readonly (keyof CardPeriodInfo)[];
+
+/** `info` without its period fields. */
+const withoutPeriod = (info: CardInfo): CardInfo => {
+    const kept = { ...info };
+
+    for (const key of PERIOD_INFO_KEYS) {
+        delete kept[key];
+    }
+
+    return kept;
+};
+
 /** The card's More Info payload: attribution, window and unit from the fact
  *  summary; the citation, freshness and what the data leaves out
  *  from provenance; and the stored description when the payload carries one.
@@ -581,6 +630,7 @@ const infoOf = (
         sourceCount: facts.attribution.source_count,
         indicatorCount: facts.attribution.indicator_count,
         years: facts.window ?? null,
+        ...periodInfoOf(facts),
         unit: infoUnit(facts),
         licence: first?.licence ?? null,
         dataThrough: provenance.dataThrough,
@@ -730,7 +780,7 @@ const payloadValues = (
 
 // The info of a card redrawn from `frame`, whose info was `info`: the
 // payload's own when it carries provenance or a description (a refused one
-// included), else `info` with the summary's unit.
+// included), else `info` with the summary's unit and period fields.
 const revisedInfo = (
     info: CardInfo | undefined,
     frame: ComponentRevised,
@@ -740,7 +790,11 @@ const revisedInfo = (
 
     return provenance || read
         ? infoOf(frame.fact_summary, provenance ?? LINEAGE_ONLY, describedBy(read))
-        : info && { ...info, unit: infoUnit(frame.fact_summary) };
+        : info && {
+              ...withoutPeriod(info),
+              ...periodInfoOf(frame.fact_summary),
+              unit: infoUnit(frame.fact_summary),
+          };
 };
 
 /**

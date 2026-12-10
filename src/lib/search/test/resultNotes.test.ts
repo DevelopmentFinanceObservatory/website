@@ -111,6 +111,7 @@ test('aboutAnswerNotes holds the answer line -- humanitarian aid from Germany', 
             '2024 is the latest year with data: 155 values for 61 of the 145 recipients that have data.',
         variance: [],
         unavailable: [],
+        statedChoices: [],
     });
 });
 
@@ -144,6 +145,23 @@ for (const [name, labels, line] of [
         );
     });
 }
+
+test('aboutAnswerNotes carries the API sentence of each stated_choice_not_applied warning, once', () => {
+    const stated: Warning = {
+        code: 'stated_choice_not_applied',
+        severity: 'info',
+        message:
+            'you asked for gross disbursements; this answer uses commitments because none were published',
+        params: { axis: 'measure', stated: 'gross', cause: 'unavailable' },
+    };
+
+    assert.deepEqual(
+        aboutAnswerNotes(humanitarianSpec as MeasureMenuSpec, [stated, stated], {}).statedChoices,
+        [
+            'You asked for gross disbursements; this answer uses commitments because none were published.',
+        ],
+    );
+});
 
 test('unSystemFailedReads states an unavailable UN search when the warning carries no params', () => {
     const bare: Warning = { ...unSystemWarning([]), params: null };
@@ -248,6 +266,7 @@ test('no warning a part states as a departure, or the API keeps internal, reache
         coverage: null,
         variance: [],
         unavailable: [],
+        statedChoices: [],
     });
 });
 

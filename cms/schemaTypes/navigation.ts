@@ -131,9 +131,9 @@ export const navigation = defineType({
                         }),
                         defineField({
                             name: 'docs',
-                            title: "List the documentation's sections",
+                            title: 'List the documentation',
                             description:
-                                'The links of this group then come from the documentation itself.',
+                                'The links of this group are then the areas of the documentation and its Connect page, which the website sets.',
                             type: 'boolean',
                             initialValue: false,
                         }),
