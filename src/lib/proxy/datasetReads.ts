@@ -3,7 +3,7 @@ import 'server-only';
 import type { NextRequest } from 'next/server';
 
 import { apisCallerFor, requestSurface, type ApisSurface } from './caller';
-import { isDfoOrigin, preflightAnswer } from './cors';
+import { isDfoOrigin, isForeignOrigin, preflightAnswer } from './cors';
 
 export { DFO_ORIGINS, isDfoOrigin } from './cors';
 import { cacheForCaller, forward, isApisTarget, relay, type ForwardOptions } from './forward';
@@ -72,7 +72,10 @@ import { clientToken, NON_PRINTABLE, pick } from './headers';
  * every alias of one version shares, so a revocation purges all of them by
  * one tag. Every other answer on these routes is `no-store`. A cacheable
  * answer drops the headers that describe one request (PER_REQUEST_HEADERS,
- * X-RateLimit-*), since every later reader would get them. It varies on
+ * X-RateLimit-*), since every later reader would get them. A read that names
+ * a foreign origin (isForeignOrigin in ./cors) is answered `no-store`,
+ * since its page cannot read it and no copy of it should stand in the cache
+ * for that origin. It varies on
  * Authorization and X-API-Key as well as Origin.
  *
  * forward()'s caching rule then applies to every read. An answer to a call
@@ -666,7 +669,10 @@ const serveDatasets = async (
                   read.door === DERIVED_FILES_DOOR ? null : tier,
               );
 
-    headers.set('Cache-Control', cacheControl);
+    // A foreign page's read gets no CORS, so it cannot read the answer, and a
+    // stored copy would stand in the edge cache for that origin's reads with
+    // a publishable key.
+    headers.set('Cache-Control', isForeignOrigin(req.headers) ? NO_STORE : cacheControl);
     headers.set('Vary', 'Origin');
 
     const cacheable = cacheForCaller(req.headers, headers);

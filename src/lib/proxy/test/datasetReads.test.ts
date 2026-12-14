@@ -603,7 +603,7 @@ for (const [origin, allowed] of [
 // so no cache answers a keyed call with an anonymous copy.
 const CACHED_VARY = 'Origin, Authorization, X-API-Key';
 
-test('cors: a DFO origin gets its origin back, and a cacheable read varies on Origin and the credential headers', async () => {
+test('cors: a DFO origin gets its origin back, and a cacheable read varies on Origin and the credential headers; a foreign one is not stored', async () => {
     const origin = 'https://pr-163-dfo-prototypes.one-org.workers.dev';
     const allowed = await call(file('pinned'), { headers: { origin } });
     const refused = await call(file('pinned'), { headers: { origin: 'https://example.org' } });
@@ -612,7 +612,8 @@ test('cors: a DFO origin gets its origin back, and a cacheable read varies on Or
     assert.match(allowed.headers.get('access-control-expose-headers') ?? '', /\bETag\b/);
     assert.equal(allowed.headers.get('vary'), CACHED_VARY);
     assert.equal(refused.headers.get('access-control-allow-origin'), null);
-    assert.equal(refused.headers.get('vary'), CACHED_VARY);
+    assert.equal(refused.headers.get('cache-control'), 'no-store');
+    assert.equal(refused.headers.get('vary'), 'Origin');
     await Promise.all([allowed.body?.cancel(), refused.body?.cancel()]);
 });
 
@@ -938,7 +939,7 @@ test('heads: the preflight is answered and a foreign origin gets no CORS headers
     assert.equal(preflight.headers.get('vary'), 'Origin');
     assert.equal(foreign.status, 200);
     assert.equal(foreign.headers.get('access-control-allow-origin'), null);
-    assert.equal(foreign.headers.get('vary'), CACHED_VARY);
+    assert.equal(foreign.headers.get('cache-control'), 'no-store');
     await foreign.arrayBuffer();
 
     const refused = lines(logged.mock.calls).filter((e) => e.message === 'gateway.cors_refused');

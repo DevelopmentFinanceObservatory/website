@@ -44,10 +44,11 @@
  *   good tag, valid, from an allowed Origin
  *                                counted as any key is
  *
- * A call from a page on a foreign origin (isForeignOrigin in
- * src/lib/proxy/cors) that sends Authorization or X-API-Key with anything but
- * a publishable key, a secret key included, is the same 403, before any
- * lookup or count. Calls with no Origin and calls from DFO origins or this
+ * A call from a page on a foreign origin (isForeignPage in
+ * src/lib/proxy/cors: a foreign Origin and a Sec-Fetch-Mode) that sends
+ * Authorization or X-API-Key with anything but a publishable key, a secret
+ * key included, is the same 403, before any lookup or count. Calls with no
+ * Origin or no Sec-Fetch-Mode, servers', and calls from DFO origins or this
  * site are judged as before.
  *
  * The Origin header is the browser's word and any other client can set it,
@@ -55,10 +56,10 @@
  * publishable key's calls spend its account's limits as a secret key's do.
  * Every answer to a publishable-key call that came with an Origin, refused
  * or counted, names that origin in `keyedOrigin`, which forward echoes
- * (src/lib/proxy/cors). A call the key store could not check goes on as
- * anonymous with no `keyedOrigin`, so on every surface its answer carries no
- * CORS: forward drops the upstream's Access-Control-* headers from the
- * answer to a foreign page's call with a key header.
+ * (src/lib/proxy/cors). A publishable key the key store could not check is
+ * a retryable 502 `transient_unavailable`, its origin echoed, with no count
+ * and nothing forwarded, since its origins are unknown. A secret key the
+ * store could not check goes on as anonymous, as before.
  *
  * A key sent on a surface that does not honour keys ('mcp' and 'pin'), or
  * with keys switched off (API_KEYS_ENABLED), is ignored: the call is
@@ -111,13 +112,14 @@
  * address's backstop is tier `visitor`, scope `address`.
  */
 import { keyKindOf } from '../auth/keyTag.ts';
-import { carriesKeyHeader, isForeignOrigin } from './cors.ts';
+import { carriesKeyHeader, isForeignPage } from './cors.ts';
 import {
     conflictingKeysProblem,
     cookielessLimitedProblem,
     anonymousDailyProblem,
     dailyQuotaProblem,
     invalidKeyProblem,
+    keyStoreUnavailableProblem,
     originNotAllowedProblem,
     rateLimitedProblem,
 } from './problem.ts';
@@ -393,7 +395,7 @@ export const decideAccess = async (
 
     // A page on a foreign origin may send a key header only with a
     // publishable key, checked against its list below.
-    if (!publishable && carriesKeyHeader(headers) && isForeignOrigin(headers)) {
+    if (!publishable && carriesKeyHeader(headers) && isForeignPage(headers)) {
         return {
             refusal: originNotAllowedProblem('not-publishable'),
             identity: anonymous,
@@ -518,12 +520,21 @@ export const decideAccess = async (
         return admitKey(found);
     }
 
+    // A publishable key's origins cannot be checked, so the call is not run.
+    if (found.kind === 'unavailable' && publishable) {
+        return echoed({
+            refusal: keyStoreUnavailableProblem(),
+            identity: anonymous,
+            outcome: 'unavailable',
+        });
+    }
+
     const address = await countAnonymous(true);
 
     if (found.kind === 'unavailable' || address.refusal) {
         const outcome = address.refusal ? 'limited' : 'unavailable';
 
-        // A call that goes on as anonymous gets no CORS: its key was not checked.
+        // A secret key's call goes on as anonymous.
         return address.refusal ? echoed({ ...address, outcome }) : { ...address, outcome };
     }
 

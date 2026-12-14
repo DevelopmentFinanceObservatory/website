@@ -9,18 +9,19 @@
  * publishable key (`dfo_p_…`) whose owner listed that origin
  * (src/lib/apiKeys/origins):
  *
- *   preflight naming Authorization or X-API-Key in
+ *   preflight from a foreign origin naming Authorization or X-API-Key in
  *   Access-Control-Request-Headers, for a method in KEYED_METHODS
  *                               204, echoing the Origin (keyedPreflight),
  *                               for KEYED_METHODS and KEYED_ALLOWED_HEADERS
- *   any other preflight         answered as before: forwarded, or a DFO read
+ *   any other preflight, a DFO or site origin's included
+ *                               answered as before: forwarded, or a DFO read
  *   a call with a publishable key, from an allowed origin, and any refusal
  *   of a call with a publishable key that came with an Origin
  *                               the Origin echoed, with KEYED_EXPOSED_HEADERS
  *                               (applyKeyedCors); the upstream's own
  *                               Access-Control-* headers are dropped
- *   any other call from a foreign origin with Authorization or X-API-Key
- *                               refused, or with keys off its upstream's
+ *   any other call from a foreign page (isForeignPage) with Authorization
+ *   or X-API-Key                refused, or with keys off its upstream's
  *                               Access-Control-* headers dropped
  *                               (src/lib/proxy/access, ./forward)
  *
@@ -35,8 +36,6 @@
  * (cacheForCaller in ./forward), so the echoed origin never reaches a shared
  * cache.
  */
-import { isSameOrigin } from '../apiKeys/sameOrigin.ts';
-
 /** The origins whose pages may read these routes cross-origin. */
 export const DFO_ORIGINS: ReadonlySet<string> = new Set([
     'https://developmentfinance.org',
@@ -56,15 +55,50 @@ export const isDfoOrigin = (origin: string | null): origin is string =>
     origin !== null && (DFO_ORIGINS.has(origin) || PROTOTYPE_PREVIEW.test(origin));
 
 /**
- * Whether a call comes from a page on a foreign origin: it sends an Origin
- * that is neither a DFO origin nor this site's own (isSameOrigin). A call
- * with no Origin, from a server say, is not.
+ * This deployment's own origins, read from its configuration and never from
+ * a request header: BETTER_AUTH_URL, the public URL each environment is
+ * served on (dfo-infra sets it to the stack's website_url), and the LAN
+ * hosts DEV_ORIGINS names for local development, on port 3000 as the auth
+ * config trusts them (src/lib/auth/auth.ts).
+ */
+export const siteOrigins = (env: Record<string, string | undefined> = process.env): Set<string> => {
+    const origins = new Set<string>();
+    const base = env.BETTER_AUTH_URL?.trim();
+
+    if (base && URL.canParse(base)) {
+        origins.add(new URL(base).origin);
+    }
+
+    for (const host of (env.DEV_ORIGINS ?? '').split(',')) {
+        if (host.trim()) {
+            origins.add(`http://${host.trim()}:3000`);
+        }
+    }
+
+    return origins;
+};
+
+/**
+ * Whether a call names a foreign origin: an Origin that is neither a DFO
+ * origin nor one of this deployment's own (siteOrigins). A call with no
+ * Origin is not. Only the Origin header is read: a host header the caller
+ * sends never makes an origin the site's.
  */
 export const isForeignOrigin = (headers: Headers): boolean => {
     const origin = headers.get('origin');
 
-    return origin !== null && !isDfoOrigin(origin) && !isSameOrigin(headers);
+    return origin !== null && !isDfoOrigin(origin) && !siteOrigins().has(origin);
 };
+
+/**
+ * Whether a call is a browser page's call from a foreign origin: it names a
+ * foreign origin (isForeignOrigin) and carries Sec-Fetch-Mode, which every
+ * current browser sets on every request and a page cannot remove. A call
+ * with an Origin and no Sec-Fetch-Mode is taken as a server's, such as one
+ * that forwards a browser's Origin, and is judged as any server call is.
+ */
+export const isForeignPage = (headers: Headers): boolean =>
+    headers.has('sec-fetch-mode') && isForeignOrigin(headers);
 
 /** Whether a call carries Authorization or X-API-Key, whatever its value. */
 export const carriesKeyHeader = (headers: Headers): boolean =>
@@ -149,9 +183,10 @@ const requestedHeaders = (headers: Headers): string[] =>
         .filter(Boolean);
 
 /**
- * The 204 answer to a preflight for a call with a key, from any origin, or
- * undefined when `headers` are not such a preflight's: no key header asked
- * for, a header outside KEYED_ALLOWED_HEADERS asked for, or a method outside
+ * The 204 answer to a preflight for a call with a key from a foreign origin,
+ * or undefined when `headers` are not such a preflight's: a DFO or site
+ * origin, whose preflight goes on as before, no key header asked for, a
+ * header outside KEYED_ALLOWED_HEADERS asked for, or a method outside
  * KEYED_METHODS.
  */
 export const keyedPreflight = (method: string, headers: Headers): Response | undefined => {
@@ -162,6 +197,7 @@ export const keyedPreflight = (method: string, headers: Headers): Response | und
     if (
         !isPreflightRequest(method, headers) ||
         origin === null ||
+        !isForeignOrigin(headers) ||
         asked === undefined ||
         !KEYED_METHOD_SET.has(asked) ||
         !named.some((name) => KEY_HEADERS.has(name)) ||

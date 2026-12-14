@@ -173,12 +173,17 @@ const fresh = () => {
     };
 };
 
-type Call = { method?: string; headers?: Record<string, string> };
+// `server` leaves off the Sec-Fetch-Mode a browser sets on a call with an Origin.
+type Call = { method?: string; headers?: Record<string, string>; server?: boolean };
 
-const request = (path: string, { method = 'GET', headers = {} }: Call) =>
+const request = (path: string, { method = 'GET', headers = {}, server = false }: Call) =>
     new NextRequestClass(`http://site.test/api/v1${path}`, {
         method,
-        headers: { 'x-forwarded-for': '203.0.113.7', ...headers },
+        headers: {
+            'x-forwarded-for': '203.0.113.7',
+            ...('origin' in headers && !server ? { 'sec-fetch-mode': 'cors' } : {}),
+            ...headers,
+        },
     });
 
 // The Search route's forward, without the route's account line.
@@ -464,17 +469,21 @@ const storeDown = () => {
 };
 
 for (const [name, route] of Object.entries({ ...ROUTES, datasets })) {
-    test(`${name}: while the key store is down, a publishable-key call goes on with no CORS`, async () => {
+    test(`${name}: while the key store is down, a publishable-key call is a retryable refusal the page can read, run nowhere`, async () => {
         fresh();
         storeDown();
 
         const res = await route(name === 'datasets' ? 'spec_a/cv_b' : '/x', {
             headers: { authorization: `Bearer ${PUBLISHABLE_KEY}`, origin: PAGE },
         });
+        const body = await res.json();
 
-        assert.equal(res.status, 200);
-        assert.equal(res.headers.get('access-control-allow-origin'), null);
-        assert.equal(res.headers.get('access-control-allow-credentials'), null);
+        assert.equal(res.status, 502);
+        assert.equal(body.code, 'transient_unavailable');
+        assert.equal(body.retryable, true);
+        assert.equal(res.headers.get('access-control-allow-origin'), PAGE);
+        assert.deepEqual(seen, []);
+        assert.deepEqual(counts, []);
     });
 }
 
@@ -548,7 +557,8 @@ test('datasets: a read refused CORS is logged; one labelled for a publishable ke
     });
     assert.equal(refusedLines().length, 0);
 
-    storeDown();
+    // With keys off the key is ignored, so the answer gets no CORS.
+    process.env.API_KEYS_ENABLED = 'false';
 
     const unlabelled = await datasets('spec_a/cv_b', {
         headers: { authorization: `Bearer ${PUBLISHABLE_KEY}`, origin: PAGE },
@@ -556,4 +566,69 @@ test('datasets: a read refused CORS is logged; one labelled for a publishable ke
 
     assert.equal(unlabelled.headers.get('access-control-allow-origin'), null);
     assert.equal(refusedLines().length, 1);
+});
+
+test('a foreign Origin with a forged X-Forwarded-Host is still foreign', async () => {
+    fresh();
+    process.env.BETTER_AUTH_URL = 'https://site.test';
+
+    try {
+        const res = await search('/x', {
+            headers: {
+                authorization: `Bearer ${SECRET_KEY}`,
+                origin: FOREIGN,
+                host: 'elsewhere.example.com',
+                'x-forwarded-host': 'elsewhere.example.com',
+            },
+        });
+
+        assert.equal(res.status, 403);
+        assert.deepEqual(seen, []);
+    } finally {
+        delete process.env.BETTER_AUTH_URL;
+    }
+});
+
+test("a server that forwards a page's Origin with a secret key is served as before, with no CORS added", async () => {
+    fresh();
+
+    const res = await graph('/x', {
+        headers: { authorization: `Bearer ${SECRET_KEY}`, origin: FOREIGN },
+        server: true,
+    });
+
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('access-control-allow-origin'), '*');
+    assert.deepEqual(counts.slice(0, 1), ['account:api:acct-1']);
+});
+
+for (const origin of [DFO, 'https://site.test']) {
+    test(`a preflight for a key header from ${origin} goes upstream as before`, async () => {
+        fresh();
+        process.env.BETTER_AUTH_URL = 'https://site.test';
+
+        try {
+            const res = await graph('/x', preflight(origin, 'authorization'));
+
+            assert.equal(res.headers.get('access-control-allow-origin'), '*');
+            assert.deepEqual(seen, ['OPTIONS /api/graph/x']);
+        } finally {
+            delete process.env.BETTER_AUTH_URL;
+        }
+    });
+}
+
+test('datasets: a keyless read from a foreign page is no-store; one from a DFO page keeps its caching', async () => {
+    fresh();
+
+    const foreign = await datasets('spec_a/cv_b', { headers: { origin: FOREIGN } });
+    const dfo = await datasets('spec_a/cv_b', { headers: { origin: DFO } });
+    const keyed = await datasets('spec_a/cv_b', {
+        headers: { authorization: `Bearer ${PUBLISHABLE_KEY}`, origin: PAGE },
+    });
+
+    assert.equal(foreign.headers.get('cache-control'), 'no-store');
+    assert.equal(foreign.headers.get('cache-tag'), null);
+    assert.equal(dfo.headers.get('cache-control'), 'public, max-age=60, s-maxage=300');
+    assert.equal(keyed.headers.get('cache-control'), 'private, no-store');
 });

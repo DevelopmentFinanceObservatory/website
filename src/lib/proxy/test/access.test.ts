@@ -1007,6 +1007,7 @@ test('a key header other than a publishable key, from a foreign page, is a 403 b
         const access = await decide(deps, {
             ...headers,
             origin: 'https://elsewhere.example.com',
+            'sec-fetch-mode': 'cors',
         });
 
         assert.equal(access.refusal?.status, 403);
@@ -1015,10 +1016,14 @@ test('a key header other than a publishable key, from a foreign page, is a 403 b
         assert.deepEqual(calls, []);
     }
 
-    // From a DFO origin, this site's own pages or a server, a secret key is counted as before.
+    // From a DFO origin, this site's own pages, a server, or a server that
+    // forwards a page's Origin (no Sec-Fetch-Mode), a secret key is counted as before.
+    process.env.BETTER_AUTH_URL = 'https://site.example';
+
     for (const origin of [
-        { origin: 'https://developmentfinance.org' },
-        { origin: 'https://site.example', host: 'site.example' },
+        { origin: 'https://developmentfinance.org', 'sec-fetch-mode': 'cors' },
+        { origin: 'https://site.example', 'sec-fetch-mode': 'cors' },
+        { origin: 'https://elsewhere.example.com' },
         {},
     ] as Record<string, string>[]) {
         const { calls, deps } = world({ cached: true });
@@ -1031,4 +1036,36 @@ test('a key header other than a publishable key, from a foreign page, is a 403 b
             'daily:apiday:user:acct-1:1000',
         ]);
     }
+
+    delete process.env.BETTER_AUTH_URL;
+});
+
+test('a foreign Origin is foreign whatever host headers the call sends', async () => {
+    process.env.BETTER_AUTH_URL = 'https://site.example';
+
+    try {
+        const { calls, deps } = world({ cached: true });
+        const access = await decide(deps, {
+            'x-api-key': KEY,
+            origin: 'https://elsewhere.example.com',
+            host: 'elsewhere.example.com',
+            'x-forwarded-host': 'elsewhere.example.com',
+            'sec-fetch-mode': 'cors',
+        });
+
+        assert.equal(access.refusal?.status, 403);
+        assert.deepEqual(calls, []);
+    } finally {
+        delete process.env.BETTER_AUTH_URL;
+    }
+});
+
+test('a publishable key the store cannot check is a retryable refusal, echoed, with no count', async () => {
+    const { calls, deps } = world({ answer: { kind: 'unavailable' } });
+    const access = await decide(deps, { 'x-api-key': PUBLISHABLE_KEY, origin: PAGE });
+
+    assert.equal(access.refusal?.status, 502);
+    assert.equal((await access.refusal!.json()).retryable, true);
+    assert.equal(access.keyedOrigin, PAGE);
+    assert.deepEqual(calls, ['cache', 'lookup']);
 });

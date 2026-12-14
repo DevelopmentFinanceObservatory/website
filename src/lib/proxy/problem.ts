@@ -291,6 +291,20 @@ export const anonymousDailyProblem = (
     });
 
 /**
+ * A 502 `transient_unavailable` problem document for a publishable key the
+ * key store could not check (src/lib/proxy/access): its origins are unknown,
+ * so the call is not run. Retryable, with Retry-After.
+ */
+export const keyStoreUnavailableProblem = (): Response =>
+    problem({
+        status: 502,
+        code: 'transient_unavailable',
+        detail: 'The API key could not be checked just now. Try again shortly.',
+        retryable: true,
+        headers: { 'Retry-After': '5' },
+    });
+
+/**
  * A 502 `transient_unavailable` problem document: the upstream did not
  * answer. `upstreamStatus` is the status of an upstream that did answer and
  * whose body then failed before the first byte was relayed; the document

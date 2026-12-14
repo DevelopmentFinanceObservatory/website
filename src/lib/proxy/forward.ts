@@ -21,7 +21,7 @@ import {
     applyKeyedCors,
     carriesKeyHeader,
     dropCors,
-    isForeignOrigin,
+    isForeignPage,
     isPreflightRequest,
     keyedPreflight,
     withKeyedCors,
@@ -480,7 +480,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         keyedOrigin === undefined &&
         surfaceHonorsKeys(options.surface) &&
         carriesKeyHeader(req.headers) &&
-        isForeignOrigin(req.headers);
+        isForeignPage(req.headers);
     // An answer the proxy makes itself, rather than relays.
     const own = (answer: Response): Response => {
         const labelled = options.publicRead ? withPublicCors(answer) : answer;
