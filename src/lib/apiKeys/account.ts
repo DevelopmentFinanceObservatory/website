@@ -6,6 +6,7 @@ import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 
 import type { ApiKeysData, KeyView } from '@/components/organisms/ApiKeys/state';
 import type { KeyKind } from '@/lib/auth/keyTag';
+import { MAX_ACCOUNT_BODY_BYTES, readAccountBody } from './accountBody';
 import { originsErrorText } from './originLines';
 import type { OriginsError } from './origins';
 import { keyService } from './server';
@@ -91,6 +92,15 @@ const refuseOrigins = (fault: OriginsError): Response =>
         ...('max' in fault && { max: fault.max }),
     });
 
+const tooLarge = (): Response =>
+    problem({
+        status: 413,
+        code: 'payload_too_large',
+        detail: `The request body is over ${MAX_ACCOUNT_BODY_BYTES} bytes.`,
+        retryable: false,
+        headers: NO_STORE,
+    });
+
 const issued = (key: string) => Response.json({ key }, { headers: NO_STORE });
 
 /** The signed-in user's name, email, limits, keys and key cap. */
@@ -153,7 +163,13 @@ export const createKey = async (request: Request): Promise<Response> => {
         return signedOut();
     }
 
-    const body: unknown = await request.json().catch(() => null);
+    const read = await readAccountBody(request);
+
+    if (!read.ok) {
+        return tooLarge();
+    }
+
+    const { body } = read;
 
     if (typeof body !== 'object' || body === null) {
         return requestInvalidProblem('Send a JSON object with a label.');
@@ -195,7 +211,13 @@ export const setKeyOrigins = async (request: Request, keyId: string): Promise<Re
         return signedOut();
     }
 
-    const body: unknown = await request.json().catch(() => null);
+    const read = await readAccountBody(request);
+
+    if (!read.ok) {
+        return tooLarge();
+    }
+
+    const { body } = read;
 
     if (typeof body !== 'object' || body === null || !('allowedOrigins' in body)) {
         return requestInvalidProblem(
