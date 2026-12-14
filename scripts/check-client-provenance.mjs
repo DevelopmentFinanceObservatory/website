@@ -1,7 +1,7 @@
 // Checks that vendor/developmentfinance-client.provenance.json says where the
 // vendored @developmentfinance/client tarball came from, and that it agrees
 // with the commit that vendored the tarball. The tarball itself records only
-// its package version, so the sdk commit and the spec-kit revision it was built
+// its package version, so the sdk commit and the apis revision it was built
 // from live in the provenance file beside it. CI runs this; it needs the full
 // git history, because it reads the subject of the last commit that touched the
 // tarball, which must name the sdk commit as "sdk <hash>", as the vendoring
@@ -80,5 +80,5 @@ if (failures.length > 0) {
     process.exit(1);
 }
 console.log(
-    `ok    ${tarball} from sdk ${provenance.sdk.commit.slice(0, 7)}, spec-kit ${provenance.spec_kit.commit.slice(0, 7)}`,
+    `ok    ${tarball} from sdk ${provenance.sdk.commit.slice(0, 7)}, apis ${provenance.spec_kit.commit.slice(0, 7)}`,
 );
