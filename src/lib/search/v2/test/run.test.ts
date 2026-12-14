@@ -1,0 +1,251 @@
+/**
+ * run.ts: the run reducer over every stream fixture in fixtures/streams.ts,
+ * the Studio route read from `interpretation` before any part, how an
+ * action's part shows in place, and the requests each action sends, checked
+ * against the contract's schemas.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { optionsHref, rowsHref } from '../datasets.ts';
+import {
+    datasetRequest,
+    definiteDatasets,
+    IDLE_RUN,
+    questionRequest,
+    routeMoveV2,
+    runReducer,
+    type RunState,
+    shownParts,
+} from '../run.ts';
+import { AnswerStreamError, readAnswerStream } from '../stream.ts';
+import type { Answer, AnswerEvent, AnswerRequest, Route } from '../types.ts';
+import {
+    answerEvents,
+    generatedAnswer,
+    generatedStreams,
+    streamFixtures,
+    type StreamFixture,
+} from './fixtures/streams.ts';
+import { assertSchema, fixtureAsk, fixtureEdit } from './runFixtures.ts';
+
+const QUESTION = 'ODA from France to Kenya';
+
+const started = (request: AnswerRequest = { question: QUESTION }): RunState =>
+    runReducer(IDLE_RUN, { type: 'start', request });
+
+/** Read `fixture`'s transcript, sending each event and the end to the
+ *  reducer as useSearchRunV2 does; every state along the way. */
+const runOver = async (fixture: StreamFixture) => {
+    let state = started();
+    const states: RunState[] = [state];
+    const body = new Response(fixture.transcript).body;
+    assert.ok(body);
+
+    try {
+        const outcome = await readAnswerStream(body, {
+            onEvent: (event) => {
+                state = runReducer(state, { type: 'event', event });
+                states.push(state);
+            },
+        });
+        state = runReducer(state, { type: 'outcome', outcome });
+    } catch (error) {
+        assert.ok(error instanceof AnswerStreamError);
+        state = runReducer(state, {
+            type: 'failed',
+            failure: { kind: 'transport', code: error.code, message: error.message },
+        });
+    }
+
+    return { state, states };
+};
+
+const allFixtures: [string, StreamFixture][] = [
+    ...Object.entries(streamFixtures),
+    ...Object.entries(generatedStreams),
+];
+
+test('runReducer: every stream fixture ends as its transcript ends', async () => {
+    for (const [name, fixture] of allFixtures) {
+        const { state, states } = await runOver(fixture);
+
+        // interpreting until `interpretation`, interpreted until the end.
+        const phases = states.map((each) => each.phase);
+        const interpretedAt = fixture.events.findIndex((e) => e.event === 'interpretation') + 1;
+        assert.ok(
+            phases.slice(0, interpretedAt).every((phase) => phase === 'interpreting'),
+            name,
+        );
+
+        switch (fixture.ends.kind) {
+            case 'answer':
+                assert.equal(state.phase, 'answered', name);
+                assert.deepEqual(state.answer, fixture.ends.answer, name);
+                assert.equal(state.failure, null, name);
+                assert.deepEqual(
+                    shownParts(state).map(({ part }) => part),
+                    fixture.ends.answer.parts,
+                    name,
+                );
+                break;
+            case 'problem':
+                assert.equal(state.phase, 'failed', name);
+                assert.deepEqual(state.failure, {
+                    kind: 'problem',
+                    problem: fixture.ends.problem,
+                    status: fixture.ends.problem.status ?? null,
+                });
+                assert.equal(state.answer, null, name);
+                break;
+            case 'cut':
+                assert.equal(state.phase, 'failed', name);
+                assert.equal(state.failure?.kind, 'transport', name);
+                assert.equal(state.failure.kind === 'transport' && state.failure.code, 'cut');
+                break;
+        }
+    }
+});
+
+test('runReducer: an error after one part keeps that part and fails the run', async () => {
+    const { state } = await runOver(streamFixtures.errorAfterOnePart);
+    assert.equal(state.phase, 'failed');
+    assert.deepEqual(
+        shownParts(state).map(({ index }) => index),
+        [0],
+    );
+});
+
+test('runReducer: a cut stream keeps every part it read', async () => {
+    const { state } = await runOver(streamFixtures.cut);
+    const parts = streamFixtures.cut.events.flatMap((e) => (e.event === 'part' ? [e.data] : []));
+    assert.deepEqual(
+        shownParts(state).map(({ part }) => part),
+        parts,
+    );
+});
+
+test('runReducer: events after the run settled change nothing', () => {
+    const answer = generatedAnswer('definite-single.definiteSingle.json');
+    let state = started();
+    for (const event of answerEvents(answer)) {
+        state = runReducer(state, { type: 'event', event });
+    }
+    const settled = state;
+    state = runReducer(state, { type: 'event', event: { event: 'part', data: answer.parts[0]! } });
+    state = runReducer(state, {
+        type: 'failed',
+        failure: { kind: 'transport', code: 'cut', message: 'late' },
+    });
+    assert.equal(state, settled);
+});
+
+/** `answer`'s events with `route` on `interpretation` and the answer, as
+ *  route 4 sends them for a question asked with `route: true`. */
+const routedEvents = (answer: Answer, route: Route): AnswerEvent[] =>
+    answerEvents({ ...answer, route }).map((event) =>
+        event.event === 'interpretation' ? { ...event, data: { ...event.data, route } } : event,
+    );
+
+for (const [mode, move] of [
+    ['offer', 'offer'],
+    ['auto', 'auto'],
+] as const) {
+    test(`Studio route ${mode}: the run's move is ${move} from interpretation, before any part`, () => {
+        const route: Route = { mode, probability: 0.82 };
+        const events = routedEvents(generatedAnswer('served-options.servedMulti.json'), route);
+        const interpretation = events.find((e) => e.event === 'interpretation');
+        assertSchema('SseInterpretation', interpretation?.data);
+
+        let state = started(questionRequest(QUESTION, { studioRouting: true }));
+        assert.equal(routeMoveV2(state.route, { guestOutOfPrompts: false }), null);
+
+        for (const event of events) {
+            state = runReducer(state, { type: 'event', event });
+            if (event.event === 'interpretation') {
+                assert.equal(state.phase, 'interpreted');
+                assert.equal(state.stream.progress, 0);
+                assert.deepEqual(state.route, route);
+                assert.equal(routeMoveV2(state.route, { guestOutOfPrompts: false }), move);
+            }
+        }
+
+        assert.equal(state.phase, 'answered');
+        assert.equal(routeMoveV2(state.route, { guestOutOfPrompts: false }), move);
+    });
+}
+
+test('routeMoveV2: a guest with no free prompt is offered Studio in place of the move', () => {
+    assert.equal(
+        routeMoveV2({ mode: 'auto', probability: 0.9 }, { guestOutOfPrompts: true }),
+        'out_of_prompts',
+    );
+    assert.equal(
+        routeMoveV2({ mode: 'offer', probability: 0.6 }, { guestOutOfPrompts: true }),
+        'offer',
+    );
+});
+
+test('a part action shows its part in place of the answer part at its index', () => {
+    const answer = generatedAnswer('multi-candidate.multiCandidate.json');
+    const described = generatedAnswer('definite-single.definiteSingle.json').parts[0]!;
+    let state = runReducer(started(), {
+        type: 'outcome',
+        outcome: { kind: 'answer', answer, state: { ...IDLE_RUN.stream } },
+    });
+
+    state = runReducer(state, { type: 'partDataset', index: 0, dataset: 'spec_x' });
+    assert.deepEqual(state.actions[0], { phase: 'loading', kind: 'dataset', dataset: 'spec_x' });
+    assert.equal(shownParts(state)[0]?.part, answer.parts[0]);
+
+    state = runReducer(state, { type: 'partAnswered', index: 0, part: described });
+    assert.deepEqual(shownParts(state)[0], { index: 0, part: described });
+    assert.deepEqual(definiteDatasets(shownParts(state).map(({ part }) => part)), [
+        described.status === 'definite' ? described.dataset.id : '',
+    ]);
+
+    // A late answer for an action no longer loading changes nothing.
+    const settled = state;
+    state = runReducer(state, {
+        type: 'partFailed',
+        index: 0,
+        failure: { kind: 'transport', code: 'network', message: 'late' },
+    });
+    assert.equal(state, settled);
+});
+
+test('an edit action records the stored dataset, then its part', () => {
+    let state = runReducer(started(), { type: 'partEdit', index: 1 });
+    state = runReducer(state, { type: 'partStored', index: 1, stored: { id: 'spec_y' } });
+    assert.deepEqual(state.actions[1], {
+        phase: 'loading',
+        kind: 'edit',
+        stored: { id: 'spec_y' },
+    });
+});
+
+test('requests: each body fits the contract', () => {
+    assertSchema('AnswerRequest', questionRequest(QUESTION, { studioRouting: false }));
+    assertSchema('AnswerRequest', questionRequest(QUESTION, { studioRouting: true }));
+    assert.deepEqual(questionRequest(QUESTION, { studioRouting: false }), { question: QUESTION });
+    assertSchema('AnswerRequest', datasetRequest('spec_169304e0963fceebb643825ae25a745c'));
+    assert.deepEqual(datasetRequest('spec_169304e0963fceebb643825ae25a745c'), {
+        base: 'spec_169304e0963fceebb643825ae25a745c',
+    });
+    assertSchema('AnswerRequest', fixtureAsk());
+    assertSchema('DatasetCreateRequest', fixtureEdit());
+});
+
+test('addresses: route 7 and route 11 take their parameters in the query', () => {
+    const options = new URL(optionsHref('spec_a', 'recipient', 'tok/1'), 'https://x');
+    assert.equal(options.pathname, '/v2/datasets/spec_a/options');
+    assert.deepEqual(Object.fromEntries(options.searchParams), {
+        role: 'recipient',
+        page_token: 'tok/1',
+    });
+    assert.equal(new URL(optionsHref('spec_a', 'source'), 'https://x').search, '?role=source');
+
+    const rows = new URL(rowsHref('spec_a', 'cv_b'), 'https://x');
+    assert.equal(rows.pathname, '/v2/datasets/spec_a/versions/cv_b/data');
+    assert.deepEqual(Object.fromEntries(rows.searchParams), { format: 'json', page_size: '500' });
+});

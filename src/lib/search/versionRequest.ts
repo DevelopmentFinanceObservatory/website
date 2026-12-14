@@ -37,7 +37,7 @@ export type VersionFile = {
 };
 
 /** The members of a version's facts this module reads. */
-type VersionFacts = { id: string; dataset?: string; files?: Record<string, VersionFile> };
+export type VersionFacts = { id: string; dataset?: string; files?: Record<string, VersionFile> };
 
 /** The download a version request ends in: the version, the file chosen,
  *  and whether that file is the bundle. */
@@ -147,6 +147,21 @@ const reportProgress = (job: Job, onProgress: RequestVersionOptions['onProgress'
 export async function requestVersionFile(
     specId: string,
     choice: { format: string; bundle: boolean },
+    options: RequestVersionOptions = {},
+): Promise<VersionDownload> {
+    const facts = await requestVersionFacts(specId, options);
+
+    return download(facts, choice, facts.id);
+}
+
+/**
+ * Requests the latest version of dataset `specId` and resolves to its facts,
+ * read from the job's result when the build ran past the wait. A refusal at
+ * any step throws a `VersionPathError`, and an abort of `signal` an
+ * `AbortError`.
+ */
+export async function requestVersionFacts(
+    specId: string,
     {
         base = '',
         signal,
@@ -156,7 +171,7 @@ export async function requestVersionFile(
         now = Date.now,
         deadlineMs = JOB_DEADLINE_MS,
     }: RequestVersionOptions = {},
-): Promise<VersionDownload> {
+): Promise<VersionFacts> {
     const requested = await fetchImpl(
         `${base}/v2/datasets/${encodeURIComponent(specId)}/versions`,
         {
@@ -174,9 +189,7 @@ export async function requestVersionFile(
             throw refusal(body, requested.status);
         }
 
-        const facts = body as VersionFacts;
-
-        return download(facts, choice, facts.id);
+        return body as VersionFacts;
     }
 
     let job = body as Job;
@@ -240,5 +253,5 @@ export async function requestVersionFile(
         throw refusal(facts, factsRead.status);
     }
 
-    return download(facts, choice, facts.id ?? job.result?.version ?? '');
+    return { ...facts, id: facts.id ?? job.result?.version ?? '' };
 }
