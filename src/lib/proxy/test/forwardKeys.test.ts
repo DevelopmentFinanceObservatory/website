@@ -179,6 +179,8 @@ const VALID: KeyVerdict = {
     accountDailyLimit: null,
     dailyLimit: null,
     expiresAt: null,
+    keyKind: 'secret',
+    allowedOrigins: [],
 };
 
 // The usage lines forward() writes, kept off the test output.

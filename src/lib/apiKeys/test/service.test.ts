@@ -139,10 +139,12 @@ test('API key service', async (t) => {
         const row = await rowOf(made.id);
 
         assert.deepEqual(Object.keys(listed[0]!).sort(), [
+            'allowedOrigins',
             'capUsedToday',
             'createdAt',
             'dailyCap',
             'id',
+            'kind',
             'lastRequest',
             'name',
             'start',
@@ -691,6 +693,166 @@ test('API key service', async (t) => {
         await service.adminDelete('ops@example.org', 'no-such-key');
         await service.adminSetLimit('ops@example.org', 'nobody@x.example', 9);
         assert.equal(lines.length, count);
+    });
+
+    await t.test(
+        'a publishable key takes the dfo_p_ prefix, its origins, and verifies as publishable',
+        async () => {
+            const pia = await account('pia@origins.example');
+            const made = await service.createOwn(pia, 'site', {
+                kind: 'publishable',
+                allowedOrigins: ['https://Example.org/', 'http://localhost:3000'],
+            });
+
+            assert.ok(made.ok);
+            assert.match(made.key, /^dfo_p_[A-Za-z]{32}[0-9A-Za-z]{14}$/);
+
+            const origins = ['https://example.org', 'http://localhost:3000'];
+            const row = await rowOf(made.id);
+
+            assert.equal(row?.prefix, 'dfo_p_');
+            assert.deepEqual(row?.allowedOrigins, origins);
+
+            const [listed] = await service.listOwn(await as(pia));
+
+            assert.equal(listed?.kind, 'publishable');
+            assert.deepEqual(listed?.allowedOrigins, origins);
+
+            const verdict = await createKeyVerifier(db).verify(made.key);
+
+            assert.equal(verdict.kind === 'valid' && verdict.keyKind, 'publishable');
+            assert.deepEqual(verdict.kind === 'valid' && verdict.allowedOrigins, origins);
+            assert.deepEqual(lines.at(-1), {
+                message: 'api key created',
+                by: 'owner',
+                keyId: made.id,
+                accountId: pia,
+                kind: 'publishable',
+                origins,
+            });
+
+            const secret = await service.createOwn(pia, 'server');
+
+            assert.ok(secret.ok);
+            assert.equal((await rowOf(secret.id))?.prefix, API_KEY_PREFIX);
+            assert.deepEqual((await rowOf(secret.id))?.allowedOrigins, []);
+        },
+    );
+
+    await t.test('origins that do not fit the kind are refused and make no key', async () => {
+        const quin = await account('quin@origins.example');
+
+        for (const [options, expected] of [
+            [{ kind: 'publishable' }, { reason: 'origins_invalid', error: 'not_a_list' }],
+            [
+                { kind: 'publishable', allowedOrigins: [] },
+                { reason: 'origins_invalid', error: 'empty' },
+            ],
+            [
+                { kind: 'publishable', allowedOrigins: ['http://example.org'] },
+                { reason: 'origins_invalid', error: 'invalid', origin: 'http://example.org' },
+            ],
+            [
+                { kind: 'secret', allowedOrigins: ['https://example.org'] },
+                { reason: 'secret_key_origins' },
+            ],
+        ] as const) {
+            assert.deepEqual(await service.createOwn(quin, 'site', options), {
+                ok: false,
+                ...expected,
+            });
+            assert.deepEqual(
+                await service.adminCreate(
+                    'ops@example.org',
+                    'quin@origins.example',
+                    'site',
+                    options,
+                ),
+                { ok: false, ...expected },
+            );
+        }
+
+        assert.deepEqual(await service.listOwn(await as(quin)), []);
+    });
+
+    await t.test("origins are set on one's own publishable key, and by an operator", async () => {
+        const rae = await account('rio@origins.example');
+        const other = await account('sol@origins.example');
+        const made = await service.createOwn(rae, 'site', {
+            kind: 'publishable',
+            allowedOrigins: ['https://a.example'],
+        });
+        const secret = await service.createOwn(rae, 'server');
+
+        assert.ok(made.ok && secret.ok);
+        assert.deepEqual(
+            await service.setOwnOrigins(rae, made.id, ['https://B.example', 'https://c.example']),
+            { ok: true, origins: ['https://b.example', 'https://c.example'] },
+        );
+        assert.deepEqual((await rowOf(made.id))?.allowedOrigins, [
+            'https://b.example',
+            'https://c.example',
+        ]);
+        assert.deepEqual(lines.at(-1), {
+            message: 'api key origins set',
+            by: 'owner',
+            keyId: made.id,
+            accountId: rae,
+            origins: ['https://b.example', 'https://c.example'],
+        });
+
+        const count = lines.length;
+
+        // Another account's key reads as not there; a secret key takes none;
+        // a bad list changes nothing.
+        assert.deepEqual(await service.setOwnOrigins(other, made.id, ['https://x.example']), {
+            ok: false,
+            reason: 'not_found',
+        });
+        assert.deepEqual(await service.setOwnOrigins(rae, secret.id, ['https://x.example']), {
+            ok: false,
+            reason: 'secret_key',
+        });
+        assert.deepEqual(
+            await service.setOwnOrigins(rae, made.id, ['https://x.example', 'https://X.example/']),
+            {
+                ok: false,
+                reason: 'origins_invalid',
+                error: 'duplicate',
+                origin: 'https://X.example/',
+            },
+        );
+        assert.deepEqual(await service.setOwnOrigins(rae, made.id, []), {
+            ok: false,
+            reason: 'origins_invalid',
+            error: 'empty',
+        });
+        assert.equal(lines.length, count);
+        assert.deepEqual((await rowOf(made.id))?.allowedOrigins, [
+            'https://b.example',
+            'https://c.example',
+        ]);
+
+        assert.deepEqual(
+            await service.adminSetOrigins('ops@example.org', made.id, ['https://d.example']),
+            { ok: true, origins: ['https://d.example'] },
+        );
+        assert.deepEqual(lines.at(-1), {
+            message: 'api key admin',
+            action: 'set-origins',
+            actor: 'ops@example.org',
+            keyId: made.id,
+            accountId: rae,
+            origins: ['https://d.example'],
+        });
+        assert.deepEqual(
+            await service.adminSetOrigins('ops@example.org', 'no-such-key', ['https://d.example']),
+            { ok: false, reason: 'not_found' },
+        );
+        assert.deepEqual(
+            await service.adminSetOrigins('ops@example.org', secret.id, ['https://d.example']),
+            { ok: false, reason: 'secret_key' },
+        );
     });
 
     await t.test('deleting an account deletes its keys', async () => {

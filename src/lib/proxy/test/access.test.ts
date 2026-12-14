@@ -43,6 +43,8 @@ const VALID: ValidKey = {
     accountDailyLimit: null,
     dailyLimit: null,
     expiresAt: null,
+    keyKind: 'secret',
+    allowedOrigins: [],
 };
 
 // 30 s before 00:00 UTC, so a minute's window and a day's both end in 30 s.
@@ -927,4 +929,143 @@ test('no daily count runs for a caller that opts out, a 0 allowance, mcp or pin'
             name,
         );
     }
+});
+
+const PUBLISHABLE_KEY = signKey(`dfo_p_${'p'.repeat(32)}`, [SECRET]);
+const PAGE = 'https://charts.example.org';
+const PUBLISHABLE: ValidKey = {
+    ...VALID,
+    keyId: 'key-p',
+    keyKind: 'publishable',
+    allowedOrigins: [PAGE],
+};
+
+test('a publishable key with no Origin is a 403 origin_not_allowed with no lookup and no count', async () => {
+    const { calls, deps } = world({ answer: PUBLISHABLE });
+    const access = await decide(deps, { authorization: `Bearer ${PUBLISHABLE_KEY}` });
+
+    assert.equal(access.refusal?.status, 403);
+    assert.equal((await access.refusal!.json()).code, 'origin_not_allowed');
+    assert.equal(access.outcome, 'origin_not_allowed');
+    assert.equal(access.keyedOrigin, undefined);
+    assert.deepEqual(calls, []);
+});
+
+for (const cached of [true, false]) {
+    test(`a publishable key from an origin it does not list is a 403 before any count (cached ${cached})`, async () => {
+        const { calls, deps } = world({ answer: PUBLISHABLE, cached });
+        const access = await decide(deps, {
+            authorization: `Bearer ${PUBLISHABLE_KEY}`,
+            origin: 'https://elsewhere.example.com',
+        });
+
+        assert.equal(access.refusal?.status, 403);
+        assert.equal((await access.refusal!.json()).code, 'origin_not_allowed');
+        assert.equal(access.outcome, 'origin_not_allowed');
+        assert.equal(access.keyedOrigin, 'https://elsewhere.example.com');
+        assert.equal(access.verdict, undefined);
+        assert.deepEqual(calls, cached ? ['cache'] : ['cache', 'lookup']);
+    });
+}
+
+test('a publishable key from a listed origin is counted as a secret key is, and names the origin', async () => {
+    const { calls, deps } = world({ answer: PUBLISHABLE });
+    const access = await decide(deps, { 'x-api-key': PUBLISHABLE_KEY, origin: PAGE });
+
+    assert.equal(access.refusal, undefined);
+    assert.equal(access.outcome, 'allowed');
+    assert.equal(access.keyedOrigin, PAGE);
+    assert.deepEqual(calls, [
+        'cache',
+        'lookup',
+        'account:api:acct-1:600',
+        'daily:apiday:user:acct-1:1000',
+    ]);
+});
+
+test("a publishable key's 401 and 429 name the origin, so the page can read them", async () => {
+    const limited = world({ answer: PUBLISHABLE, cached: true, accountUsed: 600 });
+    const refused = await decide(limited.deps, { 'x-api-key': PUBLISHABLE_KEY, origin: PAGE });
+
+    assert.equal(refused.refusal?.status, 429);
+    assert.equal(refused.keyedOrigin, PAGE);
+
+    const invalid = world({ answer: { kind: 'invalid' } });
+    const unknown = await decide(invalid.deps, { 'x-api-key': PUBLISHABLE_KEY, origin: PAGE });
+
+    assert.equal(unknown.refusal?.status, 401);
+    assert.equal(unknown.keyedOrigin, PAGE);
+});
+
+test('a key header other than a publishable key, from a foreign page, is a 403 before any lookup or count', async () => {
+    for (const headers of [
+        { 'x-api-key': KEY },
+        { authorization: 'Bearer not-one-of-ours' },
+        { authorization: `Bearer ${KEY}`, 'x-api-key': PUBLISHABLE_KEY },
+    ] as Record<string, string>[]) {
+        const { calls, deps } = world({ cached: true });
+        const access = await decide(deps, {
+            ...headers,
+            origin: 'https://elsewhere.example.com',
+            'sec-fetch-mode': 'cors',
+        });
+
+        assert.equal(access.refusal?.status, 403);
+        assert.equal((await access.refusal!.json()).code, 'origin_not_allowed');
+        assert.equal(access.keyedOrigin, undefined);
+        assert.deepEqual(calls, []);
+    }
+
+    // From a DFO origin, this site's own pages, a server, or a server that
+    // forwards a page's Origin (no Sec-Fetch-Mode), a secret key is counted as before.
+    process.env.BETTER_AUTH_URL = 'https://site.example';
+
+    for (const origin of [
+        { origin: 'https://developmentfinance.org', 'sec-fetch-mode': 'cors' },
+        { origin: 'https://site.example', 'sec-fetch-mode': 'cors' },
+        { origin: 'https://elsewhere.example.com' },
+        {},
+    ] as Record<string, string>[]) {
+        const { calls, deps } = world({ cached: true });
+        const access = await decide(deps, { 'x-api-key': KEY, ...origin });
+
+        assert.equal(access.refusal, undefined);
+        assert.deepEqual(calls, [
+            'cache',
+            'account:api:acct-1:600',
+            'daily:apiday:user:acct-1:1000',
+        ]);
+    }
+
+    delete process.env.BETTER_AUTH_URL;
+});
+
+test('a foreign Origin is foreign whatever host headers the call sends', async () => {
+    process.env.BETTER_AUTH_URL = 'https://site.example';
+
+    try {
+        const { calls, deps } = world({ cached: true });
+        const access = await decide(deps, {
+            'x-api-key': KEY,
+            origin: 'https://elsewhere.example.com',
+            host: 'elsewhere.example.com',
+            'x-forwarded-host': 'elsewhere.example.com',
+            'sec-fetch-mode': 'cors',
+        });
+
+        assert.equal(access.refusal?.status, 403);
+        assert.deepEqual(calls, []);
+    } finally {
+        delete process.env.BETTER_AUTH_URL;
+    }
+});
+
+test('a publishable key the store cannot check is a retryable refusal, echoed, with no count', async () => {
+    const { calls, deps } = world({ answer: { kind: 'unavailable' } });
+    const access = await decide(deps, { 'x-api-key': PUBLISHABLE_KEY, origin: PAGE });
+
+    assert.equal(access.refusal?.status, 502);
+    assert.equal((await access.refusal!.json()).retryable, true);
+    assert.equal(access.keyedOrigin, PAGE);
+    assert.deepEqual(calls, ['cache', 'lookup']);
 });

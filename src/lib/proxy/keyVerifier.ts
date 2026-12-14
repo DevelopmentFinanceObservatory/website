@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { apikey, user } from '../../../db/schema.ts';
+import { type KeyKind, keyKindOf } from '../auth/keyTag.ts';
 import { hasKeyPrefix } from './apiKey.ts';
 
 /**
@@ -20,7 +21,9 @@ import { hasKeyPrefix } from './apiKey.ts';
  *   valid        the key's public id, its account, the account's own
  *                per-minute limit and daily quota (each null for the
  *                deployment default), the key's own daily cap (null for
- *                none) and when the key expires
+ *                none), when the key expires, its kind (from its signed
+ *                prefix, `dfo_k_` secret or `dfo_p_` publishable) and the
+ *                origins a publishable key is honoured from
  *   invalid      no such key, disabled, or expired
  *   unavailable  the read threw or timed out; the proxy fails open
  *
@@ -55,6 +58,12 @@ export type KeyVerdict =
           // The key's own cap on API calls per UTC day, or null for none.
           dailyLimit: number | null;
           expiresAt: Date | null;
+          // The kind the key's prefix names. Named apart from `kind`, the
+          // verdict's own tag.
+          keyKind: KeyKind;
+          // The origins a publishable key is honoured from
+          // (src/lib/apiKeys/origins); empty for a secret key.
+          allowedOrigins: readonly string[];
       }
     | { kind: 'invalid' }
     | { kind: 'unavailable' };
@@ -97,6 +106,7 @@ type Row = {
     apiRateLimit: number | null;
     apiDailyLimit: number | null;
     dailyLimit: number | null;
+    allowedOrigins: string[];
 };
 
 type Entry = { verdict: KeyVerdict; until: number };
@@ -215,7 +225,7 @@ export const createKeyVerifier = (
         })();
     };
 
-    const read = async (hash: string): Promise<KeyVerdict> => {
+    const read = async (hash: string, keyKind: KeyKind): Promise<KeyVerdict> => {
         let rows: Row[];
 
         try {
@@ -228,6 +238,7 @@ export const createKeyVerifier = (
                     apiRateLimit: user.apiRateLimit,
                     apiDailyLimit: user.apiDailyLimit,
                     dailyLimit: apikey.dailyLimit,
+                    allowedOrigins: apikey.allowedOrigins,
                 })
                 .from(apikey)
                 .innerJoin(user, eq(user.id, apikey.referenceId))
@@ -256,6 +267,8 @@ export const createKeyVerifier = (
             accountDailyLimit: ownLimit(row.apiDailyLimit),
             dailyLimit: ownLimit(row.dailyLimit),
             expiresAt: row.expiresAt,
+            keyKind,
+            allowedOrigins: row.allowedOrigins,
         };
 
         valid.set(hash, verdict, Math.min(at + validMs, row.expiresAt?.getTime() ?? Infinity));
@@ -278,8 +291,10 @@ export const createKeyVerifier = (
             return verdict?.kind === 'valid' ? verdict : undefined;
         },
         async verify(key) {
+            const keyKind = keyKindOf(key);
+
             // Nothing of ours is shaped otherwise, so there is nothing to look up.
-            if (!hasKeyPrefix(key)) {
+            if (!hasKeyPrefix(key) || !keyKind) {
                 return { kind: 'invalid' };
             }
 
@@ -293,7 +308,7 @@ export const createKeyVerifier = (
             let pending = reading.get(hash);
 
             if (!pending) {
-                pending = read(hash).finally(() => reading.delete(hash));
+                pending = read(hash, keyKind).finally(() => reading.delete(hash));
                 reading.set(hash, pending);
             }
 

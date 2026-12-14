@@ -17,6 +17,15 @@ import {
     type AccessDeps,
 } from './access';
 import { API_KEY_HEADER, carriesKey } from './apiKey';
+import {
+    applyKeyedCors,
+    carriesKeyHeader,
+    dropCors,
+    isForeignPage,
+    isPreflightRequest,
+    keyedPreflight,
+    withKeyedCors,
+} from './cors';
 import { accountCaller, limiterKeyFor, setApisCaller, setCaller, trustedHops } from './caller';
 import {
     clientResponseHeaders,
@@ -72,6 +81,12 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * allowance of its address, apart from the call it clears, with no key,
  * visitor or daily count. On /mcp and on the Studio route a key is ignored: the call is anonymous and counted by
  * address. The key is never forwarded, on any route, in any header or scheme.
+ * On the 'api' and 'datasets' surfaces, while keys are on, a preflight for a
+ * key header is answered here for any origin, counted on 'preflight' and
+ * logged (`gateway.keyed_preflight`), and a call with a
+ * publishable key from an allowed origin, or its refusal, echoes the origin
+ * (src/lib/proxy/cors); a publishable key from any other origin, or with no
+ * Origin, is a 403 counted nowhere (src/lib/proxy/access).
  * dfo-apis gets no caller Authorization at all. A call is forwarded with its
  * method, query, body, content headers, user-agent, x-dfo-client and every
  * mcp-* header (src/lib/proxy/headers), and the upstream's response streamed back: SSE
@@ -174,9 +189,17 @@ export const accessDeps: AccessDeps = {
     defaultDailyLimit: ACCOUNT_DAILY_LIMIT,
 };
 
+// The longest Origin a usage line carries.
+const MAX_LOGGED_ORIGIN = 300;
+
 // One structured line per call that carried a key. The key's public id and
-// the account are named; the key and its hash never are.
-const logKeyUse = (surface: Surface | undefined, { identity, outcome }: Access): void => {
+// the account are named; the key and its hash never are. An origin refusal
+// names the Origin it refused, null when the call sent none.
+const logKeyUse = (
+    surface: Surface | undefined,
+    { identity, outcome }: Access,
+    headers: Headers,
+): void => {
     if (!outcome) {
         return;
     }
@@ -189,6 +212,9 @@ const logKeyUse = (surface: Surface | undefined, { identity, outcome }: Access):
             outcome,
             keyId: identity.kind === 'keyed' ? identity.keyId : null,
             accountId: identity.kind === 'keyed' ? identity.accountId : null,
+            ...(outcome === 'origin_not_allowed'
+                ? { origin: headers.get('origin')?.slice(0, MAX_LOGGED_ORIGIN) ?? null }
+                : {}),
         }),
     );
 };
@@ -317,6 +343,35 @@ const withTier = (refusal: Response, { tier }: Access): Response => {
     });
 };
 
+/** `answer` with its Access-Control-* headers dropped. */
+const withoutCors = (answer: Response): Response => {
+    const headers = new Headers(answer.headers);
+
+    dropCors(headers);
+
+    return new Response(answer.body, {
+        status: answer.status,
+        statusText: answer.statusText,
+        headers,
+    });
+};
+
+// One line per preflight for a key header the proxy answers, so pages using
+// publishable keys show in the logs by origin.
+const logKeyedPreflight = (req: NextRequest): void => {
+    const origin = req.headers.get('origin');
+
+    console.log(
+        JSON.stringify({
+            severity: 'INFO',
+            message: 'gateway.keyed_preflight',
+            path: new URL(req.url).pathname,
+            origin_host: origin !== null && URL.canParse(origin) ? new URL(origin).host : null,
+            method: req.headers.get('access-control-request-method'),
+        }),
+    );
+};
+
 /** `answer`, which the proxy made itself, with PUBLIC_READ_CORS added. */
 const withPublicCors = (answer: Response): Response => {
     const headers = new Headers(answer.headers);
@@ -394,23 +449,18 @@ export const cacheForCaller = (request: Headers, response: Headers): boolean => 
  * Cache-Control itself and then applies the rule (cacheForCaller).
  */
 export const relay = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
-    // An answer the proxy makes itself, rather than relays.
-    const own = (answer: Response): Response =>
-        options.publicRead ? withPublicCors(answer) : answer;
     // A CORS preflight (an OPTIONS that carries both Origin and
     // Access-Control-Request-Method) spends the 'preflight' allowance, so it
     // cannot spend the last call of the allowance of the read it clears, and it
     // goes upstream with no body. Any other OPTIONS counts on its surface and
     // is forwarded as it came.
-    const isPreflight =
-        req.method === 'OPTIONS' &&
-        req.headers.has('origin') &&
-        req.headers.has('access-control-request-method');
+    const isPreflight = isPreflightRequest(req.method, req.headers);
     const surface: Surface | undefined =
         options.surface !== undefined && isPreflight ? 'preflight' : options.surface;
     // Who the caller is and whether it is within its allowance, decided once.
     const honorsKeys = options.counted === undefined && surfaceHonorsKeys(surface);
     const keysOn = keysEnabled();
+
     const access: Access =
         options.counted ??
         (await decideAccess(accessDeps, {
@@ -421,10 +471,43 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
             daily: true,
         }));
 
-    logKeyUse(surface, access);
+    logKeyUse(surface, access, req.headers);
+
+    const { keyedOrigin } = access;
+    // A foreign page's call with a key header that is not a publishable key
+    // from a listed origin: no answer to it carries CORS (src/lib/proxy/cors).
+    const corsWithheld =
+        keyedOrigin === undefined &&
+        surfaceHonorsKeys(options.surface) &&
+        carriesKeyHeader(req.headers) &&
+        isForeignPage(req.headers);
+    // An answer the proxy makes itself, rather than relays.
+    const own = (answer: Response): Response => {
+        const labelled = options.publicRead ? withPublicCors(answer) : answer;
+
+        if (keyedOrigin !== undefined) {
+            return withKeyedCors(labelled, keyedOrigin);
+        }
+
+        return corsWithheld ? withoutCors(labelled) : labelled;
+    };
 
     if (access.refusal) {
         return own(access.refusal);
+    }
+
+    // A preflight for a key header, on a route that would honour the key, is
+    // answered here once counted (src/lib/proxy/cors); any other goes on as
+    // before.
+    const keyed =
+        isPreflight && options.counted === undefined && surfaceHonorsKeys(options.surface) && keysOn
+            ? keyedPreflight(req.method, req.headers)
+            : undefined;
+
+    if (keyed) {
+        logKeyedPreflight(req);
+
+        return keyed;
     }
 
     const limitHeaders = limitHeadersOf(access);
@@ -518,6 +601,12 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         new Headers({ 'Cache-Control': 'no-cache', ...limitHeaders }),
         options.pass?.response,
     );
+
+    if (keyedOrigin !== undefined) {
+        applyKeyedCors(out, keyedOrigin);
+    } else if (corsWithheld) {
+        dropCors(out);
+    }
 
     let body: ReadableStream<Uint8Array> | null = upstream.body;
 

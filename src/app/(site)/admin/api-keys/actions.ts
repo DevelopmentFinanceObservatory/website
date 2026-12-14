@@ -2,7 +2,9 @@
 
 import { revalidatePath } from 'next/cache';
 
+import { originsErrorText } from '@/lib/apiKeys/originLines';
 import { keyService, requireAdmin } from '@/lib/apiKeys/server';
+import type { CreateResult, SetOriginsResult } from '@/lib/apiKeys/service';
 import {
     limitNotice,
     parseDailyLimitInput,
@@ -33,10 +35,23 @@ const REFUSALS = {
     name_taken: 'That account already has a key with that name.',
     cap_reached: 'That account holds as many keys as it may.',
     no_such_account: 'No account has that email.',
-    keys_unavailable:
-        'No key can be made while API_KEY_TAG_SECRETS is not set.',
+    keys_unavailable: 'No key can be made while API_KEY_TAG_SECRETS is not set.',
     not_found: 'That key was not found.',
+    secret_key_origins: 'A secret key takes no origins.',
 } as const;
+
+type Refused<T> = Exclude<T, { ok: true }>;
+
+const refusalOf = (result: Refused<CreateResult> | Refused<SetOriginsResult>): string => {
+    switch (result.reason) {
+        case 'origins_invalid':
+            return originsErrorText(result);
+        case 'secret_key':
+            return REFUSALS.secret_key_origins;
+        default:
+            return REFUSALS[result.reason];
+    }
+};
 
 const LIMIT_INVALID = 'Enter a positive whole number, or leave it empty for the default.';
 
@@ -62,8 +77,16 @@ export const adminLoadKeys = async (userId: unknown): Promise<AdminAccountKeys |
     }
 };
 
-/** Creates a key for the account with the given email and answers with it, once. */
-export const adminCreateKey = async (email: unknown, label: unknown): Promise<AdminKeyResult> => {
+/**
+ * Creates a key for the account with the given email and answers with it,
+ * once: a secret key, or a publishable key honoured from `allowedOrigins`.
+ */
+export const adminCreateKey = async (
+    email: unknown,
+    label: unknown,
+    kind: unknown,
+    allowedOrigins: unknown,
+): Promise<AdminKeyResult> => {
     const admin = await requireAdmin();
     const address = parseEmailInput(email);
 
@@ -71,10 +94,17 @@ export const adminCreateKey = async (email: unknown, label: unknown): Promise<Ad
         return { ok: false, error: 'That account has no valid email address.' };
     }
 
-    const result = await keyService.adminCreate(admin.email, address, label);
+    if (kind !== 'secret' && kind !== 'publishable') {
+        return { ok: false, error: 'Choose a secret or a publishable key.' };
+    }
+
+    const result = await keyService.adminCreate(admin.email, address, label, {
+        kind,
+        allowedOrigins: kind === 'publishable' ? allowedOrigins : undefined,
+    });
 
     if (!result.ok) {
-        return { ok: false, error: REFUSALS[result.reason] };
+        return { ok: false, error: refusalOf(result) };
     }
 
     revalidatePath(PATH);
@@ -93,6 +123,28 @@ export const adminDeleteKey = async (keyId: unknown): Promise<AdminDoneResult> =
     revalidatePath(PATH);
 
     return { ok: true };
+};
+
+/** Replaces a publishable key's origins. */
+export const adminSetKeyOrigins = async (
+    keyId: unknown,
+    origins: unknown,
+): Promise<AdminDoneResult> => {
+    const admin = await requireAdmin();
+
+    if (typeof keyId !== 'string') {
+        return { ok: false, error: REFUSALS.not_found };
+    }
+
+    const result = await keyService.adminSetOrigins(admin.email, keyId, origins);
+
+    if (!result.ok) {
+        return { ok: false, error: refusalOf(result) };
+    }
+
+    revalidatePath(PATH);
+
+    return { ok: true, message: 'Saved. A change takes up to a minute to apply.' };
 };
 
 /** Sets a key's own daily cap, or clears it (empty text) so the key spends only its account's quota. */

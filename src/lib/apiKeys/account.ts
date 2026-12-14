@@ -5,6 +5,10 @@ import { keysEnabled } from '@/lib/proxy/keysSwitch';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 
 import type { ApiKeysData, KeyView } from '@/components/organisms/ApiKeys/state';
+import type { KeyKind } from '@/lib/auth/keyTag';
+import { MAX_ACCOUNT_BODY_BYTES, readAccountBody } from './accountBody';
+import { originsErrorText } from './originLines';
+import type { OriginsError } from './origins';
 import { keyService } from './server';
 import { refuseCrossOrigin } from './sameOrigin';
 import { maxKeysPerAccount } from './settings';
@@ -29,6 +33,19 @@ const refuse = (status: 401 | 403 | 404, code: string, detail: string): Response
 
 const signedOut = () => refuse(401, 'unauthorized', SIGNED_OUT);
 const notFound = () => refuse(404, 'not_found', NOT_FOUND);
+
+// An origins refusal points at the body's list. The parser's fault and the
+// entry at fault (`error`, `origin`, `max`) ride along for callers that are
+// not the panel, which checks each line itself before it sends.
+const originsRefusal = (detail: string, fault?: Record<string, unknown>): Response =>
+    problem({
+        status: 400,
+        code: 'request_invalid',
+        detail,
+        retryable: false,
+        extra: { ...fault, pointer: '/allowedOrigins' },
+        headers: NO_STORE,
+    });
 
 const REFUSALS = {
     label_invalid: () =>
@@ -56,6 +73,7 @@ const REFUSALS = {
             'You have as many keys as you may hold. Delete one to make another.',
         ),
     no_such_account: () => refuse(404, 'not_found', 'That account was not found.'),
+    secret_key_origins: () => originsRefusal('A secret key takes no origins.'),
     keys_unavailable: () =>
         problem({
             status: 503,
@@ -65,6 +83,23 @@ const REFUSALS = {
             headers: NO_STORE,
         }),
 } as const;
+
+// The parser's fault alone: a service result also carries `ok` and `reason`.
+const refuseOrigins = (fault: OriginsError): Response =>
+    originsRefusal(originsErrorText(fault), {
+        error: fault.error,
+        ...('origin' in fault && { origin: fault.origin }),
+        ...('max' in fault && { max: fault.max }),
+    });
+
+const tooLarge = (): Response =>
+    problem({
+        status: 413,
+        code: 'payload_too_large',
+        detail: `The request body is over ${MAX_ACCOUNT_BODY_BYTES} bytes.`,
+        retryable: false,
+        headers: NO_STORE,
+    });
 
 const issued = (key: string) => Response.json({ key }, { headers: NO_STORE });
 
@@ -96,6 +131,8 @@ export const listKeys = async (request: Request): Promise<Response> => {
             lastRequest: key.lastRequest?.toISOString() ?? null,
             dailyCap: key.dailyCap,
             capUsedToday: key.capUsedToday,
+            kind: key.kind,
+            allowedOrigins: key.allowedOrigins,
         })),
         maxKeys: maxKeysPerAccount(process.env.API_KEYS_MAX_PER_ACCOUNT),
         keysEnabled: keysEnabled(),
@@ -104,7 +141,15 @@ export const listKeys = async (request: Request): Promise<Response> => {
     return Response.json(data, { headers: NO_STORE });
 };
 
-/** Creates a key for the signed-in user from the body's `label` and answers with it, once. */
+const KINDS: readonly unknown[] = ['secret', 'publishable'] satisfies KeyKind[];
+
+const isKind = (value: unknown): value is KeyKind => KINDS.includes(value);
+
+/**
+ * Creates a key for the signed-in user from the body's `label`, `kind`
+ * (`secret` by default, or `publishable`) and, for a publishable key,
+ * `allowedOrigins`, and answers with it, once.
+ */
 export const createKey = async (request: Request): Promise<Response> => {
     const crossOrigin = refuseCrossOrigin(request);
 
@@ -118,15 +163,84 @@ export const createKey = async (request: Request): Promise<Response> => {
         return signedOut();
     }
 
-    const body: unknown = await request.json().catch(() => null);
+    const read = await readAccountBody(request);
+
+    if (!read.ok) {
+        return tooLarge();
+    }
+
+    const { body } = read;
 
     if (typeof body !== 'object' || body === null) {
         return requestInvalidProblem('Send a JSON object with a label.');
     }
 
-    const result = await keyService.createOwn(user.id, 'label' in body ? body.label : undefined);
+    const kind = 'kind' in body ? body.kind : 'secret';
 
-    return result.ok ? issued(result.key) : REFUSALS[result.reason]();
+    if (!isKind(kind)) {
+        return requestInvalidProblem('Give kind as secret or publishable.', '/kind', NO_STORE);
+    }
+
+    const result = await keyService.createOwn(user.id, 'label' in body ? body.label : undefined, {
+        kind,
+        allowedOrigins: 'allowedOrigins' in body ? body.allowedOrigins : undefined,
+    });
+
+    if (result.ok) {
+        return issued(result.key);
+    }
+
+    return result.reason === 'origins_invalid' ? refuseOrigins(result) : REFUSALS[result.reason]();
+};
+
+/**
+ * Replaces the origins of one of the signed-in user's publishable keys with
+ * the body's `allowedOrigins` and answers with them as stored. Another
+ * account's key is "not found"; a secret key takes no origins.
+ */
+export const setKeyOrigins = async (request: Request, keyId: string): Promise<Response> => {
+    const crossOrigin = refuseCrossOrigin(request);
+
+    if (crossOrigin) {
+        return crossOrigin;
+    }
+
+    const user = await getUser();
+
+    if (!user) {
+        return signedOut();
+    }
+
+    const read = await readAccountBody(request);
+
+    if (!read.ok) {
+        return tooLarge();
+    }
+
+    const { body } = read;
+
+    if (typeof body !== 'object' || body === null || !('allowedOrigins' in body)) {
+        return requestInvalidProblem(
+            'Send a JSON object with allowedOrigins.',
+            '/allowedOrigins',
+            NO_STORE,
+        );
+    }
+
+    const result = await keyService.setOwnOrigins(user.id, keyId, body.allowedOrigins);
+
+    if (result.ok) {
+        return Response.json({ allowedOrigins: result.origins }, { headers: NO_STORE });
+    }
+
+    switch (result.reason) {
+        case 'not_found':
+            return notFound();
+        case 'secret_key':
+            return REFUSALS.secret_key_origins();
+        case 'origins_invalid':
+            return refuseOrigins(result);
+    }
 };
 
 /** Deletes one of the signed-in user's keys. Another account's is "not found". */

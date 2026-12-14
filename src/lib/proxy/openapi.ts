@@ -198,7 +198,7 @@ const KEY_SECURITY_SCHEMES = {
         type: 'http',
         scheme: 'bearer',
         description:
-            'An optional API key, `dfo_k_…`, as `Authorization: Bearer <key>`. Calls without a key are counted by address; a call with a valid key is counted against its account, and one with an invalid key is refused with 401.',
+            'An optional API key as `Authorization: Bearer <key>`: a secret key, `dfo_k_…`, for servers, or a publishable key, `dfo_p_…`, for web pages on the origins its owner listed. Calls without a key are counted by address; a call with a valid key is counted against its account, one with an invalid key is refused with 401, and one with a publishable key from another origin, or with no Origin header, is refused with 403.',
     },
     ApiKeyHeader: {
         type: 'apiKey',

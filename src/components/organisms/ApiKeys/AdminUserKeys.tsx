@@ -6,11 +6,13 @@ import styles from './AdminApiKeys.module.scss';
 import AdminKeyRow from './AdminKeyRow';
 import AdminLimitInput from './AdminLimitInput';
 import type { AdminAccountKeys, AdminActions, AdminRevealedKey, AdminUserView } from './AdminState';
+import OriginsField, { useOriginLines } from './OriginsField';
 
 import Button from '@/components/atoms/Button/Button';
 import Icon from '@/components/atoms/Icon/Icon';
 import Spinner from '@/components/atoms/Spinner/Spinner';
 import UsageMeter from '@/components/atoms/UsageMeter/UsageMeter';
+import type { KeyKind } from '@/lib/auth/keyTag';
 
 type AdminUserKeysProps = {
     user: AdminUserView;
@@ -52,6 +54,8 @@ const AdminUserKeys = ({ user, defaultLimit, defaultDailyLimit, actions }: Admin
     const keyText = useRef<HTMLElement>(null);
     const [createError, setCreateError] = useState<string | null>(null);
     const [creating, startCreate] = useTransition();
+    const [kind, setKind] = useState<KeyKind>('secret');
+    const origins = useOriginLines();
 
     // A server action that throws (a database error) rejects; it reads as a
     // failed load, so the row says so and a key just shown stays on screen.
@@ -89,10 +93,20 @@ const AdminUserKeys = ({ user, defaultLimit, defaultDailyLimit, actions }: Admin
 
         const form = event.currentTarget;
         const label = new FormData(form).get('label');
+        const allowedOrigins = kind === 'publishable' ? origins.check() : [];
+
+        if (!allowedOrigins) {
+            return;
+        }
 
         setCreateError(null);
         startCreate(async () => {
-            const result = await createKey(user.email, typeof label === 'string' ? label : '');
+            const result = await createKey(
+                user.email,
+                typeof label === 'string' ? label : '',
+                kind,
+                allowedOrigins,
+            );
 
             if (!result.ok) {
                 setCreateError(result.error);
@@ -101,6 +115,8 @@ const AdminUserKeys = ({ user, defaultLimit, defaultDailyLimit, actions }: Admin
             }
 
             form.reset();
+            setKind('secret');
+            origins.clear();
             reveal(`New key for ${user.email}`, result.created);
             await reload();
         });
@@ -242,6 +258,22 @@ const AdminUserKeys = ({ user, defaultLimit, defaultDailyLimit, actions }: Admin
                             placeholder="Key name, e.g. notebook"
                         />
                     </label>
+                    <label className={styles.toolField}>
+                        <span className={styles.toolLabel}>Kind</span>
+                        <select
+                            className={styles.toolSelect}
+                            name="kind"
+                            value={kind}
+                            onChange={(event) =>
+                                setKind(
+                                    event.target.value === 'publishable' ? 'publishable' : 'secret',
+                                )
+                            }
+                        >
+                            <option value="secret">Secret</option>
+                            <option value="publishable">Publishable</option>
+                        </select>
+                    </label>
                     <Button type="submit" variant="dark" small disabled={creating}>
                         {creating ? 'Creating…' : 'Create'}
                     </Button>
@@ -249,6 +281,19 @@ const AdminUserKeys = ({ user, defaultLimit, defaultDailyLimit, actions }: Admin
                         <span className={styles.noteError} role="alert">
                             {createError}
                         </span>
+                    )}
+                    {kind === 'publishable' && (
+                        <div className={styles.createOrigins}>
+                            <p className={styles.hint}>
+                                A publishable key works only from pages on the origins listed, and
+                                carries the same limits as any key.
+                            </p>
+                            <OriginsField
+                                state={origins}
+                                label="Allowed origins"
+                                disabled={creating}
+                            />
+                        </div>
                     )}
                 </form>
                 {/* The account's limits are apart from the keys: every key's

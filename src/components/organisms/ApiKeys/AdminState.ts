@@ -1,4 +1,5 @@
 import type { AccountQuota, AdminKey } from '@/lib/apiKeys/service';
+import type { KeyKind } from '@/lib/auth/keyTag';
 
 /** Users per page of the admin table. */
 export const ADMIN_PAGE_SIZE = 50;
@@ -22,11 +23,19 @@ export type AdminDoneResult = { ok: true; message?: string } | { ok: false; erro
 export type AdminActions = {
     // The keys and daily quota of one account, or null when the lookup fails.
     loadKeys: (userId: string) => Promise<AdminAccountKeys | null>;
-    createKey: (email: string, label: string) => Promise<AdminKeyResult>;
+    // A secret key, or a publishable key honoured from `allowedOrigins`.
+    createKey: (
+        email: string,
+        label: string,
+        kind: KeyKind,
+        allowedOrigins: string[],
+    ) => Promise<AdminKeyResult>;
     deleteKey: (keyId: string) => Promise<AdminDoneResult>;
     // A key's own daily cap; empty text clears it, so the key spends only
     // its account's quota.
     setKeyLimit: (keyId: string, limit: string) => Promise<AdminDoneResult>;
+    // Replaces a publishable key's origins.
+    setKeyOrigins: (keyId: string, origins: string[]) => Promise<AdminDoneResult>;
     // Sets the account's API call count for today back to 0, its keys' caps
     // included.
     resetUsage: (userId: string) => Promise<AdminDoneResult>;

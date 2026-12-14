@@ -34,6 +34,33 @@
  *                                the address is over its limit)
  *     store unavailable          anonymous, counted as a cookieless call
  *
+ * A publishable key (`dfo_p_…`, src/lib/auth/keyTag) is honoured only from
+ * a page on one of the origins its owner listed. Its call is checked before
+ * any count, so a refused call spends nothing:
+ *
+ *   no Origin header             403 `origin_not_allowed`, no lookup
+ *   good tag, valid, but the Origin is not one of the key's
+ *                                403 `origin_not_allowed`
+ *   good tag, valid, from an allowed Origin
+ *                                counted as any key is
+ *
+ * A call from a page on a foreign origin (isForeignPage in
+ * src/lib/proxy/cors: a foreign Origin and a Sec-Fetch-Mode) that sends
+ * Authorization or X-API-Key with anything but a publishable key, a secret
+ * key included, is the same 403, before any lookup or count. Calls with no
+ * Origin or no Sec-Fetch-Mode, servers', and calls from DFO origins or this
+ * site are judged as before.
+ *
+ * The Origin header is the browser's word and any other client can set it,
+ * so the check keeps a key off pages its owner did not list and no more; a
+ * publishable key's calls spend its account's limits as a secret key's do.
+ * Every answer to a publishable-key call that came with an Origin, refused
+ * or counted, names that origin in `keyedOrigin`, which forward echoes
+ * (src/lib/proxy/cors). A publishable key the key store could not check is
+ * a retryable 502 `transient_unavailable`, its origin echoed, with no count
+ * and nothing forwarded, since its origins are unknown. A secret key the
+ * store could not check goes on as anonymous, as before.
+ *
  * A key sent on a surface that does not honour keys ('mcp' and 'pin'), or
  * with keys switched off (API_KEYS_ENABLED), is ignored: the call is
  * anonymous and the key is stripped before the call goes upstream by
@@ -84,12 +111,16 @@
  * `tier` is the count the call was taken as, so a visitor refused by its
  * address's backstop is tier `visitor`, scope `address`.
  */
+import { keyKindOf } from '../auth/keyTag.ts';
+import { carriesKeyHeader, isForeignPage } from './cors.ts';
 import {
     conflictingKeysProblem,
     cookielessLimitedProblem,
     anonymousDailyProblem,
     dailyQuotaProblem,
     invalidKeyProblem,
+    keyStoreUnavailableProblem,
+    originNotAllowedProblem,
     rateLimitedProblem,
 } from './problem.ts';
 import { readApiKey } from './apiKey.ts';
@@ -150,14 +181,16 @@ export type AnonymousLimits = {
 export type Identity = { kind: 'anonymous' } | { kind: 'keyed'; keyId: string; accountId: string };
 
 /** What the usage line says happened to a keyed call. */
-export type KeyOutcome = 'allowed' | 'limited' | 'invalid' | 'forged' | 'unavailable';
+export type KeyOutcome =
+    'allowed' | 'limited' | 'invalid' | 'forged' | 'unavailable' | 'origin_not_allowed';
 
 /**
  * The decision. `refusal` is the answer when the call is not forwarded.
  * `verdict` is what the rate headers say, when a count ran. `outcome` is set
  * when the call carried a key that was looked at, and is what the usage line
  * (forward) reports. `tier` is the count a counted call was taken as, and
- * `scope` whose count refused it, on a 429.
+ * `scope` whose count refused it, on a 429. `keyedOrigin` is the Origin the
+ * answer to a publishable-key call echoes (src/lib/proxy/cors).
  */
 export type Access = {
     refusal?: Response;
@@ -166,6 +199,7 @@ export type Access = {
     outcome?: KeyOutcome;
     tier?: LimitTier;
     scope?: LimitScope;
+    keyedOrigin?: string;
 };
 
 export type AccessDeps = {
@@ -356,6 +390,18 @@ export const decideAccess = async (
     }
 
     const read = readApiKey(headers);
+    const origin = headers.get('origin');
+    const publishable = read.kind === 'key' && keyKindOf(read.key) === 'publishable';
+
+    // A page on a foreign origin may send a key header only with a
+    // publishable key, checked against its list below.
+    if (!publishable && carriesKeyHeader(headers) && isForeignPage(headers)) {
+        return {
+            refusal: originNotAllowedProblem('not-publishable'),
+            identity: anonymous,
+            outcome: 'origin_not_allowed',
+        };
+    }
 
     if (read.kind === 'none') {
         return countAnonymous();
@@ -368,6 +414,11 @@ export const decideAccess = async (
     if (read.kind === 'too-long') {
         return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'invalid' };
     }
+
+    // The origin every answer to a publishable-key call echoes, when it sent one.
+    const keyedOrigin = publishable && origin !== null ? origin : undefined;
+    const echoed = (access: Access): Access =>
+        keyedOrigin === undefined ? access : { ...access, keyedOrigin };
 
     const countAccount = async (key: ValidKey): Promise<Access> => {
         const verdict = await deps.hitAccount(
@@ -431,32 +482,66 @@ export const decideAccess = async (
         return { identity, verdict, outcome: 'allowed', tier: 'key' };
     };
 
+    // A valid key, its origin checked before anything is counted.
+    const admitKey = async (key: ValidKey): Promise<Access> => {
+        if (key.keyKind === 'publishable' && !key.allowedOrigins.includes(origin ?? '')) {
+            return echoed({
+                refusal: originNotAllowedProblem('not-listed'),
+                identity: { kind: 'keyed', keyId: key.keyId, accountId: key.accountId },
+                outcome: 'origin_not_allowed',
+            });
+        }
+
+        return echoed(await countAccount(key));
+    };
+
     if (!deps.tagValid(read.key)) {
-        return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'forged' };
+        return echoed({ refusal: invalidKeyProblem(), identity: anonymous, outcome: 'forged' });
+    }
+
+    // A publishable key with no Origin is refused unread.
+    if (publishable && origin === null) {
+        return {
+            refusal: originNotAllowedProblem('no-origin'),
+            identity: anonymous,
+            outcome: 'origin_not_allowed',
+        };
     }
 
     const cached = await deps.verifier.cachedValid(read.key);
 
     if (cached) {
-        return countAccount(cached);
+        return admitKey(cached);
     }
 
     const found = await deps.verifier.verify(read.key);
 
     if (found.kind === 'valid') {
-        return countAccount(found);
+        return admitKey(found);
+    }
+
+    // A publishable key's origins cannot be checked, so the call is not run.
+    if (found.kind === 'unavailable' && publishable) {
+        return echoed({
+            refusal: keyStoreUnavailableProblem(),
+            identity: anonymous,
+            outcome: 'unavailable',
+        });
     }
 
     const address = await countAnonymous(true);
 
     if (found.kind === 'unavailable' || address.refusal) {
-        return { ...address, outcome: address.refusal ? 'limited' : 'unavailable' };
+        const outcome = address.refusal ? 'limited' : 'unavailable';
+
+        // A secret key's call goes on as anonymous.
+        return address.refusal ? echoed({ ...address, outcome }) : { ...address, outcome };
     }
 
     // The call spent the address's counts, so the 401 carries them and the tier.
-    return {
+    return echoed({
         ...address,
         refusal: invalidKeyProblem(limitHeaders(address)),
         outcome: 'invalid',
-    };
+    });
 };
