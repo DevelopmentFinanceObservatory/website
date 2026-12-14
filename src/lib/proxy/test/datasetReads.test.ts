@@ -41,6 +41,10 @@ const HEADS_CACHE_CONTROL = 'public, max-age=300';
 const HEADS_TRACE = 'trace-of-a-heads-check';
 const OTHER_SPEC = 'spec_other';
 const HEADS_OF_SPEC = `heads?spec_id=${SPEC}`;
+// A storable answer varies on the credential headers, so no cache answers a
+// keyed call with an anonymous copy, and not on Origin, since every origin
+// gets the same keyless answer.
+const CACHED_VARY = 'Authorization, X-API-Key';
 
 // Storage responses held open, for the streaming test to finish.
 const held: ServerResponse[] = [];
@@ -419,7 +423,8 @@ for (const [name, rest] of [
         assert.equal(res.status, 200);
         assert.equal(res.headers.get('cache-control'), OTHER_CACHE_CONTROL);
         assert.equal(res.headers.get('cache-tag'), null);
-        assert.equal(res.headers.get('vary'), null);
+        // A private copy varies on the credential headers too.
+        assert.equal(res.headers.get('vary'), CACHED_VARY);
         assert.equal(res.headers.get('access-control-allow-origin'), null);
         await res.arrayBuffer();
         assert.equal(loggedReads().length, 0);
@@ -428,10 +433,12 @@ for (const [name, rest] of [
 
 test('cache: a cacheable answer drops the headers of the request that filled it', async () => {
     const origin = 'http://localhost:3000';
-    const cached = await call(`${SPEC}/${CV}`, { headers: { origin } });
-    const uncached = await call(`${SPEC}/cv_other`, { headers: { origin } });
+    const cached = await call(`${SPEC}/${CV}`, { headers: { origin }, surface: 'datasets' });
+    const uncached = await call(`${SPEC}/cv_other`, { headers: { origin }, surface: 'datasets' });
 
     assert.equal(cached.status, 200);
+    assert.equal(cached.headers.get('x-dfo-limit-tier'), null);
+    assert.ok(uncached.headers.get('x-dfo-limit-tier'));
     assert.equal(cached.headers.get('x-dfo-trace-id'), null);
     assert.equal(cached.headers.get('server-timing'), null);
     assert.doesNotMatch(cached.headers.get('access-control-expose-headers')!, /Trace|RateLimit/i);
@@ -439,9 +446,10 @@ test('cache: a cacheable answer drops the headers of the request that filled it'
     await Promise.all([cached.body?.cancel(), uncached.body?.cancel()]);
 });
 
-test('cache: dropPerRequestHeaders drops rate-limit, trace and timing headers only', () => {
+test('cache: dropPerRequestHeaders drops rate-limit, tier, trace and timing headers only', () => {
     const headers = new Headers({
         'X-RateLimit-Limit': '120',
+        'X-DFO-Limit-Tier': 'visitor',
         'X-RateLimit-Remaining': '119',
         'X-RateLimit-Reset': '30',
         'X-DFO-Trace-Id': 't',
@@ -601,10 +609,6 @@ for (const [origin, allowed] of [
     });
 }
 
-// A cacheable read varies on the credential headers, so no cache answers a
-// keyed call with an anonymous copy, and not on Origin, since every origin
-// gets the same keyless answer.
-const CACHED_VARY = 'Authorization, X-API-Key';
 const FOREIGN = 'https://example.org';
 
 for (const [name, rest, cacheControl] of [
@@ -623,7 +627,7 @@ for (const [name, rest, cacheControl] of [
             assert.equal(res.headers.get('access-control-allow-credentials'), null);
             assert.match(res.headers.get('access-control-expose-headers') ?? '', /\bETag\b/);
             assert.equal(res.headers.get('cache-control'), cacheControl);
-            assert.doesNotMatch(res.headers.get('vary') ?? '', /\bOrigin\b/i);
+            assert.equal(res.headers.get('vary'), CACHED_VARY);
             await res.arrayBuffer();
 
             const refused = lines(logged.mock.calls).filter(
@@ -1021,7 +1025,7 @@ for (const [name, rest, origin] of [
         const res = await call(rest, { method: 'POST', headers: { origin } });
 
         assert.equal(res.headers.get('cache-control'), OTHER_CACHE_CONTROL);
-        assert.equal(res.headers.get('vary'), null);
+        assert.equal(res.headers.get('vary'), CACHED_VARY);
         assert.equal(res.headers.get('access-control-allow-origin'), null);
         await res.arrayBuffer();
         assert.equal(loggedReads().length, 0);
