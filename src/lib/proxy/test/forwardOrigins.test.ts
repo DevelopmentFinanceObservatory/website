@@ -35,6 +35,7 @@ const PUBLISHABLE_KEY = signKey(`dfo_p_${'p'.repeat(32)}`, [SECRET]);
 const SECRET_KEY = signKey(`dfo_k_${'k'.repeat(32)}`, [SECRET]);
 const PAGE = 'https://charts.example.org';
 const FOREIGN = 'https://elsewhere.example.com';
+const DFO = 'https://developmentfinance.org';
 
 const SECRET_VALID: ValidKey = {
     kind: 'valid',
@@ -123,13 +124,15 @@ const base = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
 
 process.env.SEARCH_API_BASE = base;
 
-// The counts each call took, by kind.
+// The counts each call took, by kind, and the lines logged.
 const counts: string[] = [];
+const lines: Record<string, unknown>[] = [];
 const original = { ...accessDeps };
 
 const fresh = () => {
     mock.restoreAll();
-    mock.method(console, 'log', () => {});
+    lines.length = 0;
+    mock.method(console, 'log', (line: string) => lines.push(JSON.parse(line)));
     seen.length = 0;
     counts.length = 0;
     Object.assign(accessDeps, original);
@@ -234,25 +237,49 @@ for (const [name, route] of Object.entries(ROUTES)) {
 
         assert.equal(keyed.status, 204);
         assert.equal(keyed.headers.get('access-control-allow-origin'), FOREIGN);
-        assert.match(keyed.headers.get('access-control-allow-methods') ?? '', /\bPOST\b/);
-        assert.match(keyed.headers.get('access-control-allow-headers') ?? '', /\bAuthorization\b/);
+        assert.equal(keyed.headers.get('access-control-allow-methods'), 'GET, HEAD, POST');
+        assert.equal(
+            keyed.headers.get('access-control-allow-headers'),
+            'Accept, Authorization, Content-Type, If-None-Match, X-API-Key, X-DFO-Client',
+        );
         assert.equal(keyed.headers.get('access-control-allow-credentials'), null);
         assert.ok(vary(keyed).includes('origin'));
         assert.deepEqual(seen, []);
-        assert.deepEqual(counts, []);
+        // Counted and logged as any preflight is.
+        assert.deepEqual(counts, ['address:preflight']);
+        assert.deepEqual(
+            lines.filter((line) => line.message === 'gateway.keyed_preflight').length,
+            1,
+        );
 
         // Without a key header the preflight goes upstream as it did, counted.
         const keyless = await route('/x', preflight(FOREIGN, 'x-dfo-client'));
 
         assert.equal(seen.length, 1);
-        assert.deepEqual(counts, ['address:preflight']);
+        assert.deepEqual(counts, ['address:preflight', 'address:preflight']);
         assert.equal(
             keyless.headers.get('access-control-allow-origin'),
             name === 'search' ? null : '*',
         );
     });
 
-    test(`${name}: a publishable key from a listed origin is served with its origin echoed; a secret key keeps the upstream's CORS`, async () => {
+    test(`${name}: a preflight for a write, or for the write token, is not answered here`, async () => {
+        fresh();
+
+        const write = preflight(FOREIGN, 'authorization');
+
+        write.headers = { ...write.headers, 'access-control-request-method': 'PUT' };
+
+        for (const call of [write, preflight(FOREIGN, 'authorization, x-dfo-write-token')]) {
+            const res = await route('/x', call);
+
+            assert.notEqual(res.headers.get('access-control-allow-origin'), FOREIGN);
+        }
+
+        assert.equal(seen.length, 2);
+    });
+
+    test(`${name}: a publishable key from a listed origin is served with its origin echoed; a secret key from a DFO origin or a server, and a keyless page, keep the upstream's CORS`, async () => {
         fresh();
 
         const res = await route('/x', {
@@ -286,11 +313,12 @@ for (const [name, route] of Object.entries(ROUTES)) {
         assert.deepEqual(counts.slice(0, 1), ['account:api:acct-1']);
 
         const secret = await route('/x', {
-            headers: { authorization: `Bearer ${SECRET_KEY}`, origin: PAGE },
+            headers: { authorization: `Bearer ${SECRET_KEY}`, origin: DFO },
         });
         const keyless = await route('/x', { headers: { origin: PAGE } });
+        const server = await route('/x', { headers: { authorization: `Bearer ${SECRET_KEY}` } });
 
-        for (const other of [secret, keyless]) {
+        for (const other of [secret, keyless, server]) {
             assert.equal(other.status, 200);
             assert.equal(
                 other.headers.get('access-control-allow-origin'),
@@ -378,3 +406,154 @@ for (const [header, value] of Object.entries(NOTICES)) {
         assert.ok(exposed.includes(header));
     });
 }
+
+for (const [name, route] of Object.entries(ROUTES)) {
+    test(`${name}: a secret key, or another credential, from a foreign page is a 403 before any upstream call`, async () => {
+        fresh();
+
+        for (const headers of [
+            { authorization: `Bearer ${SECRET_KEY}`, origin: FOREIGN },
+            { 'x-api-key': SECRET_KEY, origin: FOREIGN },
+            { authorization: 'Bearer some-other-token', origin: FOREIGN },
+        ] as Record<string, string>[]) {
+            const res = await route('/x', { headers });
+
+            assert.equal(res.status, 403);
+            assert.equal((await res.json()).code, 'origin_not_allowed');
+            assert.equal(res.headers.get('access-control-allow-origin'), null);
+        }
+
+        assert.deepEqual(seen, []);
+        assert.deepEqual(counts, []);
+    });
+}
+
+test('graph: a secret key from a foreign page on a public path is a 403 with no CORS', async () => {
+    fresh();
+
+    const res = await graph('/variables', {
+        headers: { authorization: `Bearer ${SECRET_KEY}`, origin: FOREIGN },
+    });
+
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get('access-control-allow-origin'), null);
+    assert.deepEqual(seen, []);
+});
+
+test("graph: with keys off, a foreign page's call with a key header gets no upstream CORS", async () => {
+    fresh();
+    process.env.API_KEYS_ENABLED = 'false';
+
+    const keyed = await graph('/x', {
+        headers: { authorization: `Bearer ${SECRET_KEY}`, origin: FOREIGN },
+    });
+    const keyless = await graph('/x', { headers: { origin: FOREIGN } });
+
+    assert.equal(keyed.status, 200);
+    assert.equal(keyed.headers.get('access-control-allow-origin'), null);
+    assert.equal(keyed.headers.get('access-control-allow-credentials'), null);
+    assert.equal(keyless.headers.get('access-control-allow-origin'), '*');
+});
+
+const storeDown = () => {
+    accessDeps.verifier = {
+        cacheSize: () => 0,
+        cachedValid: async () => undefined,
+        verify: async () => ({ kind: 'unavailable' }),
+    };
+};
+
+for (const [name, route] of Object.entries({ ...ROUTES, datasets })) {
+    test(`${name}: while the key store is down, a publishable-key call goes on with no CORS`, async () => {
+        fresh();
+        storeDown();
+
+        const res = await route(name === 'datasets' ? 'spec_a/cv_b' : '/x', {
+            headers: { authorization: `Bearer ${PUBLISHABLE_KEY}`, origin: PAGE },
+        });
+
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get('access-control-allow-origin'), null);
+        assert.equal(res.headers.get('access-control-allow-credentials'), null);
+    });
+}
+
+for (const [name, route] of Object.entries({ graph, shares })) {
+    test(`${name}: a foreign page's keyless preflight goes upstream, and one shaped for a secret key's writes gets no CORS here`, async () => {
+        fresh();
+
+        await route('/x', preflight(FOREIGN, 'if-none-match'));
+        assert.deepEqual(seen, [
+            'OPTIONS /api/' + (name === 'graph' ? 'graph' : 'presentation/shares') + '/x',
+        ]);
+
+        for (const requested of [
+            'authorization, x-dfo-write-token',
+            'x-api-key, x-dfo-write-token',
+        ]) {
+            const res = await route('/x', preflight(FOREIGN, requested));
+
+            assert.notEqual(res.headers.get('access-control-allow-origin'), FOREIGN);
+        }
+
+        // The call such a preflight would clear is refused before it goes upstream.
+        seen.length = 0;
+
+        const call = await route('/x', {
+            headers: { 'x-api-key': SECRET_KEY, 'x-dfo-write-token': 't', origin: FOREIGN },
+        });
+
+        assert.equal(call.status, 403);
+        assert.deepEqual(seen, []);
+    });
+}
+
+test('a forged publishable key from a foreign page is a 401 the page can read', async () => {
+    fresh();
+
+    const forged = signKey(`dfo_p_${'p'.repeat(32)}`, ['a-secret-that-is-not-one-of-ours-00']);
+    const res = await search('/x', {
+        headers: { authorization: `Bearer ${forged}`, origin: FOREIGN },
+    });
+
+    assert.equal(res.status, 401);
+    assert.equal(res.headers.get('access-control-allow-origin'), FOREIGN);
+    assert.equal((await res.json()).code, 'invalid_api_key');
+    assert.deepEqual(counts, []);
+});
+
+test('the usage line of an origin refusal names the refused origin', async () => {
+    fresh();
+
+    await search('/x', {
+        headers: { authorization: `Bearer ${PUBLISHABLE_KEY}`, origin: FOREIGN },
+    });
+    await search('/x', { headers: { authorization: `Bearer ${SECRET_KEY}`, origin: FOREIGN } });
+
+    const refused = lines.filter((line) => line.outcome === 'origin_not_allowed');
+
+    assert.deepEqual(
+        refused.map((line) => line.origin),
+        [FOREIGN, FOREIGN],
+    );
+});
+
+test('datasets: a read refused CORS is logged; one labelled for a publishable key is not', async () => {
+    fresh();
+
+    const refusedLines = () => lines.filter((line) => line.message === 'gateway.cors_refused');
+
+    await datasets('spec_a/cv_b', {
+        headers: { authorization: `Bearer ${PUBLISHABLE_KEY}`, origin: PAGE },
+    });
+    assert.equal(refusedLines().length, 0);
+
+    storeDown();
+
+    const unlabelled = await datasets('spec_a/cv_b', {
+        headers: { authorization: `Bearer ${PUBLISHABLE_KEY}`, origin: PAGE },
+    });
+
+    assert.equal(unlabelled.headers.get('access-control-allow-origin'), null);
+    assert.equal(refusedLines().length, 1);
+});

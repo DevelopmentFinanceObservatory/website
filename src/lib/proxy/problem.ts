@@ -149,20 +149,27 @@ export const invalidKeyProblem = (headers?: Record<string, string>): Response =>
         headers,
     });
 
+const ORIGIN_REFUSALS = {
+    'no-origin':
+        'A publishable API key works only from a web page on one of its allowed origins, and this call sends no Origin header. Call from a server with a secret key (dfo_k_…) instead.',
+    'not-listed':
+        "This page's origin is not one of the publishable API key's allowed origins. The key's owner can add it in the account's API key panel.",
+    'not-publishable':
+        'A web page on another site may call the API only with a publishable API key (dfo_p_…) that lists its origin. Keep secret keys on servers.',
+} as const;
+
 /**
- * A 403 `origin_not_allowed` problem document: a call with a publishable key
- * (`dfo_p_…`) came from an origin the key does not name, or with no Origin
- * header at all (`origin` null). Not retryable, since the same call from the
- * same place is refused again.
+ * A 403 `origin_not_allowed` problem document, for `reason`: a call with a
+ * publishable key (`dfo_p_…`) sent no Origin header (`no-origin`) or one the
+ * key does not list (`not-listed`), or a page on a foreign origin sent a key
+ * header with anything else (`not-publishable`). Not retryable, since the
+ * same call from the same place is refused again.
  */
-export const originNotAllowedProblem = (origin: string | null): Response =>
+export const originNotAllowedProblem = (reason: keyof typeof ORIGIN_REFUSALS): Response =>
     problem({
         status: 403,
         code: 'origin_not_allowed',
-        detail:
-            origin === null
-                ? 'A publishable API key works only from a web page on one of its allowed origins, and this call sends no Origin header. Call from a server with a secret key (dfo_k_…) instead.'
-                : "This page's origin is not one of the publishable API key's allowed origins. The key's owner can add it in the account's API key panel.",
+        detail: ORIGIN_REFUSALS[reason],
         retryable: false,
     });
 

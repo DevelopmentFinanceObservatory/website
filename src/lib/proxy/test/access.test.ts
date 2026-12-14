@@ -996,3 +996,39 @@ test("a publishable key's 401 and 429 name the origin, so the page can read them
     assert.equal(unknown.refusal?.status, 401);
     assert.equal(unknown.keyedOrigin, PAGE);
 });
+
+test('a key header other than a publishable key, from a foreign page, is a 403 before any lookup or count', async () => {
+    for (const headers of [
+        { 'x-api-key': KEY },
+        { authorization: 'Bearer not-one-of-ours' },
+        { authorization: `Bearer ${KEY}`, 'x-api-key': PUBLISHABLE_KEY },
+    ] as Record<string, string>[]) {
+        const { calls, deps } = world({ cached: true });
+        const access = await decide(deps, {
+            ...headers,
+            origin: 'https://elsewhere.example.com',
+        });
+
+        assert.equal(access.refusal?.status, 403);
+        assert.equal((await access.refusal!.json()).code, 'origin_not_allowed');
+        assert.equal(access.keyedOrigin, undefined);
+        assert.deepEqual(calls, []);
+    }
+
+    // From a DFO origin, this site's own pages or a server, a secret key is counted as before.
+    for (const origin of [
+        { origin: 'https://developmentfinance.org' },
+        { origin: 'https://site.example', host: 'site.example' },
+        {},
+    ] as Record<string, string>[]) {
+        const { calls, deps } = world({ cached: true });
+        const access = await decide(deps, { 'x-api-key': KEY, ...origin });
+
+        assert.equal(access.refusal, undefined);
+        assert.deepEqual(calls, [
+            'cache',
+            'account:api:acct-1:600',
+            'daily:apiday:user:acct-1:1000',
+        ]);
+    }
+});

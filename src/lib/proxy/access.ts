@@ -44,13 +44,21 @@
  *   good tag, valid, from an allowed Origin
  *                                counted as any key is
  *
+ * A call from a page on a foreign origin (isForeignOrigin in
+ * src/lib/proxy/cors) that sends Authorization or X-API-Key with anything but
+ * a publishable key, a secret key included, is the same 403, before any
+ * lookup or count. Calls with no Origin and calls from DFO origins or this
+ * site are judged as before.
+ *
  * The Origin header is the browser's word and any other client can set it,
  * so the check keeps a key off pages its owner did not list and no more; a
  * publishable key's calls spend its account's limits as a secret key's do.
  * Every answer to a publishable-key call that came with an Origin, refused
  * or counted, names that origin in `keyedOrigin`, which forward echoes
- * (src/lib/proxy/cors), bar a call the key store could not check, which goes
- * on as anonymous with no CORS.
+ * (src/lib/proxy/cors). A call the key store could not check goes on as
+ * anonymous with no `keyedOrigin`, so on every surface its answer carries no
+ * CORS: forward drops the upstream's Access-Control-* headers from the
+ * answer to a foreign page's call with a key header.
  *
  * A key sent on a surface that does not honour keys ('mcp' and 'pin'), or
  * with keys switched off (API_KEYS_ENABLED), is ignored: the call is
@@ -103,6 +111,7 @@
  * address's backstop is tier `visitor`, scope `address`.
  */
 import { keyKindOf } from '../auth/keyTag.ts';
+import { carriesKeyHeader, isForeignOrigin } from './cors.ts';
 import {
     conflictingKeysProblem,
     cookielessLimitedProblem,
@@ -379,6 +388,18 @@ export const decideAccess = async (
     }
 
     const read = readApiKey(headers);
+    const origin = headers.get('origin');
+    const publishable = read.kind === 'key' && keyKindOf(read.key) === 'publishable';
+
+    // A page on a foreign origin may send a key header only with a
+    // publishable key, checked against its list below.
+    if (!publishable && carriesKeyHeader(headers) && isForeignOrigin(headers)) {
+        return {
+            refusal: originNotAllowedProblem('not-publishable'),
+            identity: anonymous,
+            outcome: 'origin_not_allowed',
+        };
+    }
 
     if (read.kind === 'none') {
         return countAnonymous();
@@ -392,8 +413,6 @@ export const decideAccess = async (
         return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'invalid' };
     }
 
-    const origin = headers.get('origin');
-    const publishable = keyKindOf(read.key) === 'publishable';
     // The origin every answer to a publishable-key call echoes, when it sent one.
     const keyedOrigin = publishable && origin !== null ? origin : undefined;
     const echoed = (access: Access): Access =>
@@ -465,7 +484,7 @@ export const decideAccess = async (
     const admitKey = async (key: ValidKey): Promise<Access> => {
         if (key.keyKind === 'publishable' && !key.allowedOrigins.includes(origin ?? '')) {
             return echoed({
-                refusal: originNotAllowedProblem(origin),
+                refusal: originNotAllowedProblem('not-listed'),
                 identity: { kind: 'keyed', keyId: key.keyId, accountId: key.accountId },
                 outcome: 'origin_not_allowed',
             });
@@ -481,7 +500,7 @@ export const decideAccess = async (
     // A publishable key with no Origin is refused unread.
     if (publishable && origin === null) {
         return {
-            refusal: originNotAllowedProblem(null),
+            refusal: originNotAllowedProblem('no-origin'),
             identity: anonymous,
             outcome: 'origin_not_allowed',
         };

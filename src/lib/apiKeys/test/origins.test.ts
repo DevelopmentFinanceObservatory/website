@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { MAX_ORIGINS, normaliseOrigin, parseOrigins } from '../origins.ts';
+import { MAX_ORIGIN_LENGTH, MAX_ORIGINS, normaliseOrigin, parseOrigins } from '../origins.ts';
 
 test('an origin is stored as a browser sends it', () => {
     for (const [given, stored] of [
@@ -65,4 +65,16 @@ test('a list holds 1 to MAX_ORIGINS distinct origins', () => {
         error: 'invalid',
         origin: '7',
     });
+});
+
+test('an entry longer than MAX_ORIGIN_LENGTH is refused unparsed', () => {
+    // An origin of exactly `length` characters, in labels of 50.
+    const origin = (length: number): string => {
+        const host = Array.from({ length: 6 }, () => 'a'.repeat(50)).join('.');
+
+        return `https://${host}`.slice(0, length - 4) + '.org';
+    };
+
+    assert.equal(normaliseOrigin(origin(MAX_ORIGIN_LENGTH)), origin(MAX_ORIGIN_LENGTH));
+    assert.equal(normaliseOrigin(origin(MAX_ORIGIN_LENGTH + 1)), undefined);
 });

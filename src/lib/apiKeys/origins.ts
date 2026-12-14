@@ -11,11 +11,14 @@
  *     default port dropped, so the stored form equals what a browser sends
  *
  * A list holds 1 to MAX_ORIGINS origins with no two the same once
- * normalised. No Next.js imports, so `node --test` can load it.
+ * normalised, and no entry longer than MAX_ORIGIN_LENGTH characters. No Next.js imports, so `node --test` can load it.
  */
 
 /** The most origins one key may list. */
 export const MAX_ORIGINS = 20;
+
+/** The longest entry read, in characters; a longer one is refused unparsed. */
+export const MAX_ORIGIN_LENGTH = 300;
 
 /** Why a list of origins was refused; `origin` is the entry at fault, as given. */
 export type OriginsError =
@@ -38,6 +41,10 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
  * list.
  */
 export const normaliseOrigin = (value: string): string | undefined => {
+    if (value.length > MAX_ORIGIN_LENGTH) {
+        return undefined;
+    }
+
     const trimmed = value.trim();
 
     if (!SHAPE.test(trimmed)) {

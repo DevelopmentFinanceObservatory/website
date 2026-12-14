@@ -3,7 +3,9 @@ import 'server-only';
 import type { NextRequest } from 'next/server';
 
 import { apisCallerFor, requestSurface, type ApisSurface } from './caller';
-import { preflightAnswer, seeksKeyedCors } from './cors';
+import { isDfoOrigin, preflightAnswer } from './cors';
+
+export { DFO_ORIGINS, isDfoOrigin } from './cors';
 import { cacheForCaller, forward, isApisTarget, relay, type ForwardOptions } from './forward';
 import { clientToken, NON_PRINTABLE, pick } from './headers';
 
@@ -223,24 +225,6 @@ export const readCacheControl = (
 
     return kind === 'file' && tier === 'pinned' ? PINNED_CACHE : SHORT_CACHE;
 };
-
-/** The origins whose pages may read these routes cross-origin. */
-export const DFO_ORIGINS: ReadonlySet<string> = new Set([
-    'https://developmentfinance.org',
-    'https://www.developmentfinance.org',
-    'https://preview.developmentfinance.org',
-    // The prototypes' local dev server and `pnpm preview` (wrangler dev).
-    'http://localhost:3000',
-    'http://localhost:8787',
-]);
-
-// The dfo-prototypes Worker on the account's workers.dev subdomain: the
-// Worker itself, and each preview version or alias (pr-<number>), which
-// Cloudflare names `<prefix>-dfo-prototypes` (.github/workflows/deploy-prototypes.yml).
-const PROTOTYPE_PREVIEW = /^https:\/\/(?:[a-z0-9-]+-)?dfo-prototypes\.one-org\.workers\.dev$/;
-
-export const isDfoOrigin = (origin: string | null): origin is string =>
-    origin !== null && (DFO_ORIGINS.has(origin) || PROTOTYPE_PREVIEW.test(origin));
 
 // Only GET gets read handling on every route, so only GET is offered
 // cross-origin; a HEAD on heads sends no custom header unless the page adds one.
@@ -607,12 +591,8 @@ const askedSpecIds = (req: NextRequest): string[] =>
         .slice(0, MAX_LOGGED_SPEC_IDS)
         .flatMap((id) => cleaned(id) ?? []);
 
-/**
- * Forward a Datasets document route. A read route (datasetRead) gets the
- * caching, CORS and logging described above for GET, and for HEAD on heads;
- * every other route and method is forwarded as forward() does.
- */
-export const forwardDatasets = async (
+// The answer forwardDatasets gives, before it logs a refused origin.
+const serveDatasets = async (
     req: NextRequest,
     {
         segments,
@@ -625,16 +605,6 @@ export const forwardDatasets = async (
     const origin = req.headers.get('origin');
     const corsOrigin = isDfoOrigin(origin) ? origin : undefined;
     const readMethods = read?.kind === 'heads' ? ['GET', 'HEAD'] : ['GET'];
-
-    if (
-        read &&
-        origin !== null &&
-        !corsOrigin &&
-        [...readMethods, 'OPTIONS'].includes(req.method) &&
-        !seeksKeyedCors(req.method, req.headers)
-    ) {
-        logCorsRefused(req, read.door, origin);
-    }
 
     if (read && corsOrigin && req.method === 'OPTIONS' && isReadPreflight(req)) {
         return preflight(corsOrigin);
@@ -759,4 +729,33 @@ export const forwardDatasets = async (
     }
 
     return new Response(metered(relayed.body, log), { status: relayed.status, headers });
+};
+
+/**
+ * Forward a Datasets document route. A read route (datasetRead) gets the
+ * caching, CORS and logging described above for GET, and for HEAD on heads;
+ * every other route and method is forwarded as forward() does.
+ */
+export const forwardDatasets = async (
+    req: NextRequest,
+    options: DatasetsOptions,
+): Promise<Response> => {
+    const answer = await serveDatasets(req, options);
+    const read = datasetRead(options.segments);
+    const origin = req.headers.get('origin');
+    const readMethods = read?.kind === 'heads' ? ['GET', 'HEAD', 'OPTIONS'] : ['GET', 'OPTIONS'];
+
+    // A foreign page's read or preflight the answer gives no CORS to: one
+    // forward() labelled for a publishable key is not refused.
+    if (
+        read &&
+        origin !== null &&
+        !isDfoOrigin(origin) &&
+        readMethods.includes(req.method) &&
+        !answer.headers.has('access-control-allow-origin')
+    ) {
+        logCorsRefused(req, read.door, origin);
+    }
+
+    return answer;
 };
