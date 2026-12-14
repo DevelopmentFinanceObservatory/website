@@ -1,0 +1,70 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "index": 0,
+      "question": "ODA",
+      "refusal": {
+        "action": "fix",
+        "alternatives": [
+          {
+            "ask": {
+              "parts": [
+                {
+                  "entities": [
+                    {
+                      "node": "country/COD",
+                      "role": "recipient",
+                      "text": "Congo"
+                    },
+                    {
+                      "node": "country/FRA",
+                      "role": "provider",
+                      "text": "France"
+                    }
+                  ],
+                  "text": "ODA",
+                  "time": "2022"
+                }
+              ]
+            },
+            "label": "Congo [DRC]",
+            "relation": "edit"
+          },
+          {
+            "ask": {
+              "parts": [
+                {
+                  "entities": [
+                    {
+                      "node": "country/COG",
+                      "role": "recipient",
+                      "text": "Congo"
+                    },
+                    {
+                      "node": "country/FRA",
+                      "role": "provider",
+                      "text": "France"
+                    }
+                  ],
+                  "text": "ODA",
+                  "time": "2022"
+                }
+              ]
+            },
+            "label": "Congo [Republic]",
+            "relation": "edit"
+          }
+        ],
+        "code": "entity_ambiguous",
+        "detail": "No other dataset serves this."
+      },
+      "sentence": "More than one place matches \"Congo\": Congo [DRC] or Congo [Republic].",
+      "status": "no_data",
+      "tokens": []
+    }
+  ],
+  "question": "ODA to Congo from France in 2022",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "status": "no_data"
+}

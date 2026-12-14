@@ -1,0 +1,337 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_21781f33a52e1f9238208833f8f7bbb6",
+            "id": "spec_21781f33a52e1f9238208833f8f7bbb6"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 31011,
+          "rows_exact": true
+        },
+        {
+          "about": "financial obligation, amount, nominal, commitment",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_d17ef015663ed1083d69df8ae8feb27f",
+            "id": "spec_d17ef015663ed1083d69df8ae8feb27f"
+          },
+          "label": "commitments",
+          "relation": "measure",
+          "rows": 28382,
+          "rows_exact": true
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1973,
+        "places": 75,
+        "rows": 30325,
+        "rows_exact": true,
+        "series": 6727,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_05cb85e86ac9399a0e9ae83234b21dc4",
+        "id": "spec_05cb85e86ac9399a0e9ae83234b21dc4"
+      },
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1454,
+        "digest": "a7115fa9b30afef48979db31549005a0cd84c73758f339a615ef3ff98aa37930",
+        "exact": true
+      },
+      "open_axes": [
+        {
+          "axis": "crsPurpose",
+          "distinct": 221,
+          "unstated": 0,
+          "values": [
+            {
+              "count": 16,
+              "value": "CRSPurposeCode99810"
+            },
+            {
+              "count": 14,
+              "value": "CRSPurposeCode15110"
+            }
+          ]
+        },
+        {
+          "axis": "crsTypeOfFinance",
+          "distinct": 10,
+          "unstated": 0,
+          "values": [
+            {
+              "count": 1144,
+              "value": "CRSTypeOfFinance110"
+            },
+            {
+              "count": 235,
+              "value": "CRSTypeOfFinance421"
+            }
+          ]
+        },
+        {
+          "axis": "crsCooperationModality",
+          "distinct": 17,
+          "unstated": 233,
+          "values": [
+            {
+              "count": 383,
+              "value": "CRSCooperationModalityC01"
+            },
+            {
+              "count": 164,
+              "value": "CRSCooperationModalityD02"
+            }
+          ]
+        }
+      ],
+      "question": "aid",
+      "sentence": "Gross ODA disbursements to Kenya from 86 donors, 1973 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Gross ODA disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/KEN",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Kenya"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from 86 donors, "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1973 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "OECD Creditor Reporting System (CRS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " "
+        }
+      ],
+      "warnings": [
+        {
+          "code": "role_scope_defaulted",
+          "detail": "no provider was named; the answer was resolved across every provider with data.",
+          "severity": "warn"
+        },
+        {
+          "code": "observations_series_truncated",
+          "detail": "showing 20 of 6727 confirmed series (a stable, identity-ordered selection, not ranked by value); the rest are not shown.",
+          "params": {
+            "shown": 20,
+            "total": 6727
+          },
+          "severity": "warn"
+        },
+        {
+          "code": "loose_match",
+          "params": {
+            "label": "gross disbursements"
+          },
+          "severity": "info"
+        }
+      ]
+    },
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_d672fed8d022cb7e1f9bf84fd9da292e",
+            "id": "spec_d672fed8d022cb7e1f9bf84fd9da292e"
+          },
+          "label": "Fraction of Government Expenditure on Tertiary Education",
+          "reason": "Economic Activity With Activity Source = Expenditure Activity, Expenditure Type",
+          "relation": "related"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2000,
+        "rows": 24,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2023
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_0002907ee44bf25fc98f343372614a84",
+        "id": "spec_0002907ee44bf25fc98f343372614a84"
+      },
+      "departures": [
+        {
+          "about": "where:",
+          "asked": "Kenya",
+          "code": "direction_discarded",
+          "detail": "You named Kenya as a recipient. This measure has no recipients, so this shows the place itself.",
+          "edit": {
+            "base": "spec_0002907ee44bf25fc98f343372614a84",
+            "clear": [
+              "roles.place"
+            ]
+          }
+        }
+      ],
+      "index": 1,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+      },
+      "members": {
+        "count": 1,
+        "exact": false
+      },
+      "question": "health expenditure",
+      "sentence": "Kenya's health expenditure per capita in international dollars, 2000 to 2023. World Development Indicators.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " "
+        },
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Kenya"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "health expenditure"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "per capita in international dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2000 to 2023"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "kind": "source",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " You named Kenya as a recipient. This measure has no recipients, so this shows the place itself."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "direction_discarded",
+          "detail": "Kenya was named as the recipient; this shape reports the place as its own subject, so the direction was dropped.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "aid to Kenya and health expenditure in Kenya",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Gross ODA disbursements to Kenya from 86 donors, 1973 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). Kenya's health expenditure per capita in international dollars, 2000 to 2023. World Development Indicators. You named Kenya as a recipient. This measure has no recipients, so this shows the place itself.",
+  "status": "definite"
+}

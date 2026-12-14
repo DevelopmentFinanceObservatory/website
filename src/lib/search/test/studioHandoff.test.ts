@@ -247,7 +247,7 @@ test('a Studio click after a place and year edit hands over the edited question 
         start_year: 2022,
         end_year: 2022,
     });
-    assert.equal(seed.spec.spec_id, 'spec_explain_kenya_2022');
+    assert.equal(seed.spec.spec_id, 'spec_5b64672651da42cf4fd87664c7723c59');
     assert.deepEqual(seed.spec, wireSpecOf('definite-explain-edited'));
     assert.deepEqual(seed.operations, [{ verb: 'explain', phrase: 'why did it fall', over: null }]);
 
@@ -262,7 +262,7 @@ test('a Studio click after a place and year edit hands over the edited question 
 
     assert.equal(props.edited, true);
     assert.deepEqual(props.operations, ['explain']);
-    assert.deepEqual(props.specIds, ['spec_explain_kenya_2022']);
+    assert.deepEqual(props.specIds, ['spec_5b64672651da42cf4fd87664c7723c59']);
     assert.equal(props.resolved.length, 1);
 });
 

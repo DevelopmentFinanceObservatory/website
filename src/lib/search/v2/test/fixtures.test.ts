@@ -1,0 +1,901 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+
+import type {
+    Action,
+    AlternativeAlternate,
+    AlternativeEdit,
+    AlternativeMeasure,
+    AlternativeNearest,
+    AlternativeRelated,
+    AlternativeRelation,
+    AlternativeScope,
+    Answer,
+    AnswerBaseRequest,
+    AnswerEntityRequest,
+    AnswerEventName,
+    AnswerPartRequest,
+    AnswerPartsRequest,
+    AnswerQuestionRequest,
+    AnswerSourceRequest,
+    AnswerStatus,
+    AnswerStep,
+    Assumption,
+    Candidate,
+    Coverage,
+    DatasetRef,
+    DefinitionRoles,
+    DefinitionSet,
+    DefinitionUnit,
+    DefinitionWindow,
+    Departure,
+    Edit,
+    LabelledNode,
+    Licence,
+    Members,
+    NextRequest,
+    OpenAxis,
+    OpenAxisValue,
+    OptionItem,
+    OptionPage,
+    PartCandidates,
+    PartDefinite,
+    PartNoData,
+    PartPreview,
+    PartStatus,
+    PartUnsupported,
+    PartyTotals,
+    Problem,
+    Refusal,
+    Route,
+    SseAccepted,
+    SseInterpretation,
+    Token,
+    Warning,
+} from '../types.ts';
+import { generatedAnswers } from './fixtureTypes.ts';
+
+/**
+ * The generated v2 fixtures (fixtures/generated) against the v2 contract
+ * (fixtures/contract-openapi.json, a copy of dfo-apis's
+ * `src/dfo_apis/v2/openapi.json`), and the hand-written types in
+ * ../types.ts against the same contract.
+ *
+ * dfo-apis's `scripts/project_consumer_fixtures.py --consumer website`
+ * writes the fixtures and their manifest from the v1 fixtures in
+ * src/lib/search/test/fixtures; rerun it after a v1 fixture changes. Every
+ * manifest row must be valid, every answer must pass the contract's Answer
+ * schema here too, and each row's v1 hash must match the v1 fixture it was
+ * projected from, so a stale projection fails. The member and value sets
+ * below are typed as complete records of the hand types, so tsc fails when
+ * a type gains or loses a member, and the tests fail when the contract's
+ * set differs.
+ */
+
+const HERE = path.dirname(new URL(import.meta.url).pathname);
+const GENERATED = path.join(HERE, 'fixtures', 'generated');
+const REPO_ROOT = path.resolve(HERE, '../../../../..');
+
+type JsonObject = Record<string, unknown>;
+type ManifestRow = {
+    source: string;
+    pointer: string;
+    v1_sha256?: string;
+    status: string;
+    v2?: string;
+};
+
+const readJson = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'));
+
+const contract = readJson(path.join(HERE, 'fixtures', 'contract-openapi.json')) as {
+    components: { schemas: Record<string, JsonObject> };
+    paths: Record<string, Record<string, JsonObject>>;
+};
+const schemas = contract.components.schemas;
+const manifest = readJson(path.join(GENERATED, 'manifest.json')) as {
+    consumer: string;
+    rows: ManifestRow[];
+};
+
+// Formats are checked, as the generator checks them; the contract's `x-*`
+// and `discriminator` keywords are annotations Ajv need not know.
+const ajv = new Ajv2020({ strict: false, allErrors: true });
+addFormats(ajv);
+ajv.addSchema(contract, 'contract');
+
+const validator = (name: string) => {
+    const validate = ajv.getSchema(`contract#/components/schemas/${name}`);
+    assert.ok(validate, `the contract has no schema ${name}`);
+    return validate;
+};
+
+const errorsOf = (validate: ReturnType<typeof validator>): string =>
+    (validate.errors ?? []).map((error) => `${error.instancePath} ${error.message}`).join('; ');
+
+test("v2 fixtures: the manifest is the website's, and every row projected to a valid answer", () => {
+    assert.equal(manifest.consumer, 'website');
+    assert.ok(manifest.rows.length > 0);
+
+    for (const row of manifest.rows) {
+        assert.equal(row.status, 'valid', `${row.source} ${row.pointer}`);
+    }
+
+    const files = readdirSync(GENERATED).filter((name) => name !== 'manifest.json');
+
+    assert.deepEqual(files.toSorted(), manifest.rows.map((row) => row.v2).toSorted());
+});
+
+test('v2 fixtures: fixtureTypes.ts types every generated answer', () => {
+    assert.deepEqual(
+        Object.keys(generatedAnswers).toSorted(),
+        manifest.rows.map((row) => row.v2).toSorted(),
+    );
+});
+
+test('v2 fixtures: every answer, and every part as a stream event, passes the contract', () => {
+    const answer = validator('Answer');
+    const part = validator('Part');
+
+    for (const row of manifest.rows) {
+        const body = readJson(path.join(GENERATED, row.v2 ?? '')) as Answer;
+
+        assert.ok(answer(body), `${row.v2}: ${errorsOf(answer)}`);
+        for (const each of body.parts) {
+            assert.ok(part(each), `${row.v2} part ${each.index}: ${errorsOf(part)}`);
+        }
+    }
+});
+
+/** JSON with sorted keys at every depth and no spaces, as the manifest's
+ *  `v1_sha256` hashes it. */
+const canonical = (value: unknown): string => {
+    if (Array.isArray(value)) {
+        return `[${value.map(canonical).join(',')}]`;
+    }
+    if (value !== null && typeof value === 'object') {
+        const entries = Object.entries(value)
+            .filter(([, member]) => member !== undefined)
+            .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+        return `{${entries.map(([key, member]) => `${JSON.stringify(key)}:${canonical(member)}`).join(',')}}`;
+    }
+    return JSON.stringify(value);
+};
+
+const atPointer = (document: unknown, pointer: string): unknown =>
+    pointer
+        .split('/')
+        .slice(1)
+        .map((segment) => segment.replaceAll('~1', '/').replaceAll('~0', '~'))
+        .reduce<unknown>((value, key) => (value as JsonObject | undefined)?.[key], document);
+
+test('v2 fixtures: each row was projected from the v1 fixture as it is now', async () => {
+    const modules = new Map<string, unknown>();
+
+    for (const row of manifest.rows) {
+        if (!modules.has(row.source)) {
+            const url = pathToFileURL(path.join(REPO_ROOT, row.source)).href;
+            modules.set(row.source, { ...(await import(url)) });
+        }
+
+        const envelope = atPointer(modules.get(row.source), row.pointer);
+        const hash = createHash('sha256').update(canonical(envelope), 'utf8').digest('hex');
+
+        assert.equal(
+            hash,
+            row.v1_sha256,
+            `${row.source} ${row.pointer} changed since its projection; rerun the generator`,
+        );
+    }
+});
+
+/** The member names of an object schema. */
+const membersOf = (schema: JsonObject): string[] =>
+    Object.keys((schema.properties ?? {}) as JsonObject).toSorted();
+
+const schemaAt = (name: string, ...walk: (string | number)[]): JsonObject =>
+    walk.reduce<JsonObject>((schema, key) => (schema as never)[key] as JsonObject, schemas[name]);
+
+type MemberSet<T> = Record<keyof T, true>;
+
+const MEMBERS: [string, JsonObject, Record<string, true>][] = [
+    [
+        'Answer',
+        schemas.Answer,
+        {
+            release: true,
+            question: true,
+            status: true,
+            sentence: true,
+            parts: true,
+            refusal: true,
+            warnings: true,
+            guides: true,
+            next: true,
+            as_of: true,
+            route: true,
+        } satisfies MemberSet<Answer>,
+    ],
+    [
+        'PartDefinite',
+        schemas.PartDefinite,
+        {
+            index: true,
+            status: true,
+            question: true,
+            dataset: true,
+            sentence: true,
+            tokens: true,
+            steps: true,
+            assumptions: true,
+            departures: true,
+            coverage: true,
+            members: true,
+            preview: true,
+            warnings: true,
+            partial: true,
+            edit: true,
+            alternatives: true,
+            alternatives_truncated: true,
+            open_axes: true,
+            licence: true,
+        } satisfies MemberSet<PartDefinite>,
+    ],
+    [
+        'PartCandidates',
+        schemas.PartCandidates,
+        {
+            index: true,
+            status: true,
+            question: true,
+            sentence: true,
+            tokens: true,
+            steps: true,
+            assumptions: true,
+            departures: true,
+            coverage: true,
+            members: true,
+            candidates: true,
+            candidates_total: true,
+            preview: true,
+            warnings: true,
+            partial: true,
+            edit: true,
+            alternatives: true,
+            alternatives_truncated: true,
+        } satisfies MemberSet<PartCandidates>,
+    ],
+    [
+        'PartNoData',
+        schemas.PartNoData,
+        {
+            index: true,
+            status: true,
+            question: true,
+            sentence: true,
+            tokens: true,
+            steps: true,
+            assumptions: true,
+            departures: true,
+            coverage: true,
+            members: true,
+            preview: true,
+            refusal: true,
+            warnings: true,
+            partial: true,
+            edit: true,
+            alternatives: true,
+            alternatives_truncated: true,
+        } satisfies MemberSet<PartNoData>,
+    ],
+    [
+        'PartUnsupported',
+        schemas.PartUnsupported,
+        {
+            index: true,
+            status: true,
+            question: true,
+            sentence: true,
+            tokens: true,
+            steps: true,
+            assumptions: true,
+            departures: true,
+            coverage: true,
+            members: true,
+            preview: true,
+            refusal: true,
+            warnings: true,
+            partial: true,
+            edit: true,
+            alternatives: true,
+            alternatives_truncated: true,
+        } satisfies MemberSet<PartUnsupported>,
+    ],
+    [
+        'AlternativeMeasure',
+        schemas.AlternativeMeasure,
+        {
+            relation: true,
+            label: true,
+            axis: true,
+            about: true,
+            dataset: true,
+            rows: true,
+            rows_exact: true,
+        } satisfies MemberSet<AlternativeMeasure>,
+    ],
+    [
+        'AlternativeRelated',
+        schemas.AlternativeRelated,
+        {
+            relation: true,
+            label: true,
+            reason: true,
+            about: true,
+            dataset: true,
+        } satisfies MemberSet<AlternativeRelated>,
+    ],
+    [
+        'AlternativeNearest',
+        schemas.AlternativeNearest,
+        {
+            relation: true,
+            label: true,
+            sentence: true,
+            axis: true,
+            dataset: true,
+        } satisfies MemberSet<AlternativeNearest>,
+    ],
+    [
+        'AlternativeAlternate',
+        schemas.AlternativeAlternate,
+        {
+            relation: true,
+            label: true,
+            sentence: true,
+            reason: true,
+            dataset: true,
+        } satisfies MemberSet<AlternativeAlternate>,
+    ],
+    [
+        'AlternativeScope',
+        schemas.AlternativeScope,
+        {
+            relation: true,
+            axis: true,
+            label: true,
+            node: true,
+            active: true,
+            available: true,
+            reason: true,
+            about: true,
+            caveats: true,
+            edit: true,
+        } satisfies MemberSet<AlternativeScope>,
+    ],
+    [
+        'AlternativeEdit',
+        schemas.AlternativeEdit,
+        {
+            relation: true,
+            label: true,
+            node: true,
+            edit: true,
+            ask: true,
+        } satisfies MemberSet<AlternativeEdit>,
+    ],
+    [
+        'Token',
+        schemas.Token,
+        {
+            kind: true,
+            text: true,
+            node: true,
+            origin: true,
+            about: true,
+            segment: true,
+        } satisfies MemberSet<Token>,
+    ],
+    [
+        'Warning',
+        schemas.Warning,
+        {
+            code: true,
+            severity: true,
+            detail: true,
+            params: true,
+        } satisfies MemberSet<Warning>,
+    ],
+    [
+        'Assumption',
+        schemas.Assumption,
+        {
+            code: true,
+            about: true,
+            value: true,
+            detail: true,
+            edit: true,
+        } satisfies MemberSet<Assumption>,
+    ],
+    [
+        'Departure',
+        schemas.Departure,
+        {
+            code: true,
+            about: true,
+            asked: true,
+            served: true,
+            detail: true,
+            edit: true,
+        } satisfies MemberSet<Departure>,
+    ],
+    [
+        'Refusal',
+        schemas.Refusal,
+        {
+            code: true,
+            action: true,
+            detail: true,
+            pointer: true,
+            retry_after: true,
+            alternatives: true,
+            next: true,
+        } satisfies MemberSet<Refusal>,
+    ],
+    ['Edit', schemas.Edit, { base: true, set: true, clear: true } satisfies MemberSet<Edit>],
+    [
+        'DefinitionSet',
+        schemas.DefinitionSet,
+        {
+            shape: true,
+            roles: true,
+            open_roles: true,
+            window: true,
+            unit: true,
+            facets: true,
+            party_totals: true,
+        } satisfies MemberSet<DefinitionSet>,
+    ],
+    [
+        'DefinitionRoles',
+        schemas.DefinitionRoles,
+        {
+            provider: true,
+            recipient: true,
+            place: true,
+        } satisfies MemberSet<DefinitionRoles>,
+    ],
+    [
+        'DefinitionWindow',
+        schemas.DefinitionWindow,
+        {
+            kind: true,
+            from: true,
+            to: true,
+            include: true,
+        } satisfies MemberSet<DefinitionWindow>,
+    ],
+    [
+        'DefinitionUnit',
+        schemas.DefinitionUnit,
+        {
+            currency: true,
+            prices: true,
+            base_year: true,
+        } satisfies MemberSet<DefinitionUnit>,
+    ],
+    [
+        'DefinitionShape (measure)',
+        schemaAt('DefinitionShape', 'oneOf', 0),
+        {
+            measure: true,
+            slots: true,
+        } satisfies MemberSet<{ measure: unknown; slots?: unknown }>,
+    ],
+    [
+        'DefinitionShape (variable)',
+        schemaAt('DefinitionShape', 'oneOf', 1),
+        {
+            variable: true,
+        } satisfies MemberSet<{ variable: unknown }>,
+    ],
+    [
+        'PartPreview',
+        schemas.PartPreview,
+        {
+            label: true,
+            period: true,
+            value: true,
+            unit: true,
+        } satisfies MemberSet<PartPreview>,
+    ],
+    [
+        'Candidate',
+        schemas.Candidate,
+        {
+            dataset: true,
+            sentence: true,
+            reason: true,
+            assumptions: true,
+            warnings: true,
+        } satisfies MemberSet<Candidate>,
+    ],
+    [
+        'Coverage',
+        schemas.Coverage,
+        {
+            places: true,
+            from: true,
+            to: true,
+            series: true,
+            rows: true,
+            rows_exact: true,
+            held_back: true,
+            gaps_known: true,
+        } satisfies MemberSet<Coverage>,
+    ],
+    [
+        'Members',
+        schemas.Members,
+        {
+            count: true,
+            items: true,
+            exact: true,
+            digest: true,
+        } satisfies MemberSet<Members>,
+    ],
+    [
+        'LabelledNode',
+        schemas.LabelledNode,
+        { id: true, label: true } satisfies MemberSet<LabelledNode>,
+    ],
+    ['Licence', schemas.Licence, { label: true, url: true } satisfies MemberSet<Licence>],
+    [
+        'NextRequest',
+        schemas.NextRequest,
+        {
+            tool: true,
+            method: true,
+            href: true,
+            body: true,
+        } satisfies MemberSet<NextRequest>,
+    ],
+    [
+        'OpenAxis',
+        schemas.OpenAxis,
+        {
+            axis: true,
+            values: true,
+            distinct: true,
+            unstated: true,
+        } satisfies MemberSet<OpenAxis>,
+    ],
+    [
+        'OpenAxisValue',
+        schemas.OpenAxisValue,
+        {
+            value: true,
+            count: true,
+        } satisfies MemberSet<OpenAxisValue>,
+    ],
+    ['DatasetRef', schemas.DatasetRef, { id: true, href: true } satisfies MemberSet<DatasetRef>],
+    ['Route', schemas.Route, { mode: true, probability: true } satisfies MemberSet<Route>],
+    [
+        'AnswerStep',
+        schemas.AnswerStep,
+        {
+            verb: true,
+            phrase: true,
+            over: true,
+            period: true,
+        } satisfies MemberSet<AnswerStep>,
+    ],
+    [
+        'AnswerRequest (question)',
+        schemaAt('AnswerRequest', 'oneOf', 0),
+        {
+            question: true,
+            route: true,
+            skip_cache: true,
+        } satisfies MemberSet<AnswerQuestionRequest>,
+    ],
+    [
+        'AnswerRequest (parts)',
+        schemaAt('AnswerRequest', 'oneOf', 1),
+        {
+            parts: true,
+            skip_cache: true,
+        } satisfies MemberSet<AnswerPartsRequest>,
+    ],
+    [
+        'AnswerRequest (base)',
+        schemaAt('AnswerRequest', 'oneOf', 2),
+        {
+            base: true,
+            text: true,
+            skip_cache: true,
+        } satisfies MemberSet<AnswerBaseRequest>,
+    ],
+    [
+        'AnswerPartRequest',
+        schemas.AnswerPartRequest,
+        {
+            text: true,
+            separate: true,
+            open_roles: true,
+            entities: true,
+            time: true,
+            unit: true,
+            sources: true,
+            code: true,
+            steps: true,
+        } satisfies MemberSet<AnswerPartRequest>,
+    ],
+    [
+        'AnswerPartRequest entity',
+        schemaAt('AnswerPartRequest', 'properties', 'entities', 'items'),
+        {
+            text: true,
+            node: true,
+            name: true,
+            role: true,
+            members: true,
+        } satisfies MemberSet<AnswerEntityRequest>,
+    ],
+    [
+        'AnswerPartRequest source',
+        schemaAt('AnswerPartRequest', 'properties', 'sources', 'items'),
+        {
+            text: true,
+            node: true,
+            exclude: true,
+        } satisfies MemberSet<AnswerSourceRequest>,
+    ],
+    [
+        'Problem',
+        schemas.Problem,
+        {
+            type: true,
+            title: true,
+            status: true,
+            detail: true,
+            code: true,
+            action: true,
+            retry_after: true,
+            cause: true,
+            pointer: true,
+            alternatives: true,
+            next: true,
+            current: true,
+            trace_id: true,
+        } satisfies MemberSet<Problem>,
+    ],
+    [
+        'SseAccepted',
+        schemas.SseAccepted,
+        {
+            release: true,
+            trace_id: true,
+        } satisfies MemberSet<SseAccepted>,
+    ],
+    [
+        'SseInterpretation',
+        schemas.SseInterpretation,
+        {
+            parts: true,
+            route: true,
+        } satisfies MemberSet<SseInterpretation>,
+    ],
+    [
+        'SseInterpretation part',
+        schemaAt('SseInterpretation', 'properties', 'parts', 'items'),
+        {
+            index: true,
+            question: true,
+        } satisfies MemberSet<SseInterpretation['parts'][number]>,
+    ],
+    [
+        'OptionItem',
+        schemas.OptionItem,
+        {
+            id: true,
+            label: true,
+            coverage: true,
+            rows: true,
+            rows_exact: true,
+            parent: true,
+        } satisfies MemberSet<OptionItem>,
+    ],
+    [
+        'OptionItem coverage',
+        schemaAt('OptionItem', 'properties', 'coverage'),
+        {
+            from: true,
+            to: true,
+        } satisfies MemberSet<NonNullable<OptionItem['coverage']>>,
+    ],
+    [
+        'OptionPage',
+        schemas.OptionPage,
+        {
+            items: true,
+            next_page_token: true,
+        } satisfies MemberSet<OptionPage>,
+    ],
+];
+
+test('v2 types: every object type has the members its contract schema has', () => {
+    for (const [name, schema, members] of MEMBERS) {
+        assert.ok(schema, `the contract has no schema for ${name}`);
+        assert.deepEqual(Object.keys(members).toSorted(), membersOf(schema), name);
+    }
+});
+
+/** The contract's values of an `enum`, or of the `const` of each `oneOf`
+ *  alternative. */
+const valuesOf = (schema: JsonObject): string[] => {
+    if (Array.isArray(schema.enum)) {
+        return (schema.enum as string[]).toSorted();
+    }
+    return (schema.oneOf as JsonObject[])
+        .map((each) => {
+            const ref = String(each.$ref).split('/').at(-1) ?? '';
+            const relation = schemas[ref].properties as Record<string, JsonObject>;
+            return String((relation.relation ?? relation.status).const);
+        })
+        .toSorted();
+};
+
+type Values<T extends string> = Record<T, true>;
+
+const VALUES: [string, JsonObject, Record<string, true>][] = [
+    [
+        'Answer status',
+        schemaAt('Answer', 'properties', 'status'),
+        {
+            definite: true,
+            candidates: true,
+            no_data: true,
+            unsupported: true,
+            mixed: true,
+            declined: true,
+        } satisfies Values<AnswerStatus>,
+    ],
+    [
+        'Part status',
+        schemas.Part,
+        {
+            definite: true,
+            candidates: true,
+            no_data: true,
+            unsupported: true,
+        } satisfies Values<PartStatus>,
+    ],
+    [
+        'Alternative relation',
+        schemas.Alternative,
+        {
+            measure: true,
+            related: true,
+            nearest: true,
+            alternate: true,
+            scope: true,
+            edit: true,
+        } satisfies Values<AlternativeRelation>,
+    ],
+    ['Action', schemas.Action, { retry: true, fix: true, stop: true } satisfies Values<Action>],
+    [
+        'Warning severity',
+        schemaAt('Warning', 'properties', 'severity'),
+        {
+            info: true,
+            warn: true,
+            degraded: true,
+        } satisfies Values<Warning['severity']>,
+    ],
+    [
+        'Route mode',
+        schemaAt('Route', 'properties', 'mode'),
+        {
+            auto: true,
+            offer: true,
+        } satisfies Values<Route['mode']>,
+    ],
+    [
+        'NextRequest tool',
+        schemaAt('NextRequest', 'properties', 'tool'),
+        {
+            search: true,
+            refine: true,
+            get_data: true,
+            run_steps: true,
+            chart: true,
+            describe: true,
+            get_skill: true,
+        } satisfies Values<NonNullable<NextRequest['tool']>>,
+    ],
+    [
+        'NextRequest method',
+        schemaAt('NextRequest', 'properties', 'method'),
+        {
+            GET: true,
+            POST: true,
+            PATCH: true,
+            DELETE: true,
+        } satisfies Values<NextRequest['method']>,
+    ],
+    [
+        'DefinitionWindow kind',
+        schemaAt('DefinitionWindow', 'properties', 'kind'),
+        {
+            all: true,
+            latest: true,
+            range: true,
+        } satisfies Values<DefinitionWindow['kind']>,
+    ],
+    [
+        'DefinitionUnit prices',
+        schemaAt('DefinitionUnit', 'properties', 'prices'),
+        {
+            current: true,
+            constant: true,
+        } satisfies Values<NonNullable<DefinitionUnit['prices']>>,
+    ],
+    [
+        'PartyTotals',
+        schemas.PartyTotals,
+        {
+            kept: true,
+            left_out: true,
+        } satisfies Values<PartyTotals>,
+    ],
+    [
+        'entity role',
+        schemaAt('AnswerPartRequest', 'properties', 'entities', 'items', 'properties', 'role'),
+        {
+            provider: true,
+            recipient: true,
+            place: true,
+            creditor: true,
+            debtor: true,
+        } satisfies Values<NonNullable<AnswerEntityRequest['role']>>,
+    ],
+];
+
+test('v2 types: every value set matches its contract enum', () => {
+    for (const [name, schema, values] of VALUES) {
+        assert.deepEqual(Object.keys(values).toSorted(), valuesOf(schema), name);
+    }
+});
+
+test('v2 types: the stream events are the five the contract names, each with its schema', () => {
+    const events = contract.paths['/v2/search/resolve'].post['x-sse-events'] as Record<
+        string,
+        unknown
+    >;
+    const names = {
+        accepted: 'SseAccepted',
+        interpretation: 'SseInterpretation',
+        part: 'Part',
+        result: 'Answer',
+        error: 'Problem',
+    } satisfies Record<AnswerEventName, string>;
+
+    const declared = Object.entries(events)
+        .filter(([, schema]) => typeof schema === 'object' && schema !== null)
+        .map(([event, schema]) => [
+            event,
+            String((schema as JsonObject).$ref)
+                .split('/')
+                .at(-1),
+        ]);
+
+    assert.deepEqual(Object.fromEntries(declared), names);
+});
