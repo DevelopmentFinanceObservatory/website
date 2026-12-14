@@ -1,15 +1,25 @@
 'use client';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import classNames from 'classnames';
+import { useState } from 'react';
 
 import styles from '../DataSearch.module.scss';
 import DepartureList, { type DepartureItem } from '../DepartureList';
-import { OptionRow, SlotMenu } from '../SlotMenu';
+import {
+    NoFilterMatch,
+    OptionFilterBar,
+    OptionFilterInput,
+    OptionRow,
+    SlotMenu,
+} from '../SlotMenu';
 
 import Button from '@/components/atoms/Button/Button';
+import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
 import type { EditKind } from '@/lib/search/searchEvents';
-import type { PartAction, PreviewRows } from '@/lib/search/v2/run';
-import type { Part, Token } from '@/lib/search/v2/types';
+import type { PartAction, PreviewRows, RunFailure } from '@/lib/search/v2/run';
+import type { Part, SpecId, Token } from '@/lib/search/v2/types';
+import { type ReadOptions, useOptionPicker } from '@/lib/search/v2/useOptionPicker';
 import {
     alsoAvailable,
     type Callout,
@@ -18,6 +28,10 @@ import {
     looseMatch,
     measureMenu,
     noDataCallout,
+    type PickerRole,
+    pickerOptions,
+    pickerRole,
+    previewTable,
     previewView,
     type ScopeAxis,
     scopeOptions,
@@ -70,35 +84,166 @@ const MeasureMenu = ({ part, label, onAct }: { part: Part; label: string; onAct:
     );
 };
 
-/**
- * A scope token's menu: the answer's own scope options on the token's axis.
- * The full list of a role's options is route 7's (useSearchRunV2's
- * `options`); this menu lists what the answer carries until a picker reads
- * that page.
- */
+/** The answer's own scope options on one axis, as menu rows. */
+const ScopeRows = ({ axis, onAct }: { axis: ScopeAxis; onAct: ActV2 }) =>
+    axis.options.map((option) => (
+        <DropdownMenu.Item
+            key={option.key}
+            asChild
+            disabled={!option.action}
+            onSelect={() => {
+                if (option.action) onAct(option.action, 'slot');
+            }}
+        >
+            <OptionRow
+                checked={option.active}
+                muted={!option.available}
+                meta={option.years}
+                detail={option.about}
+            >
+                {option.label}
+            </OptionRow>
+        </DropdownMenu.Item>
+    ));
+
+/** A scope token's menu: the answer's own scope options on the token's
+ *  axis. */
 const ScopeMenu = ({ axis, label, onAct }: { axis: ScopeAxis; label: string; onAct: ActV2 }) => (
     <SlotMenu label={label} title={axis.axis} ariaLabel={`${axis.axis}: ${label}`}>
-        {axis.options.map((option) => (
-            <DropdownMenu.Item
-                key={option.key}
-                asChild
-                disabled={!option.action}
-                onSelect={() => {
-                    if (option.action) onAct(option.action, 'slot');
-                }}
-            >
-                <OptionRow
-                    checked={option.active}
-                    muted={!option.available}
-                    meta={option.years}
-                    detail={option.about}
-                >
-                    {option.label}
-                </OptionRow>
-            </DropdownMenu.Item>
-        ))}
+        <ScopeRows axis={axis} onAct={onAct} />
     </SlotMenu>
 );
+
+const ROLE_TITLES: Record<PickerRole, string> = {
+    provider: 'Provider',
+    recipient: 'Recipient',
+    place: 'Place',
+};
+
+const ROLE_PLURALS: Record<PickerRole, string> = {
+    provider: 'providers',
+    recipient: 'recipients',
+    place: 'places',
+};
+
+const pickerFailureText = (failure: RunFailure): string =>
+    failure.kind === 'problem'
+        ? (failure.problem.detail ?? failure.problem.title ?? 'The options could not be read.')
+        : 'The options could not be read.';
+
+/**
+ * A role token's picker: the role's options for the part's dataset, read
+ * from route 7 when the menu opens, with More for the next page and a
+ * filter over the loaded options past pickerState's threshold. The option
+ * the part reads now is checked and listed first. While the first page is
+ * read, the answer's own scope options on the token's axis show in its
+ * place. A pick posts route 5's edit that binds the role to that option.
+ */
+const RolePicker = ({
+    dataset,
+    role,
+    token,
+    seed,
+    options,
+    onAct,
+}: {
+    dataset: SpecId;
+    role: PickerRole;
+    token: Token;
+    seed: ScopeAxis | null;
+    options: ReadOptions;
+    onAct: ActV2;
+}) => {
+    const picker = useOptionPicker({ options, dataset, role });
+    const [filter, setFilter] = useState('');
+    const label = token.text ?? '';
+    const title = ROLE_TITLES[role];
+    const plural = ROLE_PLURALS[role];
+    const rows = pickerOptions(dataset, role, picker.items, token.node);
+    const showFilter = shouldShowOptionFilter(rows.length);
+    const shown = showFilter ? filterOptionsByQuery(rows, filter, (row) => row.label) : rows;
+
+    return (
+        <SlotMenu
+            label={label}
+            title={title}
+            ariaLabel={`${title}: ${label.trim()}`}
+            onOpenChange={(open) => {
+                if (open) picker.load();
+            }}
+        >
+            {picker.phase === 'loading' && (
+                <>
+                    {seed && <ScopeRows axis={seed} onAct={onAct} />}
+                    <p className={styles.slotNote}>Checking {plural} with data…</p>
+                </>
+            )}
+            {picker.phase === 'failed' && picker.failure && (
+                <div className={styles.slotFailed}>
+                    <p className={styles.slotNote} role="alert">
+                        {pickerFailureText(picker.failure)}
+                    </p>
+                    <Button variant="bordered" small onClick={picker.load}>
+                        Retry
+                    </Button>
+                </div>
+            )}
+            {picker.phase === 'ready' && rows.length === 0 && (
+                <p className={styles.slotNote}>No {plural} are available for this dataset.</p>
+            )}
+            {picker.phase === 'ready' && rows.length > 0 && (
+                <>
+                    {showFilter && (
+                        <OptionFilterBar count={{ shown: shown.length, total: rows.length }}>
+                            <OptionFilterInput
+                                value={filter}
+                                onChange={setFilter}
+                                label={`Filter listed ${plural}`}
+                            />
+                        </OptionFilterBar>
+                    )}
+                    <div className={styles.placeList}>
+                        {shown.map((row) => (
+                            <DropdownMenu.Item
+                                key={row.key}
+                                asChild
+                                onSelect={() => {
+                                    if (row.action) onAct(row.action, 'slot');
+                                }}
+                            >
+                                <OptionRow
+                                    checked={row.current || undefined}
+                                    pinned={row.current}
+                                    meta={row.meta}
+                                >
+                                    {row.label}
+                                </OptionRow>
+                            </DropdownMenu.Item>
+                        ))}
+                        {shown.length === 0 && <NoFilterMatch />}
+                    </div>
+                    {picker.failure && (
+                        <p className={styles.slotNote} role="alert">
+                            {pickerFailureText(picker.failure)}
+                        </p>
+                    )}
+                    {picker.next && (
+                        <DropdownMenu.Item
+                            asChild
+                            disabled={picker.loadingMore}
+                            onSelect={(event) => {
+                                event.preventDefault();
+                                picker.more();
+                            }}
+                        >
+                            <OptionRow>{picker.loadingMore ? 'Loading more…' : 'More'}</OptionRow>
+                        </DropdownMenu.Item>
+                    )}
+                </>
+            )}
+        </SlotMenu>
+    );
+};
 
 /** The scope axis a token is about: `unit:` reads the `unit` axis. */
 const tokenAxis = (token: Token, axes: ScopeAxis[]): ScopeAxis | null => {
@@ -107,8 +252,18 @@ const tokenAxis = (token: Token, axes: ScopeAxis[]): ScopeAxis | null => {
     return about ? (axes.find((axis) => axis.axis === about) ?? null) : null;
 };
 
-/** The part's sentence, its measure token and scope tokens as menus. */
-const PartSentence = ({ part, onAct }: { part: Part; onAct: ActV2 }) => {
+/** The part's sentence, its measure token, role tokens and scope tokens as
+ *  menus. A role token's picker needs the part's dataset, so only a
+ *  definite part has one. */
+const PartSentence = ({
+    part,
+    options,
+    onAct,
+}: {
+    part: Part;
+    options: ReadOptions;
+    onAct: ActV2;
+}) => {
     const tokens = part.tokens ?? [];
     const axes = scopeOptions(part);
 
@@ -119,9 +274,24 @@ const PartSentence = ({ part, onAct }: { part: Part; onAct: ActV2 }) => {
             {tokens.map((token, index) => {
                 const text = token.text ?? '';
                 const axis = tokenAxis(token, axes);
+                const role = pickerRole(token);
 
                 if (token.kind === 'measure' && part.status === 'definite') {
                     return <MeasureMenu key={index} part={part} label={text} onAct={onAct} />;
+                }
+
+                if (role && part.status === 'definite') {
+                    return (
+                        <RolePicker
+                            key={index}
+                            dataset={part.dataset.id}
+                            role={role}
+                            token={token}
+                            seed={axis}
+                            options={options}
+                            onAct={onAct}
+                        />
+                    );
                 }
 
                 if (axis) {
@@ -232,6 +402,81 @@ const CandidateList = ({
     </div>
 );
 
+/** The first rows of the part's version (route 11), with SearchTable's
+ *  markup: a loading line, the failure, or the table. */
+const PreviewRowsTable = ({ preview }: { preview: PreviewRows }) => {
+    if (preview.phase === 'loading') {
+        return (
+            <div className={styles.results}>
+                <p className={styles.resultsTitle}>Results Preview</p>
+                <p className={styles.resultsEmpty}>Reading the rows…</p>
+            </div>
+        );
+    }
+
+    if (preview.phase === 'failed') {
+        return (
+            <div className={styles.results}>
+                <p className={styles.resultsTitle}>Results Preview</p>
+                <p className={styles.resultsEmpty}>
+                    {preview.failure.kind === 'problem'
+                        ? (preview.failure.problem.detail ??
+                          preview.failure.problem.title ??
+                          'The rows could not be read.')
+                        : 'The rows could not be read.'}
+                </p>
+            </div>
+        );
+    }
+
+    const table = previewTable(preview.rows);
+
+    if (table.rows.length === 0) {
+        return (
+            <div className={styles.results}>
+                <p className={styles.resultsTitle}>Results Preview</p>
+                <p className={styles.resultsEmpty}>This version holds no rows.</p>
+            </div>
+        );
+    }
+
+    const gridTemplate = {
+        gridTemplateColumns: `repeat(${table.columns.length}, minmax(0, 1fr))`,
+    };
+    const valueClass = (key: string) => (key === 'value' ? styles.usd : undefined);
+
+    return (
+        <div className={styles.results}>
+            <p className={styles.resultsTitle}>
+                {`Results Preview ${table.rows.length} of ${table.read}${table.more ? '+' : ''}`}
+            </p>
+            <div className={styles.table}>
+                <div className={classNames(styles.tableRow, styles.tableHead)} style={gridTemplate}>
+                    {table.columns.map((column) => (
+                        <span key={column.key} className={valueClass(column.key)}>
+                            {column.label}
+                        </span>
+                    ))}
+                </div>
+                <div className={styles.tableBody}>
+                    {table.rows.map((cells, row) => (
+                        <div key={row} className={styles.tableRow} style={gridTemplate}>
+                            {cells.map((cell, col) => (
+                                <span
+                                    key={table.columns[col]?.key ?? col}
+                                    className={valueClass(table.columns[col]?.key ?? '')}
+                                >
+                                    {cell}
+                                </span>
+                            ))}
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+};
+
 const actionNote = (action: PartAction | undefined): string | null => {
     if (action?.phase === 'loading') return 'Updating this part…';
     if (action?.phase === 'failed') {
@@ -246,15 +491,16 @@ const actionNote = (action: PartAction | undefined): string | null => {
 };
 
 /**
- * One part of a v2 answer: its sentence with the measure and scope menus,
- * the preview value, "Also available", the Why rows, and the part's
- * callout or candidate cards.
+ * One part of a v2 answer: its sentence with the measure, role and scope
+ * menus, the preview value, the first rows of its version, "Also
+ * available", the Why rows, and the part's callout or candidate cards.
  */
 export const PartView = ({
     part,
     prefix,
     action,
     preview,
+    options,
     onAct,
     onPickReading,
     onStudio,
@@ -264,6 +510,8 @@ export const PartView = ({
     prefix: string | null;
     action: PartAction | undefined;
     preview: PreviewRows | undefined;
+    /** route 7's read, for the role pickers */
+    options: ReadOptions;
     onAct: ActV2;
     onPickReading: (card: CandidateCard) => void;
     onStudio?: () => void;
@@ -292,7 +540,7 @@ export const PartView = ({
             {loose && <p className={styles.closestLead}>Closest match</p>}
             <h2 className={styles.sentence}>
                 {prefix && `${prefix}: `}
-                <PartSentence part={part} onAct={onAct} />
+                <PartSentence part={part} options={options} onAct={onAct} />
             </h2>
             {note && (
                 <p className={styles.stepsLine} role="status">
@@ -305,9 +553,9 @@ export const PartView = ({
                     {': '}
                     {value.value}
                     {value.unit && ` ${value.unit}`}
-                    {preview?.phase === 'ready' && ` · ${preview.rows.items.length} rows read`}
                 </p>
             )}
+            {part.status === 'definite' && preview && <PreviewRowsTable preview={preview} />}
             {also.length > 0 && (
                 <SlotMenu label="Also available" title="Also available" ariaLabel="Also available">
                     <EntryRows entries={also} editKind="dataset" onAct={onAct} />

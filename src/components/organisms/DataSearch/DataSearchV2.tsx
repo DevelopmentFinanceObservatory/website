@@ -312,6 +312,7 @@ const DataSearchV2 = ({
                                                 ? search.previews[part.dataset.id]
                                                 : undefined
                                         }
+                                        options={search.options}
                                         onAct={(action, editKind) =>
                                             search.act(index, action, editKind)
                                         }

@@ -87,6 +87,7 @@
         {
           "about": "unit:",
           "kind": "unit",
+          "node": "INR",
           "origin": "asked",
           "segment": "byline",
           "text": "Constant Indian rupees"
@@ -98,6 +99,7 @@
         },
         {
           "kind": "source",
+          "node": "dc/base/India_NationalAccountsStatistics",
           "origin": "asked",
           "segment": "byline",
           "text": "India National Accounts Statistics"

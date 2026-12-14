@@ -41,6 +41,22 @@
         "href": "/v2/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
         "id": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261"
       },
+      "departures": [
+        {
+          "about": "when:",
+          "asked": "2023",
+          "code": "year_unavailable",
+          "edit": {
+            "base": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+            "set": {
+              "window": {
+                "kind": "all"
+              }
+            }
+          },
+          "served": "2020"
+        }
+      ],
       "index": 0,
       "licence": {
         "label": "Creative Commons Attribution License",

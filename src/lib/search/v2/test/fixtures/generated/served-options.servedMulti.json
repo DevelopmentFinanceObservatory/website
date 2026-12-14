@@ -124,7 +124,19 @@
         {
           "kind": "text",
           "segment": "heading",
-          "text": " from 86 donors, "
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "86 donors"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
         },
         {
           "about": "when:",
@@ -146,6 +158,7 @@
         {
           "about": "unit:",
           "kind": "unit",
+          "node": "CurrencyUSD",
           "origin": "asked",
           "segment": "byline",
           "text": "Current US dollars"
@@ -157,6 +170,7 @@
         },
         {
           "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
           "origin": "asked",
           "segment": "byline",
           "text": "OECD Creditor Reporting System (CRS)"
@@ -278,6 +292,7 @@
         {
           "about": "unit:",
           "kind": "unit",
+          "node": "InternationalDollar",
           "origin": "asked",
           "segment": "heading",
           "text": "per capita in international dollars"
@@ -306,6 +321,7 @@
         },
         {
           "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
           "origin": "asked",
           "segment": "byline",
           "text": "World Development Indicators"

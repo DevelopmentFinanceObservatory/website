@@ -2,8 +2,8 @@
  * `useSearchRunV2`, driven through hookRuntime.ts against a scripted
  * `fetch`: the Studio offer before any part, a new run aborting the old one,
  * each action's request on the wire (checked against the contract), the
- * route 7 cache and the preview reads. The hook is bundled with `react`
- * aliased to hookRuntime.ts.
+ * route 7 cache, a role picker over it (useOptionPicker) and the preview
+ * reads. The hooks are bundled with `react` aliased to hookRuntime.ts.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -16,7 +16,9 @@ import { build } from 'esbuild';
 
 import type { renderHook as RenderHook } from '../../../studio/test/hookRuntime.ts';
 import type { AnswerEvent, OptionPage, Route } from '../types.ts';
+import type { useOptionPicker as UseOptionPicker } from '../useOptionPicker.ts';
 import type { useSearchRunV2 as UseSearchRunV2 } from '../useSearchRunV2.ts';
+import { pickerOptions, pickerRole, previewTable } from '../view.ts';
 import { answerEvents, generatedAnswer, sseFrame } from './fixtures/streams.ts';
 import { assertSchema, fixtureAsk, fixtureEdit } from './runFixtures.ts';
 
@@ -24,6 +26,7 @@ const REPO = join(import.meta.dirname, '../../../../..');
 
 let out: string;
 let useSearchRunV2: typeof UseSearchRunV2;
+let useOptionPicker: typeof UseOptionPicker;
 let renderHook: typeof RenderHook;
 
 before(async () => {
@@ -35,6 +38,7 @@ before(async () => {
         stdin: {
             contents: [
                 "export { useSearchRunV2 } from './src/lib/search/v2/useSearchRunV2.ts';",
+                "export { useOptionPicker } from './src/lib/search/v2/useOptionPicker.ts';",
                 "export { renderHook } from './src/lib/studio/test/hookRuntime.ts';",
             ].join('\n'),
             resolveDir: REPO,
@@ -49,7 +53,7 @@ before(async () => {
         logLevel: 'error',
     });
 
-    ({ useSearchRunV2, renderHook } = await import(pathToFileURL(file).href));
+    ({ useSearchRunV2, useOptionPicker, renderHook } = await import(pathToFileURL(file).href));
 });
 
 after(async () => {
@@ -257,10 +261,18 @@ test('after the answer, each definite part gets one version request and its rows
         answer.parts.map((part) => part.preview),
     );
     for (const dataset of new Set(definite)) {
-        assert.deepEqual(hook.result().previews[dataset], {
-            phase: 'ready',
-            version: VERSION,
-            rows: ROWS,
+        const preview = hook.result().previews[dataset];
+        assert.deepEqual(preview, { phase: 'ready', version: VERSION, rows: ROWS });
+        // The table PartView shows under the preview value.
+        assert.ok(preview?.phase === 'ready');
+        assert.deepEqual(previewTable(preview.rows), {
+            columns: [
+                { key: 'period', label: 'Period' },
+                { key: 'value', label: 'Value' },
+            ],
+            rows: [['2022', '1.5']],
+            read: 1,
+            more: false,
         });
     }
     assert.equal(
@@ -401,5 +413,211 @@ test('options reads route 7 once per dataset, role and page, and only when asked
     await assert.rejects(options('spec_c', 'place'));
     await options('spec_c', 'place');
     assert.equal(sent.length, 6);
+    hook.unmount();
+});
+
+// ---------------------------------------------------------------------------
+// Role pickers
+// ---------------------------------------------------------------------------
+
+const aid = generatedAnswer('served-options.servedAid.json');
+const aidPart = aid.parts[0]!;
+const AID_DATASET = aidPart.status === 'definite' ? aidPart.dataset.id : '';
+const recipientToken = (aidPart.tokens ?? []).find((token) => pickerRole(token) === 'recipient');
+
+const KENYA = { id: 'country/KEN', label: 'Kenya', coverage: { from: 1990, to: 2023 }, rows: 34 };
+const UGANDA = { id: 'country/UGA', label: 'Uganda' };
+
+/** Route 7 for every options read: page 1 then page 2 for `recipient`, one
+ *  page for any other role; `fail` answers the next read 503. */
+const scriptOptions = (extra: (request: Sent) => Response | null = () => null) => {
+    const script = { fail: false };
+    const sent = scriptFetch((request) => {
+        if (request.url.pathname.endsWith('/options')) {
+            if (script.fail) {
+                script.fail = false;
+                return json(
+                    {
+                        code: 'upstream_unavailable',
+                        action: 'retry',
+                        status: 503,
+                        detail: 'The graph did not answer.',
+                    },
+                    503,
+                );
+            }
+            const page: OptionPage =
+                request.url.searchParams.get('page_token') === 'p2'
+                    ? { items: [UGANDA] }
+                    : request.url.searchParams.get('role') === 'recipient'
+                      ? {
+                            items: [{ id: 'country/GTM', label: 'Guatemala' }, KENYA],
+                            next_page_token: 'p2',
+                        }
+                      : { items: [KENYA] };
+            assertSchema('OptionPage', page);
+            return json(page);
+        }
+        const response = extra(request);
+        assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
+        return response;
+    });
+    const reads = () =>
+        sent
+            .filter((r) => r.url.pathname.endsWith('/options'))
+            .map((r) => `${r.url.pathname}${r.url.search}`);
+    return { sent, reads, script };
+};
+
+const renderPickers = () =>
+    renderHook(() => {
+        const run = useSearchRunV2();
+        return {
+            run,
+            recipient: useOptionPicker({
+                options: run.options,
+                dataset: AID_DATASET,
+                role: 'recipient',
+            }),
+            // A second picker on the same role reads through the same cache.
+            recipientAgain: useOptionPicker({
+                options: run.options,
+                dataset: AID_DATASET,
+                role: 'recipient',
+            }),
+            place: useOptionPicker({ options: run.options, dataset: AID_DATASET, role: 'place' }),
+        };
+    });
+
+test('the answer names a recipient token a picker binds', () => {
+    assert.ok(recipientToken?.node, 'servedAid has no recipient token with a node');
+    assert.ok(AID_DATASET);
+});
+
+test('a picker reads nothing until its menu opens', async () => {
+    const { reads } = scriptOptions();
+    const hook = renderPickers();
+
+    await hook.settle();
+    assert.deepEqual(reads(), []);
+    assert.equal(hook.result().recipient.phase, 'idle');
+    assert.equal(hook.result().recipient.next, null);
+    hook.unmount();
+});
+
+test('a picker reads each role and page once, and More appends the next page', async () => {
+    const { reads } = scriptOptions();
+    const hook = renderPickers();
+    const base = `/v2/datasets/${AID_DATASET}/options`;
+
+    hook.result().recipient.load();
+    assert.equal(hook.result().recipient.phase, 'idle');
+    await hook.settle();
+    assert.equal(hook.result().recipient.phase, 'ready');
+    assert.deepEqual(
+        hook.result().recipient.items.map((item) => item.id),
+        ['country/GTM', 'country/KEN'],
+    );
+    assert.equal(hook.result().recipient.next, 'p2');
+
+    // Opening again, or another picker on the same role, reads nothing.
+    hook.result().recipient.load();
+    hook.result().recipientAgain.load();
+    await hook.settle();
+    assert.equal(hook.result().recipientAgain.items.length, 2);
+
+    hook.result().recipient.more();
+    await hook.settle();
+    assert.deepEqual(
+        hook.result().recipient.items.map((item) => item.id),
+        ['country/GTM', 'country/KEN', 'country/UGA'],
+    );
+    assert.equal(hook.result().recipient.next, null);
+    // The last page has no More.
+    hook.result().recipient.more();
+    hook.result().place.load();
+    await hook.settle();
+
+    assert.deepEqual(reads(), [
+        `${base}?role=recipient`,
+        `${base}?role=recipient&page_token=p2`,
+        `${base}?role=place`,
+    ]);
+    hook.unmount();
+});
+
+test('a pick posts route 5 the edit that binds the role to that option', async () => {
+    const stored = 'spec_0123456789abcdef0123456789abcdef';
+    const { sent } = scriptOptions((request) => {
+        if (request.method === 'POST' && request.url.pathname === '/v2/datasets') {
+            return json({ id: stored, sentence: 'Edited.' }, 201);
+        }
+        if (request.url.pathname === '/v2/search/resolve') {
+            const body = answerEvents(single).map(sseFrame).join('');
+            return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+        }
+        return versionPath(request);
+    });
+    const hook = renderPickers();
+
+    hook.result().recipient.load();
+    await hook.settle();
+
+    const rows = pickerOptions(
+        AID_DATASET,
+        'recipient',
+        hook.result().recipient.items,
+        recipientToken?.node,
+    );
+    // The option the part reads now is first, checked, and posts nothing.
+    assert.equal(rows[0]?.key, 'recipient:country/GTM');
+    assert.equal(rows[0]?.current, true);
+    assert.equal(rows[0]?.action, null);
+    assert.equal(rows[1]?.meta, '1990–2023 · 34 rows');
+
+    const action = rows[1]?.action;
+    assert.ok(action?.kind === 'edit');
+    hook.result().run.edit(0, action.edit);
+    await hook.settle();
+
+    const route5 = sent.find((r) => r.method === 'POST' && r.url.pathname === '/v2/datasets');
+    assert.deepEqual(route5?.body, {
+        base: AID_DATASET,
+        set: { roles: { recipient: ['country/KEN'] } },
+    });
+    assertSchema('Edit', route5?.body);
+    assertSchema('DatasetCreateRequest', route5?.body);
+    const route4 = sent.filter((r) => r.url.pathname === '/v2/search/resolve')[0];
+    assert.deepEqual(route4?.body, { base: stored });
+    hook.unmount();
+});
+
+test('a failed read shows the problem, and opening again reads again', async () => {
+    const { reads, script } = scriptOptions();
+    const hook = renderPickers();
+
+    script.fail = true;
+    hook.result().recipient.load();
+    await hook.settle();
+    assert.equal(hook.result().recipient.phase, 'failed');
+    const failure = hook.result().recipient.failure;
+    assert.ok(failure?.kind === 'problem');
+    assert.equal(failure.problem.code, 'upstream_unavailable');
+    assert.equal(failure.problem.detail, 'The graph did not answer.');
+
+    hook.result().recipient.load();
+    await hook.settle();
+    assert.equal(hook.result().recipient.phase, 'ready');
+    assert.equal(hook.result().recipient.failure, null);
+
+    // A failed More keeps the loaded options and shows the problem.
+    script.fail = true;
+    hook.result().recipient.more();
+    await hook.settle();
+    assert.equal(hook.result().recipient.phase, 'ready');
+    assert.equal(hook.result().recipient.items.length, 2);
+    assert.equal(hook.result().recipient.next, 'p2');
+    assert.ok(hook.result().recipient.failure?.kind === 'problem');
+    assert.equal(reads().length, 3);
     hook.unmount();
 });

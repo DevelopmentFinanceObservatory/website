@@ -236,6 +236,9 @@ export type AlternativeScope = {
     active?: boolean;
     available?: boolean;
     reason?: string;
+    /** The years a partial option covers, as closed `[first, last]` spans;
+     *  absent when it covers every year the part asks for, or none. */
+    years?: [number, number][];
     about?: string;
     caveats?: string[];
     edit?: Edit;
@@ -267,6 +270,9 @@ export type Refusal = {
     detail?: string;
     pointer?: string;
     retry_after?: number;
+    /** The values the refusal names: a no_data refusal's `elected_count`,
+     *  the readings DFO elected. */
+    params?: { elected_count?: number };
     alternatives?: Alternative[];
     next?: NextRequest[];
 };
@@ -404,6 +410,8 @@ export type Problem = {
     retry_after?: number;
     cause?: string;
     pointer?: string;
+    /** The values the problem names, read as a refusal's `params` are. */
+    params?: Record<string, unknown>;
     alternatives?: Alternative[];
     next?: NextRequest[];
     current?: string;
