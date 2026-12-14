@@ -15,11 +15,12 @@ name: CI
 # plus `lint:css` (stylelint).
 
 on:
+    # v2 is the integration branch.
     # fix/** and feat/** cover a stacked PR, whose base is the branch below it.
     # `ready_for_review` starts the run when a draft is marked ready.
     pull_request:
-        branches: [main, dev, 'fix/**', 'feat/**']
-        types: [opened, synchronize, reopened, ready_for_review]
+        branches: [main, dev, v2, 'fix/**', 'feat/**']
+        types: [opened, synchronize, reopened, ready_for_review, edited]
     workflow_call: {}
 
 # A new push to a pull request cancels its running checks. Each dev commit
@@ -59,13 +60,13 @@ jobs:
             - name: Install
               run: pnpm install --frozen-lockfile
 
-            # vendor/developmentfinance-client.provenance.json names the sdk
-            # commit and the spec-kit revision the vendored client was built
-            # from; the commit that vendored the tarball must name the same sdk
-            # commit in its subject. See "API client package" in
-            # docs/development.md.
+            # Check the package against the sdk commit and the contract it
+            # pins in apis. A release to main must use integrated revisions.
             - name: Check client provenance
-              run: pnpm check:client-provenance
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  TARGET: ${{ github.base_ref == 'main' && 'main' || 'v2' }}
+              run: pnpm check:client-provenance --upstream "$TARGET"
 
             - name: Lint
               run: pnpm lint

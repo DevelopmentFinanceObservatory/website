@@ -83,7 +83,7 @@ export type EntityRoleKey = wire.ResolvedEntity['role'];
 
 /** Who the data on a provenance comes from: the Observatory, Data Commons by Google, or the UN
  *  System Data Commons. */
-export type DataCommonsRef = wire.SearchModelsGrammarDataCommonsRef;
+export type DataCommonsRef = wire.DataCommonsRef;
 
 /** The fixed slot-grammar axes. */
 export type SlotAxis = wire.SlotKey['axis'];

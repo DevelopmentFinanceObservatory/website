@@ -1039,7 +1039,7 @@ packages:
       postcss-selector-parser: ^7.1.1
 
   '@developmentfinance/client@file:vendor/developmentfinance-client-0.10.0.tgz':
-    resolution: {integrity: sha512-Y/rQHWo8+cLOMoaXs4f/yP/vUXZSAGVAhZyWqHojsWMG+TFda//UGykyNrygVj8aWL2RC0OWY3gdYMcaAJmUrQ==, tarball: file:vendor/developmentfinance-client-0.10.0.tgz}
+    resolution: {integrity: sha512-clfYm01l5AFO0FsrPQtN+SM0TGErC5jrzhF2A6Pxcc6zGDpZdF/brPO1Ys7w9RdyFcMds1tOcCpMbpiyF2sUOA==, tarball: file:vendor/developmentfinance-client-0.10.0.tgz}
     version: 0.10.0
     engines: {node: '>=22.18'}
     peerDependencies:
@@ -4916,11 +4916,11 @@ packages:
     resolution: {integrity: sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==}
     engines: {node: '>= 14'}
 
-  hyparquet-writer@0.16.10:
-    resolution: {integrity: sha512-53fpiA57kdJ2V7X97/VSAzHr8rb8Z2cr126T1pTL9TapZNOP/wNJqFh+jc7dRwwg9TpVMYeRNDMb+r5oiLqwjg==}
+  hyparquet-writer@0.18.1:
+    resolution: {integrity: sha512-UG3KALzvWcTD18FH3+mf8BOtPis31zSyeuvMtcr+omc+wZ7+AswCaHO6ugwDo7pMR2odPcTidAwjgm+p3WF1bg==}
 
-  hyparquet@1.31.1:
-    resolution: {integrity: sha512-tF9580Xb+41+Eb+mH0av1k7m1PWl+PSKrX66Yd7UOZ760cwEXP9/enwHRMSCeVncaubRI8XPb3v580/ujYKK5w==}
+  hyparquet@1.33.2:
+    resolution: {integrity: sha512-ShBSTCzDKG+ruyf2LpZ8DkNjYSmMA/VoBiFBQKi3lpQbste0NFGQfrAobgtnqLA+k+WU9dnXYM0wtIxmuid5Cg==}
 
   iconv-lite@0.6.3:
     resolution: {integrity: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==}
@@ -7968,8 +7968,8 @@ snapshots:
 
   '@developmentfinance/client@file:vendor/developmentfinance-client-0.10.0.tgz(apache-arrow@21.2.0)':
     dependencies:
-      hyparquet: 1.31.1
-      hyparquet-writer: 0.16.10
+      hyparquet: 1.33.2
+      hyparquet-writer: 0.18.1
     optionalDependencies:
       apache-arrow: 21.2.0
 
@@ -11846,11 +11846,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  hyparquet-writer@0.16.10:
+  hyparquet-writer@0.18.1:
     dependencies:
-      hyparquet: 1.31.1
+      hyparquet: 1.33.2
 
-  hyparquet@1.31.1: {}
+  hyparquet@1.33.2: {}
 
   iconv-lite@0.6.3:
     dependencies:
