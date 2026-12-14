@@ -42,7 +42,7 @@ test('cacheLifetimes reads API_KEY_CACHE_S, with 0 turning the cache off', () =>
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../../../../db/migrations');
 
-const keyOf = (name: string) => `dfo_k_${name.padEnd(32, '0')}`;
+const keyOf = (name: string, prefix = 'dfo_k_') => `${prefix}${name.padEnd(32, '0')}`;
 
 test('keyVerifier on the key store', async (t) => {
     const database = await createTestDatabase();
@@ -86,13 +86,21 @@ test('keyVerifier on the key store', async (t) => {
             enabled = true,
             expiresAt = null,
             dailyLimit = null,
-        }: { enabled?: boolean; expiresAt?: Date | null; dailyLimit?: number | null } = {},
+            prefix = 'dfo_k_',
+            allowedOrigins = [],
+        }: {
+            enabled?: boolean;
+            expiresAt?: Date | null;
+            dailyLimit?: number | null;
+            prefix?: string;
+            allowedOrigins?: string[];
+        } = {},
     ) => {
-        const key = keyOf(name);
+        const key = keyOf(name, prefix);
 
         await admin.query(
-            `insert into apikey (id, reference_id, key, enabled, expires_at, daily_limit, created_at, updated_at)
-             values ($1, $2, $3, $4, $5, $6, now(), now())`,
+            `insert into apikey (id, reference_id, key, enabled, expires_at, daily_limit, allowed_origins, created_at, updated_at)
+             values ($1, $2, $3, $4, $5, $6, $7, now(), now())`,
             // The column has no time zone, which Drizzle reads as UTC.
             [
                 `id-${name}`,
@@ -101,6 +109,7 @@ test('keyVerifier on the key store', async (t) => {
                 enabled,
                 expiresAt?.toISOString().replace('Z', '') ?? null,
                 dailyLimit,
+                allowedOrigins,
             ],
         );
 
@@ -115,6 +124,10 @@ test('keyVerifier on the key store', async (t) => {
     const expired = await addKey('expired', 'acct-default', {
         expiresAt: new Date(Date.now() - 1000),
     });
+    const publishable = await addKey('pub', 'acct-default', {
+        prefix: 'dfo_p_',
+        allowedOrigins: ['https://example.org', 'http://localhost:3000'],
+    });
 
     await t.test('a valid key names its public id, account, limit and expiry', async () => {
         const verifier = createKeyVerifier(db);
@@ -127,6 +140,8 @@ test('keyVerifier on the key store', async (t) => {
             accountDailyLimit: null,
             dailyLimit: null,
             expiresAt: null,
+            keyKind: 'secret',
+            allowedOrigins: [],
         });
         assert.equal(
             await verifier.verify(own).then((v) => v.kind === 'valid' && v.rateLimit),
@@ -148,6 +163,18 @@ test('keyVerifier on the key store', async (t) => {
         );
         // Cached with the rest of the verdict.
         assert.equal((await verifier.cachedValid(daily))?.dailyLimit, 40);
+    });
+
+    await t.test('a publishable key carries its kind and origins, from its prefix', async () => {
+        const verifier = createKeyVerifier(db);
+        const verdict = await verifier.verify(publishable);
+
+        assert.equal(verdict.kind === 'valid' && verdict.keyKind, 'publishable');
+        assert.deepEqual(verdict.kind === 'valid' && verdict.allowedOrigins, [
+            'https://example.org',
+            'http://localhost:3000',
+        ]);
+        assert.equal((await verifier.cachedValid(publishable))?.keyKind, 'publishable');
     });
 
     await t.test('with the cache off, a changed daily limit applies on the next call', async () => {

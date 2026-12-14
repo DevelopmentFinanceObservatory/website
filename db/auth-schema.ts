@@ -1,4 +1,4 @@
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
     boolean,
     index,
@@ -132,6 +132,13 @@ export const apikey = pgTable(
         // The key's last four characters, kept in the clear beside `start` so a
         // key can be shown as `dfo_k_RCd…Qjsd`. Null for keys made before it.
         tail: text('tail'),
+        // The web origins a publishable (`dfo_p_`) key is honoured from, as
+        // `scheme://host[:port]` (src/lib/apiKeys/origins). Empty for a secret
+        // key; an empty list on a publishable key is honoured from nowhere.
+        allowedOrigins: text('allowed_origins')
+            .array()
+            .default(sql`'{}'::text[]`)
+            .notNull(),
     },
     (table) => [
         index('apikey_configId_idx').on(table.configId),

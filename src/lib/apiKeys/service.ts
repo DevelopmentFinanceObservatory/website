@@ -15,7 +15,12 @@
  * admin gate and passes the actor in.
  *
  * Rules, from docs/design/api-keys.md ("How it would fit"):
- *   - the prefix is ours (`dfo_k_`), never taken from a request
+ *   - the prefix is ours, never taken from a request: `dfo_k_` for a secret
+ *     key, `dfo_p_` for a publishable one, chosen by the key's kind
+ *   - a publishable key lists the web origins it is honoured from
+ *     (src/lib/apiKeys/origins), at least one when made and whenever set; a
+ *     secret key lists none. The proxy's key cache holds old origins for up
+ *     to a minute
  *   - a key's owner is the id passed in; expiry, metadata, permissions and
  *     limits are never passed on, so every key has the plugin's defaults. The
  *     account's own limits, set only by an operator, are the per-minute limit
@@ -34,9 +39,11 @@ import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from 'driz
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { apikey, limitCounter, user } from '../../../db/schema.ts';
-import { API_KEY_PREFIX, API_KEY_TAIL_LENGTH } from '../auth/apiKeyOptions.ts';
+import { API_KEY_TAIL_LENGTH } from '../auth/apiKeyOptions.ts';
+import { type KeyKind, keyKindOf, keyPrefixFor } from '../auth/keyTag.ts';
 import { likeContaining } from '../likePattern.ts';
 import { accountDailyCounterKey, dailyUsage, keyDailyCounterKey } from '../proxy/limitCounter.ts';
+import { type OriginsError, parseOrigins } from './origins.ts';
 import { parseLabel } from './settings.ts';
 
 /** The parts of the Better Auth instance this module uses. */
@@ -114,6 +121,10 @@ export type OwnKey = {
     // calls included; null when the key has no cap, as such a key's calls
     // are counted only against its account.
     capUsedToday: number | null;
+    // What the key's prefix names: `dfo_k_` secret, `dfo_p_` publishable.
+    kind: KeyKind;
+    // The origins a publishable key is honoured from; empty for a secret key.
+    allowedOrigins: string[];
 };
 
 /** An account's daily API quota, which every one of its keys spends. */
@@ -138,6 +149,12 @@ export type AdminKey = OwnKey & {
     accountLimit: number | null;
 };
 
+/**
+ * What kind of key to make, and for a publishable key the origins it is
+ * honoured from, as the request gave them. A secret key by default.
+ */
+export type CreateOptions = { kind?: KeyKind; allowedOrigins?: unknown };
+
 export type CreateResult =
     | { ok: true; id: string; key: string }
     | {
@@ -147,8 +164,16 @@ export type CreateResult =
               | 'name_taken'
               | 'cap_reached'
               | 'no_such_account'
-              | 'keys_unavailable';
-      };
+              | 'keys_unavailable'
+              // Origins given for a secret key, which is honoured from anywhere.
+              | 'secret_key_origins';
+      }
+    | ({ ok: false; reason: 'origins_invalid' } & OriginsError);
+
+export type SetOriginsResult =
+    | { ok: true; origins: string[] }
+    | { ok: false; reason: 'not_found' | 'secret_key' }
+    | ({ ok: false; reason: 'origins_invalid' } & OriginsError);
 
 /** An account as an operator sees it in the user list. */
 export type AdminUser = {
@@ -187,6 +212,33 @@ const ADMIN_USERS_MAX_LIMIT = 500;
 const ownLimit = (value: number | null): number | null =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : null;
 
+/** The kind a stored `apikey.prefix` names; a key with none predates publishable keys. */
+const kindOfPrefix = (prefix: string | null): KeyKind => keyKindOf(prefix ?? '') ?? 'secret';
+
+/**
+ * The origins a new key of `options.kind` stores, or why they are refused:
+ * a publishable key needs a valid list, and a secret key takes none.
+ */
+const originsFor = ({
+    kind = 'secret',
+    allowedOrigins,
+}: CreateOptions):
+    { ok: true; kind: KeyKind; origins: string[] } | Exclude<CreateResult, { ok: true }> => {
+    if (kind === 'secret') {
+        const none =
+            allowedOrigins === undefined ||
+            (Array.isArray(allowedOrigins) && allowedOrigins.length === 0);
+
+        return none ? { ok: true, kind, origins: [] } : { ok: false, reason: 'secret_key_origins' };
+    }
+
+    const parsed = parseOrigins(allowedOrigins);
+
+    return parsed.ok
+        ? { ok: true, kind, origins: parsed.origins }
+        : { ...parsed, reason: 'origins_invalid' };
+};
+
 /** The HTTP status of a Better Auth APIError, or undefined for any other throw. */
 const statusOf = (error: unknown): number | undefined => {
     const status = (error as { statusCode?: unknown } | null)?.statusCode;
@@ -203,20 +255,71 @@ export const createKeyService = ({
     canMint,
     log = defaultLog,
 }: KeyServiceOptions) => {
-    const mint = async (userId: string, label: string | null) => {
-        // The prefix is passed even though the plugin's default is the same,
-        // so no later change to the plugin options can open it to a request.
+    const mint = async (
+        userId: string,
+        label: string | null,
+        kind: KeyKind,
+        allowedOrigins: string[],
+    ) => {
+        // The prefix is always passed, so no later change to the plugin
+        // options can open it to a request. The tag signs it, so the kind it
+        // names cannot be changed after.
         const created = await auth.api.createApiKey({
-            body: { userId, name: label ?? undefined, prefix: API_KEY_PREFIX },
+            body: { userId, name: label ?? undefined, prefix: keyPrefixFor(kind) },
         });
 
-        // The plugin keeps only the start; the tail is ours.
+        // The plugin keeps only the start; the tail and origins are ours. If
+        // this write fails, a publishable key keeps no origins and is
+        // honoured from none.
         await db
             .update(apikey)
-            .set({ tail: created.key.slice(-API_KEY_TAIL_LENGTH) })
+            .set({ tail: created.key.slice(-API_KEY_TAIL_LENGTH), allowedOrigins })
             .where(eq(apikey.id, created.id));
 
         return created;
+    };
+
+    // Sets the origins of a publishable key, of `accountId` when given.
+    const setOrigins = async (
+        keyId: string,
+        accountId: string | undefined,
+        input: unknown,
+    ): Promise<{ result: SetOriginsResult; accountId?: string }> => {
+        const [row] = await db
+            .select({ prefix: apikey.prefix, accountId: apikey.referenceId })
+            .from(apikey)
+            .where(
+                accountId === undefined
+                    ? eq(apikey.id, keyId)
+                    : and(eq(apikey.id, keyId), eq(apikey.referenceId, accountId)),
+            )
+            .limit(1);
+
+        if (!row) {
+            return { result: { ok: false, reason: 'not_found' } };
+        }
+
+        if (kindOfPrefix(row.prefix) !== 'publishable') {
+            return { result: { ok: false, reason: 'secret_key' } };
+        }
+
+        const parsed = parseOrigins(input);
+
+        if (!parsed.ok) {
+            return { result: { ...parsed, reason: 'origins_invalid' } };
+        }
+
+        const [updated] = await db
+            .update(apikey)
+            .set({ allowedOrigins: parsed.origins, updatedAt: new Date() })
+            .where(and(eq(apikey.id, keyId), eq(apikey.referenceId, row.accountId)))
+            .returning({ id: apikey.id });
+
+        if (!updated) {
+            return { result: { ok: false, reason: 'not_found' } };
+        }
+
+        return { result: { ok: true, origins: parsed.origins }, accountId: row.accountId };
     };
 
     const userIdByEmail = async (email: string): Promise<string | null> => {
@@ -269,12 +372,18 @@ export const createKeyService = ({
         return true;
     };
 
-    // The tail, daily cap and the cap's count today of each key, which the
-    // plugin's own list knows nothing of.
+    // The tail, kind, origins, daily cap and the cap's count today of each
+    // key, which the plugin's own list knows nothing of.
     const withCaps = async <T extends { id: string }>(
         keys: T[],
     ): Promise<
-        (T & { tail: string | null; dailyCap: number | null; capUsedToday: number | null })[]
+        (T & {
+            tail: string | null;
+            dailyCap: number | null;
+            capUsedToday: number | null;
+            kind: KeyKind;
+            allowedOrigins: string[];
+        })[]
     > => {
         if (keys.length === 0) {
             return [];
@@ -283,22 +392,30 @@ export const createKeyService = ({
         const ids = keys.map(({ id }) => id);
         const [limits, used] = await Promise.all([
             db
-                .select({ id: apikey.id, custom: apikey.dailyLimit, tail: apikey.tail })
+                .select({
+                    id: apikey.id,
+                    custom: apikey.dailyLimit,
+                    tail: apikey.tail,
+                    prefix: apikey.prefix,
+                    allowedOrigins: apikey.allowedOrigins,
+                })
                 .from(apikey)
                 .where(inArray(apikey.id, ids)),
             dailyUsage(db, ids.map(keyDailyCounterKey)),
         ]);
-        const caps = new Map(limits.map(({ id, custom }) => [id, ownLimit(custom)]));
-        const tails = new Map(limits.map(({ id, tail }) => [id, tail]));
+        const rows = new Map(limits.map((row) => [row.id, row]));
 
         return keys.map((key) => {
-            const cap = caps.get(key.id) ?? null;
+            const row = rows.get(key.id);
+            const cap = ownLimit(row?.custom ?? null);
 
             return {
                 ...key,
-                tail: tails.get(key.id) ?? null,
+                tail: row?.tail ?? null,
                 dailyCap: cap,
                 capUsedToday: cap === null ? null : (used.get(keyDailyCounterKey(key.id)) ?? 0),
+                kind: kindOfPrefix(row?.prefix ?? null),
+                allowedOrigins: row?.allowedOrigins ?? [],
             };
         });
     };
@@ -345,11 +462,16 @@ export const createKeyService = ({
 
         /**
          * A new key for the user, unless keys cannot be made (`canMint`), the
-         * label is not usable, another of the account's keys has that name
-         * (without regard to case), or the account holds its cap. The full key is in this result and nowhere
+         * label is not usable, the origins do not fit the kind, another of
+         * the account's keys has that name (without regard to case), or the
+         * account holds its cap. The full key is in this result and nowhere
          * after it.
          */
-        async createOwn(userId: string, label: unknown): Promise<CreateResult> {
+        async createOwn(
+            userId: string,
+            label: unknown,
+            options: CreateOptions = {},
+        ): Promise<CreateResult> {
             if (!canMint()) {
                 return { ok: false, reason: 'keys_unavailable' };
             }
@@ -358,6 +480,12 @@ export const createKeyService = ({
 
             if (!name) {
                 return { ok: false, reason: 'label_invalid' };
+            }
+
+            const fit = originsFor(options);
+
+            if (!fit.ok) {
+                return fit;
             }
 
             if (await nameTaken(userId, name)) {
@@ -373,7 +501,7 @@ export const createKeyService = ({
                 return { ok: false, reason: 'cap_reached' };
             }
 
-            const created = await mint(userId, name);
+            const created = await mint(userId, name, fit.kind, fit.origins);
 
             // The count and the insert are apart, so creates in parallel can
             // all pass the count. The account's oldest `max` keys stand, and a
@@ -399,7 +527,14 @@ export const createKeyService = ({
                 return { ok: false, reason: 'name_taken' };
             }
 
-            log({ message: 'api key created', by: 'owner', keyId: created.id, accountId: userId });
+            log({
+                message: 'api key created',
+                by: 'owner',
+                keyId: created.id,
+                accountId: userId,
+                kind: fit.kind,
+                ...(fit.kind === 'publishable' && { origins: fit.origins }),
+            });
 
             return { ok: true, id: created.id, key: created.key };
         },
@@ -428,6 +563,31 @@ export const createKeyService = ({
             log({ message: 'api key deleted', by: 'owner', keyId, accountId: userId });
 
             return 'deleted';
+        },
+
+        /**
+         * Replaces the origins of one of the user's publishable keys. Refused
+         * for another account's key (as not found), a secret key, or a list
+         * that is not 1 to MAX_ORIGINS valid origins.
+         */
+        async setOwnOrigins(
+            userId: string,
+            keyId: string,
+            origins: unknown,
+        ): Promise<SetOriginsResult> {
+            const { result } = await setOrigins(keyId, userId, origins);
+
+            if (result.ok) {
+                log({
+                    message: 'api key origins set',
+                    by: 'owner',
+                    keyId,
+                    accountId: userId,
+                    origins: result.origins,
+                });
+            }
+
+            return result;
         },
 
         /** The account's daily API quota and today's count of it. */
@@ -535,10 +695,15 @@ export const createKeyService = ({
 
         /**
          * A key for the account with this email, unless keys cannot be made
-         * (`canMint`) or another of its keys has that name. Not held to the
-         * account cap.
+         * (`canMint`), the origins do not fit the kind, or another of its
+         * keys has that name. Not held to the account cap.
          */
-        async adminCreate(actor: string, email: string, label: unknown): Promise<CreateResult> {
+        async adminCreate(
+            actor: string,
+            email: string,
+            label: unknown,
+            options: CreateOptions = {},
+        ): Promise<CreateResult> {
             if (!canMint()) {
                 return { ok: false, reason: 'keys_unavailable' };
             }
@@ -547,6 +712,12 @@ export const createKeyService = ({
 
             if (!name) {
                 return { ok: false, reason: 'label_invalid' };
+            }
+
+            const fit = originsFor(options);
+
+            if (!fit.ok) {
+                return fit;
             }
 
             const accountId = await userIdByEmail(email);
@@ -559,7 +730,7 @@ export const createKeyService = ({
                 return { ok: false, reason: 'name_taken' };
             }
 
-            const created = await mint(accountId, name);
+            const created = await mint(accountId, name, fit.kind, fit.origins);
 
             if (await takeBackDuplicate(accountId, created.id, name)) {
                 return { ok: false, reason: 'name_taken' };
@@ -571,6 +742,8 @@ export const createKeyService = ({
                 actor,
                 keyId: created.id,
                 accountId,
+                kind: fit.kind,
+                ...(fit.kind === 'publishable' && { origins: fit.origins }),
             });
 
             return { ok: true, id: created.id, key: created.key };
@@ -596,6 +769,28 @@ export const createKeyService = ({
             });
 
             return true;
+        },
+
+        /** Replaces the origins of any publishable key, as setOwnOrigins does for an owner. */
+        async adminSetOrigins(
+            actor: string,
+            keyId: string,
+            origins: unknown,
+        ): Promise<SetOriginsResult> {
+            const { result, accountId } = await setOrigins(keyId, undefined, origins);
+
+            if (result.ok) {
+                log({
+                    message: 'api key admin',
+                    action: 'set-origins',
+                    actor,
+                    keyId,
+                    accountId,
+                    origins: result.origins,
+                });
+            }
+
+            return result;
         },
 
         /**

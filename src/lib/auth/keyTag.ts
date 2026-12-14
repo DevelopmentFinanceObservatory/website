@@ -3,8 +3,12 @@
  * made-up key before it reads the key store (src/lib/proxy/access).
  *
  * A key follows the DFO client contract's key format (spec-kit
- * `client-contract` rule `key-format`, which the SDK checks): `dfo_k_`, a
+ * `client-contract` rule `key-format`, which the SDK checks): a prefix, a
  * base62 body, then a 6-character base62 checksum, the CRC32 of the body.
+ * The prefix names the key's kind: `dfo_k_` a secret key, for servers, and
+ * `dfo_p_` a publishable key, which a web page may carry and which the proxy
+ * honours only from the origins its owner listed. The tag signs the prefix,
+ * so the kind cannot be changed without the server secret.
  * The body is 32 random letters, then an 8-character tag: the first 8 bytes
  * of an HMAC-SHA-256 of the prefix and the letters, keyed by a server secret,
  * as an 8-digit base62 number. All 52 characters are base62 after the prefix.
@@ -29,6 +33,32 @@ import { crc32 } from 'node:zlib';
 
 /** The prefix of a secret key, by the client contract. */
 export const KEY_PREFIX = 'dfo_k_';
+/** The prefix of a publishable key, by the client contract. */
+export const PUBLISHABLE_KEY_PREFIX = 'dfo_p_';
+
+/** A key's kind, which its signed prefix names. */
+export type KeyKind = 'secret' | 'publishable';
+
+const PREFIXES = { secret: KEY_PREFIX, publishable: PUBLISHABLE_KEY_PREFIX } as const;
+
+/** The prefix of a key of `kind`. */
+export const keyPrefixFor = (kind: KeyKind): string => PREFIXES[kind];
+
+/**
+ * The kind a key's prefix names, or undefined for a key of neither prefix.
+ * Only the prefix is read, so a caller trusts it only for a key whose tag
+ * has been checked (hasValidTag) or that the key store holds.
+ */
+export const keyKindOf = (key: string): KeyKind | undefined => {
+    if (key.startsWith(KEY_PREFIX)) {
+        return 'secret';
+    }
+
+    return key.startsWith(PUBLISHABLE_KEY_PREFIX) ? 'publishable' : undefined;
+};
+
+// Both prefixes are this long, so the checksum covers the same span of each.
+const PREFIX_LENGTH = KEY_PREFIX.length;
 export const KEY_TAG_LENGTH = 8;
 export const KEY_CHECKSUM_LENGTH = 6;
 /** How many random letters a key carries between the prefix and the tag. */
@@ -102,11 +132,11 @@ export const signKey = (signed: string, secrets: readonly string[]): string => {
 
     const tagged = `${signed}${keyTag(signed, signer)}`;
 
-    return `${tagged}${keyChecksum(tagged.slice(KEY_PREFIX.length))}`;
+    return `${tagged}${keyChecksum(tagged.slice(PREFIX_LENGTH))}`;
 };
 
 const KEY_SHAPE = new RegExp(
-    `^(${KEY_PREFIX}[A-Za-z]{${KEY_RANDOM_LENGTH}})([0-9A-Za-z]{${KEY_TAG_LENGTH}})([0-9A-Za-z]{${KEY_CHECKSUM_LENGTH}})$`,
+    `^((?:${KEY_PREFIX}|${PUBLISHABLE_KEY_PREFIX})[A-Za-z]{${KEY_RANDOM_LENGTH}})([0-9A-Za-z]{${KEY_TAG_LENGTH}})([0-9A-Za-z]{${KEY_CHECKSUM_LENGTH}})$`,
 );
 
 /**
@@ -122,7 +152,7 @@ export const hasValidTag = (key: string, secrets: readonly string[]): boolean =>
 
     const [, signed, tag, checksum] = match as unknown as [string, string, string, string];
 
-    if (keyChecksum(`${signed}${tag}`.slice(KEY_PREFIX.length)) !== checksum) {
+    if (keyChecksum(`${signed}${tag}`.slice(PREFIX_LENGTH)) !== checksum) {
         return false;
     }
 

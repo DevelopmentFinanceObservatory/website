@@ -5,6 +5,7 @@ import { API_KEY_PREFIX, generateKey } from '../apiKeyOptions.ts';
 import {
     hasValidTag,
     keyChecksum,
+    keyKindOf,
     keyTag,
     parseTagSecrets,
     signKey,
@@ -26,10 +27,11 @@ test('the tag and checksum match an independent computation', () => {
 });
 
 test("the checksum passes the client contract's key-format vectors", () => {
-    // spec-kit client-contract rules/key-format.json, "secret-key-passes" and
-    // "checksum-with-leading-zero-passes".
+    // spec-kit client-contract rules/key-format.json, "secret-key-passes",
+    // "publishable-key-passes" and "checksum-with-leading-zero-passes".
     for (const key of [
         'dfo_k_4f8Kq2ZtR7mWx1NcB9vLp3YhD6sGa0Ue2wanxe',
+        'dfo_p_Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp448bfc',
         'dfo_k_padTest00000000000000000000000020xpmWN',
     ]) {
         const rest = key.slice('dfo_k_'.length);
@@ -81,4 +83,16 @@ test('a minted key carries the prefix, 32 letters, a tag from the first secret a
     assert.match(key, /^dfo_k_[A-Za-z]{32}[0-9A-Za-z]{14}$/);
     assert.equal(hasValidTag(key, [B]), true);
     assert.equal(hasValidTag(key, [A]), false);
+});
+
+test('a publishable key is signed and checked as a secret one is, with its own prefix', () => {
+    const key = generateKey(() => [A])({ length: 32, prefix: 'dfo_p_' });
+
+    assert.match(key, /^dfo_p_[A-Za-z]{32}[0-9A-Za-z]{14}$/);
+    assert.equal(hasValidTag(key, [A]), true);
+    // The tag signs the prefix, so the kind cannot be switched.
+    assert.equal(hasValidTag(key.replace('dfo_p_', 'dfo_k_'), [A]), false);
+    assert.equal(keyKindOf(key), 'publishable');
+    assert.equal(keyKindOf(`${BODY}m1OujYLR1rw8Oq`), 'secret');
+    assert.equal(keyKindOf('dfo_x_abc'), undefined);
 });

@@ -56,6 +56,24 @@ const REFUSALS = {
             'You have as many keys as you may hold. Delete one to make another.',
         ),
     no_such_account: () => refuse(404, 'not_found', 'That account was not found.'),
+    secret_key_origins: () =>
+        problem({
+            status: 400,
+            code: 'request_invalid',
+            detail: 'A secret key takes no origins.',
+            retryable: false,
+            extra: { pointer: '/allowedOrigins' },
+            headers: NO_STORE,
+        }),
+    origins_invalid: () =>
+        problem({
+            status: 400,
+            code: 'request_invalid',
+            detail: 'List 1 to 20 origins such as https://example.org, each once, with no path or wildcard.',
+            retryable: false,
+            extra: { pointer: '/allowedOrigins' },
+            headers: NO_STORE,
+        }),
     keys_unavailable: () =>
         problem({
             status: 503,

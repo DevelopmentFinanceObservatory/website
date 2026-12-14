@@ -43,6 +43,8 @@ const VALID: ValidKey = {
     accountDailyLimit: null,
     dailyLimit: null,
     expiresAt: null,
+    keyKind: 'secret',
+    allowedOrigins: [],
 };
 
 // 30 s before 00:00 UTC, so a minute's window and a day's both end in 30 s.

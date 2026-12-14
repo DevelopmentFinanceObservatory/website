@@ -36,6 +36,9 @@ const REFUSALS = {
     keys_unavailable:
         'No key can be made while API_KEY_TAG_SECRETS is not set.',
     not_found: 'That key was not found.',
+    secret_key_origins: 'A secret key takes no origins.',
+    origins_invalid:
+        'List 1 to 20 origins such as https://example.org, each once, with no path or wildcard.',
 } as const;
 
 const LIMIT_INVALID = 'Enter a positive whole number, or leave it empty for the default.';

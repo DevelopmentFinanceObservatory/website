@@ -993,6 +993,8 @@ const acceptKeys = (): (() => void) => {
             accountDailyLimit: null,
             dailyLimit: null,
             expiresAt: null,
+            keyKind: 'secret',
+            allowedOrigins: [],
         }),
         verify: async () => ({ kind: 'invalid' }),
     };
