@@ -8,10 +8,12 @@
 //
 //   node scripts/check-client-provenance.mjs
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const PROVENANCE = 'vendor/developmentfinance-client.provenance.json';
@@ -30,7 +32,7 @@ const spec = pkg.dependencies?.[PACKAGE_NAME] ?? '';
 const installed = spec.startsWith('file:vendor/') ? spec.slice('file:vendor/'.length) : null;
 if (installed === null) {
     fail(`package.json does not install ${PACKAGE_NAME} from file:vendor/ (found "${spec}")`);
-} else if (provenance.package !== installed) {
+} else if (provenance.package !== installed || path.basename(installed) !== installed) {
     fail(`${PROVENANCE} names "${provenance.package}" but package.json installs "${installed}"`);
 }
 const tarball = `vendor/${provenance.package}`;
@@ -106,6 +108,34 @@ function upstream(key, file, target) {
     return Buffer.from(content, 'base64').toString('utf8');
 }
 
+// Build only after both revisions pass the ancestry checks. An isolated
+// checkout excludes local source edits, stale dist files and installed packages.
+function checkRebuild() {
+    const dir = mkdtempSync(path.join(tmpdir(), 'client-rebuild-'));
+    try {
+        const { repository, commit } = provenance.sdk;
+        const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+        git('init', '--quiet');
+        git('fetch', '--quiet', '--depth=1', repository, commit);
+        git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
+        if (git('rev-parse', 'HEAD').trim() !== commit) throw new Error('Wrong sdk checkout');
+
+        const cwd = path.join(dir, 'typescript');
+        const pnpm = (...args) => execFileSync('pnpm', args, { cwd, stdio: 'inherit' });
+        pnpm('install', '--frozen-lockfile');
+        pnpm('build');
+        pnpm('pack', '--pack-destination', dir);
+
+        // Gzip output can vary with the runner's zlib. Compare the entire tar
+        // stream, including every file's path, mode and contents.
+        const packed = gunzipSync(readFileSync(path.join(dir, provenance.package)));
+        const vendored = gunzipSync(readFileSync(path.join(ROOT, tarball)));
+        if (!packed.equals(vendored)) fail('The vendored client differs from the rebuilt sdk');
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
 if (process.argv.length > 2 && failures.length === 0) {
     const [, , option, target] = process.argv;
     if (option !== '--upstream' || !['main', 'v2'].includes(target)) {
@@ -120,6 +150,7 @@ if (process.argv.length > 2 && failures.length === 0) {
     );
     if (!isDeepStrictEqual(codes, local))
         fail('The vendored proxy codes differ from the apis contract');
+    if (failures.length === 0) checkRebuild();
 }
 
 if (failures.length > 0) {
