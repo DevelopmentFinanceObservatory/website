@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { NextRequest } from 'next/server';
 
+import { LIMIT_TIER_HEADER } from './access';
 import { apisCallerFor, requestSurface, type ApisSurface } from './caller';
 import {
     cacheForCaller,
@@ -273,7 +274,7 @@ const EXPOSED_PER_REQUEST_HEADERS = [
 
 // Headers that describe one request. A cached copy would hand them to every
 // later reader.
-const PER_REQUEST_HEADERS = ['server-timing', 'x-dfo-trace-id'];
+const PER_REQUEST_HEADERS = ['server-timing', 'x-dfo-trace-id', LIMIT_TIER_HEADER];
 const RATE_LIMIT_PREFIX = 'x-ratelimit-';
 
 /** Delete the headers of `headers` that describe one request. */
