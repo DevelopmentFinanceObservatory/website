@@ -27,8 +27,14 @@ const JOB_READ_PAUSE_MS = 1000;
  *  operation poll (operationPoll.ts). */
 const JOB_DEADLINE_MS = 35 * 60 * 1000;
 
-/** One file of a version, as the facts list it. */
-export type VersionFile = { href: string; bytes?: number; state?: 'stored' | 'pending' };
+/** One file of a version, as the facts list it: its data link (route 11),
+ *  and the bytes and SHA-256 (hex) of the stored file. */
+export type VersionFile = {
+    href: string;
+    bytes?: number;
+    sha256?: string;
+    state?: 'stored' | 'pending';
+};
 
 /** The members of a version's facts this module reads. */
 type VersionFacts = { id: string; dataset?: string; files?: Record<string, VersionFile> };

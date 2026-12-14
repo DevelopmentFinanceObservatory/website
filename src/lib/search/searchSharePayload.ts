@@ -14,7 +14,8 @@ import type { SearchSharePart } from './searchShareRequest.ts';
 
 /** A stored part. `content_version` and `artifact_digest` are a snapshot's
  *  captured file, null for a live share and for a snapshot stored before
- *  digests were kept. */
+ *  digests were kept. `version` is the `/v2` version a snapshot captured,
+ *  equal to `content_version`; a part captured on the v1 path has none. */
 type StoredPart = {
     part_index: number;
     spec_id: string;
@@ -26,9 +27,15 @@ type StoredPart = {
     operations: SearchShareRef['operations'];
     assumptions: SearchShareRef['assumptions'];
     entry: SearchShareRef['entry'];
+    version?: string;
 };
 
-export type Captured = { specId: string; contentVersion: string; artifactDigest: string };
+export type Captured = {
+    specId: string;
+    contentVersion: string;
+    artifactDigest: string;
+    version?: string;
+};
 
 /** The payload of a search share of `parts` in part order, each with the
  *  file a snapshot captured for it, or null for a live share. */
@@ -48,6 +55,7 @@ export const searchSharePayload = (
         operations: part.operations,
         assumptions: part.assumptions ?? null,
         entry: part.entry ?? null,
+        ...(captured?.version ? { version: captured.version } : {}),
     })),
 });
 
@@ -81,6 +89,7 @@ const refOf = (raw: unknown): SearchShareRef | null => {
                 : null,
         contentVersion: textOrNull(part['content_version']),
         artifactDigest: textOrNull(part['artifact_digest']),
+        ...(typeof part['version'] === 'string' ? { version: part['version'] } : {}),
     };
 };
 

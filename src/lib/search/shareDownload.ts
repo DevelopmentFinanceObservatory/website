@@ -15,7 +15,11 @@
  *   snapshot = the version door, `GET /api/datasets/{spec}/{cv}`, which
  *              lists every file stored for the version. The link serves the
  *              one its capture pinned (sharedSnapshotFile) and takes neither
- *              `format` nor `bundle`.
+ *              `format` nor `bundle`. A part captured on the `/v2` version
+ *              path names its `version`, and while V2_VERSIONS_ENABLED is on
+ *              the link reads the version's facts (route 10) and serves its
+ *              CSV bundle, else its CSV, through route 11
+ *              (serveVersionDownload).
  *
  * `part` is a stored `partIndex`. It may be left out when every part of the
  * share resolves to one dataset. Otherwise its absence is refused with the
@@ -49,6 +53,7 @@ import {
     VERSION_SHAPE,
     type VersionLinkDocument,
 } from './versionLink.ts';
+import { chosenFile, type VersionFile } from './versionRequest.ts';
 
 export type ShareDownload =
     | { kind: 'live'; specId: string; rendering: FileRendering; path: string }
@@ -58,6 +63,8 @@ export type ShareDownload =
           contentVersion: string;
           artifactDigest: string | null;
           path: string;
+          /** The `/v2` version the part captured, equal to contentVersion. */
+          version?: string;
       }
     | { kind: 'refused'; status: 400 | 404; message: string };
 
@@ -196,6 +203,7 @@ export const selectShareDownload = ({
             contentVersion: ref.contentVersion,
             artifactDigest: ref.artifactDigest,
             path: `/api/datasets/${ref.specId}/${ref.contentVersion}`,
+            ...(ref.version === ref.contentVersion ? { version: ref.version } : {}),
         };
     }
 
@@ -562,6 +570,96 @@ const awaitOperation = async ({
     await pin({ manifest, specId: target.specId, digest: file.digest });
 
     return { kind: 'redirect', status: 302, location: artifactHref(file.url) };
+};
+
+// A version's facts (route 10) answer in seconds, and a file link (route
+// 11) answers its 302 at once.
+const VERSION_READ_TIMEOUT_MS = 20_000;
+const FILE_PENDING = 'The file is still being written. Try again in a minute.';
+const NO_VERSION = 'No such version.';
+
+/**
+ * Serves a snapshot part captured on the `/v2` version path: reads the
+ * version's facts (route 10), picks its CSV bundle, else its CSV
+ * (MINT_DEFAULT_RENDERING, as a v1 capture serves), and reads that file's
+ * link (route 11) without following it, answering its 302 to storage as a
+ * 302. A file not written yet (route 11's 503 `file_pending`, or a facts
+ * entry marked pending) answers 503 with route 11's `Retry-After`, else
+ * BUSY_RETRY_AFTER_S. A withdrawn, expired or unknown version is not found,
+ * and any other failure is 502.
+ */
+export const serveVersionDownload = async ({
+    base,
+    specId,
+    version,
+    signal,
+    fetchImpl = datasetsFetch,
+}: {
+    base: string;
+    specId: string;
+    version: string;
+    signal?: AbortSignal;
+    fetchImpl?: typeof fetch;
+}): Promise<DownloadAnswer> => {
+    const log = (message: string, fields: Record<string, unknown>) =>
+        console.error(`share-download: ${message}`, { spec: specId, cv: version, ...fields });
+    const read = (path: string, init: RequestInit = {}) =>
+        fetchImpl(`${base}${path}`, {
+            cache: 'no-store',
+            signal: withTimeout(signal, VERSION_READ_TIMEOUT_MS),
+            ...init,
+        }).catch((error: unknown) => {
+            log('the version path did not answer', { path, error: messageOf(error) });
+
+            return null;
+        });
+
+    const factsRes = await read(
+        `/v2/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(version)}`,
+    );
+
+    if (factsRes?.status === 404 || factsRes?.status === 410) {
+        return reply(404, NO_VERSION);
+    }
+
+    const facts = factsRes?.ok
+        ? ((await factsRes.json().catch(() => null)) as {
+              files?: Record<string, VersionFile>;
+          } | null)
+        : null;
+
+    if (!facts) {
+        log('the version facts read failed', { status: factsRes?.status ?? 'unreachable' });
+
+        return reply(502, NOT_PREPARED);
+    }
+
+    let file: VersionFile;
+
+    try {
+        file = chosenFile(facts.files, MINT_DEFAULT_RENDERING);
+    } catch {
+        return reply(503, FILE_PENDING, BUSY_RETRY_AFTER_S);
+    }
+
+    const dataRes = await read(file.href, { redirect: 'manual' });
+    const location = dataRes?.headers.get('location');
+
+    if (dataRes && dataRes.status >= 300 && dataRes.status < 400 && location) {
+        return { kind: 'redirect', status: 302, location };
+    }
+
+    if (dataRes?.status === 503) {
+        return reply(503, FILE_PENDING, dataRes.headers.get('Retry-After') ?? BUSY_RETRY_AFTER_S);
+    }
+
+    if (dataRes?.status === 404 || dataRes?.status === 410) {
+        return reply(404, NO_VERSION);
+    }
+
+    log('the file link failed', { status: dataRes?.status ?? 'unreachable' });
+
+    return reply(502, NOT_PREPARED);
 };
 
 /** The answer to a definition door response that carried no file. */

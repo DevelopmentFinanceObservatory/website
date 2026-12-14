@@ -85,6 +85,31 @@ test('a search share reads back as the search page read it from the old table', 
     });
 });
 
+test('a part captured on the /v2 path stores its cv_ as version beside values the v1 doors read', () => {
+    const cv = 'cv_0123456789abcdef0123456789abcdef';
+    const payload = searchSharePayload('aid to Kenya', [
+        {
+            part: part(0, 'spec_a'),
+            captured: {
+                specId: 'spec_a',
+                contentVersion: cv,
+                artifactDigest: 'sha256:ab',
+                version: cv,
+            },
+        },
+    ]);
+
+    assert.equal(payload.parts[0]!.version, cv);
+    assert.equal(payload.parts[0]!.content_version, cv);
+    assert.equal(payload.parts[0]!.artifact_digest, 'sha256:ab');
+
+    const [ref] = searchShareOf(record(payload))!.refs;
+
+    assert.equal(ref!.version, cv);
+    assert.equal(ref!.contentVersion, cv);
+    assert.equal(ref!.artifactDigest, 'sha256:ab');
+});
+
 test("a part's entry is stored and reads back, and a stored entry of another kind reads as none", () => {
     const entry = {
         entry_kind: 'identity',
