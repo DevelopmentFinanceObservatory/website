@@ -206,3 +206,39 @@ export function studioHref(
 
     return `/studio?${params}`;
 }
+
+/**
+ * A v2 search's handoff to Studio: Studio's URL and the message its arrival
+ * sends. A v2 part holds no v1 Spec block for a seed, so Studio opens on the
+ * question alone. The question is the query until an action changed a part,
+ * then the sentence on screen (handoffQuestion). A routed handoff carries the
+ * trace id route 4's `accepted` event gave.
+ */
+export function handoffTargetV2({
+    query,
+    edited,
+    sentence,
+    trigger,
+    fromExample,
+    traceId,
+}: {
+    query: string;
+    edited: boolean;
+    sentence: string | null;
+    trigger: HandoffTrigger;
+    fromExample: boolean;
+    traceId: string | null;
+}): { href: string; question: string; fromExample: boolean } {
+    const question = handoffQuestion({ query, edited, sentence });
+    const example = handoffFromExample({ fromExample, edited });
+
+    return {
+        href: studioHref(question, null, {
+            via: handoffVia({ trigger, fromExample: example }),
+            traceId,
+            fromExample: example,
+        }),
+        question,
+        fromExample: example,
+    };
+}
