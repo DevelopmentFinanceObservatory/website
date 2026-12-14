@@ -412,20 +412,24 @@ export type EnrichmentGroup = {
  * The offered extras grouped by the column they join onto, in wire order,
  * each headed by the role that column plays: Provider or Recipient for a flow's
  * role column (its coverage dimension's axis), the bound entity's type for
- * observationAbout ("Country"), and the column's own name otherwise.
+ * observationAbout ("Country"), and the column's own name otherwise. None
+ * when `everyColumnStored`: a stored version's file on the /v2 path already
+ * holds every enrichment column, so there is none to add.
  */
 export const enrichmentGroups = ({
     options,
     dimensions,
     entities,
+    everyColumnStored = false,
 }: {
     options: DatasetOutputOptions | null | undefined;
     dimensions?: DatasetCoverageDimension[] | null;
     // The answer's bound entities: observationAbout's type, and each row's
     // example value.
     entities?: BoundEntity[] | null;
+    everyColumnStored?: boolean;
 }): EnrichmentGroup[] => {
-    if (!options) {
+    if (!options || everyColumnStored) {
         return [];
     }
 

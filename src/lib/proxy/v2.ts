@@ -1,0 +1,60 @@
+import 'server-only';
+
+import type { NextRequest } from 'next/server';
+
+import { versionsEnabled } from '@/lib/search/versionsSetting';
+import { searchApiBase } from '@/lib/searchApi';
+
+import { forward } from './forward';
+import type { HeaderPass } from './headers';
+import { dotSegmentProblem, notFoundProblem } from './problem';
+import type { Surface } from './rateLimit';
+import { forwardablePath } from './surfaces';
+
+/**
+ * The `/v2/*` gateway: dfo-apis's `/v2` routes mirrored 1:1 under the site's
+ * own `/v2/*` (src/app/v2), while V2_VERSIONS_ENABLED is on
+ * (src/lib/search/versionsSetting). The API names its own paths as `/v2/...`
+ * (a job's `Location`, a version's `href`, a file's `href`), so each opens on
+ * the site as the API wrote it. Off, every `/v2/*` path answers the 404
+ * problem document of an unknown path and nothing is forwarded.
+ *
+ * Each call goes through forward() as an /api/v1 call does: the same key
+ * check, allowances, caller naming and caching rule (src/lib/proxy/forward).
+ * The datasets and jobs routes count on the `datasets` allowance and every
+ * other `/v2` route on `api`. Beyond the default headers, a call carries
+ * `Prefer` (the wait a version request or job read takes) and
+ * `If-None-Match` up, and `Preference-Applied`, `ETag`, `Content-Location`,
+ * `Link` and `Vary` back. A file's 302 to signed storage goes back as
+ * dfo-apis sent it, `no-store`, so the browser fetches the bytes itself.
+ */
+export const V2_HEADERS: HeaderPass = {
+    request: ['prefer', 'if-none-match'],
+    response: ['preference-applied', 'etag', 'content-location', 'link', 'vary'],
+};
+
+const DATASETS_GROUPS = new Set(['datasets', 'jobs']);
+
+/** The allowance a `/v2` path counts on, by its first segment. */
+export const v2Surface = (segments: readonly string[]): Surface =>
+    DATASETS_GROUPS.has(segments[0] ?? '') ? 'datasets' : 'api';
+
+/** Forwards `req`, whose path below `/v2` is `segments`, to dfo-apis's `/v2`. */
+export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promise<Response> => {
+    if (!versionsEnabled()) {
+        return Promise.resolve(notFoundProblem(req.nextUrl.pathname));
+    }
+
+    const rest = forwardablePath(segments);
+
+    if (rest === undefined) {
+        return Promise.resolve(dotSegmentProblem());
+    }
+
+    return forward(req, {
+        surface: v2Surface(segments),
+        target: `${searchApiBase()}/v2${rest}${req.nextUrl.search}`,
+        pass: V2_HEADERS,
+        unreachable: 'The API is unreachable.',
+    });
+};

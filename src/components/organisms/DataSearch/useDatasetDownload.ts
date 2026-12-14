@@ -22,9 +22,11 @@ import {
     mintDataset,
     PIN_FAILED_NOTE,
     pinDownloadedVersion,
+    SEARCH_BASE,
 } from '@/lib/search/searchClient';
 import { downloadFailureMessage } from '@/lib/search/downloadMessage';
 import { optionsAsker } from '@/lib/search/optionsAsker';
+import { requestVersionFile } from '@/lib/search/versionRequest';
 
 // The viewer's last choices, kept in this browser so the Download button
 // repeats them in one click on the next answer. Storage can be missing or
@@ -101,6 +103,11 @@ export type DatasetDownloadTarget = {
     // group of extra columns ("Country") and whose values the extra columns
     // show as examples ("MOZ, for example").
     entities?: BoundEntity[] | null;
+    // The server's V2_VERSIONS_ENABLED setting. On, a download requests the
+    // dataset's version on the /v2 path and opens the file its facts list
+    // (lib/search/versionRequest), the options door is never asked, and the
+    // sheet offers no extra columns, since every stored file holds them all.
+    versions?: boolean;
     // Called as a download starts. The function it returns is called once
     // the file opens, with what was rendered, so a caller can bind the
     // record to what was on screen when the visitor clicked.
@@ -120,6 +127,7 @@ export const useDatasetDownload = ({
     specId,
     definition,
     entities,
+    versions = false,
     onDownloadStart,
 }: DatasetDownloadTarget) => {
     const choices = useSyncExternalStore(subscribeChoices, readChoices, serverChoices);
@@ -164,7 +172,7 @@ export const useDatasetDownload = ({
     // remembered extra against the extras the answer offers. A second caller
     // waits on the request already out.
     const requestOptions = (): Promise<DatasetOptionsDocument | null> | null => {
-        if (!specId) {
+        if (!specId || versions) {
             return null;
         }
 
@@ -254,6 +262,39 @@ export const useDatasetDownload = ({
         setProgress(null);
 
         try {
+            // The /v2 path: the version request, its job when the build
+            // outlasts the wait, and the file the version's facts list. The
+            // version keeps by its own retention, so nothing is pinned here.
+            if (versions) {
+                const { format, bundle } = resolveChoices(choices, undefined);
+                const { file, bundled } = await requestVersionFile(
+                    specId,
+                    { format, bundle },
+                    {
+                        base: SEARCH_BASE,
+                        signal: controller.signal,
+                        onProgress: (next) => {
+                            if (!controller.signal.aborted) {
+                                setProgress(next);
+                            }
+                        },
+                    },
+                );
+
+                if (controller.signal.aborted) {
+                    return;
+                }
+
+                if (typeof file.bytes === 'number') {
+                    setFileSize({ key: renderingKey, bytes: file.bytes });
+                }
+
+                window.location.assign(artifactHref(file.href));
+                downloaded?.({ specId, format, bundle: bundled });
+
+                return;
+            }
+
             // A remembered extra column is posted after the frame's own
             // columns, which only the options document lists, and only when
             // this answer offers it; a remembered format other than CSV
@@ -378,6 +419,7 @@ export const useDatasetDownload = ({
             options: outputOptions,
             dimensions: optionsDocument?.coverage?.dimensions,
             entities,
+            everyColumnStored: versions,
         }),
         enrichment: offeredEnrichment(choices.enrichment, outputOptions),
         // Where a download keeps its total rows, null when it keeps none apart.

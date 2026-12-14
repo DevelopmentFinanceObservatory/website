@@ -148,6 +148,17 @@ test('enrichmentGroups heads each role column with the role the answer gives it'
     );
 });
 
+test('enrichmentGroups offers no extra column when every stored file holds them all (/v2)', () => {
+    assert.deepEqual(
+        enrichmentGroups({
+            options: flowOptions,
+            dimensions: flowDimensions,
+            everyColumnStored: true,
+        }),
+        [],
+    );
+});
+
 test.describe('enrichmentGroups heading for a column without a flow axis', () => {
     const cases: [string, string, { role: string; entity_type: string }[] | undefined, string][] = [
         [

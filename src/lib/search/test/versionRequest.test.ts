@@ -1,0 +1,253 @@
+/**
+ * `requestVersionFile` (versionRequest.ts), the download path while
+ * V2_VERSIONS_ENABLED is on, driven through the site's own `/v2/*` gateway
+ * against a mock dfo-apis: the version request (route 8) with `Prefer: wait`,
+ * its 202 and the job read (route 12) to success, the version's facts
+ * (route 10), and the file href (route 11) answering 302 to storage. A version
+ * the request finds stored answers its facts at once, and a refusal or a
+ * failed job throws the problem's code.
+ */
+import '../../test/serverModules.ts';
+
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer, type IncomingHttpHeaders } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import test from 'node:test';
+
+process.env.CALLER_HMAC_KEY = 'test-hmac-key';
+process.env.TRUSTED_PROXY_HOPS = '0';
+
+const { accessDeps } = await import('../../proxy/forward.ts');
+const { NextRequest } = await import('next/server.js');
+const V2 = await import('../../../app/v2/[[...path]]/route.ts');
+const { chosenFile, requestVersionFile } = await import('../versionRequest.ts');
+
+const SPEC = 'spec_0123456789abcdef0123456789abcdef';
+const CV = 'cv_0123456789abcdef0123456789abcdef';
+const JOB = 'job_01J0000000000000000000000A';
+const VERSION = `/v2/datasets/${SPEC}/versions/${CV}`;
+const STORAGE = 'https://storage.test/bucket/version.csv?sig=1';
+
+const files = (state?: 'stored' | 'pending') => ({
+    csv: { href: `${VERSION}/data?format=csv`, bytes: 42, ...(state ? { state } : {}) },
+    parquet: { href: `${VERSION}/data?format=parquet`, bytes: 21 },
+});
+
+// The mock dfo-apis. `mode` picks route 8's answer; the job reads answer
+// running once, then the outcome `jobOutcome` names.
+let mode: 'build' | 'stored' | 'refused' = 'build';
+let jobOutcome: 'succeeded' | 'failed' = 'succeeded';
+let jobReads = 0;
+const seen: { method: string; url: string; headers: IncomingHttpHeaders; body: string }[] = [];
+
+const upstream = createServer((req, res) => {
+    let body = '';
+
+    req.on('data', (chunk: Buffer) => (body += chunk.toString()));
+    req.on('end', () => {
+        seen.push({ method: req.method ?? '', url: req.url ?? '', headers: req.headers, body });
+
+        const json = (status: number, value: unknown, headers: Record<string, string> = {}) =>
+            res
+                .writeHead(status, { 'content-type': 'application/json', ...headers })
+                .end(JSON.stringify(value));
+
+        if (req.method === 'POST' && req.url === `/v2/datasets/${SPEC}/versions`) {
+            if (mode === 'refused') {
+                return json(422, { code: 'too_many_rows', detail: 'Too many rows.' });
+            }
+
+            if (mode === 'stored') {
+                return json(
+                    200,
+                    { id: CV, dataset: SPEC, files: files('stored') },
+                    { 'content-location': VERSION },
+                );
+            }
+
+            return json(
+                202,
+                { id: JOB, status: 'queued', dataset: SPEC },
+                { location: `/v2/jobs/${JOB}`, 'retry-after': '3' },
+            );
+        }
+
+        if (req.url === `/v2/jobs/${JOB}`) {
+            jobReads += 1;
+
+            if (jobReads === 1) {
+                return json(200, {
+                    id: JOB,
+                    status: 'running',
+                    progress: { rows_written: 10, rows_estimated: 40 },
+                });
+            }
+
+            return jobOutcome === 'succeeded'
+                ? json(200, {
+                      id: JOB,
+                      status: 'succeeded',
+                      result: { version: CV, href: VERSION },
+                  })
+                : json(200, {
+                      id: JOB,
+                      status: 'failed',
+                      problem: { status: 422, code: 'population_empty', detail: 'No rows.' },
+                  });
+        }
+
+        if (req.url === VERSION) {
+            return json(200, { id: CV, dataset: SPEC, files: files() });
+        }
+
+        if (req.url === `${VERSION}/data?format=csv`) {
+            return res.writeHead(302, { location: STORAGE, 'cache-control': 'no-store' }).end();
+        }
+
+        return json(404, { code: 'not_found' });
+    });
+});
+
+upstream.listen(0, '127.0.0.1');
+await once(upstream, 'listening');
+test.after(() => {
+    upstream.closeAllConnections();
+    upstream.close();
+});
+
+process.env.SEARCH_API_BASE = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
+process.env.V2_VERSIONS_ENABLED = 'true';
+
+accessDeps.visitorLimits = () => false;
+accessDeps.admit = async () => ({
+    refusedBy: null,
+    verdicts: { minute: { allowed: true, limit: 300, remaining: 299, reset: 30 } },
+});
+accessDeps.hitAddress = async () => ({ allowed: true, limit: 300, remaining: 299, reset: 30 });
+
+// The browser's fetch of a same-origin path, answered by the site's gateway.
+const throughGateway = async (url: string, init: RequestInit = {}): Promise<Response> => {
+    const { pathname } = new URL(url, 'http://site.test');
+    const method = (init.method ?? 'GET') as 'GET' | 'POST';
+
+    return V2[method](
+        new NextRequest(new URL(url, 'http://site.test'), {
+            method,
+            headers: { 'x-forwarded-for': '203.0.113.7', ...(init.headers as object) },
+            body: init.body as string | undefined,
+        }),
+        { params: Promise.resolve({ path: pathname.split('/').slice(2) }) },
+    );
+};
+
+const fresh = () => {
+    seen.length = 0;
+    jobReads = 0;
+    mode = 'build';
+    jobOutcome = 'succeeded';
+};
+
+const noSleep = async () => {};
+
+test('a download requests the version, follows its job to the facts, and the file href answers 302', async () => {
+    fresh();
+
+    const progress: unknown[] = [];
+    const download = await requestVersionFile(
+        SPEC,
+        { format: 'csv', bundle: true },
+        {
+            fetchImpl: throughGateway,
+            sleep: noSleep,
+            onProgress: (next) => progress.push(next),
+        },
+    );
+
+    assert.deepEqual(download, {
+        version: CV,
+        dataset: SPEC,
+        file: { href: `${VERSION}/data?format=csv`, bytes: 42 },
+        bundled: false,
+    });
+    assert.deepEqual(
+        seen.map(({ method, url }) => [method, url]),
+        [
+            ['POST', `/v2/datasets/${SPEC}/versions`],
+            ['GET', `/v2/jobs/${JOB}`],
+            ['GET', `/v2/jobs/${JOB}`],
+            ['GET', VERSION],
+        ],
+    );
+    assert.equal(seen[0]!.body, '{}');
+    assert.equal(seen[0]!.headers['content-type'], 'application/json');
+    assert.equal(seen[0]!.headers['prefer'], 'wait=25');
+    assert.equal(seen[1]!.headers['prefer'], 'wait=25');
+    assert.deepEqual(progress, [{ rows_written: 10, estimate_rows: 40 }]);
+
+    // The browser then opens the file's href, which the gateway relays as
+    // dfo-apis's 302 to signed storage.
+    const file = await throughGateway(download.file.href);
+
+    assert.equal(file.status, 302);
+    assert.equal(file.headers.get('location'), STORAGE);
+    assert.equal(file.headers.get('cache-control'), 'no-store');
+});
+
+test('a stored version answers its facts at once, with no job read', async () => {
+    fresh();
+    mode = 'stored';
+
+    const download = await requestVersionFile(
+        SPEC,
+        { format: 'parquet', bundle: false },
+        { fetchImpl: throughGateway, sleep: noSleep },
+    );
+
+    assert.equal(download.file.href, `${VERSION}/data?format=parquet`);
+    assert.deepEqual(
+        seen.map(({ url }) => url),
+        [`/v2/datasets/${SPEC}/versions`],
+    );
+});
+
+test('a refused version request and a failed job throw the problem code', async () => {
+    fresh();
+    mode = 'refused';
+
+    await assert.rejects(
+        requestVersionFile(SPEC, { format: 'csv', bundle: false }, { fetchImpl: throughGateway }),
+        { code: 'too_many_rows', status: 422, message: 'Too many rows.' },
+    );
+
+    fresh();
+    jobOutcome = 'failed';
+
+    await assert.rejects(
+        requestVersionFile(
+            SPEC,
+            { format: 'csv', bundle: false },
+            { fetchImpl: throughGateway, sleep: noSleep },
+        ),
+        { code: 'population_empty', status: 422 },
+    );
+});
+
+test('chosenFile: the bundle when stored, else the format; none ready refuses file_pending', () => {
+    const bundled = { ...files(), bundle: { href: `${VERSION}/data?format=bundle` } };
+
+    assert.equal(
+        chosenFile(bundled, { format: 'csv', bundle: true }).href,
+        `${VERSION}/data?format=bundle`,
+    );
+    assert.equal(
+        chosenFile(files(), { format: 'csv', bundle: true }).href,
+        `${VERSION}/data?format=csv`,
+    );
+    assert.throws(() => chosenFile(files(), { format: 'xlsx', bundle: false }), {
+        code: 'file_pending',
+    });
+    assert.throws(() => chosenFile(files('pending'), { format: 'csv', bundle: false }), {
+        code: 'file_pending',
+    });
+});
