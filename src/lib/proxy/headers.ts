@@ -13,9 +13,10 @@
  * location (a redirect, as the Datasets API's file links answer),
  * cache-control (the `no-store` on such a redirect to a signed URL, which
  * forward.ts's default `no-cache` would weaken), retry-after (on a busy
- * refusal), www-authenticate, server-timing, every `mcp-*` header, and the
- * two `x-dfo-*` headers the APIs document as public (x-dfo-trace-id and
- * x-dfo-commit, in the docs corpus's dfo-apis/conventions.md). The rest of
+ * refusal), www-authenticate, server-timing, every `mcp-*` header, the
+ * deprecation notices (deprecation, sunset), and the `x-dfo-*` headers the
+ * SDKs read (x-dfo-trace-id, x-dfo-commit, x-dfo-warning and
+ * x-dfo-content-version, in the docs corpus's dfo-apis/conventions.md). The rest of
  * `x-dfo-*` names internal identity (x-dfo-principal, x-dfo-caller,
  * x-dfo-write-token), so it stays here, bar the slot data's freshness headers
  * PRESENTATION_HEADERS carries. The content-length is left behind
@@ -58,6 +59,10 @@ const RESPONSE_HEADERS = [
     'server-timing',
     'x-dfo-trace-id',
     'x-dfo-commit',
+    'x-dfo-warning',
+    'x-dfo-content-version',
+    'deprecation',
+    'sunset',
     'allow',
 ];
 

@@ -1,7 +1,8 @@
 /**
  * The problem documents the proxy answers with when it refuses a call
  * itself: a route it does not have (404), a spent allowance (429), an
- * upstream it cannot reach (502, 503), a bad API key (401). They are in
+ * upstream it cannot reach (502, 503), a bad API key (401), a publishable
+ * key used from an origin it does not name (403). They are in
  * the shape dfo-apis uses for its own refusals (the docs page
  * /docs/api/conventions, "Problem details"): `application/problem+json` with the registry `code`, a
  * `trace_id` repeated in the `x-dfo-trace-id` header, and `retryable`. A
@@ -38,6 +39,7 @@ export const REGISTRY_CODES = [
     'invalid_api_key',
     'request_invalid',
     'not_found',
+    'origin_not_allowed',
     'rate_limited',
     'transient_unavailable',
 ] as const;
@@ -145,6 +147,23 @@ export const invalidKeyProblem = (headers?: Record<string, string>): Response =>
         detail: 'The API key is not valid. Check the key, or leave it off to call without one.',
         retryable: false,
         headers,
+    });
+
+/**
+ * A 403 `origin_not_allowed` problem document: a call with a publishable key
+ * (`dfo_p_…`) came from an origin the key does not name, or with no Origin
+ * header at all (`origin` null). Not retryable, since the same call from the
+ * same place is refused again.
+ */
+export const originNotAllowedProblem = (origin: string | null): Response =>
+    problem({
+        status: 403,
+        code: 'origin_not_allowed',
+        detail:
+            origin === null
+                ? 'A publishable API key works only from a web page on one of its allowed origins, and this call sends no Origin header. Call from a server with a secret key (dfo_k_…) instead.'
+                : "This page's origin is not one of the publishable API key's allowed origins. The key's owner can add it in the account's API key panel.",
+        retryable: false,
     });
 
 /** A 400 `request_invalid` problem document: two different keys on one call. */

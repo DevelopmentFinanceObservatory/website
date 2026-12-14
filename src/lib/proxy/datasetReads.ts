@@ -3,6 +3,7 @@ import 'server-only';
 import type { NextRequest } from 'next/server';
 
 import { apisCallerFor, requestSurface, type ApisSurface } from './caller';
+import { preflightAnswer, seeksKeyedCors } from './cors';
 import { cacheForCaller, forward, isApisTarget, relay, type ForwardOptions } from './forward';
 import { clientToken, NON_PRINTABLE, pick } from './headers';
 
@@ -49,8 +50,8 @@ import { clientToken, NON_PRINTABLE, pick } from './headers';
  * headers as the 200.
  *
  * A current read has no content version in its path, so dfo-apis names the
- * version it served in `x-dfo-content-version`, an internal header the gateway
- * reads and does not relay. The answer is kept 60 seconds in the browser and at
+ * version it served in `x-dfo-content-version`, which the gateway relays and
+ * exposes to pages, and reads for the Cache-Tag. The answer is kept 60 seconds in the browser and at
  * the edge (CURRENT_CACHE), which bounds how old a reader's view of the newest
  * version can be, and carries `Cache-Tag: <cv>` from that header. Without the header
  * (dfo-apis has not sent it) the answer is cached untagged and the delivery
@@ -88,9 +89,11 @@ import { clientToken, NON_PRINTABLE, pick } from './headers';
  *
  * A page on a DFO origin (DFO_ORIGINS, isDfoOrigin) reads these routes
  * cross-origin: the gateway answers its preflight and labels each answer with
- * `Access-Control-Allow-Origin`. Any other Origin gets no CORS headers, and
- * its preflight or read logs one `gateway.cors_refused` line, so third-party
- * use shows in the logs. A failure on the storage hop logs one
+ * `Access-Control-Allow-Origin`. A page on any other origin reads them with a
+ * publishable key, which forward() labels (src/lib/proxy/cors). Any other
+ * Origin gets no CORS headers, and its preflight or read logs one
+ * `gateway.cors_refused` line, so third-party use without a key shows in the
+ * logs. A failure on the storage hop logs one
  * `gateway.delivery_failed` line.
  *
  * Each GET, and a HEAD on heads, writes one `gateway.delivery` log line when
@@ -247,7 +250,13 @@ const READ_METHODS = 'GET';
 // Content-Type on a body.
 const ALLOWED_HEADERS =
     'Accept, Authorization, Content-Type, If-None-Match, X-API-Key, X-DFO-Client';
-const EXPOSED_HEADERS = ['Content-Disposition', 'ETag', 'Retry-After', 'X-DFO-Freshness'];
+const EXPOSED_HEADERS = [
+    'Content-Disposition',
+    'ETag',
+    'Retry-After',
+    'X-DFO-Content-Version',
+    'X-DFO-Freshness',
+];
 const EXPOSED_PER_REQUEST_HEADERS = [
     'X-DFO-Trace-Id',
     'X-RateLimit-Limit',
@@ -269,21 +278,9 @@ export const dropPerRequestHeaders = (headers: Headers): void => {
         }
     }
 };
-// Cloudflare never caches OPTIONS, and every SDK read preflights (X-DFO-Client).
-const PREFLIGHT_MAX_AGE = '7200';
-
+// Every SDK read preflights (X-DFO-Client).
 const preflight = (origin: string): Response =>
-    new Response(null, {
-        status: 204,
-        headers: {
-            'Access-Control-Allow-Origin': origin,
-            'Access-Control-Allow-Methods': READ_METHODS,
-            'Access-Control-Allow-Headers': ALLOWED_HEADERS,
-            'Access-Control-Max-Age': PREFLIGHT_MAX_AGE,
-            'Cache-Control': NO_STORE,
-            Vary: 'Origin',
-        },
-    });
+    preflightAnswer({ origin, methods: READ_METHODS, headers: ALLOWED_HEADERS, vary: 'Origin' });
 
 const isReadPreflight = (req: NextRequest): boolean =>
     req.headers.get('access-control-request-method')?.toUpperCase() === 'GET';
@@ -633,7 +630,8 @@ export const forwardDatasets = async (
         read &&
         origin !== null &&
         !corsOrigin &&
-        [...readMethods, 'OPTIONS'].includes(req.method)
+        [...readMethods, 'OPTIONS'].includes(req.method) &&
+        !seeksKeyedCors(req.method, req.headers)
     ) {
         logCorsRefused(req, read.door, origin);
     }
@@ -686,8 +684,6 @@ export const forwardDatasets = async (
             ? (headers.get(CONTENT_VERSION_HEADER) ?? null)
             : read.contentVersion;
 
-    headers.delete(CONTENT_VERSION_HEADER);
-
     // A derived file is held as a working file is (see above); its line keeps the named tier.
     const cacheControl =
         read.kind === 'heads'
@@ -713,7 +709,8 @@ export const forwardDatasets = async (
         dropPerRequestHeaders(headers);
     }
 
-    if (corsOrigin) {
+    // A publishable-key call's answer is labelled already (forward's relay).
+    if (corsOrigin && !headers.has('access-control-allow-origin')) {
         const exposed = cacheable
             ? EXPOSED_HEADERS
             : [...EXPOSED_HEADERS, ...EXPOSED_PER_REQUEST_HEADERS];

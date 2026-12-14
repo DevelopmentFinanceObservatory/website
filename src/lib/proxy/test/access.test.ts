@@ -930,3 +930,69 @@ test('no daily count runs for a caller that opts out, a 0 allowance, mcp or pin'
         );
     }
 });
+
+const PUBLISHABLE_KEY = signKey(`dfo_p_${'p'.repeat(32)}`, [SECRET]);
+const PAGE = 'https://charts.example.org';
+const PUBLISHABLE: ValidKey = {
+    ...VALID,
+    keyId: 'key-p',
+    keyKind: 'publishable',
+    allowedOrigins: [PAGE],
+};
+
+test('a publishable key with no Origin is a 403 origin_not_allowed with no lookup and no count', async () => {
+    const { calls, deps } = world({ answer: PUBLISHABLE });
+    const access = await decide(deps, { authorization: `Bearer ${PUBLISHABLE_KEY}` });
+
+    assert.equal(access.refusal?.status, 403);
+    assert.equal((await access.refusal!.json()).code, 'origin_not_allowed');
+    assert.equal(access.outcome, 'origin_not_allowed');
+    assert.equal(access.keyedOrigin, undefined);
+    assert.deepEqual(calls, []);
+});
+
+for (const cached of [true, false]) {
+    test(`a publishable key from an origin it does not list is a 403 before any count (cached ${cached})`, async () => {
+        const { calls, deps } = world({ answer: PUBLISHABLE, cached });
+        const access = await decide(deps, {
+            authorization: `Bearer ${PUBLISHABLE_KEY}`,
+            origin: 'https://elsewhere.example.com',
+        });
+
+        assert.equal(access.refusal?.status, 403);
+        assert.equal((await access.refusal!.json()).code, 'origin_not_allowed');
+        assert.equal(access.outcome, 'origin_not_allowed');
+        assert.equal(access.keyedOrigin, 'https://elsewhere.example.com');
+        assert.equal(access.verdict, undefined);
+        assert.deepEqual(calls, cached ? ['cache'] : ['cache', 'lookup']);
+    });
+}
+
+test('a publishable key from a listed origin is counted as a secret key is, and names the origin', async () => {
+    const { calls, deps } = world({ answer: PUBLISHABLE });
+    const access = await decide(deps, { 'x-api-key': PUBLISHABLE_KEY, origin: PAGE });
+
+    assert.equal(access.refusal, undefined);
+    assert.equal(access.outcome, 'allowed');
+    assert.equal(access.keyedOrigin, PAGE);
+    assert.deepEqual(calls, [
+        'cache',
+        'lookup',
+        'account:api:acct-1:600',
+        'daily:apiday:user:acct-1:1000',
+    ]);
+});
+
+test("a publishable key's 401 and 429 name the origin, so the page can read them", async () => {
+    const limited = world({ answer: PUBLISHABLE, cached: true, accountUsed: 600 });
+    const refused = await decide(limited.deps, { 'x-api-key': PUBLISHABLE_KEY, origin: PAGE });
+
+    assert.equal(refused.refusal?.status, 429);
+    assert.equal(refused.keyedOrigin, PAGE);
+
+    const invalid = world({ answer: { kind: 'invalid' } });
+    const unknown = await decide(invalid.deps, { 'x-api-key': PUBLISHABLE_KEY, origin: PAGE });
+
+    assert.equal(unknown.refusal?.status, 401);
+    assert.equal(unknown.keyedOrigin, PAGE);
+});

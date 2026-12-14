@@ -786,7 +786,7 @@ for (const etag of ETAGS) {
         assert.equal(res.headers.get('cache-tag'), CV);
         assert.equal(res.headers.get('etag'), etag);
         assert.equal(res.headers.get('x-dfo-freshness'), 'pending');
-        assert.equal(res.headers.get('x-dfo-content-version'), null);
+        assert.equal(res.headers.get('x-dfo-content-version'), CV);
         assert.equal(res.headers.get('x-dfo-trace-id'), null);
         assert.equal(res.headers.get('access-control-allow-origin'), ORIGIN);
         assert.match(res.headers.get('access-control-expose-headers')!, /\bX-DFO-Freshness\b/);
@@ -815,7 +815,7 @@ for (const etag of ETAGS) {
         assert.equal(res.headers.get('vary'), CACHED_VARY);
         assert.equal(res.headers.get('cache-tag'), CV);
         assert.equal(res.headers.get('x-dfo-freshness'), 'pending');
-        assert.equal(res.headers.get('x-dfo-content-version'), null);
+        assert.equal(res.headers.get('x-dfo-content-version'), CV);
     });
 }
 
