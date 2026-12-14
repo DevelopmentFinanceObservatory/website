@@ -21,6 +21,7 @@ process.env.CALLER_HMAC_KEY = 'caller-key';
 
 const { dropPerRequestHeaders, forwardDatasets, isDfoOrigin } = await import('../datasetReads.ts');
 const { accessDeps } = await import('../forward.ts');
+const { registerRequestLogging } = await import('../requestLog.ts');
 
 const SPEC = 'spec_abc';
 const CV = 'cv_123';
@@ -54,6 +55,7 @@ const apisRequests: Record<string, string | string[] | undefined>[] = [];
 const headsQueries: string[] = [];
 
 // One server plays dfo-apis under /api/datasets/ and storage under /bucket/.
+// A heads HEAD answers 405, as dfo-apis registers heads for GET only.
 // A file digest picks the upstream's answer: `<tier>` redirects to a stored
 // object with that tier header (`none` sends none), `elsewhere` redirects off
 // storage, `denied` to a stored object that answers 403, `slow` to one that
@@ -102,7 +104,14 @@ const server = createServer((req, res) => {
 
     apisRequests.push(req.headers);
 
-    if (spec === 'heads' && cv === undefined && ['GET', 'HEAD'].includes(req.method ?? '')) {
+    if (spec === 'heads' && cv === undefined && req.method === 'HEAD') {
+        // dfo-apis serves heads to GET only.
+        res.writeHead(405, { allow: 'GET', 'content-type': 'application/json' }).end('{}');
+
+        return;
+    }
+
+    if (spec === 'heads' && cv === undefined && req.method === 'GET') {
         // The heads check: a spec_ id names its version, SPEC's CV and null for
         // any other; no id, or an id that is not spec_, is refused.
         const ids = url.searchParams.getAll('spec_id');
@@ -407,8 +416,7 @@ for (const [name, rest] of [
     ['an options list', `${SPEC}/options`],
     ['a path below a file', `${file('pinned')}/extra`],
     ['a spec id in the wrong case', `Spec_abc/${CV}`],
-    ['a derived manifest', `derived/${OPS}/${OCV}`],
-    ['a derived file selector', `derived/${OPS}/${OCV}/file?format=csv`],
+    ['a path below a derived file selector', `derived/${OPS}/${OCV}/file/extra`],
     ['a path below a derived file', `${derivedFile('pinned')}/extra`],
     ['a derived id in the wrong case', `derived/Ops_${OPS.slice(4)}/${OCV}/files/pinned`],
     ['a spec id where a derived id goes', `derived/${SPEC}/${OCV}/files/pinned`],
@@ -433,12 +441,10 @@ for (const [name, rest] of [
 
 test('cache: a cacheable answer drops the headers of the request that filled it', async () => {
     const origin = 'http://localhost:3000';
-    const cached = await call(`${SPEC}/${CV}`, { headers: { origin }, surface: 'datasets' });
-    const uncached = await call(`${SPEC}/cv_other`, { headers: { origin }, surface: 'datasets' });
+    const cached = await call(`${SPEC}/${CV}`, { headers: { origin } });
+    const uncached = await call(`${SPEC}/cv_other`, { headers: { origin } });
 
     assert.equal(cached.status, 200);
-    assert.equal(cached.headers.get('x-dfo-limit-tier'), null);
-    assert.ok(uncached.headers.get('x-dfo-limit-tier'));
     assert.equal(cached.headers.get('x-dfo-trace-id'), null);
     assert.equal(cached.headers.get('server-timing'), null);
     assert.doesNotMatch(cached.headers.get('access-control-expose-headers')!, /Trace|RateLimit/i);
@@ -446,10 +452,9 @@ test('cache: a cacheable answer drops the headers of the request that filled it'
     await Promise.all([cached.body?.cancel(), uncached.body?.cancel()]);
 });
 
-test('cache: dropPerRequestHeaders drops rate-limit, tier, trace and timing headers only', () => {
+test('cache: dropPerRequestHeaders drops rate-limit, trace and timing headers only', () => {
     const headers = new Headers({
         'X-RateLimit-Limit': '120',
-        'X-DFO-Limit-Tier': 'visitor',
         'X-RateLimit-Remaining': '119',
         'X-RateLimit-Reset': '30',
         'X-DFO-Trace-Id': 't',
@@ -460,6 +465,58 @@ test('cache: dropPerRequestHeaders drops rate-limit, tier, trace and timing head
 
     dropPerRequestHeaders(headers);
     assert.deepEqual([...headers.keys()], ['content-type', 'etag']);
+});
+
+test('cache: a counted cacheable read logs its limit tier, and the tier header leaves with no client', async (t) => {
+    logged.mock.resetCalls();
+    t.after(registerRequestLogging());
+
+    let named: string | null = null;
+    // A route handler's answer, written to the client as Next writes it.
+    const site = createServer(async (_req, res) => {
+        const answer = await call(`${SPEC}/${CV}`, { surface: 'datasets' });
+
+        named = answer.headers.get('x-dfo-limit-tier');
+        answer.headers.forEach((value, name) => res.appendHeader(name, [value]));
+        res.statusCode = answer.status;
+        res.end(Buffer.from(await answer.arrayBuffer()));
+    });
+
+    site.listen(0, '127.0.0.1');
+    await once(site, 'listening');
+    t.after(() => {
+        site.closeAllConnections();
+        site.close();
+    });
+
+    const port = (site.address() as AddressInfo).port;
+    const res = await fetch(`http://127.0.0.1:${port}/api/v1/datasets/${SPEC}/${CV}`);
+
+    await res.arrayBuffer();
+    assert.equal(res.status, 200);
+    assert.ok(directives(res.headers.get('cache-control')).has('public'));
+    assert.equal(res.headers.get('x-dfo-limit-tier'), null);
+
+    // The close listener writes the line after the response ends.
+    const requestLine = async () => {
+        for (let waits = 0; waits < 200; waits += 1) {
+            const line = lines(logged.mock.calls).find(
+                (e) => e.message === 'request' && e.path === `/api/v1/datasets/${SPEC}/${CV}`,
+            );
+
+            if (line) {
+                return line;
+            }
+
+            await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+
+        return undefined;
+    };
+    const line = await requestLine();
+
+    assert.ok(named);
+    assert.equal(line?.tier, named);
 });
 
 test('revalidation: a manifest relays dfo-apis 304 with the 200 cache headers', async () => {
@@ -616,6 +673,8 @@ for (const [name, rest, cacheControl] of [
     ['a latest read', SPEC, 'public, max-age=60, s-maxage=60'],
     ['a heads read', HEADS_OF_SPEC, HEADS_CACHE_CONTROL],
     ['an operation', 'operations/op_x', OTHER_CACHE_CONTROL],
+    ['a derived manifest', `derived/${OPS}/${OCV}`, OTHER_CACHE_CONTROL],
+    ['a derived file selector', `derived/${OPS}/${OCV}/file?format=parquet`, OTHER_CACHE_CONTROL],
 ] as const) {
     for (const origin of ['https://pr-163-dfo-prototypes.one-org.workers.dev', FOREIGN, null]) {
         test(`cors: ${name} with no key answers ${origin ?? 'no origin'} with any origin, cached as before`, async () => {
@@ -657,11 +716,28 @@ test('cors: the gateway answers a DFO origin preflight for GET only', async () =
     assert.equal(res.headers.get('vary'), 'Origin');
 });
 
+for (const origin of ['http://localhost:3000', FOREIGN]) {
+    test(`selector: a keyless call from ${origin} follows storage and answers the bytes, no-store`, async () => {
+        const hops = storageRequests.length;
+        const res = await call(`${SPEC}/${CV}/file?format=parquet`, { headers: { origin } });
+
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get('location'), null);
+        assert.equal(res.headers.get('cache-control'), 'no-store');
+        assert.equal(res.headers.get('cache-tag'), null);
+        assert.equal(res.headers.get('access-control-allow-origin'), '*');
+        assert.deepEqual(Buffer.from(await res.arrayBuffer()), PARQUET);
+        assert.equal(storageRequests.length, hops + 1);
+    });
+}
+
 for (const [name, rest] of [
     ['a manifest', `${SPEC}/${CV}`],
     ['a latest read', SPEC],
     ['a heads read', HEADS_OF_SPEC],
     ['an operation', 'operations/op_x'],
+    ['a derived manifest', `derived/${OPS}/${OCV}`],
+    ['a derived file selector', `derived/${OPS}/${OCV}/file?format=parquet`],
 ] as const) {
     test(`cors: the gateway answers a GET preflight from any origin on ${name}, without key headers`, async () => {
         logged.mock.resetCalls();
@@ -953,16 +1029,17 @@ test('heads: a 200 keeps dfo-apis Cache-Control, varies on the credential header
     });
 });
 
-test('heads: a HEAD is read as a GET', async () => {
-    const res = await call(HEADS, { method: 'HEAD', headers: { origin: ORIGIN } });
+for (const origin of [ORIGIN, FOREIGN]) {
+    test(`heads: a HEAD from ${origin} is forwarded to dfo-apis's 405 with no CORS or read line`, async () => {
+        logged.mock.resetCalls();
+        const res = await call(HEADS, { method: 'HEAD', headers: { origin } });
 
-    assert.equal(res.status, 200);
-    assert.equal(res.headers.get('cache-control'), HEADS_CACHE_CONTROL);
-    assert.equal(res.headers.get('vary'), CACHED_VARY);
-    assert.equal(res.headers.get('access-control-allow-origin'), '*');
-    assert.equal(res.headers.get('x-dfo-trace-id'), null);
-    await res.body?.cancel();
-});
+        assert.equal(res.status, 405);
+        assert.equal(res.headers.get('access-control-allow-origin'), null);
+        await res.body?.cancel();
+        assert.equal(loggedReads().length, 0);
+    });
+}
 
 test('heads: a 400 is no-store and keeps its per-request headers', async () => {
     const res = await call('heads?spec_id=nope', { headers: { origin: ORIGIN } });
@@ -1070,6 +1147,13 @@ for (const [name, rest, headers, status, origin] of [
     ],
     ['a pinned file read with X-API-Key', file('pinned'), { 'x-api-key': KEY }, 200, ORIGIN],
     ['a heads read with X-API-Key', HEADS, { 'x-api-key': KEY }, 200, ORIGIN],
+    [
+        'a selector read with X-API-Key, left to the redirect',
+        `${SPEC}/${CV}/file?format=csv`,
+        { 'x-api-key': KEY },
+        302,
+        ORIGIN,
+    ],
     ['an operation poll with X-API-Key', 'operations/op_x', { 'x-api-key': KEY }, 200, ORIGIN],
     [
         'a latest read with a bearer key from another origin',
