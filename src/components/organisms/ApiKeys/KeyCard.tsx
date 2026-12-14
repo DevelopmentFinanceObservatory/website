@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import styles from './ApiKeysPanel.module.scss';
 import { formatIsoDate, keySnippet } from './format';
+import OriginsEditor from './OriginsEditor';
 import type { KeyView } from './state';
 
 import Button from '@/components/atoms/Button/Button';
@@ -14,15 +15,24 @@ type KeyCardProps = {
     // A delete of this key is in flight.
     busy: boolean;
     onDelete: () => void;
+    // Answers the server's refusal, or null once the origins are saved.
+    onSaveOrigins: (origins: string[]) => Promise<string | null>;
 };
 
-/** One key: name, prefix, dates, today's use of its own cap if it has one, and Delete (confirmed in place). */
-const KeyCard = ({ item, busy, onDelete }: KeyCardProps) => {
+/**
+ * One key: name, kind, prefix, dates, a publishable key's origins (edited in
+ * place), today's use of its own cap if it has one, and Delete (confirmed in
+ * place).
+ */
+const KeyCard = ({ item, busy, onDelete, onSaveOrigins }: KeyCardProps) => {
     const [confirming, setConfirming] = useState(false);
 
     return (
         <article className={styles.card}>
             <h4 className={styles.cardName}>{item.name || 'Unnamed'}</h4>
+            <span className={styles.kindTag}>
+                {item.kind === 'publishable' ? 'Publishable' : 'Secret'}
+            </span>
             <p className={styles.muted}>
                 <code className={styles.prefix}>{keySnippet(item.start, item.tail)}</code>
             </p>
@@ -30,6 +40,10 @@ const KeyCard = ({ item, busy, onDelete }: KeyCardProps) => {
             <p className={styles.muted}>
                 {item.lastRequest ? `Last used ${formatIsoDate(item.lastRequest)}` : 'Never used'}
             </p>
+
+            {item.kind === 'publishable' && (
+                <OriginsEditor origins={item.allowedOrigins} onSave={onSaveOrigins} />
+            )}
 
             {item.dailyCap !== null && (
                 <>

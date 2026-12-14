@@ -1,0 +1,82 @@
+@use "variables" as *;
+@use "mixins" as *;
+
+.field {
+    @include flex(column, flex-start, stretch);
+
+    gap: rem(6);
+}
+
+.label {
+    @include flex(column, flex-start, stretch);
+
+    gap: rem(8);
+}
+
+.labelText {
+    @include font-size(11px, 1);
+
+    font-family: var(--font-dm-mono);
+    color: var(--color-stone);
+    letter-spacing: -0.02em;
+}
+
+.input {
+    @include font-size(13px, 1.5);
+
+    width: 100%;
+    padding: rem(10);
+    font-family: var(--font-dm-mono);
+    color: var(--color-charcoal);
+    resize: vertical;
+    background-color: var(--color-white);
+    border: 1px solid var(--color-sage-light);
+    border-radius: rem(6);
+    outline: none;
+    transition: border-color 0.2s ease;
+
+    &::placeholder {
+        color: var(--color-gray-1400);
+        opacity: 1;
+    }
+
+    &:focus {
+        border-color: var(--color-charcoal);
+    }
+
+    &[aria-invalid="true"] {
+        border-color: var(--color-red);
+    }
+
+    &:disabled {
+        opacity: 0.5;
+    }
+}
+
+.hint {
+    @include font-size(11px, 1.4);
+
+    font-family: var(--font-outfit);
+    font-weight: 300;
+    color: var(--color-stone);
+}
+
+.faults {
+    @include flex(column, flex-start, stretch);
+    @include font-size(12px, 1.4);
+
+    gap: rem(2);
+    padding: rem(8) rem(10);
+    margin: 0;
+    font-family: var(--font-outfit);
+    color: var(--color-red);
+    overflow-wrap: anywhere;
+    list-style: none;
+    background-color: var(--color-net-light);
+    border-radius: rem(6);
+}
+
+.line {
+    font-family: var(--font-dm-mono);
+    font-weight: 500;
+}

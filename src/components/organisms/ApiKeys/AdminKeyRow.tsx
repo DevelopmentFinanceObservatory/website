@@ -6,6 +6,7 @@ import styles from './AdminApiKeys.module.scss';
 import AdminLimitInput from './AdminLimitInput';
 import { type AdminActions, formatDateTime, formatDay } from './AdminState';
 import { keySnippet } from './format';
+import OriginsField, { useOriginLines } from './OriginsField';
 
 import Button from '@/components/atoms/Button/Button';
 import UsageMeter from '@/components/atoms/UsageMeter/UsageMeter';
@@ -29,12 +30,88 @@ const TrashIcon = () => (
     </svg>
 );
 
-/** One key of an account: its name, its own daily cap and today's use of it, with delete. */
+const PencilIcon = () => (
+    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={styles.iconSvg}>
+        <path
+            d="M12.5 4.5l3 3L8 15H5v-3l7.5-7.5zM11 6l3 3"
+            stroke="currentColor"
+            strokeLinecap="square"
+            strokeWidth="1.2"
+        />
+    </svg>
+);
+
+type OriginsEditProps = {
+    keyData: AdminKey;
+    actions: AdminActions;
+    onClose: () => void;
+    onSaved: () => void;
+};
+
+// The origins form of a publishable key, in the row under it. Mounted when it
+// opens, so it starts from the stored list.
+const OriginsEdit = ({ keyData, actions, onClose, onSaved }: OriginsEditProps) => {
+    const lines = useOriginLines(keyData.allowedOrigins);
+    const [error, setError] = useState<string | null>(null);
+    const [pending, startTransition] = useTransition();
+
+    const save = (event: React.FormEvent) => {
+        event.preventDefault();
+
+        const origins = lines.check();
+
+        if (!origins) {
+            return;
+        }
+
+        setError(null);
+        startTransition(async () => {
+            const result = await actions.setKeyOrigins(keyData.id, origins);
+
+            if (!result.ok) {
+                setError(result.error);
+
+                return;
+            }
+
+            onClose();
+            onSaved();
+        });
+    };
+
+    return (
+        <form className={styles.originEdit} onSubmit={save}>
+            <OriginsField state={lines} label="Allowed origins" disabled={pending} autoFocus />
+            <span className={styles.hint}>A change takes up to a minute to apply.</span>
+            {error && (
+                <span className={styles.noteError} role="alert">
+                    {error}
+                </span>
+            )}
+            <span className={styles.confirm}>
+                <Button type="submit" variant="dark" small disabled={pending}>
+                    {pending ? 'Saving…' : 'Save origins'}
+                </Button>
+                <Button type="button" variant="bordered" small disabled={pending} onClick={onClose}>
+                    Cancel
+                </Button>
+            </span>
+        </form>
+    );
+};
+
+/**
+ * One key of an account: its name and kind, a publishable key's origins
+ * (edited in the row under it), its own daily cap and today's use of it,
+ * with delete.
+ */
 const AdminKeyRow = ({ keyData, actions, onChanged }: AdminKeyRowProps) => {
     const name = keyData.name || 'Unnamed';
     const [asking, setAsking] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [pending, startTransition] = useTransition();
+    const [editing, setEditing] = useState(false);
+    const publishable = keyData.kind === 'publishable';
 
     const confirm = () => {
         startTransition(async () => {
@@ -51,7 +128,7 @@ const AdminKeyRow = ({ keyData, actions, onChanged }: AdminKeyRowProps) => {
         });
     };
 
-    const open = asking || error !== null;
+    const open = editing || asking || error !== null;
 
     return (
         <>
@@ -62,7 +139,15 @@ const AdminKeyRow = ({ keyData, actions, onChanged }: AdminKeyRowProps) => {
                         <code className={styles.keySnippet}>
                             {keySnippet(keyData.start, keyData.tail)}
                         </code>
+                        <span className={styles.kindTag}>
+                            {publishable ? 'Publishable' : 'Secret'}
+                        </span>
                     </span>
+                    {publishable && (
+                        <span className={styles.originList}>
+                            {keyData.allowedOrigins.join(', ') || 'No origins'}
+                        </span>
+                    )}
                     <span className={styles.keyCreated}>
                         <time dateTime={keyData.createdAt.toISOString()}>
                             {formatDateTime(keyData.createdAt)}
@@ -104,6 +189,22 @@ const AdminKeyRow = ({ keyData, actions, onChanged }: AdminKeyRowProps) => {
                     </div>
                 </td>
                 <td className={styles.keyActions}>
+                    {publishable && (
+                        <button
+                            type="button"
+                            className={styles.iconButton}
+                            aria-label={`Edit origins of ${name}`}
+                            title="Edit allowed origins"
+                            disabled={editing}
+                            onClick={() => {
+                                setAsking(false);
+                                setError(null);
+                                setEditing(true);
+                            }}
+                        >
+                            <PencilIcon />
+                        </button>
+                    )}
                     <button
                         type="button"
                         className={styles.iconButtonDanger}
@@ -112,6 +213,7 @@ const AdminKeyRow = ({ keyData, actions, onChanged }: AdminKeyRowProps) => {
                         disabled={asking}
                         onClick={() => {
                             setError(null);
+                            setEditing(false);
                             setAsking(true);
                         }}
                     >
@@ -124,7 +226,14 @@ const AdminKeyRow = ({ keyData, actions, onChanged }: AdminKeyRowProps) => {
             {open && (
                 <tr className={styles.confirmRow}>
                     <td colSpan={3}>
-                        {asking ? (
+                        {editing ? (
+                            <OriginsEdit
+                                keyData={keyData}
+                                actions={actions}
+                                onClose={() => setEditing(false)}
+                                onSaved={onChanged}
+                            />
+                        ) : asking ? (
                             <span
                                 className={styles.confirm}
                                 role="group"

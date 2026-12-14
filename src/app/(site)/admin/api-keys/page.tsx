@@ -7,6 +7,7 @@ import {
     adminResetUsage,
     adminSetDailyLimit,
     adminSetKeyLimit,
+    adminSetKeyOrigins,
     adminSetLimit,
 } from './actions';
 
@@ -30,6 +31,7 @@ const actions = {
     createKey: adminCreateKey,
     deleteKey: adminDeleteKey,
     setKeyLimit: adminSetKeyLimit,
+    setKeyOrigins: adminSetKeyOrigins,
     resetUsage: adminResetUsage,
     setAccountLimit: adminSetLimit,
     setAccountDailyLimit: adminSetDailyLimit,

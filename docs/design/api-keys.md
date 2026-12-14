@@ -8,6 +8,7 @@
 - [The proxy][]
 - [Requirements][]
     - [Key format and communication][]
+    - [Publishable keys][]
     - [Limits][]
     - [Cloudflare integration][]
     - [Where keys apply][]
@@ -107,6 +108,16 @@ The MCP specification defines authorisation as OAuth, with the token sent as `Au
 | `/api/v1/*`                                        | Not passed upstream, since dfo-apis reads no caller's `Authorization` | A `dfo_` bearer is read as the key and consumed. No conflict                                                  |
 | `/mcp`, proxy holds the harness token (production) | Overwritten with the harness token                                    | No conflict. A `dfo_` value is stripped and ignored, and the header is replaced with the token                |
 | `/mcp`, proxy holds no token                       | The caller's value is passed through to the harness                   | The `dfo_` prefix tells our key from any other token. A `dfo_` value is stripped and any other passes through |
+
+### Publishable keys
+
+A publishable key lets a web page on another site call the DFO API from the browser. It starts `dfo_p_` and otherwise has the secret key's format: the same body, signed tag and checksum. The tag signs the prefix, so a secret key cannot be turned into a publishable one, or back, without the server secret. Its owner lists the origins it is honoured from, and it carries the same limits as a secret key, counted against the same account. The SDKs accept a `dfo_p_` key in a browser and refuse a `dfo_k_` key there.
+
+- An origin is a scheme, a host and an optional port, as a browser sends it in the `Origin` header: `https://example.org` or `https://data.example.org:8443`. Only `https` is allowed, except `http://localhost` and `http://127.0.0.1` on any port for local work. An origin has no path, query or wildcard. A key lists 1 to 20 origins (`src/lib/apiKeys/origins.ts`).
+- Matching is exact on scheme, host and port. `https://example.org` does not match `https://www.example.org`, `http://example.org` or `https://example.org:8443`. Hosts are compared lower-cased, an international name in punycode, and a default port (`:443`) is dropped.
+- A call with a publishable key whose `Origin` header is missing or not on the key's list is refused with a 403 problem document, code `origin_not_allowed`, not retryable. The answer to an allowed origin carries `Access-Control-Allow-Origin` with that origin, so page code can read it.
+- The `Origin` check stops another site's pages from spending the key. A script outside a browser can send any `Origin`, so a publishable key is public, and the account's limits are what bound its use. Server code uses a secret key.
+- The account panel creates either kind and edits a publishable key's origins (`PUT /api/account/api-keys/:keyId/origins`). Operators can do the same on `/admin/api-keys`. The key check caches a key for up to a minute, so an edit takes that long to apply.
 
 ### Limits
 
@@ -311,7 +322,7 @@ The plugin generates, hashes, stores and manages keys. Our code owns the request
 - **Header.** The proxy parses `Authorization: Bearer dfo_…` and `X-API-Key` itself. The plugin's option to turn a key into a session (`enableSessionForAPIKeys`) stays off, since with it on a key acts as its owner on every `/api/auth/*` endpoint, account deletion included.
 - **Limits.** The plugin's limiter is off. We count in `limit_counter`, whose limiter lets verification sit behind the cache, emits the `X-RateLimit-*` headers, and is the one anonymous traffic uses anyway. The account's per-minute limit is an extra field on the Better Auth user record (`apiRateLimit`, not settable by the user). The account's daily quota is a second such field (`apiDailyLimit`), counted in `limit_counter` as `apiday:user:<accountId>`. A key's own daily cap is a nullable `daily_limit` column on the plugin's `apikey` table, set only by an admin and counted as `apiday:key:<keyId>`.
 - **Key format.** The plugin mints keys through its `customKeyGenerator` option: its own random letters, then the signed tag. The stored hash covers the whole key and works as before.
-- **Endpoints.** The plugin's HTTP endpoints for keys are disabled. A user could otherwise create a key with any prefix and expiry. Better Auth checks `disabledPaths` only in its HTTP router, so our own handlers still reach the server methods. The self-service panel lists and deletes keys with the plugin's `listApiKeys` and `deleteApiKey` on the request's session, so the plugin alone decides which keys are whose and checks a ban on delete. Creating passes the signed-in user's id and forces the `dfo_k_` prefix.
+- **Endpoints.** The plugin's HTTP endpoints for keys are disabled. A user could otherwise create a key with any prefix and expiry. Better Auth checks `disabledPaths` only in its HTTP router, so our own handlers still reach the server methods. The self-service panel lists and deletes keys with the plugin's `listApiKeys` and `deleteApiKey` on the request's session, so the plugin alone decides which keys are whose and checks a ban on delete. Creating passes the signed-in user's id and sets the prefix from the kind asked for, `dfo_k_` or `dfo_p_`.
 - **Revocation.** Revoking deletes the key. The plugin lists and deletes keys only for their owner, so the admin page's queries over other accounts' keys read, delete and set the daily quota on the plugin's table with Drizzle.
 - **Ownership.** Every key belongs to an account, and is deleted with it. A partner's keys belong to a role mailbox account, such as a team address, set up before the first partner key, so a key does not leave with the person who made it.
 - **Schema coupling.** The proxy's key check and the admin queries read the plugin's table directly, which ties them to its schema. A known-answer test pins the hash, and the tests of the columns they read run on every plugin upgrade.
@@ -411,6 +422,7 @@ Not built. The design leaves room for them.
 [The proxy]: #the-proxy
 [Requirements]: #requirements
 [Key format and communication]: #key-format-and-communication
+[Publishable keys]: #publishable-keys
 [Limits]: #limits
 [Cloudflare integration]: #cloudflare-integration
 [Where keys apply]: #where-keys-apply

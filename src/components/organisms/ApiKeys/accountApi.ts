@@ -1,4 +1,6 @@
-import type { ApiKeysData, KeyIssued, KeyRemoved } from './state';
+import type { ApiKeysData, KeyIssued, KeyRemoved, OriginsSaved } from './state';
+
+import type { KeyKind } from '@/lib/auth/keyTag';
 
 /**
  * The account panel's calls to /api/account/api-keys. Each answers with its
@@ -51,12 +53,33 @@ const issued = (reply: Reply | null, fallback: string): KeyIssued =>
         ? { key: reply.body.key }
         : { error: refusal(reply, fallback) };
 
-/** Makes a key named `label`. */
-export const createKey = async (label: string): Promise<KeyIssued> =>
+/** What kind of key to make, and the origins a publishable key is honoured from. */
+export type NewKey = { label: string; kind: KeyKind; allowedOrigins: string[] };
+
+/** Makes a key. */
+export const createKey = async ({ label, kind, allowedOrigins }: NewKey): Promise<KeyIssued> =>
     issued(
-        await send(BASE, { method: 'POST', body: JSON.stringify({ label }) }),
+        await send(BASE, {
+            method: 'POST',
+            body: JSON.stringify(
+                kind === 'publishable' ? { label, kind, allowedOrigins } : { label, kind },
+            ),
+        }),
         'The key was not created. Try again.',
     );
+
+/** Replaces a publishable key's origins. */
+export const setOrigins = async (keyId: string, origins: string[]): Promise<OriginsSaved> => {
+    const reply = await send(`${BASE}/${encodeURIComponent(keyId)}/origins`, {
+        method: 'PUT',
+        body: JSON.stringify({ allowedOrigins: origins }),
+    });
+    const stored = reply?.ok && isRecord(reply.body) ? reply.body.allowedOrigins : undefined;
+
+    return Array.isArray(stored) && stored.every((origin) => typeof origin === 'string')
+        ? { origins: stored }
+        : { error: refusal(reply, 'The origins were not saved. Try again.') };
+};
 
 /** Deletes a key. */
 export const deleteKey = async (keyId: string): Promise<KeyRemoved> => {

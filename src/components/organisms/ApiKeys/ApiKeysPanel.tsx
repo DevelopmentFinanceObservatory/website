@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
-import { createKey, deleteKey, listKeys } from './accountApi';
+import { createKey, deleteKey, listKeys, type NewKey, setOrigins } from './accountApi';
 import styles from './ApiKeysPanel.module.scss';
 import KeyCard from './KeyCard';
 import NewKeyForm from './NewKeyForm';
@@ -104,7 +104,19 @@ const ApiKeysPanel = ({ open, onOpenChange }: ApiKeysPanelProps) => {
         setBusyId(null);
     };
 
-    const create = async (label: string): Promise<string | null> => issued(await createKey(label));
+    const create = async (key: NewKey): Promise<string | null> => issued(await createKey(key));
+
+    const saveOrigins = async (keyId: string, origins: string[]): Promise<string | null> => {
+        const result = await setOrigins(keyId, origins);
+
+        if ('error' in result) {
+            return result.error;
+        }
+
+        await load();
+
+        return null;
+    };
 
     const atCap = !!data && data.keys.length >= data.maxKeys;
 
@@ -182,7 +194,8 @@ const ApiKeysPanel = ({ open, onOpenChange }: ApiKeysPanelProps) => {
                             Python and TypeScript SDK {data.quota.rateLimit.toLocaleString('en-GB')}{' '}
                             calls a minute on each of the API and the Datasets API, and{' '}
                             {data.quota.dailyLimit.toLocaleString('en-GB')} calls a day shared by
-                            all your keys. See{' '}
+                            all your keys. A publishable key does the same for web pages on the
+                            origins you list. See{' '}
                             <Link
                                 className={styles.link}
                                 href={linkedDocsHref('build/keys-and-limits')}
@@ -200,6 +213,7 @@ const ApiKeysPanel = ({ open, onOpenChange }: ApiKeysPanelProps) => {
                                 item={key}
                                 busy={busyId === key.id}
                                 onDelete={() => remove(key.id)}
+                                onSaveOrigins={(origins) => saveOrigins(key.id, origins)}
                             />
                         ))
                     )}

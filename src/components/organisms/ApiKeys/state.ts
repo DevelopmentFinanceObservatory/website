@@ -1,5 +1,7 @@
 /** What the account panel's routes (src/app/api/account/api-keys) answer with. */
 
+import type { KeyKind } from '@/lib/auth/keyTag';
+
 /**
  * One of the signed-in user's keys as the account panel receives it. Dates
  * are ISO strings, since they travel as JSON.
@@ -16,6 +18,10 @@ export type KeyView = {
     // both null when the key has none.
     dailyCap: number | null;
     capUsedToday: number | null;
+    // `secret` (dfo_k_) or `publishable` (dfo_p_), and the origins a
+    // publishable key is honoured from; empty for a secret key.
+    kind: KeyKind;
+    allowedOrigins: string[];
 };
 
 /**
@@ -34,6 +40,9 @@ export type ApiKeysData = {
 
 /** A create answer: the new key, once, or why there is none. */
 export type KeyIssued = { key: string } | { error: string };
+
+/** A set-origins answer: the origins as stored, or why they were not. */
+export type OriginsSaved = { origins: string[] } | { error: string };
 
 /** A delete answer: why it did not delete, or null. */
 export type KeyRemoved = { error: string | null };
