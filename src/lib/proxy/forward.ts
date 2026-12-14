@@ -336,7 +336,7 @@ const KEYED_CACHE = 'private, no-store';
 const CREDENTIAL_VARY = ['Authorization', 'X-API-Key'];
 
 /** Whether a call carries a credential header, whatever its value. */
-const carriesCredential = (headers: Headers): boolean =>
+export const carriesCredential = (headers: Headers): boolean =>
     headers.has('authorization') || headers.has(API_KEY_HEADER);
 
 /** Whether a shared cache may store an answer that has `cacheControl`. */
