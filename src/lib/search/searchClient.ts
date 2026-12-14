@@ -1058,7 +1058,7 @@ export const DEFAULT_STALL_TIMEOUT_MS = 45000;
  *  if the timer wins; otherwise resolves the read result (or rejects with
  *  whatever reader.read() rejected with, e.g. AbortError on a user abort) and
  *  clears the timer either way, so nothing outlives one iteration. */
-function readOrStall(
+export function readOrStall(
     reader: ReadableStreamDefaultReader<Uint8Array>,
     ms: number,
 ): Promise<ReadableStreamReadResult<Uint8Array> | 'stalled'> {

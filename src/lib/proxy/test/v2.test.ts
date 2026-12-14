@@ -2,17 +2,21 @@
  * The `/v2/*` gateway (src/app/v2, src/lib/proxy/v2): closed while
  * V2_VERSIONS_ENABLED is off, and while it is on a 1:1 mirror of dfo-apis's
  * `/v2` through forward(), with its key check, its allowance by route group,
- * `Prefer` up, and the API's own `Location` back.
+ * `Prefer` up, and the API's own `Location` back. Route 4's event stream
+ * comes back as each event is sent, and the caller digest folds an IPv6
+ * address to its /56.
  */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createServer, type IncomingHttpHeaders } from 'node:http';
+import { createHmac } from 'node:crypto';
+import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
 import { signKey } from '../../auth/keyTag.ts';
+import { generatedAnswer, sseFrame, answerEvents } from '../../search/v2/test/fixtures/streams.ts';
 
 const SECRET = 'a-key-tag-secret-for-the-tests-0000';
 
@@ -25,10 +29,32 @@ const { accessDeps } = await import('../forward.ts');
 const { NextRequest } = await import('next/server.js');
 const V2 = await import('../../../app/v2/[[...path]]/route.ts');
 
+// Route 4's stream of a two-part answer. The upstream sends the first event,
+// then holds the rest until a test calls `streamRest`.
+const STREAMED = answerEvents(generatedAnswer('served-options.servedMulti.json')).map(sseFrame);
+let streamRest: () => void = () => {};
+
+const streamAnswer = (res: ServerResponse): void => {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+    res.write(STREAMED[0]);
+    streamRest = () => {
+        for (const frame of STREAMED.slice(1)) {
+            res.write(frame);
+        }
+        res.end();
+    };
+};
+
 // What the upstream saw of each call: method, path and headers.
 const seen: { method: string; url: string; headers: IncomingHttpHeaders }[] = [];
 const upstream = createServer((req, res) => {
     seen.push({ method: req.method ?? '', url: req.url ?? '', headers: req.headers });
+
+    if (req.url === '/v2/search/resolve' && req.headers.accept === 'text/event-stream') {
+        streamAnswer(res);
+        return;
+    }
+
     res.writeHead(202, {
         'content-type': 'application/json',
         location: '/v2/jobs/job_01J0000000000000000000000A',
@@ -147,4 +173,70 @@ test('/v2: on, a dot segment is refused before any upstream URL is built', async
 
     assert.equal(response.status, 400);
     assert.equal(seen.length, 0);
+});
+
+// A gateway that buffered would hold the first event until the upstream
+// ended, which waits on streamRest, so the test would time out.
+test(
+    '/v2: on, a resolve stream reaches the client event by event, unbuffered',
+    { timeout: 5000 },
+    async () => {
+        fresh('true');
+
+        const response = await call('/search/resolve', {
+            'content-type': 'application/json',
+            accept: 'text/event-stream',
+        });
+
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get('content-type') ?? '', /^text\/event-stream/);
+        assert.equal(seen[0]!.headers.accept, 'text/event-stream');
+
+        const reader = response.body!.getReader();
+        const decoder = new TextDecoder();
+
+        // The first event arrives while the upstream still holds the rest.
+        const first = await reader.read();
+        assert.equal(decoder.decode(first.value), STREAMED[0]);
+
+        streamRest();
+
+        let rest = '';
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) {
+                break;
+            }
+            rest += decoder.decode(value, { stream: true });
+        }
+
+        assert.equal(rest, STREAMED.slice(1).join(''));
+        assert.deepEqual(counted, ['api']);
+    },
+);
+
+const ipDigest = (preimage: string) =>
+    `ip:${createHmac('sha256', 'test-hmac-key').update(preimage).digest('hex').slice(0, 32)}`;
+
+// The x-dfo-caller digest of a `/v2` call: an IPv6 address folds to its /56,
+// as dfo-apis keys a direct `/v2` caller. An IPv4 address is digested as itself.
+for (const [address, preimage] of [
+    ['2001:db8:1:2ff::1', '2001:db8:1:200::/56'],
+    ['203.0.113.7', '203.0.113.7'],
+    ['::ffff:203.0.113.7', '203.0.113.7'],
+] as const) {
+    test(`/v2: a call from ${address} names the caller by ${preimage}`, async () => {
+        fresh('true');
+        await call('/datasets/spec_a/versions', { 'x-forwarded-for': address });
+        assert.equal(seen[0]!.headers['x-dfo-caller'], ipDigest(preimage));
+    });
+}
+
+test('/v2: an address that is not an IP names no caller', async () => {
+    fresh('true');
+    await call('/datasets/spec_a/versions', { 'x-forwarded-for': 'not-an-address' });
+
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]!.headers['x-dfo-caller'], undefined);
+    assert.equal(seen[0]!.headers['x-dfo-caller-principal'], 'test-principal');
 });

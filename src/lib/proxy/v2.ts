@@ -27,11 +27,22 @@ import { forwardablePath } from './surfaces';
  * `If-None-Match` up, and `Preference-Applied`, `ETag`, `Content-Location`,
  * `Link` and `Vary` back. A file's 302 to signed storage goes back as
  * dfo-apis sent it, `no-store`, so the browser fetches the bytes itself.
+ * `POST /v2/search/resolve` with `Accept: text/event-stream` answers an
+ * event stream, which forward() relays unread, each event as dfo-apis sends
+ * it.
+ *
+ * dfo-apis keys an anonymous `/v2` caller's IPv6 address by its /56
+ * (V2_IPV6_BLOCK). The x-dfo-caller digest every `/v2` call carries folds the
+ * address to the same block, so a client counts alike whether it calls
+ * dfo-apis directly or through the site. /api/v1 calls fold by /64.
  */
 export const V2_HEADERS: HeaderPass = {
     request: ['prefer', 'if-none-match'],
     response: ['preference-applied', 'etag', 'content-location', 'link', 'vary'],
 };
+
+/** The IPv6 block, in bits, dfo-apis keys an anonymous `/v2` caller by. */
+export const V2_IPV6_BLOCK = 56;
 
 const DATASETS_GROUPS = new Set(['datasets', 'jobs']);
 
@@ -55,6 +66,7 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
         surface: v2Surface(segments),
         target: `${searchApiBase()}/v2${rest}${req.nextUrl.search}`,
         pass: V2_HEADERS,
+        callerIpv6Prefix: V2_IPV6_BLOCK,
         unreachable: 'The API is unreachable.',
     });
 };
