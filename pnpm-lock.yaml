@@ -1039,7 +1039,7 @@ packages:
       postcss-selector-parser: ^7.1.1
 
   '@developmentfinance/client@file:vendor/developmentfinance-client-0.10.0.tgz':
-    resolution: {integrity: sha512-Y98m1tbExhlsUDFowXhvzg6MSgQH7X6RSR/dFUcxENfg7EsbGusCpqBb7PHDX4chtRKp/ewlTVPmBBuXTJ6jCw==, tarball: file:vendor/developmentfinance-client-0.10.0.tgz}
+    resolution: {integrity: sha512-zUuTewzYLUr/voeW0J1MqhtRw1sRxjwhoPF6VUNJg8p70DzJGSrQeJchHhyA1yTROlpBj+Tl75lrFuUwpuV38Q==, tarball: file:vendor/developmentfinance-client-0.10.0.tgz}
     version: 0.10.0
     engines: {node: '>=22.18'}
     peerDependencies:
