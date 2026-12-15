@@ -512,7 +512,13 @@ const versionPath = ({
 };
 
 const serveVersion = (fetchImpl: typeof fetch) =>
-    serveVersionDownload({ base: 'https://api', specId: V2_SPEC, version: V2_CV, fetchImpl });
+    serveVersionDownload({
+        base: 'https://api',
+        specId: V2_SPEC,
+        version: V2_CV,
+        artifactDigest: CSV_DIGEST,
+        fetchImpl,
+    });
 
 test('with the setting on, a /v2 part reads its facts, then answers the CSV link 302 to storage', async () => {
     const { calls, fetchImpl } = versionPath();
@@ -528,30 +534,20 @@ test('with the setting on, a /v2 part reads its facts, then answers the CSV link
     ]);
 });
 
-test('a /v2 part serves its CSV bundle when the version stores one', async () => {
-    const { calls, fetchImpl } = versionPath({
-        files: {
-            csv: { href: `${V2_VERSION}/data?format=csv` },
-            bundle: { href: `${V2_VERSION}/data?format=bundle` },
-        },
-    });
+test('a /v2 part serves the file stored under its digest, before and after the bundle is ready', async () => {
+    const csv = { href: `${V2_VERSION}/data?format=csv`, sha256: 'c5'.repeat(32) };
+    const bundle = { href: `${V2_VERSION}/data?format=bundle`, sha256: 'b0'.repeat(32) };
 
-    await serveVersion(fetchImpl);
+    for (const files of [
+        { bundle: { ...bundle, state: 'pending' }, csv },
+        { bundle: { ...bundle, state: 'stored' }, csv },
+    ]) {
+        const { calls, fetchImpl } = versionPath({ files });
 
-    assert.equal(calls[1]!.url, `https://api${V2_VERSION}/data?format=bundle`);
-});
+        await serveVersion(fetchImpl);
 
-test('a /v2 part with its bundle still pending serves the stored CSV', async () => {
-    const { calls, fetchImpl } = versionPath({
-        files: {
-            csv: { href: `${V2_VERSION}/data?format=csv`, state: 'stored' },
-            bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'pending' },
-        },
-    });
-
-    await serveVersion(fetchImpl);
-
-    assert.equal(calls[1]!.url, `https://api${V2_VERSION}/data?format=csv`);
+        assert.equal(calls[1]!.url, `https://api${V2_VERSION}/data?format=csv`, files.bundle.state);
+    }
 });
 
 test('a /v2 file not written yet answers 503 with the Retry-After route 11 names', async () => {
@@ -569,10 +565,30 @@ test('a /v2 file not written yet answers 503 with the Retry-After route 11 names
     assert.equal(answer.kind === 'reply' && answer.retryAfter, '7');
 });
 
-test('a /v2 version with no CSV listed answers 503 file_pending, and a gone version 404', async () => {
+test('a /v2 version listing nothing under the digest answers 502, its pending file 503, and a gone version 404', async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const unlisted = await serveVersion(
+        versionPath({
+            files: {
+                parquet: { href: `${V2_VERSION}/data?format=parquet`, sha256: 'a1'.repeat(32) },
+                bundle: { href: `${V2_VERSION}/data?format=bundle`, sha256: 'b0'.repeat(32) },
+            },
+        }).fetchImpl,
+    );
+
+    assert.equal(unlisted.kind === 'reply' && unlisted.status, 502);
+
     const pending = await serveVersion(
-        versionPath({ files: { parquet: { href: `${V2_VERSION}/data?format=parquet` } } })
-            .fetchImpl,
+        versionPath({
+            files: {
+                csv: {
+                    href: `${V2_VERSION}/data?format=csv`,
+                    sha256: 'c5'.repeat(32),
+                    state: 'pending',
+                },
+            },
+        }).fetchImpl,
     );
 
     assert.equal(pending.kind === 'reply' && pending.status, 503);

@@ -2,7 +2,8 @@
  * The `/v2/*` gateway (src/app/v2, src/lib/proxy/v2): closed while
  * V2_VERSIONS_ENABLED is off, and while it is on a 1:1 mirror of dfo-apis's
  * `/v2` through forward(), with its key check, its allowance by route group,
- * `Prefer` up, and the API's own `Location` back.
+ * `Prefer`, `Origin` and `Content-Encoding` up, and the API's own `Location`,
+ * `Cache-Tag` and CORS headers back.
  */
 import '../../test/serverModules.ts';
 
@@ -34,6 +35,8 @@ const upstream = createServer((req, res) => {
         location: '/v2/jobs/job_01J0000000000000000000000A',
         'retry-after': '3',
         'preference-applied': 'wait=25',
+        'cache-tag': 'cv_0123456789abcdef0123456789abcdef',
+        'access-control-allow-origin': 'https://site.test',
     }).end('{"id":"job_01J0000000000000000000000A","status":"queued"}');
 });
 
@@ -147,4 +150,19 @@ test('/v2: on, a dot segment is refused before any upstream URL is built', async
 
     assert.equal(response.status, 400);
     assert.equal(seen.length, 0);
+});
+
+test('/v2: on, the Origin and Content-Encoding a POST checks go up, and Cache-Tag and CORS come back', async () => {
+    fresh('true');
+
+    const response = await call('/datasets/spec_a/versions', {
+        'content-type': 'application/json',
+        origin: 'https://site.test',
+        'content-encoding': 'gzip',
+    });
+
+    assert.equal(seen[0]!.headers['origin'], 'https://site.test');
+    assert.equal(seen[0]!.headers['content-encoding'], 'gzip');
+    assert.equal(response.headers.get('cache-tag'), 'cv_0123456789abcdef0123456789abcdef');
+    assert.equal(response.headers.get('access-control-allow-origin'), 'https://site.test');
 });
