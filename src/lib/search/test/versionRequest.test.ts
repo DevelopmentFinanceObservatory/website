@@ -244,6 +244,15 @@ test('chosenFile: the bundle when stored, else the format; none ready refuses fi
         chosenFile(files(), { format: 'csv', bundle: true }).href,
         `${VERSION}/data?format=csv`,
     );
+    const pendingBundle = {
+        ...files(),
+        bundle: { href: `${VERSION}/data?format=bundle`, state: 'pending' as const },
+    };
+
+    assert.equal(
+        chosenFile(pendingBundle, { format: 'csv', bundle: true }).href,
+        `${VERSION}/data?format=csv`,
+    );
     assert.throws(() => chosenFile(files(), { format: 'xlsx', bundle: false }), {
         code: 'file_pending',
     });
