@@ -2,7 +2,7 @@
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "website",
-  "contract_sha256": "5213cddf7117c3b0313c66881fd1683dbeb189d4c8bd9b16058631cf30fb1441",
+  "contract_sha256": "359dce5abcf0e69952343af53538450ca078d5717f0c34e965f239b2593ef7c8",
   "counts": {
     "valid": 41
   },
@@ -951,6 +951,11 @@
       "equal": 11,
       "not_evidenced": 26
     },
+    "ResolvedSpec.basis": {
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 37
+    },
     "ResolvedSpec.coverage": {
       "different": 1,
       "different_pairs": [
@@ -1071,20 +1076,8 @@
       "not_evidenced": 10
     },
     "ResolvedStatVars.served_count": {
-      "different": 10,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteRankOperation.json",
-        "index.regionGroup.json",
-        "region-group.regionGroup.json",
-        "served-options.servedGdp.json",
-        "served-options.servedMulti.json"
-      ],
-      "equal": 17,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedStatVars.source_codes": {

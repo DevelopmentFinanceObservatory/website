@@ -26,6 +26,109 @@
           "relation": "measure",
           "rows": 145,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b6efd9fab357673dc619663be5adc509",
+            "set": {
+              "unit": {
+                "currency": "GTQ",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Guatemalan quetzales",
+          "params": {
+            "unit": {
+              "currency": "GTQ",
+              "noun": "Guatemalan quetzales",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b6efd9fab357673dc619663be5adc509",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "GTQ",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Guatemalan quetzales",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "GTQ",
+              "noun": "Guatemalan quetzales",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b6efd9fab357673dc619663be5adc509",
+            "set": {
+              "unit": {
+                "currency": "EUR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current euros",
+          "params": {
+            "unit": {
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b6efd9fab357673dc619663be5adc509",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "EUR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 euros",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,
@@ -186,7 +289,8 @@
       "members": {
         "count": 45,
         "digest": "606dd38db3eb2d22f56d34f63a055a070d3f16e2ed5dccd344bc4f6a6cbda46f",
-        "exact": true
+        "exact": true,
+        "served": 45
       },
       "names": [
         {
@@ -240,6 +344,7 @@
         {
           "axis": "crsCooperationModality",
           "distinct": 15,
+          "summable": true,
           "unstated": 69,
           "values": [
             {
@@ -255,6 +360,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 7,
+          "summable": true,
           "unstated": 0,
           "values": [
             {

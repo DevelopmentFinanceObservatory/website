@@ -29,7 +29,8 @@
       "index": 0,
       "members": {
         "count": 1,
-        "exact": false
+        "exact": false,
+        "served": 1
       },
       "names": [
         {

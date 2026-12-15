@@ -33,7 +33,8 @@
       },
       "members": {
         "count": 38,
-        "exact": true
+        "exact": true,
+        "served": 38
       },
       "names": [
         {

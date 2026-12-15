@@ -274,6 +274,9 @@ export type Members = {
     count?: number;
     items?: LabelledNode[];
     exact?: boolean;
+    /** How many variables a build of the dataset serves; absent where the
+     *  answer could not settle which the dataset holds. */
+    served?: number;
     digest?: string;
 };
 
@@ -295,6 +298,15 @@ export type OpenAxis = {
     values: OpenAxisValue[];
     distinct: number;
     unstated: number;
+    /** true when a build sums the variables over this axis into one series. */
+    summable?: boolean;
+};
+
+/** A role a definite part names no entity on, with how many entities its
+ *  dataset holds on it (`null` when the answer could not count them). */
+export type EntityAxis = {
+    role: string;
+    members: number | null;
 };
 
 export type Candidate = {
@@ -431,6 +443,7 @@ export type PartDefinite = PartBase & {
     dataset: DatasetRef;
     sentence: string;
     open_axes?: OpenAxis[];
+    entity_axes?: EntityAxis[];
     licence?: Licence;
     /** The ids of the answer's guides that apply to the part's dataset,
      *  most specific first. */

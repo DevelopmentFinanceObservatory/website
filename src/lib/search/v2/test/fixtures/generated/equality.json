@@ -1,7 +1,7 @@
 {
-  "approved_list_sha256": "4004b83e58a49bd7f41f6cdd817b7942628a4d220a1fa43d9dca28577c579b57",
+  "approved_list_sha256": "80d406f5cc3bffdec1808b2c0e53d0da781567d0588516dae18cfd0b8ff6b5ef",
   "consumer": "website",
-  "contract_sha256": "5213cddf7117c3b0313c66881fd1683dbeb189d4c8bd9b16058631cf30fb1441",
+  "contract_sha256": "359dce5abcf0e69952343af53538450ca078d5717f0c34e965f239b2593ef7c8",
   "differences": {
     "broad-truncated.broadTruncated.json": [
       {
@@ -17,11 +17,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -47,11 +42,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "definite-rank-operation.definiteRankOperation.json": [
@@ -63,11 +53,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -108,11 +93,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "index.catalogueKenya.json": [
@@ -137,11 +117,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "index.definiteRankOperation.json": [
@@ -153,11 +128,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -247,11 +217,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "index.twoPartAmbiguous.json": [
@@ -340,11 +305,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "served-options.servedAid.json": [
@@ -398,11 +358,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "served-options.servedHealth.json": [
@@ -452,11 +407,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 1
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       },
       {
         "entry": "tokens_per_part",
@@ -615,7 +565,6 @@
     "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions.",
     "places_is_the_largest_role_count": "coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's.",
     "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
-    "series_are_the_download_series": "coverage.series is the download's series count where the read states one, else the served count.",
     "slot_node_in_panel": "A slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none.",
     "source_basis_is_asked": "A bound source facet is an asked source name holding the served provenance; a unit or method basis is the role of its name.",
     "source_token_is_served_provenance_panel": "The Why panel's source node is the served facet's provenance.",
@@ -1053,7 +1002,7 @@
       "comparator": "",
       "map": "",
       "member": "ConversionCurrency.base_year_max",
-      "read_by": "sdk-python website",
+      "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].base_year_max",
       "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: coverage",
       "v2_path": ""
@@ -1064,7 +1013,7 @@
       "comparator": "",
       "map": "",
       "member": "ConversionCurrency.base_year_min",
-      "read_by": "sdk-python website",
+      "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].base_year_min",
       "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: coverage",
       "v2_path": ""
@@ -1086,7 +1035,7 @@
       "comparator": "",
       "map": "",
       "member": "ConversionCurrency.constant_years",
-      "read_by": "sdk-python website",
+      "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].constant_years",
       "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: coverage",
       "v2_path": ""
@@ -1097,7 +1046,7 @@
       "comparator": "",
       "map": "",
       "member": "ConversionCurrency.current_years",
-      "read_by": "sdk-python website",
+      "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].current_years",
       "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: coverage",
       "v2_path": ""
@@ -1108,7 +1057,7 @@
       "comparator": "",
       "map": "",
       "member": "ConversionCurrency.noun",
-      "read_by": "sdk-python website",
+      "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].noun",
       "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: label",
       "v2_path": ""
@@ -3021,6 +2970,17 @@
       "class": "A",
       "comparator": "value",
       "map": "",
+      "member": "ResolvedSpec.basis",
+      "read_by": "website",
+      "v1_paths": "parts[].candidates.specs[].resolved.basis",
+      "v2_home": "parts[].candidates[].reason",
+      "v2_path": "parts[].candidates[].reason"
+    },
+    {
+      "blocked": "",
+      "class": "A",
+      "comparator": "value",
+      "map": "",
       "member": "ResolvedSpec.coverage",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.coverage",
@@ -3242,7 +3202,7 @@
       "comparator": "",
       "map": "",
       "member": "ResolvedSpec.unit_conversion",
-      "read_by": "sdk-python website",
+      "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion",
       "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit",
       "v2_path": ""
@@ -3288,8 +3248,8 @@
       "member": "ResolvedStatVars.served_count",
       "read_by": "ai website",
       "v1_paths": "parts[].spec.resolved.stat_vars.served_count",
-      "v2_home": "coverage.series",
-      "v2_path": "parts[].coverage.series"
+      "v2_home": "members.served",
+      "v2_path": "parts[].members.served"
     },
     {
       "blocked": "",
@@ -4045,7 +4005,7 @@
       "comparator": "",
       "map": "",
       "member": "UnitConversion.currencies",
-      "read_by": "sdk-python website",
+      "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies",
       "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit",
       "v2_path": ""
@@ -4056,7 +4016,7 @@
       "comparator": "",
       "map": "",
       "member": "UnitConversion.default_base_year",
-      "read_by": "sdk-python website",
+      "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.default_base_year",
       "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit",
       "v2_path": ""
@@ -4067,7 +4027,7 @@
       "comparator": "",
       "map": "",
       "member": "UnitConversion.role_currencies",
-      "read_by": "website",
+      "read_by": "ai website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.role_currencies",
       "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit",
       "v2_path": ""

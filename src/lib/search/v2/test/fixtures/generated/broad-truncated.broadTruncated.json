@@ -26,6 +26,61 @@
           "relation": "measure",
           "rows": 13611,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_7c8a3bcf9c627393f5b9c2177d96174f",
+            "set": {
+              "unit": {
+                "currency": "KES",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Kenyan shillings",
+          "params": {
+            "unit": {
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_7c8a3bcf9c627393f5b9c2177d96174f",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "KES",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Kenyan shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,
@@ -49,6 +104,12 @@
         "href": "/v2/datasets/spec_7c8a3bcf9c627393f5b9c2177d96174f",
         "id": "spec_7c8a3bcf9c627393f5b9c2177d96174f"
       },
+      "entity_axes": [
+        {
+          "members": 86,
+          "role": "provider"
+        }
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -57,7 +118,8 @@
       "members": {
         "count": 1106,
         "digest": "a7115fa9b30afef48979db31549005a0cd84c73758f339a615ef3ff98aa37930",
-        "exact": true
+        "exact": true,
+        "served": 1106
       },
       "names": [
         {
@@ -103,6 +165,7 @@
         {
           "axis": "crsPurpose",
           "distinct": 217,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -118,6 +181,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 10,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -133,6 +197,7 @@
         {
           "axis": "crsCooperationModality",
           "distinct": 17,
+          "summable": true,
           "unstated": 5,
           "values": [
             {
