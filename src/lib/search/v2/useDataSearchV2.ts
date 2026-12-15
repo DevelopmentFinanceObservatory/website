@@ -9,9 +9,12 @@
  *   to the Studio route while `studioRouting` is on and the URL does not
  *   keep it off. The starting point's own question shows the page's
  *   catalogue with no search call and records `search.start_point`.
- * - `act(index, action, editKind)` runs a view entry's action: `dataset` and
- *   `edit` change the part at `index` (a `search.edit` post each), `ask`
- *   asks route 4 again (a new base run, source `refine`).
+ * - `act(index, action, editKind)` runs a view entry's action: `dataset`,
+ *   `edit` and an `ask` that changes one part (askChangesPart) change the
+ *   part at `index` and leave every other part as it is (a `search.edit`
+ *   post each); any other `ask`, or one with no shown part at `index`, as on
+ *   a declined or failed answer, asks route 4 again (a new base run, source
+ *   `refine`).
  * - `retry()` sends the failed run's own request again (source `retry`).
  * - `preview(dataset)` reads the first rows of a part's dataset, only when
  *   the reader asks (useSearchRunV2's `preview`), into `previews`.
@@ -20,7 +23,9 @@
  * - `studio(trigger)` records `search.studio_handoff` and opens Studio on the
  *   question with the trace id of route 4's `accepted` event; `studioClick`
  *   is a click on any Studio action, the route's offer while one shows.
- * - `moveToStudio()` ends an automatic move: the handoff with the route's
+ * - `autoMove` says the page moves the reader to Studio now: the route says
+ *   `auto` and `interpretation` has arrived (moveArmed), before any part.
+ *   `moveToStudio()` ends the move: the handoff with the route's
  *   probability and the `accepted` trace id, once per search.
  * - `stay(trigger)` keeps the reader on the data search of a question the
  *   route sent to Studio: `search.route_stay`, then the question again with
@@ -43,7 +48,7 @@ import type { RouteStayTrigger } from '../studioRoute.ts';
 import { optsIntoStudioRouting } from '../studioRoutingSetting.ts';
 
 import { postTrackerV2, type PostTrackerV2, searchEventPropsV2 } from './events.ts';
-import type { RunFailure } from './run.ts';
+import { askChangesPart, isEdited, moveArmed, type RunFailure } from './run.ts';
 import type { AnswerRequest, Part, Route } from './types.ts';
 import { useSearchRunV2 } from './useSearchRunV2.ts';
 import { answerCallout, type CandidateCard, type ViewAction } from './view.ts';
@@ -117,7 +122,7 @@ export const useDataSearchV2 = ({
         traceRef.current = traceId;
     }, [traceId]);
 
-    const edited = Object.values(run.actions).some((action) => action.phase === 'answered');
+    const edited = isEdited(run);
     const shownParts = run.parts.map(({ part }) => part);
 
     const startPost = useCallback(
@@ -240,7 +245,14 @@ export const useDataSearchV2 = ({
 
     const act = useCallback(
         (index: number, action: ViewAction, editKind: EditKind) => {
-            if (action.kind === 'ask') {
+            // A failed run shows no parts, so its asks are new runs.
+            const inPlace =
+                action.kind !== 'ask' ||
+                (askChangesPart(action.request) &&
+                    run.phase !== 'failed' &&
+                    run.parts.some((shown) => shown.index === index));
+
+            if (!inPlace) {
                 ask(action.request);
 
                 return;
@@ -255,8 +267,10 @@ export const useDataSearchV2 = ({
 
             if (action.kind === 'dataset') {
                 run.dataset(index, action.dataset);
-            } else {
+            } else if (action.kind === 'edit') {
                 run.edit(index, action.edit);
+            } else {
+                run.askPart(index, action.request);
             }
         },
         [ask, run, startPost, query],
@@ -405,6 +419,7 @@ export const useDataSearchV2 = ({
         edited,
         traceId,
         move,
+        autoMove: moveArmed(run.phase, move),
         offerRoute,
         stayed: stayedRoute,
         declined,

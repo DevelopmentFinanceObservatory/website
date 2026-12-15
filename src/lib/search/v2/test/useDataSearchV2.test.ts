@@ -79,7 +79,7 @@ const VERSION = 'cv_0123456789abcdef0123456789abcdef';
 
 /** Route 4 answers each request with `transcriptFor(body)`; the version
  *  path and its rows answer for any dataset. */
-const scriptFetch = (transcriptFor: (body: Record<string, unknown>) => string) => {
+const scriptFetch = (transcriptFor: (body: Record<string, unknown>) => BodyInit) => {
     const bodies: Record<string, unknown>[] = [];
 
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -384,4 +384,89 @@ test("an edited answer's question for Studio is each definite part's sentence an
 
     assert.ok(definite?.status === 'definite' && noData?.status === 'no_data');
     assert.equal(editedQuestion(mixed.parts), `${definite.sentence}; ${noData.question}`);
+});
+
+test('choosing a place on one part asks for that part alone and keeps every other part', async () => {
+    const mixed = generatedAnswer('two-part-ambiguous.twoPartAmbiguous.json');
+    const chosen = generatedAnswer('definite-single.definiteSingle.json');
+    const bodies = scriptFetch((body) =>
+        'parts' in body ? transcript(answerEvents(chosen)) : streamFixtures.mixed.transcript,
+    );
+    const { hook, events } = mount();
+
+    hook.result().submit(mixed.question, 'typed', { routingOff: false });
+    await hook.settle();
+
+    const ambiguous = mixed.parts[1]!;
+    assert.ok('refusal' in ambiguous);
+    const congo = ambiguous.refusal.alternatives?.find(
+        (alternative) => alternative.label === 'Congo [Republic]',
+    );
+    assert.ok(congo && 'ask' in congo && congo.ask);
+
+    hook.result().act(1, { kind: 'ask', request: congo.ask }, 'pick');
+    await hook.settle();
+
+    assert.deepEqual(bodies.at(-1), congo.ask);
+    assert.equal(hook.result().phase, 'answered');
+    assert.deepEqual(
+        hook.result().parts.map(({ index, part }) => [index, part]),
+        [
+            [0, mixed.parts[0]],
+            [1, chosen.parts[0]],
+        ],
+    );
+    assert.equal(hook.result().edited, true);
+    // The choice is an edit of the same search, not a new one.
+    assert.equal(named(events, 'search.query').length, 1);
+    assert.equal(named(events, 'search.edit').at(-1)?.props.post, 1);
+    hook.unmount();
+});
+
+test("a declined answer's ask, which has no part to change, asks a new answer", async () => {
+    const chosen = generatedAnswer('definite-single.definiteSingle.json');
+    const bodies = scriptFetch((body) =>
+        'base' in body ? transcript(answerEvents(chosen)) : streamFixtures.declined.transcript,
+    );
+    const { hook } = mount();
+
+    hook.result().submit('weather in Paris', 'typed', { routingOff: false });
+    await hook.settle();
+    assert.equal(hook.result().parts.length, 0);
+
+    hook.result().act(0, { kind: 'ask', request: { base: 'spec_a' } }, 'dataset');
+    await hook.settle();
+
+    assert.deepEqual(bodies.at(-1), { base: 'spec_a' });
+    assert.deepEqual(hook.result().answer, chosen);
+    assert.equal(hook.result().edited, false);
+    hook.unmount();
+});
+
+test('an automatic move starts at interpretation, before any part arrives', async () => {
+    const route: Route = { mode: 'auto', probability: 0.9 };
+    const [accepted, interpretation] = routedEvents(route);
+    // Route 4 sends `accepted` and `interpretation`, then holds every part.
+    scriptFetch(
+        () =>
+            new ReadableStream<Uint8Array>({
+                start(controller) {
+                    controller.enqueue(
+                        new TextEncoder().encode(transcript([accepted!, interpretation!])),
+                    );
+                },
+            }),
+    );
+    const { hook, navigated } = mount({ studioRouting: true });
+
+    hook.result().submit('Explain ODA trends to Kenya', 'typed', { routingOff: false });
+    await hook.settle();
+
+    assert.equal(hook.result().phase, 'interpreted');
+    assert.equal(hook.result().parts.length, 0);
+    assert.equal(hook.result().autoMove, true);
+
+    hook.result().moveToStudio();
+    assert.equal(new URL(navigated[0]!, 'https://site.test').searchParams.get('via'), 'route_auto');
+    hook.unmount();
 });

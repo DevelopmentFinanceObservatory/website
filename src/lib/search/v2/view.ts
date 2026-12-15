@@ -395,13 +395,37 @@ export const alsoAvailable = (part: Part): ViewEntry[] => [
 
 /** The roles route 7 lists a part's entity options for, each a member of an
  *  edit's `set.roles`. */
-export const PICKER_ROLES = ['provider', 'recipient', 'place'] as const;
+export const ENTITY_ROLES = ['provider', 'recipient', 'place'] as const;
 
-export type PickerRole = (typeof PICKER_ROLES)[number];
+export type EntityRole = (typeof ENTITY_ROLES)[number];
 
-/** The role a sentence token binds, when it binds one a picker lists. */
-export const pickerRole = (token: Token): PickerRole | null =>
-    PICKER_ROLES.find((role) => role === token.kind) ?? null;
+/** The `role` route 7 lists a picker's options for: an entity role, or the
+ *  property id of one of the dataset's constraint slots, such as
+ *  `crsPurpose`, whose options carry rows and a parent. */
+export type PickerRole = string;
+
+/** Whether `role` is an entity role, which route 7 lists without parents. */
+export const isEntityRole = (role: PickerRole): role is EntityRole =>
+    ENTITY_ROLES.some((entity) => entity === role);
+
+/**
+ * The route 7 role a sentence token's picker lists, when it has one: the
+ * entity role of a provider, recipient or place token, or the property id of
+ * the constraint slot a slot token is `about` (`how:crsPurpose` is
+ * `crsPurpose`). A slot token with no property names no picker.
+ */
+export const pickerRole = (token: Token): PickerRole | null => {
+    const entity = ENTITY_ROLES.find((role) => role === token.kind);
+
+    if (entity) return entity;
+    if (token.kind !== 'slot') return null;
+
+    return slotProperty(token.about);
+};
+
+/** The property id a slot's `about` names: `how:crsPurpose` is `crsPurpose`. */
+const slotProperty = (about: string | undefined): string | null =>
+    /^[^:]*:(.+)$/.exec(about ?? '')?.[1] ?? null;
 
 export type PickerOption = {
     key: string;
@@ -410,6 +434,9 @@ export type PickerOption = {
     meta: string | null;
     /** the part reads this option now */
     current: boolean;
+    /** the option's parent in its hierarchy; only a constraint slot's options
+     *  have one */
+    parent: NodeId | null;
     /** the edit a pick posts, as route 7 gives it; null for the current option
      *  and for an option with no edit */
     action: ViewAction | null;
@@ -425,12 +452,16 @@ const coverageText = (coverage: OptionItem['coverage']): string | null => {
 };
 
 /** The nodes `role` binds on the part: the nodes of its names of that
- *  kind, each member of a set its own name, else the token's node. A token
- *  for a set with no group has no node, so the part's names are what name
- *  that set. */
+ *  kind (for a constraint slot, its slot names about that property), each
+ *  member of a set its own name, else the token's node. A token for a set
+ *  with no group has no node, so the part's names are what name that set. */
 export const pickerCurrent = (part: Part, role: PickerRole, token: Token): NodeId[] => {
+    const binds = (name: Name): boolean =>
+        isEntityRole(role)
+            ? name.kind === role
+            : name.kind === 'slot' && 'about' in name && slotProperty(name.about) === role;
     const named = (part.names ?? []).flatMap((name) =>
-        name.kind === role && 'node' in name && name.node ? [name.node] : [],
+        binds(name) && 'node' in name && name.node ? [name.node] : [],
     );
 
     if (named.length > 0) return [...new Set(named)];
@@ -459,6 +490,7 @@ export const pickerOptions = (
                         .filter(Boolean)
                         .join(' · ') || null,
                 current: isCurrent,
+                parent: item.parent ?? null,
                 action,
             };
         })

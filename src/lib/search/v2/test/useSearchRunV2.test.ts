@@ -811,3 +811,76 @@ test('a failed read shows the problem, and opening again reads again', async () 
     assert.equal(reads().length, 3);
     hook.unmount();
 });
+
+test("a constraint slot's picker reads route 7 by the slot's property id and picks an option", async () => {
+    const purpose = generatedAnswer('crs-hierarchical-purpose.crsHierarchicalPurpose.json');
+    const part = purpose.parts[0]!;
+    assert.ok(part.status === 'definite');
+    const slot = (part.tokens ?? []).find((token) => token.kind === 'slot');
+    assert.ok(slot?.node, 'the purpose answer has no bound slot token');
+    const role = pickerRole(slot);
+    assert.equal(role, 'crsPurpose');
+
+    // Route 7's options of the slot: each with rows and its parent.
+    const vectors = {
+        id: 'CRSPurposeCode12263',
+        label: 'Tuberculosis control',
+        parent: 'CRSPurposeCode122',
+        rows: 812,
+        rows_exact: true,
+        edit: { base: part.dataset.id, set: { roles: { crsPurpose: ['CRSPurposeCode12263'] } } },
+    };
+    const page: OptionPage = {
+        items: [
+            { id: slot.node, label: 'Malaria control', parent: 'CRSPurposeCode122', rows: 1204 },
+            vectors,
+        ],
+    };
+    assertSchema('OptionPage', page);
+    const sent = scriptFetch((request) => {
+        if (request.url.pathname.endsWith('/options')) return json(page);
+        if (request.method === 'POST' && request.url.pathname === '/v2/datasets') {
+            return json({ id: 'spec_0123456789abcdef0123456789abcdef' }, 201);
+        }
+        if (request.url.pathname === '/v2/search/resolve') {
+            return new Response(answerEvents(single).map(sseFrame).join(''), {
+                headers: { 'content-type': 'text/event-stream' },
+            });
+        }
+        assert.fail(`unscripted ${request.method} ${request.url.pathname}`);
+    });
+    const hook = renderHook(() => {
+        const run = useSearchRunV2();
+        return {
+            run,
+            slot: useOptionPicker({ options: run.options, dataset: part.dataset.id, role }),
+        };
+    });
+
+    hook.result().slot.load();
+    await hook.settle();
+    assert.deepEqual(
+        sent.map((r) => `${r.url.pathname}${r.url.search}`),
+        [`/v2/datasets/${part.dataset.id}/options?role=crsPurpose`],
+    );
+
+    const rows = pickerOptions(role, hook.result().slot.items, pickerCurrent(part, role, slot));
+    assert.deepEqual(
+        rows.map((row) => [row.key, row.current, row.parent, row.meta]),
+        [
+            [`crsPurpose:${slot.node}`, true, 'CRSPurposeCode122', '1,204 rows'],
+            ['crsPurpose:CRSPurposeCode12263', false, 'CRSPurposeCode122', '812 rows'],
+        ],
+    );
+
+    const action = rows[1]?.action;
+    assert.ok(action?.kind === 'edit');
+    hook.result().run.edit(0, action.edit);
+    await hook.settle();
+
+    assert.deepEqual(
+        sent.find((r) => r.method === 'POST' && r.url.pathname === '/v2/datasets')?.body,
+        vectors.edit,
+    );
+    hook.unmount();
+});

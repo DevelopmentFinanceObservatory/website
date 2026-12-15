@@ -28,19 +28,17 @@ export const generateMetadata = async ({ searchParams }: DataPageProps): Promise
 // read tells DataSearch whether a move to Studio spends a guest prompt, and
 // a read that fails renders the page for a guest. V2_SEARCH_ENABLED
 // (searchV2Enabled) renders the v2 answer's container in DataSearch's place,
-// except for the links only DataSearch opens: a share (`share`), a version
-// link (`spec`, with `v`) and an edited search's permalink (`s`).
-const V1_LINK_PARAMS = ['share', 'spec', 's'];
+// links included: DataSearchV2 opens a share (`share`), a version link
+// (`spec`, with `v`) and an edited search's permalink (`s`) on the `/v2`
+// version path (src/lib/search/v2/versionOpen).
 
-const DataPage = async ({ searchParams }: DataPageProps) => {
-    const [catalogue, guest, params] = await Promise.all([
+const DataPage = async () => {
+    const [catalogue, guest] = await Promise.all([
         loadSearchCatalogue(),
         visitorIsGuest(getSession),
-        searchParams,
     ]);
 
-    const v1Link = V1_LINK_PARAMS.some((name) => params[name] !== undefined);
-    const Search = searchV2Enabled() && !v1Link ? DataSearchV2 : DataSearch;
+    const Search = searchV2Enabled() ? DataSearchV2 : DataSearch;
 
     return (
         <main>

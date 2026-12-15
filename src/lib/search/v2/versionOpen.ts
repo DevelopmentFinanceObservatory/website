@@ -1,0 +1,406 @@
+/**
+ * The search page's links on the `/v2` version path, read while
+ * V2_SEARCH_ENABLED (with V2_VERSIONS_ENABLED) is on:
+ *
+ * - `/data?share=<id>` opens a search share (`GET /api/share/<id>`). A
+ *   snapshot part opens the version it stored (route 10), a live part the
+ *   latest version of its dataset (route 8).
+ * - `/data?spec=<id>&v=<cv>` opens one version (route 10), and
+ *   `/data?spec=<id>[&spec=<id>...]` the latest version of each dataset
+ *   (route 8). This is also the permalink of an edited answer.
+ * - `/data?s=<state>` is an edited search's permalink from the v1 page: its
+ *   question runs again on the v2 answer, and its edits, made as v1 entries,
+ *   are left out.
+ *
+ * A share or link stored on the v1 path names identity version 1 ids. The
+ * API's id map answers them: route 6 and route 8 answer 308 to the dataset's
+ * identity version 2 id, route 10 answers 308 to a pinned version's kept
+ * `cv_`, and any other old version 404 with `next` naming the new dataset,
+ * which opens at its latest version. `fetch` follows each 308, and the facts
+ * name the dataset and version they belong to.
+ *
+ * No DOM or Node dependency, so `node --test` imports it directly.
+ */
+
+import { SEARCH_BASE } from '../searchClient.ts';
+import {
+    chosenFile,
+    requestVersionFacts,
+    type RequestVersionOptions,
+    type VersionPathError,
+} from '../versionRequest.ts';
+
+import { DatasetsRequestError } from './datasets.ts';
+import type { NextRequest, Problem } from './types.ts';
+
+/** A dataset id the version routes take: an identity version 2 `spec_`, or
+ *  an old `spec_` or `ops_` id the id map answers. */
+export const DATASET_ID = /^(spec|ops)_[a-z0-9]+$/;
+
+/** A version id: a `cv_`, or an old `ocv_` the id map answers. */
+export const VERSION_ID = /^o?cv_[a-z0-9]+$/;
+
+/** The most datasets one link opens: the most parts an answer has. */
+export const MAX_LINK_DATASETS = 6;
+
+/** One dataset a link opens, at `version` or, with none, at its latest. */
+export type VersionTarget = {
+    partIndex: number;
+    dataset: string;
+    version: string | null;
+    question: string | null;
+};
+
+/** What a search page URL asks the v2 page to open, or null for none. */
+export type OpenLink =
+    | { kind: 'share'; id: string }
+    | { kind: 'datasets'; targets: VersionTarget[] }
+    | { kind: 'permalink'; state: string };
+
+type Params = { get(name: string): string | null; getAll(name: string): string[] };
+
+/** The link `params` carry, first match of share, `spec` and `s`, or null. */
+export const openLinkOf = (params: Params): OpenLink | null => {
+    const share = params.get('share');
+
+    if (share) {
+        return { kind: 'share', id: share };
+    }
+
+    const datasets = params.getAll('spec');
+
+    if (datasets.length > 0) {
+        if (
+            datasets.length > MAX_LINK_DATASETS ||
+            !datasets.every((dataset) => DATASET_ID.test(dataset))
+        ) {
+            return null;
+        }
+
+        const version = params.get('v');
+
+        if (version !== null && (datasets.length > 1 || !VERSION_ID.test(version))) {
+            return null;
+        }
+
+        return {
+            kind: 'datasets',
+            targets: datasets.map((dataset, partIndex) => ({
+                partIndex,
+                dataset,
+                version,
+                question: null,
+            })),
+        };
+    }
+
+    const state = params.get('s');
+
+    return state ? { kind: 'permalink', state } : null;
+};
+
+/** The permalink of the datasets an answer shows, each at its latest
+ *  version, or of one version when `version` is given. */
+export const datasetLinkHref = (datasets: readonly string[], version?: string): string => {
+    const query = new URLSearchParams(datasets.map((dataset) => ['spec', dataset]));
+
+    if (version && datasets.length === 1) {
+        query.set('v', version);
+    }
+
+    return `/data?${query}`;
+};
+
+/** The members of a search share (`GET /api/share/<id>`) this module reads. */
+export type OpenedShare = {
+    id: string;
+    mode: 'live' | 'snapshot';
+    query: string;
+    refs: {
+        partIndex: number;
+        variableText: string | null;
+        specId: string;
+        contentVersion: string | null;
+        version?: string;
+    }[];
+};
+
+/** The datasets a share opens: a snapshot part at the version it stored (a
+ *  v1 capture's `content_version`, which the id map answers), a live part at
+ *  its latest. */
+export const shareTargets = (share: OpenedShare): VersionTarget[] =>
+    share.refs.map((ref) => {
+        const stored = ref.version ?? ref.contentVersion;
+
+        return {
+            partIndex: ref.partIndex,
+            dataset: ref.specId,
+            version: share.mode === 'snapshot' && stored && VERSION_ID.test(stored) ? stored : null,
+            question: ref.variableText,
+        };
+    });
+
+/** A version's facts, the members the page reads (routes 8 and 10). */
+export type SeriesPoint = { period: string; value: number };
+
+export type Series = {
+    label?: string;
+    unit?: string;
+    first?: SeriesPoint;
+    latest?: SeriesPoint;
+    lowest?: SeriesPoint;
+    highest?: SeriesPoint;
+    change?: number | null;
+};
+
+export type FactsFile = { href: string; state?: 'stored' | 'pending'; bytes?: number };
+
+export type OpenedFacts = {
+    id: string;
+    dataset?: string;
+    sentence?: string;
+    built_at?: string;
+    series?: Series[];
+    series_total?: number;
+    preview?: Record<string, unknown>[];
+    files?: Record<string, FactsFile>;
+    citation?: { source?: string; url?: string; licence?: string }[];
+    next?: NextRequest[];
+};
+
+/** A dataset a link opened: the facts of the version read, and, when the
+ *  link's version is not kept, that the page shows the latest instead. */
+export type OpenedVersion = {
+    target: VersionTarget;
+    dataset: string;
+    facts: OpenedFacts;
+    latestInstead: boolean;
+};
+
+type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+export type OpenVersionOptions = {
+    base?: string;
+    signal?: AbortSignal;
+    fetchImpl?: Fetch;
+} & Pick<RequestVersionOptions, 'sleep' | 'now' | 'deadlineMs'>;
+
+const DATASET_HREF = /^\/v2\/datasets\/([^/?#]+)(?:[/?#]|$)/;
+
+/** The dataset a 404's `next` names, the identity version 2 dataset of an
+ *  old version the id map holds no kept version for. */
+export const nextDataset = (problem: Pick<Problem, 'next'> | null): string | null => {
+    for (const request of problem?.next ?? []) {
+        const match = DATASET_HREF.exec(request.href);
+
+        if (match?.[1]) {
+            return decodeURIComponent(match[1]);
+        }
+    }
+
+    return null;
+};
+
+/** Route 10's address of `version` of `dataset`. */
+export const versionHref = (dataset: string, version: string): string =>
+    `/v2/datasets/${encodeURIComponent(dataset)}/versions/${encodeURIComponent(version)}`;
+
+const readProblem = async (response: Response): Promise<Problem | null> => {
+    const body = (await response.json().catch(() => null)) as Problem | null;
+
+    return body && typeof body.code === 'string' ? body : null;
+};
+
+/**
+ * Opens `target`: the facts of its version (route 10), or of its dataset's
+ * latest version (route 8, following a build's job). An old version the id
+ * map keeps no copy of opens at the latest version of the dataset its 404
+ * names. A refusal rejects with a DatasetsRequestError carrying the problem.
+ */
+export const openVersion = async (
+    target: VersionTarget,
+    {
+        base = SEARCH_BASE,
+        signal,
+        fetchImpl = (url, init) => fetch(url, init),
+        ...wait
+    }: OpenVersionOptions = {},
+): Promise<OpenedVersion> => {
+    const latest = async (dataset: string, latestInstead: boolean): Promise<OpenedVersion> => {
+        const facts = (await requestVersionFacts(dataset, {
+            base,
+            signal,
+            fetchImpl,
+            ...wait,
+        }).catch((error: unknown) => {
+            const refused = error as Partial<VersionPathError>;
+
+            if (typeof refused.status !== 'number') {
+                throw error;
+            }
+
+            throw new DatasetsRequestError((error as Error).message, refused.status, null);
+        })) as OpenedFacts;
+
+        return { target, dataset: facts.dataset ?? dataset, facts, latestInstead };
+    };
+
+    if (!target.version) {
+        return latest(target.dataset, false);
+    }
+
+    const response = await fetchImpl(`${base}${versionHref(target.dataset, target.version)}`, {
+        signal,
+    });
+
+    if (response.ok) {
+        const facts = (await response.json()) as OpenedFacts;
+
+        return { target, dataset: facts.dataset ?? target.dataset, facts, latestInstead: false };
+    }
+
+    const problem = await readProblem(response);
+    const moved = response.status === 404 ? nextDataset(problem) : null;
+
+    if (moved) {
+        return latest(moved, true);
+    }
+
+    throw new DatasetsRequestError(
+        problem?.detail ?? problem?.title ?? `The version read answered ${response.status}.`,
+        response.status,
+        problem,
+    );
+};
+
+/** The files a version offers for download, in the sheet's order. */
+export const DOWNLOAD_FORMATS = [
+    { format: 'csv', label: 'CSV' },
+    { format: 'xlsx', label: 'Excel' },
+    { format: 'parquet', label: 'Parquet' },
+    { format: 'bundle', label: 'Bundle (CSV with citation and sources)' },
+] as const;
+
+export type VersionDownloadLink = {
+    format: (typeof DOWNLOAD_FORMATS)[number]['format'];
+    label: string;
+    href: string;
+    pending: boolean;
+};
+
+/**
+ * The download links of a version: each file the facts list, at the route
+ * 11 address they give, which answers 302 to a signed storage URL. Every
+ * CSV and Excel file holds every enrichment column, so a link names a
+ * format and nothing else.
+ */
+export const versionDownloads = (facts: Pick<OpenedFacts, 'files'>): VersionDownloadLink[] =>
+    DOWNLOAD_FORMATS.flatMap(({ format, label }) => {
+        const file = facts.files?.[format];
+
+        return file?.href
+            ? [{ format, label, href: file.href, pending: file.state === 'pending' }]
+            : [];
+    });
+
+const valueFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
+
+export type SeriesRow = { label: string; unit: string | null; points: string; latest: string };
+
+const pointText = (point: SeriesPoint | undefined): string =>
+    point ? `${valueFormat.format(point.value)} (${point.period})` : '—';
+
+/** A row per series of the facts: its label, unit, span and latest value. */
+export const seriesRows = (facts: Pick<OpenedFacts, 'series'>): SeriesRow[] =>
+    (facts.series ?? []).map((series) => ({
+        label: series.label ?? '—',
+        unit: series.unit ?? null,
+        points:
+            series.first && series.latest ? `${series.first.period}–${series.latest.period}` : '—',
+        latest: pointText(series.latest),
+    }));
+
+export type FactsTable = { columns: string[]; rows: string[][] };
+
+const cellText = (value: unknown): string =>
+    value == null
+        ? '—'
+        : typeof value === 'number'
+          ? valueFormat.format(value)
+          : typeof value === 'string'
+            ? value
+            : JSON.stringify(value);
+
+/** The facts' `preview` rows as a table, columns in first-seen order. */
+export const factsTable = (facts: Pick<OpenedFacts, 'preview'>, limit = 10): FactsTable => {
+    const rows = (facts.preview ?? []).slice(0, limit);
+    const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+
+    return { columns, rows: rows.map((row) => columns.map((column) => cellText(row[column]))) };
+};
+
+/** The file a download format names among a version's files. */
+const fileChoice = (format: VersionDownloadLink['format']) => ({
+    format,
+    bundle: format === 'bundle',
+});
+
+/**
+ * The route 11 address of `format` in the latest version of `dataset`: route
+ * 8 (following a build's job), then the file the facts list. The browser
+ * opens it, and route 11 answers 302 to the signed storage URL. A refusal
+ * rejects with route 8's VersionPathError, and a file not stored yet with
+ * `file_pending`.
+ */
+export const latestFileHref = async (
+    dataset: string,
+    format: VersionDownloadLink['format'],
+    options: RequestVersionOptions = {},
+): Promise<string> => {
+    const facts = await requestVersionFacts(dataset, { base: SEARCH_BASE, ...options });
+
+    return chosenFile(facts.files, fileChoice(format)).href;
+};
+
+/** One definite part of a v2 answer a share names. */
+export type VersionSharePart = { partIndex: number; dataset: string; question: string | null };
+
+/** The body of a v2 answer's share (`POST /api/share`, read by
+ *  src/lib/search/versionShare). */
+export const versionShareBody = (
+    mode: 'live' | 'snapshot',
+    query: string,
+    parts: readonly VersionSharePart[],
+) => ({ kind: 'search', identity_version: 2, mode, query, parts });
+
+/** Posts a v2 answer's share: its id, or the platform's refusal code. */
+export const postVersionShare = async (
+    body: ReturnType<typeof versionShareBody>,
+    fetchImpl: Fetch = (url, init) => fetch(url, init),
+): Promise<{ id: string } | { refused: string | null }> => {
+    try {
+        const res = await fetchImpl('/api/share', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        const answer = (await res.json().catch(() => null)) as {
+            id?: unknown;
+            code?: unknown;
+            platform_code?: unknown;
+        } | null;
+
+        if (res.ok && typeof answer?.id === 'string') {
+            return { id: answer.id };
+        }
+
+        return {
+            refused:
+                answer?.code === 'platform_refused' && typeof answer.platform_code === 'string'
+                    ? answer.platform_code
+                    : null,
+        };
+    } catch {
+        return { refused: null };
+    }
+};

@@ -7,7 +7,7 @@ import { searchApiBase } from '@/lib/searchApi';
 
 import { forward } from './forward';
 import type { HeaderPass } from './headers';
-import { dotSegmentProblem, notFoundProblem } from './problem';
+import { v2DotSegmentProblem, v2NotFoundProblem, v2ProblemOf } from './problem';
 import type { Surface } from './rateLimit';
 import { forwardablePath } from './surfaces';
 
@@ -31,6 +31,17 @@ import { forwardablePath } from './surfaces';
  * event stream, which forward() relays unread, each event as dfo-apis sends
  * it.
  *
+ * Every answer the gateway makes itself, a refusal, a spent allowance or an
+ * unreachable API, is a problem in the v2 contract's shape (v2ProblemOf in
+ * ./problem), the shape dfo-apis's own `/v2` problems take, so a client reads
+ * every `/v2` problem by its `code` and `action` alike.
+ *
+ * dfo-apis counts a relayed caller in the tier the site vouches for. A call
+ * from a signed-in browser, one with no valid API key and the site's session
+ * cookie, names the user's account in x-dfo-caller, as a keyed call names its
+ * key's account (`sessionUser` in ./forward), so dfo-apis counts it on the
+ * signed-in tier and never in the anonymous pool of its address.
+ *
  * dfo-apis keys an anonymous `/v2` caller's IPv6 address by its /56
  * (V2_IPV6_BLOCK). The x-dfo-caller digest every `/v2` call carries folds the
  * address to the same block, so a client counts alike whether it calls
@@ -50,16 +61,28 @@ const DATASETS_GROUPS = new Set(['datasets', 'jobs']);
 export const v2Surface = (segments: readonly string[]): Surface =>
     DATASETS_GROUPS.has(segments[0] ?? '') ? 'datasets' : 'api';
 
+/** The signed-in user's id of a call carrying `headers`, null for a guest. */
+const readSessionUser = async (headers: Headers): Promise<string | null> => {
+    const { auth } = await import('@/lib/auth/auth');
+
+    return (await auth.api.getSession({ headers }))?.user.id ?? null;
+};
+
+/** What the gateway reads beyond the call. A test swaps a field for a fake. */
+export const gatewayDeps = {
+    sessionUser: readSessionUser,
+};
+
 /** Forwards `req`, whose path below `/v2` is `segments`, to dfo-apis's `/v2`. */
 export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promise<Response> => {
     if (!versionsEnabled()) {
-        return Promise.resolve(notFoundProblem(req.nextUrl.pathname));
+        return v2NotFoundProblem(req.nextUrl.pathname);
     }
 
     const rest = forwardablePath(segments);
 
     if (rest === undefined) {
-        return Promise.resolve(dotSegmentProblem());
+        return v2DotSegmentProblem();
     }
 
     return forward(req, {
@@ -68,5 +91,10 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
         pass: V2_HEADERS,
         callerIpv6Prefix: V2_IPV6_BLOCK,
         unreachable: 'The API is unreachable.',
+        // A call with no cookie is a guest, and reads no session.
+        sessionUser: req.headers.has('cookie')
+            ? () => gatewayDeps.sessionUser(req.headers)
+            : undefined,
+        ownAnswer: v2ProblemOf,
     });
 };

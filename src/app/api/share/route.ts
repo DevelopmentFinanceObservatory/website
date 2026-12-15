@@ -10,15 +10,28 @@ import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { logAccount } from '@/lib/proxy/requestLog';
 import { track, userWho } from '@/lib/events/track';
-import { createSearchShare } from '@/lib/search/searchShare';
+import { createSearchShare, createSearchVersionShare } from '@/lib/search/searchShare';
 import { readSearchShareRequest } from '@/lib/search/searchShareRequest';
+import { searchV2Enabled } from '@/lib/search/searchV2Setting';
+import { isVersionShareBody, readVersionShareRequest } from '@/lib/search/versionShare';
 
 // POST /api/share { kind: 'search', mode, query, parts } → { id }
 // A search result's link: dataset references only, no numbers. The search
 // page is public, so an account is optional here. A signed-in sharer's
 // write token is kept. A guest's share stays as made.
+// A v2 answer's share (`identity_version: 2`, versionShare.ts) names each
+// part's dataset and is taken only while V2_SEARCH_ENABLED is on; it stores
+// the dataset id and `cv_` of each part.
 const shareSearch = async (body: unknown, headers: Headers) => {
-    const request = readSearchShareRequest(body);
+    const versioned = isVersionShareBody(body);
+
+    if (versioned && !searchV2Enabled()) {
+        return requestInvalidProblem('The v2 search is not open on this site.');
+    }
+
+    const v1 = versioned ? null : readSearchShareRequest(body);
+    const v2 = versioned ? readVersionShareRequest(body) : null;
+    const request = v1 ?? v2;
 
     if (!request) {
         return requestInvalidProblem('The request is not a search share.');
@@ -29,13 +42,15 @@ const shareSearch = async (body: unknown, headers: Headers) => {
     let created: { id: string };
 
     try {
-        created = await createSearchShare(
-            headers,
-            user?.id ?? null,
-            request.mode,
-            request.query,
-            request.parts,
-        );
+        created = v2
+            ? await createSearchVersionShare(headers, user?.id ?? null, v2)
+            : await createSearchShare(
+                  headers,
+                  user?.id ?? null,
+                  request.mode,
+                  request.query,
+                  v1!.parts,
+              );
     } catch (error) {
         if (error instanceof SharesError) {
             return sharesRefusal(error);
@@ -47,7 +62,9 @@ const shareSearch = async (body: unknown, headers: Headers) => {
 
         console.error('share: search share capture failed', {
             mode: request.mode,
-            specIds: request.parts.map((part) => part.specId),
+            specIds: v2
+                ? v2.parts.map((part) => part.dataset)
+                : v1!.parts.map((part) => part.specId),
             error: message,
             cause: cause instanceof Error ? cause.message : undefined,
         });
