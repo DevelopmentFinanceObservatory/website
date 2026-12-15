@@ -31,7 +31,6 @@ import type {
     Answer,
     AnswerRequest,
     Candidate,
-    DefinitionRoles,
     Edit,
     NextRequest,
     NodeId,
@@ -309,15 +308,6 @@ export type PickerRole = (typeof PICKER_ROLES)[number];
 export const pickerRole = (token: Token): PickerRole | null =>
     PICKER_ROLES.find((role) => role === token.kind) ?? null;
 
-/** Route 5's edit that binds `role` of `dataset` to `node` alone. */
-export const roleEdit = (dataset: SpecId, role: PickerRole, node: NodeId): Edit => {
-    const roles: DefinitionRoles = {};
-
-    roles[role] = [node];
-
-    return { base: dataset, set: { roles } };
-};
-
 export type PickerOption = {
     key: string;
     label: string;
@@ -325,7 +315,8 @@ export type PickerOption = {
     meta: string | null;
     /** the part reads this option now */
     current: boolean;
-    /** the edit a pick posts; null for the current option */
+    /** the edit a pick posts, as route 7 gives it; null for the current option
+     *  and for an option with no edit */
     action: ViewAction | null;
 };
 
@@ -338,10 +329,9 @@ const coverageText = (coverage: OptionItem['coverage']): string | null => {
     return `${from}–${to}`;
 };
 
-/** Route 7's items for `role` of `dataset` as picker rows, the option the
- *  part reads now (`current`) first. */
+/** Route 7's items for `role` as picker rows, the option the part reads now
+ *  (`current`) first. */
 export const pickerOptions = (
-    dataset: SpecId,
     role: PickerRole,
     items: readonly OptionItem[],
     current: NodeId | undefined,
@@ -349,9 +339,8 @@ export const pickerOptions = (
     items
         .map((item): PickerOption => {
             const isCurrent = item.id === current;
-            const action: ViewAction | null = isCurrent
-                ? null
-                : { kind: 'edit', edit: roleEdit(dataset, role, item.id) };
+            const action: ViewAction | null =
+                isCurrent || !item.edit ? null : { kind: 'edit', edit: item.edit };
 
             return {
                 key: `${role}:${item.id}`,

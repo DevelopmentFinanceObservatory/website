@@ -449,6 +449,9 @@ export type OptionItem = {
     rows?: number;
     rows_exact?: boolean;
     parent?: NodeId;
+    /** the edit that picks this option, ready to post to route 5; absent when
+     *  the option has no edit form */
+    edit?: Edit;
 };
 
 /** A page of route 7's options; `next_page_token` names the next page. */

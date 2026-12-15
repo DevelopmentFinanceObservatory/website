@@ -159,7 +159,7 @@ const RolePicker = ({
     const label = token.text ?? '';
     const title = ROLE_TITLES[role];
     const plural = ROLE_PLURALS[role];
-    const rows = pickerOptions(dataset, role, picker.items, token.node);
+    const rows = pickerOptions(role, picker.items, token.node);
     const showFilter = shouldShowOptionFilter(rows.length);
     const shown = showFilter ? filterOptionsByQuery(rows, filter, (row) => row.label) : rows;
 

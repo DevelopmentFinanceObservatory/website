@@ -716,6 +716,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             rows: true,
             rows_exact: true,
             parent: true,
+            edit: true,
         } satisfies MemberSet<OptionItem>,
     ],
     [

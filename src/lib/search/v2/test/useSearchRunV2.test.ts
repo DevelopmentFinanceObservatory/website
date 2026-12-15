@@ -425,7 +425,14 @@ const aidPart = aid.parts[0]!;
 const AID_DATASET = aidPart.status === 'definite' ? aidPart.dataset.id : '';
 const recipientToken = (aidPart.tokens ?? []).find((token) => pickerRole(token) === 'recipient');
 
-const KENYA = { id: 'country/KEN', label: 'Kenya', coverage: { from: 1990, to: 2023 }, rows: 34 };
+// Route 7 gives each entity option its edit; the picker posts it as given.
+const KENYA = {
+    id: 'country/KEN',
+    label: 'Kenya',
+    coverage: { from: 1990, to: 2023 },
+    rows: 34,
+    edit: { base: AID_DATASET, set: { roles: { recipient: ['country/KEN'] } } },
+};
 const UGANDA = { id: 'country/UGA', label: 'Uganda' };
 
 /** Route 7 for every options read: page 1 then page 2 for `recipient`, one
@@ -563,17 +570,14 @@ test('a pick posts route 5 the edit that binds the role to that option', async (
     hook.result().recipient.load();
     await hook.settle();
 
-    const rows = pickerOptions(
-        AID_DATASET,
-        'recipient',
-        hook.result().recipient.items,
-        recipientToken?.node,
-    );
+    const rows = pickerOptions('recipient', hook.result().recipient.items, recipientToken?.node);
     // The option the part reads now is first, checked, and posts nothing.
     assert.equal(rows[0]?.key, 'recipient:country/GTM');
     assert.equal(rows[0]?.current, true);
     assert.equal(rows[0]?.action, null);
     assert.equal(rows[1]?.meta, '1990–2023 · 34 rows');
+    // An option route 7 gives no edit offers no pick.
+    assert.equal(rows.find((row) => row.key === 'recipient:country/UGA')?.action ?? null, null);
 
     const action = rows[1]?.action;
     assert.ok(action?.kind === 'edit');
