@@ -2,7 +2,8 @@
  * `useDataSearchV2`, the search page's v2 logic under DataSearchV2, driven
  * through hookRuntime.ts against a scripted `fetch` that answers route 4
  * with the stream fixtures: the usage events of a mixed, a declined, a
- * failed and a candidates answer, a candidate pick as an edit post, and the
+ * failed and a candidates answer, a candidate pick as an edit post, a
+ * retry of the failed run's request, a declined callout's changes, and the
  * Studio route's handoff with the trace id of `accepted`.
  */
 import assert from 'node:assert/strict';
@@ -16,7 +17,10 @@ import { build } from 'esbuild';
 
 import type { renderHook as RenderHook } from '../../../studio/test/hookRuntime.ts';
 import type { Answer, AnswerEvent, Route } from '../types.ts';
-import type { useDataSearchV2 as UseDataSearchV2 } from '../useDataSearchV2.ts';
+import type {
+    editedQuestion as EditedQuestion,
+    useDataSearchV2 as UseDataSearchV2,
+} from '../useDataSearchV2.ts';
 import {
     answerEvents,
     generatedAnswer,
@@ -29,6 +33,7 @@ const REPO = join(import.meta.dirname, '../../../../..');
 
 let out: string;
 let useDataSearchV2: typeof UseDataSearchV2;
+let editedQuestion: typeof EditedQuestion;
 let renderHook: typeof RenderHook;
 
 before(async () => {
@@ -39,7 +44,7 @@ before(async () => {
     await build({
         stdin: {
             contents: [
-                "export { useDataSearchV2 } from './src/lib/search/v2/useDataSearchV2.ts';",
+                "export { editedQuestion, useDataSearchV2 } from './src/lib/search/v2/useDataSearchV2.ts';",
                 "export { renderHook } from './src/lib/studio/test/hookRuntime.ts';",
             ].join('\n'),
             resolveDir: REPO,
@@ -54,7 +59,7 @@ before(async () => {
         logLevel: 'error',
     });
 
-    ({ useDataSearchV2, renderHook } = await import(pathToFileURL(file).href));
+    ({ editedQuestion, useDataSearchV2, renderHook } = await import(pathToFileURL(file).href));
 });
 
 after(async () => {
@@ -299,4 +304,84 @@ test('a stay out of an automatic move asks again with the route off and keeps th
     });
     assert.equal(named(events, 'search.query').at(-1)?.props.source, 'route_stay');
     hook.unmount();
+});
+
+test('an automatic move hands over once, with its probability and trace id, and a stay after it does nothing', async () => {
+    const route: Route = { mode: 'auto', probability: 0.9 };
+    const bodies = scriptFetch(() => transcript(routedEvents(route)));
+    const { hook, events, navigated } = mount({ studioRouting: true });
+
+    hook.result().submit('Explain ODA trends to Kenya', 'typed', { routingOff: false });
+    await hook.settle();
+    assert.equal(hook.result().move, 'auto');
+
+    hook.result().moveToStudio();
+    hook.result().moveToStudio();
+    assert.equal(hook.result().stay('escape'), false);
+    await hook.settle();
+
+    assert.equal(navigated.length, 1);
+    const href = new URL(navigated[0]!, 'https://site.test');
+    assert.equal(href.searchParams.get('via'), 'route_auto');
+    assert.equal(href.searchParams.get('trace'), TRACE_ID);
+    const handoffs = named(events, 'search.studio_handoff');
+    assert.equal(handoffs.length, 1);
+    assert.equal(handoffs[0]?.props.trigger, 'auto');
+    assert.equal(handoffs[0]?.props.probability, 0.9);
+    assert.equal(handoffs[0]?.props.traceId, TRACE_ID);
+    assert.equal(named(events, 'search.route_stay').length, 0);
+    assert.equal(bodies.length, 1);
+    hook.unmount();
+});
+
+test('a retry sends the failed run its own request again', async () => {
+    const bodies = scriptFetch(() => streamFixtures.errorAfterOnePart.transcript);
+    const { hook, events } = mount();
+
+    hook.result().submit('ODA to Kenya', 'typed', { routingOff: false });
+    await hook.settle();
+    hook.result().act(0, { kind: 'ask', request: { base: 'spec_refined' } }, 'pick');
+    await hook.settle();
+    assert.equal(hook.result().phase, 'failed');
+
+    hook.result().retry();
+    await hook.settle();
+
+    assert.deepEqual(bodies.at(-1), { base: 'spec_refined' });
+    assert.equal(named(events, 'search.error').at(-1)?.props.source, 'retry');
+    hook.unmount();
+});
+
+test("a declined answer's callout offers its asks and no edits", async () => {
+    const declined = generatedAnswer('declined-out-of-scope.declinedOutOfScope.json');
+    const ask = { question: 'ODA to Kenya' };
+    const answer: Answer = {
+        ...declined,
+        refusal: {
+            ...declined.refusal!,
+            alternatives: [
+                { relation: 'edit', label: 'Kenya', edit: { base: 'spec_kenya' } },
+                { relation: 'edit', label: 'ODA to Kenya', ask },
+            ],
+        },
+    };
+    scriptFetch(() => transcript(answerEvents(answer)));
+    const { hook } = mount();
+
+    hook.result().submit(declined.question, 'typed', { routingOff: false });
+    await hook.settle();
+
+    assert.deepEqual(
+        hook.result().declined?.changes.map((entry) => entry.action),
+        [{ kind: 'ask', request: ask }],
+    );
+    hook.unmount();
+});
+
+test("an edited answer's question for Studio is each definite part's sentence and the other parts' questions", () => {
+    const mixed = generatedAnswer('two-part-ambiguous.twoPartAmbiguous.json');
+    const [definite, noData] = mixed.parts;
+
+    assert.ok(definite?.status === 'definite' && noData?.status === 'no_data');
+    assert.equal(editedQuestion(mixed.parts), `${definite.sentence}; ${noData.question}`);
 });
