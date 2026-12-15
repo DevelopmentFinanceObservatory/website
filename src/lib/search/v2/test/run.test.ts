@@ -7,7 +7,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { optionsHref, rowsHref } from '../datasets.ts';
+import {
+    DatasetsRequestError,
+    optionsHref,
+    postEdit,
+    readOptions,
+    readRows,
+    rowsHref,
+} from '../datasets.ts';
 import {
     datasetRequest,
     definiteDatasets,
@@ -186,6 +193,21 @@ test('routeMoveV2: a guest with no free prompt is offered Studio in place of the
     );
 });
 
+test('routeMoveV2: a mode other than auto offers Studio and never moves', () => {
+    const route = { mode: 'suggest', probability: 0.9 } as unknown as Route;
+
+    assert.equal(routeMoveV2(route, { guestOutOfPrompts: false }), 'offer');
+    assert.equal(routeMoveV2(route, { guestOutOfPrompts: true }), 'offer');
+});
+
+test("previewCleared drops the dataset's preview and keeps the others", () => {
+    let state = runReducer(started(), { type: 'previewStart', dataset: 'spec_a' });
+    state = runReducer(state, { type: 'previewStart', dataset: 'spec_b' });
+    state = runReducer(state, { type: 'previewCleared', dataset: 'spec_a' });
+
+    assert.deepEqual(state.previews, { spec_b: { phase: 'loading' } });
+});
+
 test('a part action shows its part in place of the answer part at its index', () => {
     const answer = generatedAnswer('multi-candidate.multiCandidate.json');
     const described = generatedAnswer('definite-single.definiteSingle.json').parts[0]!;
@@ -248,4 +270,42 @@ test('addresses: route 7 and route 11 take their parameters in the query', () =>
     const rows = new URL(rowsHref('spec_a', 'cv_b'), 'https://x');
     assert.equal(rows.pathname, '/v2/datasets/spec_a/versions/cv_b/data');
     assert.deepEqual(Object.fromEntries(rows.searchParams), { format: 'json', page_size: '500' });
+});
+
+/** A fetch that answers every request with `body` as JSON, status 200. */
+const answering = (body: unknown) => async () => Response.json(body);
+
+const rejectsUnreadable = async (read: Promise<unknown>) =>
+    assert.rejects(read, (error: unknown) => {
+        assert.ok(error instanceof DatasetsRequestError);
+        assert.equal(error.status, 200);
+        assert.equal(error.problem, null);
+        return true;
+    });
+
+for (const [name, body] of [
+    ['null', null],
+    ['an array', []],
+    ['items that are not objects', { items: [1, 'two'] }],
+    ['no items', { next_page_token: 'p2' }],
+] as const) {
+    test(`datasets: a 2xx body of ${name} is unreadable to every read that expects a page`, async () => {
+        await rejectsUnreadable(readRows('spec_a', 'cv_b', { fetchImpl: answering(body) }));
+        await rejectsUnreadable(
+            readOptions('spec_a', 'recipient', undefined, { fetchImpl: answering(body) }),
+        );
+    });
+}
+
+test('datasets: an option without an id or label is unreadable', async () => {
+    await rejectsUnreadable(
+        readOptions('spec_a', 'recipient', undefined, {
+            fetchImpl: answering({ items: [{ label: 'Kenya' }] }),
+        }),
+    );
+});
+
+test('datasets: route 5 answering null, or an id that is not a string, is unreadable', async () => {
+    await rejectsUnreadable(postEdit(fixtureEdit(), { fetchImpl: answering(null) }));
+    await rejectsUnreadable(postEdit(fixtureEdit(), { fetchImpl: answering({ id: 7 }) }));
 });

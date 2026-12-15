@@ -17,9 +17,10 @@
  * the answer's part at that index (shownParts). `ask` is a new run of
  * route 4 with the alternative's own request.
  *
- * Each definite part shown gets a preview: its `preview` object at once, and
- * the first page of its rows once its dataset's version is read (route 8,
- * then route 11 with `format=json`). Previews are keyed by dataset id.
+ * A definite part carries its latest reading in its `preview` object. Its
+ * rows are read only when the reader asks (useSearchRunV2's `preview`): the
+ * dataset's stored version (route 8), then the first page of its rows
+ * (route 11 with `format=json`). Previews are keyed by dataset id.
  *
  * No DOM or Node dependency, so `node --test` imports it directly.
  */
@@ -48,11 +49,18 @@ import type {
 export type RunPhase = 'idle' | 'interpreting' | 'interpreted' | 'answered' | 'failed';
 
 /** Why a run, an action or a read failed: the problem the API sent, or a
- *  failure with no problem (a stream cut or stalled, a body the page cannot
- *  read, a transport error). */
+ *  failure with no problem: a stream cut or stalled, a body the page cannot
+ *  read (with the HTTP status when there was one), a version still building
+ *  when a preview asked for it, a read past its deadline, or a transport
+ *  error. */
 export type RunFailure =
     | { kind: 'problem'; problem: Problem; status: number | null }
-    | { kind: 'transport'; code: AnswerStreamFailure | 'network'; message: string };
+    | {
+          kind: 'transport';
+          code: AnswerStreamFailure | 'building' | 'timeout' | 'network';
+          message: string;
+          status?: number;
+      };
 
 /** The dataset route 5 stored for an edit: the members this module reads. */
 export type StoredDataset = { id?: SpecId; sentence?: string };
@@ -111,6 +119,7 @@ export type RunEvent =
     | { type: 'partAnswered'; index: number; part: Part }
     | { type: 'partFailed'; index: number; failure: RunFailure }
     | { type: 'previewStart'; dataset: SpecId }
+    | { type: 'previewCleared'; dataset: SpecId }
     | { type: 'previewReady'; dataset: SpecId; version: string; rows: RowPage }
     | { type: 'previewFailed'; dataset: SpecId; failure: RunFailure };
 
@@ -243,6 +252,13 @@ export const runReducer = (state: RunState, event: RunEvent): RunState => {
                 ...state,
                 previews: { ...state.previews, [event.dataset]: { phase: 'loading' } },
             };
+        case 'previewCleared': {
+            const previews = { ...state.previews };
+
+            delete previews[event.dataset];
+
+            return { ...state, previews };
+        }
         case 'previewReady':
             return {
                 ...state,
@@ -288,8 +304,8 @@ export const definiteDatasets = (parts: readonly Part[]): SpecId[] => [
 /**
  * What the page does with a run's Studio route: move the reader to Studio on
  * `auto`, unless a guest has no free prompt left (`out_of_prompts`, as on
- * v1: src/lib/search/studioRoute.ts), and offer it on `offer`. Read from
- * `interpretation`, so it holds before any part arrives.
+ * v1: src/lib/search/studioRoute.ts), and offer it on any other mode. Read
+ * from `interpretation`, so it holds before any part arrives.
  */
 export const routeMoveV2 = (
     route: Route | null,
@@ -299,7 +315,7 @@ export const routeMoveV2 = (
         return null;
     }
 
-    if (route.mode === 'offer') {
+    if (route.mode !== 'auto') {
         return 'offer';
     }
 
