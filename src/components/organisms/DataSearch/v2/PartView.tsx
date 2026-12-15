@@ -2,7 +2,7 @@
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import classNames from 'classnames';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import styles from '../DataSearch.module.scss';
 import DepartureList, { type DepartureItem } from '../DepartureList';
@@ -15,9 +15,10 @@ import {
 } from '../SlotMenu';
 
 import Button from '@/components/atoms/Button/Button';
+import { useIsPhone } from '@/hooks/useMediaQuery';
 import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
 import type { EditKind } from '@/lib/search/searchEvents';
-import type { PartAction, PreviewRows, RunFailure } from '@/lib/search/v2/run';
+import type { PartAction, PreviewRows, RowPage, RunFailure } from '@/lib/search/v2/run';
 import type { Part, SpecId, Token } from '@/lib/search/v2/types';
 import { type ReadOptions, useOptionPicker } from '@/lib/search/v2/useOptionPicker';
 import {
@@ -29,6 +30,7 @@ import {
     measureMenu,
     noDataCallout,
     type PickerRole,
+    pickerCurrent,
     pickerOptions,
     pickerRole,
     previewTable,
@@ -137,9 +139,11 @@ const pickerFailureText = (failure: RunFailure): string =>
  * filter over the loaded options past pickerState's threshold. The option
  * the part reads now is checked and listed first. While the first page is
  * read, the answer's own scope options on the token's axis show in its
- * place. A pick posts route 5's edit that binds the role to that option.
+ * place. A pick posts route 5's edit that binds the role to that option; an
+ * option route 7 gives no edit shows disabled and muted.
  */
 const RolePicker = ({
+    part,
     dataset,
     role,
     token,
@@ -147,6 +151,7 @@ const RolePicker = ({
     options,
     onAct,
 }: {
+    part: Part;
     dataset: SpecId;
     role: PickerRole;
     token: Token;
@@ -159,7 +164,7 @@ const RolePicker = ({
     const label = token.text ?? '';
     const title = ROLE_TITLES[role];
     const plural = ROLE_PLURALS[role];
-    const rows = pickerOptions(role, picker.items, token.node);
+    const rows = pickerOptions(role, picker.items, pickerCurrent(part, role, token));
     const showFilter = shouldShowOptionFilter(rows.length);
     const shown = showFilter ? filterOptionsByQuery(rows, filter, (row) => row.label) : rows;
 
@@ -188,7 +193,7 @@ const RolePicker = ({
                     </Button>
                 </div>
             )}
-            {picker.phase === 'ready' && rows.length === 0 && (
+            {picker.phase === 'ready' && rows.length === 0 && !picker.next && (
                 <p className={styles.slotNote}>No {plural} are available for this dataset.</p>
             )}
             {picker.phase === 'ready' && rows.length > 0 && (
@@ -207,6 +212,7 @@ const RolePicker = ({
                             <DropdownMenu.Item
                                 key={row.key}
                                 asChild
+                                disabled={!row.action}
                                 onSelect={() => {
                                     if (row.action) onAct(row.action, 'slot');
                                 }}
@@ -214,6 +220,7 @@ const RolePicker = ({
                                 <OptionRow
                                     checked={row.current || undefined}
                                     pinned={row.current}
+                                    muted={!row.action && !row.current}
                                     meta={row.meta}
                                 >
                                     {row.label}
@@ -222,24 +229,24 @@ const RolePicker = ({
                         ))}
                         {shown.length === 0 && <NoFilterMatch />}
                     </div>
-                    {picker.failure && (
-                        <p className={styles.slotNote} role="alert">
-                            {pickerFailureText(picker.failure)}
-                        </p>
-                    )}
-                    {picker.next && (
-                        <DropdownMenu.Item
-                            asChild
-                            disabled={picker.loadingMore}
-                            onSelect={(event) => {
-                                event.preventDefault();
-                                picker.more();
-                            }}
-                        >
-                            <OptionRow>{picker.loadingMore ? 'Loading more…' : 'More'}</OptionRow>
-                        </DropdownMenu.Item>
-                    )}
                 </>
+            )}
+            {picker.phase === 'ready' && picker.failure && (
+                <p className={styles.slotNote} role="alert">
+                    {pickerFailureText(picker.failure)}
+                </p>
+            )}
+            {picker.phase === 'ready' && picker.next && (
+                <DropdownMenu.Item
+                    asChild
+                    disabled={picker.loadingMore}
+                    onSelect={(event) => {
+                        event.preventDefault();
+                        picker.more();
+                    }}
+                >
+                    <OptionRow>{picker.loadingMore ? 'Loading more…' : 'More'}</OptionRow>
+                </DropdownMenu.Item>
             )}
         </SlotMenu>
     );
@@ -284,6 +291,7 @@ const PartSentence = ({
                     return (
                         <RolePicker
                             key={index}
+                            part={part}
                             dataset={part.dataset.id}
                             role={role}
                             token={token}
@@ -429,7 +437,62 @@ const PreviewRowsTable = ({ preview }: { preview: PreviewRows }) => {
         );
     }
 
-    const table = previewTable(preview.rows);
+    return <PreviewGrid rows={preview.rows} />;
+};
+
+// Phone: a little air past the widest cell of each column, as SearchTable.
+const PHONE_CELL_PAD = 12;
+
+/** A version's first rows in SearchTable's markup: the sticky head outside
+ *  the scroll box, which follows the rows' sideways scroll, and on a phone a
+ *  hidden copy of the head inside it, so the measured column template fits
+ *  the labels as well as the cells. */
+const PreviewGrid = ({ rows }: { rows: RowPage }) => {
+    const table = previewTable(rows);
+    const phone = useIsPhone();
+    const bodyRef = useRef<HTMLDivElement>(null);
+    const headRef = useRef<HTMLDivElement>(null);
+    const [phoneTemplate, setPhoneTemplate] = useState<string | null>(null);
+
+    useEffect(() => {
+        const body = bodyRef.current;
+
+        if (!phone || !body) {
+            setPhoneTemplate(null);
+
+            return;
+        }
+
+        const measure = () => {
+            const widths: number[] = [];
+            const range = document.createRange();
+
+            body.querySelectorAll<HTMLElement>('[data-col]').forEach((cell) => {
+                const col = Number(cell.dataset.col);
+
+                range.selectNodeContents(cell);
+                widths[col] = Math.max(widths[col] ?? 0, range.getBoundingClientRect().width);
+            });
+
+            if (widths.length) {
+                setPhoneTemplate(
+                    widths.map((w) => `minmax(${Math.ceil(w) + PHONE_CELL_PAD}px, 1fr)`).join(' '),
+                );
+            }
+        };
+        const observer = new ResizeObserver(measure);
+
+        measure();
+        observer.observe(body);
+
+        return () => observer.disconnect();
+    }, [phone, rows]);
+
+    const syncHead = () => {
+        if (headRef.current && bodyRef.current) {
+            headRef.current.style.translate = `${-bodyRef.current.scrollLeft}px 0`;
+        }
+    };
 
     if (table.rows.length === 0) {
         return (
@@ -441,7 +504,10 @@ const PreviewRowsTable = ({ preview }: { preview: PreviewRows }) => {
     }
 
     const gridTemplate = {
-        gridTemplateColumns: `repeat(${table.columns.length}, minmax(0, 1fr))`,
+        gridTemplateColumns:
+            phone && phoneTemplate
+                ? phoneTemplate
+                : `repeat(${table.columns.length}, minmax(0, 1fr))`,
     };
     const valueClass = (key: string) => (key === 'value' ? styles.usd : undefined);
 
@@ -451,19 +517,39 @@ const PreviewRowsTable = ({ preview }: { preview: PreviewRows }) => {
                 {`Results Preview ${table.rows.length} of ${table.read}${table.more ? '+' : ''}`}
             </p>
             <div className={styles.table}>
-                <div className={classNames(styles.tableRow, styles.tableHead)} style={gridTemplate}>
-                    {table.columns.map((column) => (
-                        <span key={column.key} className={valueClass(column.key)}>
-                            {column.label}
-                        </span>
-                    ))}
+                <div className={styles.tableHeadStick}>
+                    <div
+                        ref={headRef}
+                        className={classNames(styles.tableRow, styles.tableHead)}
+                        style={gridTemplate}
+                    >
+                        {table.columns.map((column) => (
+                            <span key={column.key} className={valueClass(column.key)}>
+                                {column.label}
+                            </span>
+                        ))}
+                    </div>
                 </div>
-                <div className={styles.tableBody}>
+                <div ref={bodyRef} className={styles.tableBody} onScroll={syncHead}>
+                    {phone && (
+                        <div
+                            className={classNames(styles.tableRow, styles.tableHeadGhost)}
+                            style={gridTemplate}
+                            aria-hidden="true"
+                        >
+                            {table.columns.map((column, col) => (
+                                <span key={column.key} data-col={col}>
+                                    {column.label}
+                                </span>
+                            ))}
+                        </div>
+                    )}
                     {table.rows.map((cells, row) => (
                         <div key={row} className={styles.tableRow} style={gridTemplate}>
                             {cells.map((cell, col) => (
                                 <span
                                     key={table.columns[col]?.key ?? col}
+                                    data-col={col}
                                     className={valueClass(table.columns[col]?.key ?? '')}
                                 >
                                     {cell}

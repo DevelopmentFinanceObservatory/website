@@ -329,16 +329,22 @@ const coverageText = (coverage: OptionItem['coverage']): string | null => {
     return `${from}–${to}`;
 };
 
-/** Route 7's items for `role` as picker rows, the option the part reads now
+/** The nodes `role` binds on the part: the roles of the edit the part came
+ *  from, else the token's node. A token for a set with no group has no node,
+ *  so an edited part's own roles are what name that set. */
+export const pickerCurrent = (part: Part, role: PickerRole, token: Token): NodeId[] =>
+    part.edit?.set?.roles?.[role] ?? (token.node ? [token.node] : []);
+
+/** Route 7's items for `role` as picker rows, the options the part reads now
  *  (`current`) first. */
 export const pickerOptions = (
     role: PickerRole,
     items: readonly OptionItem[],
-    current: NodeId | undefined,
+    current: readonly NodeId[],
 ): PickerOption[] =>
     items
         .map((item): PickerOption => {
-            const isCurrent = item.id === current;
+            const isCurrent = current.includes(item.id);
             const action: ViewAction | null =
                 isCurrent || !item.edit ? null : { kind: 'edit', edit: item.edit };
 
@@ -632,11 +638,19 @@ export type PreviewTable = {
     more: boolean;
 };
 
+const ungroupedFormat = new Intl.NumberFormat('en-US', {
+    maximumFractionDigits: 2,
+    useGrouping: false,
+});
+
 /** A cell's text: a string as sent, a number in US format with at most two
- *  decimals, a node's label; null for a value with no text. */
-const cellText = (value: unknown): string | null => {
+ *  decimals, a node's label; null for a value with no text. Only the value
+ *  column groups its thousands, so a numeric year reads 2022. */
+const cellText = (value: unknown, key: string): string | null => {
     if (typeof value === 'string') return value;
-    if (typeof value === 'number') return valueFormat.format(value);
+    if (typeof value === 'number') {
+        return (key === 'value' ? valueFormat : ungroupedFormat).format(value);
+    }
     if (typeof value === 'boolean') return value ? 'Yes' : 'No';
     if (isLabelled(value)) return value.label;
 
@@ -656,7 +670,7 @@ const FIRST_COLUMNS = ['period', 'date'];
  *  first and the value last. */
 export const previewTable = (page: RowPage, limit = 10): PreviewTable => {
     const keys = [...new Set(page.items.flatMap((row) => Object.keys(row)))].filter((key) =>
-        page.items.some((row) => cellText(row[key]) !== null),
+        page.items.some((row) => cellText(row[key], key) !== null),
     );
     const rank = (key: string) => (FIRST_COLUMNS.includes(key) ? 0 : key === 'value' ? 2 : 1);
     const columns = keys
@@ -667,7 +681,7 @@ export const previewTable = (page: RowPage, limit = 10): PreviewTable => {
         columns,
         rows: page.items
             .slice(0, limit)
-            .map((row) => columns.map(({ key }) => cellText(row[key]) ?? '—')),
+            .map((row) => columns.map(({ key }) => cellText(row[key], key) ?? '—')),
         read: page.items.length,
         more: page.next_page_token !== undefined,
     };

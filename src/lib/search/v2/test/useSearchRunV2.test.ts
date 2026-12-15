@@ -18,7 +18,7 @@ import type { renderHook as RenderHook } from '../../../studio/test/hookRuntime.
 import type { AnswerEvent, OptionPage, Route } from '../types.ts';
 import type { useOptionPicker as UseOptionPicker } from '../useOptionPicker.ts';
 import type { useSearchRunV2 as UseSearchRunV2 } from '../useSearchRunV2.ts';
-import { pickerOptions, pickerRole, previewTable } from '../view.ts';
+import { pickerCurrent, pickerOptions, pickerRole, previewTable } from '../view.ts';
 import { answerEvents, generatedAnswer, sseFrame } from './fixtures/streams.ts';
 import { assertSchema, fixtureAsk, fixtureEdit } from './runFixtures.ts';
 
@@ -570,7 +570,11 @@ test('a pick posts route 5 the edit that binds the role to that option', async (
     hook.result().recipient.load();
     await hook.settle();
 
-    const rows = pickerOptions('recipient', hook.result().recipient.items, recipientToken?.node);
+    const rows = pickerOptions(
+        'recipient',
+        hook.result().recipient.items,
+        pickerCurrent(aidPart, 'recipient', recipientToken!),
+    );
     // The option the part reads now is first, checked, and posts nothing.
     assert.equal(rows[0]?.key, 'recipient:country/GTM');
     assert.equal(rows[0]?.current, true);
