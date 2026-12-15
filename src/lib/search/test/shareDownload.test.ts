@@ -541,6 +541,19 @@ test('a /v2 part serves its CSV bundle when the version stores one', async () =>
     assert.equal(calls[1]!.url, `https://api${V2_VERSION}/data?format=bundle`);
 });
 
+test('a /v2 part with its bundle still pending serves the stored CSV', async () => {
+    const { calls, fetchImpl } = versionPath({
+        files: {
+            csv: { href: `${V2_VERSION}/data?format=csv`, state: 'stored' },
+            bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'pending' },
+        },
+    });
+
+    await serveVersion(fetchImpl);
+
+    assert.equal(calls[1]!.url, `https://api${V2_VERSION}/data?format=csv`);
+});
+
 test('a /v2 file not written yet answers 503 with the Retry-After route 11 names', async () => {
     const { fetchImpl } = versionPath({
         data: () =>
