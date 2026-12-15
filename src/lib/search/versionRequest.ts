@@ -84,14 +84,16 @@ const refusal = (body: unknown, status: number): VersionPathError => {
 };
 
 /** The file the viewer's choices name among those the version stores: the
- *  bundle when chosen and stored, else the chosen format. A version that
+ *  bundle when chosen and stored (a pending bundle yields to the format), else
+ *  the chosen format. A version that
  *  stores no such file, or stores it still pending, is refused with the
  *  contract's `file_pending` cause as the code. */
 export const chosenFile = (
     files: Record<string, VersionFile> | undefined,
     { format, bundle }: { format: string; bundle: boolean },
 ): VersionFile => {
-    const file = (bundle ? files?.['bundle'] : undefined) ?? files?.[format];
+    const bundled = bundle ? files?.['bundle'] : undefined;
+    const file = bundled?.href && bundled.state !== 'pending' ? bundled : files?.[format];
 
     if (!file?.href || file.state === 'pending') {
         throw Object.assign(new Error(`This version has no ${format} file ready yet.`), {
