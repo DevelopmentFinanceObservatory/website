@@ -11,7 +11,7 @@
  },
  "servers": [
   {
-   "url": "https://api.developmentfinance.org"
+   "url": "https://developmentfinance.org"
   }
  ],
  "x-request-checks": {
@@ -718,7 +718,7 @@
  },
  "x-tool-descriptions": {
   "search": "For the figures behind a question in one call, use get_data with the question. Ask DFO a data question in the user's words, or pass parts you have split. Returns what DFO understood: a sentence per part to check against the question, each dataset's id, assumptions you can change, candidates to choose from, and refusals. Use get_data next.",
-  "refine": "Change one thing about a dataset without asking again: places, groups, source, unit, price basis or years. Pass `set` with the new values or `text` with the change in words. Pass `role` alone to list the choices that have data. A different measure is a new question for search. Returns the new dataset id and its sentence.",
+  "refine": "Change one thing about a dataset without asking again: places, groups, source, unit, price basis or years. Pass `set` with the new values or `clear` with the paths to return to unstated. Pass `role` alone to list the choices that have data. A different measure is a new question for search. Returns the new dataset id and its sentence.",
   "get_data": "Get the facts of data: coverage, unit, source, assumptions, and for each series its first, latest, lowest and highest value and change, with file links. Pass a question, a dataset id (add `version` for one fixed version), or a job id to rejoin a build. If the question is unclear, you get the answer to choose from instead. State figures from these facts and never compute them by hand. For a question across more series than a page shows (highest, largest rise, top N), use run_steps.",
   "run_steps": "Rank, total, share, growth, compare, join or filter datasets. Pass every step of a plan at once and name each step to refer to it later. Returns a new dataset with its facts, usable like any other.",
   "chart": "Draw a line, bar, key number, table, note or source component from a dataset (live) or a version (fixed), or list components into a page. A source component keeps its version while it exists. With cite true, a fixed, published source from a signed-in caller makes its version permanent. Revise a component you own by passing its id. Returns the component id, its link and the image.",
@@ -884,12 +884,12 @@
     "tags": [
      "answers"
     ],
-    "summary": "Route 4. Interpret a question, parts, or a text edit of a dataset",
-    "description": "The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base with or without text. Only a question body takes route. A base alone returns a one-part answer with no edit that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.",
+    "summary": "Route 4. Interpret a question or parts, or describe a dataset",
+    "description": "The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base. Only a question body takes route. A base returns a one-part answer that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.",
     "x-route": 4,
     "x-cache-class": "no-store",
     "x-caller": "any",
-    "x-metered": "answer for a question, parts or a base with text; read-heavy for a base with no text",
+    "x-metered": "answer for a question or parts; read-heavy for a base",
     "x-cors": "first-party allow-list",
     "x-definition-rows": "An answer writes a definition row for every dataset id it names before any event or body names that id, for candidates, streamed parts and partial answers alike. If the write fails, the answer fails with 503 upstream_unavailable.",
     "x-reads-headers": [
@@ -944,18 +944,12 @@
      "no_observations",
      "timed_out",
      "role_incompatible",
-     "role_signature_incompatible"
+     "role_signature_incompatible",
+     "open_role_unavailable",
+     "requested_option_unavailable",
+     "conflicting_requested_options"
     ],
-    "x-refusal-codes-edit": {
-     "codes": [
-      "open_role_unavailable",
-      "requested_option_unavailable",
-      "conflicting_requested_options",
-      "edit_changes_shape"
-     ],
-     "x-ruling": "C1 ruling 4. A text edit the dataset cannot serve is a 200 answer whose part has a refusal. A set edit (route 5) is a 422 problem.",
-     "x-note": "A text edit's refusal may carry any refusal code the route lists. A text that states no change answers 400 request_invalid at /text. A base that cannot be described, a derived, party_totals or identity version 2 dataset, answers 200 with one unsupported part whose refusal is description_unavailable, with or without text."
-    },
+    "x-note": "A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A base that cannot be described, a derived, party_totals or identity version 2 dataset, answers 200 with one unsupported part whose refusal is description_unavailable.",
     "x-sse-events": {
      "description": "Five events, accepted, interpretation, part, result and error, and a comment every 15 s to keep the connection alive. After accepted has been sent, a failure that would have made the buffered response a non-2xx status is the error event, which has the problem and its retry_after, and the stream ends. Nothing else ends a stream with error. A refusal of the question or of a part stays inside the answer, as in the buffered body. A declined answer, or a no_data or unsupported part, ends the stream with result, and a two-part question with one definite part and one refused part streams both parts and a result whose status is mixed. The result event equals the buffered body of the same request. A buffered response answers a failure with the status and the Retry-After header.",
      "accepted": {
@@ -1011,7 +1005,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The answer, buffered or streamed. A declined question is a 200 with a refusal. For a text edit, one part whose edit has the set it applied.",
+      "description": "The answer, buffered or streamed. A declined question is a 200 with a refusal.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/CacheNoStore"
@@ -1962,7 +1956,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "308": {
-      "description": "An old version id found in the id map, a pinned version's, to its kept cv_, and an identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset. Old version ids have the cv_ grammar. Any other id that fails the grammar answers 404.",
+      "description": "A version is read by its own row first, so a version stored under the path's dataset id is served there even when the id map has that dataset. Without one, a cv_ the id map has as a pinned version's answers 308 to its kept cv_ under that version's own dataset, with the rest of the path and the query kept, and an ocv_ under an ops_ id with a publishable mapping answers 308 to its identity version 2 dataset alone. Any other version of a dataset the id map has answers 404 not_found with next naming the identity version 2 dataset.",
       "headers": {
        "Location": {
         "$ref": "#/components/headers/Location"
@@ -2100,7 +2094,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "308": {
-      "description": "An identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset, for good. 308 keeps the method and the body.",
+      "description": "A version is read by its own row first, so a version stored under the path's dataset id is served there even when the id map has that dataset. Without one, a cv_ the id map has as a pinned version's answers 308 to its kept cv_ under that version's own dataset, with the rest of the path and the query kept, and an ocv_ under an ops_ id with a publishable mapping answers 308 to its identity version 2 dataset alone. Any other version of a dataset the id map has answers 404 not_found with next naming the identity version 2 dataset.",
       "headers": {
        "Location": {
         "$ref": "#/components/headers/Location"
@@ -3242,8 +3236,7 @@
       "name": "refine",
       "routes": [
        "7 when asked for choices",
-       "5 for set",
-       "4 for text"
+       "5 for set or clear"
       ],
       "hints": {
        "idempotentHint": true
@@ -3427,7 +3420,7 @@
     "name": "id",
     "in": "path",
     "required": true,
-    "description": "An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset. Old ids have the same grammars.",
+    "description": "An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset on routes 6, 8 and 9. Routes 10 and 11 read the version first. Old ids have the same grammars.",
     "schema": {
      "$ref": "#/components/schemas/DatasetOrOldId"
     }
@@ -3436,8 +3429,18 @@
     "name": "cv",
     "in": "path",
     "required": true,
+    "description": "A cv_ id, or an ocv_ id under an ops_ dataset id, which answers 308 to the dataset the ops_ id maps to.",
     "schema": {
-     "$ref": "#/components/schemas/VersionId"
+     "oneOf": [
+      {
+       "$ref": "#/components/schemas/VersionId"
+      },
+      {
+       "type": "string",
+       "pattern": "^ocv_[0-9a-f]{32}$",
+       "x-provisional": true
+      }
+     ]
     }
    },
    "ComponentIdPath": {
@@ -3672,31 +3675,112 @@
        "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
        "tokens": [
         {
-         "kind": "entity",
-         "text": "Germany",
-         "node": "country/DEU"
+         "kind": "text",
+         "text": "Aid from ",
+         "segment": "heading"
         },
         {
-         "kind": "entity",
+         "kind": "provider",
+         "text": "Germany",
+         "node": "country/DEU",
+         "origin": "asked",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " to ",
+         "segment": "heading"
+        },
+        {
+         "kind": "recipient",
          "text": "East Africa",
          "node": "group/EastAfrica",
-         "about": "The group's published total is the node of this token."
+         "origin": "asked",
+         "segment": "heading"
         },
         {
-         "kind": "source",
-         "text": "OECD CRS",
-         "node": "dc/s/OECD_CRS",
-         "origin": "excluded"
+         "kind": "text",
+         "text": " in ",
+         "segment": "heading"
+        },
+        {
+         "kind": "period",
+         "text": "2022",
+         "origin": "asked",
+         "about": "when:",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ", in ",
+         "segment": "heading"
+        },
+        {
+         "kind": "unit",
+         "text": "current US dollars",
+         "node": "CurrencyUSD",
+         "origin": "assumed",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ", from ",
+         "segment": "heading"
         },
         {
          "kind": "source",
          "text": "OECD DAC2a",
          "node": "dc/s/OECD_DAC2a",
-         "origin": "provider_reported"
+         "origin": "provider_reported",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ".",
+         "segment": "heading"
+        }
+       ],
+       "names": [
+        {
+         "kind": "provider",
+         "node": "country/DEU",
+         "label": "Germany",
+         "role": "asked"
+        },
+        {
+         "kind": "recipient",
+         "node": "group/EastAfrica",
+         "label": "East Africa",
+         "role": "asked"
+        },
+        {
+         "kind": "period",
+         "label": "2022",
+         "role": "asked",
+         "about": "when:"
+        },
+        {
+         "kind": "unit",
+         "node": "CurrencyUSD",
+         "label": "current US dollars",
+         "role": "assumed"
+        },
+        {
+         "kind": "source",
+         "node": "dc/s/OECD_DAC2a",
+         "label": "OECD DAC2a",
+         "role": "provider_reported"
+        },
+        {
+         "kind": "source",
+         "node": "dc/s/OECD_CRS",
+         "label": "OECD CRS",
+         "role": "excluded"
         },
         {
          "kind": "code",
-         "text": "1A"
+         "text": "1A",
+         "exact": true
         }
        ],
        "assumptions": [
@@ -3923,9 +4007,29 @@
        "sentence": "Agricultural land of Kenya, 2022, from the World Bank.",
        "tokens": [
         {
-         "kind": "entity",
+         "kind": "text",
+         "text": "Agricultural land of ",
+         "segment": "heading"
+        },
+        {
+         "kind": "place",
          "text": "Kenya",
-         "node": "country/KEN"
+         "node": "country/KEN",
+         "origin": "asked",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ", 2022, from the World Bank.",
+         "segment": "heading"
+        }
+       ],
+       "names": [
+        {
+         "kind": "place",
+         "node": "country/KEN",
+         "label": "Kenya",
+         "role": "asked"
         }
        ],
        "alternatives": [
@@ -4029,7 +4133,7 @@
     "pattern": "^cv_[0-9a-f]{32}$"
    },
    "DatasetOrOldId": {
-    "x-ruling": "R3-24 C1. A dataset id where an old id is accepted. On routes 6 to 11 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
+    "x-ruling": "R3-24 C1. A dataset id where an old id is accepted. On routes 6, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
     "oneOf": [
      {
       "$ref": "#/components/schemas/SpecId"
@@ -4329,8 +4433,16 @@
      },
      "tokens": {
       "type": "array",
+      "description": "The part's sentence as tokens, in order. Their texts concatenate to the part's sentence. A part whose engine answer states no sentence plan has none.",
       "items": {
        "$ref": "#/components/schemas/Token"
+      }
+     },
+     "names": {
+      "type": "array",
+      "description": "Everything the part names, in no order. Each node a token of the sentence holds is a name, and so is what the sentence leaves out. A source the question asks and the source the part serves are two names, even where they are one node.",
+      "items": {
+       "$ref": "#/components/schemas/Name"
       }
      },
      "steps": {
@@ -4368,10 +4480,6 @@
      },
      "partial": {
       "type": "boolean"
-     },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "x-ruling": "C1 ruling 4. The set a text edit applied, with its base."
      },
      "alternatives": {
       "$ref": "#/components/schemas/AlternativeList"
@@ -4441,8 +4549,16 @@
      },
      "tokens": {
       "type": "array",
+      "description": "The part's sentence as tokens, in order. Their texts concatenate to the part's sentence. A part whose engine answer states no sentence plan has none.",
       "items": {
        "$ref": "#/components/schemas/Token"
+      }
+     },
+     "names": {
+      "type": "array",
+      "description": "Everything the part names, in no order. Each node a token of the sentence holds is a name, and so is what the sentence leaves out. A source the question asks and the source the part serves are two names, even where they are one node.",
+      "items": {
+       "$ref": "#/components/schemas/Name"
       }
      },
      "steps": {
@@ -4494,10 +4610,6 @@
      "partial": {
       "type": "boolean"
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "x-ruling": "C1 ruling 4. The set a text edit applied, with its base."
-     },
      "alternatives": {
       "$ref": "#/components/schemas/AlternativeList"
      },
@@ -4519,7 +4631,8 @@
      "status",
      "refusal",
      "sentence",
-     "tokens"
+     "tokens",
+     "names"
     ],
     "properties": {
      "index": {
@@ -4538,8 +4651,16 @@
      },
      "tokens": {
       "type": "array",
+      "description": "The part's sentence as tokens, in order. Their texts concatenate to the part's sentence. A part whose engine answer states no sentence plan has none.",
       "items": {
        "$ref": "#/components/schemas/Token"
+      }
+     },
+     "names": {
+      "type": "array",
+      "description": "Everything the part names, in no order. Each node a token of the sentence holds is a name, and so is what the sentence leaves out. A source the question asks and the source the part serves are two names, even where they are one node.",
+      "items": {
+       "$ref": "#/components/schemas/Name"
       }
      },
      "steps": {
@@ -4581,10 +4702,6 @@
      },
      "partial": {
       "type": "boolean"
-     },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "x-ruling": "C1 ruling 4. The set a text edit applied, with its base."
      },
      "alternatives": {
       "$ref": "#/components/schemas/AlternativeList"
@@ -4620,8 +4737,16 @@
      },
      "tokens": {
       "type": "array",
+      "description": "The part's sentence as tokens, in order. Their texts concatenate to the part's sentence. A part whose engine answer states no sentence plan has none.",
       "items": {
        "$ref": "#/components/schemas/Token"
+      }
+     },
+     "names": {
+      "type": "array",
+      "description": "Everything the part names, in no order. Each node a token of the sentence holds is a name, and so is what the sentence leaves out. A source the question asks and the source the part serves are two names, even where they are one node.",
+      "items": {
+       "$ref": "#/components/schemas/Name"
       }
      },
      "steps": {
@@ -4664,10 +4789,6 @@
      "partial": {
       "type": "boolean"
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "x-ruling": "C1 ruling 4. The set a text edit applied, with its base."
-     },
      "alternatives": {
       "$ref": "#/components/schemas/AlternativeList"
      },
@@ -4685,10 +4806,9 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
-     "mode",
-     "probability"
+     "mode"
     ],
-    "description": "The Studio offer. With route true in the request the answer and the interpretation event have it, so the website can move to the Studio early.",
+    "description": "The Studio offer. With route true in the request the answer and the interpretation event have it, so the website can move to the Studio early. probability is the router's when it gives one; without it, mode is the engine's.",
     "properties": {
      "mode": {
       "type": "string",
@@ -4790,41 +4910,126 @@
    "Token": {
     "type": "object",
     "additionalProperties": false,
+    "required": [
+     "kind",
+     "text",
+     "segment"
+    ],
+    "description": "A stretch of the part's sentence. A text token holds the words between the names; any other token holds words that name something, and that thing is also among the part's names.",
     "x-provisional": true,
-    "x-note": "The contract design lists the member names only. Types and the kind and origin enums are guessed beyond the values named under x-values.",
+    "x-note": "The kind enum is guessed beyond the values named under x-values.",
     "x-values": {
      "kind": [
-      "code"
-     ],
-     "origin": [
-      "excluded",
-      "provider_reported"
+      "text"
      ]
     },
     "properties": {
      "kind": {
       "type": "string",
-      "description": "What the token is, such as entity. The kind code is a publisher series code, and its text is the code as the publisher prints it."
+      "description": "What the token's words are, such as text, measure, place, provider, recipient, period, slot, source, unit or method."
      },
      "text": {
-      "type": "string"
+      "type": "string",
+      "description": "The token's words, as the sentence states them."
      },
      "node": {
       "$ref": "#/components/schemas/NodeId",
-      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. Words that name a group's members hold the group's published total, else the group, and each member has a token of its own. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property, nor words that name the members of a group the graph holds no node for. Any other provider, recipient, place, source or unit token with no node is a name DFO could not resolve."
+      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. Words that name a group's members hold the group's published total, else the group. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text or period token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property, nor words that name the members of a group the graph holds no node for. Any other provider, recipient, place, source or unit token with no node is a name DFO could not resolve."
      },
      "origin": {
       "type": "string",
-      "description": "Where the reading came from. The origin excluded marks a source the words excluded, and provider_reported marks a source whose table is the provider's own report of its flows (the account of the source)."
+      "enum": [
+       "asked",
+       "assumed",
+       "provider_reported"
+      ],
+      "description": "Where the words came from. asked marks words the question's reading bound, assumed a value DFO chose, and provider_reported a source whose table is the provider's own report of its flows (the account of the source). A text token has no origin."
      },
      "about": {
-      "type": "string"
+      "type": "string",
+      "description": "The binding the token's words state, as `axis:property`."
      },
      "segment": {
-      "x-provisional": true,
-      "x-note": "Type unknown. A string, offsets or a pair are all plausible."
+      "type": "string",
+      "enum": [
+       "heading",
+       "byline",
+       "coverage",
+       "departure",
+       "assumption"
+      ],
+      "description": "The stretch of the sentence the token sits in. heading states what the part reads; byline its latest year, unit, source and a bound method; coverage the count of parts answered; departure one way the answer departs from the question; assumption the clause naming what the answer assumed. A reader styles each segment as a block."
      }
     }
+   },
+   "Name": {
+    "description": "One thing the part names. A publisher code is a code name; anything else is a node name.",
+    "oneOf": [
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "kind",
+       "label",
+       "role"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string",
+        "not": {
+         "const": "code"
+        },
+        "description": "What the name is, such as measure, place, provider, recipient, period, slot, source, unit or method."
+       },
+       "node": {
+        "$ref": "#/components/schemas/NodeId",
+        "description": "The graph node named, readable at routes 13 and 14, under the rules of a token's node. Each member of a group and each later member of a set that words name has a name of its own. Absent for words that name no node (a period, a literal) and for a name DFO could not resolve."
+       },
+       "label": {
+        "type": "string",
+        "description": "The words that name it, where the question or the sentence states them, else the node's label."
+       },
+       "role": {
+        "type": "string",
+        "enum": [
+         "asked",
+         "served",
+         "assumed",
+         "excluded",
+         "provider_reported"
+        ],
+        "description": "How the part came to name it. asked marks what the question named, served the source the part reads, assumed a value DFO chose, excluded a source the question's words excluded, and provider_reported a served source whose table is the provider's own report of its flows. A source the question asks is asked, and the source the part serves is served beside it, even where both are one node."
+       },
+       "about": {
+        "type": "string",
+        "description": "The binding the name states, as `axis:property`."
+       }
+      }
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "kind",
+       "text",
+       "exact"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string",
+        "const": "code"
+       },
+       "text": {
+        "type": "string",
+        "description": "A publisher's series code for the part's data, as the publisher prints it."
+       },
+       "exact": {
+        "type": "boolean",
+        "description": "true when the part's data is the series the publisher files under this code and no other, so a question naming the code and its publisher accepts this answer."
+       }
+      }
+     }
+    ]
    },
    "Assumption": {
     "type": "object",
@@ -4912,6 +5117,10 @@
    "AnswerStep": {
     "type": "object",
     "additionalProperties": false,
+    "required": [
+     "verb",
+     "phrase"
+    ],
     "x-provisional": true,
     "x-note": "Member names only. Types guessed. over and period could be lists or objects.",
     "properties": {
@@ -4919,7 +5128,8 @@
       "type": "string"
      },
      "phrase": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 200
      },
      "over": {},
      "period": {}
@@ -5572,7 +5782,7 @@
     }
    },
    "AnswerRequest": {
-    "description": "A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base with no text returns a one-part answer with no edit that describes that dataset, with no model call, no spend reservation, and metering as read-heavy instead of answer. A base with text is a text edit.",
+    "description": "A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base returns a one-part answer that describes that dataset, with no model call, no spend reservation, and metering as read-heavy instead of answer. A base with text answers 400 request_invalid at /text.",
     "oneOf": [
      {
       "type": "object",
@@ -5623,11 +5833,6 @@
        "base": {
         "$ref": "#/components/schemas/DatasetOrOldId"
        },
-       "text": {
-        "type": "string",
-        "maxLength": 200,
-        "description": "The change in words, such as \"only Kenya\" or \"since 2015\", read once by a model against the dataset's description. A text that states no change answers 400 request_invalid at /text. Without it the answer is one part with no edit that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer."
-       },
        "skip_cache": {
         "$ref": "#/components/schemas/SkipCacheRequest"
        }
@@ -5653,6 +5858,8 @@
      },
      "open_roles": {
       "type": "array",
+      "maxItems": 2,
+      "uniqueItems": true,
       "description": "The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role.",
       "items": {
        "type": "string",
@@ -5839,11 +6046,6 @@
        "derived"
       ],
       "x-note": "derived is guessed. the contract design shows only base."
-     },
-     "based_on": {
-      "$ref": "#/components/schemas/SpecId",
-      "x-provisional": true,
-      "x-note": "Appears in the example and nowhere in the text."
      },
      "sentence": {
       "type": "string"

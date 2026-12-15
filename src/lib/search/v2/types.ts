@@ -68,22 +68,67 @@ export type Route = {
     probability: number;
 };
 
-/** One piece of a part's sentence. `kind` and `origin` are open strings. */
+/** The stretch of a part's sentence a token sits in: `heading` states what
+ *  the part reads, `byline` its latest year, unit, source and a bound
+ *  method, `coverage` the count of parts answered, `departure` one way the
+ *  answer departs from the question, `assumption` the clause naming what the
+ *  answer assumed. */
+export type TokenSegment = 'heading' | 'byline' | 'coverage' | 'departure' | 'assumption';
+
+/** One stretch of a part's sentence; their texts concatenate to it. A text
+ *  token holds the words between the names; any other token holds words
+ *  that name something, which is also among the part's `names`. `kind` is
+ *  an open string. */
 export type Token = {
-    kind?: string;
-    text?: string;
+    kind: string;
+    text: string;
     /** The graph node the words name. A provider, recipient or place token
      *  holds the entity or the group's published total; a measure token holds
      *  the measured property of the dataset's shape, which two measures can
      *  share, so the dataset id (not this node) identifies the measure; a slot
      *  token holds the bound value or the group a set was drawn from (`about`
      *  names the slot); a source, unit or method token holds the facet's value.
-     *  Text, period and code tokens have none. */
+     *  Text and period tokens have none. */
     node?: NodeId;
-    origin?: string;
+    /** `asked` words the question's reading bound, `assumed` a value DFO
+     *  chose, `provider_reported` a source whose table is the provider's own
+     *  report of its flows. A text token has none. */
+    origin?: 'asked' | 'assumed' | 'provider_reported';
     about?: string;
-    segment?: unknown;
+    segment: TokenSegment;
 };
+
+/** How a part came to name something: `asked` the question named it,
+ *  `served` the source the part reads, `assumed` a value DFO chose,
+ *  `excluded` a source the question's words excluded, `provider_reported` a
+ *  served source whose table is the provider's own report of its flows. */
+export type NameRole = 'asked' | 'served' | 'assumed' | 'excluded' | 'provider_reported';
+
+/** One thing a part names, other than a publisher code. `kind` is an open
+ *  string (measure, place, provider, recipient, period, slot, source, unit,
+ *  method). Each member of a group, and each later member of a set the
+ *  words name, has a name of its own. */
+export type NodeName = {
+    kind: string;
+    /** absent for words that name no node and for a name DFO could not
+     *  resolve */
+    node?: NodeId;
+    label: string;
+    role: NameRole;
+    about?: string;
+};
+
+/** A publisher's series code for the part's data. `exact` is true when the
+ *  part's data is the series the publisher files under this code and no
+ *  other. */
+export type CodeName = {
+    kind: 'code';
+    text: string;
+    exact: boolean;
+};
+
+/** Everything a part names, in no order. */
+export type Name = NodeName | CodeName;
 
 /** An operation the question asked for. */
 export type AnswerStep = {
@@ -304,6 +349,7 @@ type PartBase = {
     question?: string;
     sentence?: string;
     tokens?: Token[];
+    names?: Name[];
     steps?: AnswerStep[];
     assumptions?: Assumption[];
     departures?: Departure[];
@@ -312,8 +358,6 @@ type PartBase = {
     preview?: PartPreview;
     warnings?: Warning[];
     partial?: boolean;
-    /** The set a text edit applied, with its base. */
-    edit?: Edit;
     alternatives?: Alternative[];
     alternatives_truncated?: boolean;
 };
@@ -413,10 +457,9 @@ export type AnswerPartsRequest = {
     skip_cache?: boolean;
 };
 
-/** A dataset alone (its described part) or with a text edit. */
+/** A dataset alone: its described part. */
 export type AnswerBaseRequest = {
     base: DatasetOrOldId;
-    text?: string;
     skip_cache?: boolean;
 };
 

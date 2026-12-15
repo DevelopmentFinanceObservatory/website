@@ -52,6 +52,53 @@
         "digest": "9892890a8558746402d43c476cf6dc0620aca678081897eb4e49cf648a20e65a",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "15 donors",
+          "role": "asked"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "malaria control",
+          "node": "CRSPurposeCode12262",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "served"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",

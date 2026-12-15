@@ -1,24 +1,21 @@
 {
-  "approved_list_sha256": "05aa69ba42dcbb244fe41f08acdcb0a17b33e3316aed820e3ba5037d14e631ff",
+  "approved_list_sha256": "92f5d23c66f2dea19477abdf5cef244fae22472e11ddb5c70f3a54a8490ed54e",
   "consumer": "website",
-  "contract_sha256": "1599c8141f536179c35ee9995b4248f24b996f5ac5de8e032b6a398066ed887c",
+  "contract_sha256": "9601baad55d2156425763715670eed240d2b6153f5742abac1037a75d24cc43d",
   "differences": {
     "broad-truncated.broadTruncated.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "series_are_the_download_series",
         "name": "ResolvedStatVars.served_count",
         "part": 0
       }
@@ -26,102 +23,84 @@
     "catalogue-kenya.catalogueKenya.json": [
       {
         "entry": "catalogue_place_in_next",
-        "kind": "row",
         "name": "GraphRef.label",
         "part": null
       },
       {
         "entry": "catalogue_place_in_next",
-        "kind": "row",
         "name": "GraphRef.ref",
         "part": null
       }
     ],
     "crs-hierarchical-purpose.crsHierarchicalPurpose.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "series_are_the_download_series",
         "name": "ResolvedStatVars.served_count",
         "part": 0
-      },
-      {
-        "kind": "surface",
-        "name": "why_panel",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "node:CRSPurposeCode12262": "slot_node_in_panel"
-        }
       }
     ],
     "definite-rank-operation.definiteRankOperation.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "series_are_the_download_series",
         "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
     "definite-single.definiteSingle.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
+        "part": 0
+      },
+      {
+        "entry": "source_basis_is_asked",
+        "name": "ResolvedFacet.basis",
         "part": 0
       }
     ],
     "index.broadTruncated.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "series_are_the_download_series",
         "name": "ResolvedStatVars.served_count",
         "part": 0
       }
@@ -129,537 +108,618 @@
     "index.catalogueKenya.json": [
       {
         "entry": "catalogue_place_in_next",
-        "kind": "row",
         "name": "GraphRef.label",
         "part": null
       },
       {
         "entry": "catalogue_place_in_next",
-        "kind": "row",
         "name": "GraphRef.ref",
         "part": null
       }
     ],
     "index.crsHierarchicalPurpose.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "series_are_the_download_series",
         "name": "ResolvedStatVars.served_count",
         "part": 0
-      },
-      {
-        "kind": "surface",
-        "name": "why_panel",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "node:CRSPurposeCode12262": "slot_node_in_panel"
-        }
       }
     ],
     "index.definiteRankOperation.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "series_are_the_download_series",
         "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
     "index.definiteSingle.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
+        "part": 0
+      },
+      {
+        "entry": "source_basis_is_asked",
+        "name": "ResolvedFacet.basis",
         "part": 0
       }
     ],
     "index.methodBound.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
         "part": 0
       }
     ],
     "index.methodUnbound.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
         "part": 0
       },
       {
         "entry": "coverage_dates_are_years",
-        "kind": "row",
         "name": "DateRange.end",
         "part": 0
       },
       {
         "entry": "coverage_dates_are_years",
-        "kind": "row",
         "name": "DateRange.start",
         "part": 0
       }
     ],
     "index.regionGroup.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "series_are_the_download_series",
         "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
     "index.twoPartAmbiguous.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
+        "part": 0
+      },
+      {
+        "entry": "source_basis_is_asked",
+        "name": "ResolvedFacet.basis",
         "part": 0
       }
     ],
     "method-bound.methodBound.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
         "part": 0
       }
     ],
     "method-unbound.methodUnbound.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
         "part": 0
       },
       {
         "entry": "coverage_dates_are_years",
-        "kind": "row",
         "name": "DateRange.end",
         "part": 0
       },
       {
         "entry": "coverage_dates_are_years",
-        "kind": "row",
         "name": "DateRange.start",
         "part": 0
       }
     ],
     "region-group.regionGroup.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "series_are_the_download_series",
         "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
     "served-options.servedAid.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       }
     ],
     "served-options.servedAidSector.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "kind": "surface",
-        "name": "why_panel",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "assumption:expanded_to_children": "flags_only_v2_states",
-          "node:CRSPurposeCode310": "slot_node_in_panel"
-        }
-      },
-      {
-        "kind": "surface",
-        "name": "ai_digest",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "assumption:expanded_to_children": "flags_only_v2_states"
-        }
       }
     ],
     "served-options.servedDebt.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       }
     ],
     "served-options.servedGdp.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "series_are_the_download_series",
         "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
     "served-options.servedHealth.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
         "part": 0
       }
     ],
     "served-options.servedMulti.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 1
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 1
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
         "part": 1
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "series_are_the_download_series",
         "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
         "entry": "tokens_per_part",
-        "kind": "row",
         "name": "SentenceToken.text",
         "part": null
       }
     ],
     "two-part-ambiguous.twoPartAmbiguous.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
+        "part": 0
+      },
+      {
+        "entry": "source_basis_is_asked",
+        "name": "ResolvedFacet.basis",
         "part": 0
       }
     ],
     "unit-conversion.unitAid.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       }
     ],
     "unit-conversion.unitAidEuroConstant.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       }
     ],
     "unit-conversion.unitAidLoans.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 1
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 1
       },
       {
         "entry": "tokens_per_part",
-        "kind": "row",
         "name": "SentenceToken.text",
         "part": null
       }
     ],
     "unit-conversion.unitDebt.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       }
     ],
     "unit-conversion.unitHealth.json": [
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.count",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
       },
       {
-        "entry": "breadth_has_no_home",
-        "kind": "row",
+        "entry": "places_is_the_largest_role_count",
         "name": "Coverage.dimensions",
         "part": 0
       }
     ]
   },
   "entries": {
-    "breadth_has_no_home": "Breadth dimensions and the served count have no v2 member; coverage states rows only for an exact count.",
     "catalogue_place_in_next": "A declined catalogue answer drops scope.place and names the place's read in next.",
     "coverage_dates_are_years": "Coverage from and to are calendar years: the years of a monthly or quarterly series' first and last periods.",
     "flags_only_v2_states": "loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.",
+    "places_is_the_largest_role_count": "coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's.",
+    "series_are_the_download_series": "coverage.series is the download's series count where the read states one, else the served count.",
     "slot_node_in_panel": "A slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none.",
+    "source_basis_is_asked": "A bound source facet is an asked source name holding the served provenance; a unit or method basis is the role of its name.",
+    "source_token_is_served_provenance_panel": "The Why panel's source node is the served facet's provenance.",
     "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, and a no_data part names its elected reading; the folded sentence is answer.sentence."
   },
-  "format": 2,
+  "format": 3,
+  "may_differ": {
+    "broad-truncated.broadTruncated.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
+            "warning:loose_match": "flags_only_v2_states"
+          }
+        }
+      }
+    ],
+    "crs-hierarchical-purpose.crsHierarchicalPurpose.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:CRSPurposeCode12262": "slot_node_in_panel",
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
+            "warning:loose_match": "flags_only_v2_states"
+          }
+        }
+      }
+    ],
+    "definite-rank-operation.definiteRankOperation.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
+            "warning:loose_match": "flags_only_v2_states"
+          }
+        }
+      }
+    ],
+    "index.broadTruncated.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
+            "warning:loose_match": "flags_only_v2_states"
+          }
+        }
+      }
+    ],
+    "index.crsHierarchicalPurpose.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:CRSPurposeCode12262": "slot_node_in_panel",
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
+            "warning:loose_match": "flags_only_v2_states"
+          }
+        }
+      }
+    ],
+    "index.definiteRankOperation.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
+            "warning:loose_match": "flags_only_v2_states"
+          }
+        }
+      }
+    ],
+    "served-options.servedAid.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
+            "warning:loose_match": "flags_only_v2_states"
+          }
+        }
+      }
+    ],
+    "served-options.servedAidSector.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "assumption:expanded_to_children": "flags_only_v2_states",
+            "node:CRSPurposeCode310": "slot_node_in_panel",
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
+          }
+        }
+      }
+    ],
+    "served-options.servedDebt.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:provenance/WorldBankInternationalDebtStatistics": "source_token_is_served_provenance_panel"
+          }
+        }
+      }
+    ],
+    "served-options.servedMulti.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
+            "warning:loose_match": "flags_only_v2_states"
+          }
+        }
+      },
+      {}
+    ],
+    "unit-conversion.unitAid.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
+            "warning:loose_match": "flags_only_v2_states"
+          }
+        }
+      }
+    ],
+    "unit-conversion.unitAidEuroConstant.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
+          }
+        }
+      }
+    ],
+    "unit-conversion.unitAidLoans.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
+            "warning:loose_match": "flags_only_v2_states"
+          }
+        }
+      },
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
+            "warning:loose_match": "flags_only_v2_states"
+          }
+        }
+      }
+    ],
+    "unit-conversion.unitDebt.json": [
+      {
+        "why_panel": {
+          "v1_only": {},
+          "v2_only": {
+            "node:provenance/WorldBankInternationalDebtStatistics": "source_token_is_served_provenance_panel"
+          }
+        }
+      }
+    ]
+  },
   "rows": [
     {
       "blocked": "",
@@ -856,8 +916,8 @@
       "member": "BindingValue.value",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "event:sentence:slots[].binding.value",
-      "v2_home": "tokens[].node",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "names[].node",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -1263,8 +1323,8 @@
       "member": "EntityGroup.label",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].entry.entity_groups{}.label",
-      "v2_home": "tokens[].text",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "names[].label",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -1274,8 +1334,8 @@
       "member": "EntityGroup.ref",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].entry.entity_groups{}.ref",
-      "v2_home": "tokens[].node",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "names[].node",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -1373,8 +1433,8 @@
       "member": "GraphRef.label",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "scope.place.label",
-      "v2_home": "tokens[].text (or the field the ref sits in)",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "names[].label (or the field the ref sits in)",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -1384,8 +1444,8 @@
       "member": "GraphRef.ref",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "scope.place.ref",
-      "v2_home": "tokens[].node (or the field the ref sits in)",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "names[].node (or the field the ref sits in)",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -1923,8 +1983,8 @@
       "member": "NoDataOption.mentions",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].no_data.options[].mentions",
-      "v2_home": "refusal.alternatives[].label; the asked unit words: tokens (unit, asked).text",
-      "v2_path": "parts[].refusal.alternatives[relation=edit].ask.parts[].entities[].text | parts[].tokens[kind=unit,origin=asked].text"
+      "v2_home": "refusal.alternatives[].label; the asked unit words: names (unit, asked).label",
+      "v2_path": "parts[].refusal.alternatives[relation=edit].ask.parts[].entities[].text | parts[].names[kind=unit,role=asked].label"
     },
     {
       "blocked": "",
@@ -2231,8 +2291,8 @@
       "member": "ParsedEntity.text",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].entry.form.entities[].text",
-      "v2_home": "tokens[].text",
-      "v2_path": "parts[].tokens[].text | parts[].refusal.alternatives[].ask.parts[].entities[].text"
+      "v2_home": "names[].label",
+      "v2_path": "parts[].names[].label | parts[].refusal.alternatives[].ask.parts[].entities[].text"
     },
     {
       "blocked": "",
@@ -2253,8 +2313,8 @@
       "member": "ParsedPart.entities",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].entry.form.entities",
-      "v2_home": "tokens (place and role tokens)",
-      "v2_path": "parts[].tokens"
+      "v2_home": "names (place and role names)",
+      "v2_path": "parts[].names"
     },
     {
       "blocked": "",
@@ -2572,8 +2632,8 @@
       "member": "ProvenanceRef.label",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.trace.resolved_sources[].label",
-      "v2_home": "tokens (source).text; a source the words excluded is left out",
-      "v2_path": "parts[].tokens[kind=source,origin!=excluded].node"
+      "v2_home": "names (source).label; a source the words excluded is left out",
+      "v2_path": "parts[].names[kind=source,role!=excluded].node"
     },
     {
       "blocked": "",
@@ -2583,8 +2643,8 @@
       "member": "ProvenanceRef.ref",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.trace.resolved_sources[].ref",
-      "v2_home": "tokens (source).node; a source the words excluded is left out",
-      "v2_path": "parts[].tokens[kind=source,origin!=excluded].node"
+      "v2_home": "names (source).node; a source the words excluded is left out",
+      "v2_path": "parts[].names[kind=source,role!=excluded].node"
     },
     {
       "blocked": "",
@@ -2704,8 +2764,8 @@
       "member": "ResolutionTrace.resolved_entities",
       "read_by": "website",
       "v1_paths": "parts[].spec.resolved.trace.resolved_entities",
-      "v2_home": "tokens[].node",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "names[].node",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -2715,8 +2775,8 @@
       "member": "ResolutionTrace.resolved_sources",
       "read_by": "ai website",
       "v1_paths": "parts[].spec.resolved.trace.resolved_sources",
-      "v2_home": "tokens (source).node; a source the words excluded is left out",
-      "v2_path": "parts[].tokens[kind=source,origin!=excluded].node"
+      "v2_home": "names (source).node; a source the words excluded is left out",
+      "v2_path": "parts[].names[kind=source,role!=excluded].node"
     },
     {
       "blocked": "step 4 route 6",
@@ -2748,8 +2808,8 @@
       "member": "ResolvedEntity.label",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.entities[].label",
-      "v2_home": "tokens[].text",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "names[].label",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -2759,8 +2819,8 @@
       "member": "ResolvedEntity.ref",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.entities[].ref",
-      "v2_home": "tokens[].node",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "names[].node",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -2770,8 +2830,8 @@
       "member": "ResolvedEntity.role",
       "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.entities[].role",
-      "v2_home": "tokens[].kind (provider, recipient, place)",
-      "v2_path": "parts[].tokens[].kind"
+      "v2_home": "names[].kind (provider, recipient, place)",
+      "v2_path": "parts[].names[].kind"
     },
     {
       "blocked": "",
@@ -2781,8 +2841,8 @@
       "member": "ResolvedFacet.basis",
       "read_by": "website",
       "v1_paths": "parts[].spec.resolved.facets{}.basis",
-      "v2_home": "tokens (source, unit, method).origin: a bound facet is asked, a declared default assumed; route 6 GET /v2/datasets/{id}: definition.unit.prices",
-      "v2_path": "parts[].tokens[kind=source].origin | parts[].tokens[kind=unit].origin | parts[].tokens[kind=method].origin"
+      "v2_home": "names (unit, method).role: a bound facet is asked, a declared default assumed; names (source): a bound source facet is an asked name holding the served provenance; route 6 GET /v2/datasets/{id}: definition.unit.prices",
+      "v2_path": "parts[].names[kind=source].role | parts[].names[kind=unit].role | parts[].names[kind=method].role"
     },
     {
       "blocked": "step 4 route 6",
@@ -2814,8 +2874,8 @@
       "member": "ResolvedFacet.label",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.facets{}.label",
-      "v2_home": "tokens (source, unit, method).text",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "names (source, unit, method).label",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -2825,8 +2885,8 @@
       "member": "ResolvedFacet.ref",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.facets{}.ref",
-      "v2_home": "tokens (source, unit, method).node",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "names (source, unit, method).node",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -2913,8 +2973,8 @@
       "member": "ResolvedSpec.entities",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.entities",
-      "v2_home": "parts[].tokens (place and role tokens)",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "parts[].names (place and role names)",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -2924,8 +2984,8 @@
       "member": "ResolvedSpec.entity_groups",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.entity_groups{}.total parts[].spec.resolved.entity_groups{}.ref",
-      "v2_home": "parts[].tokens (group token); members by route 6 GET /v2/datasets/{id}: definition",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "parts[].names (group name); members by route 6 GET /v2/datasets/{id}: definition",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -2957,8 +3017,8 @@
       "member": "ResolvedSpec.facets",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.facets{}.ref",
-      "v2_home": "parts[].tokens (source, unit, method)",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "parts[].names (source, unit, method)",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -3067,8 +3127,8 @@
       "member": "ResolvedSpec.shape",
       "read_by": "ai website",
       "v1_paths": "parts[].spec.resolved.shape",
-      "v2_home": "parts[].tokens (kind measure); route 6 GET /v2/datasets/{id}: definition.shape",
-      "v2_path": "parts[].tokens[kind=measure].node"
+      "v2_home": "parts[].names (kind measure); route 6 GET /v2/datasets/{id}: definition.shape",
+      "v2_path": "parts[].names[kind=measure].node"
     },
     {
       "blocked": "step 4 route 6",
@@ -3078,7 +3138,7 @@
       "member": "ResolvedSpec.slots",
       "read_by": "ai website",
       "v1_paths": "parts[].spec.resolved.slots[].binding.value parts[].spec.resolved.slots[].binding.set_ref",
-      "v2_home": "route 6 GET /v2/datasets/{id}: definition.shape.slots; a slot the sentence names: parts[].tokens (slot).node, compared on the SentenceToken.entity_refs row",
+      "v2_home": "route 6 GET /v2/datasets/{id}: definition.shape.slots; a slot the sentence names: parts[].names (slot).node, compared on the SentenceToken.entity_refs row",
       "v2_path": ""
     },
     {
@@ -3166,8 +3226,8 @@
       "member": "ResolvedStatVars.source_codes",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.stat_vars.source_codes",
-      "v2_home": "parts[].tokens of kind `code` (the publisher's series codes) or members items with codes",
-      "v2_path": "parts[].tokens[kind=code].text"
+      "v2_home": "parts[].names of kind `code` (the publisher's series codes) or members items with codes",
+      "v2_path": "parts[].names[kind=code].text"
     },
     {
       "blocked": "",
@@ -3254,8 +3314,8 @@
       "member": "SentenceToken.axis",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "sentence_plan[text!=].axis",
-      "v2_home": "tokens[].kind",
-      "v2_path": "parts[].tokens[].kind"
+      "v2_home": "tokens[].kind; an asked measure the part's sentence does not state (a candidates part's heading or the measure a no-data part's reading stands in for): names[].kind",
+      "v2_path": "parts[].tokens[].kind | parts[].names[].kind"
     },
     {
       "blocked": "",
@@ -3265,8 +3325,8 @@
       "member": "SentenceToken.binding_ref",
       "read_by": "sdk-python sdk-typescript website",
       "v1_paths": "sentence_plan[text!=].binding_ref",
-      "v2_home": "parts[].tokens[].about",
-      "v2_path": "parts[].tokens[].about"
+      "v2_home": "parts[].tokens[].about and parts[].names[].about",
+      "v2_path": "parts[].tokens[].about | parts[].names[].about"
     },
     {
       "blocked": "derived",
@@ -3287,8 +3347,8 @@
       "member": "SentenceToken.entity_refs",
       "read_by": "ai website",
       "v1_paths": "sentence_plan[].entity_refs",
-      "v2_home": "tokens[].node",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "names[].node",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -3298,8 +3358,8 @@
       "member": "SentenceToken.kind",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "sentence_plan[text!=].kind",
-      "v2_home": "tokens[].kind",
-      "v2_path": "parts[].tokens[].kind"
+      "v2_home": "tokens[].kind; an asked measure the part's sentence does not state (a candidates part's heading or the measure a no-data part's reading stands in for): names[].kind",
+      "v2_path": "parts[].tokens[].kind | parts[].names[].kind"
     },
     {
       "blocked": "",
@@ -3320,8 +3380,8 @@
       "member": "SentenceToken.role",
       "read_by": "ai sdk-python website",
       "v1_paths": "sentence_plan[text!=].role",
-      "v2_home": "tokens[].kind",
-      "v2_path": "parts[].tokens[].kind"
+      "v2_home": "tokens[].kind; a role the sentence leaves out: names[].kind",
+      "v2_path": "parts[].tokens[].kind | parts[].names[].kind"
     },
     {
       "blocked": "",
@@ -3496,8 +3556,8 @@
       "member": "Shape.label",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.shape.label",
-      "v2_home": "parts[].tokens (kind measure).text",
-      "v2_path": "parts[].tokens[kind=measure].node"
+      "v2_home": "parts[].names (kind measure).label",
+      "v2_path": "parts[].names[kind=measure].node"
     },
     {
       "blocked": "",
@@ -3529,8 +3589,8 @@
       "member": "Slot.binding",
       "read_by": "ai website",
       "v1_paths": "event:sentence:slots[].binding",
-      "v2_home": "parts[].tokens[].node; route 6 GET /v2/datasets/{id}: definition.shape.slots",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "parts[].names[].node; route 6 GET /v2/datasets/{id}: definition.shape.slots",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "",
@@ -3650,8 +3710,8 @@
       "member": "SlotValue.ref",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "event:slot_options:options[].value.ref",
-      "v2_home": "tokens[].node",
-      "v2_path": "parts[].tokens[].node"
+      "v2_home": "names[].node",
+      "v2_path": "parts[].names[].node"
     },
     {
       "blocked": "step 4 route 6",

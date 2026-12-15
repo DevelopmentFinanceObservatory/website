@@ -24,6 +24,46 @@
         "count": 1,
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Ghana",
+          "node": "country/GHA",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "external debt service",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "all creditors",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1970 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        }
+      ],
       "question": "external debt service",
       "sentence": "Ghana's external debt service owed to all creditors, 1970 to 2024. Current US dollars · World Bank International Debt Statistics (IDS).",
       "status": "definite",

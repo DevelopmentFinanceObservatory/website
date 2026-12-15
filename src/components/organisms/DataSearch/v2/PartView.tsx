@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import styles from '../DataSearch.module.scss';
 import DepartureList, { type DepartureItem } from '../DepartureList';
+import { usePlaceCatalogue } from '../SearchAnswer';
 import {
     NoFilterMatch,
     OptionFilterBar,
@@ -19,13 +20,15 @@ import { useIsPhone } from '@/hooks/useMediaQuery';
 import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
 import type { EditKind } from '@/lib/search/searchEvents';
 import type { PartAction, PreviewRows, RowPage, RunFailure } from '@/lib/search/v2/run';
-import type { Part, SpecId, Token } from '@/lib/search/v2/types';
+import type { Part, SpecId, Token, TokenSegment } from '@/lib/search/v2/types';
 import { type ReadOptions, useOptionPicker } from '@/lib/search/v2/useOptionPicker';
 import {
     alsoAvailable,
     type Callout,
+    type CalloutCatalogue,
     candidateCards,
     type CandidateCard,
+    editKindOf,
     looseMatch,
     measureMenu,
     noDataCallout,
@@ -37,6 +40,7 @@ import {
     previewView,
     type ScopeAxis,
     scopeOptions,
+    sentenceBlocks,
     type ViewAction,
     type ViewEntry,
     whyRows,
@@ -66,20 +70,17 @@ const MenuHeading = ({ children }: { children: string }) => (
     <p className={styles.slotMenuTitle}>{children}</p>
 );
 
-/** The measure token's menu: the other measures, the related ones under
- *  their group's title, and the nearest readings with data. */
+/** The measure token's menu: the other measures and the nearest readings
+ *  with data. The related measures are under "Also available". */
 const MeasureMenu = ({ part, label, onAct }: { part: Part; label: string; onAct: ActV2 }) => {
     const menu = measureMenu(part);
-    const empty =
-        menu.measures.length === 0 && menu.related.length === 0 && menu.nearest.length === 0;
+    const empty = menu.measures.length === 0 && menu.nearest.length === 0;
 
     if (empty) return <span>{label}</span>;
 
     return (
         <SlotMenu label={label} title="Measure" ariaLabel={`Measure: ${label}`}>
             <EntryRows entries={menu.measures} editKind="measure" onAct={onAct} />
-            {menu.relatedTitle && <MenuHeading>{menu.relatedTitle}</MenuHeading>}
-            <EntryRows entries={menu.related} editKind="dataset" onAct={onAct} />
             {menu.nearest.length > 0 && <MenuHeading>Nearest with data</MenuHeading>}
             <EntryRows entries={menu.nearest} editKind="dataset" onAct={onAct} />
         </SlotMenu>
@@ -259,56 +260,179 @@ const tokenAxis = (token: Token, axes: ScopeAxis[]): ScopeAxis | null => {
     return about ? (axes.find((axis) => axis.axis === about) ?? null) : null;
 };
 
-/** The part's sentence, its measure token, role tokens and scope tokens as
- *  menus. A role token's picker needs the part's dataset, so only a
- *  definite part has one. */
-const PartSentence = ({
+/** One run of the sentence's tokens: the measure token, role tokens and
+ *  scope tokens as menus, any other token as its words. A role token's
+ *  picker needs the part's dataset, so only a definite part has one. */
+const TokenRun = ({
     part,
+    tokens,
+    axes,
     options,
     onAct,
 }: {
     part: Part;
+    tokens: Token[];
+    axes: ScopeAxis[];
+    options: ReadOptions;
+    onAct: ActV2;
+}) =>
+    tokens.map((token, index) => {
+        const axis = tokenAxis(token, axes);
+        const role = pickerRole(token);
+
+        if (token.kind === 'measure' && part.status === 'definite') {
+            return <MeasureMenu key={index} part={part} label={token.text} onAct={onAct} />;
+        }
+
+        if (role && part.status === 'definite') {
+            return (
+                <RolePicker
+                    key={index}
+                    part={part}
+                    dataset={part.dataset.id}
+                    role={role}
+                    token={token}
+                    seed={axis}
+                    options={options}
+                    onAct={onAct}
+                />
+            );
+        }
+
+        if (axis) {
+            return <ScopeMenu key={index} axis={axis} label={token.text} onAct={onAct} />;
+        }
+
+        return <span key={index}>{token.text}</span>;
+    });
+
+/** The class each segment's block takes: the heading is the part's <h2>. */
+const SEGMENT_CLASS: Record<Exclude<TokenSegment, 'heading'>, string | undefined> = {
+    coverage: styles.coverageLead,
+    byline: styles.byline,
+    departure: styles.byline,
+    assumption: styles.assumptions,
+};
+
+/**
+ * The part's sentence, drawn from its tokens alone: each run of one segment
+ * (sentenceBlocks) as a block, the heading as the part's <h2> after the
+ * part's question when the answer has several, the coverage, byline,
+ * departure and assumption runs each as a paragraph in sentence order. A
+ * part with no tokens shows its sentence, else its question, as the
+ * heading.
+ */
+const PartSentence = ({
+    part,
+    prefix,
+    options,
+    onAct,
+}: {
+    part: Part;
+    prefix: string | null;
     options: ReadOptions;
     onAct: ActV2;
 }) => {
-    const tokens = part.tokens ?? [];
+    const blocks = sentenceBlocks(part);
     const axes = scopeOptions(part);
+    const lead = prefix && `${prefix}: `;
 
-    if (tokens.length === 0) return <>{part.sentence ?? part.question}</>;
+    if (blocks.length === 0) {
+        return (
+            <h2 className={styles.sentence}>
+                {lead}
+                {part.sentence ?? part.question}
+            </h2>
+        );
+    }
+
+    const firstHeading = blocks.findIndex((block) => block.segment === 'heading');
+
+    return blocks.map((block, index) => {
+        const run = (
+            <TokenRun
+                part={part}
+                tokens={block.tokens}
+                axes={axes}
+                options={options}
+                onAct={onAct}
+            />
+        );
+
+        if (block.segment === 'heading') {
+            return (
+                <h2 key={index} className={styles.sentence} data-segment="heading">
+                    {index === firstHeading && lead}
+                    {run}
+                </h2>
+            );
+        }
+
+        return (
+            <p key={index} className={SEGMENT_CLASS[block.segment]} data-segment={block.segment}>
+                {run}
+            </p>
+        );
+    });
+};
+
+/** A catalogue question's callout: what DFO holds, at the place the
+ *  refusal names (its catalogue read on the client, as the v1 starting
+ *  point reads `?place=`), with each example as a question to ask, and a
+ *  link to every source. */
+const CatalogueCallout = ({
+    catalogue,
+    detail,
+    next,
+    onAct,
+}: {
+    catalogue: CalloutCatalogue;
+    detail: string | null;
+    next: React.ReactNode;
+    onAct: ActV2;
+}) => {
+    const { placeCatalogue, pending } = usePlaceCatalogue(catalogue.place);
+    const asks = (placeCatalogue?.examples ?? []).map((example) => ({
+        text: example.text,
+        action: { kind: 'ask', request: { question: example.text } } satisfies ViewAction,
+    }));
 
     return (
-        <>
-            {tokens.map((token, index) => {
-                const text = token.text ?? '';
-                const axis = tokenAxis(token, axes);
-                const role = pickerRole(token);
-
-                if (token.kind === 'measure' && part.status === 'definite') {
-                    return <MeasureMenu key={index} part={part} label={text} onAct={onAct} />;
-                }
-
-                if (role && part.status === 'definite') {
-                    return (
-                        <RolePicker
-                            key={index}
-                            part={part}
-                            dataset={part.dataset.id}
-                            role={role}
-                            token={token}
-                            seed={axis}
-                            options={options}
-                            onAct={onAct}
-                        />
-                    );
-                }
-
-                if (axis) {
-                    return <ScopeMenu key={index} axis={axis} label={text} onAct={onAct} />;
-                }
-
-                return <span key={index}>{text}</span>;
-            })}
-        </>
+        <div className={styles.callout} data-place={catalogue.place ?? undefined}>
+            <p className={styles.calloutTitle}>
+                {catalogue.place ? 'Here is what DFO holds there' : 'Here is what DFO holds'}
+            </p>
+            {detail && <p className={styles.calloutText}>{detail}</p>}
+            {pending && (
+                <p className={styles.stepsLine} aria-live="polite">
+                    Reading the catalogue…
+                </p>
+            )}
+            {asks.length > 0 && (
+                <div className={styles.cards}>
+                    {asks.map(({ text, action }, index) => (
+                        <button
+                            key={text}
+                            type="button"
+                            className={styles.card}
+                            style={{ '--i': index } as React.CSSProperties}
+                            onClick={() => onAct(action, editKindOf(action))}
+                        >
+                            <span className={styles.cardTitle}>{text}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
+            {next}
+            <Button
+                variant="plain"
+                icon="arrow"
+                className={styles.quietAction}
+                href="/data/sources"
+            >
+                See every source
+            </Button>
+        </div>
     );
 };
 
@@ -323,7 +447,7 @@ export const RefusalCallout = ({
     onAct: ActV2;
     onStudio?: () => void;
 }) => {
-    const cards = (entries: ViewEntry[], editKind: EditKind) => (
+    const cards = (entries: ViewEntry[]) => (
         <div className={styles.cards}>
             {entries.map((entry, index) => (
                 <button
@@ -331,7 +455,7 @@ export const RefusalCallout = ({
                     type="button"
                     className={styles.card}
                     style={{ '--i': index } as React.CSSProperties}
-                    onClick={() => onAct(entry.action, editKind)}
+                    onClick={() => onAct(entry.action, editKindOf(entry.action))}
                 >
                     <span className={styles.cardTitle}>{entry.label}</span>
                     {entry.detail && <span className={styles.cardMeta}>{entry.detail}</span>}
@@ -344,7 +468,7 @@ export const RefusalCallout = ({
         return (
             <div className={styles.cardsBlock}>
                 <p className={styles.cardsTitle}>Choose a Match</p>
-                {cards(callout.changes, 'parsed')}
+                {cards(callout.changes)}
             </div>
         );
     }
@@ -354,7 +478,7 @@ export const RefusalCallout = ({
             <div className={styles.callout}>
                 <p className={styles.calloutTitle}>Close, but not quite…</p>
                 {callout.detail && <p className={styles.calloutText}>{callout.detail}</p>}
-                {cards(callout.changes, 'parsed')}
+                {cards(callout.changes)}
             </div>
         );
     }
@@ -368,8 +492,19 @@ export const RefusalCallout = ({
                         : 'Other datasets have data for this'}
                 </p>
                 {callout.detail && <p className={styles.calloutText}>{callout.detail}</p>}
-                {cards([...callout.readings, ...callout.next], 'dataset')}
+                {cards([...callout.readings, ...callout.next])}
             </div>
+        );
+    }
+
+    if (callout.kind === 'catalogue' && callout.catalogue) {
+        return (
+            <CatalogueCallout
+                catalogue={callout.catalogue}
+                detail={callout.detail}
+                next={callout.next.length > 0 ? cards(callout.next) : null}
+                onAct={onAct}
+            />
         );
     }
 
@@ -377,7 +512,7 @@ export const RefusalCallout = ({
         <div className={styles.callout}>
             <p className={styles.calloutTitle}>This needs more than a dataset query…</p>
             {callout.detail && <p className={styles.calloutText}>{callout.detail}</p>}
-            {callout.next.length > 0 && cards(callout.next, 'dataset')}
+            {callout.next.length > 0 && cards(callout.next)}
             {onStudio && (
                 <Button icon="arrow" wide onClick={onStudio}>
                     Open Studio
@@ -642,6 +777,7 @@ export const PartView = ({
 }) => {
     const value = part.status === 'definite' ? previewView(part.preview) : null;
     const also = alsoAvailable(part);
+    const { relatedTitle } = measureMenu(part);
     const callout = noDataCallout(part);
     const candidates = candidateCards(part);
     const loose = looseMatch(part);
@@ -654,7 +790,11 @@ export const PartView = ({
             prefix,
             text: line.text,
             action: lineAction
-                ? { label: 'Change', run: () => onAct(lineAction, 'parsed'), studio: false }
+                ? {
+                      label: 'Change',
+                      run: () => onAct(lineAction, editKindOf(lineAction)),
+                      studio: false,
+                  }
                 : null,
         };
     });
@@ -662,10 +802,7 @@ export const PartView = ({
     return (
         <article data-part={part.index} data-status={part.status}>
             {loose && <p className={styles.closestLead}>Closest match</p>}
-            <h2 className={styles.sentence}>
-                {prefix && `${prefix}: `}
-                <PartSentence part={part} options={options} onAct={onAct} />
-            </h2>
+            <PartSentence part={part} prefix={prefix} options={options} onAct={onAct} />
             {note && (
                 <p className={styles.stepsLine} role="status">
                     {note}
@@ -684,7 +821,18 @@ export const PartView = ({
             )}
             {also.length > 0 && (
                 <SlotMenu label="Also available" title="Also available" ariaLabel="Also available">
-                    <EntryRows entries={also} editKind="dataset" onAct={onAct} />
+                    {relatedTitle && <MenuHeading>{relatedTitle}</MenuHeading>}
+                    {also.map((entry) => (
+                        <DropdownMenu.Item
+                            key={entry.key}
+                            asChild
+                            onSelect={() => onAct(entry.action, editKindOf(entry.action))}
+                        >
+                            <OptionRow meta={entry.meta} detail={entry.detail}>
+                                {entry.label}
+                            </OptionRow>
+                        </DropdownMenu.Item>
+                    ))}
                 </SlotMenu>
             )}
             <DepartureList items={why} />

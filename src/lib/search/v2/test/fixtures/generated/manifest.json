@@ -2,7 +2,7 @@
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "website",
-  "contract_sha256": "1599c8141f536179c35ee9995b4248f24b996f5ac5de8e032b6a398066ed887c",
+  "contract_sha256": "9601baad55d2156425763715670eed240d2b6153f5742abac1037a75d24cc43d",
   "counts": {
     "valid": 41
   },
@@ -900,8 +900,14 @@
       "not_evidenced": 10
     },
     "ResolvedFacet.basis": {
-      "different": 0,
-      "equal": 27,
+      "different": 4,
+      "different_pairs": [
+        "definite-single.definiteSingle.json",
+        "index.definiteSingle.json",
+        "index.twoPartAmbiguous.json",
+        "two-part-ambiguous.twoPartAmbiguous.json"
+      ],
+      "equal": 23,
       "not_evidenced": 10
     },
     "ResolvedFacet.currency": {
@@ -1487,7 +1493,7 @@
       "v1_present": 0
     }
   },
-  "format": 2,
+  "format": 3,
   "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
   "route_auto": 0.6,
   "route_offer": 0.3,
@@ -1825,40 +1831,5 @@
       "v2": "world-bank-ambiguous.worldBankAmbiguous.json"
     }
   ],
-  "surfaces": {
-    "ai_digest": {
-      "different": 1,
-      "different_pairs": [
-        "served-options.servedAidSector.json"
-      ],
-      "equal": 30,
-      "not_evidenced": 6
-    },
-    "also_available": {
-      "different": 0,
-      "equal": 12,
-      "not_evidenced": 25
-    },
-    "measure_menu": {
-      "different": 0,
-      "equal": 13,
-      "not_evidenced": 24
-    },
-    "no_data_callout": {
-      "different": 0,
-      "equal": 6,
-      "not_evidenced": 31
-    },
-    "why_panel": {
-      "different": 3,
-      "different_pairs": [
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "index.crsHierarchicalPurpose.json",
-        "served-options.servedAidSector.json"
-      ],
-      "equal": 26,
-      "not_evidenced": 8
-    }
-  },
   "unrecorded": 4
 }

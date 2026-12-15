@@ -3,6 +3,7 @@
   "parts": [
     {
       "index": 0,
+      "names": [],
       "question": "ODA",
       "refusal": {
         "action": "fix",

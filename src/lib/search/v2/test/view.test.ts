@@ -5,23 +5,24 @@
  * fits the contract (a dataset id as `SpecId`, an edit as `Edit`, an ask as
  * `AnswerRequest`).
  *
- * Tier 2: for each fixture part, the keys a surface offers in v2 equal the
- * keys the v1 view offers for the v1 envelope the manifest names. The keys
- * are the ones apis's `offered_sets` defines for the four surfaces this site
- * reads (`scripts/consumer_equality.py`, `scripts/consumer_equality_register.csv`):
+ * Tier 2: for each recorded fixture part, the keys each of the four
+ * surfaces apis's `equality.json` names for this site offers in v2, read
+ * from the functions that render it, against the keys the v1 view offers for
+ * the v1 envelope the manifest names:
  *
- * - measure_menu: ("measure", dataset id), first 3
- * - also_available: ("related", dataset id), first 5
- * - no_data_callout: ("refusal", code), then ("nearest", id) and ("alternate", id)
- * - why_panel: ("node", token node), ("assumption", code), ("departure", code),
- *   ("source", option node)
+ * - measure_menu: `measure:<dataset id>` of measureMenu's other measures
+ * - also_available: `related:<dataset id>` of alsoAvailable's related
+ *   measures
+ * - no_data_callout: `refusal:<code>`, then `nearest:<id>` and
+ *   `alternate:<id>` of noDataCallout's readings
+ * - why_panel: `node:<dcid>` of whyRows' named nodes, `assumption:<code>`
+ *   and `departure:<code>` of its lines, and `source:<node>` of the source
+ *   options scopeOptions lists
  *
- * The differences this test finds on each surface equal, key for key, the
- * ones apis approved and recorded for that surface in `equality.json`; an
- * unrecorded difference fails, and so does a recorded one that no longer
- * occurs. Hand-written fixtures (`recorded: false` in the manifest) are not
- * judged. Counts per surface in the manifest's `surfaces` for this consumer
- * are compared with this test's own.
+ * Every key one side offers and the other does not must be one
+ * `equality.json`'s `may_differ` licenses for that fixture, part, surface
+ * and side. Hand-written fixtures (`recorded: false` in the manifest) are
+ * not judged.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- the v1 side reads the flat spec shape normalizeResponse returns, as v1 view.ts does */
 import assert from 'node:assert/strict';
@@ -33,47 +34,39 @@ import { pathToFileURL } from 'node:url';
 import { measureAlternatives, relatedMeasures } from '../../measureMenu.ts';
 import { normalizeResponse } from '../../searchClient.ts';
 import { partSourceRows } from '../../sources.ts';
-import type { AlternativeScope, Answer, AnswerRequest, Part, Refusal } from '../types.ts';
+import type { Answer, AnswerRequest, Edit, Part, Refusal } from '../types.ts';
 import {
     alsoAvailable,
     answerCallout,
     candidateCards,
+    editKindOf,
     looseMatch,
     measureMenu,
     noDataCallout,
-    partAlternatives,
     pickerCurrent,
     pickerOptions,
     previewTable,
     previewView,
     scopeOptions,
+    sentenceBlocks,
     whyRows,
     type Callout,
     type ViewAction,
+    type ViewEntry,
 } from '../view.ts';
 import { generatedAnswers } from './fixtureTypes.ts';
 import { assertSchema } from './runFixtures.ts';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const REPO_ROOT = path.resolve(HERE, '../../../../..');
-type Tally = { equal: number; different: number; not_evidenced: number };
 
 const manifest = JSON.parse(
     readFileSync(path.join(HERE, 'fixtures', 'generated', 'manifest.json'), 'utf8'),
 ) as {
     rows: { source: string; pointer: string; status: string; v2?: string; recorded?: boolean }[];
-    surfaces: Record<string, Tally>;
 };
 
-type EqualityItem =
-    | { kind: 'row'; name: string; part: number | null; entry: string }
-    | {
-          kind: 'surface';
-          name: string;
-          part: number;
-          v1_only: Record<string, string>;
-          v2_only: Record<string, string>;
-      };
+type Licence = { v1_only: Record<string, string>; v2_only: Record<string, string> };
 
 const equality = JSON.parse(
     readFileSync(path.join(HERE, 'fixtures', 'generated', 'equality.json'), 'utf8'),
@@ -81,7 +74,7 @@ const equality = JSON.parse(
     format: number;
     consumer: string;
     entries: Record<string, string>;
-    differences: Record<string, EqualityItem[]>;
+    may_differ: Record<string, Partial<Record<string, Licence>>[]>;
 };
 
 const answers = generatedAnswers as Record<string, Answer>;
@@ -381,44 +374,38 @@ type Offered = Record<Surface, string[]>;
 
 const datasetKey = (kind: string, id: string | undefined) => (id ? [`${kind}:${id}`] : []);
 
+/** An entry's key as `<relation>:<dataset id>`, for an entry that picks a
+ *  dataset. */
+const entryKey = (entry: ViewEntry): string[] =>
+    entry.action.kind === 'dataset' && entry.relation
+        ? [`${entry.relation}:${entry.action.dataset}`]
+        : [];
+
+/** The keys each surface offers for a v2 part, read from what the page
+ *  renders: the measure menu's other measures (measureMenu), the related
+ *  measures under Also available (alsoAvailable), the no-data callout's
+ *  refusal and readings (noDataCallout), and the Why panel's named nodes and
+ *  assumption and departure codes (whyRows) with the source options the
+ *  source menu lists (scopeOptions). */
 const v2Offered = (part: Part): Offered => {
-    const menu = measureMenu(part);
     const callout = noDataCallout(part);
-    const nearest = new Set(menu.nearest.map((entry) => entry.key));
-    const scope = partAlternatives(part).filter(
-        (alternative): alternative is AlternativeScope =>
-            alternative.relation === 'scope' && alternative.axis === 'source',
-    );
-    const ids = (entries: { key: string }[], kind: string) =>
-        entries.map((entry) => `${kind}:${entry.key.replace(/^dataset:/, '')}`);
+    const sources = scopeOptions(part).find(({ axis }) => axis === 'source')?.options ?? [];
+    const rows = whyRows(part);
 
     return {
-        measure_menu: ids(menu.measures, 'measure').slice(0, 3),
-        also_available: ids(menu.related, 'related').slice(0, 5),
+        measure_menu: measureMenu(part).measures.flatMap(entryKey),
+        also_available: alsoAvailable(part)
+            .filter((entry) => entry.relation === 'related')
+            .flatMap(entryKey),
         no_data_callout: callout
-            ? [
-                  `refusal:${callout.code}`,
-                  ...ids(menu.nearest, 'nearest'),
-                  ...ids(
-                      callout.readings.filter((entry) => !nearest.has(entry.key)),
-                      'alternate',
-                  ),
-              ]
-            : ids(menu.nearest, 'nearest'),
+            ? [`refusal:${callout.code}`, ...callout.readings.flatMap(entryKey)]
+            : [],
         why_panel: [
-            ...new Set(
-                [
-                    ...(part.tokens ?? []).flatMap((token) =>
-                        token.node ? [`node:${token.node}`] : [],
-                    ),
-                    ...whyRows(part)
-                        .filter((line) => line.kind === 'assumption' || line.kind === 'departure')
-                        .map((line) => `${line.kind}:${line.code}`),
-                    ...scope.flatMap((alternative) =>
-                        alternative.node ? [`source:${alternative.node}`] : [],
-                    ),
-                ].toSorted(),
-            ),
+            ...rows.flatMap((line) => line.nodes.map((node) => `node:${node}`)),
+            ...rows
+                .filter((line) => line.kind === 'assumption' || line.kind === 'departure')
+                .map((line) => `${line.kind}:${line.code}`),
+            ...sources.flatMap((option) => (option.node ? [`source:${option.node}`] : [])),
         ],
     };
 };
@@ -479,18 +466,12 @@ const v1Offered = (part: any, raw: any): Offered => {
             ...datasetKey('alternate', specId(noData?.alternate_match)),
         ],
         why_panel: [
-            ...new Set(
-                [
-                    ...v1Nodes(raw),
-                    ...(part.assumptions ?? []).map((a: any) => `assumption:${a.kind}`),
-                    ...(part.departures ?? []).map((d: any) => `departure:${d.code}`),
-                    ...(sources
-                        ? partSourceRows(sources).flatMap((row) =>
-                              row.key ? [`source:${row.key}`] : [],
-                          )
-                        : []),
-                ].toSorted(),
-            ),
+            ...v1Nodes(raw),
+            ...(part.assumptions ?? []).map((a: any) => `assumption:${a.kind}`),
+            ...(part.departures ?? []).map((d: any) => `departure:${d.code}`),
+            ...(sources
+                ? partSourceRows(sources).flatMap((row) => (row.key ? [`source:${row.key}`] : []))
+                : []),
         ],
     };
 };
@@ -504,37 +485,17 @@ const atPointer = (document: unknown, pointer: string): unknown =>
             document,
         );
 
-type Difference = { fixture: string; part: number; onlyV1: string[]; onlyV2: string[] };
+/** The keys `surface` may offer on one side only for part `part` of
+ *  `fixture`, as apis licensed them. */
+const licensed = (fixture: string, part: number, surface: Surface) =>
+    equality.may_differ[fixture]?.[part]?.[surface] ?? { v1_only: {}, v2_only: {} };
 
-/** The differences apis recorded on `surface`, each approved by an entry. */
-const recordedDifferences = (surface: Surface): Difference[] =>
-    Object.entries(equality.differences).flatMap(([fixture, items]) =>
-        items.flatMap((item) =>
-            item.kind === 'surface' && item.name === surface
-                ? [
-                      {
-                          fixture,
-                          part: item.part,
-                          onlyV1: Object.keys(item.v1_only),
-                          onlyV2: Object.keys(item.v2_only),
-                      },
-                  ]
-                : [],
-        ),
-    );
+type Unlicensed = { fixture: string; part: number; surface: Surface; side: string; key: string };
 
-const sortedDifferences = (differences: Difference[]) =>
-    differences
-        .map((d) => ({ ...d, onlyV1: d.onlyV1.toSorted(), onlyV2: d.onlyV2.toSorted() }))
-        .toSorted((a, b) => a.fixture.localeCompare(b.fixture) || a.part - b.part);
-
-const found = new Map<Surface, Difference[]>(SURFACES.map((s) => [s, []]));
-const tally = new Map<Surface, Tally>(
-    SURFACES.map((s) => [s, { equal: 0, different: 0, not_evidenced: 0 }]),
-);
-const v1Total = new Map<Surface, number>(SURFACES.map((s) => [s, 0]));
+const unlicensed: Unlicensed[] = [];
 const modules = new Map<string, Record<string, unknown>>();
 let compared = 0;
+let differing = 0;
 
 for (const row of manifest.rows) {
     if (row.status !== 'valid' || !row.v2 || row.recorded === false) continue;
@@ -562,90 +523,70 @@ for (const row of manifest.rows) {
         const ours = v2Part ? v2Offered(v2Part) : empty;
 
         for (const surface of SURFACES) {
-            const a = theirs[surface];
-            const b = ours[surface];
-            const counts = tally.get(surface) as Tally;
-            const ordered = surface !== 'why_panel';
-            const same = ordered
-                ? a.length === b.length && a.every((key, i) => key === b[i])
-                : a.length === b.length && a.toSorted().every((key, i) => key === b.toSorted()[i]);
+            const a = new Set(theirs[surface]);
+            const b = new Set(ours[surface]);
+            const allowed = licensed(row.v2, index, surface);
+            const sides = [
+                ['v1_only', [...a].filter((key) => !b.has(key)), allowed.v1_only],
+                ['v2_only', [...b].filter((key) => !a.has(key)), allowed.v2_only],
+            ] as const;
 
-            v1Total.set(surface, (v1Total.get(surface) ?? 0) + a.length);
+            if (sides.some(([, keys]) => keys.length > 0)) differing += 1;
 
-            if (a.length === 0 && b.length === 0) counts.not_evidenced += 1;
-            else if (same) counts.equal += 1;
-            else {
-                counts.different += 1;
-                found.get(surface)?.push({
-                    fixture: row.v2,
-                    part: index,
-                    onlyV1: a.filter((key) => !b.includes(key)),
-                    onlyV2: b.filter((key) => !a.includes(key)),
-                });
+            for (const [side, keys, entries] of sides) {
+                for (const key of keys) {
+                    if (!(key in entries)) {
+                        unlicensed.push({ fixture: row.v2, part: index, surface, side, key });
+                    }
+                }
             }
         }
     }
 }
 
-for (const surface of SURFACES) {
-    test(`${surface} differs from the v1 view exactly as equality.json records`, (t) => {
-        const differences = found.get(surface) ?? [];
+test('every key a surface offers on one side only is one equality.json licenses there', (t) => {
+    t.diagnostic(`${compared} fixtures compared, ${differing} part surfaces differ`);
+    assert.ok(compared > 0);
+    assert.deepEqual(unlicensed, []);
+});
 
-        for (const d of differences) {
-            t.diagnostic(
-                `${d.fixture} part ${d.part}: only v1 [${d.onlyV1.join(', ')}] only v2 [${d.onlyV2.join(', ')}]`,
-            );
-        }
-
-        t.diagnostic(`${v1Total.get(surface)} v1 keys across ${compared} fixtures`);
-        t.diagnostic(`counts ${JSON.stringify(tally.get(surface))}`);
-        assert.ok(compared > 0);
-        assert.deepEqual(
-            sortedDifferences(differences),
-            sortedDifferences(recordedDifferences(surface)),
-        );
-    });
-}
-
-test("equality.json is the website's, and an entry approves every recorded difference", () => {
-    assert.equal(equality.format, 2);
+test("equality.json is the website's, and an entry licenses every key it lists", () => {
+    assert.equal(equality.format, 3);
     assert.equal(equality.consumer, 'website');
 
-    for (const [fixture, items] of Object.entries(equality.differences)) {
-        for (const item of items) {
-            const entries =
-                item.kind === 'row'
-                    ? [item.entry]
-                    : [...Object.values(item.v1_only), ...Object.values(item.v2_only)];
+    for (const [fixture, parts] of Object.entries(equality.may_differ)) {
+        for (const surfaces of parts) {
+            for (const [surface, sides] of Object.entries(surfaces)) {
+                assert.ok((SURFACES as readonly string[]).includes(surface), surface);
+                assert.ok(sides, `${fixture} ${surface}`);
 
-            for (const entry of entries) {
-                assert.ok(entry in equality.entries, `${fixture} ${item.name}: no entry ${entry}`);
+                for (const entry of [
+                    ...Object.values(sides.v1_only),
+                    ...Object.values(sides.v2_only),
+                ]) {
+                    assert.ok(
+                        entry in equality.entries,
+                        `${fixture} ${surface}: no entry ${entry}`,
+                    );
+                }
             }
         }
     }
 });
 
-test('the surface counts equal the manifest counts for this consumer', () => {
-    for (const surface of SURFACES) {
-        const { equal, different, not_evidenced } = manifest.surfaces[surface] as Tally;
-
-        assert.deepEqual(
-            tally.get(surface),
-            { equal, different, not_evidenced },
-            `${surface} counts differ from the manifest`,
-        );
-    }
-});
-
-test("a picker's current options are the edited part's bound roles, else the token's node", () => {
+test("a picker's current options are the part's names of the role, else the token's node", () => {
     const part: Part = {
         index: 0,
         status: 'definite',
         sentence: 's',
         dataset: { id: 'spec_a' },
-        edit: { base: 'spec_base', set: { roles: { recipient: ['country/KEN', 'country/UGA'] } } },
+        names: [
+            { kind: 'recipient', node: 'country/KEN', label: 'Kenya', role: 'asked' },
+            { kind: 'recipient', node: 'country/UGA', label: 'Uganda', role: 'asked' },
+            { kind: 'source', node: 'country/GTM', label: 'G', role: 'served' },
+        ],
     };
-    const groupless = { kind: 'recipient', text: 'Kenya and Uganda' };
+    const groupless = { kind: 'recipient', text: 'Kenya and Uganda', segment: 'heading' as const };
     const items = ['country/GTM', 'country/KEN', 'country/UGA'].map((id) => ({ id, label: id }));
 
     assert.deepEqual(
@@ -658,9 +599,167 @@ test("a picker's current options are the edited part's bound roles, else the tok
             ['recipient:country/GTM', false],
         ],
     );
-    assert.deepEqual(pickerCurrent(part, 'provider', { kind: 'provider', node: 'country/FRA' }), [
-        'country/FRA',
-    ]);
+    assert.deepEqual(
+        pickerCurrent(part, 'provider', {
+            kind: 'provider',
+            text: 'France',
+            node: 'country/FRA',
+            segment: 'heading',
+        }),
+        ['country/FRA'],
+    );
+});
+
+test('the sentence draws each run of one segment as a block, and only its tokens', () => {
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        dataset: { id: SPEC_B },
+        sentence: '2 of 2 parts. ODA to Kenya. 2022, USD, CRS. Assumed: every provider.',
+        tokens: [
+            { kind: 'text', text: '2 of 2 parts.', segment: 'coverage' },
+            { kind: 'text', text: ' ', segment: 'coverage' },
+            { kind: 'measure', text: 'ODA', segment: 'heading' },
+            { kind: 'text', text: ' to ', segment: 'heading' },
+            { kind: 'recipient', text: 'Kenya', node: 'country/KEN', segment: 'heading' },
+            { kind: 'text', text: '.', segment: 'heading' },
+            { kind: 'text', text: ' ', segment: 'byline' },
+            { kind: 'text', text: '2022, USD, ', segment: 'byline' },
+            { kind: 'source', text: 'CRS', segment: 'byline' },
+            { kind: 'text', text: '.', segment: 'byline' },
+            { kind: 'text', text: ' Assumed: every provider.', segment: 'assumption' },
+        ],
+    };
+
+    assert.deepEqual(
+        sentenceBlocks(part).map((block) => [
+            block.segment,
+            block.tokens.map((token) => token.text).join(''),
+        ]),
+        [
+            ['coverage', '2 of 2 parts.'],
+            ['heading', 'ODA to Kenya.'],
+            ['byline', '2022, USD, CRS.'],
+            ['assumption', ' Assumed: every provider.'],
+        ],
+    );
+    assert.deepEqual(sentenceBlocks({ ...part, tokens: [] }), []);
+});
+
+test("every fixture part's sentence blocks draw every token's words, and nothing else", () => {
+    const words = (texts: string[]) => texts.join('').split(/\s+/).filter(Boolean);
+    const segments = new Set<string>();
+    let parts = 0;
+
+    for (const [name, answer] of Object.entries(answers)) {
+        for (const part of answer.parts) {
+            if (!part.tokens?.length) continue;
+
+            const blocks = sentenceBlocks(part);
+            const drawn = blocks.map((block) => block.tokens.map((token) => token.text).join(''));
+
+            blocks.forEach((block) => segments.add(block.segment));
+            assert.deepEqual(
+                words(drawn.map((text) => ` ${text} `)),
+                words(part.tokens.map((token) => token.text)),
+                name,
+            );
+            parts += 1;
+        }
+    }
+
+    assert.ok(parts > 0, 'no fixture part has tokens');
+    assert.deepEqual([...segments].toSorted(), ['assumption', 'byline', 'departure', 'heading']);
+});
+
+test('the Why panel lists the names by role, then the publisher codes', () => {
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        dataset: { id: SPEC_B },
+        sentence: 's',
+        names: [
+            { kind: 'code', text: 'DT.ODA.ALLD.CD', exact: true },
+            { kind: 'source', node: 'dc/s/IATI', label: 'IATI', role: 'excluded' },
+            { kind: 'recipient', node: 'country/KEN', label: 'Kenya', role: 'asked' },
+            { kind: 'source', node: 'dc/s/CRS', label: 'CRS', role: 'served' },
+            { kind: 'source', node: 'dc/s/CRS', label: 'CRS', role: 'asked' },
+            { kind: 'provider', label: 'every provider', role: 'assumed' },
+            { kind: 'source', node: 'dc/s/DAC1', label: 'DAC1', role: 'provider_reported' },
+            { kind: 'code', text: 'X1', exact: false },
+        ],
+        assumptions: [{ code: 'open_role', about: 'origin:' }],
+    };
+    const rows = whyRows(part);
+
+    assert.deepEqual(
+        rows.map((row) => [row.kind, row.code, row.nodes, row.exact]),
+        [
+            ['name', 'asked', ['country/KEN', 'dc/s/CRS'], undefined],
+            ['name', 'served', ['dc/s/CRS'], undefined],
+            ['name', 'provider_reported', ['dc/s/DAC1'], undefined],
+            ['name', 'assumed', [], undefined],
+            ['name', 'excluded', ['dc/s/IATI'], undefined],
+            ['assumption', 'open_role', [], undefined],
+            ['code', 'DT.ODA.ALLD.CD', [], true],
+            ['code', 'X1', [], false],
+        ],
+    );
+});
+
+test('an action names its edit kind from what it changes, never as parsed words', () => {
+    const edit = (fields: Omit<Edit, 'base'>): ViewAction => ({
+        kind: 'edit',
+        edit: { base: SPEC_B, ...fields },
+    });
+    const cases: [ViewAction, string][] = [
+        [{ kind: 'dataset', dataset: SPEC_B }, 'dataset'],
+        [{ kind: 'ask', request: ASK }, 'pick'],
+        [edit({ set: { shape: { variable: 'Count_Person' } } }), 'measure'],
+        [edit({ set: { roles: { recipient: ['country/KEN'] } } }), 'entity'],
+        [edit({ clear: ['open_roles.provider'] }), 'entity'],
+        [edit({ set: { window: { kind: 'latest' } } }), 'window'],
+        [edit({ clear: ['facets.provenance'] }), 'facet'],
+        [edit({ set: { unit: { currency: 'EUR' } } }), 'slot'],
+    ];
+
+    assert.deepEqual(
+        cases.map(([action]) => editKindOf(action)),
+        cases.map(([, kind]) => kind),
+    );
+});
+
+test("a catalogue question's callout keeps the place its next reads, in place of Studio", () => {
+    const callout = answerCallout(answers['catalogue-kenya.catalogueKenya.json'] as Answer);
+
+    assert.equal(callout?.kind, 'catalogue');
+    assert.deepEqual(callout?.catalogue, { place: 'country/KEN' });
+    assert.equal(answerCallout({ refusal: refusal({ next: [] }) })?.kind, 'studio');
+    assert.deepEqual(
+        answerCallout({ refusal: refusal({ next: [{ method: 'GET', href: '/v2' }] }) })?.catalogue,
+        { place: null },
+    );
+});
+
+test('Also available lists the related measures before the alternates and scope options', () => {
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        dataset: { id: 'spec_a' },
+        sentence: 's',
+        alternatives: [
+            { relation: 'alternate', label: 'C', dataset: { id: SPEC_C } },
+            { relation: 'related', label: 'B', reason: 'Demographics', dataset: { id: SPEC_B } },
+        ],
+    };
+
+    assert.deepEqual(
+        alsoAvailable(part).map((entry) => [entry.relation, entry.key]),
+        [
+            ['related', `dataset:${SPEC_B}`],
+            ['alternate', `dataset:${SPEC_C}`],
+        ],
+    );
 });
 
 test('a preview table groups thousands in the value column only', () => {

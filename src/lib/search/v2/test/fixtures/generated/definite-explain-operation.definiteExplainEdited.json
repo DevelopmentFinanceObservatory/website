@@ -67,6 +67,26 @@
         "count": 1,
         "exact": false
       },
+      "names": [
+        {
+          "kind": "place",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "measure",
+          "label": "Total population",
+          "node": "count",
+          "role": "asked"
+        }
+      ],
       "question": "population",
       "sentence": "Kenya's total population in 2020. World Development Indicators.",
       "status": "definite",
@@ -81,24 +101,6 @@
           "kind": "text",
           "segment": "heading",
           "text": "Total population in Kenya in 2022, according to 4 sources."
-        },
-        {
-          "kind": "place",
-          "node": "country/KEN",
-          "origin": "asked",
-          "text": "Kenya"
-        },
-        {
-          "kind": "source",
-          "node": "dc/base/WorldDevelopmentIndicators",
-          "origin": "assumed",
-          "text": "World Development Indicators"
-        },
-        {
-          "kind": "measure",
-          "node": "count",
-          "origin": "asked",
-          "text": "Total population"
         }
       ]
     }

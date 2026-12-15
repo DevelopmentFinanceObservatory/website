@@ -20,7 +20,7 @@ import type { GraphRef } from '@/lib/search/types';
 
 /** One country's catalogue from `?place=`, and whether it is still on its
  *  way. No place reads nothing. */
-const usePlaceCatalogue = (place: string | null) => {
+export const usePlaceCatalogue = (place: string | null) => {
     const [loaded, setLoaded] = useState<{
         place: string;
         catalogue: PlaceCatalogue | null;
