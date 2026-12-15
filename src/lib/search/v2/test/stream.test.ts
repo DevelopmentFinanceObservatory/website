@@ -396,3 +396,36 @@ test('resolveStreamV2: a 2xx that is neither a stream nor JSON fails as not_a_st
         },
     );
 });
+
+for (const [name, status, contentType] of [
+    ['a problem body', 502, 'application/problem+json'],
+    ['a buffered answer', 200, 'application/json'],
+] as const) {
+    test(`resolveStreamV2: an abort while reading ${name} rejects with the abort`, async () => {
+        const controller = new AbortController();
+
+        await withFetch(
+            () => {
+                const response = new Response('{', {
+                    status,
+                    headers: { 'content-type': contentType },
+                });
+                response.json = async () => {
+                    controller.abort();
+                    throw new DOMException('The operation was aborted.', 'AbortError');
+                };
+                return response;
+            },
+            async () => {
+                await assert.rejects(
+                    resolveStreamV2({ question: 'aid to Kenya' }, { signal: controller.signal }),
+                    (error: unknown) => {
+                        assert.ok(!(error instanceof AnswerStreamError));
+                        assert.equal((error as DOMException).name, 'AbortError');
+                        return true;
+                    },
+                );
+            },
+        );
+    });
+}

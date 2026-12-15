@@ -6,11 +6,15 @@
  *   the edited dataset and answers it, 200 when already stored, 201 when new;
  * - route 7, `GET /v2/datasets/{id}/options?role=`, a page of a role's
  *   options, `page_token` naming the next page;
+ * - route 8, `POST /v2/datasets/{id}/versions` with `{}`, the version a
+ *   preview reads, waiting a few seconds for a stored one and never
+ *   following a build's job;
  * - route 11, `GET /v2/datasets/{id}/versions/{cv}/data?format=json`, a page
  *   of a version's rows.
  *
  * A non-2xx answer rejects with a DatasetsRequestError carrying the problem
- * the API sent, when it sent one.
+ * the API sent, when it sent one, and so does a 2xx body of the wrong shape,
+ * with no problem. An abort rejects with the signal's reason.
  *
  * No DOM or Node dependency, so `node --test` imports it directly.
  */
@@ -47,8 +51,49 @@ const isProblem = (value: unknown): value is Problem =>
     typeof (value as Record<string, unknown>).code === 'string' &&
     typeof (value as Record<string, unknown>).action === 'string';
 
-const readJson = async (response: Response, what: string): Promise<unknown> => {
-    const body: unknown = await response.json().catch(() => null);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isStoredDataset = (value: unknown): value is StoredDataset =>
+    isRecord(value) &&
+    (value.id === undefined || typeof value.id === 'string') &&
+    (value.sentence === undefined || typeof value.sentence === 'string');
+
+const isOptionPage = (value: unknown): value is OptionPage =>
+    isRecord(value) &&
+    Array.isArray(value.items) &&
+    value.items.every(
+        (item) => isRecord(item) && typeof item.id === 'string' && typeof item.label === 'string',
+    ) &&
+    (value.next_page_token === undefined || typeof value.next_page_token === 'string');
+
+const isRowPage = (value: unknown): value is RowPage =>
+    isRecord(value) &&
+    Array.isArray(value.items) &&
+    value.items.every(isRecord) &&
+    (value.next_page_token === undefined || typeof value.next_page_token === 'string');
+
+/** The members of route 8's version facts a preview reads. */
+export type PreviewVersion = { id: string; dataset?: SpecId };
+
+const isPreviewVersion = (value: unknown): value is PreviewVersion =>
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    value.id !== '' &&
+    (value.dataset === undefined || typeof value.dataset === 'string');
+
+/** `response`'s body as `T`, or a DatasetsRequestError: with the problem
+ *  for a non-2xx answer, and with none for a 2xx body `isShape` rejects. */
+const readJson = async <T>(
+    response: Response,
+    what: string,
+    isShape: (value: unknown) => value is T,
+    signal: AbortSignal | undefined,
+): Promise<T> => {
+    const body: unknown = await response.json().catch(() => {
+        signal?.throwIfAborted();
+        return null;
+    });
 
     if (!response.ok) {
         const problem = isProblem(body) ? body : null;
@@ -57,6 +102,14 @@ const readJson = async (response: Response, what: string): Promise<unknown> => {
             problem?.detail ?? problem?.title ?? `${what} answered ${response.status}.`,
             response.status,
             problem,
+        );
+    }
+
+    if (!isShape(body)) {
+        throw new DatasetsRequestError(
+            `${what} answered ${response.status} with a body the page cannot read.`,
+            response.status,
+            null,
         );
     }
 
@@ -77,7 +130,7 @@ export const postEdit = async (
         signal,
     });
 
-    return (await readJson(response, 'The edit')) as StoredDataset;
+    return readJson(response, 'The edit', isStoredDataset, signal);
 };
 
 /** Route 7's address for `role`'s options of `dataset`, at `pageToken`. */
@@ -102,7 +155,7 @@ export const readOptions = async (
         signal,
     });
 
-    return (await readJson(response, 'The options read')) as OptionPage;
+    return readJson(response, 'The options read', isOptionPage, signal);
 };
 
 /** The most rows route 11 returns in one page. */
@@ -120,5 +173,49 @@ export const readRows = async (
 ): Promise<RowPage> => {
     const response = await fetchImpl(`${SEARCH_BASE}${rowsHref(dataset, version)}`, { signal });
 
-    return (await readJson(response, 'The rows read')) as RowPage;
+    return readJson(response, 'The rows read', isRowPage, signal);
+};
+
+/** How long route 8 may hold a preview's version request for a stored
+ *  version, in seconds. */
+export const PREVIEW_WAIT_SECONDS = 5;
+
+/** Route 8 answered 202: the version is still building, and a preview does
+ *  not follow the build's job. */
+export class PreviewPendingError extends Error {
+    constructor(dataset: SpecId) {
+        super(`The rows of ${dataset} are still being built. Try again shortly.`);
+        this.name = 'PreviewPendingError';
+    }
+}
+
+/**
+ * Route 8 for a preview: the stored version of `dataset`, when route 8 has
+ * one within PREVIEW_WAIT_SECONDS. A 202 rejects with a PreviewPendingError
+ * and leaves the build's job unread.
+ */
+export const requestPreviewVersion = async (
+    dataset: SpecId,
+    { signal, fetchImpl = defaultFetch }: DatasetsRequestOptions = {},
+): Promise<PreviewVersion> => {
+    const response = await fetchImpl(
+        `${SEARCH_BASE}${DATASETS_PATH}/${encodeURIComponent(dataset)}/versions`,
+        {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Prefer: `wait=${PREVIEW_WAIT_SECONDS}`,
+            },
+            body: '{}',
+            cache: 'no-store',
+            signal,
+        },
+    );
+
+    if (response.status === 202) {
+        await response.body?.cancel().catch(() => {});
+        throw new PreviewPendingError(dataset);
+    }
+
+    return readJson(response, 'The version request', isPreviewVersion, signal);
 };

@@ -13,9 +13,14 @@
  *   (`ask(request)`)
  *
  * Each entry carries `key`, its action's identity (actionKey): the dataset
- * id, the edit's code or `axis:node`, or the asked text. A no_data part's
- * readings and re-asks sit on its refusal, so every surface reads the part's
- * own alternatives and its refusal's alike (partAlternatives).
+ * id, the edit's code or `axis:node`, or the asked text. A callout lists an
+ * action once, so its keys are unique; Why rows that would share a key take
+ * `#2`, `#3` after it. A no_data part's readings and re-asks sit on its
+ * refusal, so every surface reads the part's own alternatives and its
+ * refusal's alike (partAlternatives).
+ *
+ * A declined answer has no part, so its callout offers only asks: a dataset
+ * as `ask({ base: id })`, and an edit alternative by its ask alone.
  *
  * No runtime imports, so `node --test` imports it directly.
  */
@@ -131,17 +136,18 @@ const datasetEntry = (
     return { key: actionKey(action), label: alternative.label, meta, detail, action };
 };
 
-/** An `edit` alternative's action: its edit (route 5) when it has one,
- *  else its ask (route 4). Null when it carries neither. */
-const changeAction = (alternative: AlternativeEdit): ViewAction | null => {
-    if (alternative.edit) return { kind: 'edit', edit: alternative.edit };
+/** An `edit` alternative's action: its edit (route 5) when it has one and
+ *  there is a part to edit, else its ask (route 4). Null when it carries
+ *  neither. */
+const changeAction = (alternative: AlternativeEdit, partless: boolean): ViewAction | null => {
+    if (alternative.edit && !partless) return { kind: 'edit', edit: alternative.edit };
     if (alternative.ask) return { kind: 'ask', request: alternative.ask };
 
     return null;
 };
 
-const changeEntry = (alternative: AlternativeEdit): ViewEntry | null => {
-    const action = changeAction(alternative);
+const changeEntry = (alternative: AlternativeEdit, partless = false): ViewEntry | null => {
+    const action = changeAction(alternative, partless);
 
     if (!action) return null;
 
@@ -304,9 +310,10 @@ type RefusalWithParams = Refusal & { params?: { elected_count?: number } };
 
 /** What the callout leads with: `choose` re-asks the question with a
  *  name settled ("Choose a Match"), `alternate` offers a different
- *  variable with data, `readings` the nearest readings with data, and
- *  `studio` hands the question on when nothing is offered. */
-export type CalloutKind = 'choose' | 'alternate' | 'readings' | 'studio';
+ *  variable with data, `readings` the nearest readings with data, `change`
+ *  the edits that change the reading, and `studio` hands the question on
+ *  when nothing is offered. */
+export type CalloutKind = 'choose' | 'alternate' | 'readings' | 'change' | 'studio';
 
 export type Callout = {
     kind: CalloutKind;
@@ -322,13 +329,39 @@ export type Callout = {
     next: ViewEntry[];
 };
 
-const DATASET_HREF = /^\/v2\/datasets\/([^/?#]+)$/;
+const DATASET_PATH = /^\/v2\/datasets\/([^/]+)$/;
+
+/** The dataset a `next` href names: the id in `/v2/datasets/{id}`, the href
+ *  read as a URL, relative to the site or absolute, with any query. */
+const nextDataset = (href: string): SpecId | null => {
+    let url: URL;
+
+    try {
+        url = new URL(href, 'https://site.invalid');
+    } catch {
+        return null;
+    }
+
+    const id = DATASET_PATH.exec(url.pathname)?.[1];
+
+    return id ? decodeURIComponent(id) : null;
+};
+
+/** A dataset entry as an action: the dataset itself on a part, or on a
+ *  declined answer, which has no part, route 4's `{ base: id }`. */
+const partlessEntry = (entry: ViewEntry): ViewEntry => {
+    if (entry.action.kind !== 'dataset') return entry;
+
+    const action: ViewAction = { kind: 'ask', request: { base: entry.action.dataset } };
+
+    return { ...entry, key: actionKey(action), action };
+};
 
 /** A `next` request as an action: a GET of `/v2/datasets/{id}` is that
  *  dataset. Any other request has no action here, since the hook runs only
  *  its three. */
 const nextEntry = (request: NextRequest): ViewEntry | null => {
-    const dataset = request.method === 'GET' ? DATASET_HREF.exec(request.href)?.[1] : undefined;
+    const dataset = request.method === 'GET' ? nextDataset(request.href) : null;
 
     if (!dataset) return null;
 
@@ -337,11 +370,27 @@ const nextEntry = (request: NextRequest): ViewEntry | null => {
     return { key: actionKey(action), label: dataset, meta: null, detail: null, action };
 };
 
-/** The callout for one refusal, a part's or a declined answer's. */
-export const refusalCallout = (refusal: Refusal): Callout => {
+/** `entries` without any whose key an earlier entry, or one in `seen`,
+ *  has. */
+const firstOfEachKey = (entries: ViewEntry[], seen = new Set<string>()): ViewEntry[] =>
+    entries.filter((entry) => {
+        if (seen.has(entry.key)) return false;
+
+        seen.add(entry.key);
+
+        return true;
+    });
+
+/** The callout for one refusal: a part's, or, with `partless`, a declined
+ *  answer's, which offers only asks. */
+export const refusalCallout = (refusal: Refusal, { partless = false } = {}): Callout => {
     const alternatives = refusal.alternatives ?? [];
-    const changes = alternatives.flatMap((alternative) =>
-        alternative.relation === 'edit' ? (changeEntry(alternative) ?? []) : [],
+    const edits = alternatives.filter(
+        (alternative): alternative is AlternativeEdit => alternative.relation === 'edit',
+    );
+    const asOffered = (entries: ViewEntry[]) => (partless ? entries.map(partlessEntry) : entries);
+    const changes = firstOfEachKey(
+        edits.flatMap((alternative) => changeEntry(alternative, partless) ?? []),
     );
     const alternate = alternatives.flatMap((alternative) =>
         alternative.relation === 'alternate'
@@ -353,22 +402,30 @@ export const refusalCallout = (refusal: Refusal): Callout => {
             ? [datasetEntry(alternative, null, alternative.sentence ?? null)]
             : [],
     );
+    const seen = new Set<string>();
+    const readings = firstOfEachKey(asOffered([...alternate, ...nearest]), seen);
+    const next = firstOfEachKey(
+        asOffered((refusal.next ?? []).flatMap((request) => nextEntry(request) ?? [])),
+        seen,
+    );
     const elected = (refusal as RefusalWithParams).params?.elected_count;
 
     return {
-        kind: changes.some((entry) => entry.action.kind === 'ask')
+        kind: edits.some((alternative) => alternative.ask)
             ? 'choose'
             : alternate.length > 0
               ? 'alternate'
               : nearest.length > 0
                 ? 'readings'
-                : 'studio',
+                : changes.length > 0
+                  ? 'change'
+                  : 'studio',
         code: refusal.code,
         detail: refusal.detail ?? null,
         electedCount: typeof elected === 'number' ? elected : null,
         changes,
-        readings: [...alternate, ...nearest],
-        next: (refusal.next ?? []).flatMap((request) => nextEntry(request) ?? []),
+        readings,
+        next,
     };
 };
 
@@ -378,7 +435,7 @@ export const noDataCallout = (part: Part): Callout | null =>
 
 /** A declined answer's callout; null when the answer is not declined. */
 export const answerCallout = (answer: Pick<Answer, 'refusal'>): Callout | null =>
-    answer.refusal ? refusalCallout(answer.refusal) : null;
+    answer.refusal ? refusalCallout(answer.refusal, { partless: true }) : null;
 
 // ---------------------------------------------------------------------------
 // Why rows
@@ -415,10 +472,31 @@ const valueText = (value: unknown): string | null => {
     return typeof value === 'string' || typeof value === 'number' ? String(value) : null;
 };
 
-/** A warning's line: its detail, then the members it names. */
+/** What a warning with no detail says, by code (the contract's
+ *  x-warning-codes). loose_match is the Closest match notice (looseMatch). */
+const WARNING_TEXT: Record<string, string> = {
+    not_refreshed: 'The source has not been refreshed recently; the figures may be out of date',
+    binding_folded: 'This part asks for the same data as an earlier part and is answered with it',
+    not_kept: 'This version is not kept and will expire',
+    members_left_out: 'Some members of the group are left out',
+    group_total_differs: "The members' sum differs from the group's published total",
+    unit_per_series: 'Each series is in its own unit',
+    sums_components: 'The series adds its components together',
+    splices_components: 'The series joins its components end to end',
+};
+
+/** A code the page has no text for, as words: `some_code` reads "Some code". */
+const codeWords = (code: string): string => {
+    const words = code.replaceAll('_', ' ');
+
+    return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** A warning's line: its detail, or its code's text, then the members it
+ *  names. */
 export const warningText = (warning: Warning): string => {
     const members = labelsOf(warning.params?.members);
-    const text = warning.detail ?? warning.code;
+    const text = warning.detail ?? WARNING_TEXT[warning.code] ?? codeWords(warning.code);
 
     return members.length > 0 ? `${text} (${members.join(', ')})` : text;
 };
@@ -442,10 +520,20 @@ const editLine = (
     };
 };
 
-/** The Why panel's lines for one part, in reading order: what the answer
- *  assumed, where it departs from the question, the runs it held back, then
- *  its warnings. */
-export const whyRows = (part: Part): WhyLine[] => [
+/** `lines` with every repeated key made unique: the second takes `#2`. */
+const uniqueKeys = (lines: WhyLine[]): WhyLine[] => {
+    const counts = new Map<string, number>();
+
+    return lines.map((line) => {
+        const count = (counts.get(line.key) ?? 0) + 1;
+
+        counts.set(line.key, count);
+
+        return count === 1 ? line : { ...line, key: `${line.key}#${count}` };
+    });
+};
+
+const whyLines = (part: Part): WhyLine[] => [
     ...(part.assumptions ?? []).map((assumption) =>
         editLine(
             'assumption',
@@ -472,15 +560,27 @@ export const whyRows = (part: Part): WhyLine[] => [
         text: run,
         action: null,
     })),
-    ...(part.warnings ?? []).map((warning): WhyLine => ({
-        kind: 'warning',
-        key: `warning:${warning.code}`,
-        code: warning.code,
-        about: null,
-        text: warningText(warning),
-        action: null,
-    })),
+    ...(part.warnings ?? []).flatMap((warning): WhyLine[] =>
+        warning.code === 'loose_match'
+            ? []
+            : [
+                  {
+                      kind: 'warning',
+                      key: `warning:${warning.code}`,
+                      code: warning.code,
+                      about: null,
+                      text: warningText(warning),
+                      action: null,
+                  },
+              ],
+    ),
 ];
+
+/** The Why panel's lines for one part, in reading order: what the answer
+ *  assumed, where it departs from the question, the runs it held back, then
+ *  its warnings, but for loose_match, which the Closest match notice
+ *  states (looseMatch). */
+export const whyRows = (part: Part): WhyLine[] => uniqueKeys(whyLines(part));
 
 // ---------------------------------------------------------------------------
 // Candidates
