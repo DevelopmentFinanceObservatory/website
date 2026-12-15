@@ -349,6 +349,16 @@ export const RefusalCallout = ({
         );
     }
 
+    if (callout.kind === 'change') {
+        return (
+            <div className={styles.callout}>
+                <p className={styles.calloutTitle}>Close, but not quite…</p>
+                {callout.detail && <p className={styles.calloutText}>{callout.detail}</p>}
+                {cards(callout.changes, 'parsed')}
+            </div>
+        );
+    }
+
     if (callout.kind === 'alternate' || callout.kind === 'readings') {
         return (
             <div className={styles.callout}>
@@ -410,34 +420,57 @@ const CandidateList = ({
     </div>
 );
 
-/** The first rows of the part's version (route 11), with SearchTable's
- *  markup: a loading line, the failure, or the table. */
-const PreviewRowsTable = ({ preview }: { preview: PreviewRows }) => {
-    if (preview.phase === 'loading') {
-        return (
-            <div className={styles.results}>
-                <p className={styles.resultsTitle}>Results Preview</p>
-                <p className={styles.resultsEmpty}>Reading the rows…</p>
-            </div>
-        );
+const previewFailureText = (failure: RunFailure): string => {
+    if (failure.kind === 'problem') {
+        return failure.problem.detail ?? failure.problem.title ?? 'The rows could not be read.';
     }
 
-    if (preview.phase === 'failed') {
-        return (
-            <div className={styles.results}>
-                <p className={styles.resultsTitle}>Results Preview</p>
-                <p className={styles.resultsEmpty}>
-                    {preview.failure.kind === 'problem'
-                        ? (preview.failure.problem.detail ??
-                          preview.failure.problem.title ??
-                          'The rows could not be read.')
-                        : 'The rows could not be read.'}
+    if (failure.code === 'building') {
+        return 'This version is still being built. Try again in a minute.';
+    }
+
+    if (failure.code === 'timeout') return 'The rows took too long to read.';
+
+    return 'The rows could not be read.';
+};
+
+/** The first rows of the part's version (route 8, then route 11), with
+ *  SearchTable's markup: a control that asks for them, a loading line, the
+ *  failure with a control that asks again, or the table. */
+const PreviewRowsTable = ({
+    preview,
+    onPreview,
+}: {
+    preview: PreviewRows | undefined;
+    onPreview: () => void;
+}) => {
+    if (preview?.phase === 'ready') return <PreviewGrid rows={preview.rows} />;
+
+    return (
+        <div className={styles.results}>
+            <p className={styles.resultsTitle}>Results Preview</p>
+            {!preview && (
+                <Button variant="bordered" small onClick={onPreview}>
+                    Show the first rows
+                </Button>
+            )}
+            {preview?.phase === 'loading' && (
+                <p className={styles.resultsEmpty} role="status">
+                    Reading the rows…
                 </p>
-            </div>
-        );
-    }
-
-    return <PreviewGrid rows={preview.rows} />;
+            )}
+            {preview?.phase === 'failed' && (
+                <>
+                    <p className={styles.resultsEmpty} role="alert">
+                        {previewFailureText(preview.failure)}
+                    </p>
+                    <Button variant="bordered" small onClick={onPreview}>
+                        Try again
+                    </Button>
+                </>
+            )}
+        </div>
+    );
 };
 
 // Phone: a little air past the widest cell of each column, as SearchTable.
@@ -578,7 +611,8 @@ const actionNote = (action: PartAction | undefined): string | null => {
 
 /**
  * One part of a v2 answer: its sentence with the measure, role and scope
- * menus, the preview value, the first rows of its version, "Also
+ * menus, its own preview reading, the first rows of its version when
+ * asked, "Also
  * available", the Why rows, and the part's callout or candidate cards.
  */
 export const PartView = ({
@@ -587,6 +621,7 @@ export const PartView = ({
     action,
     preview,
     options,
+    onPreview,
     onAct,
     onPickReading,
     onStudio,
@@ -595,9 +630,12 @@ export const PartView = ({
     /** the part's question, when the answer has several parts */
     prefix: string | null;
     action: PartAction | undefined;
+    /** the rows read for the part's dataset; undefined until asked */
     preview: PreviewRows | undefined;
     /** route 7's read, for the role pickers */
     options: ReadOptions;
+    /** asks for the first rows of the part's dataset */
+    onPreview: (dataset: SpecId) => void;
     onAct: ActV2;
     onPickReading: (card: CandidateCard) => void;
     onStudio?: () => void;
@@ -641,7 +679,9 @@ export const PartView = ({
                     {value.unit && ` ${value.unit}`}
                 </p>
             )}
-            {part.status === 'definite' && preview && <PreviewRowsTable preview={preview} />}
+            {part.status === 'definite' && (
+                <PreviewRowsTable preview={preview} onPreview={() => onPreview(part.dataset.id)} />
+            )}
             {also.length > 0 && (
                 <SlotMenu label="Also available" title="Also available" ariaLabel="Also available">
                     <EntryRows entries={also} editKind="dataset" onAct={onAct} />

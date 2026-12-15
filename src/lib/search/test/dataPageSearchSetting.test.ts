@@ -1,8 +1,9 @@
 /**
  * The /data page (src/app/(site)/data/page.tsx) renders DataSearch with
  * V2_SEARCH_ENABLED off and DataSearchV2 with it on, each with the same
- * props. The page is bundled with its data reads and both containers
- * stubbed, and its JSX built as plain objects.
+ * props, and DataSearch for the links only DataSearch opens. The page is
+ * bundled with its data reads and both containers stubbed, and its JSX
+ * built as plain objects.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -29,7 +30,7 @@ const STUBS: Record<string, string> = {
 type Element = { type: unknown; props: { children?: Element } & Record<string, unknown> };
 
 let out: string;
-let DataPage: () => Promise<Element>;
+let DataPage: (props: { searchParams: Promise<Record<string, string>> }) => Promise<Element>;
 
 before(async () => {
     out = await mkdtemp(join(tmpdir(), 'data-page-'));
@@ -88,8 +89,8 @@ afterEach(() => {
     set('V2_VERSIONS_ENABLED', saved.versions);
 });
 
-const container = async () => {
-    const main = await DataPage();
+const container = async (params: Record<string, string> = {}) => {
+    const main = await DataPage({ searchParams: Promise.resolve(params) });
     const child = main.props.children!;
 
     return { name: (child.type as { name: string }).name, props: child.props };
@@ -106,4 +107,21 @@ test('the data page renders DataSearch with V2_SEARCH_ENABLED off and DataSearch
     assert.equal(off.name, 'DataSearch');
     assert.equal(on.name, 'DataSearchV2');
     assert.deepEqual(on.props, off.props);
+});
+
+test('with V2_SEARCH_ENABLED on, a share, a version link or an edited permalink opens DataSearch', async () => {
+    set('V2_VERSIONS_ENABLED', 'true');
+    set('V2_SEARCH_ENABLED', 'true');
+
+    const links: Record<string, string>[] = [
+        { share: 'abc123' },
+        { spec: 'spec_0123', v: 'cv_0123' },
+        { q: 'ODA to Kenya', s: 'encoded' },
+    ];
+
+    for (const params of links) {
+        assert.equal((await container(params)).name, 'DataSearch', JSON.stringify(params));
+    }
+
+    assert.equal((await container({ q: 'ODA to Kenya' })).name, 'DataSearchV2');
 });

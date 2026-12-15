@@ -309,6 +309,19 @@ const isEventStream = (headers: Headers): boolean =>
 const isJson = (headers: Headers): boolean =>
     /^application\/(?:[\w.+-]+\+)?json\s*(?:;|$)/i.test(headers.get('content-type') ?? '');
 
+/**
+ * The response's JSON body, or null for a body that is not JSON. A read cut
+ * by `signal` rejects with the signal's reason.
+ */
+const readJson = async (response: Response, signal: AbortSignal | undefined): Promise<unknown> => {
+    try {
+        return await response.json();
+    } catch {
+        signal?.throwIfAborted();
+        return null;
+    }
+};
+
 export type ResolveStreamV2Options = ReadAnswerStreamOptions & {
     /** Cancels the request and the read; the promise rejects with its reason. */
     signal?: AbortSignal;
@@ -331,7 +344,7 @@ export const resolveStreamV2 = async (
     });
 
     if (!response.ok) {
-        const body: unknown = await response.json().catch(() => null);
+        const body = await readJson(response, signal);
 
         if (!isProblem(body)) {
             throw new AnswerStreamError(
@@ -354,7 +367,7 @@ export const resolveStreamV2 = async (
     }
 
     if (isJson(response.headers)) {
-        const body: unknown = await response.json().catch(() => null);
+        const body = await readJson(response, signal);
 
         if (!isObject(body) || !hasShape('result', body)) {
             throw new AnswerStreamError(

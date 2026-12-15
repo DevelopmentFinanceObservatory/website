@@ -34,13 +34,14 @@ import {
     handoffArrival,
     moveBackHref,
     routingOffFor,
+    type EditKind,
     type SearchSource,
 } from '@/lib/search/searchEvents';
 import { ROUTE_TO_STUDIO } from '@/lib/search/studioHandoff';
 import { guestPromptsSeen, type RouteStayTrigger } from '@/lib/search/studioRoute';
 import { useDataSearchV2 } from '@/lib/search/v2/useDataSearchV2';
 import type { RunFailure } from '@/lib/search/v2/run';
-import { answerCallout } from '@/lib/search/v2/view';
+import type { ViewAction } from '@/lib/search/v2/view';
 import { guestOutOfPrompts } from '@/lib/studio/promptAllowance';
 import { uuid } from '@/lib/uuid';
 
@@ -99,20 +100,34 @@ const DataSearchV2 = ({
     const [draft, setDraft] = useState('');
     const sectionRef = useReveal<HTMLElement>(12, [phase, promptEpoch]);
 
-    const submit = useCallback(
-        (text: string, source: SearchSource) => {
-            search.submit(text, source, { routingOff: routingOffHere(text) });
-            window.history.replaceState(
-                null,
-                '',
-                dataSearchHref({ query: text, routingOff: routingOffHere(text) }),
-            );
-        },
-        [search],
-    );
-
-    // `?q=` runs once per value; the homepage's `via` is read and stripped.
+    // `?q=` runs once per value: the question this page last ran or wrote.
     const startedRef = useRef<string | null>(null);
+
+    // Writes the question's URL, marked as run so the `?q=` effect leaves it.
+    const writeQuery = (text: string) => {
+        startedRef.current = text;
+        window.history.replaceState(
+            null,
+            '',
+            dataSearchHref({ query: text, routingOff: routingOffHere(text) }),
+        );
+    };
+
+    const submit = (text: string, source: SearchSource) => {
+        search.submit(text, source, { routingOff: routingOffHere(text) });
+        writeQuery(text);
+    };
+
+    // An ask with a question of its own puts that question in the URL.
+    const act = (index: number, action: ViewAction, editKind: EditKind) => {
+        if (action.kind === 'ask' && 'question' in action.request) {
+            writeQuery(action.request.question);
+        }
+
+        search.act(index, action, editKind);
+    };
+
+    // The homepage's `via` is read and stripped.
     const submitRef = useRef(submit);
     useEffect(() => {
         submitRef.current = submit;
@@ -130,6 +145,14 @@ const DataSearchV2 = ({
 
         submitRef.current(q, source);
     }, [searchParams]);
+    // An unmount aborts the run, so a mount after it runs `?q=` again: Strict
+    // Mode's rehearsal of the unmount, then its second mount.
+    useEffect(
+        () => () => {
+            startedRef.current = null;
+        },
+        [],
+    );
 
     const startNew = useCallback(() => {
         search.reset();
@@ -138,6 +161,26 @@ const DataSearchV2 = ({
         setPromptEpoch((epoch) => epoch + 1);
         window.history.replaceState(null, '', '/data');
     }, [search]);
+    const startNewRef = useRef(startNew);
+    useEffect(() => {
+        startNewRef.current = startNew;
+    });
+
+    // Get Data in the header navigates to a bare /data, which leaves this
+    // page mounted. A query string going from something to nothing is that
+    // navigation, and the page starts new. The page's own writes that clear
+    // the URL reset first, so the phase is idle by the time they show here.
+    const prevSearchRef = useRef(searchParams.toString());
+    useEffect(() => {
+        const current = searchParams.toString();
+        const left = prevSearchRef.current;
+
+        prevSearchRef.current = current;
+
+        if (current === '' && left !== '' && (phase !== 'idle' || search.startingPoint)) {
+            startNewRef.current();
+        }
+    }, [searchParams, phase, search.startingPoint]);
 
     // The automatic move: once the answer is in, this history entry becomes
     // the question's `routing=off` URL (moveBackHref), so Back lands on the
@@ -153,8 +196,9 @@ const DataSearchV2 = ({
     const moveArmed = answeredMove && rewritten;
 
     const stay = (trigger: RouteStayTrigger) => {
-        window.history.replaceState(null, '', dataSearchHref({ query, routingOff: true }));
-        search.stay(trigger);
+        if (search.stay(trigger)) {
+            window.history.replaceState(null, '', dataSearchHref({ query, routingOff: true }));
+        }
     };
     const stayOnEscape = useEffectEvent(() => stay('escape'));
     useEffect(() => {
@@ -172,7 +216,7 @@ const DataSearchV2 = ({
     const typing = draft.trim().length > 0;
     const tiles = catalogueTiles(catalogue, 'publishers');
     const interpreted = search.stream.interpretation?.parts ?? [];
-    const declined = search.answer ? answerCallout(search.answer) : null;
+    const declined = search.declined;
     const studioOffered = offerRoute !== null;
     const onStudio = studioOffered ? undefined : search.studioClick;
     const severalParts = search.parts.length > 1;
@@ -242,7 +286,7 @@ const DataSearchV2 = ({
                             <h1 className={styles.query}>{query}</h1>
                             <p className={styles.errorLine}>{failureText(search.failure)}</p>
                             <div className={styles.actions}>
-                                <Button variant="outline" onClick={() => submit(query, 'retry')}>
+                                <Button variant="outline" onClick={search.retry}>
                                     Retry
                                 </Button>
                                 <Button variant="outline" onClick={startNew}>
@@ -269,7 +313,7 @@ const DataSearchV2 = ({
                                 <StudioMove
                                     armed={moveArmed}
                                     onStart={() => {}}
-                                    onElapsed={() => search.studio('auto', offerRoute)}
+                                    onElapsed={search.moveToStudio}
                                     onStay={() => stay('button')}
                                 />
                             ) : (
@@ -313,9 +357,8 @@ const DataSearchV2 = ({
                                                 : undefined
                                         }
                                         options={search.options}
-                                        onAct={(action, editKind) =>
-                                            search.act(index, action, editKind)
-                                        }
+                                        onPreview={search.preview}
+                                        onAct={(action, editKind) => act(index, action, editKind)}
                                         onPickReading={(card) => search.pickReading(index, card)}
                                         onStudio={onStudio}
                                     />
@@ -324,22 +367,7 @@ const DataSearchV2 = ({
                             {move !== 'auto' && declined && (
                                 <RefusalCallout
                                     callout={declined}
-                                    onAct={(action, editKind) => {
-                                        // A declined answer has no part to
-                                        // change: a dataset is asked anew.
-                                        if (action.kind === 'dataset') {
-                                            search.act(
-                                                0,
-                                                {
-                                                    kind: 'ask',
-                                                    request: { base: action.dataset },
-                                                },
-                                                editKind,
-                                            );
-                                        } else if (action.kind === 'ask') {
-                                            search.act(0, action, editKind);
-                                        }
-                                    }}
+                                    onAct={(action, editKind) => act(0, action, editKind)}
                                     onStudio={onStudio}
                                 />
                             )}

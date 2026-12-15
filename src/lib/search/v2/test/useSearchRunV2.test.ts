@@ -2,8 +2,9 @@
  * `useSearchRunV2`, driven through hookRuntime.ts against a scripted
  * `fetch`: the Studio offer before any part, a new run aborting the old one,
  * each action's request on the wire (checked against the contract), the
- * route 7 cache, a role picker over it (useOptionPicker) and the preview
- * reads. The hooks are bundled with `react` aliased to hookRuntime.ts.
+ * route 7 cache, the preview reads made only when asked, failureOf, and a
+ * role picker over the cache (useOptionPicker). The hooks are bundled with
+ * `react` aliased to hookRuntime.ts.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -16,8 +17,12 @@ import { build } from 'esbuild';
 
 import type { renderHook as RenderHook } from '../../../studio/test/hookRuntime.ts';
 import type { AnswerEvent, OptionPage, Route } from '../types.ts';
+import type { DatasetsRequestError as DatasetsRequestErrorClass } from '../datasets.ts';
 import type { useOptionPicker as UseOptionPicker } from '../useOptionPicker.ts';
-import type { useSearchRunV2 as UseSearchRunV2 } from '../useSearchRunV2.ts';
+import type {
+    failureOf as FailureOf,
+    useSearchRunV2 as UseSearchRunV2,
+} from '../useSearchRunV2.ts';
 import { pickerCurrent, pickerOptions, pickerRole, previewTable } from '../view.ts';
 import { answerEvents, generatedAnswer, sseFrame } from './fixtures/streams.ts';
 import { assertSchema, fixtureAsk, fixtureEdit } from './runFixtures.ts';
@@ -27,6 +32,8 @@ const REPO = join(import.meta.dirname, '../../../../..');
 let out: string;
 let useSearchRunV2: typeof UseSearchRunV2;
 let useOptionPicker: typeof UseOptionPicker;
+let failureOf: typeof FailureOf;
+let DatasetsRequestError: typeof DatasetsRequestErrorClass;
 let renderHook: typeof RenderHook;
 
 before(async () => {
@@ -37,8 +44,9 @@ before(async () => {
     await build({
         stdin: {
             contents: [
-                "export { useSearchRunV2 } from './src/lib/search/v2/useSearchRunV2.ts';",
+                "export { failureOf, useSearchRunV2 } from './src/lib/search/v2/useSearchRunV2.ts';",
                 "export { useOptionPicker } from './src/lib/search/v2/useOptionPicker.ts';",
+                "export { DatasetsRequestError } from './src/lib/search/v2/datasets.ts';",
                 "export { renderHook } from './src/lib/studio/test/hookRuntime.ts';",
             ].join('\n'),
             resolveDir: REPO,
@@ -53,7 +61,8 @@ before(async () => {
         logLevel: 'error',
     });
 
-    ({ useSearchRunV2, useOptionPicker, renderHook } = await import(pathToFileURL(file).href));
+    ({ useSearchRunV2, useOptionPicker, failureOf, DatasetsRequestError, renderHook } =
+        await import(pathToFileURL(file).href));
 });
 
 after(async () => {
@@ -66,7 +75,13 @@ afterEach(() => {
     globalThis.fetch = realFetch;
 });
 
-type Sent = { method: string; url: URL; body: unknown; signal: AbortSignal | null };
+type Sent = {
+    method: string;
+    url: URL;
+    body: unknown;
+    headers: Headers;
+    signal: AbortSignal | null;
+};
 
 /** An event stream the test writes to; an abort of the request errors it
  *  as a browser does. */
@@ -104,6 +119,7 @@ const scriptFetch = (answer: (sent: Sent, init: RequestInit | undefined) => Resp
             method: init?.method ?? 'GET',
             url: new URL(String(input), 'https://site.test'),
             body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+            headers: new Headers(init?.headers),
             signal: init?.signal ?? null,
         };
         sent.push(request);
@@ -240,13 +256,14 @@ const versionPath = (request: Sent): Response | null => {
     return null;
 };
 
-test('after the answer, each definite part gets one version request and its rows', async () => {
+const isVersionRequest = (request: Sent) =>
+    request.method === 'POST' && /^\/v2\/datasets\/[^/]+\/versions$/.test(request.url.pathname);
+
+test("an answer reads no rows; preview reads a dataset's rows once, when asked", async () => {
     const answer = generatedAnswer('method-bound.methodBound.json');
-    const definite = answer.parts.flatMap((part) =>
-        part.status === 'definite' ? [part.dataset.id] : [],
-    );
-    assert.ok(definite.length > 0);
-    assert.ok(answer.parts.some((part) => part.preview));
+    const part = answer.parts.find((entry) => entry.status === 'definite');
+    assert.ok(part?.status === 'definite');
+    const id = part.dataset.id;
 
     const sent = scriptAnswers(() => answer, versionPath);
     const hook = renderHook(() => useSearchRunV2());
@@ -255,31 +272,196 @@ test('after the answer, each definite part gets one version request and its rows
     await hook.settle();
 
     assert.equal(hook.result().phase, 'answered');
-    // The part's own preview object shows as sent.
+    // The part's own preview object shows as sent, and nothing more is read.
     assert.deepEqual(
-        hook.result().parts.map(({ part }) => part.preview),
-        answer.parts.map((part) => part.preview),
+        hook.result().parts.map(({ part: shown }) => shown.preview),
+        answer.parts.map((entry) => entry.preview),
     );
-    for (const dataset of new Set(definite)) {
-        const preview = hook.result().previews[dataset];
-        assert.deepEqual(preview, { phase: 'ready', version: VERSION, rows: ROWS });
-        // The table PartView shows under the preview value.
-        assert.ok(preview?.phase === 'ready');
-        assert.deepEqual(previewTable(preview.rows), {
-            columns: [
-                { key: 'period', label: 'Period' },
-                { key: 'value', label: 'Value' },
-            ],
-            rows: [['2022', '1.5']],
-            read: 1,
-            more: false,
-        });
-    }
-    assert.equal(
-        sent.filter((request) => request.url.pathname.endsWith('/versions')).length,
-        new Set(definite).size,
-    );
+    assert.deepEqual(hook.result().previews, {});
+    assert.equal(sent.length, 1);
+
+    hook.result().preview(id);
+    await hook.settle();
+    hook.result().preview(id);
+    await hook.settle();
+
+    const preview = hook.result().previews[id];
+    assert.deepEqual(preview, { phase: 'ready', version: VERSION, rows: ROWS });
+    // The table PartView shows under the preview value.
+    assert.ok(preview?.phase === 'ready');
+    assert.deepEqual(previewTable(preview.rows), {
+        columns: [
+            { key: 'period', label: 'Period' },
+            { key: 'value', label: 'Value' },
+        ],
+        rows: [['2022', '1.5']],
+        read: 1,
+        more: false,
+    });
+    const versions = sent.filter(isVersionRequest);
+    assert.equal(versions.length, 1);
+    assert.equal(versions[0]?.headers.get('prefer'), 'wait=5');
+    assert.equal(sent.length, 3);
     hook.unmount();
+});
+
+test('a preview whose version is still building fails without reading the job', async () => {
+    const id = 'spec_0123456789abcdef0123456789abcdef';
+    let building = true;
+    const sent = scriptFetch((request) => {
+        if (isVersionRequest(request) && building) {
+            building = false;
+            return json({ id: 'job_1', status: 'running' }, 202);
+        }
+        const response = versionPath(request);
+        assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
+        return response;
+    });
+    const hook = renderHook(() => useSearchRunV2());
+
+    hook.result().preview(id);
+    await hook.settle();
+
+    const failed = hook.result().previews[id];
+    assert.equal(failed?.phase === 'failed' && failed.failure.kind, 'transport');
+    assert.equal(
+        failed?.phase === 'failed' && failed.failure.kind === 'transport' && failed.failure.code,
+        'building',
+    );
+    assert.deepEqual(
+        sent.map((request) => request.url.pathname),
+        [`/v2/datasets/${id}/versions`],
+    );
+
+    // A failed preview can be asked again.
+    hook.result().preview(id);
+    await hook.settle();
+    assert.equal(hook.result().previews[id]?.phase, 'ready');
+    hook.unmount();
+});
+
+/** A response the test releases later. */
+const deferred = () => {
+    let release!: (response: Response) => void;
+    const promise = new Promise<Response>((resolve) => {
+        release = resolve;
+    });
+    return { promise, release };
+};
+
+test('a part action at an index leaves a preview in flight to finish', async () => {
+    const answer = generatedAnswer('method-bound.methodBound.json');
+    const index = answer.parts.findIndex((entry) => entry.status === 'definite');
+    const part = answer.parts[index];
+    assert.ok(part?.status === 'definite');
+    const id = part.dataset.id;
+    const version = deferred();
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input), 'https://site.test');
+        if (url.pathname === '/v2/search/resolve') {
+            const body = answerEvents(answer).map(sseFrame).join('');
+            return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+        }
+        if (url.pathname.endsWith('/versions') && init?.method === 'POST') {
+            return version.promise;
+        }
+        return json(ROWS);
+    }) as typeof fetch;
+    const hook = renderHook(() => useSearchRunV2());
+
+    hook.result().run('question');
+    await hook.settle();
+    hook.result().preview(id);
+    await hook.settle();
+    hook.result().dataset(index, id);
+    await hook.settle();
+    hook.result().dataset(index, id);
+    await hook.settle();
+    assert.equal(hook.result().previews[id]?.phase, 'loading');
+
+    version.release(json({ id: VERSION, dataset: id, files: {} }));
+    await hook.settle();
+    assert.deepEqual(hook.result().previews[id], { phase: 'ready', version: VERSION, rows: ROWS });
+    hook.unmount();
+});
+
+test("a preview of a replaced run that fails leaves the current run's preview alone", async () => {
+    const answer = generatedAnswer('method-bound.methodBound.json');
+    const part = answer.parts.find((entry) => entry.status === 'definite');
+    assert.ok(part?.status === 'definite');
+    const id = part.dataset.id;
+    const versions: ReturnType<typeof deferred>[] = [];
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input), 'https://site.test');
+        if (url.pathname === '/v2/search/resolve') {
+            const body = answerEvents(answer).map(sseFrame).join('');
+            return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+        }
+        assert.equal(init?.method, 'POST');
+        const version = deferred();
+        versions.push(version);
+        return version.promise;
+    }) as typeof fetch;
+    const hook = renderHook(() => useSearchRunV2());
+
+    hook.result().run('first');
+    await hook.settle();
+    hook.result().preview(id);
+    await hook.settle();
+
+    hook.result().run('second');
+    await hook.settle();
+    hook.result().preview(id);
+    await hook.settle();
+    assert.equal(versions.length, 2);
+
+    // The first run's read settles late, with a refusal.
+    versions[0]!.release(json({ code: 'internal_error', action: 'retry', status: 500 }, 500));
+    await hook.settle();
+    assert.equal(hook.result().previews[id]?.phase, 'loading');
+
+    // The current run's read is still the one in flight; asking again sends nothing.
+    hook.result().preview(id);
+    await hook.settle();
+    assert.equal(versions.length, 2);
+    hook.unmount();
+});
+
+test('failureOf keeps the status and code of a refusal with no problem document', () => {
+    const versionPathError = Object.assign(new Error('This version has no csv file ready yet.'), {
+        status: 503,
+        code: 'file_pending',
+    });
+
+    assert.deepEqual(failureOf(versionPathError), {
+        kind: 'problem',
+        problem: {
+            code: 'file_pending',
+            action: 'retry',
+            status: 503,
+            detail: 'This version has no csv file ready yet.',
+        },
+        status: 503,
+    });
+    assert.deepEqual(
+        failureOf(Object.assign(new Error('Gone.'), { status: 404, code: 'not_found' })),
+        {
+            kind: 'problem',
+            problem: { code: 'not_found', action: 'stop', status: 404, detail: 'Gone.' },
+            status: 404,
+        },
+    );
+    assert.deepEqual(
+        failureOf(new DatasetsRequestError('The rows read answered 502.', 502, null)),
+        {
+            kind: 'transport',
+            code: 'unreadable',
+            message: 'The rows read answered 502.',
+            status: 502,
+        },
+    );
 });
 
 test('dataset posts {"base": id} to route 4 and shows its part at the index', async () => {
@@ -304,7 +486,7 @@ test('dataset posts {"base": id} to route 4 and shows its part at the index', as
     assertSchema('AnswerRequest', posted?.body);
     assert.equal(hook.result().actions[0]?.phase, 'answered');
     assert.deepEqual(hook.result().parts[0], { index: 0, part: described.parts[0] });
-    assert.equal(hook.result().previews[id]?.phase, 'ready');
+    assert.deepEqual(hook.result().previews, {});
     hook.unmount();
 });
 
