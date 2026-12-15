@@ -52,6 +52,8 @@ export type Warning = {
      *  group_total_differs, unit_per_series, sums_components and
      *  splices_components. */
     params?: Record<string, unknown>;
+    /** The dataset the warning is about, where it is about one. */
+    dataset?: DatasetRef;
 };
 
 /** A follow-up request, ready to send as given. */
@@ -185,11 +187,28 @@ export type DefinitionSet = {
     party_totals?: PartyTotals;
 };
 
-/** An edit of a dataset (route 5's body): `set`, `clear` or both. `clear`
- *  names members as `roles.<role>`, `open_roles.<role>` or
- *  `facets.<facet>`. */
+/** A scope option id on a rule axis: `<axis>:<option>`, such as
+ *  `provider:inclusive`. */
+export type ScopeOptionId = string;
+
+/** The scope axes whose options are rules, each listed whole. */
+export type RuleAxis = 'sector' | 'region' | 'measure_basis' | 'provider' | 'donor' | 'recipient';
+
+/** The base's whole on one axis; `option` names the whole the axis offers,
+ *  and its absence the whole the axis declares. */
+export type EditWhole = {
+    axis: 'provider' | 'donor' | 'recipient';
+    option?: ScopeOptionId;
+};
+
+/** An edit of a dataset (route 5's body): `options`, `set`, `clear`, or
+ *  `whole` alone. `options` switches scope options on before `set` and
+ *  `clear` apply. `clear` names members as `roles.<role>`,
+ *  `open_roles.<role>` or `facets.<facet>`. */
 export type Edit = {
     base: DatasetOrOldId;
+    whole?: EditWhole;
+    options?: ScopeOptionId[];
     set?: DefinitionSet;
     clear?: string[];
 };
@@ -203,9 +222,19 @@ export type Assumption = {
     edit?: Edit;
 };
 
+/** A scope option by its id and, where the part's choice lists it, its
+ *  label. */
+export type ScopeOptionRef = {
+    id: ScopeOptionId;
+    label?: string;
+};
+
 export type Departure = {
     code: string;
     about?: string;
+    /** A ScopeOptionRef on stated_choice_not_applied and
+     *  carried_choice_not_applied: the option the part left out (`asked`)
+     *  and the one its axis holds instead (`served`). */
     asked?: unknown;
     served?: unknown;
     detail?: string;
@@ -310,20 +339,39 @@ export type AlternativeAlternate = {
     dataset: DatasetRef;
 };
 
+/** What settled the active option of a rule axis: the question's words or
+ *  a switch (`asked`), an entry carried from an earlier turn (`carried`),
+ *  the axis's default rule (`assumed`), or the option a described dataset
+ *  has (`held`). */
+export type SettledBy = 'asked' | 'carried' | 'assumed' | 'held';
+
 export type AlternativeScope = {
     relation: 'scope';
     axis: string;
     label: string;
+    /** The option's id on a rule axis, the same on every part. */
+    id?: ScopeOptionId;
     node?: NodeId;
     active?: boolean;
+    /** On the active option of a rule axis. */
+    settled_by?: SettledBy;
+    /** On the active option of a rule axis settled by an entry made for a
+     *  concept, such as health. */
+    concept?: string;
     available?: boolean;
     reason?: string;
+    /** The reason's parameters. */
+    params?: Record<string, string>;
     /** The years a partial option covers, as closed `[first, last]` spans;
      *  absent when it covers every year the part asks for, or none. */
     years?: [number, number][];
     about?: string;
     caveats?: string[];
     edit?: Edit;
+    /** On an available source that is not active, where reading from it
+     *  changes the family, measure or shape: the dataset that reads from it.
+     *  A source alternative carries one of `edit` and `dataset`. */
+    dataset?: DatasetRef;
 };
 
 /** An offered change: `edit` (route 5), `ask` (route 4) or both. */
@@ -476,13 +524,14 @@ export type AnswerQuestionRequest = {
 
 /** A scope entry the conversation settled earlier, carried into a turn. */
 export type CarriedEntry = {
-    axis: 'sector' | 'region' | 'measure_basis' | 'provider' | 'donor' | 'recipient';
+    axis: RuleAxis;
     /** `<axis>:<option>` */
     option_id: string;
     provenance: 'carried';
     /** The concept the entry was made for; absent when the axis has none. */
     concept?: string;
-    origin:
+    /** Where the entry was read or switched. */
+    origin?:
         | { kind: 'text'; text: string; start: number; end: number }
         | { kind: 'choice'; choice_id: string };
 };

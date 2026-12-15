@@ -54,6 +54,7 @@ import {
     type ViewAction,
     type ViewEntry,
 } from '../view.ts';
+import { datasetRequest } from '../run.ts';
 import { generatedAnswers } from './fixtureTypes.ts';
 import { assertSchema } from './runFixtures.ts';
 
@@ -187,6 +188,67 @@ test('scope options group by axis, and only an inactive option with an edit is o
     assert.deepEqual(
         alsoAvailable(part).map((entry) => entry.key),
         ['edit:unit:EUR'],
+    );
+});
+
+/** Part 0 of the generated folded-units fixture, which lists rule-axis and
+ *  source scope options. */
+const foldedPart = (): Part =>
+    structuredClone(answers['unit-conversion.unitAidFolded.json']?.parts[0]) as Part;
+
+test('a source that changes the family is picked as its dataset, asked as a base', () => {
+    const part = foldedPart();
+    const dataset = 'spec_0123456789abcdef0123456789abcdef';
+    const dac1 = part.alternatives?.find(
+        (alternative) => alternative.relation === 'scope' && alternative.label === 'OECD DAC1',
+    );
+
+    assert.ok(dac1?.relation === 'scope' && !dac1.edit);
+    delete dac1.reason;
+    dac1.available = true;
+    dac1.dataset = { id: dataset };
+
+    const source = scopeOptions(part).find(({ axis }) => axis === 'source');
+    const option = source?.options.find(({ label }) => label === 'OECD DAC1');
+
+    assert.deepEqual(option?.action, { kind: 'dataset', dataset });
+    assert.ok(alsoAvailable(part).some((entry) => entry.key === option?.key));
+    assert.deepEqual(datasetRequest(dataset), { base: dataset });
+});
+
+test('the Why panel says what settled each rule axis, as the name roles say it', () => {
+    const part = foldedPart();
+
+    assert.deepEqual(
+        whyRows(part)
+            .filter((line) => line.kind === 'scope')
+            .map((line) => [line.about, line.code, line.text]),
+        [
+            [
+                'sector',
+                'assumed',
+                'Assumed: education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)',
+            ],
+            ['measure_basis', 'assumed', 'Assumed: gross disbursements, current USD'],
+            ['provider', 'assumed', 'Assumed: bilateral flows only'],
+        ],
+    );
+
+    const settled = ['asked', 'carried', 'held'] as const;
+    let next = 0;
+
+    for (const alternative of part.alternatives ?? []) {
+        if (alternative.relation === 'scope' && alternative.settled_by) {
+            alternative.settled_by = settled[next];
+            next += 1;
+        }
+    }
+
+    assert.deepEqual(
+        whyRows(part)
+            .filter((line) => line.kind === 'scope')
+            .map((line) => line.text.split(':')[0]),
+        ['Asked for', 'Carried from earlier', 'Kept from the dataset'],
     );
 });
 

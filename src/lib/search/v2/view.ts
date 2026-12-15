@@ -46,6 +46,7 @@ import type {
     Part,
     PartPreview,
     Refusal,
+    SettledBy,
     SpecId,
     Token,
     TokenSegment,
@@ -319,8 +320,9 @@ export type ScopeOption = {
     years: string | null;
     about: string | null;
     caveats: string[];
-    /** the edit a pick posts; null for the active option and for one the
-     *  answer offers no edit for */
+    /** what a pick does: the option's edit, else the dataset that reads
+     *  from it (a source that changes the family); null for the active
+     *  option and for one the answer offers neither for */
     action: ViewAction | null;
 };
 
@@ -329,9 +331,16 @@ export type ScopeAxis = { axis: string; options: ScopeOption[] };
 const scopeKey = (alternative: AlternativeScope) =>
     `${alternative.axis}:${alternative.node ?? alternative.label}`;
 
+const scopeAction = (alternative: AlternativeScope): ViewAction | null => {
+    if (alternative.active) return null;
+    if (alternative.edit) return { kind: 'edit', edit: alternative.edit };
+    if (alternative.dataset) return { kind: 'dataset', dataset: alternative.dataset.id };
+
+    return null;
+};
+
 const scopeOption = (alternative: AlternativeScope): ScopeOption => {
-    const action: ViewAction | null =
-        alternative.edit && !alternative.active ? { kind: 'edit', edit: alternative.edit } : null;
+    const action = scopeAction(alternative);
 
     return {
         key: action ? actionKey(action, scopeKey(alternative)) : `scope:${scopeKey(alternative)}`,
@@ -687,7 +696,8 @@ export const answerCallout = (answer: Pick<Answer, 'refusal'>): Callout | null =
 // Why rows
 // ---------------------------------------------------------------------------
 
-export type WhyRowKind = 'name' | 'assumption' | 'departure' | 'held_back' | 'warning' | 'code';
+export type WhyRowKind =
+    'name' | 'scope' | 'assumption' | 'departure' | 'held_back' | 'warning' | 'code';
 
 /** One line of the Why panel. `code` is the name role of a `name` line,
  *  the publisher code of a `code` line, and the assumption, departure or
@@ -742,6 +752,34 @@ const nameLines = (names: readonly Name[]): WhyLine[] =>
             },
         ];
     });
+
+/** The lead of a scope line, by what settled the axis's active option.
+ *  `asked` and `assumed` read as the name roles of the same value. */
+const SETTLED_LEADS: Record<SettledBy, string> = {
+    asked: 'Asked for',
+    carried: 'Carried from earlier',
+    assumed: 'Assumed',
+    held: 'Kept from the dataset',
+};
+
+/** One line per rule axis the part states what settled: the active
+ *  option's label, led by how it was settled. */
+const scopeLines = (part: Part): WhyLine[] =>
+    ofRelation(part, 'scope').flatMap((alternative): WhyLine[] =>
+        alternative.active && alternative.settled_by
+            ? [
+                  {
+                      kind: 'scope',
+                      key: `scope:${alternative.axis}`,
+                      code: alternative.settled_by,
+                      about: alternative.axis,
+                      text: `${SETTLED_LEADS[alternative.settled_by]}: ${alternative.label}`,
+                      nodes: [],
+                      action: null,
+                  },
+              ]
+            : [],
+    );
 
 /** One line per publisher code the part's names hold, saying whether the
  *  part's data is that series alone. */
@@ -847,6 +885,7 @@ const uniqueKeys = (lines: WhyLine[]): WhyLine[] => {
 
 const whyLines = (part: Part): WhyLine[] => [
     ...nameLines(part.names ?? []),
+    ...scopeLines(part),
     ...(part.assumptions ?? []).map((assumption) =>
         editLine(
             'assumption',
@@ -894,6 +933,7 @@ const whyLines = (part: Part): WhyLine[] => [
 
 /** The Why panel's lines for one part, in reading order: what the part
  *  names, by role (asked, served, provider_reported, assumed, excluded),
+ *  what settled each rule axis's active scope option,
  *  what the answer assumed, where it departs from the question, the runs it
  *  held back, its warnings, but for loose_match, which the Closest match
  *  notice states (looseMatch), then the publisher codes of its data. */

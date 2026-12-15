@@ -1111,7 +1111,7 @@
     "tags": [
      "datasets"
     ],
-    "summary": "Route 5. Store a definition, apply a set edit, derive, or import a version 1 definition",
+    "summary": "Route 5. Store a definition, apply an edit, derive, or import a version 1 definition",
     "x-route": 5,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -2008,6 +2008,7 @@
      "versions"
     ],
     "summary": "Route 11. Files by format, or a paged JSON preview",
+    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx and the bundle are written from the csv, so a version with no csv makes neither. A version kept from a pinned frame has its parquet alone, so a request with no format, which asks for the csv, answers 404 not_found too.",
     "x-route": 11,
     "x-cache-class": [
      {
@@ -4977,7 +4978,7 @@
        "assumed",
        "provider_reported"
       ],
-      "description": "Where the words came from. asked marks words the question's reading bound, assumed a value DFO chose, and provider_reported a source whose table is the provider's own report of its flows (the account of the source). A text token has no origin."
+      "description": "Where the words came from. asked marks words the question's reading bound, assumed a value DFO chose, and provider_reported a source whose table is the provider's own report of its flows (the account of the source). A measure token is asked where the part offers no other count of the flow, or where the request named, for each count it offers (each `measure` alternative of axis `what`), a value that sets the measure apart from that count (\"commitments\" names a commitment, which gross disbursements are not); it is assumed where DFO elected it among them. A text token has no origin."
      },
      "about": {
       "type": "string",
@@ -5032,7 +5033,7 @@
          "excluded",
          "provider_reported"
         ],
-        "description": "How the part came to name it. asked marks what the question named, served the source the part reads, assumed a value DFO chose, excluded a source the question's words excluded, and provider_reported a served source whose table is the provider's own report of its flows. A source the question asks is asked, and the source the part serves is served beside it, even where both are one node."
+        "description": "How the part came to name it. asked marks what the question named, served the source the part reads, assumed a value DFO chose, excluded a source the question's words excluded, and provider_reported a served source whose table is the provider's own report of its flows. A measure is asked where the part offers no other count of the flow, or where the request named, for each `measure` alternative of axis `what` the part offers, a value that sets the measure apart from it; it is assumed where DFO elected it among them. A source the question asks is asked, and the source the part serves is served beside it, even where both are one node."
        },
        "about": {
         "type": "string",
@@ -5149,6 +5150,52 @@
      "edit": {
       "$ref": "#/components/schemas/Edit",
       "description": "The edit that clears the departure. Absent where no edit of the definition clears it, such as modelled values, an operation DFO does not run or a closest match, which a new question changes."
+     }
+    },
+    "allOf": [
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "stated_choice_not_applied",
+          "carried_choice_not_applied"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "asked is the scope option the part left out and served the option its axis holds instead.",
+       "properties": {
+        "asked": {
+         "$ref": "#/components/schemas/ScopeOptionRef"
+        },
+        "served": {
+         "$ref": "#/components/schemas/ScopeOptionRef"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "ScopeOptionRef": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id"
+    ],
+    "description": "A scope option, by its id and, where the part's choice lists it, its label.",
+    "properties": {
+     "id": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$"
+     },
+     "label": {
+      "type": "string"
      }
     }
    },
@@ -5426,6 +5473,10 @@
      "params": {
       "type": "object",
       "description": "The values a warning names, such as the version and expires_at of not_kept, or the label of the matched measure of loose_match. Under x-warning-codes."
+     },
+     "dataset": {
+      "$ref": "#/components/schemas/DatasetRef",
+      "description": "The dataset the warning is about, where it is about one, such as the dataset whose series observations_series_truncated cuts."
      }
     },
     "allOf": [
@@ -5653,7 +5704,7 @@
      "axis",
      "label"
     ],
-    "description": "An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A]. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. The sources of a part are scope alternatives on the source axis. The way back to the default source is the edit of the part's source departure (I-25).",
+    "description": "An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A] on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The sources of a part are scope alternatives on the source axis; an available source that is not active has its edit, or its dataset where reading from it changes the family, measure or shape. The way back to the default source is the edit of the part's source departure (I-25).",
     "properties": {
      "relation": {
       "const": "scope"
@@ -5664,17 +5715,44 @@
      "label": {
       "type": "string"
      },
+     "id": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$",
+      "description": "The option's id on a rule axis, the same on every part. A carried entry's option_id and an edit's options name it."
+     },
      "node": {
       "$ref": "#/components/schemas/NodeId"
      },
      "active": {
       "type": "boolean"
      },
+     "settled_by": {
+      "type": "string",
+      "enum": [
+       "asked",
+       "carried",
+       "assumed",
+       "held"
+      ],
+      "description": "On the active option of a rule axis, what settled it. asked is the question's words or a switch, carried an entry carried from an earlier turn, assumed the axis's default rule, and held the option a described dataset has."
+     },
+     "concept": {
+      "type": "string",
+      "description": "On the active option of a rule axis settled by an entry made for a concept, such as health, that concept."
+     },
      "available": {
       "type": "boolean"
      },
      "reason": {
       "type": "string"
+     },
+     "params": {
+      "type": "object",
+      "description": "The reason's parameters, such as why for provider_not_offered (constant_prices) or entry and cause for conflicts_with.",
+      "additionalProperties": {
+       "type": "string"
+      }
      },
      "years": {
       "type": "array",
@@ -5707,6 +5785,10 @@
      },
      "edit": {
       "$ref": "#/components/schemas/Edit"
+     },
+     "dataset": {
+      "$ref": "#/components/schemas/DatasetRef",
+      "description": "On an available source that is not active, where reading from it changes the family, measure or shape, the dataset that reads from it. A source alternative carries one of edit and dataset."
      }
     }
    },
@@ -5751,7 +5833,7 @@
    },
    "AlternativeList": {
     "type": "array",
-    "description": "The other things DFO could serve. Candidates mean DFO did not choose. Alternatives mean DFO chose, or found nothing. The caps per relation are measure 3 [A], related 5, nearest 3 [A], alternate 1 and scope 6 an axis [A]. alternatives_truncated is true where a cap cut the list.",
+    "description": "The other things DFO could serve. Candidates mean DFO did not choose. Alternatives mean DFO chose, or found nothing. The caps per relation are measure 3 [A], related 5, nearest 3 [A], alternate 1 and scope 6 an axis [A] on the unit and source axes. A rule axis is not capped. alternatives_truncated is true where a cap cut the list.",
     "items": {
      "$ref": "#/components/schemas/Alternative"
     },
@@ -5820,10 +5902,24 @@
     "required": [
      "base"
     ],
-    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Either member may be absent, and an edit with neither answers 400 request_invalid.",
+    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on, compiling the base's scope with every axis it does not name kept on the option the base has, with no model call. set and clear then apply to the result. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, and two that conflict 422 conflicting_requested_options. whole asks for the base's whole on one axis, with no model call, and goes with base alone. An edit with whole and options, set or clear answers 400 request_invalid.",
     "properties": {
      "base": {
       "$ref": "#/components/schemas/DatasetOrOldId"
+     },
+     "whole": {
+      "$ref": "#/components/schemas/EditWhole"
+     },
+     "options": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "description": "Scope option ids to switch on, at most one an axis, such as provider:inclusive or measure_basis:gross. A scope alternative's id names one.",
+      "items": {
+       "type": "string",
+       "maxLength": 128,
+       "pattern": "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$"
+      }
      },
      "set": {
       "$ref": "#/components/schemas/DefinitionSet"
@@ -5835,6 +5931,11 @@
     "anyOf": [
      {
       "required": [
+       "options"
+      ]
+     },
+     {
+      "required": [
        "set"
       ]
      },
@@ -5842,8 +5943,114 @@
       "required": [
        "clear"
       ]
+     },
+     {
+      "required": [
+       "whole"
+      ]
      }
-    ]
+    ],
+    "if": {
+     "required": [
+      "whole"
+     ]
+    },
+    "then": {
+     "not": {
+      "anyOf": [
+       {
+        "required": [
+         "options"
+        ]
+       },
+       {
+        "required": [
+         "set"
+        ]
+       },
+       {
+        "required": [
+         "clear"
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "EditWhole": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "axis"
+    ],
+    "description": "The base's whole on one axis, the same figure with every other choice of the base kept. The provider axis widens to the option that counts every stream the base counts, and a flow side (donor, recipient) to its published total or its members summed. option names an option the axis offers as its whole or in its place, and its absence the whole the axis declares. A whole the base does not have answers 422 requested_option_unavailable or conflicting_requested_options with a cause, such as part_is_whole, whole_ambiguous, not_a_whole, part_outside_whole, option_not_covered, coverage_unknown, axis_absent or whole_moves_<axis>, and as alternatives an edit for each whole the base has in its place.",
+    "properties": {
+     "axis": {
+      "type": "string",
+      "enum": [
+       "provider",
+       "donor",
+       "recipient"
+      ]
+     },
+     "option": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(provider|donor|recipient):[A-Za-z0-9_+]+$",
+      "description": "An option on axis, such as provider:inclusive or donor:members."
+     }
+    }
+   },
+   "DatasetWhole": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "axis",
+     "kind",
+     "option"
+    ],
+    "description": "The whole an edit with whole minted, on route 5's response only. kind is option for a provider option counting every stream the base counts, published_total for a side's published total, and sum_of_members for a side left open and summed over its members. rebind is the side option a provider whole takes beside option, such as DAC2a's total ODA to all recipients, absent where no side moves.",
+    "properties": {
+     "axis": {
+      "type": "string",
+      "enum": [
+       "provider",
+       "donor",
+       "recipient"
+      ]
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "option",
+       "published_total",
+       "sum_of_members"
+      ]
+     },
+     "option": {
+      "$ref": "#/components/schemas/LabelledOption"
+     },
+     "rebind": {
+      "$ref": "#/components/schemas/LabelledOption"
+     }
+    }
+   },
+   "LabelledOption": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "label"
+    ],
+    "description": "A scope option id with its label.",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     }
+    }
    },
    "EditClear": {
     "type": "array",
@@ -5943,8 +6150,7 @@
     "required": [
      "axis",
      "option_id",
-     "provenance",
-     "origin"
+     "provenance"
     ],
     "properties": {
      "axis": {
@@ -5977,7 +6183,7 @@
       "description": "The concept the entry was made for, such as health, so it attaches only to a part asking for that concept. Absent when the axis has no concept."
      },
      "origin": {
-      "description": "Where the entry was read or switched.",
+      "description": "Where the entry was read or switched. Optional, since a carried entry is weighed by axis, option and concept alone.",
       "oneOf": [
        {
         "type": "object",
@@ -5997,8 +6203,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "The words",
-          "as written.": null
+          "description": "The words, as written."
          },
          "start": {
           "type": "integer",
@@ -6263,7 +6468,7 @@
      "checked_at": {
       "type": "string",
       "format": "date-time",
-      "description": "When a build last confirmed the latest version. A build of a stale dataset that returns the cv_ it already has sets it and clears the stale mark. The 24-hour and 7-day staleness windows run from it. A rebuild= request leaves it as it is."
+      "description": "The read time of the latest version's head observation, when the build that established it began reading its sources. A build of a stale dataset that returns the cv_ it already has advances it to that build's read time and clears the stale mark. The 24-hour and 7-day staleness windows run from it. A rebuild= request leaves it as it is."
      },
      "expires_at": {
       "type": "string",
@@ -6281,6 +6486,9 @@
         "type": "string"
        }
       }
+     },
+     "whole": {
+      "$ref": "#/components/schemas/DatasetWhole"
      }
     }
    },
@@ -7084,6 +7292,8 @@
         "type": "string"
        },
        {
+        "maximum": 9999,
+        "minimum": 1000,
         "type": "integer"
        },
        {
@@ -7099,6 +7309,8 @@
         "type": "string"
        },
        {
+        "maximum": 9999,
+        "minimum": 1000,
         "type": "integer"
        },
        {
@@ -7233,6 +7445,7 @@
       "type": "string"
      },
      "limit": {
+      "maximum": 1000,
       "minimum": 1,
       "title": "Limit",
       "type": "integer"
@@ -7244,6 +7457,8 @@
         "type": "string"
        },
        {
+        "maximum": 9999,
+        "minimum": 1000,
         "type": "integer"
        },
        {
@@ -7299,6 +7514,14 @@
        "quotient"
       ],
       "title": "Operation",
+      "type": "string"
+     },
+     "match": {
+      "enum": [
+       "keyed",
+       "pooled"
+      ],
+      "title": "Match",
       "type": "string"
      }
     },
@@ -7990,7 +8213,7 @@
    },
    "DefinitionSet": {
     "type": "object",
-    "description": "The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A shape change refuses 422 edit_changes_shape.",
+    "description": "The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A set shape whose measure differs from the base's refuses 422 edit_changes_shape; its slots may change.",
     "additionalProperties": false,
     "properties": {
      "shape": {

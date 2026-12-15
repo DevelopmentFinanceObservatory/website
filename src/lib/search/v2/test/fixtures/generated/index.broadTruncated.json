@@ -64,7 +64,7 @@
           "kind": "measure",
           "label": "Gross ODA disbursements",
           "node": "amount",
-          "role": "asked"
+          "role": "assumed"
         },
         {
           "about": "where:",
@@ -153,7 +153,7 @@
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross ODA disbursements"
         },
@@ -243,6 +243,10 @@
         },
         {
           "code": "observations_series_truncated",
+          "dataset": {
+            "href": "/v2/datasets/spec_7c8a3bcf9c627393f5b9c2177d96174f",
+            "id": "spec_7c8a3bcf9c627393f5b9c2177d96174f"
+          },
           "detail": "showing 20 of 4270 confirmed series (a stable, identity-ordered selection, not ranked by value); the rest are not shown.",
           "params": {
             "shown": 20,
