@@ -4,11 +4,12 @@ import { useEffect, useEffectEvent, useState } from 'react';
 
 import styles from '../DataSearch.module.scss';
 
+import { PreviewGrid } from './PartView';
+
 import Button from '@/components/atoms/Button/Button';
 import {
     datasetLinkHref,
     DOWNLOAD_FORMATS,
-    factsTable,
     latestFileHref,
     openVersion,
     seriesRows,
@@ -82,7 +83,6 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
 const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
     const { facts } = opened;
     const series = seriesRows(facts);
-    const table = factsTable(facts);
     const downloads = versionDownloads(facts);
 
     return (
@@ -116,28 +116,7 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
                     </tbody>
                 </table>
             )}
-            {table.rows.length > 0 ? (
-                <table>
-                    <thead>
-                        <tr>
-                            {table.columns.map((column) => (
-                                <th key={column}>{column}</th>
-                            ))}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {table.rows.map((row, index) => (
-                            <tr key={index}>
-                                {row.map((cell, column) => (
-                                    <td key={table.columns[column]}>{cell}</td>
-                                ))}
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            ) : (
-                <p className={styles.resultsEmpty}>This version holds no rows.</p>
-            )}
+            <PreviewGrid rows={{ items: facts.preview ?? [] }} />
             <div className={styles.actions}>
                 {downloads.map((link) => (
                     <Button

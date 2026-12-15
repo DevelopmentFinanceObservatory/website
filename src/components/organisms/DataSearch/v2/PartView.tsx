@@ -622,7 +622,7 @@ const PHONE_CELL_PAD = 12;
  *  the scroll box, which follows the rows' sideways scroll, and on a phone a
  *  hidden copy of the head inside it, so the measured column template fits
  *  the labels as well as the cells. */
-const PreviewGrid = ({ rows }: { rows: RowPage }) => {
+export const PreviewGrid = ({ rows }: { rows: RowPage }) => {
     const table = previewTable(rows);
     const phone = useIsPhone();
     const bodyRef = useRef<HTMLDivElement>(null);
