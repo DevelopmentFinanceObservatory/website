@@ -4,6 +4,7 @@
     {
       "coverage": {
         "from": 1970,
+        "kind": "exact",
         "places": 1,
         "rows": 55,
         "rows_exact": true,
@@ -42,6 +43,7 @@
         },
         {
           "kind": "measure",
+          "node": "amount",
           "origin": "asked",
           "segment": "heading",
           "text": "external debt service"

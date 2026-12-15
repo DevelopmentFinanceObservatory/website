@@ -38,6 +38,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "places": 9,
         "rows": 74,
         "rows_exact": true,
@@ -83,6 +84,32 @@
           "over": "origin",
           "phrase": "top 5 donors",
           "verb": "rank"
+        }
+      ],
+      "tokens": [
+        {
+          "kind": "recipient",
+          "node": "country/KEN",
+          "origin": "asked",
+          "text": "Kenya"
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "origin": "assumed",
+          "text": "OECD Creditor Reporting System (CRS)"
+        },
+        {
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "assumed",
+          "text": "US Dollar"
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "text": "gross disbursements (malaria control, official development assistance, standard grant)"
         }
       ],
       "warnings": [

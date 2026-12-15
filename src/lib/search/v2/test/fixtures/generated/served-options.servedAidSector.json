@@ -31,7 +31,7 @@
       "alternatives_truncated": false,
       "assumptions": [
         {
-          "about": "how:{'ref': 'crsPurpose', 'label': 'CRS purpose'}",
+          "about": "how:crsPurpose",
           "code": "expanded_to_children",
           "value": [
             {
@@ -167,6 +167,7 @@
       ],
       "coverage": {
         "from": 1994,
+        "kind": "exact",
         "places": 1,
         "rows": 163,
         "rows_exact": true,
@@ -238,6 +239,7 @@
         },
         {
           "kind": "measure",
+          "node": "amount",
           "origin": "asked",
           "segment": "heading",
           "text": "gross ODA disbursements"
@@ -263,6 +265,7 @@
         {
           "about": "how:crsPurpose",
           "kind": "slot",
+          "node": "CRSPurposeCode310",
           "origin": "asked",
           "segment": "heading",
           "text": "agriculture, forestry and fishing"

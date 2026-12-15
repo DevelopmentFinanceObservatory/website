@@ -16,6 +16,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "rows": 65,
         "rows_exact": true,
         "series": 1,
@@ -52,6 +53,7 @@
         },
         {
           "kind": "measure",
+          "node": "amount",
           "origin": "asked",
           "segment": "heading",
           "text": "GDP"
@@ -102,6 +104,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/KEN",
+          "origin": "asked",
+          "text": "Kenya"
         }
       ]
     }

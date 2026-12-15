@@ -5,12 +5,20 @@
  * fits the contract (a dataset id as `SpecId`, an edit as `Edit`, an ask as
  * `AnswerRequest`).
  *
- * Tier 2: for each fixture, the set of things a surface offers equals what
- * the v1 view offers for the v1 envelope the manifest names, keyed by kind
- * and id or code: `dataset:<id>`, `edit:<code or axis:node>`, `ask:<text>`,
- * and `<kind>:<code>` for a Why line. A surface whose sets differ on some
- * fixture is marked `todo` with its counts, and each difference is printed
- * as a diagnostic.
+ * Tier 2: for each fixture part, the keys a surface offers in v2 equal the
+ * keys the v1 view offers for the v1 envelope the manifest names. The keys
+ * are the ones apis's `offered_sets` defines for the four surfaces this site
+ * reads (`scripts/consumer_equality.py`, `scripts/consumer_equality_register.csv`):
+ *
+ * - measure_menu: ("measure", dataset id), first 3
+ * - also_available: ("related", dataset id), first 5
+ * - no_data_callout: ("refusal", code), then ("nearest", id) and ("alternate", id)
+ * - why_panel: ("node", token node), ("assumption", code), ("departure", code),
+ *   ("source", option node)
+ *
+ * A difference is approved when every differing key matches an entry of
+ * APPROVED; any other difference fails. Counts per surface in the manifest's
+ * `surfaces` for this consumer are compared with this test's own.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- the v1 side reads the flat spec shape normalizeResponse returns, as v1 view.ts does */
 import assert from 'node:assert/strict';
@@ -19,20 +27,18 @@ import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 
-import { measureAlternatives, relatedMeasures, unitAlternatives } from '../../measureMenu.ts';
-import { entityChoiceGroups, entityChoicePart } from '../../parsedEdit.ts';
+import { measureAlternatives, relatedMeasures } from '../../measureMenu.ts';
 import { normalizeResponse } from '../../searchClient.ts';
-import { isClosestMatch } from '../../departures.ts';
-import { isPickable, partSourceRows } from '../../sources.ts';
-import type { Answer, Part, Refusal } from '../types.ts';
+import { partSourceRows } from '../../sources.ts';
+import type { AlternativeScope, Answer, Part, Refusal } from '../types.ts';
 import {
-    actionKey,
     alsoAvailable,
     answerCallout,
     candidateCards,
     looseMatch,
     measureMenu,
     noDataCallout,
+    partAlternatives,
     previewView,
     scopeOptions,
     whyRows,
@@ -44,9 +50,14 @@ import { assertSchema } from './runFixtures.ts';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const REPO_ROOT = path.resolve(HERE, '../../../../..');
+type Tally = { equal: number; different: number; not_evidenced: number };
+
 const manifest = JSON.parse(
     readFileSync(path.join(HERE, 'fixtures', 'generated', 'manifest.json'), 'utf8'),
-) as { rows: { source: string; pointer: string; status: string; v2?: string }[] };
+) as {
+    rows: { source: string; pointer: string; status: string; v2?: string }[];
+    surfaces: Record<string, Tally>;
+};
 
 const answers = generatedAnswers as Record<string, Answer>;
 
@@ -188,95 +199,124 @@ test('a refusal states its elected count and turns a dataset `next` into its act
 // Tier 2
 // ---------------------------------------------------------------------------
 
-type Surface = 'measureMenu' | 'alsoAvailable' | 'noDataCallout' | 'why' | 'candidates' | 'loose';
+const SURFACES = ['measure_menu', 'also_available', 'no_data_callout', 'why_panel'] as const;
 
-const SURFACES: Surface[] = [
-    'measureMenu',
-    'alsoAvailable',
-    'noDataCallout',
-    'why',
-    'candidates',
-    'loose',
-];
+type Surface = (typeof SURFACES)[number];
+type Offered = Record<Surface, string[]>;
 
-const keys = (action: ViewAction | null, of?: string) => (action ? [actionKey(action, of)] : []);
+const datasetKey = (kind: string, id: string | undefined) => (id ? [`${kind}:${id}`] : []);
 
-const v2Keys = (part: Part): Record<Surface, string[]> => {
+const v2Offered = (part: Part): Offered => {
     const menu = measureMenu(part);
     const callout = noDataCallout(part);
+    const nearest = new Set(menu.nearest.map((entry) => entry.key));
+    const scope = partAlternatives(part).filter(
+        (alternative): alternative is AlternativeScope =>
+            alternative.relation === 'scope' && alternative.axis === 'source',
+    );
+    const ids = (entries: { key: string }[], kind: string) =>
+        entries.map((entry) => `${kind}:${entry.key.replace(/^dataset:/, '')}`);
 
     return {
-        measureMenu: [...menu.measures, ...menu.related, ...menu.nearest].map((e) => e.key),
-        alsoAvailable: alsoAvailable(part).map((entry) => entry.key),
-        noDataCallout: callout
+        measure_menu: ids(menu.measures, 'measure').slice(0, 3),
+        also_available: ids(menu.related, 'related').slice(0, 5),
+        no_data_callout: callout
             ? [
-                  `code:${callout.code}`,
-                  ...[...callout.changes, ...callout.readings, ...callout.next].map((e) => e.key),
+                  `refusal:${callout.code}`,
+                  ...ids(menu.nearest, 'nearest'),
+                  ...ids(
+                      callout.readings.filter((entry) => !nearest.has(entry.key)),
+                      'alternate',
+                  ),
               ]
-            : [],
-        why: whyRows(part).map((line) => `${line.kind}:${line.code}`),
-        candidates: (candidateCards(part)?.cards ?? []).map((card) => card.key),
-        loose: looseMatch(part) ? ['loose_match'] : [],
+            : ids(menu.nearest, 'nearest'),
+        why_panel: [
+            ...new Set(
+                [
+                    ...(part.tokens ?? []).flatMap((token) =>
+                        token.node ? [`node:${token.node}`] : [],
+                    ),
+                    ...whyRows(part)
+                        .filter((line) => line.kind === 'assumption' || line.kind === 'departure')
+                        .map((line) => `${line.kind}:${line.code}`),
+                    ...scope.flatMap((alternative) =>
+                        alternative.node ? [`source:${alternative.node}`] : [],
+                    ),
+                ].toSorted(),
+            ),
+        ],
     };
 };
 
-const v1AskKey = (parsed: any): string => {
-    const nodes = (parsed?.entities ?? [])
-        .map((entity: any) => entity.dcid ?? entity.text)
-        .toSorted();
-    const text = parsed?.variable_text ?? '';
+/** The node of an entity-like member: a bare ref, or an object's `ref`. */
+const refOf = (value: any): string | undefined =>
+    typeof value === 'string' ? value : (value?.ref ?? undefined);
 
-    return `ask:${nodes.length > 0 ? `${text}|${nodes.join(',')}` : text}`;
+/** The nodes apis's v1 panel names: sentence-plan refs, entities, groups,
+ *  facets, the measured property, and the slots the sentence names. */
+const v1Nodes = (raw: any): string[] => {
+    const spec = raw?.spec ?? raw?.no_data?.flagged_match ?? {};
+    const resolved = spec.resolved ?? {};
+    const plan: any[] = resolved.sentence_plan ?? [];
+    const nodes = new Set<string>();
+    const slotKey = (slot: any) => `${slot.key?.axis}:${refOf(slot.key?.property) ?? ''}`;
+    const named = new Set(plan.filter((token) => token.text).map((token) => token.binding_ref));
+
+    for (const token of plan) for (const ref of token.entity_refs ?? []) nodes.add(ref);
+    for (const entity of resolved.entities ?? []) if (entity.ref) nodes.add(entity.ref);
+    for (const group of Object.values<any>(resolved.entity_groups ?? {})) {
+        if (group?.ref) nodes.add(group.ref);
+    }
+    for (const facet of Object.values<any>(resolved.facets ?? {})) {
+        if (facet?.ref) nodes.add(facet.ref);
+    }
+    const measured = refOf(resolved.shape?.measured_property);
+    if (measured) nodes.add(measured);
+
+    for (const slot of resolved.slots ?? []) {
+        const binding = slot.binding ?? {};
+        const node = binding.value?.ref ? refOf(binding.value.ref) : refOf(binding.set_ref);
+        if (named.has(slotKey(slot)) && node) nodes.add(node);
+    }
+
+    return [...nodes].map((node) => `node:${node}`);
 };
 
-const v1Keys = (part: any): Record<Surface, string[]> => {
+const v1Offered = (part: any, raw: any): Offered => {
     const spec = part.spec ?? {};
     const noData = part.no_data;
-    const dataset = (id: string | undefined) => keys(id ? { kind: 'dataset', dataset: id } : null);
+    const specId = (entry: any) => entry?.definition?.spec_id ?? entry?.spec_id;
     const sources = part.status === 'no_data' || part.status === 'definite' ? part : null;
+    const code = noData?.reason ?? noData?.category ?? part.unsupported?.code;
 
     return {
-        measureMenu: [
-            ...measureAlternatives(spec).flatMap((a: any) => dataset(a.definition?.spec_id)),
-            ...relatedMeasures(spec).measures.flatMap((m: any) => dataset(m.definition?.spec_id)),
-            ...(noData?.nearest_real ?? []).flatMap((s: any) => dataset(s.spec_id)),
+        measure_menu: measureAlternatives(spec)
+            .flatMap((a: any) => datasetKey('measure', specId(a)))
+            .slice(0, 3),
+        also_available: relatedMeasures(spec)
+            .measures.flatMap((m: any) => datasetKey('related', specId(m)))
+            .slice(0, 5),
+        no_data_callout: [
+            ...(code ? [`refusal:${code}`] : []),
+            ...(noData?.nearest_real ?? [])
+                .slice(0, 3)
+                .flatMap((s: any) => datasetKey('nearest', specId(s))),
+            ...datasetKey('alternate', specId(noData?.alternate_match)),
         ],
-        alsoAvailable: [
-            ...dataset(noData?.alternate_match?.spec_id),
-            ...unitAlternatives(spec).map((a: any) => `edit:unit:${a.label}`),
-            ...(sources
-                ? partSourceRows(sources)
-                      .filter(isPickable)
-                      .map((row) => `edit:source:${row.key}`)
-                : []),
+        why_panel: [
+            ...new Set(
+                [
+                    ...v1Nodes(raw),
+                    ...(part.assumptions ?? []).map((a: any) => `assumption:${a.kind}`),
+                    ...(part.departures ?? []).map((d: any) => `departure:${d.code}`),
+                    ...(sources
+                        ? partSourceRows(sources).flatMap((row) =>
+                              row.key ? [`source:${row.key}`] : [],
+                          )
+                        : []),
+                ].toSorted(),
+            ),
         ],
-        noDataCallout: noData
-            ? [
-                  `code:${noData.reason}`,
-                  ...entityChoiceGroups(noData).flatMap((group) =>
-                      group.options.map((option) => v1AskKey(entityChoicePart(option))),
-                  ),
-                  ...(noData.unit_alternatives ?? []).flatMap((unit: any) =>
-                      typeof unit.currency === 'string' && noData.flagged_match
-                          ? [`edit:${unit.label}`]
-                          : [],
-                  ),
-                  ...dataset(noData.alternate_match?.spec_id),
-                  ...(noData.nearest_real ?? []).flatMap((s: any) => dataset(s.spec_id)),
-              ]
-            : part.status === 'unsupported'
-              ? [`code:${part.unsupported?.code}`]
-              : [],
-        why: [
-            ...(part.assumptions ?? []).map((a: any) => `assumption:${a.kind}`),
-            ...(part.departures ?? []).map((d: any) => `departure:${d.code}`),
-            ...(part.warnings ?? []).map((w: any) => `warning:${w.code}`),
-        ],
-        candidates:
-            part.status === 'candidates'
-                ? (part.candidates?.specs ?? []).flatMap((s: any) => dataset(s.spec_id))
-                : [],
-        loose: isClosestMatch(part) ? ['loose_match'] : [],
     };
 };
 
@@ -291,10 +331,57 @@ const atPointer = (document: unknown, pointer: string): unknown =>
 
 type Difference = { fixture: string; part: number; onlyV1: string[]; onlyV2: string[] };
 
-const differences = new Map<Surface, Difference[]>(SURFACES.map((s) => [s, []]));
-// The keys each surface's v1 side offers across every fixture, so a
-// comparison of empty sets alone cannot pass unnoticed.
-const v1Offered = new Map<Surface, number>(SURFACES.map((s) => [s, 0]));
+/** Differences approved for the contract. A difference is approved when every
+ *  differing key on each side matches an entry for that surface and side, on
+ *  the fixtures `fixtures` matches. */
+const APPROVED: {
+    surface: Surface;
+    side: 'onlyV1' | 'onlyV2';
+    keys: RegExp;
+    fixtures: RegExp;
+    why: string;
+}[] = [
+    {
+        surface: 'why_panel',
+        side: 'onlyV2',
+        keys: /^assumption:expanded_to_children$/,
+        fixtures: /servedAidSector/,
+        why: 'v1 dropped the expanded children from the part; v2 states them (a v1 omission)',
+    },
+    {
+        surface: 'why_panel',
+        side: 'onlyV2',
+        keys: /^node:CRSPurposeCode(12262|310)$/,
+        fixtures: /crs-?[hH]ierarchical-?[pP]urpose|servedAidSector/,
+        why: 'a slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none',
+    },
+    {
+        surface: 'why_panel',
+        side: 'onlyV2',
+        keys: /^departure:year_unavailable$/,
+        fixtures: /definite-?[eE]xplain/,
+        why: 'the hand-written v1 fixture states the served year only in its restatement; v2 gives it as a departure',
+    },
+];
+
+const isApproved = (surface: Surface, difference: Difference) =>
+    (['onlyV1', 'onlyV2'] as const).every((side) =>
+        difference[side].every((key) =>
+            APPROVED.some(
+                (entry) =>
+                    entry.surface === surface &&
+                    entry.side === side &&
+                    entry.fixtures.test(difference.fixture) &&
+                    entry.keys.test(key),
+            ),
+        ),
+    );
+
+const found = new Map<Surface, Difference[]>(SURFACES.map((s) => [s, []]));
+const tally = new Map<Surface, Tally>(
+    SURFACES.map((s) => [s, { equal: 0, different: 0, not_evidenced: 0 }]),
+);
+const v1Total = new Map<Surface, number>(SURFACES.map((s) => [s, 0]));
 const modules = new Map<string, Record<string, unknown>>();
 let compared = 0;
 
@@ -307,53 +394,86 @@ for (const row of manifest.rows) {
         });
     }
 
-    const v1 = normalizeResponse(atPointer(modules.get(row.source), row.pointer)) as any;
+    const raw = atPointer(modules.get(row.source), row.pointer) as any;
+    const v1 = normalizeResponse(raw) as any;
     const v2 = answers[row.v2];
 
     assert.ok(v2, `${row.v2} is not in fixtureTypes.ts`);
     compared += 1;
 
     const v1Parts: any[] = v1.parts ?? [];
+    const empty = Object.fromEntries(SURFACES.map((s) => [s, []])) as unknown as Offered;
+    const count = Math.max(v1Parts.length, v2.parts.length);
 
-    for (const part of v2.parts) {
-        const theirs = v1Keys(v1Parts[part.index] ?? {});
-        const ours = v2Keys(part);
+    for (let index = 0; index < count; index += 1) {
+        const v2Part = v2.parts[index];
+        const theirs = v1Parts[index] ? v1Offered(v1Parts[index], raw.parts?.[index]) : empty;
+        const ours = v2Part ? v2Offered(v2Part) : empty;
 
         for (const surface of SURFACES) {
-            const a = new Set(theirs[surface]);
-            const b = new Set(ours[surface]);
-            v1Offered.set(surface, (v1Offered.get(surface) ?? 0) + a.size);
+            const a = theirs[surface];
+            const b = ours[surface];
+            const counts = tally.get(surface) as Tally;
+            const ordered = surface !== 'why_panel';
+            const same = ordered
+                ? a.length === b.length && a.every((key, i) => key === b[i])
+                : a.length === b.length && a.toSorted().every((key, i) => key === b.toSorted()[i]);
 
-            const onlyV1 = [...a].filter((key) => !b.has(key));
-            const onlyV2 = [...b].filter((key) => !a.has(key));
+            v1Total.set(surface, (v1Total.get(surface) ?? 0) + a.length);
 
-            if (onlyV1.length > 0 || onlyV2.length > 0) {
-                differences
-                    .get(surface)
-                    ?.push({ fixture: row.v2, part: part.index, onlyV1, onlyV2 });
+            if (a.length === 0 && b.length === 0) counts.not_evidenced += 1;
+            else if (same) counts.equal += 1;
+            else {
+                counts.different += 1;
+                found.get(surface)?.push({
+                    fixture: row.v2,
+                    part: index,
+                    onlyV1: a.filter((key) => !b.includes(key)),
+                    onlyV2: b.filter((key) => !a.includes(key)),
+                });
             }
         }
     }
 }
 
 for (const surface of SURFACES) {
-    const found = differences.get(surface) ?? [];
-    const v1Count = found.reduce((sum, d) => sum + d.onlyV1.length, 0);
-    const v2Count = found.reduce((sum, d) => sum + d.onlyV2.length, 0);
-    const todo =
-        found.length > 0
-            ? `${found.length} parts differ across ${new Set(found.map((d) => d.fixture)).size} of ${compared} fixtures: ${v1Count} keys only in v1, ${v2Count} only in v2`
-            : undefined;
+    test(`${surface} offers what the v1 view offers, up to the approved differences`, (t) => {
+        const differences = found.get(surface) ?? [];
 
-    test(`${surface} offers what the v1 view offers for the same envelope`, { todo }, (t) => {
-        for (const d of found) {
+        for (const d of differences) {
             t.diagnostic(
                 `${d.fixture} part ${d.part}: only v1 [${d.onlyV1.join(', ')}] only v2 [${d.onlyV2.join(', ')}]`,
             );
         }
 
-        t.diagnostic(`${v1Offered.get(surface)} keys offered by v1 across ${compared} fixtures`);
+        t.diagnostic(`${v1Total.get(surface)} v1 keys across ${compared} fixtures`);
+        t.diagnostic(`counts ${JSON.stringify(tally.get(surface))}`);
         assert.ok(compared > 0);
-        assert.deepEqual(found, []);
+        assert.deepEqual(
+            differences.filter((d) => !isApproved(surface, d)),
+            [],
+        );
     });
 }
+
+test('every approved difference occurs, so a fixed one is removed from APPROVED', () => {
+    for (const entry of APPROVED) {
+        const used = (found.get(entry.surface) ?? []).some((d) =>
+            d[entry.side].some((key) => entry.keys.test(key)),
+        );
+
+        assert.ok(used, `${entry.surface} ${entry.side} ${entry.keys} never occurs`);
+    }
+});
+
+test('the surface counts equal the manifest counts for this consumer', () => {
+    for (const surface of SURFACES) {
+        const { equal, different, not_evidenced } = manifest.surfaces[surface] as Tally;
+
+        assert.deepEqual(
+            tally.get(surface),
+            { equal, different, not_evidenced },
+            `${surface} counts differ from the manifest`,
+        );
+    }
+});

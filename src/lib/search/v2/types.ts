@@ -72,6 +72,13 @@ export type Route = {
 export type Token = {
     kind?: string;
     text?: string;
+    /** The graph node the words name. A provider, recipient or place token
+     *  holds the entity or the group's published total; a measure token holds
+     *  the measured property of the dataset's shape, which two measures can
+     *  share, so the dataset id (not this node) identifies the measure; a slot
+     *  token holds the bound value or the group a set was drawn from (`about`
+     *  names the slot); a source, unit or method token holds the facet's value.
+     *  Text, period and code tokens have none. */
     node?: NodeId;
     origin?: string;
     about?: string;
@@ -149,6 +156,11 @@ export type Departure = {
 };
 
 export type Coverage = {
+    /** How the footprint was counted: `exact` counts the observations in the
+     *  years served (`from` and `to` are the years the data holds), `breadth`
+     *  counts the dimensions the data spans (`from` and `to` bound the years),
+     *  `bare` could not count. */
+    kind?: 'exact' | 'breadth' | 'bare';
     places?: number;
     from?: number | null;
     to?: number | null;
@@ -314,6 +326,9 @@ export type PartCandidates = PartBase & {
 
 export type PartNoData = PartBase & {
     status: 'no_data';
+    /** The reading DFO elected, which holds no data at the scope asked;
+     *  absent when none was elected. */
+    dataset?: DatasetRef;
     refusal: Refusal;
     sentence: string;
     tokens: Token[];

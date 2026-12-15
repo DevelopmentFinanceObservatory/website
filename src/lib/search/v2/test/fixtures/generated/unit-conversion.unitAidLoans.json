@@ -31,6 +31,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1973,
+        "kind": "exact",
         "places": 1,
         "rows": 2426,
         "rows_exact": true,
@@ -111,20 +112,11 @@
           "text": "Germany"
         },
         {
-          "kind": "text",
-          "segment": "heading",
-          "text": "'s "
-        },
-        {
           "kind": "measure",
+          "node": "amount",
           "origin": "asked",
           "segment": "heading",
           "text": "gross ODA disbursements"
-        },
-        {
-          "kind": "text",
-          "segment": "heading",
-          "text": " and  to "
         },
         {
           "about": "where:",
@@ -135,21 +127,11 @@
           "text": "Kenya"
         },
         {
-          "kind": "text",
-          "segment": "heading",
-          "text": ", "
-        },
-        {
           "about": "when:",
           "kind": "period",
           "origin": "asked",
           "segment": "heading",
           "text": "1973 to 2024"
-        },
-        {
-          "kind": "text",
-          "segment": "heading",
-          "text": "."
         },
         {
           "kind": "text",
@@ -231,6 +213,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1973,
+        "kind": "exact",
         "places": 1,
         "rows": 2463,
         "rows_exact": true,
@@ -326,20 +309,11 @@
           "text": "Germany"
         },
         {
-          "kind": "text",
-          "segment": "heading",
-          "text": "'s  and "
-        },
-        {
           "kind": "measure",
+          "node": "amount",
           "origin": "asked",
           "segment": "heading",
           "text": "gross disbursements"
-        },
-        {
-          "kind": "text",
-          "segment": "heading",
-          "text": " to "
         },
         {
           "about": "where:",
@@ -350,21 +324,11 @@
           "text": "Kenya"
         },
         {
-          "kind": "text",
-          "segment": "heading",
-          "text": ", "
-        },
-        {
           "about": "when:",
           "kind": "period",
           "origin": "asked",
           "segment": "heading",
           "text": "1973 to 2024"
-        },
-        {
-          "kind": "text",
-          "segment": "heading",
-          "text": "."
         },
         {
           "kind": "text",

@@ -32,6 +32,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2020,
+        "kind": "exact",
         "rows": 1,
         "rows_exact": true,
         "series": 1,
@@ -80,6 +81,24 @@
           "kind": "text",
           "segment": "heading",
           "text": "Total population in Ethiopia in 2023, according to 4 sources."
+        },
+        {
+          "kind": "place",
+          "node": "country/ETH",
+          "origin": "asked",
+          "text": "Ethiopia"
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "assumed",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "measure",
+          "node": "count",
+          "origin": "asked",
+          "text": "Total population"
         }
       ]
     }

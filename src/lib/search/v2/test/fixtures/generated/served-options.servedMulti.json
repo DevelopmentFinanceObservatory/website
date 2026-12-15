@@ -31,6 +31,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1973,
+        "kind": "exact",
         "places": 75,
         "rows": 30325,
         "rows_exact": true,
@@ -104,6 +105,7 @@
       "tokens": [
         {
           "kind": "measure",
+          "node": "amount",
           "origin": "asked",
           "segment": "heading",
           "text": "Gross ODA disbursements"
@@ -179,11 +181,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "text",
-          "segment": "heading",
-          "text": " "
         }
       ],
       "warnings": [
@@ -225,6 +222,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2000,
+        "kind": "exact",
         "rows": 24,
         "rows_exact": true,
         "series": 1,
@@ -262,11 +260,6 @@
       "status": "definite",
       "tokens": [
         {
-          "kind": "text",
-          "segment": "heading",
-          "text": " "
-        },
-        {
           "about": "where:",
           "kind": "place",
           "origin": "asked",
@@ -280,6 +273,7 @@
         },
         {
           "kind": "measure",
+          "node": "amount",
           "origin": "asked",
           "segment": "heading",
           "text": "health expenditure"
@@ -335,6 +329,12 @@
           "kind": "text",
           "segment": "departure",
           "text": " You named Kenya as a recipient. This measure has no recipients, so this shows the place itself."
+        },
+        {
+          "kind": "place",
+          "node": "country/KEN",
+          "origin": "asked",
+          "text": "Kenya"
         }
       ],
       "warnings": [

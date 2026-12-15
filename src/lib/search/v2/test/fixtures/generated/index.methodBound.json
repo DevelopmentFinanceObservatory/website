@@ -16,6 +16,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "rows": 11,
         "rows_exact": true,
         "series": 1,
@@ -58,6 +59,7 @@
         },
         {
           "kind": "measure",
+          "node": "amount",
           "origin": "asked",
           "segment": "heading",
           "text": "amount of economic activity (real value): gross value added"
@@ -108,6 +110,18 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/IND",
+          "origin": "asked",
+          "text": "India"
+        },
+        {
+          "kind": "method",
+          "node": "MOSPIProvisionalEstimates",
+          "origin": "asked",
+          "text": "MOSPI Provisional Estimates"
         }
       ]
     }

@@ -38,6 +38,7 @@
       ],
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "places": 75,
         "rows": 15640,
         "rows_exact": true,
@@ -111,6 +112,7 @@
       "tokens": [
         {
           "kind": "measure",
+          "node": "amount",
           "origin": "asked",
           "segment": "heading",
           "text": "Gross ODA disbursements"

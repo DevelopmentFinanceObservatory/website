@@ -289,6 +289,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             coverage: true,
             members: true,
             preview: true,
+            dataset: true,
             refusal: true,
             warnings: true,
             partial: true,
@@ -535,6 +536,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         'Coverage',
         schemas.Coverage,
         {
+            kind: true,
             places: true,
             from: true,
             to: true,
@@ -853,6 +855,15 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
             current: true,
             constant: true,
         } satisfies Values<NonNullable<DefinitionUnit['prices']>>,
+    ],
+    [
+        'Coverage kind',
+        schemaAt('Coverage', 'properties', 'kind'),
+        {
+            exact: true,
+            breadth: true,
+            bare: true,
+        } satisfies Values<NonNullable<Coverage['kind']>>,
     ],
     [
         'PartyTotals',

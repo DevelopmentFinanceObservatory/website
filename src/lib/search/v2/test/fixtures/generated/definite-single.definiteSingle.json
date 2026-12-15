@@ -25,6 +25,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2020,
+        "kind": "exact",
         "rows": 1,
         "rows_exact": true,
         "series": 1,
@@ -61,6 +62,7 @@
         },
         {
           "kind": "measure",
+          "node": "count",
           "origin": "asked",
           "segment": "heading",
           "text": "total population"
@@ -98,6 +100,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/KEN",
+          "origin": "asked",
+          "text": "Kenya"
         }
       ]
     }
