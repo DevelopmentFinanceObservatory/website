@@ -16,9 +16,13 @@ import {
     rowsHref,
 } from '../datasets.ts';
 import {
+    askChangesPart,
+    canRetry,
     datasetRequest,
     definiteDatasets,
     IDLE_RUN,
+    isEdited,
+    moveArmed,
     questionRequest,
     routeMoveV2,
     runReducer,
@@ -182,6 +186,35 @@ for (const [mode, move] of [
     });
 }
 
+test('moveArmed: an auto route moves from interpretation on, and a failed run does not', () => {
+    const events = routedEvents(generatedAnswer('served-options.servedMulti.json'), {
+        mode: 'auto',
+        probability: 0.9,
+    });
+    let state = started(questionRequest(QUESTION, { studioRouting: true }));
+    const armedAt = (each: RunState) =>
+        moveArmed(each.phase, routeMoveV2(each.route, { guestOutOfPrompts: false }));
+
+    assert.equal(armedAt(state), false);
+
+    for (const event of events) {
+        state = runReducer(state, { type: 'event', event });
+        assert.equal(armedAt(state), state.phase !== 'interpreting', event.event);
+        if (event.event === 'interpretation') assert.equal(state.stream.progress, 0);
+    }
+
+    const failed = runReducer(
+        runReducer(started(questionRequest(QUESTION, { studioRouting: true })), {
+            type: 'event',
+            event: events.find((e) => e.event === 'interpretation')!,
+        }),
+        { type: 'failed', failure: { kind: 'transport', code: 'cut', message: 'cut' } },
+    );
+    assert.equal(armedAt(failed), false);
+    assert.equal(moveArmed('answered', 'offer'), false);
+    assert.equal(moveArmed('interpreted', 'out_of_prompts'), false);
+});
+
 test('routeMoveV2: a guest with no free prompt is offered Studio in place of the move', () => {
     assert.equal(
         routeMoveV2({ mode: 'auto', probability: 0.9 }, { guestOutOfPrompts: true }),
@@ -308,4 +341,66 @@ test('datasets: an option without an id or label is unreadable', async () => {
 test('datasets: route 5 answering null, or an id that is not a string, is unreadable', async () => {
     await rejectsUnreadable(postEdit(fixtureEdit(), { fetchImpl: answering(null) }));
     await rejectsUnreadable(postEdit(fixtureEdit(), { fetchImpl: answering({ id: 7 }) }));
+});
+
+test('an ask on one part answers that part and keeps every other part', () => {
+    const mixed = generatedAnswer('two-part-ambiguous.twoPartAmbiguous.json');
+    const chosen = generatedAnswer('definite-single.definiteSingle.json').parts[0]!;
+    const request: AnswerRequest = { parts: [{ text: 'ODA', time: '2022' }] };
+    let state = runReducer(started(), {
+        type: 'outcome',
+        outcome: { kind: 'answer', answer: mixed, state: { ...IDLE_RUN.stream } },
+    });
+
+    state = runReducer(state, { type: 'partAsk', index: 1, request });
+    assert.deepEqual(state.actions[1], { phase: 'loading', kind: 'ask', request });
+    state = runReducer(state, { type: 'partAnswered', index: 1, part: chosen });
+
+    assert.deepEqual(shownParts(state), [
+        { index: 0, part: mixed.parts[0] },
+        { index: 1, part: chosen },
+    ]);
+    assert.equal(isEdited(state), true);
+});
+
+test('a second action that fails leaves the part the first one answered', () => {
+    const answer = generatedAnswer('multi-candidate.multiCandidate.json');
+    const described = generatedAnswer('definite-single.definiteSingle.json').parts[0]!;
+    let state = runReducer(started(), {
+        type: 'outcome',
+        outcome: { kind: 'answer', answer, state: { ...IDLE_RUN.stream } },
+    });
+
+    state = runReducer(state, { type: 'partDataset', index: 0, dataset: 'spec_x' });
+    state = runReducer(state, { type: 'partAnswered', index: 0, part: described });
+    state = runReducer(state, { type: 'partEdit', index: 0 });
+    // While the edit loads, and once it fails, the described part shows.
+    assert.equal(shownParts(state)[0]?.part, described);
+
+    const failure = { kind: 'transport', code: 'network', message: 'down' } as const;
+    state = runReducer(state, { type: 'partFailed', index: 0, failure });
+
+    assert.deepEqual(state.actions[0], { phase: 'failed', kind: 'edit', failure });
+    assert.equal(shownParts(state)[0]?.part, described);
+    assert.equal(isEdited(state), true);
+});
+
+test('askChangesPart: a base or a one-part request changes a part; a question or several parts do not', () => {
+    assert.equal(askChangesPart({ base: 'spec_a' }), true);
+    assert.equal(askChangesPart({ parts: [{ text: 'ODA' }] }), true);
+    assert.equal(askChangesPart({ parts: [{ text: 'ODA' }, { text: 'GDP' }] }), false);
+    assert.equal(askChangesPart({ question: 'ODA to Kenya' }), false);
+});
+
+test('canRetry: a problem is sent again only when its action is retry', () => {
+    const problem = (action: 'retry' | 'fix' | 'stop') => ({
+        kind: 'problem' as const,
+        problem: { code: 'rate_limited', action },
+        status: 429,
+    });
+
+    assert.equal(canRetry(problem('retry')), true);
+    assert.equal(canRetry(problem('fix')), false);
+    assert.equal(canRetry(problem('stop')), false);
+    assert.equal(canRetry({ kind: 'transport', code: 'cut', message: 'cut' }), true);
 });

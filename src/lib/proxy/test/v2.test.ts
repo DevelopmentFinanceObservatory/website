@@ -26,6 +26,9 @@ process.env.TRUSTED_PROXY_HOPS = '0';
 process.env.API_KEY_TAG_SECRETS = SECRET;
 
 const { accessDeps } = await import('../forward.ts');
+const { gatewayDeps } = await import('../v2.ts');
+const { resolveStreamV2 } = await import('../../search/v2/stream.ts');
+const { assertSchema } = await import('../../search/v2/test/runFixtures.ts');
 const { NextRequest } = await import('next/server.js');
 const V2 = await import('../../../app/v2/[[...path]]/route.ts');
 
@@ -100,9 +103,20 @@ const call = (path: string, headers: Record<string, string> = {}, method = 'POST
         { params: Promise.resolve({ path: path.split('/').slice(1) }) },
     );
 
+const allowAll = accessDeps.admit;
+// The cookie of each session read the gateway made.
+const sessionReads: (string | null)[] = [];
+
 const fresh = (enabled: string | undefined) => {
     seen.length = 0;
     counted.length = 0;
+    accessDeps.admit = allowAll;
+    sessionReads.length = 0;
+    gatewayDeps.sessionUser = async (headers) => {
+        sessionReads.push(headers.get('cookie'));
+
+        return null;
+    };
 
     if (enabled === undefined) {
         delete process.env.V2_VERSIONS_ENABLED;
@@ -239,4 +253,136 @@ test('/v2: an address that is not an IP names no caller', async () => {
     assert.equal(seen.length, 1);
     assert.equal(seen[0]!.headers['x-dfo-caller'], undefined);
     assert.equal(seen[0]!.headers['x-dfo-caller-principal'], 'test-principal');
+});
+
+const userDigest = (userId: string) =>
+    `user:${createHmac('sha256', 'test-hmac-key').update(`user:${userId}`).digest('hex').slice(0, 32)}`;
+
+test('/v2: a signed-in browser is named to dfo-apis by its account, a guest by its address', async () => {
+    fresh('true');
+    gatewayDeps.sessionUser = async (headers) => {
+        sessionReads.push(headers.get('cookie'));
+
+        return headers.get('cookie') === 'session=signed-in' ? 'user_1' : null;
+    };
+
+    await call('/search/resolve', { cookie: 'session=signed-in' });
+    await call('/search/resolve', { cookie: 'session=guest' });
+    await call('/search/resolve');
+
+    assert.equal(seen[0]!.headers['x-dfo-caller'], userDigest('user_1'));
+    assert.equal(seen[0]!.headers['x-dfo-caller-principal'], 'test-principal');
+    assert.equal(seen[1]!.headers['x-dfo-caller'], ipDigest('203.0.113.7'));
+    assert.equal(seen[2]!.headers['x-dfo-caller'], ipDigest('203.0.113.7'));
+    // A call with no cookie reads no session.
+    assert.deepEqual(sessionReads, ['session=signed-in', 'session=guest']);
+});
+
+test(
+    '/v2: a session read that fails or stalls sends the call by its address',
+    { timeout: 5000 },
+    async () => {
+        fresh('true');
+
+        for (const sessionUser of [
+            async () => {
+                throw new Error('database down');
+            },
+            () => new Promise<string | null>(() => {}),
+        ]) {
+            seen.length = 0;
+            gatewayDeps.sessionUser = sessionUser;
+
+            const response = await call('/search/resolve', { cookie: 'session=signed-in' });
+
+            assert.equal(response.status, 202);
+            assert.equal(seen[0]!.headers['x-dfo-caller'], ipDigest('203.0.113.7'));
+        }
+    },
+);
+
+/** A gateway refusal's body, checked against the contract's Problem schema. */
+const v2Problem = async (response: Response) => {
+    const body = (await response.json()) as Record<string, unknown>;
+
+    assertSchema('Problem', body);
+    assert.equal(response.headers.get('content-type'), 'application/problem+json');
+
+    return body;
+};
+
+test('/v2: every refusal the gateway makes is a v2 problem with its action', async () => {
+    fresh(undefined);
+    const closed = await call('/datasets/spec_a/versions');
+    const { detail, trace_id: traceId, ...rest } = await v2Problem(closed);
+    assert.deepEqual(rest, {
+        type: 'https://docs.developmentfinance.org/codes/not_found',
+        title: 'Not found',
+        status: 404,
+        code: 'not_found',
+        action: 'stop',
+    });
+    assert.equal(typeof detail, 'string');
+    assert.equal(traceId, closed.headers.get('x-dfo-trace-id'));
+
+    fresh('true');
+    const dot = await v2Problem(await call('/datasets/../../api/datasets'));
+    assert.deepEqual([dot.code, dot.action], ['request_invalid', 'fix']);
+
+    const forged = signKey(`dfo_k_${'k'.repeat(32)}`, ['a-secret-that-is-not-one-of-ours-00']);
+    const key = await v2Problem(
+        await call('/datasets/spec_a/versions', { authorization: `Bearer ${forged}` }),
+    );
+    assert.deepEqual([key.code, key.action], ['invalid_api_key', 'fix']);
+    assert.equal(seen.length, 0);
+});
+
+test('/v2: an unreachable API is a v2 upstream_error the client may retry', async () => {
+    fresh('true');
+    const base = process.env.SEARCH_API_BASE;
+    process.env.SEARCH_API_BASE = 'http://127.0.0.1:9';
+
+    try {
+        const response = await call('/search/resolve');
+        const body = await v2Problem(response);
+
+        assert.equal(response.status, 502);
+        assert.deepEqual([body.code, body.action], ['upstream_error', 'retry']);
+    } finally {
+        process.env.SEARCH_API_BASE = base;
+    }
+});
+
+test("/v2: a spent allowance is a retry problem with its delay, which the page's answer stream reads", async () => {
+    fresh('true');
+    accessDeps.admit = async () => ({
+        refusedBy: 'minute',
+        verdicts: { minute: { allowed: false, limit: 20, remaining: 0, reset: 37 } },
+    });
+
+    const response = await call('/search/resolve', {
+        'content-type': 'application/json',
+        accept: 'text/event-stream',
+    });
+
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get('retry-after'), '37');
+    assert.equal(seen.length, 0);
+
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => response) as typeof fetch;
+
+    try {
+        const outcome = await resolveStreamV2({ question: 'ODA to Kenya' });
+
+        assert.equal(outcome.kind, 'problem');
+        assert.ok(outcome.kind === 'problem');
+        assert.equal(outcome.status, 429);
+        assert.equal(outcome.problem.code, 'rate_limited');
+        assert.equal(outcome.problem.action, 'retry');
+        assert.equal(outcome.problem.retry_after, 37);
+        assertSchema('Problem', outcome.problem);
+    } finally {
+        globalThis.fetch = realFetch;
+    }
 });

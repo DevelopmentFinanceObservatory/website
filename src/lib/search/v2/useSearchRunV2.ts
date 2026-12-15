@@ -11,8 +11,10 @@
  *   in flight: the stream, every part action and every preview read.
  * - `dataset(index, id)` asks route 4 for dataset `id`'s described part and
  *   shows it at `index`. `edit(index, edit)` posts the edit to route 5 and
- *   does the same for the dataset it stored. A second action on an index
- *   aborts the first.
+ *   does the same for the dataset it stored. `askPart(index, request)` sends
+ *   route 4 a part's own one-part request and shows the part it answers at
+ *   `index`. Each leaves every other part as it is. A second action on an
+ *   index aborts the first.
  * - `options(dataset, role, pageToken?)` reads a page of a role's options
  *   (route 7), once per dataset, role and page for the life of the hook,
  *   only when asked.
@@ -58,6 +60,14 @@ import type { Action, AnswerRequest, Edit, OptionPage, SpecId } from './types.ts
 export const PREVIEW_DEADLINE_MS = 10_000;
 
 const isAbort = (error: unknown): boolean => error instanceof Error && error.name === 'AbortError';
+
+/** What a request asks, for a message: its base dataset, or its words. */
+const askKeyOf = (request: AnswerRequest): string =>
+    'base' in request
+        ? request.base
+        : 'question' in request
+          ? request.question
+          : request.parts.map((part) => part.text).join('; ');
 
 const errorMessage = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
@@ -219,8 +229,12 @@ export const useSearchRunV2 = ({
     );
 
     const answerPart = useCallback(
-        async (index: number, dataset: SpecId, { signal, send }: ReturnType<typeof beginPart>) => {
-            const outcome = await resolveStreamV2(datasetRequest(dataset), { signal });
+        async (
+            index: number,
+            request: AnswerRequest,
+            { signal, send }: ReturnType<typeof beginPart>,
+        ) => {
+            const outcome = await resolveStreamV2(request, { signal });
 
             if (outcome.kind === 'problem') {
                 send({
@@ -241,7 +255,7 @@ export const useSearchRunV2 = ({
                     failure: {
                         kind: 'transport',
                         code: 'unreadable',
-                        message: `The answer for ${dataset} has no part.`,
+                        message: `The answer for ${askKeyOf(request)} has no part.`,
                     },
                 });
 
@@ -258,7 +272,7 @@ export const useSearchRunV2 = ({
             const started = beginPart(index);
 
             started.send({ type: 'partDataset', index, dataset: id });
-            answerPart(index, id, started).catch((error: unknown) => {
+            answerPart(index, datasetRequest(id), started).catch((error: unknown) => {
                 if (!isAbort(error)) {
                     started.send({ type: 'partFailed', index, failure: failureOf(error) });
                 }
@@ -293,10 +307,24 @@ export const useSearchRunV2 = ({
                     return;
                 }
 
-                await answerPart(index, stored.id, started);
+                await answerPart(index, datasetRequest(stored.id), started);
             })().catch((error: unknown) => {
                 if (!isAbort(error)) {
                     send({ type: 'partFailed', index, failure: failureOf(error) });
+                }
+            });
+        },
+        [beginPart, answerPart],
+    );
+
+    const askPart = useCallback(
+        (index: number, request: AnswerRequest) => {
+            const started = beginPart(index);
+
+            started.send({ type: 'partAsk', index, request });
+            answerPart(index, request, started).catch((error: unknown) => {
+                if (!isAbort(error)) {
+                    started.send({ type: 'partFailed', index, failure: failureOf(error) });
                 }
             });
         },
@@ -382,6 +410,7 @@ export const useSearchRunV2 = ({
         move: routeMoveV2(state.route, { guestOutOfPrompts }),
         run,
         ask,
+        askPart,
         dataset,
         edit,
         options,

@@ -26,6 +26,8 @@ import {
     type Callout,
     candidateCards,
     type CandidateCard,
+    type EntityRole,
+    isEntityRole,
     looseMatch,
     measureMenu,
     noDataCallout,
@@ -116,17 +118,21 @@ const ScopeMenu = ({ axis, label, onAct }: { axis: ScopeAxis; label: string; onA
     </SlotMenu>
 );
 
-const ROLE_TITLES: Record<PickerRole, string> = {
+const ROLE_TITLES: Record<EntityRole, string> = {
     provider: 'Provider',
     recipient: 'Recipient',
     place: 'Place',
 };
 
-const ROLE_PLURALS: Record<PickerRole, string> = {
+const ROLE_PLURALS: Record<EntityRole, string> = {
     provider: 'providers',
     recipient: 'recipients',
     place: 'places',
 };
+
+// A constraint slot's picker, whose role is the slot's property id.
+const SLOT_TITLE = 'Options';
+const SLOT_PLURAL = 'options';
 
 const pickerFailureText = (failure: RunFailure): string =>
     failure.kind === 'problem'
@@ -162,8 +168,8 @@ const RolePicker = ({
     const picker = useOptionPicker({ options, dataset, role });
     const [filter, setFilter] = useState('');
     const label = token.text ?? '';
-    const title = ROLE_TITLES[role];
-    const plural = ROLE_PLURALS[role];
+    const title = isEntityRole(role) ? ROLE_TITLES[role] : SLOT_TITLE;
+    const plural = isEntityRole(role) ? ROLE_PLURALS[role] : SLOT_PLURAL;
     const rows = pickerOptions(role, picker.items, pickerCurrent(part, role, token));
     const showFilter = shouldShowOptionFilter(rows.length);
     const shown = showFilter ? filterOptionsByQuery(rows, filter, (row) => row.label) : rows;
@@ -259,7 +265,7 @@ const tokenAxis = (token: Token, axes: ScopeAxis[]): ScopeAxis | null => {
     return about ? (axes.find((axis) => axis.axis === about) ?? null) : null;
 };
 
-/** The part's sentence, its measure token, role tokens and scope tokens as
+/** The part's sentence, its measure token, role and slot tokens and scope tokens as
  *  menus. A role token's picker needs the part's dataset, so only a
  *  definite part has one. */
 const PartSentence = ({

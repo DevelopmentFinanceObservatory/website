@@ -306,13 +306,33 @@ export const alsoAvailable = (part: Part): ViewEntry[] => [
 
 /** The roles route 7 lists a part's entity options for, each a member of an
  *  edit's `set.roles`. */
-export const PICKER_ROLES = ['provider', 'recipient', 'place'] as const;
+export const ENTITY_ROLES = ['provider', 'recipient', 'place'] as const;
 
-export type PickerRole = (typeof PICKER_ROLES)[number];
+export type EntityRole = (typeof ENTITY_ROLES)[number];
 
-/** The role a sentence token binds, when it binds one a picker lists. */
-export const pickerRole = (token: Token): PickerRole | null =>
-    PICKER_ROLES.find((role) => role === token.kind) ?? null;
+/** The `role` route 7 lists a picker's options for: an entity role, or the
+ *  property id of one of the dataset's constraint slots, such as
+ *  `crsPurpose`, whose options carry rows and a parent. */
+export type PickerRole = string;
+
+/** Whether `role` is an entity role, which route 7 lists without parents. */
+export const isEntityRole = (role: PickerRole): role is EntityRole =>
+    ENTITY_ROLES.some((entity) => entity === role);
+
+/**
+ * The route 7 role a sentence token's picker lists, when it has one: the
+ * entity role of a provider, recipient or place token, or the property id of
+ * the constraint slot a slot token is `about` (`how:crsPurpose` is
+ * `crsPurpose`). A slot token with no property names no picker.
+ */
+export const pickerRole = (token: Token): PickerRole | null => {
+    const entity = ENTITY_ROLES.find((role) => role === token.kind);
+
+    if (entity) return entity;
+    if (token.kind !== 'slot') return null;
+
+    return /^[^:]*:(.+)$/.exec(token.about ?? '')?.[1] ?? null;
+};
 
 export type PickerOption = {
     key: string;
@@ -321,6 +341,9 @@ export type PickerOption = {
     meta: string | null;
     /** the part reads this option now */
     current: boolean;
+    /** the option's parent in its hierarchy; only a constraint slot's options
+     *  have one */
+    parent: NodeId | null;
     /** the edit a pick posts, as route 7 gives it; null for the current option
      *  and for an option with no edit */
     action: ViewAction | null;
@@ -362,6 +385,7 @@ export const pickerOptions = (
                         .filter(Boolean)
                         .join(' · ') || null,
                 current: isCurrent,
+                parent: item.parent ?? null,
                 action,
             };
         })

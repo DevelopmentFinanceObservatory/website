@@ -40,7 +40,7 @@ import {
 import { ROUTE_TO_STUDIO } from '@/lib/search/studioHandoff';
 import { guestPromptsSeen, type RouteStayTrigger } from '@/lib/search/studioRoute';
 import { useDataSearchV2 } from '@/lib/search/v2/useDataSearchV2';
-import type { RunFailure } from '@/lib/search/v2/run';
+import { canRetry, type RunFailure } from '@/lib/search/v2/run';
 import type { ViewAction } from '@/lib/search/v2/view';
 import { guestOutOfPrompts } from '@/lib/studio/promptAllowance';
 import { uuid } from '@/lib/uuid';
@@ -182,18 +182,18 @@ const DataSearchV2 = ({
         }
     }, [searchParams, phase, search.startingPoint]);
 
-    // The automatic move: once the answer is in, this history entry becomes
-    // the question's `routing=off` URL (moveBackHref), so Back lands on the
-    // data search, and StudioMove's hold arms once `searchParams` shows the
-    // rewrite.
-    const answeredMove = move === 'auto' && phase === 'answered';
+    // The automatic move: once `interpretation` gives the route (autoMove),
+    // before any part arrives, this history entry becomes the question's
+    // `routing=off` URL (moveBackHref), so Back lands on the data search, and
+    // StudioMove's hold arms once `searchParams` shows the rewrite.
+    const autoMove = search.autoMove;
     const rewritten = routingOffFor(searchParams, query);
     useEffect(() => {
-        if (answeredMove && !rewritten) {
+        if (autoMove && !rewritten) {
             window.history.replaceState(null, '', moveBackHref(query));
         }
-    }, [answeredMove, rewritten, query]);
-    const moveArmed = answeredMove && rewritten;
+    }, [autoMove, rewritten, query]);
+    const moveArmed = autoMove && rewritten;
 
     const stay = (trigger: RouteStayTrigger) => {
         if (search.stay(trigger)) {
@@ -286,9 +286,11 @@ const DataSearchV2 = ({
                             <h1 className={styles.query}>{query}</h1>
                             <p className={styles.errorLine}>{failureText(search.failure)}</p>
                             <div className={styles.actions}>
-                                <Button variant="outline" onClick={search.retry}>
-                                    Retry
-                                </Button>
+                                {(!search.failure || canRetry(search.failure)) && (
+                                    <Button variant="outline" onClick={search.retry}>
+                                        Retry
+                                    </Button>
+                                )}
                                 <Button variant="outline" onClick={startNew}>
                                     Start New
                                 </Button>

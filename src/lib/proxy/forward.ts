@@ -114,9 +114,10 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * matched on the same origin. A call the docs playground built
  * (src/lib/proxy/playground) also carries `x-dfo-source: docs-playground`.
  * The caller is `ip:` and a digest of the address, or `user:` and a digest of
- * the account for a call with a valid key. The other upstreams get none of
- * them. A route names the caller to one in x-dfo-caller and x-dfo-account
- * instead.
+ * the account for a call with a valid key, and for a signed-in browser's call
+ * on a route that reads the session (`sessionUser`, the `/v2` gateway). The
+ * other upstreams get none of them. A route names the caller to one in
+ * x-dfo-caller and x-dfo-account instead.
  *
  * The unversioned /api/search|datasets|graph|studio/* paths rewrite onto the
  * same handlers (next.config.ts), so both addresses answer alike.
@@ -255,6 +256,53 @@ export type ForwardOptions = {
     // public document). A throw, such as a body that fails while it is read,
     // answers as an unreachable upstream.
     rewrite?: (upstream: Response) => Promise<Response>;
+    // The signed-in user's id for a call with no valid API key, null for a
+    // guest. dfo-apis counts a relayed caller in the tier the site vouches
+    // for, so a call to it from a signed-in browser names the user's account
+    // in x-dfo-caller, as a keyed call names its key's account. A read that
+    // rejects, or has not answered within SESSION_TIMEOUT_MS, sends the call
+    // as anonymous. Unset, no session is read.
+    sessionUser?: () => Promise<string | null>;
+    // Reshapes every answer the proxy makes itself, a refusal or an
+    // unreachable upstream, before it goes out: the `/v2` gateway's problem
+    // shape (v2ProblemOf in ./problem).
+    ownAnswer?: (answer: Response) => Promise<Response>;
+};
+
+// How long forward() waits on a session read before it names the caller by
+// address instead.
+const SESSION_TIMEOUT_MS = 1_000;
+
+/** The account caller of the signed-in user `sessionUser` reads, or
+ *  undefined for a guest, a read that fails and a read past the timeout. */
+const sessionCaller = async (
+    sessionUser: () => Promise<string | null>,
+): Promise<string | undefined> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    try {
+        const userId = await Promise.race([
+            sessionUser(),
+            new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                    () => reject(new Error(`no answer within ${SESSION_TIMEOUT_MS} ms`)),
+                    SESSION_TIMEOUT_MS,
+                );
+            }),
+        ]);
+
+        return userId ? accountCaller(userId) : undefined;
+    } catch (error) {
+        // A session read error can carry the cookie it read, so only its name.
+        console.error(
+            'forward: the session was not read for x-dfo-caller',
+            error instanceof Error ? error.name : 'unknown',
+        );
+
+        return undefined;
+    } finally {
+        clearTimeout(timer);
+    }
 };
 
 // Whether `target` is on dfo-apis, read from SEARCH_API_BASE at call time as
@@ -398,8 +446,11 @@ export const cacheForCaller = (request: Headers, response: Headers): boolean => 
  */
 export const relay = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
     // An answer the proxy makes itself, rather than relays.
-    const own = (answer: Response): Response =>
-        options.publicRead ? withPublicCors(answer) : answer;
+    const own = async (made: Response): Promise<Response> => {
+        const answer = options.ownAnswer ? await options.ownAnswer(made) : made;
+
+        return options.publicRead ? withPublicCors(answer) : answer;
+    };
     // A CORS preflight (an OPTIONS that carries both Origin and
     // Access-Control-Request-Method) spends the 'preflight' allowance, so it
     // cannot spend the last call of the allowance of the read it clears, and it
@@ -456,7 +507,11 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     headers.delete(API_KEY_HEADER);
 
     const accountName =
-        access.identity.kind === 'keyed' ? accountCaller(access.identity.accountId) : undefined;
+        access.identity.kind === 'keyed'
+            ? accountCaller(access.identity.accountId)
+            : apisTarget && options.sessionUser
+              ? await sessionCaller(options.sessionUser)
+              : undefined;
 
     if (apisTarget) {
         setApisCaller(headers, req.headers, undefined, accountName, options.callerIpv6Prefix);
@@ -494,7 +549,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
 
     // The upstream answered `status`, so it received the call, and the
     // problem document says so (upstream_status).
-    const earlyFailure = (error: unknown, status: number): Response => {
+    const earlyFailure = (error: unknown, status: number): Promise<Response> => {
         // A client that left aborted the read itself, so no one is answered.
         if (!req.signal.aborted) {
             console.error(
