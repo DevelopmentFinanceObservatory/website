@@ -445,9 +445,15 @@ const firstOfEachKey = (entries: ViewEntry[], seen = new Set<string>()): ViewEnt
     });
 
 /** The callout for one refusal: a part's, or, with `partless`, a declined
- *  answer's, which offers only asks. */
-export const refusalCallout = (refusal: Refusal, { partless = false } = {}): Callout => {
-    const alternatives = refusal.alternatives ?? [];
+ *  answer's, which offers only asks. `alternatives` are the options and
+ *  readings to offer: a no_data part's own, which hold its readings, and its
+ *  refusal's, which hold its edits. A declined answer has only its
+ *  refusal's. The code is the refusal's, open to every code the route can
+ *  send: the gate that refines no_observations, or the reason. */
+export const refusalCallout = (
+    refusal: Refusal,
+    { partless = false, alternatives = refusal.alternatives ?? [] } = {},
+): Callout => {
     const edits = alternatives.filter(
         (alternative): alternative is AlternativeEdit => alternative.relation === 'edit',
     );
@@ -494,7 +500,9 @@ export const refusalCallout = (refusal: Refusal, { partless = false } = {}): Cal
 
 /** A no_data or unsupported part's callout; null for any other part. */
 export const noDataCallout = (part: Part): Callout | null =>
-    'refusal' in part ? refusalCallout(part.refusal) : null;
+    'refusal' in part
+        ? refusalCallout(part.refusal, { alternatives: partAlternatives(part) })
+        : null;
 
 /** A declined answer's callout; null when the answer is not declined. */
 export const answerCallout = (answer: Pick<Answer, 'refusal'>): Callout | null =>

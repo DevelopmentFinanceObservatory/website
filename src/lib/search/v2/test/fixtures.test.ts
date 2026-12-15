@@ -31,7 +31,7 @@ import type {
     Candidate,
     Coverage,
     DatasetRef,
-    DefinitionRoles,
+    DefinitionShapeMeasure,
     DefinitionSet,
     DefinitionUnit,
     DefinitionWindow,
@@ -43,6 +43,7 @@ import type {
     NextRequest,
     OpenAxis,
     OpenAxisValue,
+    OpenRole,
     OptionItem,
     OptionPage,
     PartCandidates,
@@ -204,6 +205,11 @@ const membersOf = (schema: JsonObject): string[] =>
 
 const schemaAt = (name: string, ...walk: (string | number)[]): JsonObject =>
     walk.reduce<JsonObject>((schema, key) => (schema as never)[key] as JsonObject, schemas[name]);
+
+/** A member of the stored definition's schema, which the edit set and the
+ *  member schemas below point at. */
+const definitionMember = (name: string): JsonObject =>
+    (schemas.DefinitionBase.properties as Record<string, JsonObject>)[name];
 
 type MemberSet<T> = Record<keyof T, true>;
 
@@ -469,17 +475,8 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         } satisfies MemberSet<DefinitionSet>,
     ],
     [
-        'DefinitionRoles',
-        schemas.DefinitionRoles,
-        {
-            provider: true,
-            recipient: true,
-            place: true,
-        } satisfies MemberSet<DefinitionRoles>,
-    ],
-    [
         'DefinitionWindow',
-        schemas.DefinitionWindow,
+        definitionMember('window'),
         {
             kind: true,
             from: true,
@@ -489,7 +486,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
     ],
     [
         'DefinitionUnit',
-        schemas.DefinitionUnit,
+        definitionMember('unit'),
         {
             currency: true,
             prices: true,
@@ -498,15 +495,19 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
     ],
     [
         'DefinitionShape (measure)',
-        schemaAt('DefinitionShape', 'oneOf', 0),
+        (definitionMember('shape').oneOf as JsonObject[])[1],
         {
             measure: true,
+            population_type: true,
+            stat_type: true,
+            measurement_qualifier: true,
+            measurement_denominator: true,
             slots: true,
-        } satisfies MemberSet<{ measure: unknown; slots?: unknown }>,
+        } satisfies MemberSet<DefinitionShapeMeasure>,
     ],
     [
         'DefinitionShape (variable)',
-        schemaAt('DefinitionShape', 'oneOf', 1),
+        (definitionMember('shape').oneOf as JsonObject[])[0],
         {
             variable: true,
         } satisfies MemberSet<{ variable: unknown }>,
@@ -841,7 +842,7 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
     ],
     [
         'DefinitionWindow kind',
-        schemaAt('DefinitionWindow', 'properties', 'kind'),
+        (definitionMember('window').properties as Record<string, JsonObject>).kind,
         {
             all: true,
             latest: true,
@@ -850,7 +851,7 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
     ],
     [
         'DefinitionUnit prices',
-        schemaAt('DefinitionUnit', 'properties', 'prices'),
+        (definitionMember('unit').properties as Record<string, JsonObject>).prices,
         {
             current: true,
             constant: true,
@@ -867,11 +868,19 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
     ],
     [
         'PartyTotals',
-        schemas.PartyTotals,
+        definitionMember('party_totals'),
         {
             kept: true,
             left_out: true,
         } satisfies Values<PartyTotals>,
+    ],
+    [
+        'part open role',
+        schemaAt('AnswerPartRequest', 'properties', 'open_roles', 'items'),
+        {
+            provider: true,
+            recipient: true,
+        } satisfies Values<OpenRole>,
     ],
     [
         'entity role',

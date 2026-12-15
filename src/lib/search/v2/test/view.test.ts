@@ -261,6 +261,30 @@ test('a dataset `next` href may carry a query or an origin', () => {
     );
 });
 
+test("a no-data callout reads the part's readings and the refusal's edits, under a gate code", () => {
+    const part: Part = {
+        ...noDataPart(
+            refusal({
+                code: 'only_alternate_has_data',
+                alternatives: [{ relation: 'edit', label: 'Euros', edit: EDIT }],
+            }),
+        ),
+        alternatives: [{ relation: 'alternate', label: 'B', dataset: { id: SPEC_B } }],
+    };
+    const callout = noDataCallout(part);
+
+    assert.equal(callout?.code, 'only_alternate_has_data');
+    assert.equal(callout?.kind, 'alternate');
+    assert.deepEqual(
+        callout?.readings.map((entry) => entry.key),
+        [`dataset:${SPEC_B}`],
+    );
+    assert.deepEqual(
+        callout?.changes.map((entry) => entry.key),
+        ['edit:Euros'],
+    );
+});
+
 test('a callout lists each dataset once across its readings and next', () => {
     const dataset = { id: SPEC_B };
     const callout = noDataCallout(

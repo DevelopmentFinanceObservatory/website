@@ -93,14 +93,23 @@ export type AnswerStep = {
     period?: unknown;
 };
 
-export type DefinitionShape =
-    { measure: NodeId; slots?: Record<string, string | null> } | { variable: NodeId };
-
-export type DefinitionRoles = {
-    provider?: NodeId[];
-    recipient?: NodeId[];
-    place?: NodeId[];
+/** A measure shape: any of its members alone names a reading. */
+export type DefinitionShapeMeasure = {
+    measure?: NodeId;
+    population_type?: NodeId;
+    stat_type?: NodeId;
+    measurement_qualifier?: NodeId;
+    measurement_denominator?: { ref: NodeId } | { unresolved: true };
+    slots?: Record<string, unknown>;
 };
+
+export type DefinitionShape = DefinitionShapeMeasure | { variable: NodeId };
+
+/** The nodes bound to each role name. */
+export type DefinitionRoles = Record<string, NodeId[]>;
+
+/** The two roles a part can ask for member by member. */
+export type OpenRole = 'provider' | 'recipient';
 
 export type DefinitionWindow = {
     kind: 'all' | 'latest' | 'range';
@@ -110,7 +119,7 @@ export type DefinitionWindow = {
 };
 
 export type DefinitionUnit = {
-    currency?: string;
+    currency?: string | { role: 'provider' | 'recipient' | 'place' };
     prices?: 'current' | 'constant';
     base_year?: number;
 };
@@ -383,7 +392,7 @@ export type AnswerSourceRequest = {
 export type AnswerPartRequest = {
     text: string;
     separate?: boolean;
-    open_roles?: string[];
+    open_roles?: OpenRole[];
     entities?: AnswerEntityRequest[];
     time?: string;
     unit?: string;
