@@ -28,12 +28,14 @@ const JOB_READ_PAUSE_MS = 1000;
 const JOB_DEADLINE_MS = 35 * 60 * 1000;
 
 /** One file of a version, as the facts list it: its data link (route 11),
- *  and the bytes and SHA-256 (hex) of the stored file. */
+ *  the bytes and SHA-256 (hex) of the stored file, and for a file not yet
+ *  written the seconds until it is (`ready_in`). */
 export type VersionFile = {
     href: string;
     bytes?: number;
     sha256?: string;
     state?: 'stored' | 'pending';
+    ready_in?: number;
 };
 
 /** The members of a version's facts this module reads. */
@@ -65,8 +67,9 @@ const download = (
 
 /** A refusal on the version path: the problem's `code`, `status` and
  *  `detail` as the message, read as downloadFailureMessage reads any
- *  Datasets refusal. */
-export type VersionPathError = Error & { status: number; code: string | null };
+ *  Datasets refusal. A file not written yet also carries `retryAfter`, the
+ *  seconds to wait as a `Retry-After` value. */
+export type VersionPathError = Error & { status: number; code: string | null; retryAfter?: string };
 
 const refusal = (body: unknown, status: number): VersionPathError => {
     const record = (body ?? {}) as { code?: unknown; detail?: unknown; title?: unknown };
@@ -83,23 +86,33 @@ const refusal = (body: unknown, status: number): VersionPathError => {
     });
 };
 
+/** How long a pending file's refusal asks the viewer to wait, in seconds,
+ *  when its facts entry gives no `ready_in`: the share download's own wait
+ *  (BUSY_RETRY_AFTER_S in shareDownload.ts). */
+const FILE_PENDING_RETRY_AFTER_S = 30;
+
 /** The file the viewer's choices name among those the version stores: the
- *  bundle when chosen and stored (a pending bundle yields to the format), else
- *  the chosen format. A version that
- *  stores no such file, or stores it still pending, is refused with the
- *  contract's `file_pending` cause as the code. */
+ *  bundle when the bundle is chosen, else the chosen format. A version that
+ *  lists no such file, or lists it still pending, is refused with status 503,
+ *  the contract's `file_pending` cause as the code, and `retryAfter` from
+ *  the entry's `ready_in`, else FILE_PENDING_RETRY_AFTER_S. No other file
+ *  stands in for the one chosen. */
 export const chosenFile = (
     files: Record<string, VersionFile> | undefined,
     { format, bundle }: { format: string; bundle: boolean },
 ): VersionFile => {
-    const bundled = bundle ? files?.['bundle'] : undefined;
-    const file = bundled?.href && bundled.state !== 'pending' ? bundled : files?.[format];
+    const name = bundle ? 'bundle' : format;
+    const file = files?.[name];
 
     if (!file?.href || file.state === 'pending') {
-        throw Object.assign(new Error(`This version has no ${format} file ready yet.`), {
-            status: 503,
-            code: 'file_pending',
-        }) satisfies VersionPathError;
+        const retryAfter = String(file?.ready_in ?? FILE_PENDING_RETRY_AFTER_S);
+
+        throw Object.assign(
+            new Error(
+                `This version's ${name} file is not ready yet. Try again in ${retryAfter} seconds.`,
+            ),
+            { status: 503, code: 'file_pending', retryAfter },
+        ) satisfies VersionPathError;
     }
 
     return file;

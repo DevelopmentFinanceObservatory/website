@@ -156,7 +156,7 @@ test('a download requests the version, follows its job to the facts, and the fil
     const progress: unknown[] = [];
     const download = await requestVersionFile(
         SPEC,
-        { format: 'csv', bundle: true },
+        { format: 'csv', bundle: false },
         {
             fetchImpl: throughGateway,
             sleep: noSleep,
@@ -233,7 +233,7 @@ test('a refused version request and a failed job throw the problem code', async 
     );
 });
 
-test('chosenFile: the bundle when stored, else the format; none ready refuses file_pending', () => {
+test('chosenFile: the bundle when chosen and stored, else the format chosen', () => {
     const bundled = { ...files(), bundle: { href: `${VERSION}/data?format=bundle` } };
 
     assert.equal(
@@ -241,18 +241,27 @@ test('chosenFile: the bundle when stored, else the format; none ready refuses fi
         `${VERSION}/data?format=bundle`,
     );
     assert.equal(
-        chosenFile(files(), { format: 'csv', bundle: true }).href,
-        `${VERSION}/data?format=csv`,
+        chosenFile(bundled, { format: 'parquet', bundle: false }).href,
+        `${VERSION}/data?format=parquet`,
     );
+});
+
+test('chosenFile: a chosen file pending or unlisted refuses 503 file_pending, never another file', () => {
     const pendingBundle = {
         ...files(),
-        bundle: { href: `${VERSION}/data?format=bundle`, state: 'pending' as const },
+        bundle: { href: `${VERSION}/data?format=bundle`, state: 'pending' as const, ready_in: 12 },
     };
 
-    assert.equal(
-        chosenFile(pendingBundle, { format: 'csv', bundle: true }).href,
-        `${VERSION}/data?format=csv`,
-    );
+    assert.throws(() => chosenFile(pendingBundle, { format: 'csv', bundle: true }), {
+        status: 503,
+        code: 'file_pending',
+        retryAfter: '12',
+    });
+    assert.throws(() => chosenFile(files(), { format: 'csv', bundle: true }), {
+        status: 503,
+        code: 'file_pending',
+        retryAfter: '30',
+    });
     assert.throws(() => chosenFile(files(), { format: 'xlsx', bundle: false }), {
         code: 'file_pending',
     });
