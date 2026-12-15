@@ -43,6 +43,7 @@ import {
     looseMatch,
     measureMenu,
     noDataCallout,
+    offersUnitScope,
     pickerCurrent,
     pickerOptions,
     previewTable,
@@ -828,4 +829,27 @@ test('a preview table groups thousands in the value column only', () => {
     const table = previewTable({ items: [{ period: 2022, rows: 12345, value: 1234567.891 }] });
 
     assert.deepEqual(table.rows, [['2022', '12345', '1,234,567.89']]);
+});
+
+test('the unit token opens a picker only when the answer states unit scope alternatives', () => {
+    const part = (alternatives: Part['alternatives']): Part => ({
+        index: 0,
+        status: 'definite',
+        dataset: { id: 'spec_a' },
+        sentence: 's',
+        alternatives,
+    });
+    const edit = { base: 'spec_a', set: { unit: { currency: 'EUR' } } };
+
+    assert.equal(offersUnitScope(part(undefined)), false);
+    assert.equal(
+        offersUnitScope(part([{ relation: 'scope', axis: 'source', label: 'IATI', edit }])),
+        false,
+    );
+    assert.equal(
+        offersUnitScope(
+            part([{ relation: 'scope', axis: 'unit', label: 'US dollars', active: true }]),
+        ),
+        true,
+    );
 });

@@ -372,6 +372,12 @@ export const scopeOptions = (part: Part): ScopeAxis[] => {
     return [...axes].map(([axis, options]) => ({ axis, options }));
 };
 
+/** The answer states unit scope alternatives (relation `scope`, axis `unit`):
+ *  the part's unit token opens the currency picker only then, else it is
+ *  plain words. */
+export const offersUnitScope = (part: Part): boolean =>
+    scopeOptions(part).some(({ axis }) => axis === 'unit');
+
 /** "Also available": the related measures, then the `alternate` readings,
  *  each its dataset, then every scope option the answer offers an edit for
  *  that has data. */

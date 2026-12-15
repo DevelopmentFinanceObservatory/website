@@ -39,6 +39,7 @@ import {
     looseMatch,
     measureMenu,
     noDataCallout,
+    offersUnitScope,
     type PickerRole,
     pickerCurrent,
     pickerOptions,
@@ -499,7 +500,7 @@ const tokenAxis = (token: Token, axes: ScopeAxis[]): ScopeAxis | null => {
 
 /** One run of the sentence's tokens: the measure token, the unit token,
  *  role and slot tokens and scope tokens as menus, any other token as its
- *  words. A unit, role or slot token's picker needs the part's dataset, so
+ *  words (a unit token too when the answer states no unit scope alternative). A unit, role or slot token's picker needs the part's dataset, so
  *  only a definite part has one. */
 const TokenRun = ({
     part,
@@ -522,7 +523,7 @@ const TokenRun = ({
             return <MeasureMenu key={index} part={part} label={token.text} onAct={onAct} />;
         }
 
-        if (token.kind === 'unit' && part.status === 'definite') {
+        if (token.kind === 'unit' && part.status === 'definite' && offersUnitScope(part)) {
             return (
                 <CurrencyPicker
                     key={index}
