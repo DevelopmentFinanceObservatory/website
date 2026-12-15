@@ -1,9 +1,8 @@
 /**
  * The /data page (src/app/(site)/data/page.tsx) renders DataSearch with
  * V2_SEARCH_ENABLED off and DataSearchV2 with it on, each with the same
- * props, and DataSearch for the links only DataSearch opens. The page is
- * bundled with its data reads and both containers stubbed, and its JSX
- * built as plain objects.
+ * props, links included. The page is bundled with its data reads and both
+ * containers stubbed, and its JSX built as plain objects.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -109,7 +108,7 @@ test('the data page renders DataSearch with V2_SEARCH_ENABLED off and DataSearch
     assert.deepEqual(on.props, off.props);
 });
 
-test('with V2_SEARCH_ENABLED on, a share, a version link or an edited permalink opens DataSearch', async () => {
+test('with V2_SEARCH_ENABLED on, a share, a version link or an edited permalink opens DataSearchV2', async () => {
     set('V2_VERSIONS_ENABLED', 'true');
     set('V2_SEARCH_ENABLED', 'true');
 
@@ -120,7 +119,7 @@ test('with V2_SEARCH_ENABLED on, a share, a version link or an edited permalink 
     ];
 
     for (const params of links) {
-        assert.equal((await container(params)).name, 'DataSearch', JSON.stringify(params));
+        assert.equal((await container(params)).name, 'DataSearchV2', JSON.stringify(params));
     }
 
     assert.equal((await container({ q: 'ODA to Kenya' })).name, 'DataSearchV2');

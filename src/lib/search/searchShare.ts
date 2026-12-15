@@ -4,7 +4,10 @@ import { searchApiBase } from '@/lib/searchApi';
 import { registerDefinitions } from './registerDefinitions.ts';
 import { searchShareOf, searchSharePayload, type Captured } from './searchSharePayload.ts';
 import type { SearchShareMode, SearchSharePart } from './searchShareRequest.ts';
-import { captureShareSnapshot } from './snapshot.ts';
+import { datasetsFetch } from './datasetsFetch.ts';
+import { captureShareSnapshot, captureVersion } from './snapshot.ts';
+import { requestVersionFacts } from './versionRequest.ts';
+import { createVersionShare, type VersionShareRequest } from './versionShare.ts';
 import { versionsEnabled } from './versionsSetting.ts';
 
 /**
@@ -108,6 +111,33 @@ export const createSearchShare = async (
         ),
     });
 };
+
+/**
+ * Stores a share of a v2 answer (versionShare.ts): each dataset's version
+ * read on route 8, kept for a snapshot, and the share naming the dataset id
+ * and `cv_` of each part.
+ */
+export const createSearchVersionShare = (
+    incoming: Headers,
+    userId: string | null,
+    request: VersionShareRequest,
+): Promise<{ id: string }> =>
+    createVersionShare(request, {
+        requestVersion: (dataset) =>
+            requestVersionFacts(dataset, {
+                base: searchApiBase(),
+                fetchImpl: datasetsFetch,
+                deadlineMs: CAPTURE_POLL_DEADLINE_MS,
+            }),
+        keepVersion: (dataset) =>
+            captureVersion({
+                base: searchApiBase(),
+                specId: dataset,
+                principal: process.env.DFO_PRINCIPAL,
+                pollDeadlineMs: CAPTURE_POLL_DEADLINE_MS,
+            }),
+        makeShare: (body) => makeShare(incoming, userId, body),
+    });
 
 /** A search share by id, or null for no share or a share of another kind. */
 export const getSearchShare = async (id: string): Promise<SearchShare | null> => {

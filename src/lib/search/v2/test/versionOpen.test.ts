@@ -1,0 +1,247 @@
+/**
+ * The search page's links on the `/v2` version path (versionOpen.ts): which
+ * link a URL names, the versions a share opens, the id map's answers to old
+ * ids, the download links a version offers, and a v2 answer's share body.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { readVersionShareRequest } from '../../versionShare.ts';
+import {
+    datasetLinkHref,
+    factsTable,
+    latestFileHref,
+    openLinkOf,
+    openVersion,
+    seriesRows,
+    shareTargets,
+    versionDownloads,
+    versionShareBody,
+    type OpenedShare,
+} from '../versionOpen.ts';
+
+const SPEC = 'spec_0123456789abcdef0123456789abcdef';
+const NEW_SPEC = 'spec_fedcba9876543210fedcba9876543210';
+const CV = 'cv_0123456789abcdef0123456789abcdef';
+const NEW_CV = 'cv_fedcba9876543210fedcba9876543210';
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json', ...headers },
+    });
+
+const files = (dataset: string, version: string) => ({
+    csv: { href: `/v2/datasets/${dataset}/versions/${version}/data?format=csv` },
+    xlsx: { href: `/v2/datasets/${dataset}/versions/${version}/data?format=xlsx` },
+    parquet: { href: `/v2/datasets/${dataset}/versions/${version}/data?format=parquet` },
+    bundle: {
+        href: `/v2/datasets/${dataset}/versions/${version}/data?format=bundle`,
+        state: 'pending' as const,
+    },
+});
+
+/** A scripted API: each request's method and URL, answered by `answer`. */
+const api = (answer: (method: string, url: string) => Response) => {
+    const calls: string[] = [];
+    const fetchImpl = async (url: string, init: RequestInit = {}) => {
+        const method = init.method ?? 'GET';
+
+        calls.push(`${method} ${url}`);
+
+        return answer(method, url);
+    };
+
+    return { calls, fetchImpl };
+};
+
+test('a URL names a share, one version, several datasets, a v1 permalink, or nothing', () => {
+    const of = (query: string) => openLinkOf(new URLSearchParams(query));
+
+    assert.deepEqual(of('share=abc'), { kind: 'share', id: 'abc' });
+    assert.deepEqual(of(`spec=${SPEC}&v=${CV}`), {
+        kind: 'datasets',
+        targets: [{ partIndex: 0, dataset: SPEC, version: CV, question: null }],
+    });
+    assert.deepEqual(of(`spec=${SPEC}&spec=${NEW_SPEC}`), {
+        kind: 'datasets',
+        targets: [
+            { partIndex: 0, dataset: SPEC, version: null, question: null },
+            { partIndex: 1, dataset: NEW_SPEC, version: null, question: null },
+        ],
+    });
+    assert.deepEqual(of('q=aid&s=state'), { kind: 'permalink', state: 'state' });
+    assert.equal(of('q=aid'), null);
+    assert.equal(of('spec=nope'), null);
+    assert.equal(of(`spec=${SPEC}&spec=${NEW_SPEC}&v=${CV}`), null);
+});
+
+test('a dataset permalink round-trips through openLinkOf', () => {
+    const href = datasetLinkHref([SPEC, NEW_SPEC]);
+    const link = openLinkOf(new URL(href, 'https://site').searchParams);
+
+    assert.deepEqual(link?.kind === 'datasets' && link.targets.map((target) => target.dataset), [
+        SPEC,
+        NEW_SPEC,
+    ]);
+    assert.equal(datasetLinkHref([SPEC], CV), `/data?spec=${SPEC}&v=${CV}`);
+});
+
+test('a snapshot share opens the version each part stored, a live share the latest', () => {
+    const share = (mode: OpenedShare['mode']): OpenedShare => ({
+        id: 'abc',
+        mode,
+        query: 'aid to Chad',
+        refs: [
+            // A v2 capture names `version`; a v1 capture only `contentVersion`.
+            { partIndex: 0, variableText: 'aid', specId: SPEC, contentVersion: CV, version: CV },
+            { partIndex: 1, variableText: 'debt', specId: NEW_SPEC, contentVersion: NEW_CV },
+        ],
+    });
+
+    assert.deepEqual(
+        shareTargets(share('snapshot')).map(({ dataset, version }) => [dataset, version]),
+        [
+            [SPEC, CV],
+            [NEW_SPEC, NEW_CV],
+        ],
+    );
+    assert.deepEqual(
+        shareTargets(share('live')).map(({ version }) => version),
+        [null, null],
+    );
+});
+
+test('a version opens on route 10, and the facts name its dataset after a 308', async () => {
+    const { calls, fetchImpl } = api(() =>
+        // fetch has followed the id map's 308 to the kept version.
+        json(200, { id: NEW_CV, dataset: NEW_SPEC, sentence: 'Aid to Chad.' }),
+    );
+    const opened = await openVersion(
+        { partIndex: 0, dataset: SPEC, version: CV, question: null },
+        { base: '', fetchImpl },
+    );
+
+    assert.deepEqual(calls, [`GET /v2/datasets/${SPEC}/versions/${CV}`]);
+    assert.equal(opened.dataset, NEW_SPEC);
+    assert.equal(opened.facts.id, NEW_CV);
+    assert.equal(opened.latestInstead, false);
+});
+
+test('an old version the id map keeps no copy of opens the latest of the dataset its 404 names', async () => {
+    const { calls, fetchImpl } = api((method) =>
+        method === 'GET'
+            ? json(404, {
+                  code: 'not_found',
+                  action: 'fix',
+                  next: [{ method: 'GET', href: `/v2/datasets/${NEW_SPEC}` }],
+              })
+            : json(200, { id: NEW_CV, dataset: NEW_SPEC, files: files(NEW_SPEC, NEW_CV) }),
+    );
+    const opened = await openVersion(
+        { partIndex: 0, dataset: SPEC, version: CV, question: 'aid' },
+        { base: '', fetchImpl },
+    );
+
+    assert.deepEqual(calls, [
+        `GET /v2/datasets/${SPEC}/versions/${CV}`,
+        `POST /v2/datasets/${NEW_SPEC}/versions`,
+    ]);
+    assert.equal(opened.latestInstead, true);
+    assert.equal(opened.facts.id, NEW_CV);
+});
+
+test('a dataset with no version opens its latest on route 8, and a refusal rejects', async () => {
+    const latest = api(() => json(200, { id: CV, dataset: SPEC }));
+
+    await openVersion(
+        { partIndex: 0, dataset: SPEC, version: null, question: null },
+        { base: '', fetchImpl: latest.fetchImpl },
+    );
+    assert.deepEqual(latest.calls, [`POST /v2/datasets/${SPEC}/versions`]);
+
+    const gone = api(() => json(410, { code: 'version_withdrawn', action: 'stop' }));
+
+    await assert.rejects(
+        openVersion(
+            { partIndex: 0, dataset: SPEC, version: CV, question: null },
+            { base: '', fetchImpl: gone.fetchImpl },
+        ),
+        (error: { status?: number; problem?: { code?: string } }) =>
+            error.status === 410 && error.problem?.code === 'version_withdrawn',
+    );
+});
+
+test('a version offers each stored file at its route 11 link, with no column choice', () => {
+    assert.deepEqual(versionDownloads({ files: files(SPEC, CV) }), [
+        {
+            format: 'csv',
+            label: 'CSV',
+            href: `/v2/datasets/${SPEC}/versions/${CV}/data?format=csv`,
+            pending: false,
+        },
+        {
+            format: 'xlsx',
+            label: 'Excel',
+            href: `/v2/datasets/${SPEC}/versions/${CV}/data?format=xlsx`,
+            pending: false,
+        },
+        {
+            format: 'parquet',
+            label: 'Parquet',
+            href: `/v2/datasets/${SPEC}/versions/${CV}/data?format=parquet`,
+            pending: false,
+        },
+        {
+            format: 'bundle',
+            label: 'Bundle (CSV with citation and sources)',
+            href: `/v2/datasets/${SPEC}/versions/${CV}/data?format=bundle`,
+            pending: true,
+        },
+    ]);
+});
+
+test("a part's download requests the latest version and opens the file the facts list", async () => {
+    const { calls, fetchImpl } = api(() => json(200, { id: CV, files: files(SPEC, CV) }));
+
+    assert.equal(
+        await latestFileHref(SPEC, 'xlsx', { base: '', fetchImpl }),
+        `/v2/datasets/${SPEC}/versions/${CV}/data?format=xlsx`,
+    );
+    assert.deepEqual(calls, [`POST /v2/datasets/${SPEC}/versions`]);
+    await assert.rejects(latestFileHref(SPEC, 'bundle', { base: '', fetchImpl }), {
+        code: 'file_pending',
+    });
+});
+
+test('the facts give the series rows and the preview table', () => {
+    assert.deepEqual(
+        seriesRows({
+            series: [
+                {
+                    label: 'Chad',
+                    unit: 'USD',
+                    first: { period: '1990', value: 214.8 },
+                    latest: { period: '2023', value: 103.3 },
+                },
+            ],
+        }),
+        [{ label: 'Chad', unit: 'USD', points: '1990–2023', latest: '103.3 (2023)' }],
+    );
+    assert.deepEqual(factsTable({ preview: [{ period: '1990', place: 'Chad', value: 214.8 }] }), {
+        columns: ['period', 'place', 'value'],
+        rows: [['1990', 'Chad', '214.8']],
+    });
+});
+
+test("a v2 answer's share body is the request the share route reads", () => {
+    const body = versionShareBody('snapshot', 'aid to Chad', [
+        { partIndex: 0, dataset: SPEC, question: 'aid' },
+    ]);
+
+    assert.deepEqual(readVersionShareRequest(body), {
+        mode: 'snapshot',
+        query: 'aid to Chad',
+        parts: [{ partIndex: 0, dataset: SPEC, question: 'aid' }],
+    });
+});

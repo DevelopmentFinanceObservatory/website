@@ -11,6 +11,7 @@ import {
     preparingDownloadPath,
     renderedFile,
     selectShareDownload,
+    serveLatestVersionDownload,
     serveLiveDownload,
     serveVersionDownload,
     shareDownloadLinks,
@@ -581,4 +582,57 @@ test('a /v2 version with no CSV listed answers 503 file_pending, and a gone vers
     const gone = await serveVersion(versionPath({ factsStatus: 410 }).fetchImpl);
 
     assert.equal(gone.kind === 'reply' && gone.status, 404);
+});
+
+// dfo-apis's route 8 for a live link with the v2 search on: `spec_old`
+// answers 308 to the identity version 2 dataset, whose version request
+// answers its facts, and route 11 answers 302 to storage.
+const latestPath = (files: Record<string, object>) => {
+    const calls: { url: string; method: string; redirect: RequestRedirect | undefined }[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit = {}) => {
+        calls.push({ url, method: init.method ?? 'GET', redirect: init.redirect });
+
+        if (url === 'https://api/v2/datasets/spec_old/versions') {
+            // fetch follows a 308 and keeps the POST; the facts name the new dataset.
+            return json(200, { id: V2_CV, dataset: V2_SPEC, files });
+        }
+
+        return new Response(null, { status: 302, headers: { location: STORAGE } });
+    }) as typeof fetch;
+
+    return { calls, fetchImpl };
+};
+
+test('with the v2 search on, a live link reads the latest version and answers its file 302 to storage', async () => {
+    const { calls, fetchImpl } = latestPath({
+        csv: { href: `${V2_VERSION}/data?format=csv` },
+        xlsx: { href: `${V2_VERSION}/data?format=xlsx` },
+        bundle: { href: `${V2_VERSION}/data?format=bundle` },
+    });
+
+    const answer = await serveLatestVersionDownload({
+        base: 'https://api',
+        specId: 'spec_old',
+        rendering: { format: 'xlsx', bundle: false },
+        fetchImpl,
+    });
+
+    assert.deepEqual(answer, { kind: 'redirect', status: 302, location: STORAGE });
+    assert.deepEqual(calls, [
+        { url: 'https://api/v2/datasets/spec_old/versions', method: 'POST', redirect: undefined },
+        { url: `https://api${V2_VERSION}/data?format=xlsx`, method: 'GET', redirect: 'manual' },
+    ]);
+});
+
+test('a live link whose dataset route 8 does not know answers 404', async () => {
+    const fetchImpl = (async () =>
+        json(404, { code: 'dataset_unknown', action: 'fix' })) as unknown as typeof fetch;
+    const answer = await serveLatestVersionDownload({
+        base: 'https://api',
+        specId: 'spec_gone',
+        rendering: { format: 'csv', bundle: true },
+        fetchImpl,
+    });
+
+    assert.equal(answer.kind === 'reply' && answer.status, 404);
 });

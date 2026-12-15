@@ -53,7 +53,13 @@ import {
     VERSION_SHAPE,
     type VersionLinkDocument,
 } from './versionLink.ts';
-import { chosenFile, type VersionFile } from './versionRequest.ts';
+import {
+    chosenFile,
+    requestVersionFacts,
+    type VersionFacts,
+    type VersionFile,
+    type VersionPathError,
+} from './versionRequest.ts';
 
 export type ShareDownload =
     | { kind: 'live'; specId: string; rendering: FileRendering; path: string }
@@ -577,33 +583,20 @@ const awaitOperation = async ({
 const VERSION_READ_TIMEOUT_MS = 20_000;
 const FILE_PENDING = 'The file is still being written. Try again in a minute.';
 const NO_VERSION = 'No such version.';
+// How long a live link waits on a build of the latest version, inside one
+// request, as a share's capture does.
+const LATEST_VERSION_DEADLINE_MS = 50_000;
 
-/**
- * Serves a snapshot part captured on the `/v2` version path: reads the
- * version's facts (route 10), picks its CSV bundle, else its CSV
- * (MINT_DEFAULT_RENDERING, as a v1 capture serves), and reads that file's
- * link (route 11) without following it, answering its 302 to storage as a
- * 302. A file not written yet (route 11's 503 `file_pending`, or a facts
- * entry marked pending) answers 503 with route 11's `Retry-After`, else
- * BUSY_RETRY_AFTER_S. A withdrawn, expired or unknown version is not found,
- * and any other failure is 502.
- */
-export const serveVersionDownload = async ({
-    base,
-    specId,
-    version,
-    signal,
-    fetchImpl = datasetsFetch,
-}: {
-    base: string;
-    specId: string;
-    version: string;
-    signal?: AbortSignal;
-    fetchImpl?: typeof fetch;
-}): Promise<DownloadAnswer> => {
-    const log = (message: string, fields: Record<string, unknown>) =>
-        console.error(`share-download: ${message}`, { spec: specId, cv: version, ...fields });
-    const read = (path: string, init: RequestInit = {}) =>
+type VersionRead = (path: string, init?: RequestInit) => Promise<Response | null>;
+
+const versionReader =
+    (
+        base: string,
+        signal: AbortSignal | undefined,
+        fetchImpl: typeof fetch,
+        log: (message: string, fields: Record<string, unknown>) => void,
+    ): VersionRead =>
+    (path, init = {}) =>
         fetchImpl(`${base}${path}`, {
             cache: 'no-store',
             signal: withTimeout(signal, VERSION_READ_TIMEOUT_MS),
@@ -614,30 +607,23 @@ export const serveVersionDownload = async ({
             return null;
         });
 
-    const factsRes = await read(
-        `/v2/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(version)}`,
-    );
-
-    if (factsRes?.status === 404 || factsRes?.status === 410) {
-        return reply(404, NO_VERSION);
-    }
-
-    const facts = factsRes?.ok
-        ? ((await factsRes.json().catch(() => null)) as {
-              files?: Record<string, VersionFile>;
-          } | null)
-        : null;
-
-    if (!facts) {
-        log('the version facts read failed', { status: factsRes?.status ?? 'unreachable' });
-
-        return reply(502, NOT_PREPARED);
-    }
-
+/** The 302 to storage of the file of `facts` that `rendering` names, read
+ *  from its data link (route 11) without following it. */
+const serveFactsFile = async ({
+    facts,
+    rendering,
+    read,
+    log,
+}: {
+    facts: { files?: Record<string, VersionFile> };
+    rendering: FileRendering;
+    read: VersionRead;
+    log: (message: string, fields: Record<string, unknown>) => void;
+}): Promise<DownloadAnswer> => {
     let file: VersionFile;
 
     try {
-        file = chosenFile(facts.files, MINT_DEFAULT_RENDERING);
+        file = chosenFile(facts.files, rendering);
     } catch {
         return reply(503, FILE_PENDING, BUSY_RETRY_AFTER_S);
     }
@@ -660,6 +646,123 @@ export const serveVersionDownload = async ({
     log('the file link failed', { status: dataRes?.status ?? 'unreachable' });
 
     return reply(502, NOT_PREPARED);
+};
+
+/**
+ * Serves a snapshot part on the `/v2` version path: reads the version's
+ * facts (route 10), picks its CSV bundle, else its CSV
+ * (MINT_DEFAULT_RENDERING, as a v1 capture serves), and reads that file's
+ * link (route 11) without following it, answering its 302 to storage as a
+ * 302. A v1 capture's `content_version` reads the same way: the id map
+ * answers 308 to its kept version, which `fetch` follows. A file not written
+ * yet (route 11's 503 `file_pending`, or a facts entry marked pending)
+ * answers 503 with route 11's `Retry-After`, else BUSY_RETRY_AFTER_S. A
+ * withdrawn, expired or unknown version is not found, and any other failure
+ * is 502.
+ */
+export const serveVersionDownload = async ({
+    base,
+    specId,
+    version,
+    signal,
+    fetchImpl = datasetsFetch,
+}: {
+    base: string;
+    specId: string;
+    version: string;
+    signal?: AbortSignal;
+    fetchImpl?: typeof fetch;
+}): Promise<DownloadAnswer> => {
+    const log = (message: string, fields: Record<string, unknown>) =>
+        console.error(`share-download: ${message}`, { spec: specId, cv: version, ...fields });
+    const read = versionReader(base, signal, fetchImpl, log);
+
+    const factsRes = await read(
+        `/v2/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(version)}`,
+    );
+
+    if (factsRes?.status === 404 || factsRes?.status === 410) {
+        return reply(404, NO_VERSION);
+    }
+
+    const facts = factsRes?.ok
+        ? ((await factsRes.json().catch(() => null)) as {
+              files?: Record<string, VersionFile>;
+          } | null)
+        : null;
+
+    if (!facts) {
+        log('the version facts read failed', { status: factsRes?.status ?? 'unreachable' });
+
+        return reply(502, NOT_PREPARED);
+    }
+
+    return serveFactsFile({ facts, rendering: MINT_DEFAULT_RENDERING, read, log });
+};
+
+/**
+ * Serves a live part on the `/v2` version path, while V2_SEARCH_ENABLED is
+ * on: requests the dataset's latest version (route 8, following a build's
+ * job; a v1 id answers 308 to its identity version 2 dataset), picks the
+ * file the link's `format` and `bundle` name, and answers its route 11 302
+ * as a 302. A refusal of route 8 answers as the definition door's does.
+ */
+export const serveLatestVersionDownload = async ({
+    base,
+    specId,
+    rendering,
+    signal,
+    fetchImpl = datasetsFetch,
+    deadlineMs = LATEST_VERSION_DEADLINE_MS,
+}: {
+    base: string;
+    specId: string;
+    rendering: FileRendering;
+    signal?: AbortSignal;
+    fetchImpl?: typeof fetch;
+    deadlineMs?: number;
+}): Promise<DownloadAnswer> => {
+    const log = (message: string, fields: Record<string, unknown>) =>
+        console.error(`share-download: ${message}`, { spec: specId, ...fields });
+    let facts: VersionFacts;
+
+    try {
+        facts = await requestVersionFacts(specId, { base, signal, fetchImpl, deadlineMs });
+    } catch (error) {
+        const refused = error as Partial<VersionPathError>;
+
+        if (typeof refused.status !== 'number') {
+            log('the version request did not answer', { error: messageOf(error) });
+
+            return reply(502, NOT_PREPARED);
+        }
+
+        if (refused.status === 404 || refused.status === 410) {
+            return reply(404, 'The Datasets API does not serve this dataset.');
+        }
+
+        if (refused.status === 429 || refused.status === 503) {
+            return busy();
+        }
+
+        if (refused.status === 400 || refused.status === 422) {
+            return reply(
+                refused.status,
+                `The Datasets API cannot build this file (${refused.code ?? refused.status}). Open the share to download it from the page.`,
+            );
+        }
+
+        log('the version request failed', { status: refused.status, code: refused.code });
+
+        return reply(502, NOT_PREPARED);
+    }
+
+    return serveFactsFile({
+        facts,
+        rendering,
+        read: versionReader(base, signal, fetchImpl, log),
+        log,
+    });
 };
 
 /** The answer to a definition door response that carried no file. */
