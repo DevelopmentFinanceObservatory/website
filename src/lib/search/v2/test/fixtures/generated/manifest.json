@@ -2,7 +2,7 @@
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "website",
-  "contract_sha256": "895cc8a90cee0d8e4c86295bfac2f94aa444859eac415443cc7ac73d0033cea1",
+  "contract_sha256": "664a8339f1073a33a4edae80dd0151bb81a1d0a44ded4920b8b07b70a388e2ef",
   "counts": {
     "valid": 41
   },
@@ -10,32 +10,32 @@
     "Alternative.label": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Alternative.ref": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "AmbiguousEntityGroup.text": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "Assumption.binding_ref": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "Assumption.kind": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "Assumption.text": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "BaseIdentity.entities": {
       "v1_present": 0
@@ -73,21 +73,17 @@
     "BindingValue.value": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "BreadthDim.count": {
-      "different": 31,
+      "different": 27,
       "different_pairs": [
         "broad-truncated.broadTruncated.json",
         "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
         "definite-rank-operation.definiteRankOperation.json",
         "definite-single.definiteSingle.json",
         "index.broadTruncated.json",
         "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
         "index.definiteRankOperation.json",
         "index.definiteSingle.json",
         "index.methodBound.json",
@@ -114,18 +110,14 @@
       "not_evidenced": 10
     },
     "BreadthDim.label": {
-      "different": 31,
+      "different": 27,
       "different_pairs": [
         "broad-truncated.broadTruncated.json",
         "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
         "definite-rank-operation.definiteRankOperation.json",
         "definite-single.definiteSingle.json",
         "index.broadTruncated.json",
         "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
         "index.definiteRankOperation.json",
         "index.definiteSingle.json",
         "index.methodBound.json",
@@ -154,12 +146,12 @@
     "CandidateSet.specs": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "CatalogueAnswer.kind": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "CatalogueAnswer.scope": {
       "v1_present": 4
@@ -183,13 +175,9 @@
       "v1_present": 14
     },
     "Coverage.dimensions": {
-      "different": 18,
+      "different": 14,
       "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
         "definite-single.definiteSingle.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
         "index.definiteSingle.json",
         "index.methodBound.json",
         "index.methodUnbound.json",
@@ -209,131 +197,117 @@
     },
     "Coverage.has_data": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "Coverage.kind": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "Coverage.observation_count": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "Coverage.window": {
       "different": 0,
-      "equal": 14,
+      "equal": 10,
       "not_evidenced": 27
     },
     "DataCommonsRef.id": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "DataCommonsRef.label": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "DatasetResubmitInput.raw_query": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "DateRange.end": {
-      "different": 8,
+      "different": 2,
       "different_pairs": [
         "index.methodUnbound.json",
-        "method-unbound.methodUnbound.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
+        "method-unbound.methodUnbound.json"
       ],
-      "equal": 23,
+      "equal": 25,
       "not_evidenced": 10
     },
     "DateRange.start": {
-      "different": 10,
+      "different": 2,
       "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "index.broadTruncated.json",
         "index.methodUnbound.json",
-        "method-unbound.methodUnbound.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
+        "method-unbound.methodUnbound.json"
       ],
-      "equal": 21,
+      "equal": 25,
       "not_evidenced": 10
     },
     "DeclinedAnswer.reason": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "Departure.asked": {
       "different": 0,
       "equal": 3,
-      "not_evidenced": 38
+      "not_evidenced": 34
     },
     "Departure.binding_ref": {
       "different": 0,
       "equal": 3,
-      "not_evidenced": 38
+      "not_evidenced": 34
     },
     "Departure.code": {
       "different": 0,
       "equal": 3,
-      "not_evidenced": 38
+      "not_evidenced": 34
     },
     "Departure.text": {
       "different": 0,
       "equal": 3,
-      "not_evidenced": 38
+      "not_evidenced": 34
     },
     "Diagnostics.timing_ms": {
-      "v1_present": 41
+      "v1_present": 37
     },
     "Diagnostics.trace_id": {
-      "v1_present": 41
+      "v1_present": 37
     },
     "Diagnostics.warnings": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "DownloadFacts.licence": {
       "different": 0,
-      "equal": 29,
+      "equal": 25,
       "not_evidenced": 12
     },
     "DownloadFacts.rows": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "DownloadFacts.rows_exact": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "DownloadFacts.series": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "DownloadFacts.window": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "DownloadLicence.label": {
       "different": 0,
-      "equal": 29,
+      "equal": 25,
       "not_evidenced": 12
     },
     "EntityGroup.entity_type": {
@@ -342,32 +316,32 @@
     "EntityGroup.label": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "EntityGroup.ref": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "EntityOptions.entity_ref": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "EntityOptions.options": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "EntityOptions.role": {
       "different": 0,
       "equal": 7,
-      "not_evidenced": 34
+      "not_evidenced": 30
     },
     "EntityOptions.truncated": {
       "different": 0,
       "equal": 7,
-      "not_evidenced": 34
+      "not_evidenced": 30
     },
     "ErrorEvent.code": {
       "v1_present": 0
@@ -378,12 +352,12 @@
     "FacetOptions.axis": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "FacetOptions.options": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "GraphRef.label": {
       "different": 2,
@@ -392,7 +366,7 @@
         "index.catalogueKenya.json"
       ],
       "equal": 0,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "GraphRef.ref": {
       "different": 2,
@@ -401,37 +375,37 @@
         "index.catalogueKenya.json"
       ],
       "equal": 0,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "Headline.missing_year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Headline.named_window": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Headline.observations": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Headline.role_counts": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Headline.year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Headline.year_named": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "IdentityCurrencyRole.role": {
       "v1_present": 0
@@ -505,87 +479,87 @@
     "MissingYear.end_year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "MissingYear.series": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "MissingYear.start_year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.alternate_match": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.ambiguous_entities": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "NoData.denominator": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.entity_terms": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "NoData.flagged_match": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.gate": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.nearest_real": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.options": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "NoData.reason": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "NoData.unbound_qualifiers": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.unit_alternatives": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoDataDenominator.asked": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoDataDenominator.found": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoDataOption.data_query": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "NoDataOption.entity_choice": {
       "v1_present": 0
@@ -593,22 +567,22 @@
     "NoDataOption.label": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "NoDataOption.mentions": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "ObservationPoint.date": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ObservationPoint.value": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ObservationSeries.axes": {
       "v1_present": 0
@@ -655,51 +629,51 @@
     "OpenAxisValueCount.value": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "OpenConstraintAxisFact.distinct_count": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "OpenConstraintAxisFact.property": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "OpenConstraintAxisFact.undeclared_count": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "OpenConstraintAxisFact.values": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "OpenConstraintAxisFact.varies": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "Operation.over": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "Operation.phrase": {
       "different": 0,
-      "equal": 6,
+      "equal": 2,
       "not_evidenced": 35
     },
     "Operation.target_year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Operation.verb": {
       "different": 0,
-      "equal": 6,
+      "equal": 2,
       "not_evidenced": 35
     },
     "ParsedEntity.role_text": {
@@ -708,7 +682,7 @@
     "ParsedEntity.text": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ParsedInput.parts": {
       "v1_present": 6
@@ -716,87 +690,87 @@
     "ParsedPart.entities": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.assumptions": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "Part.candidates": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.dataset_options": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.departures": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.entry": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.no_data": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.operations": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.reading_entries": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.restatement": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.sentence_plan": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.sources": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.spec": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.status": {
       "different": 0,
-      "equal": 37,
+      "equal": 33,
       "not_evidenced": 4
     },
     "Part.unsupported": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.variable_text": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.warnings": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "PartSource.caveats": {
       "v1_present": 0
@@ -810,12 +784,12 @@
     "PartSource.kind": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "PartSource.label": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "PartSource.measure_differs": {
       "v1_present": 0
@@ -829,7 +803,7 @@
     "PartSource.request": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "PartSource.status": {
       "v1_present": 0
@@ -842,177 +816,173 @@
     },
     "ProvenanceRef.label": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ProvenanceRef.ref": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ProvenanceRef.source": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "RelatedMeasure.definition": {
       "different": 0,
-      "equal": 16,
+      "equal": 12,
       "not_evidenced": 25
     },
     "RelatedMeasure.stat_var": {
       "different": 0,
-      "equal": 16,
+      "equal": 12,
       "not_evidenced": 25
     },
     "Resolution.diagnostics": {
-      "v1_present": 41
+      "v1_present": 37
     },
     "Resolution.kind": {
       "different": 0,
-      "equal": 41,
+      "equal": 37,
       "not_evidenced": 0
     },
     "Resolution.parts": {
       "different": 0,
-      "equal": 37,
+      "equal": 33,
       "not_evidenced": 4
     },
     "Resolution.route": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Resolution.sentence_plan": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "Resolution.status": {
       "different": 0,
-      "equal": 37,
+      "equal": 33,
       "not_evidenced": 4
     },
     "ResolutionTrace.requested_window": {
-      "v1_present": 14
+      "v1_present": 10
     },
     "ResolutionTrace.resolved_entities": {
-      "different": 2,
-      "different_pairs": [
-        "definite-explain-operation.definiteExplainOperation.json",
-        "index.definiteExplainOperation.json"
-      ],
-      "equal": 29,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolutionTrace.resolved_sources": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolutionTrace.slot_filters": {
       "v1_present": 0
     },
     "ResolvedEntity.entity_type": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "ResolvedEntity.label": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedEntity.ref": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedEntity.role": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedFacet.basis": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedFacet.currency": {
       "v1_present": 19
     },
     "ResolvedFacet.data_commons": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "ResolvedFacet.label": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10,
       "text_differs": 21
     },
     "ResolvedFacet.ref": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedFacet.selection": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ResolvedFacet.source": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "ResolvedQualifier.disposition": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ResolvedQualifier.text": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ResolvedSpec.alternative_measures": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "ResolvedSpec.coverage": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedSpec.download": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedSpec.entities": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedSpec.entity_groups": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "ResolvedSpec.entity_options": {
       "different": 0,
       "equal": 7,
-      "not_evidenced": 34
+      "not_evidenced": 30
     },
     "ResolvedSpec.facet_options": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "ResolvedSpec.facets": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedSpec.headline": {
       "different": 0,
       "equal": 14,
-      "not_evidenced": 27
+      "not_evidenced": 23
     },
     "ResolvedSpec.measure_axis_values": {
       "v1_present": 12
@@ -1026,60 +996,60 @@
     "ResolvedSpec.open_axis_facts": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "ResolvedSpec.related_group": {
       "different": 0,
-      "equal": 16,
+      "equal": 12,
       "not_evidenced": 25
     },
     "ResolvedSpec.related_measures": {
       "different": 0,
-      "equal": 16,
+      "equal": 12,
       "not_evidenced": 25
     },
     "ResolvedSpec.rendered_sentence": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedSpec.sentence_plan": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ResolvedSpec.shape": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedSpec.slots": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "ResolvedSpec.stat_vars": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedSpec.trace": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "ResolvedSpec.unit_conversion": {
       "v1_present": 14
     },
     "ResolvedStatVars.data_date_range": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedStatVars.member_count": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedStatVars.member_count_exact": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedStatVars.served_count": {
@@ -1096,13 +1066,13 @@
         "served-options.servedGdp.json",
         "served-options.servedMulti.json"
       ],
-      "equal": 21,
+      "equal": 17,
       "not_evidenced": 10
     },
     "ResolvedStatVars.source_codes": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ResubmitIdentityEntry.assumptions": {
       "v1_present": 0
@@ -1128,12 +1098,12 @@
     "SentenceToken.axis": {
       "different": 0,
       "equal": 23,
-      "not_evidenced": 18
+      "not_evidenced": 14
     },
     "SentenceToken.binding_ref": {
       "different": 0,
       "equal": 23,
-      "not_evidenced": 18
+      "not_evidenced": 14
     },
     "SentenceToken.entity_choice": {
       "v1_present": 0
@@ -1141,26 +1111,26 @@
     "SentenceToken.entity_refs": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "SentenceToken.kind": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "SentenceToken.part_index": {
       "different": 0,
       "equal": 27,
-      "not_evidenced": 14
+      "not_evidenced": 10
     },
     "SentenceToken.role": {
       "different": 0,
       "equal": 14,
-      "not_evidenced": 27
+      "not_evidenced": 23
     },
     "SentenceToken.segment": {
       "different": 0,
-      "equal": 29,
+      "equal": 25,
       "not_evidenced": 12
     },
     "SentenceToken.states": {
@@ -1172,7 +1142,7 @@
         "served-options.servedMulti.json",
         "unit-conversion.unitAidLoans.json"
       ],
-      "equal": 27,
+      "equal": 23,
       "not_evidenced": 12
     },
     "SeriesAxisRef.label": {
@@ -1209,18 +1179,18 @@
       "v1_present": 0
     },
     "Shape.data_commons": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "Shape.label": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10,
       "text_differs": 23
     },
     "Shape.member_digest": {
       "different": 0,
       "equal": 14,
-      "not_evidenced": 27
+      "not_evidenced": 23
     },
     "Shape.upstream": {
       "v1_present": 5
@@ -1228,116 +1198,116 @@
     "Slot.binding": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Slot.key": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotKey.axis": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotKey.label": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotKey.property": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotOption.coverage": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotOption.parent": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotOption.relation": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotOption.served_rows": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotOption.served_rows_exact": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotOption.value": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotValue.ref": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotValue.value_kind": {
       "v1_present": 0
     },
     "SourceRef.label": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "Spec.definition": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "Spec.resolved": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "Spec.spec_id": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "SpecAlternativeMeasure.axis": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "SpecAlternativeMeasure.definition": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "SpecAlternativeMeasure.label": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "SpecAlternativeMeasure.measure_axis_values": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "SpecAlternativeMeasure.served_rows": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "SpecAlternativeMeasure.served_rows_exact": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "SpecDefinition.identity": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "SpecDefinition.spec_id": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "SpecObservations.order": {
@@ -1349,27 +1319,27 @@
     "SpecObservations.total_obs": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "StudioRoute.mode": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "StudioRoute.probability": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "TimeWindow.end_year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "TimeWindow.start_year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Timing.by_step": {
       "v1_present": 2
@@ -1377,12 +1347,12 @@
     "UnitAlternative.currency": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "UnitAlternative.label": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "UnitConversion.currencies": {
       "v1_present": 14
@@ -1396,37 +1366,37 @@
     "Unsupported.code": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Unsupported.detail": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Warning.code": {
       "different": 0,
       "equal": 15,
-      "not_evidenced": 26
+      "not_evidenced": 22
     },
     "Warning.message": {
       "different": 0,
       "equal": 15,
-      "not_evidenced": 26
+      "not_evidenced": 22
     },
     "Warning.params": {
       "different": 0,
       "equal": 7,
-      "not_evidenced": 34
+      "not_evidenced": 30
     },
     "Warning.spec_id": {
       "different": 0,
       "equal": 7,
-      "not_evidenced": 34
+      "not_evidenced": 30
     },
     "stream.anchor_ref": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "stream.code": {
       "v1_present": 0
@@ -1437,7 +1407,7 @@
     "stream.entity_ref": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "stream.headline": {
       "v1_present": 0
@@ -1445,7 +1415,7 @@
     "stream.key": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "stream.kind": {
       "v1_present": 0
@@ -1471,7 +1441,7 @@
     "stream.role": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "stream.route": {
       "v1_present": 0
@@ -1479,7 +1449,7 @@
     "stream.scope": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "stream.sentence_plan": {
       "v1_present": 0
@@ -1487,7 +1457,7 @@
     "stream.sources": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "stream.spec_id": {
       "v1_present": 0
@@ -1525,9 +1495,9 @@
     {
       "pointer": "/broadTruncated",
       "source": "src/lib/search/test/fixtures/broad-truncated.ts",
-      "source_sha256": "fed937537b9f86ca94006970030ed964e8b8fd377f99148ec4393d38c527697d",
+      "source_sha256": "2579ac9f2dc504179fb577ebebf5e6b0c6f6de40ad1b6cecdeafdd16120bb5de",
       "status": "valid",
-      "v1_sha256": "b608ffe1a2f2e2d12fb5dd5bd84a2c616148f4489ebf370fb579b03ac084142a",
+      "v1_sha256": "03cd8a4f48cdb7c552254977ecc52b5bda120ee01f9c5396595fe9e2ea27391f",
       "v2": "broad-truncated.broadTruncated.json"
     },
     {
@@ -1556,6 +1526,7 @@
     },
     {
       "pointer": "/definiteExplainEdited",
+      "recorded": false,
       "source": "src/lib/search/test/fixtures/definite-explain-operation.ts",
       "source_sha256": "aaf1c8b76dc53023fd662cc852043de805ecfb51811d0d16e1337e4de6e24407",
       "status": "valid",
@@ -1564,6 +1535,7 @@
     },
     {
       "pointer": "/definiteExplainOperation",
+      "recorded": false,
       "source": "src/lib/search/test/fixtures/definite-explain-operation.ts",
       "source_sha256": "aaf1c8b76dc53023fd662cc852043de805ecfb51811d0d16e1337e4de6e24407",
       "status": "valid",
@@ -1599,7 +1571,7 @@
       "source": "src/lib/search/test/fixtures/index.ts",
       "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
       "status": "valid",
-      "v1_sha256": "b608ffe1a2f2e2d12fb5dd5bd84a2c616148f4489ebf370fb579b03ac084142a",
+      "v1_sha256": "03cd8a4f48cdb7c552254977ecc52b5bda120ee01f9c5396595fe9e2ea27391f",
       "v2": "index.broadTruncated.json"
     },
     {
@@ -1628,6 +1600,7 @@
     },
     {
       "pointer": "/definiteExplainEdited",
+      "recorded": false,
       "source": "src/lib/search/test/fixtures/index.ts",
       "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
       "status": "valid",
@@ -1636,6 +1609,7 @@
     },
     {
       "pointer": "/definiteExplainOperation",
+      "recorded": false,
       "source": "src/lib/search/test/fixtures/index.ts",
       "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
       "status": "valid",
@@ -1749,23 +1723,23 @@
     {
       "pointer": "/servedAid",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "source_sha256": "d61d089adfcfcfc7b2898d24ec68a4580bf95f9ba559307763090d3bb9cdbea0",
       "status": "valid",
-      "v1_sha256": "7f3a03ab0c5d183f81c190eff597d25e18747150d3e0f34ddc43a9731af392ae",
+      "v1_sha256": "4ec6128cbb01900403c15cb7a55c29a91c981383d536c33fd8515db1d8c18371",
       "v2": "served-options.servedAid.json"
     },
     {
       "pointer": "/servedAidSector",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "source_sha256": "d61d089adfcfcfc7b2898d24ec68a4580bf95f9ba559307763090d3bb9cdbea0",
       "status": "valid",
-      "v1_sha256": "ce740afec0420cf35667927a43966d26bb464974ffb81bb027090c6da59d68f8",
+      "v1_sha256": "c12017841bf7cac30369c545a8a0322b35a6748dd374ec7b3dda956a180cd4a3",
       "v2": "served-options.servedAidSector.json"
     },
     {
       "pointer": "/servedDebt",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "source_sha256": "d61d089adfcfcfc7b2898d24ec68a4580bf95f9ba559307763090d3bb9cdbea0",
       "status": "valid",
       "v1_sha256": "80f1ab1a5cc081745e9b4c650a2f165f2d4071a0491d41502ee6ee82fcb9af89",
       "v2": "served-options.servedDebt.json"
@@ -1773,7 +1747,7 @@
     {
       "pointer": "/servedGdp",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "source_sha256": "d61d089adfcfcfc7b2898d24ec68a4580bf95f9ba559307763090d3bb9cdbea0",
       "status": "valid",
       "v1_sha256": "999267810da1c15b44329d439cad99857c6cf0c584655734bf7eedb32fad5e69",
       "v2": "served-options.servedGdp.json"
@@ -1781,7 +1755,7 @@
     {
       "pointer": "/servedHealth",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "source_sha256": "d61d089adfcfcfc7b2898d24ec68a4580bf95f9ba559307763090d3bb9cdbea0",
       "status": "valid",
       "v1_sha256": "d6ce161e03c8a1c23340da45afa63bdf47acafa3912f719b4670dbda79ba66cf",
       "v2": "served-options.servedHealth.json"
@@ -1789,9 +1763,9 @@
     {
       "pointer": "/servedMulti",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "source_sha256": "d61d089adfcfcfc7b2898d24ec68a4580bf95f9ba559307763090d3bb9cdbea0",
       "status": "valid",
-      "v1_sha256": "9145c01c35fd79368ef5476c3bd7b15c43786e14299cdaa74a7f5c978700dfa6",
+      "v1_sha256": "0deb7dfcfb67b92b4115885bfd2787f408d8fd220918a80372a18477c79a0a5b",
       "v2": "served-options.servedMulti.json"
     },
     {
@@ -1805,31 +1779,31 @@
     {
       "pointer": "/unitAid",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "source_sha256": "c35aef2fccfc7d0e3b96cf433aa36703fc1697768e93698a2d758d20cc5d54fc",
       "status": "valid",
-      "v1_sha256": "c8f8b6227412d37556b81944d2a5a91e795d03ce8e6f0ffad601042573ac8149",
+      "v1_sha256": "86395b235db758440c4a130667811f38806893c1c12dc5c826b579dc08727fd7",
       "v2": "unit-conversion.unitAid.json"
     },
     {
       "pointer": "/unitAidEuroConstant",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "source_sha256": "c35aef2fccfc7d0e3b96cf433aa36703fc1697768e93698a2d758d20cc5d54fc",
       "status": "valid",
-      "v1_sha256": "eba98e42f72711afb35deb1f5ddca3f88c22d533914ae6d996f52b266f8925ef",
+      "v1_sha256": "301bde32f18d47eb832e0ec92bf1b895996f7d863193d4d727c7e2e493c1926c",
       "v2": "unit-conversion.unitAidEuroConstant.json"
     },
     {
       "pointer": "/unitAidLoans",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "source_sha256": "c35aef2fccfc7d0e3b96cf433aa36703fc1697768e93698a2d758d20cc5d54fc",
       "status": "valid",
-      "v1_sha256": "310ea4150baa4391d040c3f40438f0bb6827c1fa27fb8ae6a141f834a1aa3d65",
+      "v1_sha256": "4f7a8ffb4a1297f99ff6c3c4ac34a343144329b2bb3ef1142ac48b0417a2336b",
       "v2": "unit-conversion.unitAidLoans.json"
     },
     {
       "pointer": "/unitDebt",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "source_sha256": "c35aef2fccfc7d0e3b96cf433aa36703fc1697768e93698a2d758d20cc5d54fc",
       "status": "valid",
       "v1_sha256": "cb467f1e422cb712eaa397318123262a6668fb258c81896d8ef81e321d10513b",
       "v2": "unit-conversion.unitDebt.json"
@@ -1837,7 +1811,7 @@
     {
       "pointer": "/unitHealth",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "source_sha256": "c35aef2fccfc7d0e3b96cf433aa36703fc1697768e93698a2d758d20cc5d54fc",
       "status": "valid",
       "v1_sha256": "cbfa407ccb107812aeaeb5249b25855bc071f78d29dcc3ab823860ccb805eea0",
       "v2": "unit-conversion.unitHealth.json"
@@ -1853,17 +1827,13 @@
   ],
   "surfaces": {
     "ai_digest": {
-      "different": 16,
+      "different": 12,
       "different_pairs": [
         "broad-truncated.broadTruncated.json",
         "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
         "definite-rank-operation.definiteRankOperation.json",
         "index.broadTruncated.json",
         "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
         "index.definiteRankOperation.json",
         "served-options.servedAid.json",
         "served-options.servedAidSector.json",
@@ -1876,32 +1846,29 @@
     },
     "also_available": {
       "different": 0,
-      "equal": 16,
+      "equal": 12,
       "not_evidenced": 25
     },
     "measure_menu": {
       "different": 0,
       "equal": 13,
-      "not_evidenced": 28
+      "not_evidenced": 24
     },
     "no_data_callout": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "why_panel": {
-      "different": 7,
+      "different": 3,
       "different_pairs": [
         "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
         "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
         "served-options.servedAidSector.json"
       ],
       "equal": 26,
       "not_evidenced": 8
     }
-  }
+  },
+  "unrecorded": 4
 }

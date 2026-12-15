@@ -28,7 +28,7 @@
  * The capture's StatVar lists are folded into the current wire: each
  * `stat_vars` carries counts and a date range (`served_count` is the listed members'
  * count, or `member_count` where the list was cut and exact, and
- * `data_date_range` spans the listed members), each related measure its
+ * `data_date_range` is the captured `download.window` years), each related measure its
  * StatVar as `stat_var`, and `trace.resolved_stat_vars` is gone.
  *
  * Each `headline.recent_years` was added later: its first entry restates the
@@ -409,8 +409,8 @@ export const unitAid: unknown = {
             "member_count_exact": true,
             "served_count": 279,
             "data_date_range": {
-              "start": "1999",
-              "end": "2009"
+              "start": "1976",
+              "end": "2024"
             }
           },
           "entities": [
@@ -3580,8 +3580,8 @@ export const unitAidEuroConstant: unknown = {
             "member_count_exact": true,
             "served_count": 279,
             "data_date_range": {
-              "start": "1999",
-              "end": "2009"
+              "start": "1976",
+              "end": "2024"
             }
           },
           "entities": [
@@ -10371,8 +10371,8 @@ export const unitAidLoans: unknown = {
             "member_count_exact": true,
             "served_count": 486,
             "data_date_range": {
-              "start": "2001",
-              "end": "2009"
+              "start": "1973",
+              "end": "2024"
             }
           },
           "entities": [
@@ -13321,8 +13321,8 @@ export const unitAidLoans: unknown = {
             "member_count_exact": true,
             "served_count": 510,
             "data_date_range": {
-              "start": "2001",
-              "end": "2009"
+              "start": "1973",
+              "end": "2024"
             }
           },
           "entities": [

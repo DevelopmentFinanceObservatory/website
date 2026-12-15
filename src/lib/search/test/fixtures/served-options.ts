@@ -33,7 +33,7 @@
  * The capture's StatVar lists are folded into the current wire: each
  * `stat_vars` carries counts and a date range (`served_count` is the listed members'
  * count, or `member_count` where the list was cut and exact, and
- * `data_date_range` spans the listed members), each related measure its
+ * `data_date_range` is the captured `download.window` years), each related measure its
  * StatVar as `stat_var`, and `trace.resolved_stat_vars` is gone.
  *
  * Each `headline.recent_years` was added later: its first entry restates the
@@ -413,8 +413,8 @@ export const servedAid: unknown = {
             "member_count_exact": true,
             "served_count": 279,
             "data_date_range": {
-              "start": "1999",
-              "end": "2009"
+              "start": "1976",
+              "end": "2024"
             }
           },
           "entities": [
@@ -4342,8 +4342,8 @@ export const servedAidSector: unknown = {
             "member_count_exact": true,
             "served_count": 45,
             "data_date_range": {
-              "start": "2002",
-              "end": "2009"
+              "start": "1994",
+              "end": "2024"
             }
           },
           "entities": [
@@ -12375,8 +12375,8 @@ export const servedMulti: unknown = {
             "member_count_exact": true,
             "served_count": 1454,
             "data_date_range": {
-              "start": "1992",
-              "end": "2009"
+              "start": "1973",
+              "end": "2024"
             }
           },
           "entities": [

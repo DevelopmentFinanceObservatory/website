@@ -16,9 +16,12 @@
  * - why_panel: ("node", token node), ("assumption", code), ("departure", code),
  *   ("source", option node)
  *
- * A difference is approved when every differing key matches an entry of
- * APPROVED; any other difference fails. Counts per surface in the manifest's
- * `surfaces` for this consumer are compared with this test's own.
+ * The differences this test finds on each surface equal, key for key, the
+ * ones apis approved and recorded for that surface in `equality.json`; an
+ * unrecorded difference fails, and so does a recorded one that no longer
+ * occurs. Hand-written fixtures (`recorded: false` in the manifest) are not
+ * judged. Counts per surface in the manifest's `surfaces` for this consumer
+ * are compared with this test's own.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- the v1 side reads the flat spec shape normalizeResponse returns, as v1 view.ts does */
 import assert from 'node:assert/strict';
@@ -58,8 +61,27 @@ type Tally = { equal: number; different: number; not_evidenced: number };
 const manifest = JSON.parse(
     readFileSync(path.join(HERE, 'fixtures', 'generated', 'manifest.json'), 'utf8'),
 ) as {
-    rows: { source: string; pointer: string; status: string; v2?: string }[];
+    rows: { source: string; pointer: string; status: string; v2?: string; recorded?: boolean }[];
     surfaces: Record<string, Tally>;
+};
+
+type EqualityItem =
+    | { kind: 'row'; name: string; part: number | null; entry: string }
+    | {
+          kind: 'surface';
+          name: string;
+          part: number;
+          v1_only: Record<string, string>;
+          v2_only: Record<string, string>;
+      };
+
+const equality = JSON.parse(
+    readFileSync(path.join(HERE, 'fixtures', 'generated', 'equality.json'), 'utf8'),
+) as {
+    format: number;
+    consumer: string;
+    entries: Record<string, string>;
+    differences: Record<string, EqualityItem[]>;
 };
 
 const answers = generatedAnswers as Record<string, Answer>;
@@ -484,51 +506,27 @@ const atPointer = (document: unknown, pointer: string): unknown =>
 
 type Difference = { fixture: string; part: number; onlyV1: string[]; onlyV2: string[] };
 
-/** Differences approved for the contract. A difference is approved when every
- *  differing key on each side matches an entry for that surface and side, on
- *  the fixtures `fixtures` matches. */
-const APPROVED: {
-    surface: Surface;
-    side: 'onlyV1' | 'onlyV2';
-    keys: RegExp;
-    fixtures: RegExp;
-    why: string;
-}[] = [
-    {
-        surface: 'why_panel',
-        side: 'onlyV2',
-        keys: /^assumption:expanded_to_children$/,
-        fixtures: /servedAidSector/,
-        why: 'v1 dropped the expanded children from the part; v2 states them (a v1 omission)',
-    },
-    {
-        surface: 'why_panel',
-        side: 'onlyV2',
-        keys: /^node:CRSPurposeCode(12262|310)$/,
-        fixtures: /crs-?[hH]ierarchical-?[pP]urpose|servedAidSector/,
-        why: 'a slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none',
-    },
-    {
-        surface: 'why_panel',
-        side: 'onlyV2',
-        keys: /^departure:year_unavailable$/,
-        fixtures: /definite-?[eE]xplain/,
-        why: 'the hand-written v1 fixture states the served year only in its restatement; v2 gives it as a departure',
-    },
-];
-
-const isApproved = (surface: Surface, difference: Difference) =>
-    (['onlyV1', 'onlyV2'] as const).every((side) =>
-        difference[side].every((key) =>
-            APPROVED.some(
-                (entry) =>
-                    entry.surface === surface &&
-                    entry.side === side &&
-                    entry.fixtures.test(difference.fixture) &&
-                    entry.keys.test(key),
-            ),
+/** The differences apis recorded on `surface`, each approved by an entry. */
+const recordedDifferences = (surface: Surface): Difference[] =>
+    Object.entries(equality.differences).flatMap(([fixture, items]) =>
+        items.flatMap((item) =>
+            item.kind === 'surface' && item.name === surface
+                ? [
+                      {
+                          fixture,
+                          part: item.part,
+                          onlyV1: Object.keys(item.v1_only),
+                          onlyV2: Object.keys(item.v2_only),
+                      },
+                  ]
+                : [],
         ),
     );
+
+const sortedDifferences = (differences: Difference[]) =>
+    differences
+        .map((d) => ({ ...d, onlyV1: d.onlyV1.toSorted(), onlyV2: d.onlyV2.toSorted() }))
+        .toSorted((a, b) => a.fixture.localeCompare(b.fixture) || a.part - b.part);
 
 const found = new Map<Surface, Difference[]>(SURFACES.map((s) => [s, []]));
 const tally = new Map<Surface, Tally>(
@@ -539,7 +537,7 @@ const modules = new Map<string, Record<string, unknown>>();
 let compared = 0;
 
 for (const row of manifest.rows) {
-    if (row.status !== 'valid' || !row.v2) continue;
+    if (row.status !== 'valid' || !row.v2 || row.recorded === false) continue;
 
     if (!modules.has(row.source)) {
         modules.set(row.source, {
@@ -590,7 +588,7 @@ for (const row of manifest.rows) {
 }
 
 for (const surface of SURFACES) {
-    test(`${surface} offers what the v1 view offers, up to the approved differences`, (t) => {
+    test(`${surface} differs from the v1 view exactly as equality.json records`, (t) => {
         const differences = found.get(surface) ?? [];
 
         for (const d of differences) {
@@ -603,19 +601,27 @@ for (const surface of SURFACES) {
         t.diagnostic(`counts ${JSON.stringify(tally.get(surface))}`);
         assert.ok(compared > 0);
         assert.deepEqual(
-            differences.filter((d) => !isApproved(surface, d)),
-            [],
+            sortedDifferences(differences),
+            sortedDifferences(recordedDifferences(surface)),
         );
     });
 }
 
-test('every approved difference occurs, so a fixed one is removed from APPROVED', () => {
-    for (const entry of APPROVED) {
-        const used = (found.get(entry.surface) ?? []).some((d) =>
-            d[entry.side].some((key) => entry.keys.test(key)),
-        );
+test("equality.json is the website's, and an entry approves every recorded difference", () => {
+    assert.equal(equality.format, 2);
+    assert.equal(equality.consumer, 'website');
 
-        assert.ok(used, `${entry.surface} ${entry.side} ${entry.keys} never occurs`);
+    for (const [fixture, items] of Object.entries(equality.differences)) {
+        for (const item of items) {
+            const entries =
+                item.kind === 'row'
+                    ? [item.entry]
+                    : [...Object.values(item.v1_only), ...Object.values(item.v2_only)];
+
+            for (const entry of entries) {
+                assert.ok(entry in equality.entries, `${fixture} ${item.name}: no entry ${entry}`);
+            }
+        }
     }
 });
 

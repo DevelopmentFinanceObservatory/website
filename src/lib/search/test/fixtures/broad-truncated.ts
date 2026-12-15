@@ -24,7 +24,7 @@
  * The capture's StatVar lists are folded into the current wire: each
  * `stat_vars` carries counts and a date range (`served_count` is the listed members'
  * count, or `member_count` where the list was cut and exact, and
- * `data_date_range` spans the listed members), each related measure its
+ * `data_date_range` is the captured `download.window` years), each related measure its
  * StatVar as `stat_var`, and `trace.resolved_stat_vars` is gone.
  *
  * Each `headline.recent_years` was added later: its first entry restates the
@@ -420,7 +420,7 @@ export const broadTruncated: unknown = {
             "member_count_exact": true,
             "served_count": 1106,
             "data_date_range": {
-              "start": "2024",
+              "start": "2015",
               "end": "2024"
             }
           },
