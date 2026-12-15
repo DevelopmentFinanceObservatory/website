@@ -23,7 +23,15 @@ import type {
     failureOf as FailureOf,
     useSearchRunV2 as UseSearchRunV2,
 } from '../useSearchRunV2.ts';
-import { pickerCurrent, pickerOptions, pickerRole, previewTable } from '../view.ts';
+import {
+    BASE_YEAR_ROLE,
+    CURRENCY_ROLE,
+    currencyRows,
+    pickerCurrent,
+    pickerOptions,
+    pickerRole,
+    previewTable,
+} from '../view.ts';
 import { answerEvents, generatedAnswer, sseFrame } from './fixtures/streams.ts';
 import { assertSchema, fixtureAsk, fixtureEdit } from './runFixtures.ts';
 
@@ -882,5 +890,142 @@ test("a constraint slot's picker reads route 7 by the slot's property id and pic
         sent.find((r) => r.method === 'POST' && r.url.pathname === '/v2/datasets')?.body,
         vectors.edit,
     );
+    hook.unmount();
+});
+
+test("a unit token's picker lists route 7's currencies and base years and posts their edits as given", async () => {
+    const unitAid = generatedAnswer('unit-conversion.unitAid.json');
+    const part = unitAid.parts[0]!;
+    assert.ok(part.status === 'definite');
+    assert.ok((part.tokens ?? []).some((token) => token.kind === 'unit'));
+    const base = part.dataset.id;
+    const unitEdit = (unit: Record<string, unknown>) => ({ base, set: { unit } });
+
+    // Route 7 role=currency: US dollars at current prices is the unit in
+    // force, so it carries no edit; the quetzal is the recipient's currency.
+    const currencies: OptionPage = {
+        items: [
+            {
+                id: 'USD',
+                label: 'US dollars',
+                current: { coverage: { from: 1990, to: 2024 } },
+                constant: {
+                    coverage: { from: 1990, to: 2024 },
+                    base_years: { from: 2024, to: 2024 },
+                    base_year: 2024,
+                    edit: unitEdit({ currency: 'USD', prices: 'constant', base_year: 2024 }),
+                },
+            },
+            {
+                id: 'GTQ',
+                label: 'Guatemalan quetzales',
+                roles: ['recipient'],
+                current: {
+                    coverage: { from: 1990, to: 2024 },
+                    edit: unitEdit({ currency: 'GTQ', prices: 'current' }),
+                },
+                constant: {
+                    coverage: { from: 1990, to: 2024 },
+                    base_years: { from: 2015, to: 2024 },
+                    base_year: 2024,
+                    edit: unitEdit({ currency: 'GTQ', prices: 'constant', base_year: 2024 }),
+                },
+            },
+        ],
+    };
+    const years: OptionPage = {
+        items: [2015, 2016].map((year) => ({
+            id: String(year),
+            label: String(year),
+            edit: unitEdit({ currency: 'GTQ', prices: 'constant', base_year: year }),
+        })),
+    };
+    assertSchema('OptionPage', currencies);
+    assertSchema('OptionPage', years);
+    const sent = scriptFetch((request) => {
+        if (request.url.pathname.endsWith('/options')) {
+            return json(
+                request.url.searchParams.get('role') === BASE_YEAR_ROLE ? years : currencies,
+            );
+        }
+        if (request.method === 'POST' && request.url.pathname === '/v2/datasets') {
+            return json({ id: 'spec_0123456789abcdef0123456789abcdef' }, 201);
+        }
+        if (request.url.pathname === '/v2/search/resolve') {
+            return new Response(answerEvents(single).map(sseFrame).join(''), {
+                headers: { 'content-type': 'text/event-stream' },
+            });
+        }
+        assert.fail(`unscripted ${request.method} ${request.url.pathname}`);
+    });
+    const hook = renderHook(() => {
+        const run = useSearchRunV2();
+        return {
+            run,
+            currency: useOptionPicker({ options: run.options, dataset: base, role: CURRENCY_ROLE }),
+            years: useOptionPicker({
+                options: run.options,
+                dataset: base,
+                role: BASE_YEAR_ROLE,
+                currency: 'GTQ',
+            }),
+        };
+    });
+
+    hook.result().currency.load();
+    await hook.settle();
+
+    // The recipient's currency leads; the unit in force posts nothing.
+    const current = currencyRows(hook.result().currency.items, 'current');
+    assert.deepEqual(
+        current.map((row) => [row.code, row.label, row.meta, row.action !== null]),
+        [
+            ['GTQ', "Recipient's currency: Guatemalan quetzales", '1990–2024', true],
+            ['USD', 'US dollars', '1990–2024', false],
+        ],
+    );
+    const constant = currencyRows(hook.result().currency.items, 'constant');
+    assert.deepEqual(
+        constant.map((row) => [row.code, row.meta, row.otherYears]),
+        [
+            ['GTQ', '2024 prices · 1990–2024', true],
+            ['USD', '2024 prices · 1990–2024', false],
+        ],
+    );
+
+    // Another base year reads that currency's base years.
+    hook.result().years.load();
+    await hook.settle();
+    const yearRows = pickerOptions(BASE_YEAR_ROLE, hook.result().years.items, []);
+    assert.deepEqual(
+        yearRows.map((row) => row.label),
+        ['2015', '2016'],
+    );
+
+    for (const action of [current[0]?.action, constant[0]?.action, yearRows[0]?.action]) {
+        assert.ok(action?.kind === 'edit');
+        hook.result().run.edit(0, action.edit);
+        await hook.settle();
+    }
+
+    assert.deepEqual(
+        sent
+            .map((r) => `${r.method} ${r.url.pathname}${r.url.search}`)
+            .filter((r) => r.includes('/options')),
+        [
+            `GET /v2/datasets/${base}/options?role=currency`,
+            `GET /v2/datasets/${base}/options?role=base_year&currency=GTQ`,
+        ],
+    );
+    const posted = sent.filter((r) => r.method === 'POST' && r.url.pathname === '/v2/datasets');
+    assert.deepEqual(
+        posted.map((r) => r.body),
+        [
+            unitEdit({ currency: 'GTQ', prices: 'current' }),
+            unitEdit({ currency: 'GTQ', prices: 'constant', base_year: 2024 }),
+            unitEdit({ currency: 'GTQ', prices: 'constant', base_year: 2015 }),
+        ],
+    );
+    for (const { body } of posted) assertSchema('Edit', body);
     hook.unmount();
 });

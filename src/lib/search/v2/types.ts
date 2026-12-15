@@ -121,6 +121,9 @@ export type NodeName = {
     /** On each member's name where the part reads a named group's members
      *  in its place: the group. */
     member_of?: NodeId;
+    /** On the name of a total a dataset publishes for a group the part
+     *  resolved: the group it is the total of. */
+    total_of?: NodeId;
 };
 
 /** A publisher's series code for the part's data. `exact` is true when the
@@ -621,7 +624,35 @@ export type OptionItem = {
     rows_exact?: boolean;
     parent?: NodeId;
     /** the edit that picks this option, ready to post to route 5; absent when
-     *  the option has no edit form */
+     *  the option has no edit form. A base_year item's edit states constant
+     *  prices in its currency at that base year. */
+    edit?: Edit;
+    /** On a currency item: the roles whose one bound entity has this currency
+     *  as its national currency. */
+    roles?: CurrencyRole[];
+    /** On a currency item: its conversion at current prices, absent when no
+     *  year converts. */
+    current?: ConversionPrices;
+    /** On a currency item: its conversion at constant prices, absent when no
+     *  year or no base year converts. */
+    constant?: ConversionPrices;
+};
+
+/** The entity roles a currency item names. */
+export type CurrencyRole = 'provider' | 'recipient' | 'place';
+
+/** One price basis a currency converts a dataset at (route 7 role=currency,
+ *  whose item id is the ISO 4217 code and label the plural noun). */
+export type ConversionPrices = {
+    /** the first and last years a request at this basis shows */
+    coverage: { from: number; to: number };
+    /** constant prices only: the first and last base years a request takes */
+    base_years?: { from: number; to: number };
+    /** constant prices only: the base year a request naming none completes to */
+    base_year?: number;
+    /** the edit stating this currency at this basis (constant: at base_year)
+     *  as the dataset's unit; absent when route 5 refuses it, the unit in
+     *  force included */
     edit?: Edit;
 };
 

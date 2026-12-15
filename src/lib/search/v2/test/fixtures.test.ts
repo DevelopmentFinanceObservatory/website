@@ -32,6 +32,8 @@ import type {
     Candidate,
     CarriedEntry,
     CodeName,
+    ConversionPrices,
+    CurrencyRole,
     Coverage,
     DatasetRef,
     DefinitionShapeMeasure,
@@ -443,6 +445,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             role: true,
             about: true,
             member_of: true,
+            total_of: true,
         } satisfies MemberSet<NodeName>,
     ],
     [
@@ -809,7 +812,20 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             rows_exact: true,
             parent: true,
             edit: true,
+            roles: true,
+            current: true,
+            constant: true,
         } satisfies MemberSet<OptionItem>,
+    ],
+    [
+        'ConversionPrices',
+        schemas.ConversionPrices,
+        {
+            coverage: true,
+            base_years: true,
+            base_year: true,
+            edit: true,
+        } satisfies MemberSet<ConversionPrices>,
     ],
     [
         'OptionItem coverage',
@@ -919,6 +935,11 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
             excluded: true,
             provider_reported: true,
         } satisfies Values<NameRole>,
+    ],
+    [
+        'Currency item roles',
+        schemaAt('OptionItem', 'properties', 'roles', 'items'),
+        { provider: true, recipient: true, place: true } satisfies Values<CurrencyRole>,
     ],
     [
         'Scope settled by',

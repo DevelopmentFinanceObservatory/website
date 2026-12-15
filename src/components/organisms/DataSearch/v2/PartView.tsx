@@ -2,7 +2,7 @@
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import classNames from 'classnames';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import styles from '../DataSearch.module.scss';
 import DepartureList, { type DepartureItem } from '../DepartureList';
@@ -13,6 +13,7 @@ import {
     OptionFilterInput,
     OptionRow,
     SlotMenu,
+    stopMenuFieldTypeahead,
 } from '../SlotMenu';
 
 import Button from '@/components/atoms/Button/Button';
@@ -24,10 +25,14 @@ import type { Part, SpecId, Token, TokenSegment } from '@/lib/search/v2/types';
 import { type ReadOptions, useOptionPicker } from '@/lib/search/v2/useOptionPicker';
 import {
     alsoAvailable,
+    BASE_YEAR_ROLE,
     type Callout,
     type CalloutCatalogue,
     candidateCards,
     type CandidateCard,
+    CURRENCY_ROLE,
+    type CurrencyRow,
+    currencyRows,
     editKindOf,
     type EntityRole,
     isEntityRole,
@@ -43,6 +48,7 @@ import {
     type ScopeAxis,
     scopeOptions,
     sentenceBlocks,
+    type UnitPrices,
     type ViewAction,
     type ViewEntry,
     whyRows,
@@ -259,6 +265,231 @@ const RolePicker = ({
     );
 };
 
+const PRICE_SWITCH: Record<UnitPrices, string> = { current: 'Current', constant: 'Constant' };
+
+/**
+ * One currency's base years at constant prices: route 7's `role=base_year`
+ * for the currency, read when the list opens, each row posting the edit
+ * route 7 gives for that year. Back returns to the currencies.
+ */
+const BaseYearList = ({
+    dataset,
+    currency,
+    options,
+    onBack,
+    onAct,
+}: {
+    dataset: SpecId;
+    currency: CurrencyRow;
+    options: ReadOptions;
+    onBack: () => void;
+    onAct: ActV2;
+}) => {
+    const years = useOptionPicker({
+        options,
+        dataset,
+        role: BASE_YEAR_ROLE,
+        currency: currency.code,
+    });
+    const loadYears = useEffectEvent(() => years.load());
+
+    useEffect(() => loadYears(), []);
+
+    const rows = pickerOptions(BASE_YEAR_ROLE, years.items, []);
+
+    return (
+        <>
+            <DropdownMenu.Item
+                asChild
+                onSelect={(event) => {
+                    event.preventDefault();
+                    onBack();
+                }}
+            >
+                <OptionRow>← {currency.label}</OptionRow>
+            </DropdownMenu.Item>
+            {years.phase === 'loading' && <p className={styles.slotNote}>Checking base years…</p>}
+            {years.failure && (
+                <p className={styles.slotNote} role="alert">
+                    {pickerFailureText(years.failure)}
+                </p>
+            )}
+            {rows.map((row) => (
+                <DropdownMenu.Item
+                    key={row.key}
+                    asChild
+                    disabled={!row.action}
+                    onSelect={() => {
+                        if (row.action) onAct(row.action, 'slot');
+                    }}
+                >
+                    <OptionRow muted={!row.action} meta={row.meta}>
+                        {row.label}
+                    </OptionRow>
+                </DropdownMenu.Item>
+            ))}
+            {years.phase === 'ready' && years.next && (
+                <DropdownMenu.Item
+                    asChild
+                    disabled={years.loadingMore}
+                    onSelect={(event) => {
+                        event.preventDefault();
+                        years.more();
+                    }}
+                >
+                    <OptionRow>{years.loadingMore ? 'Loading more…' : 'More'}</OptionRow>
+                </DropdownMenu.Item>
+            )}
+        </>
+    );
+};
+
+/**
+ * A unit token's picker: the currencies route 7 (`role=currency`) lists
+ * for the part's dataset, read when the menu opens, at the price basis the
+ * switch shows. A currency row posts the edit route 7 gives for it at that
+ * basis; one route 7 gives none for, the unit in force included, shows
+ * muted. At constant prices a currency with more than one base year opens
+ * its base years (BaseYearList). While the first page is read, the
+ * answer's own unit scope options show in its place.
+ */
+const CurrencyPicker = ({
+    dataset,
+    token,
+    seed,
+    options,
+    onAct,
+}: {
+    dataset: SpecId;
+    token: Token;
+    seed: ScopeAxis | null;
+    options: ReadOptions;
+    onAct: ActV2;
+}) => {
+    const picker = useOptionPicker({ options, dataset, role: CURRENCY_ROLE });
+    const [prices, setPrices] = useState<UnitPrices>('current');
+    const [filter, setFilter] = useState('');
+    const [yearsOf, setYearsOf] = useState<CurrencyRow | null>(null);
+    const label = token.text ?? '';
+    const rows = currencyRows(picker.items, prices);
+    const shown = filterOptionsByQuery(rows, filter, (row) => `${row.label} ${row.code}`);
+
+    return (
+        <SlotMenu
+            label={label}
+            title="Unit"
+            ariaLabel={`Unit: ${label.trim()}`}
+            onOpenChange={(open) => {
+                if (open) picker.load();
+                else setYearsOf(null);
+            }}
+        >
+            {picker.phase === 'loading' && (
+                <>
+                    {seed && <ScopeRows axis={seed} onAct={onAct} />}
+                    <p className={styles.slotNote}>Checking currencies…</p>
+                </>
+            )}
+            {picker.phase === 'failed' && picker.failure && (
+                <div className={styles.slotFailed}>
+                    <p className={styles.slotNote} role="alert">
+                        {pickerFailureText(picker.failure)}
+                    </p>
+                    <Button variant="bordered" small onClick={picker.load}>
+                        Retry
+                    </Button>
+                </div>
+            )}
+            {picker.phase === 'ready' && yearsOf && (
+                <BaseYearList
+                    dataset={dataset}
+                    currency={yearsOf}
+                    options={options}
+                    onBack={() => setYearsOf(null)}
+                    onAct={onAct}
+                />
+            )}
+            {picker.phase === 'ready' && !yearsOf && (
+                <>
+                    <div className={styles.unitGroup}>
+                        <div className={styles.unitSwitch} role="group" aria-label="Prices">
+                            {(['current', 'constant'] as const).map((basis) => (
+                                <button
+                                    key={basis}
+                                    type="button"
+                                    className={classNames(
+                                        styles.unitSwitchOption,
+                                        prices === basis && styles.unitSwitchOptionOn,
+                                    )}
+                                    aria-pressed={prices === basis}
+                                    data-menu-field="field"
+                                    onClick={() => setPrices(basis)}
+                                    onKeyDown={stopMenuFieldTypeahead}
+                                >
+                                    {PRICE_SWITCH[basis]}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    <OptionFilterBar count={{ shown: shown.length, total: rows.length }}>
+                        <OptionFilterInput
+                            value={filter}
+                            onChange={setFilter}
+                            label="Filter currencies by name or code"
+                        />
+                    </OptionFilterBar>
+                    <div className={styles.placeList}>
+                        {shown.map((row) => (
+                            <DropdownMenu.Item
+                                key={row.key}
+                                asChild
+                                disabled={!row.action && !row.otherYears}
+                                onSelect={(event) => {
+                                    if (row.otherYears) {
+                                        event.preventDefault();
+                                        setYearsOf(row);
+                                    } else if (row.action) {
+                                        onAct(row.action, 'slot');
+                                    }
+                                }}
+                            >
+                                <OptionRow muted={!row.action} meta={row.meta}>
+                                    {row.label}
+                                </OptionRow>
+                            </DropdownMenu.Item>
+                        ))}
+                        {rows.length > 0 && shown.length === 0 && <NoFilterMatch />}
+                    </div>
+                    {rows.length === 0 && !picker.next && (
+                        <p className={styles.slotNote}>
+                            {picker.items.length === 0
+                                ? 'This dataset converts to no other currency.'
+                                : `No currency converts this dataset at ${prices} prices.`}
+                        </p>
+                    )}
+                    {picker.failure && (
+                        <p className={styles.slotNote} role="alert">
+                            {pickerFailureText(picker.failure)}
+                        </p>
+                    )}
+                    {picker.next && (
+                        <DropdownMenu.Item
+                            asChild
+                            disabled={picker.loadingMore}
+                            onSelect={(event) => {
+                                event.preventDefault();
+                                picker.more();
+                            }}
+                        >
+                            <OptionRow>{picker.loadingMore ? 'Loading more…' : 'More'}</OptionRow>
+                        </DropdownMenu.Item>
+                    )}
+                </>
+            )}
+        </SlotMenu>
+    );
+};
+
 /** The scope axis a token is about: `unit:` reads the `unit` axis. */
 const tokenAxis = (token: Token, axes: ScopeAxis[]): ScopeAxis | null => {
     const about = token.about?.replace(/:$/, '');
@@ -266,10 +497,10 @@ const tokenAxis = (token: Token, axes: ScopeAxis[]): ScopeAxis | null => {
     return about ? (axes.find((axis) => axis.axis === about) ?? null) : null;
 };
 
-/** One run of the sentence's tokens: the measure token, role and slot
- *  tokens and scope tokens as menus, any other token as its words. A role
- *  or slot token's picker needs the part's dataset, so only a definite part
- *  has one. */
+/** One run of the sentence's tokens: the measure token, the unit token,
+ *  role and slot tokens and scope tokens as menus, any other token as its
+ *  words. A unit, role or slot token's picker needs the part's dataset, so
+ *  only a definite part has one. */
 const TokenRun = ({
     part,
     tokens,
@@ -289,6 +520,19 @@ const TokenRun = ({
 
         if (token.kind === 'measure' && part.status === 'definite') {
             return <MeasureMenu key={index} part={part} label={token.text} onAct={onAct} />;
+        }
+
+        if (token.kind === 'unit' && part.status === 'definite') {
+            return (
+                <CurrencyPicker
+                    key={index}
+                    dataset={part.dataset.id}
+                    token={token}
+                    seed={axis}
+                    options={options}
+                    onAct={onAct}
+                />
+            );
         }
 
         if (role && part.status === 'definite') {

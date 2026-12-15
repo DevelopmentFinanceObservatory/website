@@ -15,9 +15,10 @@
  *   route 4 a part's own one-part request and shows the part it answers at
  *   `index`. Each leaves every other part as it is. A second action on an
  *   index aborts the first.
- * - `options(dataset, role, pageToken?)` reads a page of a role's options
- *   (route 7), once per dataset, role and page for the life of the hook,
- *   only when asked.
+ * - `options(dataset, role, pageToken?, currency?)` reads a page of a role's
+ *   options (route 7), `currency` naming whose base years `base_year`
+ *   lists, once per dataset, role, currency and page for the life of the
+ *   hook, only when asked.
  * - `preview(dataset)` reads the first page of a dataset's rows into
  *   `previews`, only when asked: route 8 for the stored version, waiting
  *   PREVIEW_WAIT_SECONDS and following no build job, then route 11, all
@@ -371,15 +372,20 @@ export const useSearchRunV2 = ({
     );
 
     const options = useCallback(
-        (datasetId: SpecId, role: string, pageToken?: string): Promise<OptionPage> => {
-            const key = JSON.stringify([datasetId, role, pageToken ?? null]);
+        (
+            datasetId: SpecId,
+            role: string,
+            pageToken?: string,
+            currency?: string,
+        ): Promise<OptionPage> => {
+            const key = JSON.stringify([datasetId, role, currency ?? null, pageToken ?? null]);
             const cached = optionPages.current.get(key);
 
             if (cached) {
                 return cached;
             }
 
-            const page = readOptions(datasetId, role, pageToken);
+            const page = readOptions(datasetId, role, pageToken, { currency });
 
             optionPages.current.set(key, page);
             // A failed read is asked again next time.

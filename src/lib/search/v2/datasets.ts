@@ -5,7 +5,9 @@
  * - route 5, `POST /v2/datasets` with an edit (`{base, set, clear}`), stores
  *   the edited dataset and answers it, 200 when already stored, 201 when new;
  * - route 7, `GET /v2/datasets/{id}/options?role=`, a page of a role's
- *   options, `page_token` naming the next page;
+ *   options, `page_token` naming the next page; `role=currency` lists the
+ *   currencies the dataset converts to, and `role=base_year&currency=` one
+ *   currency's base years;
  * - route 8, `POST /v2/datasets/{id}/versions` with `{}`, the version a
  *   preview reads, waiting a few seconds for a stored one and never
  *   following a build's job;
@@ -22,7 +24,7 @@
 import { SEARCH_BASE } from '../searchClient.ts';
 
 import type { RowPage, StoredDataset } from './run.ts';
-import type { Edit, OptionPage, Problem, SpecId } from './types.ts';
+import type { ConversionPrices, Edit, OptionPage, Problem, SpecId } from './types.ts';
 
 export const DATASETS_PATH = '/v2/datasets';
 
@@ -59,11 +61,27 @@ const isStoredDataset = (value: unknown): value is StoredDataset =>
     (value.id === undefined || typeof value.id === 'string') &&
     (value.sentence === undefined || typeof value.sentence === 'string');
 
+const isYearRun = (value: unknown): value is { from: number; to: number } =>
+    isRecord(value) && Number.isInteger(value.from) && Number.isInteger(value.to);
+
+const isConversionPrices = (value: unknown): value is ConversionPrices =>
+    isRecord(value) &&
+    isYearRun(value.coverage) &&
+    (value.base_years === undefined || isYearRun(value.base_years)) &&
+    (value.base_year === undefined || Number.isInteger(value.base_year)) &&
+    (value.edit === undefined || isRecord(value.edit));
+
 const isOptionPage = (value: unknown): value is OptionPage =>
     isRecord(value) &&
     Array.isArray(value.items) &&
     value.items.every(
-        (item) => isRecord(item) && typeof item.id === 'string' && typeof item.label === 'string',
+        (item) =>
+            isRecord(item) &&
+            typeof item.id === 'string' &&
+            typeof item.label === 'string' &&
+            (item.roles === undefined || Array.isArray(item.roles)) &&
+            (item.current === undefined || isConversionPrices(item.current)) &&
+            (item.constant === undefined || isConversionPrices(item.constant)),
     ) &&
     (value.next_page_token === undefined || typeof value.next_page_token === 'string');
 
@@ -133,9 +151,19 @@ export const postEdit = async (
     return readJson(response, 'The edit', isStoredDataset, signal);
 };
 
-/** Route 7's address for `role`'s options of `dataset`, at `pageToken`. */
-export const optionsHref = (dataset: SpecId, role: string, pageToken?: string): string => {
+/** Route 7's address for `role`'s options of `dataset`, at `pageToken`;
+ *  `currency` names the currency whose base years `role=base_year` lists. */
+export const optionsHref = (
+    dataset: SpecId,
+    role: string,
+    pageToken?: string,
+    currency?: string,
+): string => {
     const query = new URLSearchParams({ role });
+
+    if (currency) {
+        query.set('currency', currency);
+    }
 
     if (pageToken) {
         query.set('page_token', pageToken);
@@ -144,16 +172,22 @@ export const optionsHref = (dataset: SpecId, role: string, pageToken?: string): 
     return `${DATASETS_PATH}/${encodeURIComponent(dataset)}/options?${query}`;
 };
 
-/** Route 7: one page of `role`'s options of `dataset`. */
+/** Route 7: one page of `role`'s options of `dataset`, of `currency`'s
+ *  base years for `role=base_year`. */
 export const readOptions = async (
     dataset: SpecId,
     role: string,
     pageToken: string | undefined,
-    { signal, fetchImpl = defaultFetch }: DatasetsRequestOptions = {},
-): Promise<OptionPage> => {
-    const response = await fetchImpl(`${SEARCH_BASE}${optionsHref(dataset, role, pageToken)}`, {
+    {
         signal,
-    });
+        fetchImpl = defaultFetch,
+        currency,
+    }: DatasetsRequestOptions & { currency?: string } = {},
+): Promise<OptionPage> => {
+    const response = await fetchImpl(
+        `${SEARCH_BASE}${optionsHref(dataset, role, pageToken, currency)}`,
+        { signal },
+    );
 
     return readJson(response, 'The options read', isOptionPage, signal);
 };

@@ -506,6 +506,88 @@ export const pickerOptions = (
         .toSorted((a, b) => Number(b.current) - Number(a.current));
 
 // ---------------------------------------------------------------------------
+// Unit picker (route 7 role=currency and role=base_year)
+// ---------------------------------------------------------------------------
+
+/** The route 7 role listing the currencies a dataset converts to. */
+export const CURRENCY_ROLE = 'currency';
+
+/** The route 7 role listing one currency's base years, with `currency`. */
+export const BASE_YEAR_ROLE = 'base_year';
+
+export type UnitPrices = 'current' | 'constant';
+
+/** One currency the unit picker lists at a price basis. */
+export type CurrencyRow = {
+    key: string;
+    /** the ISO 4217 code, route 7's item id */
+    code: string;
+    label: string;
+    /** constant prices: the base year the edit states; then the years the
+     *  conversion shows */
+    meta: string | null;
+    /** the edit route 7 gives for this currency at this basis; null where it
+     *  gives none, as for the unit in force */
+    action: ViewAction | null;
+    /** constant prices: the currency takes more than one base year, which
+     *  role=base_year lists */
+    otherYears: boolean;
+};
+
+const CURRENCY_ROLE_TITLES: Record<string, string> = {
+    provider: 'Provider',
+    recipient: 'Recipient',
+    place: 'Place',
+};
+
+const hasRoles = (item: OptionItem): boolean => (item.roles?.length ?? 0) > 0;
+
+const currencyLabel = (item: OptionItem): string => {
+    const name = item.label.charAt(0).toUpperCase() + item.label.slice(1);
+    const roles = (item.roles ?? []).map((role) => CURRENCY_ROLE_TITLES[role] ?? role);
+
+    return roles.length > 0 ? `${roles.join(' and ')}'s currency: ${item.label}` : name;
+};
+
+/**
+ * Route 7's currency items as the unit picker's rows at `prices`: each
+ * currency the dataset converts at that basis, the currencies of the
+ * part's bound entities (`roles`) first and the rest in route 7's order. A
+ * pick posts the basis's edit as route 7 gives it; at constant prices that
+ * edit states the base year route 7 completes to (`base_year`).
+ */
+export const currencyRows = (items: readonly OptionItem[], prices: UnitPrices): CurrencyRow[] =>
+    items
+        .toSorted((a, b) => Number(hasRoles(b)) - Number(hasRoles(a)))
+        .flatMap((item): CurrencyRow[] => {
+            const basis = item[prices];
+
+            if (!basis) return [];
+
+            const years = basis.base_years;
+            const coverage = coverageText(basis.coverage);
+
+            return [
+                {
+                    key: `${prices}:${item.id}`,
+                    code: item.id,
+                    label: currencyLabel(item),
+                    meta:
+                        [
+                            prices === 'constant' && basis.base_year != null
+                                ? `${basis.base_year} prices`
+                                : null,
+                            coverage,
+                        ]
+                            .filter(Boolean)
+                            .join(' · ') || null,
+                    action: basis.edit ? { kind: 'edit', edit: basis.edit } : null,
+                    otherYears: prices === 'constant' && years != null && years.from < years.to,
+                },
+            ];
+        });
+
+// ---------------------------------------------------------------------------
 // No-data callout
 // ---------------------------------------------------------------------------
 

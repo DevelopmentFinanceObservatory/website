@@ -299,6 +299,10 @@ test('addresses: route 7 and route 11 take their parameters in the query', () =>
         page_token: 'tok/1',
     });
     assert.equal(new URL(optionsHref('spec_a', 'source'), 'https://x').search, '?role=source');
+    assert.equal(
+        new URL(optionsHref('spec_a', 'base_year', undefined, 'GTQ'), 'https://x').search,
+        '?role=base_year&currency=GTQ',
+    );
 
     const rows = new URL(rowsHref('spec_a', 'cv_b'), 'https://x');
     assert.equal(rows.pathname, '/v2/datasets/spec_a/versions/cv_b/data');
@@ -336,6 +340,22 @@ test('datasets: an option without an id or label is unreadable', async () => {
             fetchImpl: answering({ items: [{ label: 'Kenya' }] }),
         }),
     );
+});
+
+test('datasets: a currency whose price basis has no coverage years is unreadable', async () => {
+    const currency = (current: unknown) => ({
+        items: [{ id: 'EUR', label: 'euros', current }],
+    });
+
+    await rejectsUnreadable(
+        readOptions('spec_a', 'currency', undefined, {
+            fetchImpl: answering(currency({ coverage: { from: 2000 } })),
+        }),
+    );
+    const page = await readOptions('spec_a', 'currency', undefined, {
+        fetchImpl: answering(currency({ coverage: { from: 2000, to: 2024 } })),
+    });
+    assert.deepEqual(page.items[0]?.current?.coverage, { from: 2000, to: 2024 });
 });
 
 test('datasets: route 5 answering null, or an id that is not a string, is unreadable', async () => {
