@@ -12,15 +12,23 @@
  * - `act(index, action, editKind)` runs a view entry's action: `dataset` and
  *   `edit` change the part at `index` (a `search.edit` post each), `ask`
  *   asks route 4 again (a new base run, source `refine`).
+ * - `retry()` sends the failed run's own request again (source `retry`).
+ * - `preview(dataset)` reads the first rows of a part's dataset, only when
+ *   the reader asks (useSearchRunV2's `preview`), into `previews`.
  * - `pickReading(index, card)` records `search.action` `pick_reading`, then
  *   picks the candidate's dataset.
  * - `studio(trigger)` records `search.studio_handoff` and opens Studio on the
  *   question with the trace id of route 4's `accepted` event; `studioClick`
  *   is a click on any Studio action, the route's offer while one shows.
+ * - `moveToStudio()` ends an automatic move: the handoff with the route's
+ *   probability and the `accepted` trace id, once per search.
  * - `stay(trigger)` keeps the reader on the data search of a question the
  *   route sent to Studio: `search.route_stay`, then the question again with
  *   the route off. A stay out of an automatic move keeps its route as an
- *   offer (`offerRoute`) for that search.
+ *   offer (`offerRoute`) for that search. Once the move has started, a stay
+ *   does nothing and returns false.
+ * - `declined` is a declined answer's callout, which offers only asks
+ *   (`answerCallout`).
  *
  * The browser's pieces (`navigate`, `track`, the page path) come in as
  * arguments, so node --test drives the hook through hookRuntime.ts.
@@ -36,9 +44,9 @@ import { optsIntoStudioRouting } from '../studioRoutingSetting.ts';
 
 import { postTrackerV2, type PostTrackerV2, searchEventPropsV2 } from './events.ts';
 import type { RunFailure } from './run.ts';
-import type { AnswerRequest, Route } from './types.ts';
+import type { AnswerRequest, Part, Route } from './types.ts';
 import { useSearchRunV2 } from './useSearchRunV2.ts';
-import type { CandidateCard, ViewAction } from './view.ts';
+import { answerCallout, type CandidateCard, type ViewAction } from './view.ts';
 
 export type TrackV2 = (name: string, props: Record<string, unknown>, page: string) => void;
 
@@ -69,6 +77,16 @@ const failureFields = (failure: RunFailure) =>
         ? { code: failure.problem.code, status: failure.status }
         : { code: failure.code, status: null };
 
+/** The question an edited answer hands to Studio: each definite part's
+ *  sentence and every other part's question, in part order. A no-data
+ *  part's sentence states its refusal, which is no question to ask. */
+export const editedQuestion = (parts: Part[]): string | null =>
+    parts
+        .flatMap((part) =>
+            part.status === 'definite' ? [part.sentence] : part.question ? [part.question] : [],
+        )
+        .join('; ') || null;
+
 export const useDataSearchV2 = ({
     studioRouting,
     guestOutOfPrompts,
@@ -89,6 +107,8 @@ export const useDataSearchV2 = ({
     const baseRef = useRef<PostTrackerV2 | null>(null);
     const partRefs = useRef(new Map<number, PostTrackerV2>());
     const postCount = useRef(0);
+    // The search whose automatic move has started or been stayed out of.
+    const movedRef = useRef<string | null>(null);
 
     const traceId = run.stream.accepted?.trace_id ?? null;
     // Read by the handlers and the abandons, which run after render.
@@ -273,9 +293,7 @@ export const useDataSearchV2 = ({
         [move, run.route, traceId, stayedRoute],
     );
 
-    const sentence = edited
-        ? shownParts.flatMap((part) => part.sentence ?? []).join('; ') || null
-        : (run.answer?.sentence ?? null);
+    const sentence = edited ? editedQuestion(shownParts) : (run.answer?.sentence ?? null);
 
     const studio = useCallback(
         (trigger: HandoffTrigger, routed: { route: Route; traceId: string | null } | null) => {
@@ -319,8 +337,23 @@ export const useDataSearchV2 = ({
         [studio, offerRoute, move],
     );
 
+    const moveToStudio = useCallback(() => {
+        const searchId = searchIdRef.current;
+
+        if (move !== 'auto' || !run.route || !searchId || movedRef.current === searchId) return;
+
+        movedRef.current = searchId;
+        studio('auto', { route: run.route, traceId: traceRef.current });
+    }, [move, run.route, studio]);
+
     const stay = useCallback(
         (trigger: RouteStayTrigger) => {
+            const searchId = searchIdRef.current;
+
+            if (searchId && movedRef.current === searchId) return false;
+
+            movedRef.current = searchId;
+
             const route = run.route;
             const stayTrace = traceRef.current;
 
@@ -330,9 +363,22 @@ export const useDataSearchV2 = ({
             if (route && trigger !== 'out_of_prompts') {
                 setStayed({ query, route, traceId: stayTrace, trigger });
             }
+
+            return true;
         },
         [run.route, track, page, submit, query],
     );
+
+    const retry = useCallback(() => {
+        const request = run.request;
+
+        if (!request) return;
+
+        startBase(query, 'retry');
+        run.ask(request);
+    }, [run, startBase, query]);
+
+    const declined = useMemo(() => (run.answer ? answerCallout(run.answer) : null), [run.answer]);
 
     const reset = useCallback(() => {
         abandonAll('reset');
@@ -352,6 +398,7 @@ export const useDataSearchV2 = ({
         parts: run.parts,
         actions: run.actions,
         previews: run.previews,
+        preview: run.preview,
         options: run.options,
         query,
         startingPoint,
@@ -360,11 +407,14 @@ export const useDataSearchV2 = ({
         move,
         offerRoute,
         stayed: stayedRoute,
+        declined,
         submit,
         act,
+        retry,
         pickReading,
         studio,
         studioClick,
+        moveToStudio,
         stay,
         reset,
     };

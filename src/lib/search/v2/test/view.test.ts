@@ -30,7 +30,7 @@ import { pathToFileURL } from 'node:url';
 import { measureAlternatives, relatedMeasures } from '../../measureMenu.ts';
 import { normalizeResponse } from '../../searchClient.ts';
 import { partSourceRows } from '../../sources.ts';
-import type { AlternativeScope, Answer, Part, Refusal } from '../types.ts';
+import type { AlternativeScope, Answer, AnswerRequest, Part, Refusal } from '../types.ts';
 import {
     alsoAvailable,
     answerCallout,
@@ -39,6 +39,9 @@ import {
     measureMenu,
     noDataCallout,
     partAlternatives,
+    pickerCurrent,
+    pickerOptions,
+    previewTable,
     previewView,
     scopeOptions,
     whyRows,
@@ -184,7 +187,7 @@ test('a refusal states its elected count and turns a dataset `next` into its act
             detail: 'DFO elected 2 readings.',
             next: [{ tool: 'get_data', method: 'GET', href: '/v2/datasets/spec_b' }],
             params: { elected_count: 2 },
-        } as Refusal,
+        },
     });
 
     assert.equal(callout?.electedCount, 2);
@@ -193,6 +196,132 @@ test('a refusal states its elected count and turns a dataset `next` into its act
         callout?.next.map((entry) => entry.key),
         ['dataset:spec_b'],
     );
+});
+
+const SPEC_B = 'spec_0123456789abcdef0123456789abcdeb';
+const SPEC_C = 'spec_0123456789abcdef0123456789abcdec';
+const EDIT = { base: SPEC_B, set: { unit: { currency: 'EUR' } } };
+const ASK: AnswerRequest = { question: 'ODA to Kenya' };
+
+const refusal = (fields: Partial<Refusal>): Refusal => ({
+    code: 'no_member_has_data',
+    action: 'fix',
+    ...fields,
+});
+
+const noDataPart = (refused: Refusal): Part => ({
+    index: 0,
+    status: 'no_data',
+    sentence: 's',
+    tokens: [],
+    refusal: refused,
+});
+
+test('a callout leads with its edits when they are all it offers', () => {
+    const callout = noDataCallout(
+        noDataPart(refusal({ alternatives: [{ relation: 'edit', label: 'Euros', edit: EDIT }] })),
+    );
+
+    assert.equal(callout?.kind, 'change');
+    assert.deepEqual(
+        callout?.changes.map((entry) => entry.action),
+        [{ kind: 'edit', edit: EDIT }],
+    );
+});
+
+test('an edit alternative that also re-asks makes the callout a choice, acting by its edit', () => {
+    const callout = noDataCallout(
+        noDataPart(
+            refusal({
+                alternatives: [{ relation: 'edit', label: 'Kenya', edit: EDIT, ask: ASK }],
+            }),
+        ),
+    );
+
+    assert.equal(callout?.kind, 'choose');
+    assert.deepEqual(callout?.changes[0]?.action, { kind: 'edit', edit: EDIT });
+});
+
+test('a dataset `next` href may carry a query or an origin', () => {
+    const callout = noDataCallout(
+        noDataPart(
+            refusal({
+                next: [
+                    { method: 'GET', href: `/v2/datasets/${SPEC_B}?format=json` },
+                    { method: 'GET', href: `https://api.example.org/v2/datasets/${SPEC_C}` },
+                    { method: 'GET', href: `/v2/datasets/${SPEC_C}/versions` },
+                ],
+            }),
+        ),
+    );
+
+    assert.deepEqual(
+        callout?.next.map((entry) => entry.key),
+        [`dataset:${SPEC_B}`, `dataset:${SPEC_C}`],
+    );
+});
+
+test('a callout lists each dataset once across its readings and next', () => {
+    const dataset = { id: SPEC_B };
+    const callout = noDataCallout(
+        noDataPart(
+            refusal({
+                alternatives: [
+                    { relation: 'alternate', label: 'B', dataset },
+                    { relation: 'nearest', label: 'B again', dataset },
+                ],
+                next: [{ method: 'GET', href: `/v2/datasets/${SPEC_B}` }],
+            }),
+        ),
+    );
+    const keys = [...(callout?.readings ?? []), ...(callout?.next ?? [])].map((e) => e.key);
+
+    assert.deepEqual(keys, [`dataset:${SPEC_B}`]);
+});
+
+test('Why rows: unique keys, no loose_match, and words for a warning with no detail', () => {
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        dataset: { id: SPEC_B },
+        sentence: 's',
+        warnings: [
+            { code: 'loose_match', severity: 'info', params: { label: 'GDP' } },
+            { code: 'not_refreshed', severity: 'warn' },
+            { code: 'not_refreshed', severity: 'warn', detail: 'Last refreshed in 2021.' },
+            { code: 'some_new_code', severity: 'info' },
+        ],
+    };
+    const rows = whyRows(part);
+
+    assert.deepEqual(
+        rows.map((row) => row.key),
+        ['warning:not_refreshed', 'warning:not_refreshed#2', 'warning:some_new_code'],
+    );
+    assert.ok(rows.every((row) => !row.text.includes('_')));
+    assert.equal(rows[1]?.text, 'Last refreshed in 2021.');
+    assert.equal(rows[2]?.text, 'Some new code');
+});
+
+test("a declined answer's callout offers only asks: a dataset as its base", () => {
+    const callout = answerCallout({
+        refusal: refusal({
+            alternatives: [
+                { relation: 'edit', label: 'Euros', edit: EDIT },
+                { relation: 'edit', label: 'Kenya', edit: EDIT, ask: ASK },
+                { relation: 'nearest', label: 'C', dataset: { id: SPEC_C } },
+            ],
+            next: [{ method: 'GET', href: `/v2/datasets/${SPEC_B}` }],
+        }),
+    });
+    const actions = calloutActions(callout);
+
+    assert.deepEqual(actions, [
+        { kind: 'ask', request: ASK },
+        { kind: 'ask', request: { base: SPEC_C } },
+        { kind: 'ask', request: { base: SPEC_B } },
+    ]);
+    actions.forEach((action) => assertAction(action, 'declined answer'));
 });
 
 // ---------------------------------------------------------------------------
@@ -476,4 +605,36 @@ test('the surface counts equal the manifest counts for this consumer', () => {
             `${surface} counts differ from the manifest`,
         );
     }
+});
+
+test("a picker's current options are the edited part's bound roles, else the token's node", () => {
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        sentence: 's',
+        dataset: { id: 'spec_a' },
+        edit: { base: 'spec_base', set: { roles: { recipient: ['country/KEN', 'country/UGA'] } } },
+    };
+    const groupless = { kind: 'recipient', text: 'Kenya and Uganda' };
+    const items = ['country/GTM', 'country/KEN', 'country/UGA'].map((id) => ({ id, label: id }));
+
+    assert.deepEqual(
+        pickerOptions('recipient', items, pickerCurrent(part, 'recipient', groupless)).map(
+            (row) => [row.key, row.current],
+        ),
+        [
+            ['recipient:country/KEN', true],
+            ['recipient:country/UGA', true],
+            ['recipient:country/GTM', false],
+        ],
+    );
+    assert.deepEqual(pickerCurrent(part, 'provider', { kind: 'provider', node: 'country/FRA' }), [
+        'country/FRA',
+    ]);
+});
+
+test('a preview table groups thousands in the value column only', () => {
+    const table = previewTable({ items: [{ period: 2022, rows: 12345, value: 1234567.891 }] });
+
+    assert.deepEqual(table.rows, [['2022', '12345', '1,234,567.89']]);
 });
