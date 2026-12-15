@@ -1,9 +1,9 @@
 /**
  * What a Studio action on the search page hands to Studio: a question, and
- * a seed for each definite part. The question is the user's query until
- * they edit a part (a year, a place, a pick or a slot); from then on it is
- * the sentence on screen, so the question, the seeds and their operations
- * all describe the data the user sees.
+ * a seed for each definite part, its dataset id and operations. The question
+ * is the user's query until they edit a part (a year, a place, a pick or a
+ * slot); from then on it is the sentence on screen, so the question, the
+ * seeds and their operations all describe the data the user sees.
  */
 
 import {
@@ -14,10 +14,9 @@ import {
 } from '../studio/examples.ts';
 import type { Seed, SeedOperation } from '../studio/wire.ts';
 
-import { unflattenSpec } from './searchClient.ts';
 import type { SearchSource } from './searchEvents.ts';
 import { type HydratedPart, knownPart, type Operation } from './types.ts';
-import { statVarsUnreadable } from './view.ts';
+import type { AnswerStep, Part } from './v2/types.ts';
 
 /** Whether the answer on screen may differ from the query's own reading: a
  *  part was edited, or the answer was opened from a share link, which stores
@@ -46,39 +45,63 @@ export function handoffQuestion({
     return (edited && sentence?.trim()) || query;
 }
 
-/**
- * One seed per definite part, in part order: the part's Spec block as the
- * Search API returned it, and the part's operations. A folded part shares
- * its representative's spec, so the two make one seed carrying the operations
- * of both. A spec with no definition, or one the site could not read,
- * would make Studio refuse the whole turn, so it is left out.
- */
-export function handoffSeeds(parts: HydratedPart[]): Seed[] {
+/** One seed per dataset, in part order, each with the operations of every
+ *  part that reads it and no operation twice. */
+function seedsOf(entries: { datasetId: string; operations: SeedOperation[] }[]): Seed[] {
     const seeds = new Map<string, Seed>();
 
-    for (const hydrated of parts) {
-        const part = knownPart(hydrated.part);
-
-        if (part?.status !== 'definite') {
-            continue;
-        }
-
-        if (statVarsUnreadable(part.spec) || !part.spec.definition) {
-            continue;
-        }
-
-        const block = unflattenSpec(part.spec);
-
-        const seed: Seed = seeds.get(block.spec_id) ?? { spec: block, operations: [] };
+    for (const { datasetId, operations } of entries) {
+        const seed = seeds.get(datasetId) ?? { dataset_id: datasetId, operations: [] };
         const known = new Set(seed.operations.map(operationKey));
 
-        seed.operations.push(
-            ...part.operations.filter(isSeedOperation).filter((op) => !known.has(operationKey(op))),
-        );
-        seeds.set(block.spec_id, seed);
+        seed.operations.push(...operations.filter((op) => !known.has(operationKey(op))));
+        seeds.set(datasetId, seed);
     }
 
     return [...seeds.values()];
+}
+
+/**
+ * One seed per definite part, in part order: the part's dataset id, its
+ * Spec's `spec_id`, and the part's operations. A folded part shares its
+ * representative's spec, so the two make one seed carrying the operations
+ * of both.
+ */
+export function handoffSeeds(parts: HydratedPart[]): Seed[] {
+    return seedsOf(
+        parts.flatMap((hydrated) => {
+            const part = knownPart(hydrated.part);
+
+            return part?.status === 'definite'
+                ? [
+                      {
+                          datasetId: part.spec.spec_id,
+                          operations: part.operations.filter(isSeedOperation),
+                      },
+                  ]
+                : [];
+        }),
+    );
+}
+
+/**
+ * One seed per definite part of a v2 answer, in part order: the part's
+ * `dataset.id`, and the steps the question asked of it that Studio reads
+ * (seedOperation). Two parts reading one dataset make one seed.
+ */
+export function handoffSeedsV2(parts: Part[]): Seed[] {
+    return seedsOf(
+        parts.flatMap((part) =>
+            part.status === 'definite'
+                ? [
+                      {
+                          datasetId: part.dataset.id,
+                          operations: (part.steps ?? []).flatMap(seedOperation),
+                      },
+                  ]
+                : [],
+        ),
+    );
 }
 
 const SEED_VERBS: Record<SeedOperation['verb'], true> = {
@@ -99,12 +122,25 @@ const SEED_AXES: Record<NonNullable<SeedOperation['over']>, true> = {
     year: true,
 };
 
+const isSeedVerb = (verb: unknown): verb is SeedOperation['verb'] =>
+    typeof verb === 'string' && Object.hasOwn(SEED_VERBS, verb);
+
+const isSeedAxis = (over: unknown): over is SeedOperation['over'] =>
+    over == null || (typeof over === 'string' && Object.hasOwn(SEED_AXES, over));
+
 /** True for an operation Studio reads: one whose verb and axis Studio's wire names. A verb or
  *  axis the Search API adds before Studio knows it stays out of the handoff. */
 const isSeedOperation = (op: Operation): op is Operation & SeedOperation =>
-    Object.hasOwn(SEED_VERBS, op.verb) && (op.over == null || Object.hasOwn(SEED_AXES, op.over));
+    isSeedVerb(op.verb) && isSeedAxis(op.over);
 
-const operationKey = ({ verb, phrase, over, target_year }: Operation): string =>
+/** A v2 step as the operation Studio reads, or none when its verb, phrase or
+ *  axis is not one Studio's wire takes. A step states no forecast year. */
+const seedOperation = ({ verb, phrase, over }: AnswerStep): SeedOperation[] =>
+    isSeedVerb(verb) && typeof phrase === 'string' && phrase.length > 0 && isSeedAxis(over)
+        ? [{ verb, phrase, ...(over != null && { over }) }]
+        : [];
+
+const operationKey = ({ verb, phrase, over, target_year }: SeedOperation): string =>
     JSON.stringify([verb, phrase, over ?? null, target_year ?? null]);
 
 /** Whether a search asks a Data search example's text: it was picked as
@@ -209,10 +245,11 @@ export function studioHref(
 
 /**
  * A v2 search's handoff to Studio: Studio's URL and the message its arrival
- * sends. A v2 part holds no v1 Spec block for a seed, so Studio opens on the
- * question alone. The question is the query until an action changed a part,
- * then the sentence on screen (handoffQuestion). A routed handoff carries the
- * trace id route 4's `accepted` event gave.
+ * sends. `seedToken` is the token the parts' seeds (handoffSeedsV2) are
+ * stored under, or null when there are none. The question is the query
+ * until an action changed a part, then the sentence on screen
+ * (handoffQuestion). A routed handoff carries the trace id route 4's
+ * `accepted` event gave.
  */
 export function handoffTargetV2({
     query,
@@ -221,6 +258,7 @@ export function handoffTargetV2({
     trigger,
     fromExample,
     traceId,
+    seedToken,
 }: {
     query: string;
     edited: boolean;
@@ -228,12 +266,13 @@ export function handoffTargetV2({
     trigger: HandoffTrigger;
     fromExample: boolean;
     traceId: string | null;
+    seedToken: string | null;
 }): { href: string; question: string; fromExample: boolean } {
     const question = handoffQuestion({ query, edited, sentence });
     const example = handoffFromExample({ fromExample, edited });
 
     return {
-        href: studioHref(question, null, {
+        href: studioHref(question, seedToken, {
             via: handoffVia({ trigger, fromExample: example }),
             traceId,
             fromExample: example,

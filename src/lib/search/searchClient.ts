@@ -404,24 +404,6 @@ export function flattenSpec(spec: WireSpec | null | undefined): PartSpec | null 
     return flat;
 }
 
-/** The wire Spec a page Spec was flattened from: `flattenSpec` undone for a
- * spec that carried the definition/resolved split. `identity` and
- * `resolution` are the two members `flattenSpec` adds; every other member
- * came from `resolved`, `trace` included. */
-export function unflattenSpec(spec: Spec): {
-    spec_id: string;
-    definition: any;
-    resolved: Record<string, any>;
-} {
-    const { spec_id, definition, ...flat } = spec;
-    const resolved: Record<string, any> = flat;
-
-    delete resolved.identity;
-    delete resolved.resolution;
-
-    return { spec_id, definition, resolved };
-}
-
 /** A spec's own rendered sentence + plan, when the engine computed one.
  * Null when neither is set — a spec with no sentence data at all. */
 export const sentenceOf = (

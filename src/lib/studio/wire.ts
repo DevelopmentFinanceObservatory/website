@@ -249,16 +249,6 @@ export type ComponentRef = {
     intent: 'follow_up' | 'edit';
 };
 
-/** One definite part's Spec block from a Search API response, as the
- *  Search API returned it: `definition.spec_id` equals `spec_id`, and the
- *  block runs to at most 1,048,576 bytes of compact JSON. The harness
- *  accepts the block's other members too. */
-export type SeedSpec = {
-    spec_id: string;
-    definition: { schema_version: 1; spec_id: string; identity: object };
-    resolved: object;
-};
-
 /** An operation the question asked of a seed's data: the Search API's
  *  `Operation`. */
 export type SeedOperation = {
@@ -268,10 +258,11 @@ export type SeedOperation = {
     target_year?: number | null;
 };
 
-/** A Search result handed to Studio: the Spec the user saw, and the
- *  operations the question asked of it. */
+/** A Search result handed to Studio: the id of the dataset the user saw
+ *  (`spec_` and 32 lowercase hex digits), and the operations the question
+ *  asked of it. The harness refuses a seed with any other member. */
 export type Seed = {
-    spec: SeedSpec;
+    dataset_id: string;
     operations: SeedOperation[];
 };
 
@@ -434,8 +425,8 @@ export type TurnRequest = {
     surface?: 'studio' | 'download' | 'embed';
     component_ref?: ComponentRef | null;
     /** The Search results a "… in Studio" action hands over, one per
-     *  definite part, so 1 to 6. The harness mints each before
-     *  planning and plans from those datasets and their operations. */
+     *  definite part, so 1 to 6. The harness describes each dataset by its
+     *  id and plans from those datasets and their operations. */
     seed_spec?: Seed[] | null;
     auto_add?: boolean;
     /** A clicked chip. The turn applies the option to the reading the

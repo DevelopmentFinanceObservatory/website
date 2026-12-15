@@ -1296,7 +1296,7 @@ test('takeHeldTurn: a refusal heard before adoption reaches the adopting onRefus
 
 // Studio's arrival and Get Data's held turn both send these members.
 test('handoffExtras carries the seeds and the prompt source a handover has, and nothing it lacks', () => {
-    const seeds = [{ spec: { kind: 'stand-in' } }] as unknown as Seed[];
+    const seeds: Seed[] = [{ dataset_id: `spec_${'a'.repeat(32)}`, operations: [] }];
 
     assert.deepEqual(handoffExtras(seeds, 'search_example'), {
         seed_spec: seeds,

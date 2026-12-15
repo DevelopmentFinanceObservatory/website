@@ -1,10 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- these tests walk the raw wire envelope shape, pre-flatten, which the fixtures hold as `unknown` */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flattenSpec, normalizeResponse, unflattenSpec } from '../searchClient.ts';
+import { normalizeResponse } from '../searchClient.ts';
 import { primaryStatVarLabel, statVarsUnreadable } from '../view.ts';
 import { fixtureNames, fixtures, specFixtureNames } from './fixtures/index.ts';
-import { definite, noData, readable, resolution } from './fixtures/resolution.ts';
+import { definite, noData, resolution } from './fixtures/resolution.ts';
 import { knownPart, type Spec } from '../types.ts';
 
 /**
@@ -151,12 +151,6 @@ for (const name of specFixtureNames) {
                 // Every parsed spec still names a readable primary StatVar label.
                 assert.equal(typeof primaryStatVarLabel(spec), 'string');
             }
-        }
-    });
-
-    test(`${name}: unflattenSpec gives back the wire spec flattenSpec was given`, () => {
-        for (const spec of rawSpecsIn(body)) {
-            assert.deepEqual(unflattenSpec(readable(flattenSpec(spec))), spec);
         }
     });
 }

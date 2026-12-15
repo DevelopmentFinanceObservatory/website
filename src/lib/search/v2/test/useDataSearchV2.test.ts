@@ -16,7 +16,8 @@ import { after, afterEach, before, test } from 'node:test';
 import { build } from 'esbuild';
 
 import type { renderHook as RenderHook } from '../../../studio/test/hookRuntime.ts';
-import type { Answer, AnswerEvent, Route } from '../types.ts';
+import type { Seed } from '../../../studio/wire.ts';
+import type { Answer, AnswerEvent, PartDefinite, Route } from '../types.ts';
 import type {
     editedQuestion as EditedQuestion,
     useDataSearchV2 as UseDataSearchV2,
@@ -112,9 +113,10 @@ const transcript = (events: AnswerEvent[]) => events.map(sseFrame).join('');
 
 type Event = { name: string; props: Record<string, unknown> };
 
-const mount = ({ studioRouting = false } = {}) => {
+const mount = ({ studioRouting = false, storage = true } = {}) => {
     const events: Event[] = [];
     const navigated: string[] = [];
+    const stored: Seed[][] = [];
     let id = 0;
     const hook = renderHook(() =>
         useDataSearchV2({
@@ -124,10 +126,15 @@ const mount = ({ studioRouting = false } = {}) => {
             track: (name, props) => events.push({ name, props }),
             page: () => '/data',
             newId: () => `search-${++id}`,
+            storeSeeds: (seeds) => {
+                stored.push(seeds);
+
+                return storage ? `seeds-${stored.length}` : null;
+            },
         }),
     );
 
-    return { hook, events, navigated };
+    return { hook, events, navigated, stored };
 };
 
 const named = (events: Event[], name: string) => events.filter((event) => event.name === name);
@@ -250,10 +257,10 @@ const routedEvents = (route: Route): AnswerEvent[] =>
         event.event === 'interpretation' ? { ...event, data: { ...event.data, route } } : event,
     );
 
-test('a Studio offer hands the question over with the accepted trace id', async () => {
+test('a Studio offer hands the question over with the accepted trace id and the seeds', async () => {
     const route: Route = { mode: 'offer', probability: 0.7 };
     const bodies = scriptFetch(() => transcript(routedEvents(route)));
-    const { hook, events, navigated } = mount({ studioRouting: true });
+    const { hook, events, navigated, stored } = mount({ studioRouting: true });
 
     hook.result().submit('Explain ODA trends to Kenya', 'typed', { routingOff: false });
     await hook.settle();
@@ -269,13 +276,34 @@ test('a Studio offer hands the question over with the accepted trace id', async 
     assert.equal(href.searchParams.get('q'), 'Explain ODA trends to Kenya');
     assert.equal(href.searchParams.get('via'), 'route_offer');
     assert.equal(href.searchParams.get('trace'), TRACE_ID);
-    assert.equal(href.searchParams.get('seed'), null);
+    assert.equal(href.searchParams.get('seed'), 'seeds-1');
+    assert.deepEqual(stored, [
+        routedAnswer(route).parts.map((part) => ({
+            dataset_id: (part as PartDefinite).dataset.id,
+            operations: [],
+        })),
+    ]);
 
     const [handoff] = named(events, 'search.studio_handoff');
     assert.equal(handoff?.props.trigger, 'offer');
     assert.equal(handoff?.props.probability, 0.7);
     assert.equal(handoff?.props.traceId, TRACE_ID);
-    assert.equal(handoff?.props.seeds, 0);
+    assert.equal(handoff?.props.seeds, 2);
+    hook.unmount();
+});
+
+test('a Studio handoff whose seeds cannot be stored opens Studio on the question alone', async () => {
+    const route: Route = { mode: 'offer', probability: 0.7 };
+    scriptFetch(() => transcript(routedEvents(route)));
+    const { hook, events, navigated } = mount({ studioRouting: true, storage: false });
+
+    hook.result().submit('Explain ODA trends to Kenya', 'typed', { routingOff: false });
+    await hook.settle();
+    hook.result().studioClick();
+
+    const href = new URL(navigated[0]!, 'https://site.test');
+    assert.equal(href.searchParams.get('seed'), null);
+    assert.equal(named(events, 'search.studio_handoff')[0]?.props.seeds, 0);
     hook.unmount();
 });
 

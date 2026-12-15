@@ -34,11 +34,7 @@ class MemoryStorage {
 }
 
 const seed: Seed = {
-    spec: {
-        spec_id: 'spec_a',
-        definition: { schema_version: 1, spec_id: 'spec_a', identity: {} },
-        resolved: { stat_vars: { items: [], member_count: 0, truncated: false } },
-    },
+    dataset_id: `spec_${'a'.repeat(32)}`,
     operations: [{ verb: 'explain', phrase: 'why did it fall', over: null }],
 };
 

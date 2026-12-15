@@ -48,6 +48,7 @@ import { canRetry, type RunFailure } from '@/lib/search/v2/run';
 import type { ViewAction } from '@/lib/search/v2/view';
 import { openLinkOf, postVersionShare, versionShareBody } from '@/lib/search/v2/versionOpen';
 import { guestOutOfPrompts } from '@/lib/studio/promptAllowance';
+import { writeSeeds } from '@/lib/studio/seedStore';
 import { uuid } from '@/lib/uuid';
 
 const subscribeStorage = (listener: () => void) => {
@@ -102,6 +103,7 @@ const DataSearchV2 = ({
         track: (name, props, page) => track(name as BrowserEventName, props, page),
         page: () => location.pathname,
         newId: uuid,
+        storeSeeds: (seeds) => writeSeeds(() => window.sessionStorage, seeds),
     });
     const { phase, query, move, offerRoute } = search;
 

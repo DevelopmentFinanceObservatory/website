@@ -35,15 +35,22 @@
  * - `declined` is a declined answer's callout, which offers only asks
  *   (`answerCallout`).
  *
- * The browser's pieces (`navigate`, `track`, the page path) come in as
- * arguments, so node --test drives the hook through hookRuntime.ts.
+ * The browser's pieces (`navigate`, `track`, the page path, the seed store)
+ * come in as arguments, so node --test drives the hook through
+ * hookRuntime.ts.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { STARTING_POINT_QUERY } from '../catalogue.ts';
 import type { EditKind, SearchSource } from '../searchEvents.ts';
-import { handoffTargetV2, type HandoffTrigger, searchFromExample } from '../studioHandoff.ts';
+import type { Seed } from '../../studio/wire.ts';
+import {
+    handoffSeedsV2,
+    handoffTargetV2,
+    type HandoffTrigger,
+    searchFromExample,
+} from '../studioHandoff.ts';
 import type { RouteStayTrigger } from '../studioRoute.ts';
 import { optsIntoStudioRouting } from '../studioRoutingSetting.ts';
 
@@ -65,6 +72,10 @@ export type DataSearchV2Options = {
     /** The page path events are recorded against. */
     page: () => string;
     newId: () => string;
+    /** Stores the seeds a handoff carries and returns the token they are
+     *  stored under, or null when they cannot be stored (seedStore's
+     *  writeSeeds). */
+    storeSeeds: (seeds: Seed[]) => string | null;
     now?: () => number;
 };
 
@@ -99,6 +110,7 @@ export const useDataSearchV2 = ({
     track,
     page,
     newId,
+    storeSeeds,
     now = () => performance.now(),
 }: DataSearchV2Options) => {
     const run = useSearchRunV2({ guestOutOfPrompts });
@@ -312,6 +324,8 @@ export const useDataSearchV2 = ({
     const studio = useCallback(
         (trigger: HandoffTrigger, routed: { route: Route; traceId: string | null } | null) => {
             const handoffTrace = routed?.traceId ?? traceId;
+            const seeds = handoffSeedsV2(shownParts);
+            const seedToken = seeds.length > 0 ? storeSeeds(seeds) : null;
             const target = handoffTargetV2({
                 query,
                 edited,
@@ -319,6 +333,7 @@ export const useDataSearchV2 = ({
                 trigger,
                 fromExample: fromExampleRef.current,
                 traceId: routed ? handoffTrace : null,
+                seedToken,
             });
 
             track(
@@ -328,7 +343,7 @@ export const useDataSearchV2 = ({
                     edited,
                     answer: run.answer,
                     parts: shownParts,
-                    seeds: 0,
+                    seeds: seedToken ? seeds.length : 0,
                     trigger,
                     ...(routed && { probability: routed.route.probability }),
                     run: {
@@ -340,7 +355,18 @@ export const useDataSearchV2 = ({
             );
             navigate(target.href);
         },
-        [query, edited, sentence, traceId, run.answer, shownParts, track, page, navigate],
+        [
+            query,
+            edited,
+            sentence,
+            traceId,
+            run.answer,
+            shownParts,
+            track,
+            page,
+            navigate,
+            storeSeeds,
+        ],
     );
 
     const studioClick = useCallback(
