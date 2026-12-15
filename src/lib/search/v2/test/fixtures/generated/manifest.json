@@ -1827,21 +1827,11 @@
   ],
   "surfaces": {
     "ai_digest": {
-      "different": 12,
+      "different": 1,
       "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteRankOperation.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidLoans.json"
+        "served-options.servedAidSector.json"
       ],
-      "equal": 19,
+      "equal": 30,
       "not_evidenced": 6
     },
     "also_available": {

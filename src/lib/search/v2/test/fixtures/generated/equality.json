@@ -1,5 +1,5 @@
 {
-  "approved_list_sha256": "d4cef3916073c745a514b63bdf7064c882a6642b781b7db153e75b33b372e5ed",
+  "approved_list_sha256": "4a6bb92d1b629dd7eb80366564620fb8b3bee8ab3a73bf305f232fc0390f173e",
   "consumer": "website",
   "contract_sha256": "664a8339f1073a33a4edae80dd0151bb81a1d0a44ded4920b8b07b70a388e2ef",
   "differences": {
@@ -21,15 +21,6 @@
         "kind": "row",
         "name": "ResolvedStatVars.served_count",
         "part": 0
-      },
-      {
-        "kind": "surface",
-        "name": "ai_digest",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "warning:loose_match": "flags_only_v2_states"
-        }
       }
     ],
     "catalogue-kenya.catalogueKenya.json": [
@@ -73,15 +64,6 @@
         "v2_only": {
           "node:CRSPurposeCode12262": "slot_node_in_panel"
         }
-      },
-      {
-        "kind": "surface",
-        "name": "ai_digest",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "warning:loose_match": "flags_only_v2_states"
-        }
       }
     ],
     "definite-rank-operation.definiteRankOperation.json": [
@@ -102,15 +84,6 @@
         "kind": "row",
         "name": "ResolvedStatVars.served_count",
         "part": 0
-      },
-      {
-        "kind": "surface",
-        "name": "ai_digest",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "warning:loose_match": "flags_only_v2_states"
-        }
       }
     ],
     "definite-single.definiteSingle.json": [
@@ -151,15 +124,6 @@
         "kind": "row",
         "name": "ResolvedStatVars.served_count",
         "part": 0
-      },
-      {
-        "kind": "surface",
-        "name": "ai_digest",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "warning:loose_match": "flags_only_v2_states"
-        }
       }
     ],
     "index.catalogueKenya.json": [
@@ -203,15 +167,6 @@
         "v2_only": {
           "node:CRSPurposeCode12262": "slot_node_in_panel"
         }
-      },
-      {
-        "kind": "surface",
-        "name": "ai_digest",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "warning:loose_match": "flags_only_v2_states"
-        }
       }
     ],
     "index.definiteRankOperation.json": [
@@ -232,15 +187,6 @@
         "kind": "row",
         "name": "ResolvedStatVars.served_count",
         "part": 0
-      },
-      {
-        "kind": "surface",
-        "name": "ai_digest",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "warning:loose_match": "flags_only_v2_states"
-        }
       }
     ],
     "index.definiteSingle.json": [
@@ -451,15 +397,6 @@
         "kind": "row",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "kind": "surface",
-        "name": "ai_digest",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "warning:loose_match": "flags_only_v2_states"
-        }
       }
     ],
     "served-options.servedAidSector.json": [
@@ -597,15 +534,6 @@
         "kind": "row",
         "name": "SentenceToken.text",
         "part": null
-      },
-      {
-        "kind": "surface",
-        "name": "ai_digest",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "warning:loose_match": "flags_only_v2_states"
-        }
       }
     ],
     "two-part-ambiguous.twoPartAmbiguous.json": [
@@ -640,15 +568,6 @@
         "kind": "row",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "kind": "surface",
-        "name": "ai_digest",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "warning:loose_match": "flags_only_v2_states"
-        }
       }
     ],
     "unit-conversion.unitAidEuroConstant.json": [
@@ -695,24 +614,6 @@
         "kind": "row",
         "name": "SentenceToken.text",
         "part": null
-      },
-      {
-        "kind": "surface",
-        "name": "ai_digest",
-        "part": 0,
-        "v1_only": {},
-        "v2_only": {
-          "warning:loose_match": "flags_only_v2_states"
-        }
-      },
-      {
-        "kind": "surface",
-        "name": "ai_digest",
-        "part": 1,
-        "v1_only": {},
-        "v2_only": {
-          "warning:loose_match": "flags_only_v2_states"
-        }
       }
     ],
     "unit-conversion.unitDebt.json": [
