@@ -66,12 +66,20 @@ for (const name of specFixtureNames) {
         }
     });
 
-    test(`${name}: spec_ids are distinct`, () => {
-        const ids = rawSpecsIn(body).map((spec) => spec.spec_id);
-        assert.equal(new Set(ids).size, ids.length);
+    test(`${name}: parts that share a spec_id carry the same spec`, () => {
+        // Folded parts (binding_folded) repeat one spec under one spec_id.
+        const byId = new Map<string, unknown>();
+        for (const spec of rawSpecsIn(body)) {
+            if (byId.has(spec.spec_id)) {
+                assert.deepEqual(spec, byId.get(spec.spec_id), spec.spec_id);
+            }
+            byId.set(spec.spec_id, spec);
+        }
     });
 
-    test(`${name}: resolved.stat_vars carries counts and a date range, the served count at most the family's`, () => {
+    // served_count counts what a mint serves and member_count what the probe
+    // entities carry, so neither bounds the other.
+    test(`${name}: resolved.stat_vars carries counts and a date range`, () => {
         for (const spec of rawSpecsIn(body)) {
             const statVars = spec.resolved.stat_vars;
 
@@ -83,10 +91,8 @@ for (const name of specFixtureNames) {
             assert.equal(typeof statVars.member_count, 'number');
             assert.equal(typeof statVars.member_count_exact, 'boolean');
             assert.ok(
-                statVars.served_count === null ||
-                    statVars.served_count <= statVars.member_count ||
-                    !statVars.member_count_exact,
-                `${spec.spec_id}: served_count exceeds an exact member_count`,
+                statVars.served_count === null || typeof statVars.served_count === 'number',
+                spec.spec_id,
             );
         }
     });

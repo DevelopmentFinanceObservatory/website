@@ -116,6 +116,9 @@ export type NodeName = {
     label: string;
     role: NameRole;
     about?: string;
+    /** On each member's name where the part reads a named group's members
+     *  in its place: the group. */
+    member_of?: NodeId;
 };
 
 /** A publisher's series code for the part's data. `exact` is true when the
@@ -222,7 +225,20 @@ export type Coverage = {
     rows?: number;
     rows_exact?: boolean;
     held_back?: string[];
+    /** The runs of years `held_back` states, one per run, in its order. */
+    held_back_runs?: HeldBackRun[];
     gaps_known?: boolean;
+};
+
+/** A run of years the data holds back: `partial` for years the source has
+ *  reported only in part, else projected years; `served` when the request
+ *  opted in and the years are in the answer. */
+export type HeldBackRun = {
+    start_year: number;
+    end_year: number;
+    partial: boolean;
+    served: boolean;
+    source: NodeId;
 };
 
 export type Members = {
@@ -368,6 +384,9 @@ export type PartDefinite = PartBase & {
     sentence: string;
     open_axes?: OpenAxis[];
     licence?: Licence;
+    /** The ids of the answer's guides that apply to the part's dataset,
+     *  most specific first. */
+    guides?: string[];
 };
 
 /** Several datasets read the part; `question` or `sentence` is present. */
@@ -385,6 +404,9 @@ export type PartNoData = PartBase & {
     refusal: Refusal;
     sentence: string;
     tokens: Token[];
+    /** The ids of the answer's guides that apply to the part's dataset,
+     *  most specific first. */
+    guides?: string[];
 };
 
 export type PartUnsupported = PartBase & {
@@ -452,8 +474,28 @@ export type AnswerQuestionRequest = {
     skip_cache?: boolean;
 };
 
+/** A scope entry the conversation settled earlier, carried into a turn. */
+export type CarriedEntry = {
+    axis: 'sector' | 'region' | 'measure_basis' | 'provider' | 'donor' | 'recipient';
+    /** `<axis>:<option>` */
+    option_id: string;
+    provenance: 'carried';
+    /** The concept the entry was made for; absent when the axis has none. */
+    concept?: string;
+    origin:
+        | { kind: 'text'; text: string; start: number; end: number }
+        | { kind: 'choice'; choice_id: string };
+};
+
+/** The conversation a parts body is asked in. */
+export type AnswerContext = {
+    user_message?: string;
+    carried_entries?: CarriedEntry[];
+};
+
 export type AnswerPartsRequest = {
     parts: AnswerPartRequest[];
+    context?: AnswerContext;
     skip_cache?: boolean;
 };
 

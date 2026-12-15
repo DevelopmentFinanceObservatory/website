@@ -22,7 +22,7 @@ import {
 import {
     unitAid,
     unitAidEuroConstant,
-    unitAidLoans,
+    unitAidFolded,
     unitDebt,
     unitHealth,
 } from './fixtures/unit-conversion.ts';
@@ -232,7 +232,7 @@ test('a currency pick fits the staged basis and base year to what the currency t
 });
 
 test('sharedOffer offers what every part serves', () => {
-    const [first, second] = hydratedParts(unitAidLoans).map((part) =>
+    const [first, second] = hydratedParts(unitAidFolded).map((part) =>
         unitConversion(part.hydratedSpec)!,
     );
     const narrower: UnitConversion = {
@@ -324,16 +324,17 @@ test('a currency with no current-price years offers constant prices alone', () =
 });
 
 test('a pick on the shared unit token applies to every part that converts', () => {
-    const body = resolution(unitAidLoans);
+    const body = resolution(unitAidFolded);
     const unitTokens = (body.sentence_plan ?? []).filter((token) => token.axis === 'unit');
 
-    // The fixture's premise: one hoisted unit token over two convertible parts.
+    // The fixture's premise: one hoisted unit token over the two folded,
+    // convertible parts, and the GDP part's own unit token.
     assert.deepEqual(
         unitTokens.map((token) => token.part_index ?? null),
-        [null],
+        [null, 2],
     );
 
-    const parts = hydratedParts(unitAidLoans);
+    const parts = hydratedParts(unitAidFolded);
     const request = { currency: 'EUR', prices: 'constant', base_year: 2020 } as const;
     const edit = sharedUnitEdit(parts, request)!;
     const units = (rows: HydratedPart[], override = edit.override) =>
@@ -341,10 +342,12 @@ test('a pick on the shared unit token applies to every part that converts', () =
             entry.entry_kind === 'identity' ? entry.identity.facets?.unit : undefined,
         );
 
+    // The GDP part has no unit_conversion, so the pick leaves its unit alone.
     assert.deepEqual(edit.touched, [0, 1]);
     assert.deepEqual(units(parts), [
         { state: 'value', request },
         { state: 'value', request },
+        undefined,
     ]);
 
     // A part whose answer cannot be converted keeps its unit.
@@ -356,7 +359,11 @@ test('a pick on the shared unit token applies to every part that converts', () =
     const mixedEdit = sharedUnitEdit(mixed, request)!;
 
     assert.deepEqual(mixedEdit.touched, [0]);
-    assert.deepEqual(units(mixed, mixedEdit.override), [{ state: 'value', request }, undefined]);
+    assert.deepEqual(units(mixed, mixedEdit.override), [
+        { state: 'value', request },
+        undefined,
+        undefined,
+    ]);
     assert.equal(
         sharedUnitEdit(
             mixed.map((part) => ({
@@ -370,7 +377,7 @@ test('a pick on the shared unit token applies to every part that converts', () =
 });
 
 test('a shared pick goes out only when every part serves it', () => {
-    const parts = hydratedParts(unitAidLoans).map((part) =>
+    const parts = hydratedParts(unitAidFolded).map((part) =>
         part.index === 1
             ? {
                   ...part,

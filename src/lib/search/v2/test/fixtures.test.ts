@@ -19,6 +19,7 @@ import type {
     AlternativeScope,
     Answer,
     AnswerBaseRequest,
+    AnswerContext,
     AnswerEntityRequest,
     AnswerEventName,
     AnswerPartRequest,
@@ -29,6 +30,7 @@ import type {
     AnswerStep,
     Assumption,
     Candidate,
+    CarriedEntry,
     CodeName,
     Coverage,
     DatasetRef,
@@ -38,6 +40,7 @@ import type {
     DefinitionWindow,
     Departure,
     Edit,
+    HeldBackRun,
     LabelledNode,
     Licence,
     Members,
@@ -258,6 +261,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             alternatives_truncated: true,
             open_axes: true,
             licence: true,
+            guides: true,
         } satisfies MemberSet<PartDefinite>,
     ],
     [
@@ -306,6 +310,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             partial: true,
             alternatives: true,
             alternatives_truncated: true,
+            guides: true,
         } satisfies MemberSet<PartNoData>,
     ],
     [
@@ -426,6 +431,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             label: true,
             role: true,
             about: true,
+            member_of: true,
         } satisfies MemberSet<NodeName>,
     ],
     [
@@ -565,8 +571,20 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             rows: true,
             rows_exact: true,
             held_back: true,
+            held_back_runs: true,
             gaps_known: true,
         } satisfies MemberSet<Coverage>,
+    ],
+    [
+        'Coverage held-back run',
+        schemaAt('Coverage', 'properties', 'held_back_runs', 'items'),
+        {
+            start_year: true,
+            end_year: true,
+            partial: true,
+            served: true,
+            source: true,
+        } satisfies MemberSet<HeldBackRun>,
     ],
     [
         'Members',
@@ -638,8 +656,25 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         schemaAt('AnswerRequest', 'oneOf', 1),
         {
             parts: true,
+            context: true,
             skip_cache: true,
         } satisfies MemberSet<AnswerPartsRequest>,
+    ],
+    [
+        'AnswerContext',
+        schemas.AnswerContext,
+        { user_message: true, carried_entries: true } satisfies MemberSet<AnswerContext>,
+    ],
+    [
+        'CarriedEntry',
+        schemas.CarriedEntry,
+        {
+            axis: true,
+            option_id: true,
+            provenance: true,
+            concept: true,
+            origin: true,
+        } satisfies MemberSet<CarriedEntry>,
     ],
     [
         'AnswerRequest (base)',

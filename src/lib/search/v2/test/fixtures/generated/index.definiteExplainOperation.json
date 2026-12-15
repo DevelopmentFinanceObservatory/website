@@ -69,9 +69,21 @@
       },
       "names": [
         {
+          "about": "where:",
           "kind": "place",
           "label": "Ethiopia",
-          "node": "country/ETH",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2023",
           "role": "asked"
         },
         {
@@ -81,14 +93,14 @@
           "role": "served"
         },
         {
-          "kind": "measure",
-          "label": "Total population",
-          "node": "count",
+          "kind": "place",
+          "label": "Ethiopia",
+          "node": "country/ETH",
           "role": "asked"
         }
       ],
       "question": "population",
-      "sentence": "Kenya's total population in 2020. World Development Indicators.",
+      "sentence": "Ethiopia's total population in 2023. World Development Indicators.",
       "status": "definite",
       "steps": [
         {
@@ -98,9 +110,57 @@
       ],
       "tokens": [
         {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Ethiopia"
+        },
+        {
           "kind": "text",
           "segment": "heading",
-          "text": "Total population in Ethiopia in 2023, according to 4 sources."
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "count",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "total population"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "in 2023"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
         }
       ]
     }

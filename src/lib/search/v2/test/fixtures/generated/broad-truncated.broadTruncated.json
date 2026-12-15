@@ -147,7 +147,7 @@
         }
       ],
       "question": "ODA",
-      "sentence": "Gross ODA disbursements to Kenya from 86 donors, 2015 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross ODA disbursements to Kenya from 86 donors, 2015 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every donor.",
       "status": "definite",
       "tokens": [
         {

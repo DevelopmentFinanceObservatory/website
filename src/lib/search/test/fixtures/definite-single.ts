@@ -9,9 +9,10 @@
  *
  * Trimmed for size; each body still validates against the API's models
  * (scripts/check-search-fixtures.mts). `slot_values` and
- * `open_axis_facts[].values` keep two, the specs' own `sentence_plan` is
- * dropped (the envelope's stays), `trace.slot_filters` is empty, and
- * timings keep their totals. The server omits a `unit_conversion` currency's
+ * `open_axis_facts[].values` keep two, `trace.slot_filters` is empty, and
+ * timings keep their totals. Each spec's `sentence_plan` holds its part's
+ * heading and byline tokens from the envelope's `sentence_plan`, without
+ * `part_index`. The server omits a `unit_conversion` currency's
  * `current_years` when it is null, which its own model requires; this
  * file writes the null.
  * The spec's `observations` are dropped.
@@ -513,6 +514,160 @@ export const definiteSingle: unknown = {
           "entity_options": [],
           "facet_options": [],
           "rendered_sentence": "Kenya's total population in 2020. World Development Indicators.",
+          "sentence_plan": [
+            {
+              "kind": "slot",
+              "text": "Kenya",
+              "axis": "where",
+              "segment": "heading",
+              "binding_ref": "where:",
+              "entity_refs": [],
+              "states": [
+                "where:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": "'s",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "total population",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "age",
+              "binding_ref": "how:age",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "employment",
+              "binding_ref": "how:employment",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "employmentStatus",
+              "binding_ref": "how:employmentStatus",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "gender",
+              "binding_ref": "how:gender",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "maritalStatus",
+              "binding_ref": "how:maritalStatus",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "nativity",
+              "binding_ref": "how:nativity",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "placeOfBirth",
+              "binding_ref": "how:placeOfBirth",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "in 2020",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "World Development Indicators",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            }
+          ],
           "trace": {
             "resolved_entities": [
               {

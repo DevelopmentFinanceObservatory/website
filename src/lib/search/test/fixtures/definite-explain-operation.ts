@@ -11,8 +11,9 @@
  *   the operation back, so the part keeps it.
  *
  * Built from definite-single.ts: each spec is that capture's spec with its
- * place, window and sentence rewritten. The spec ids are made up; the site
- * never recomputes one.
+ * place and window rewritten, and its `sentence_plan` place and year tokens
+ * and `rendered_sentence` rewritten to match. The spec ids are made up; the
+ * site never recomputes one.
  */
 
 import { definiteSingle } from './definite-single.ts';
@@ -31,6 +32,14 @@ const populationAt = (specId: string, place: { dcid: string; label: string }, ye
     definition.identity.requested_window = { kind: 'range', ...window };
     resolved.entities = [{ ...resolved.entities[0], ref: place.dcid, label: place.label }];
     resolved.coverage.window = window;
+    resolved.sentence_plan = resolved.sentence_plan.map((token: any) =>
+        token.binding_ref === 'where:'
+            ? { ...token, text: place.label }
+            : token.binding_ref === 'when:'
+              ? { ...token, text: `in ${year}` }
+              : token,
+    );
+    resolved.rendered_sentence = resolved.sentence_plan.map((token: any) => token.text).join('');
 
     return { spec_id: specId, definition, resolved };
 };

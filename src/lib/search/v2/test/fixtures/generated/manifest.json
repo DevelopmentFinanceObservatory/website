@@ -2,7 +2,7 @@
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "website",
-  "contract_sha256": "9601baad55d2156425763715670eed240d2b6153f5742abac1037a75d24cc43d",
+  "contract_sha256": "d0723acd59fe9c3a7a9a79cebb58b96b611bc7a80412dae60aba207ac061e87b",
   "counts": {
     "valid": 41
   },
@@ -38,19 +38,19 @@
       "not_evidenced": 35
     },
     "BaseIdentity.entities": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "BaseIdentity.facets": {
       "v1_present": 0
     },
     "BaseIdentity.requested_window": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "BaseIdentity.shape": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "BaseIdentity.slots": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "BindingSet.kind": {
       "v1_present": 0
@@ -102,7 +102,7 @@
         "two-part-ambiguous.twoPartAmbiguous.json",
         "unit-conversion.unitAid.json",
         "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
+        "unit-conversion.unitAidFolded.json",
         "unit-conversion.unitDebt.json",
         "unit-conversion.unitHealth.json"
       ],
@@ -136,7 +136,7 @@
         "two-part-ambiguous.twoPartAmbiguous.json",
         "unit-conversion.unitAid.json",
         "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
+        "unit-conversion.unitAidFolded.json",
         "unit-conversion.unitDebt.json",
         "unit-conversion.unitHealth.json"
       ],
@@ -175,7 +175,7 @@
       "v1_present": 14
     },
     "Coverage.dimensions": {
-      "different": 14,
+      "different": 15,
       "different_pairs": [
         "definite-single.definiteSingle.json",
         "index.definiteSingle.json",
@@ -190,9 +190,10 @@
         "served-options.servedHealth.json",
         "served-options.servedMulti.json",
         "two-part-ambiguous.twoPartAmbiguous.json",
+        "unit-conversion.unitAidFolded.json",
         "unit-conversion.unitHealth.json"
       ],
-      "equal": 13,
+      "equal": 12,
       "not_evidenced": 10
     },
     "Coverage.has_data": {
@@ -251,23 +252,23 @@
     },
     "Departure.asked": {
       "different": 0,
-      "equal": 3,
-      "not_evidenced": 34
+      "equal": 4,
+      "not_evidenced": 33
     },
     "Departure.binding_ref": {
       "different": 0,
-      "equal": 3,
-      "not_evidenced": 34
+      "equal": 4,
+      "not_evidenced": 33
     },
     "Departure.code": {
       "different": 0,
-      "equal": 3,
-      "not_evidenced": 34
+      "equal": 4,
+      "not_evidenced": 33
     },
     "Departure.text": {
       "different": 0,
-      "equal": 3,
-      "not_evidenced": 34
+      "equal": 4,
+      "not_evidenced": 33
     },
     "Diagnostics.timing_ms": {
       "v1_present": 37
@@ -351,13 +352,13 @@
     },
     "FacetOptions.axis": {
       "different": 0,
-      "equal": 6,
-      "not_evidenced": 31
+      "equal": 7,
+      "not_evidenced": 30
     },
     "FacetOptions.options": {
       "different": 0,
-      "equal": 6,
-      "not_evidenced": 31
+      "equal": 7,
+      "not_evidenced": 30
     },
     "GraphRef.label": {
       "different": 2,
@@ -420,28 +421,28 @@
       "v1_present": 0
     },
     "IdentityShapeSchema.kind": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentityShapeSchema.measured_property": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentityShapeSchema.measurement_denominator": {
       "v1_present": 0
     },
     "IdentityShapeSchema.measurement_qualifier": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentityShapeSchema.population_type": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentityShapeSchema.stat_type": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentitySlot.binding": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentitySlot.property": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentityUnitRequest.base_year": {
       "v1_present": 0
@@ -453,7 +454,7 @@
       "v1_present": 0
     },
     "IdentityWindowAll.kind": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentityWindowRange.end_year": {
       "v1_present": 0
@@ -714,8 +715,8 @@
     },
     "Part.entry": {
       "different": 0,
-      "equal": 0,
-      "not_evidenced": 37
+      "equal": 1,
+      "not_evidenced": 36
     },
     "Part.no_data": {
       "different": 0,
@@ -744,8 +745,8 @@
     },
     "Part.sources": {
       "different": 0,
-      "equal": 0,
-      "not_evidenced": 37
+      "equal": 1,
+      "not_evidenced": 36
     },
     "Part.spec": {
       "different": 0,
@@ -773,32 +774,32 @@
       "not_evidenced": 37
     },
     "PartSource.caveats": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.current": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.key": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.kind": {
       "different": 0,
-      "equal": 0,
-      "not_evidenced": 37
+      "equal": 1,
+      "not_evidenced": 36
     },
     "PartSource.label": {
       "different": 0,
-      "equal": 0,
-      "not_evidenced": 37
+      "equal": 1,
+      "not_evidenced": 36
     },
     "PartSource.measure_differs": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.measure_label": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.reason": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.request": {
       "different": 0,
@@ -806,13 +807,13 @@
       "not_evidenced": 37
     },
     "PartSource.status": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.years": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "ProvenanceRef.documentation": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "ProvenanceRef.label": {
       "different": 0,
@@ -829,13 +830,13 @@
     },
     "RelatedMeasure.definition": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 25
+      "equal": 13,
+      "not_evidenced": 24
     },
     "RelatedMeasure.stat_var": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 25
+      "equal": 13,
+      "not_evidenced": 24
     },
     "Resolution.diagnostics": {
       "v1_present": 37
@@ -879,7 +880,7 @@
       "not_evidenced": 10
     },
     "ResolutionTrace.slot_filters": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "ResolvedEntity.entity_type": {
       "v1_present": 27
@@ -920,7 +921,7 @@
       "different": 0,
       "equal": 27,
       "not_evidenced": 10,
-      "text_differs": 21
+      "text_differs": 23
     },
     "ResolvedFacet.ref": {
       "different": 0,
@@ -947,12 +948,15 @@
     },
     "ResolvedSpec.alternative_measures": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 25
+      "equal": 11,
+      "not_evidenced": 26
     },
     "ResolvedSpec.coverage": {
-      "different": 0,
-      "equal": 27,
+      "different": 1,
+      "different_pairs": [
+        "unit-conversion.unitAidFolded.json"
+      ],
+      "equal": 26,
       "not_evidenced": 10
     },
     "ResolvedSpec.download": {
@@ -977,8 +981,8 @@
     },
     "ResolvedSpec.facet_options": {
       "different": 0,
-      "equal": 6,
-      "not_evidenced": 31
+      "equal": 7,
+      "not_evidenced": 30
     },
     "ResolvedSpec.facets": {
       "different": 0,
@@ -987,8 +991,8 @@
     },
     "ResolvedSpec.headline": {
       "different": 0,
-      "equal": 14,
-      "not_evidenced": 23
+      "equal": 13,
+      "not_evidenced": 24
     },
     "ResolvedSpec.measure_axis_values": {
       "v1_present": 12
@@ -1006,23 +1010,31 @@
     },
     "ResolvedSpec.related_group": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 25
+      "equal": 13,
+      "not_evidenced": 24
     },
     "ResolvedSpec.related_measures": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 25
+      "equal": 13,
+      "not_evidenced": 24
     },
     "ResolvedSpec.rendered_sentence": {
-      "different": 0,
-      "equal": 27,
+      "different": 6,
+      "different_pairs": [
+        "broad-truncated.broadTruncated.json",
+        "index.broadTruncated.json",
+        "index.regionGroup.json",
+        "region-group.regionGroup.json",
+        "served-options.servedMulti.json",
+        "unit-conversion.unitAidFolded.json"
+      ],
+      "equal": 21,
       "not_evidenced": 10
     },
     "ResolvedSpec.sentence_plan": {
       "different": 0,
-      "equal": 0,
-      "not_evidenced": 37
+      "equal": 27,
+      "not_evidenced": 10
     },
     "ResolvedSpec.shape": {
       "different": 0,
@@ -1087,13 +1099,13 @@
       "v1_present": 0
     },
     "ResubmitIdentityEntry.identity": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "ResubmitIdentityEntry.operations": {
       "v1_present": 0
     },
     "ResubmitIdentityEntry.variable_text": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "ResubmitParsedEntry.entry_kind": {
       "v1_present": 0
@@ -1146,7 +1158,7 @@
       "different": 2,
       "different_pairs": [
         "served-options.servedMulti.json",
-        "unit-conversion.unitAidLoans.json"
+        "unit-conversion.unitAidFolded.json"
       ],
       "equal": 23,
       "not_evidenced": 12
@@ -1191,7 +1203,7 @@
       "different": 0,
       "equal": 27,
       "not_evidenced": 10,
-      "text_differs": 23
+      "text_differs": 27
     },
     "Shape.member_digest": {
       "different": 0,
@@ -1280,33 +1292,33 @@
     },
     "SpecAlternativeMeasure.axis": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 25
+      "equal": 11,
+      "not_evidenced": 26
     },
     "SpecAlternativeMeasure.definition": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 25
+      "equal": 11,
+      "not_evidenced": 26
     },
     "SpecAlternativeMeasure.label": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 25
+      "equal": 11,
+      "not_evidenced": 26
     },
     "SpecAlternativeMeasure.measure_axis_values": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 25
+      "equal": 11,
+      "not_evidenced": 26
     },
     "SpecAlternativeMeasure.served_rows": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 25
+      "equal": 11,
+      "not_evidenced": 26
     },
     "SpecAlternativeMeasure.served_rows_exact": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 25
+      "equal": 11,
+      "not_evidenced": 26
     },
     "SpecDefinition.identity": {
       "v1_present": 27
@@ -1348,7 +1360,7 @@
       "not_evidenced": 37
     },
     "Timing.by_step": {
-      "v1_present": 2
+      "v1_present": 3
     },
     "UnitAlternative.currency": {
       "different": 0,
@@ -1391,13 +1403,13 @@
     },
     "Warning.params": {
       "different": 0,
-      "equal": 7,
-      "not_evidenced": 30
+      "equal": 6,
+      "not_evidenced": 31
     },
     "Warning.spec_id": {
       "different": 0,
-      "equal": 7,
-      "not_evidenced": 30
+      "equal": 6,
+      "not_evidenced": 31
     },
     "stream.anchor_ref": {
       "different": 0,
@@ -1501,9 +1513,9 @@
     {
       "pointer": "/broadTruncated",
       "source": "src/lib/search/test/fixtures/broad-truncated.ts",
-      "source_sha256": "2579ac9f2dc504179fb577ebebf5e6b0c6f6de40ad1b6cecdeafdd16120bb5de",
+      "source_sha256": "8e30a097c5bebea4f2755c6df52b5f9d0d6fe95bf0cbdd3913f965783be5f787",
       "status": "valid",
-      "v1_sha256": "03cd8a4f48cdb7c552254977ecc52b5bda120ee01f9c5396595fe9e2ea27391f",
+      "v1_sha256": "e1d73efbad38c808fe73a46175712a9cda10c808c3b1b0e32e95154f7bb0779c",
       "v2": "broad-truncated.broadTruncated.json"
     },
     {
@@ -1517,9 +1529,9 @@
     {
       "pointer": "/crsHierarchicalPurpose",
       "source": "src/lib/search/test/fixtures/crs-hierarchical-purpose.ts",
-      "source_sha256": "1e93ddaf8884c1e3e2ce1aa5537943e9809f1f4bff30d0f3a64462c47b3f2574",
+      "source_sha256": "995b6fb8eae2f93cdb6eb8d9f39825bc97793bab36d5074c1349fdb2b399daf9",
       "status": "valid",
-      "v1_sha256": "ed56b0c31fa249bfda3a478d71c992fb1b08b107d39abf75c96431d8e8a1412a",
+      "v1_sha256": "ec8ebf56c88cab8243fc0ba14f58d3894663801d03c2adc5f48f24c6a507efdf",
       "v2": "crs-hierarchical-purpose.crsHierarchicalPurpose.json"
     },
     {
@@ -1534,18 +1546,18 @@
       "pointer": "/definiteExplainEdited",
       "recorded": false,
       "source": "src/lib/search/test/fixtures/definite-explain-operation.ts",
-      "source_sha256": "aaf1c8b76dc53023fd662cc852043de805ecfb51811d0d16e1337e4de6e24407",
+      "source_sha256": "81c86b8e97ba1454a269dcd45892bd9c0ac6c412f256c8eb74f4c8d3d22d0737",
       "status": "valid",
-      "v1_sha256": "95e0a8db6b5dd4504bc3772c02c60c270c348835d5c8a7b7226e07b7d4a80c77",
+      "v1_sha256": "ecc3dda8f1e67b5a4dbdc9bed52fb309532f3f6676ac85726ffe9d89c9c57b54",
       "v2": "definite-explain-operation.definiteExplainEdited.json"
     },
     {
       "pointer": "/definiteExplainOperation",
       "recorded": false,
       "source": "src/lib/search/test/fixtures/definite-explain-operation.ts",
-      "source_sha256": "aaf1c8b76dc53023fd662cc852043de805ecfb51811d0d16e1337e4de6e24407",
+      "source_sha256": "81c86b8e97ba1454a269dcd45892bd9c0ac6c412f256c8eb74f4c8d3d22d0737",
       "status": "valid",
-      "v1_sha256": "48866fa86d342c0992542b7be15ce419ffd2247c38ed088965a4cd874620c5bc",
+      "v1_sha256": "5a6f021815e5f50e5b9ed03b363e3b8113c7711552baafd49dc6bd7ce49543a1",
       "v2": "definite-explain-operation.definiteExplainOperation.json"
     },
     {
@@ -1553,15 +1565,15 @@
       "source": "src/lib/search/test/fixtures/definite-rank-operation.ts",
       "source_sha256": "0761554431e9135c3fb80aa11381f388517bda484f547db92928718b2c6a74b5",
       "status": "valid",
-      "v1_sha256": "68a147b1e43da62222f0200e324adb7e7d80e5d2abfb731815c246b06de11aa3",
+      "v1_sha256": "1c689c45c87f635388f606494ac1c947a9f7aeb5d172203803210a9df9220828",
       "v2": "definite-rank-operation.definiteRankOperation.json"
     },
     {
       "pointer": "/definiteSingle",
       "source": "src/lib/search/test/fixtures/definite-single.ts",
-      "source_sha256": "d1af262e4abb76c8e122bfd9cea4ef597166ccc5059d6bb13fd164d786d4ac55",
+      "source_sha256": "83e89d6609140c8ed6ec63f3930a371bd30b1347777c2819b98e64072617d68d",
       "status": "valid",
-      "v1_sha256": "1d1789719b4f13099677219adaa58de8a4a9ed07b64a202919ec6674a1d8c978",
+      "v1_sha256": "a194546b322e7874578fdff72df6595c2a55b5756fec216ceb169d79cf709298",
       "v2": "definite-single.definiteSingle.json"
     },
     {
@@ -1575,15 +1587,15 @@
     {
       "pointer": "/broadTruncated",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "03cd8a4f48cdb7c552254977ecc52b5bda120ee01f9c5396595fe9e2ea27391f",
+      "v1_sha256": "e1d73efbad38c808fe73a46175712a9cda10c808c3b1b0e32e95154f7bb0779c",
       "v2": "index.broadTruncated.json"
     },
     {
       "pointer": "/catalogueKenya",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
       "v1_sha256": "e084f2a3c36c3cb2ef3da7c2abc177800a8bbe2944d85eee3da49162d0a1e9b2",
       "v2": "index.catalogueKenya.json"
@@ -1591,15 +1603,15 @@
     {
       "pointer": "/crsHierarchicalPurpose",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "ed56b0c31fa249bfda3a478d71c992fb1b08b107d39abf75c96431d8e8a1412a",
+      "v1_sha256": "ec8ebf56c88cab8243fc0ba14f58d3894663801d03c2adc5f48f24c6a507efdf",
       "v2": "index.crsHierarchicalPurpose.json"
     },
     {
       "pointer": "/declinedOutOfScope",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
       "v1_sha256": "f7345f7469a5b61bfc037b00fe9da09739a228c17275f96af82870260ee1a407",
       "v2": "index.declinedOutOfScope.json"
@@ -1608,40 +1620,40 @@
       "pointer": "/definiteExplainEdited",
       "recorded": false,
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "95e0a8db6b5dd4504bc3772c02c60c270c348835d5c8a7b7226e07b7d4a80c77",
+      "v1_sha256": "ecc3dda8f1e67b5a4dbdc9bed52fb309532f3f6676ac85726ffe9d89c9c57b54",
       "v2": "index.definiteExplainEdited.json"
     },
     {
       "pointer": "/definiteExplainOperation",
       "recorded": false,
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "48866fa86d342c0992542b7be15ce419ffd2247c38ed088965a4cd874620c5bc",
+      "v1_sha256": "5a6f021815e5f50e5b9ed03b363e3b8113c7711552baafd49dc6bd7ce49543a1",
       "v2": "index.definiteExplainOperation.json"
     },
     {
       "pointer": "/definiteRankOperation",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "68a147b1e43da62222f0200e324adb7e7d80e5d2abfb731815c246b06de11aa3",
+      "v1_sha256": "1c689c45c87f635388f606494ac1c947a9f7aeb5d172203803210a9df9220828",
       "v2": "index.definiteRankOperation.json"
     },
     {
       "pointer": "/definiteSingle",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "1d1789719b4f13099677219adaa58de8a4a9ed07b64a202919ec6674a1d8c978",
+      "v1_sha256": "a194546b322e7874578fdff72df6595c2a55b5756fec216ceb169d79cf709298",
       "v2": "index.definiteSingle.json"
     },
     {
       "pointer": "/entityAmbiguous",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
       "v1_sha256": "5ab4d6facefcd3b8392438978358021b04d672ad2a8008c177b833c8844c9e06",
       "v2": "index.entityAmbiguous.json"
@@ -1649,23 +1661,23 @@
     {
       "pointer": "/methodBound",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "e66f696cf95127629c19d413e5db2aa0953db33c432aadbe0604808708668848",
+      "v1_sha256": "174075538ac716eb3448040a11b4f5f58c2eff2431d6b24789f038d3f8a5e014",
       "v2": "index.methodBound.json"
     },
     {
       "pointer": "/methodUnbound",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "de68365af62610dc79b85cfb1eee943456e42880b9a9e5ac9613f96998b5d220",
+      "v1_sha256": "281f25c214810a268ba4688b8a478f7993defd376854a8af3edc881b3551d2f6",
       "v2": "index.methodUnbound.json"
     },
     {
       "pointer": "/multiCandidate",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
       "v1_sha256": "4121b8c0f1e193bc7fa33eac2fe9719f1749791ff6d4323758423a447334f561",
       "v2": "index.multiCandidate.json"
@@ -1673,23 +1685,23 @@
     {
       "pointer": "/regionGroup",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "2d2a3ca93828d3712889deed71b5ebdf6199240583af2bd0667de0f622fc2343",
+      "v1_sha256": "82b67e4500aa7bb3f1e49d417f3e310d5f58c32577040bacf0bf1a0f985c35bc",
       "v2": "index.regionGroup.json"
     },
     {
       "pointer": "/twoPartAmbiguous",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "18324de9732b3a7fe702b535344477cf4313f5e53f8550e9083faa03b7573659",
+      "v1_sha256": "325cf67b1da64b2e44793f7a7b2850a60471aef5c4145e5bf049c746c02719c7",
       "v2": "index.twoPartAmbiguous.json"
     },
     {
       "pointer": "/worldBankAmbiguous",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
       "v1_sha256": "316a57123a2ad687aa04d9c87b2707acee4990f38b8a6b141cfd569be5327e3a",
       "v2": "index.worldBankAmbiguous.json"
@@ -1697,17 +1709,17 @@
     {
       "pointer": "/methodBound",
       "source": "src/lib/search/test/fixtures/method-bound.ts",
-      "source_sha256": "fe14c64f0a7270f9980bfe480c74168bc6835ed9587dd652d0fd37247b287401",
+      "source_sha256": "e6396e211db21a7239e2fa7264e90288fae5352445af6a570cc9b8a00aae7c98",
       "status": "valid",
-      "v1_sha256": "e66f696cf95127629c19d413e5db2aa0953db33c432aadbe0604808708668848",
+      "v1_sha256": "174075538ac716eb3448040a11b4f5f58c2eff2431d6b24789f038d3f8a5e014",
       "v2": "method-bound.methodBound.json"
     },
     {
       "pointer": "/methodUnbound",
       "source": "src/lib/search/test/fixtures/method-unbound.ts",
-      "source_sha256": "753d0457bcffcfdbdce21effe1d40f546d89a89dbc18a1bd0e6965b918a5a716",
+      "source_sha256": "0898c61d2129922417601e4950a0d4798ed47840b36907c62b0753c172f563c5",
       "status": "valid",
-      "v1_sha256": "de68365af62610dc79b85cfb1eee943456e42880b9a9e5ac9613f96998b5d220",
+      "v1_sha256": "281f25c214810a268ba4688b8a478f7993defd376854a8af3edc881b3551d2f6",
       "v2": "method-unbound.methodUnbound.json"
     },
     {
@@ -1721,57 +1733,57 @@
     {
       "pointer": "/regionGroup",
       "source": "src/lib/search/test/fixtures/region-group.ts",
-      "source_sha256": "f1088263f81f60c0053bbe53af9fb1e051c6f0fd317aaa1c2c97315c27b6760b",
+      "source_sha256": "bad56e297ab94525ab076014032ac47c5b8ab34a65f1f12e0b436be23282b811",
       "status": "valid",
-      "v1_sha256": "2d2a3ca93828d3712889deed71b5ebdf6199240583af2bd0667de0f622fc2343",
+      "v1_sha256": "82b67e4500aa7bb3f1e49d417f3e310d5f58c32577040bacf0bf1a0f985c35bc",
       "v2": "region-group.regionGroup.json"
     },
     {
       "pointer": "/servedAid",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "d61d089adfcfcfc7b2898d24ec68a4580bf95f9ba559307763090d3bb9cdbea0",
+      "source_sha256": "41422cbc8262c800d775a0d7a8bfaf1ec214f40e3fd8e8711d3d875bacbc2c10",
       "status": "valid",
-      "v1_sha256": "4ec6128cbb01900403c15cb7a55c29a91c981383d536c33fd8515db1d8c18371",
+      "v1_sha256": "f53925de83733f95746fd3e976b8079d6189dccf75cd0d31c2a722d47f45f2cd",
       "v2": "served-options.servedAid.json"
     },
     {
       "pointer": "/servedAidSector",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "d61d089adfcfcfc7b2898d24ec68a4580bf95f9ba559307763090d3bb9cdbea0",
+      "source_sha256": "41422cbc8262c800d775a0d7a8bfaf1ec214f40e3fd8e8711d3d875bacbc2c10",
       "status": "valid",
-      "v1_sha256": "c12017841bf7cac30369c545a8a0322b35a6748dd374ec7b3dda956a180cd4a3",
+      "v1_sha256": "38c657b9f4fe8bf2abe989cacc90ceec8def63491b137d4844b4606962667248",
       "v2": "served-options.servedAidSector.json"
     },
     {
       "pointer": "/servedDebt",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "d61d089adfcfcfc7b2898d24ec68a4580bf95f9ba559307763090d3bb9cdbea0",
+      "source_sha256": "41422cbc8262c800d775a0d7a8bfaf1ec214f40e3fd8e8711d3d875bacbc2c10",
       "status": "valid",
-      "v1_sha256": "80f1ab1a5cc081745e9b4c650a2f165f2d4071a0491d41502ee6ee82fcb9af89",
+      "v1_sha256": "097164bbb722eda299b36698598f341de66002ec498964c7d1505376b2c4cb30",
       "v2": "served-options.servedDebt.json"
     },
     {
       "pointer": "/servedGdp",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "d61d089adfcfcfc7b2898d24ec68a4580bf95f9ba559307763090d3bb9cdbea0",
+      "source_sha256": "41422cbc8262c800d775a0d7a8bfaf1ec214f40e3fd8e8711d3d875bacbc2c10",
       "status": "valid",
-      "v1_sha256": "999267810da1c15b44329d439cad99857c6cf0c584655734bf7eedb32fad5e69",
+      "v1_sha256": "1fa5c99b10fb864642e0882a7f1c91d43f92aa8d8f6d59089633417e3dc8216a",
       "v2": "served-options.servedGdp.json"
     },
     {
       "pointer": "/servedHealth",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "d61d089adfcfcfc7b2898d24ec68a4580bf95f9ba559307763090d3bb9cdbea0",
+      "source_sha256": "41422cbc8262c800d775a0d7a8bfaf1ec214f40e3fd8e8711d3d875bacbc2c10",
       "status": "valid",
-      "v1_sha256": "d6ce161e03c8a1c23340da45afa63bdf47acafa3912f719b4670dbda79ba66cf",
+      "v1_sha256": "47e7f401f263cfbe7ea9f5f236594b1da35bcaf657ec17d29b52c9bed248fcf3",
       "v2": "served-options.servedHealth.json"
     },
     {
       "pointer": "/servedMulti",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "d61d089adfcfcfc7b2898d24ec68a4580bf95f9ba559307763090d3bb9cdbea0",
+      "source_sha256": "41422cbc8262c800d775a0d7a8bfaf1ec214f40e3fd8e8711d3d875bacbc2c10",
       "status": "valid",
-      "v1_sha256": "0deb7dfcfb67b92b4115885bfd2787f408d8fd220918a80372a18477c79a0a5b",
+      "v1_sha256": "1141d95ed216d4746eecd6cc15a1ef8a62ede9cdfe3d5d240a0505b15533ca8e",
       "v2": "served-options.servedMulti.json"
     },
     {
@@ -1779,47 +1791,47 @@
       "source": "src/lib/search/test/fixtures/two-part-ambiguous.ts",
       "source_sha256": "67f6cdfe1b127555f60d576674cd3e2b2921ca60fe81f52d758535fe27200ee2",
       "status": "valid",
-      "v1_sha256": "18324de9732b3a7fe702b535344477cf4313f5e53f8550e9083faa03b7573659",
+      "v1_sha256": "325cf67b1da64b2e44793f7a7b2850a60471aef5c4145e5bf049c746c02719c7",
       "v2": "two-part-ambiguous.twoPartAmbiguous.json"
     },
     {
       "pointer": "/unitAid",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "c35aef2fccfc7d0e3b96cf433aa36703fc1697768e93698a2d758d20cc5d54fc",
+      "source_sha256": "091b166b16ab1fdfc29a5bd9b003e7a170f64816db560ed41c899588111e247d",
       "status": "valid",
-      "v1_sha256": "86395b235db758440c4a130667811f38806893c1c12dc5c826b579dc08727fd7",
+      "v1_sha256": "d554cf786e47c1b977f06d6e167fd6f0acf79d579028fb03d2cc3fc68122d60f",
       "v2": "unit-conversion.unitAid.json"
     },
     {
       "pointer": "/unitAidEuroConstant",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "c35aef2fccfc7d0e3b96cf433aa36703fc1697768e93698a2d758d20cc5d54fc",
+      "source_sha256": "091b166b16ab1fdfc29a5bd9b003e7a170f64816db560ed41c899588111e247d",
       "status": "valid",
-      "v1_sha256": "301bde32f18d47eb832e0ec92bf1b895996f7d863193d4d727c7e2e493c1926c",
+      "v1_sha256": "807aaf0a2ca6835b97e085a692512e4077a6dfe5cb224856a2b1dea34b2000d5",
       "v2": "unit-conversion.unitAidEuroConstant.json"
     },
     {
-      "pointer": "/unitAidLoans",
+      "pointer": "/unitAidFolded",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "c35aef2fccfc7d0e3b96cf433aa36703fc1697768e93698a2d758d20cc5d54fc",
+      "source_sha256": "091b166b16ab1fdfc29a5bd9b003e7a170f64816db560ed41c899588111e247d",
       "status": "valid",
-      "v1_sha256": "4f7a8ffb4a1297f99ff6c3c4ac34a343144329b2bb3ef1142ac48b0417a2336b",
-      "v2": "unit-conversion.unitAidLoans.json"
+      "v1_sha256": "07587731442098c6911d16f1b419a51c1cc031c9a020a7cc676ec68ea9d9e1b1",
+      "v2": "unit-conversion.unitAidFolded.json"
     },
     {
       "pointer": "/unitDebt",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "c35aef2fccfc7d0e3b96cf433aa36703fc1697768e93698a2d758d20cc5d54fc",
+      "source_sha256": "091b166b16ab1fdfc29a5bd9b003e7a170f64816db560ed41c899588111e247d",
       "status": "valid",
-      "v1_sha256": "cb467f1e422cb712eaa397318123262a6668fb258c81896d8ef81e321d10513b",
+      "v1_sha256": "0b20779545a492a32a7f50f1fa44c181fdf16f5ef9b5594354b991783a89d30b",
       "v2": "unit-conversion.unitDebt.json"
     },
     {
       "pointer": "/unitHealth",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "c35aef2fccfc7d0e3b96cf433aa36703fc1697768e93698a2d758d20cc5d54fc",
+      "source_sha256": "091b166b16ab1fdfc29a5bd9b003e7a170f64816db560ed41c899588111e247d",
       "status": "valid",
-      "v1_sha256": "cbfa407ccb107812aeaeb5249b25855bc071f78d29dcc3ab823860ccb805eea0",
+      "v1_sha256": "0ac2d10d80b9edba9c9c00009a16ce8629726baef820062e3f1a5e122516d5c3",
       "v2": "unit-conversion.unitHealth.json"
     },
     {

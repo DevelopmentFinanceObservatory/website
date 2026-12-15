@@ -91,360 +91,419 @@
         {
           "kind": "place",
           "label": "Angola",
+          "member_of": "africa",
           "node": "country/AGO",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "French Southern Territories",
+          "member_of": "africa",
           "node": "country/ATF",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Burundi",
+          "member_of": "africa",
           "node": "country/BDI",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Benin",
+          "member_of": "africa",
           "node": "country/BEN",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Burkina Faso",
+          "member_of": "africa",
           "node": "country/BFA",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Botswana",
+          "member_of": "africa",
           "node": "country/BWA",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Central African Republic",
+          "member_of": "africa",
           "node": "country/CAF",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Ivory Coast",
+          "member_of": "africa",
           "node": "country/CIV",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Cameroon",
+          "member_of": "africa",
           "node": "country/CMR",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Democratic Republic of the Congo",
+          "member_of": "africa",
           "node": "country/COD",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Republic of the Congo",
+          "member_of": "africa",
           "node": "country/COG",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Comoros",
+          "member_of": "africa",
           "node": "country/COM",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Cape Verde",
+          "member_of": "africa",
           "node": "country/CPV",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Djibouti",
+          "member_of": "africa",
           "node": "country/DJI",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Algeria",
+          "member_of": "africa",
           "node": "country/DZA",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Egypt",
+          "member_of": "africa",
           "node": "country/EGY",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Eritrea",
+          "member_of": "africa",
           "node": "country/ERI",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Western Sahara",
+          "member_of": "africa",
           "node": "country/ESH",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Ethiopia",
+          "member_of": "africa",
           "node": "country/ETH",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Gabon",
+          "member_of": "africa",
           "node": "country/GAB",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Ghana",
+          "member_of": "africa",
           "node": "country/GHA",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Guinea",
+          "member_of": "africa",
           "node": "country/GIN",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "The Gambia",
+          "member_of": "africa",
           "node": "country/GMB",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Guinea-Bissau",
+          "member_of": "africa",
           "node": "country/GNB",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Equatorial Guinea",
+          "member_of": "africa",
           "node": "country/GNQ",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Kenya",
+          "member_of": "africa",
           "node": "country/KEN",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Liberia",
+          "member_of": "africa",
           "node": "country/LBR",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Libya",
+          "member_of": "africa",
           "node": "country/LBY",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Lesotho",
+          "member_of": "africa",
           "node": "country/LSO",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Morocco",
+          "member_of": "africa",
           "node": "country/MAR",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Madagascar",
+          "member_of": "africa",
           "node": "country/MDG",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Mali",
+          "member_of": "africa",
           "node": "country/MLI",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Mozambique",
+          "member_of": "africa",
           "node": "country/MOZ",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Mauritania",
+          "member_of": "africa",
           "node": "country/MRT",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Mauritius",
+          "member_of": "africa",
           "node": "country/MUS",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Malawi",
+          "member_of": "africa",
           "node": "country/MWI",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Mayotte",
+          "member_of": "africa",
           "node": "country/MYT",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Namibia",
+          "member_of": "africa",
           "node": "country/NAM",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Niger",
+          "member_of": "africa",
           "node": "country/NER",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Nigeria",
+          "member_of": "africa",
           "node": "country/NGA",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Réunion",
+          "member_of": "africa",
           "node": "country/REU",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Rwanda",
+          "member_of": "africa",
           "node": "country/RWA",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Sudan",
+          "member_of": "africa",
           "node": "country/SDN",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Senegal",
+          "member_of": "africa",
           "node": "country/SEN",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Saint Helena, Ascension and Tristan da Cunha",
+          "member_of": "africa",
           "node": "country/SHN",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Sierra Leone",
+          "member_of": "africa",
           "node": "country/SLE",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Somalia",
+          "member_of": "africa",
           "node": "country/SOM",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "South Sudan",
+          "member_of": "africa",
           "node": "country/SSD",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "São Tomé and Príncipe",
+          "member_of": "africa",
           "node": "country/STP",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Swaziland",
+          "member_of": "africa",
           "node": "country/SWZ",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Seychelles",
+          "member_of": "africa",
           "node": "country/SYC",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Chad",
+          "member_of": "africa",
           "node": "country/TCD",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Togo",
+          "member_of": "africa",
           "node": "country/TGO",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Tunisia",
+          "member_of": "africa",
           "node": "country/TUN",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Tanzania",
+          "member_of": "africa",
           "node": "country/TZA",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Uganda",
+          "member_of": "africa",
           "node": "country/UGA",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "South Africa",
+          "member_of": "africa",
           "node": "country/ZAF",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Zambia",
+          "member_of": "africa",
           "node": "country/ZMB",
           "role": "asked"
         },
         {
           "kind": "place",
           "label": "Zimbabwe",
+          "member_of": "africa",
           "node": "country/ZWE",
           "role": "asked"
         }
       ],
       "question": "health expenditure per capita",
-      "sentence": "Health expenditure per capita in international dollars in the 59 countries and territories in Africa, 2000 to 2023. World Development Indicators.",
+      "sentence": "Health expenditure per capita in international dollars in the 59 countries and territories in Africa, 2000 to 2023. World Development Indicators. The data holds no values for 5 of the 59 countries and territories in Africa. You asked for Africa. This shows the countries and territories in it, each on its own.",
       "status": "definite",
       "tokens": [
         {

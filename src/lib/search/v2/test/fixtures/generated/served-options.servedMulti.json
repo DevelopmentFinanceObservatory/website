@@ -335,7 +335,7 @@
         }
       ],
       "question": "health expenditure",
-      "sentence": "Kenya's health expenditure per capita in international dollars, 2000 to 2023. World Development Indicators.",
+      "sentence": "Kenya's health expenditure per capita in international dollars, 2000 to 2023. World Development Indicators. You named Kenya as a recipient. This measure has no recipients, so this shows the place itself.",
       "status": "definite",
       "tokens": [
         {
