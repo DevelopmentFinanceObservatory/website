@@ -532,6 +532,8 @@ export type CurrencyRow = {
     /** constant prices: the base year the edit states; then the years the
      *  conversion shows */
     meta: string | null;
+    /** this currency at this basis is the unit in force, route 7's `active` */
+    active: boolean;
     /** the edit route 7 gives for this currency at this basis; null where it
      *  gives none, as for the unit in force */
     action: ViewAction | null;
@@ -555,16 +557,26 @@ const currencyLabel = (item: OptionItem): string => {
     return roles.length > 0 ? `${roles.join(' and ')}'s currency: ${item.label}` : name;
 };
 
+/** The price basis the unit in force is stated at: constant where a currency
+ *  item's `constant` is active, otherwise current. */
+export const activePrices = (items: readonly OptionItem[]): UnitPrices =>
+    items.some((item) => item.constant?.active) ? 'constant' : 'current';
+
 /**
  * Route 7's currency items as the unit picker's rows at `prices`: each
- * currency the dataset converts at that basis, the currencies of the
- * part's bound entities (`roles`) first and the rest in route 7's order. A
+ * currency the dataset converts at that basis, the unit in force first, then
+ * the currencies of the part's bound entities (`roles`) and the rest in
+ * route 7's order. A
  * pick posts the basis's edit as route 7 gives it; at constant prices that
  * edit states the base year route 7 completes to (`base_year`).
  */
 export const currencyRows = (items: readonly OptionItem[], prices: UnitPrices): CurrencyRow[] =>
     items
-        .toSorted((a, b) => Number(hasRoles(b)) - Number(hasRoles(a)))
+        .toSorted(
+            (a, b) =>
+                Number(b[prices]?.active ?? false) - Number(a[prices]?.active ?? false) ||
+                Number(hasRoles(b)) - Number(hasRoles(a)),
+        )
         .flatMap((item): CurrencyRow[] => {
             const basis = item[prices];
 
@@ -587,7 +599,8 @@ export const currencyRows = (items: readonly OptionItem[], prices: UnitPrices): 
                         ]
                             .filter(Boolean)
                             .join(' · ') || null,
-                    action: basis.edit ? { kind: 'edit', edit: basis.edit } : null,
+                    active: basis.active,
+                    action: basis.edit && !basis.active ? { kind: 'edit', edit: basis.edit } : null,
                     otherYears: prices === 'constant' && years != null && years.from < years.to,
                 },
             ];

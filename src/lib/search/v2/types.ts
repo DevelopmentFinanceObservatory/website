@@ -627,6 +627,9 @@ export type OptionItem = {
      *  the option has no edit form. A base_year item's edit states constant
      *  prices in its currency at that base year. */
     edit?: Edit;
+    /** On a base_year item: whether it is the base year of the unit in force,
+     *  which carries no edit. Absent on the items of every other role. */
+    active?: boolean;
     /** On a currency item: the roles whose one bound entity has this currency
      *  as its national currency. */
     roles?: CurrencyRole[];
@@ -654,6 +657,10 @@ export type ConversionPrices = {
      *  as the dataset's unit; absent when route 5 refuses it, the unit in
      *  force included */
     edit?: Edit;
+    /** whether this currency at this basis is the unit in force; at most one
+     *  basis of one currency item is. At constant prices role=base_year marks
+     *  the stated base year, which can differ from base_year. */
+    active: boolean;
 };
 
 /** A page of route 7's options; `next_page_token` names the next page. */

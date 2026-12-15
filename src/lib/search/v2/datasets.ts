@@ -67,6 +67,7 @@ const isYearRun = (value: unknown): value is { from: number; to: number } =>
 const isConversionPrices = (value: unknown): value is ConversionPrices =>
     isRecord(value) &&
     isYearRun(value.coverage) &&
+    typeof value.active === 'boolean' &&
     (value.base_years === undefined || isYearRun(value.base_years)) &&
     (value.base_year === undefined || Number.isInteger(value.base_year)) &&
     (value.edit === undefined || isRecord(value.edit));
@@ -79,6 +80,7 @@ const isOptionPage = (value: unknown): value is OptionPage =>
             isRecord(item) &&
             typeof item.id === 'string' &&
             typeof item.label === 'string' &&
+            (item.active === undefined || typeof item.active === 'boolean') &&
             (item.roles === undefined || Array.isArray(item.roles)) &&
             (item.current === undefined || isConversionPrices(item.current)) &&
             (item.constant === undefined || isConversionPrices(item.constant)),

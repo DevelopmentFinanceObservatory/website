@@ -342,7 +342,7 @@ test('datasets: an option without an id or label is unreadable', async () => {
     );
 });
 
-test('datasets: a currency whose price basis has no coverage years is unreadable', async () => {
+test('datasets: a currency whose price basis has no coverage years or no active flag is unreadable', async () => {
     const currency = (current: unknown) => ({
         items: [{ id: 'EUR', label: 'euros', current }],
     });
@@ -352,8 +352,13 @@ test('datasets: a currency whose price basis has no coverage years is unreadable
             fetchImpl: answering(currency({ coverage: { from: 2000 } })),
         }),
     );
+    await rejectsUnreadable(
+        readOptions('spec_a', 'currency', undefined, {
+            fetchImpl: answering(currency({ coverage: { from: 2000, to: 2024 } })),
+        }),
+    );
     const page = await readOptions('spec_a', 'currency', undefined, {
-        fetchImpl: answering(currency({ coverage: { from: 2000, to: 2024 } })),
+        fetchImpl: answering(currency({ coverage: { from: 2000, to: 2024 }, active: false })),
     });
     assert.deepEqual(page.items[0]?.current?.coverage, { from: 2000, to: 2024 });
 });

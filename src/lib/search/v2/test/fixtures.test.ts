@@ -812,6 +812,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             rows_exact: true,
             parent: true,
             edit: true,
+            active: true,
             roles: true,
             current: true,
             constant: true,
@@ -825,6 +826,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             base_years: true,
             base_year: true,
             edit: true,
+            active: true,
         } satisfies MemberSet<ConversionPrices>,
     ],
     [

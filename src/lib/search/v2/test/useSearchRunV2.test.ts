@@ -24,6 +24,7 @@ import type {
     useSearchRunV2 as UseSearchRunV2,
 } from '../useSearchRunV2.ts';
 import {
+    activePrices,
     BASE_YEAR_ROLE,
     CURRENCY_ROLE,
     currencyRows,
@@ -908,9 +909,10 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
             {
                 id: 'USD',
                 label: 'US dollars',
-                current: { coverage: { from: 1990, to: 2024 } },
+                current: { coverage: { from: 1990, to: 2024 }, active: true },
                 constant: {
                     coverage: { from: 1990, to: 2024 },
+                    active: false,
                     base_years: { from: 2024, to: 2024 },
                     base_year: 2024,
                     edit: unitEdit({ currency: 'USD', prices: 'constant', base_year: 2024 }),
@@ -922,10 +924,12 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
                 roles: ['recipient'],
                 current: {
                     coverage: { from: 1990, to: 2024 },
+                    active: false,
                     edit: unitEdit({ currency: 'GTQ', prices: 'current' }),
                 },
                 constant: {
                     coverage: { from: 1990, to: 2024 },
+                    active: false,
                     base_years: { from: 2015, to: 2024 },
                     base_year: 2024,
                     edit: unitEdit({ currency: 'GTQ', prices: 'constant', base_year: 2024 }),
@@ -937,7 +941,10 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
         items: [2015, 2016].map((year) => ({
             id: String(year),
             label: String(year),
-            edit: unitEdit({ currency: 'GTQ', prices: 'constant', base_year: year }),
+            active: year === 2016,
+            ...(year === 2016
+                ? {}
+                : { edit: unitEdit({ currency: 'GTQ', prices: 'constant', base_year: year }) }),
         })),
     };
     assertSchema('OptionPage', currencies);
@@ -975,13 +982,14 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     hook.result().currency.load();
     await hook.settle();
 
-    // The recipient's currency leads; the unit in force posts nothing.
+    // The unit in force leads and posts nothing; the picker opens on its basis.
+    assert.equal(activePrices(hook.result().currency.items), 'current');
     const current = currencyRows(hook.result().currency.items, 'current');
     assert.deepEqual(
-        current.map((row) => [row.code, row.label, row.meta, row.action !== null]),
+        current.map((row) => [row.code, row.label, row.meta, row.active, row.action !== null]),
         [
-            ['GTQ', "Recipient's currency: Guatemalan quetzales", '1990–2024', true],
-            ['USD', 'US dollars', '1990–2024', false],
+            ['USD', 'US dollars', '1990–2024', true, false],
+            ['GTQ', "Recipient's currency: Guatemalan quetzales", '1990–2024', false, true],
         ],
     );
     const constant = currencyRows(hook.result().currency.items, 'constant');
@@ -996,13 +1004,21 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     // Another base year reads that currency's base years.
     hook.result().years.load();
     await hook.settle();
-    const yearRows = pickerOptions(BASE_YEAR_ROLE, hook.result().years.items, []);
+    const yearItems = hook.result().years.items;
+    const yearRows = pickerOptions(
+        BASE_YEAR_ROLE,
+        yearItems,
+        yearItems.filter((item) => item.active).map((item) => item.id),
+    );
     assert.deepEqual(
-        yearRows.map((row) => row.label),
-        ['2015', '2016'],
+        yearRows.map((row) => [row.label, row.current, row.action !== null]),
+        [
+            ['2016', true, false],
+            ['2015', false, true],
+        ],
     );
 
-    for (const action of [current[0]?.action, constant[0]?.action, yearRows[0]?.action]) {
+    for (const action of [current[1]?.action, constant[0]?.action, yearRows[1]?.action]) {
         assert.ok(action?.kind === 'edit');
         hook.result().run.edit(0, action.edit);
         await hook.settle();

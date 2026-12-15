@@ -32,6 +32,7 @@ import {
     type CandidateCard,
     CURRENCY_ROLE,
     type CurrencyRow,
+    activePrices,
     currencyRows,
     editKindOf,
     type EntityRole,
@@ -296,7 +297,11 @@ const BaseYearList = ({
 
     useEffect(() => loadYears(), []);
 
-    const rows = pickerOptions(BASE_YEAR_ROLE, years.items, []);
+    const rows = pickerOptions(
+        BASE_YEAR_ROLE,
+        years.items,
+        years.items.filter((item) => item.active).map((item) => item.id),
+    );
 
     return (
         <>
@@ -324,7 +329,12 @@ const BaseYearList = ({
                         if (row.action) onAct(row.action, 'slot');
                     }}
                 >
-                    <OptionRow muted={!row.action} meta={row.meta}>
+                    <OptionRow
+                        checked={row.current || undefined}
+                        pinned={row.current}
+                        muted={!row.action && !row.current}
+                        meta={row.meta}
+                    >
                         {row.label}
                     </OptionRow>
                 </DropdownMenu.Item>
@@ -349,8 +359,9 @@ const BaseYearList = ({
  * A unit token's picker: the currencies route 7 (`role=currency`) lists
  * for the part's dataset, read when the menu opens, at the price basis the
  * switch shows. A currency row posts the edit route 7 gives for it at that
- * basis; one route 7 gives none for, the unit in force included, shows
- * muted. At constant prices a currency with more than one base year opens
+ * basis; the unit in force shows checked, and one route 7 gives no edit
+ * for shows muted. The picker opens on the unit in force's price basis. At
+ * constant prices a currency with more than one base year opens
  * its base years (BaseYearList). While the first page is read, the
  * answer's own unit scope options show in its place.
  */
@@ -368,10 +379,11 @@ const CurrencyPicker = ({
     onAct: ActV2;
 }) => {
     const picker = useOptionPicker({ options, dataset, role: CURRENCY_ROLE });
-    const [prices, setPrices] = useState<UnitPrices>('current');
+    const [picked, setPicked] = useState<UnitPrices | null>(null);
     const [filter, setFilter] = useState('');
     const [yearsOf, setYearsOf] = useState<CurrencyRow | null>(null);
     const label = token.text ?? '';
+    const prices = picked ?? activePrices(picker.items);
     const rows = currencyRows(picker.items, prices);
     const shown = filterOptionsByQuery(rows, filter, (row) => `${row.label} ${row.code}`);
 
@@ -424,7 +436,7 @@ const CurrencyPicker = ({
                                     )}
                                     aria-pressed={prices === basis}
                                     data-menu-field="field"
-                                    onClick={() => setPrices(basis)}
+                                    onClick={() => setPicked(basis)}
                                     onKeyDown={stopMenuFieldTypeahead}
                                 >
                                     {PRICE_SWITCH[basis]}
@@ -454,7 +466,12 @@ const CurrencyPicker = ({
                                     }
                                 }}
                             >
-                                <OptionRow muted={!row.action} meta={row.meta}>
+                                <OptionRow
+                                    checked={row.active || undefined}
+                                    pinned={row.active}
+                                    muted={!row.action && !row.active}
+                                    meta={row.meta}
+                                >
                                     {row.label}
                                 </OptionRow>
                             </DropdownMenu.Item>
