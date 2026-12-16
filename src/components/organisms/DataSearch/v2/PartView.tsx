@@ -2,7 +2,7 @@
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import classNames from 'classnames';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { createContext, use, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import styles from '../DataSearch.module.scss';
 import DepartureList, { type DepartureItem } from '../DepartureList';
@@ -18,6 +18,7 @@ import {
 
 import Button from '@/components/atoms/Button/Button';
 import { useIsPhone } from '@/hooks/useMediaQuery';
+import { scopeLine, type SearchCatalogue } from '@/lib/search/catalogue';
 import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
 import type { EditKind } from '@/lib/search/searchEvents';
 import type { PartAction, PreviewRows, RowPage, RunFailure } from '@/lib/search/v2/run';
@@ -646,10 +647,15 @@ const PartSentence = ({
     });
 };
 
-/** A catalogue question's callout: what DFO holds, at the place the
- *  refusal names (its catalogue read on the client, as the v1 starting
- *  point reads `?place=`), with each example as a question to ask, and a
- *  link to every source. */
+/** The whole catalogue the page was served with (DataSearchV2's
+ *  `catalogue`), which a catalogue callout with no place shows. */
+export const SearchCatalogueContext = createContext<SearchCatalogue | null>(null);
+
+/** A catalogue question's callout: what DFO holds, with each example as a
+ *  question to ask, and a link to every source. At the place the refusal
+ *  names, the place's catalogue read on the client, as the v1 starting point
+ *  reads `?place=`; with no place, the whole catalogue the page was served
+ *  with, its counts and examples, as the v1 starting point shows them. */
 const CatalogueCallout = ({
     catalogue,
     detail,
@@ -662,7 +668,9 @@ const CatalogueCallout = ({
     onAct: ActV2;
 }) => {
     const { placeCatalogue, pending } = usePlaceCatalogue(catalogue.place);
-    const asks = (placeCatalogue?.examples ?? []).map((example) => ({
+    const whole = use(SearchCatalogueContext);
+    const shown = catalogue.place ? placeCatalogue : whole;
+    const asks = (shown?.examples ?? []).map((example) => ({
         text: example.text,
         action: { kind: 'ask', request: { question: example.text } } satisfies ViewAction,
     }));
@@ -673,6 +681,9 @@ const CatalogueCallout = ({
                 {catalogue.place ? 'Here is what DFO holds there' : 'Here is what DFO holds'}
             </p>
             {detail && <p className={styles.calloutText}>{detail}</p>}
+            {!catalogue.place && (
+                <p className={styles.scopeLine}>{scopeLine(whole?.counts ?? null)}</p>
+            )}
             {pending && (
                 <p className={styles.stepsLine} aria-live="polite">
                     Reading the catalogue…
