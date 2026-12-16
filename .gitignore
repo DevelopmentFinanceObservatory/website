@@ -13,6 +13,9 @@ next-env.d.ts
 coverage/
 *.tsbuildinfo
 
+# the snapshot of the CMS copy that `pnpm build` writes (scripts/cms-snapshot.ts)
+/.cms-snapshot/
+
 # the bundled migrate entrypoint (pnpm run build:migrate)
 dist/
 

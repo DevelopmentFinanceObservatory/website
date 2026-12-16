@@ -12,6 +12,7 @@ out
 build
 coverage
 **/*.tsbuildinfo
+.cms-snapshot
 
 # Version control, CI and local tool state (.claude holds worktrees with their
 # own node_modules)

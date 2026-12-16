@@ -235,9 +235,15 @@ vars, so the `infra` foundation outputs slot into both repos the same way.
 | `EXPORT_JOB_WEBSITE`              | var    | `dfo-prod-website-export` (production only)                                                 | infra (event export Cloud Run Job)              |
 | `SHARE_MIGRATE_JOB_WEBSITE`       | var    | `dfo-dev-website-staging-share-migrate` (dev)                                               | infra (share migration Cloud Run Job)           |
 | `LIBRARY_SHARE_CHECK_JOB_WEBSITE` | var    | `dfo-dev-website-staging-library-share-check` (dev)                                         | infra (Library share check Cloud Run Job)       |
+| `SANITY_PROJECT_ID`               | var    | The Sanity project's id, the value the service has                                          | infra                                           |
+| `SANITY_DATASET`                  | var    | `development` (dev), `production` (production)                                              | infra                                           |
 
 The service names above are the ones infra defines; whatever appears in
 its `website` stack outputs goes in this var verbatim.
+
+The image build snapshots the site's copy from the dataset `SANITY_PROJECT_ID`
+and `SANITY_DATASET` name (`scripts/cms-snapshot.ts`), so a deploy fails while
+Sanity does not answer or refuses a document, and is run again.
 
 ### Studio examples
 
@@ -313,7 +319,7 @@ The app defines the definitive contract once it exists. Known so far:
 | `API_KEYS_MAX_PER_ACCOUNT`               | How many API keys one account may hold in the API keys panel; default 5. Housekeeping, not security, since limits are per account                                                                                                                                                            |
 | `ADMIN_EMAILS`                           | Comma-separated emails, matched case-insensitively against a signed-in user with a verified email, who may open `/admin/api-keys` (every account's keys, quotas and limits; create and delete). Everyone else gets a 404; unset or empty means no admins; secret set by infra                |
 | `LIBRARY_ENABLED`                        | Exactly `true` makes the Library public; any other value, or none, limits `/library` and its footer link to Library admins (`ADMIN_EMAILS`), who see it unindexed; plain env var set by the infra repository's `library_enabled`                                                             |
-| `SANITY_PROJECT_ID`, `SANITY_DATASET`    | The Sanity project and dataset the site reads its editable copy from (`src/lib/cms`); unset project, the site makes no request to Sanity and renders the copy file; the dataset is `production` when unset; plain env vars set by infra, read once per process                               |
+| `SANITY_PROJECT_ID`, `SANITY_DATASET`    | The Sanity project and dataset the site reads its editable copy from (`src/lib/cms`); unset project, the site makes no request to Sanity and serves the copy in its image; the dataset is `production` when unset; plain env vars set by infra, read once per process, and image build args (see "GitHub vars and secrets")                               |
 | `TYPESAFE_API_KEY`                       | TypeSafe API key for the Library's evergreen check on each publish and text edit (`src/lib/library/evergreen.ts`). Unset, each publish and text edit answers 503 and logs `library_evergreen_unavailable` with cause `missing_key`, and the rest of the site works; secret set by infra      |
 | `OPENAI_APPS_CHALLENGE`                  | OpenAI's domain-verification token; `/.well-known/openai-apps-challenge` serves it as plain text, 404 while unset                                                                                                                                                                            |
 | `TRUSTED_PROXY_HOPS`                     | Which `X-Forwarded-For` entry is the client, counted from the right; keys the `/api` and `/mcp` limits, the guest Studio allowance and the caller digest; default 0 (Cloud Run's); +1 per load balancer                                                                                      |

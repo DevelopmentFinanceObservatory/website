@@ -11,6 +11,7 @@ import {
     readDocument,
     SITE_COPY_QUERY,
 } from './content.ts';
+import type { CmsConfig } from './setting.ts';
 
 /**
  * The site's copy held in memory: for each document, the last version that
@@ -58,7 +59,7 @@ export type CmsCopyOptions = {
     documents: unknown[];
     /** The project and dataset to read, or null to keep the copy as it
      *  started and ask nothing. */
-    sanity: { projectId: string; dataset: string } | null;
+    sanity: CmsConfig | null;
     intervalMs?: number;
     now?: () => number;
     fetch?: (url: string, init: RequestInit) => Promise<Response>;
@@ -98,6 +99,33 @@ export const getOutsideNext = (url: string, { signal }: RequestInit): Promise<Re
             status: res.statusCode,
         });
     });
+
+/** The published documents Sanity answers the site's query with. It rejects
+ *  on any other status, on an answer without a list of documents, and after
+ *  `timeoutMs`. The build's snapshot reads through it too (snapshot.ts). */
+export const readSanity = async (
+    sanity: CmsConfig,
+    fetch: NonNullable<CmsCopyOptions['fetch']>,
+    timeoutMs: number,
+): Promise<unknown[]> => {
+    const res = await fetch(queryUrl(sanity, SITE_COPY_QUERY), {
+        signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (res.status !== 200) {
+        throw new Error(`Sanity answered HTTP ${res.status}`);
+    }
+
+    const body = (await res.json()) as { result?: unknown } | null;
+    const answer = body?.result;
+
+    // A 200 without a list of documents is an answer to another question.
+    if (!Array.isArray(answer)) {
+        throw new Error('Sanity answered without a list of documents');
+    }
+
+    return answer;
+};
 
 const revOf = (document: unknown): string | null => {
     const rev = (document as { _rev?: unknown } | undefined)?._rev;
@@ -160,26 +188,11 @@ export const createCmsCopy = ({
         return { copy: read.copy, rev };
     };
 
-    const run = async (sanity: NonNullable<CmsCopyOptions['sanity']>) => {
+    const run = async (sanity: CmsConfig) => {
         readAt = now();
 
         try {
-            const res = await fetch(queryUrl(sanity, SITE_COPY_QUERY), {
-                signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-            });
-
-            if (res.status !== 200) {
-                throw new Error(`Sanity answered HTTP ${res.status}`);
-            }
-
-            const body = (await res.json()) as { result?: unknown } | null;
-            const answer = body?.result;
-
-            // A 200 without a list of documents is an answer to another question.
-            if (!Array.isArray(answer)) {
-                throw new Error('Sanity answered without a list of documents');
-            }
-
+            const answer = await readSanity(sanity, fetch, READ_TIMEOUT_MS);
             const next: Live = {
                 homePage: take('homePage', answer),
                 navigation: take('navigation', answer),

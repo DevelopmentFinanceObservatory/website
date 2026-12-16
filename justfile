@@ -23,6 +23,11 @@ MAIL_SMTP  := "1025"       # Mailpit's SMTP port, SMTP_PORT in the env file
 MAIL_UI    := "8025"       # Mailpit's inbox, http://localhost:<MAIL_UI>
 GCP_ADC    := env_var("HOME") / ".config/gcloud/application_default_credentials.json"
 
+# The copy file the site's copy comes from while SANITY_PROJECT_ID is unset
+# (docs/development.md, "Editable copy from Sanity"). `build` snapshots it and `dev` starts
+# from it.
+export CMS_COPY_FILE := env_var_or_default("CMS_COPY_FILE", justfile_directory() / "src/lib/cms/test/fixtures/copy.ndjson")
+
 # Show available commands (default)
 _default:
     @just --list --unsorted
@@ -436,11 +441,13 @@ check: check-client-provenance lint typecheck test build studio-replay bundles w
 # ── Container ──────────────────────────────────────────
 
 # Build from the repo root — the Dockerfile requires it. The linux/amd64
-# image runs under emulation locally, so this is slow.
+# image runs under emulation locally, so this is slow. The image's copy comes
+# from the copy file.
 #
 # Build the Cloud Run image
 docker-build:
-    docker buildx build --platform linux/amd64 --provenance=false --load --tag {{IMAGE}} -f {{DOCKERFILE}} .
+    docker buildx build --platform linux/amd64 --provenance=false --load --tag {{IMAGE}} -f {{DOCKERFILE}} \
+        --build-arg CMS_COPY_FILE=src/lib/cms/test/fixtures/copy.ndjson .
 
 # Cloud Run's filesystem is a writable in-memory overlay, and next/image
 # writes optimized variants under .next/cache/images at request time, which

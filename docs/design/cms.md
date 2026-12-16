@@ -251,7 +251,9 @@ The code:
 
 - `src/lib/cms/content.ts` holds the limits, the query, and one reader per document (`readDocument`), which returns the document's copy or refuses the whole document, naming the first field that fails and why. Each module has one reader (`hero`, `seo`). `src/lib/cms/test/fixtures/copy.ndjson` is the copy file: a version of each document that passes.
 - `src/lib/cms/copy.ts` holds the copy in memory (`createCmsCopy`): for each document, the last version that passed and its `_rev`. A request that finds the copy older than 60 seconds starts one read, with a 3 s timeout, which requests that arrive meanwhile share. The read goes through `node:https`, because it starts inside the render that finds the copy due, and Next's `fetch` turns a prerender or a background revalidation dynamic for a request it may not cache.
-- `src/lib/cms/loader.ts` keeps one copy per process on `globalThis`, started from the copy file, and hands pages a `SiteCopy` (`loadSiteCopy`). `next build` renders from the copy file and asks Sanity nothing.
+- `src/lib/cms/setting.ts` says where the copy comes from: Sanity when `SANITY_PROJECT_ID` is set, else the copy file `CMS_COPY_FILE` names, else nowhere.
+- `pnpm build` runs `scripts/cms-snapshot.ts` before `next build`. It writes `.cms-snapshot/copy.ndjson` from Sanity or the copy file (`snapshotOf` in `src/lib/cms/snapshot.ts`), each document as read with its `_rev`, and fails with no setting, on a failed read, and on a document that is missing or refused. The image carries the snapshot beside `server.js`, and the deploy passes `SANITY_PROJECT_ID` and `SANITY_DATASET` as build args.
+- `src/lib/cms/loader.ts` keeps one copy per process on `globalThis`, started from the copy file `CMS_COPY_FILE` names, else from the snapshot, and hands pages a `SiteCopy` (`loadSiteCopy`). `next build` renders from the snapshot and asks Sanity nothing.
 - `src/app/layout.tsx` sets a revalidate period of 60 seconds, so every prerendered page renders again from the copy in memory at most once a minute while it is visited.
 - `SiteHeader` and `SiteFooter` are server components that load the copy and pass it to `Header` and `Footer`. An editor adds, removes, reorders, and relabels links and sets where each leads: a path of the site, another website, or the contact email. A link to the Library, as a path or as a full address on the site's host, shows in a group only. A path is refused when it holds a `.` or `..` segment or a percent-encoded character, since the browser or the server would read it as another path, as `/data/../library` is. `CmsLink` draws every such link with router prefetch off, since `/data`, `/data/sources`, `/studio`, and the docs pages render on each request.
 - Three things stay in the components. A group marked as documentation lists the docs areas and the action row of `src/lib/docs/nav.ts`. A link to `/library` is read only inside a group, and shows only in the footer while `LIBRARY_ENABLED` is on. "Privacy settings" is a button of the consent banner.
@@ -340,16 +342,16 @@ An Editor cannot change the schema in the Studio. The schema is code in `cms/`, 
 
 ### Settings and secrets
 
-| Name                       | Where                                | Secret | Value                                                                                           |
-| -------------------------- | ------------------------------------ | ------ | ----------------------------------------------------------------------------------------------- |
-| `SANITY_PROJECT_ID`        | Site: Cloud Run, image build, local  | No     | The project's id. Unset, the build reads `CMS_COPY_FILE` and the server serves its snapshot.    |
-| `SANITY_DATASET`           | Site: Cloud Run, image build, local  | No     | `development` or `production`. Defaults to `production`.                                        |
-| `CMS_COPY_FILE`            | Site: CI, local                      | No     | The copy file, `src/lib/cms/test/fixtures/copy.ndjson`. Read when `SANITY_PROJECT_ID` is unset. |
-| `SANITY_READ_TOKEN`        | Site: Cloud Run, local, with preview | Yes    | A Viewer token that reads drafts in draft mode.                                                 |
-| `SANITY_STUDIO_PROJECT_ID` | Studio: local, CI build              | No     | The project's id. Built into the Studio's JavaScript.                                           |
-| `SANITY_STUDIO_DATASET`    | Studio: local, CI build              | No     | The dataset the Studio edits, `production` or `development`, one per Studio build.              |
-| `SANITY_STUDIO_APP_ID`     | CI, when CI deploys the Studio       | No     | The app id of the Studio deployment to update, one per Studio.                                  |
-| `SANITY_AUTH_TOKEN`        | CI, when CI deploys the Studio       | Yes    | A deploy token, read by `sanity deploy`.                                                        |
+| Name                       | Where                                | Secret | Value                                                                                                                                                       |
+| -------------------------- | ------------------------------------ | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SANITY_PROJECT_ID`        | Site: Cloud Run, image build, local  | No     | The project's id. Unset, the build reads `CMS_COPY_FILE` and the server serves its snapshot.                                                                |
+| `SANITY_DATASET`           | Site: Cloud Run, image build, local  | No     | `development` or `production`. Defaults to `production`.                                                                                                    |
+| `CMS_COPY_FILE`            | Site: CI, local                      | No     | The copy file, `src/lib/cms/test/fixtures/copy.ndjson`. The build snapshots it while `SANITY_PROJECT_ID` is unset, and a server set with it starts from it. |
+| `SANITY_READ_TOKEN`        | Site: Cloud Run, local, with preview | Yes    | A Viewer token that reads drafts in draft mode.                                                                                                             |
+| `SANITY_STUDIO_PROJECT_ID` | Studio: local, CI build              | No     | The project's id. Built into the Studio's JavaScript.                                                                                                       |
+| `SANITY_STUDIO_DATASET`    | Studio: local, CI build              | No     | The dataset the Studio edits, `production` or `development`, one per Studio build.                                                                          |
+| `SANITY_STUDIO_APP_ID`     | CI, when CI deploys the Studio       | No     | The app id of the Studio deployment to update, one per Studio.                                                                                              |
+| `SANITY_AUTH_TOKEN`        | CI, when CI deploys the Studio       | Yes    | A deploy token, read by `sanity deploy`.                                                                                                                    |
 
 The site reads its variables on the server, and none is exposed to the browser. The site holds no token that can write to Sanity.
 
@@ -435,7 +437,8 @@ What can be checked on one machine:
 - `node --test src/lib/cms/test/*.test.ts` covers the readers' refusals, the copy file, and the copy in memory: the 60-second interval, one read shared by the requests that find it due, the timeout, a failed read, and a refused document.
 - `node scripts/cms-copy.ts <id> development` writes the copy file from the dataset and stops on a document that fails its reader.
 - With the site running, the first request logs `cms_copy_loaded` for the three documents. An edit published in the Studio shows on the second request made more than a minute after the last read, since `next dev` renders every page on each request.
-- Without `SANITY_PROJECT_ID` the site serves the copy file and logs no `cms_copy_*` line.
+- Without `SANITY_PROJECT_ID`, `just dev` serves the copy file and logs no `cms_copy_*` line, and a production build serves its snapshot.
+- `pnpm build` with neither `SANITY_PROJECT_ID` nor `CMS_COPY_FILE` fails before `next build` starts, and with `SANITY_PROJECT_ID` it writes the dataset's documents to `.cms-snapshot/copy.ndjson`.
 
 [At a glance]: #at-a-glance
 [Who talks to what]: #who-talks-to-what

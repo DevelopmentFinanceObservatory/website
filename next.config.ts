@@ -16,6 +16,9 @@ const nextConfig: NextConfig = {
     // output's dependency trace (deploy/Dockerfile's image) copy it into
     // .next/standalone/node_modules.
     serverExternalPackages: ['@google-cloud/cloud-sql-connector'],
+    // The snapshot of the site's copy, which a server starts from
+    // (src/lib/cms/loader.ts), read by a path the trace cannot follow.
+    outputFileTracingIncludes: { '/*': ['./.cms-snapshot/copy.ndjson'] },
     // Phones/tablets on the LAN may open the dev server by the machine's IP
     // (DEV_ORIGINS, comma-separated, e.g. 192.168.1.20) — dev-only.
     allowedDevOrigins: (process.env.DEV_ORIGINS ?? '')

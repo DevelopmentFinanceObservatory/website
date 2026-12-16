@@ -53,11 +53,13 @@ jobs:
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
           AR_REPO: ${{ vars.AR_REPO }}
+          SANITY_PROJECT_ID: ${{ vars.SANITY_PROJECT_ID }}
+          SANITY_DATASET: ${{ vars.SANITY_DATASET }}
           WIF_PROVIDER: ${{ secrets.WIF_PROVIDER }}
           WIF_SA: ${{ secrets.WIF_SA }}
         run: |
           missing=""
-          for v in SERVICE_WEBSITE MIGRATE_JOB_WEBSITE SHARE_MIGRATE_JOB_WEBSITE LIBRARY_SHARE_CHECK_JOB_WEBSITE REGION PROJECT_ID AR_REPO WIF_PROVIDER WIF_SA; do
+          for v in SERVICE_WEBSITE MIGRATE_JOB_WEBSITE SHARE_MIGRATE_JOB_WEBSITE LIBRARY_SHARE_CHECK_JOB_WEBSITE REGION PROJECT_ID AR_REPO SANITY_PROJECT_ID SANITY_DATASET WIF_PROVIDER WIF_SA; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then
@@ -96,6 +98,10 @@ jobs:
       # Layers cache in the GitHub Actions cache under one scope, shared by
       # dev and production deploys. mode=max keeps the builder stage's
       # layers too, so a source-only change reuses the dependency install.
+      # The build snapshots the site's copy from the environment's Sanity
+      # dataset (scripts/cms-snapshot.ts) and fails when it cannot. The run's
+      # id and attempt make each run take its own snapshot, where a cached
+      # build layer would carry an earlier one.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build
         with:
@@ -103,6 +109,10 @@ jobs:
           file: deploy/Dockerfile
           push: true
           tags: ${{ steps.target.outputs.image }}
+          build-args: |
+            SANITY_PROJECT_ID=${{ vars.SANITY_PROJECT_ID }}
+            SANITY_DATASET=${{ vars.SANITY_DATASET }}
+            CMS_SNAPSHOT_RUN=${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=gha,scope=dfo-website
           cache-to: type=gha,mode=max,scope=dfo-website
 

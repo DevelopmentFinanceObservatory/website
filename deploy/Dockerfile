@@ -33,6 +33,18 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 
 COPY . .
 
+# `pnpm build` writes the snapshot of the site's copy (scripts/cms-snapshot.ts)
+# from the Sanity dataset these name, or from the copy file CMS_COPY_FILE
+# names, and fails with neither. The deploy passes the first two, and a
+# local build with no Sanity project the third. The standalone output carries
+# the snapshot (outputFileTracingIncludes in next.config.ts). The deploy's
+# CMS_SNAPSHOT_RUN differs on each run, so a rerun of the same commit builds
+# again and takes a fresh snapshot.
+ARG SANITY_PROJECT_ID
+ARG SANITY_DATASET
+ARG CMS_COPY_FILE
+ARG CMS_SNAPSHOT_RUN
+
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build
 

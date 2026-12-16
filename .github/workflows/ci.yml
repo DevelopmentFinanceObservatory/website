@@ -174,7 +174,10 @@ jobs:
                   restore-keys: |
                       next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
 
+            # The build's copy comes from the copy file (scripts/cms-snapshot.ts).
             - name: Build
+              env:
+                  CMS_COPY_FILE: src/lib/cms/test/fixtures/copy.ndjson
               run: pnpm build
 
             - name: Save the Next build cache
