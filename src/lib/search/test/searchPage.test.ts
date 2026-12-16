@@ -8,12 +8,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { fetchSearchShare } from '../searchClient.ts';
-import { searchPageFor } from '../searchPage.ts';
+import { linkFormatOf, searchPageFor } from '../searchPage.ts';
 
 for (const [name, link, page] of [
     ['an edited v1 permalink', { permalink: true, shareFormat: null }, ['v1', 'v1', 'v1']],
     ['a v1 share', { permalink: false, shareFormat: 1 }, ['v1', 'v1', 'v1']],
     ['a v2 share', { permalink: false, shareFormat: 2 }, ['v1', 'v2', 'v2']],
+    [
+        'a v1 dataset link',
+        { permalink: false, shareFormat: null, linkFormat: 1 },
+        ['v1', 'v1', 'v1'],
+    ],
+    [
+        'a v2 dataset link',
+        { permalink: false, shareFormat: null, linkFormat: 2 },
+        ['v1', 'v2', 'v2'],
+    ],
     ['a plain question', { permalink: false, shareFormat: null }, ['v1', 'v1', 'v2']],
 ] as const) {
     test(`searchPageFor: ${name} opens by its format, not the switch`, () => {
@@ -55,4 +65,15 @@ test("the v1 page replays a v2 answer's share by the v1 answer it holds, and nev
         refs: [v1Ref],
     });
     assert.equal(await fetchSearchShare('bare'), null);
+});
+
+test("linkFormatOf reads a dataset link as the v2 page's only when it says so", () => {
+    for (const [query, format] of [
+        ['spec=spec_a&v=cv_1', 1],
+        ['spec=spec_a&v=cv_1&iv=2', 2],
+        ['spec=spec_a&iv=1', 1],
+        ['q=aid&iv=2', null],
+    ] as const) {
+        assert.equal(linkFormatOf(new URLSearchParams(query)), format, query);
+    }
 });

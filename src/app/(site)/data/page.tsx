@@ -6,7 +6,7 @@ import { getSession } from '@/lib/auth/session';
 import { dataPageMetadata } from '@/lib/crawl';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
 import { getSearchShare } from '@/lib/search/searchShare';
-import { searchPageFor } from '@/lib/search/searchPage';
+import { linkFormatOf, searchPageFor } from '@/lib/search/searchPage';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
@@ -57,6 +57,14 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
         versions: versionsEnabled(),
         permalink: typeof params['s'] === 'string' && params['s'] !== '',
         shareFormat,
+        linkFormat: linkFormatOf({
+            get: (name) => {
+                const value = params[name];
+
+                return typeof value === 'string' ? value : (value?.[0] ?? null);
+            },
+            has: (name) => params[name] !== undefined,
+        }),
     });
     const Search = page === 'v2' ? DataSearchV2 : DataSearch;
 

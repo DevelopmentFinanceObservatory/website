@@ -84,7 +84,7 @@ test('a dataset permalink round-trips through openLinkOf', () => {
         SPEC,
         NEW_SPEC,
     ]);
-    assert.equal(datasetLinkHref([SPEC], CV), `/data?spec=${SPEC}&v=${CV}`);
+    assert.equal(datasetLinkHref([SPEC], CV), `/data?spec=${SPEC}&v=${CV}&iv=2`);
 });
 
 test('a snapshot share opens the version each part stored, a live share the latest', () => {

@@ -122,6 +122,7 @@ test('a stored link opens on the page for its stored format, whatever V2_SEARCH_
         { share: 'v2share' },
         { share: 'gone' },
         { spec: 'spec_0123', v: 'cv_0123' },
+        { spec: 'spec_0123', v: 'cv_0123', iv: '2' },
         { q: 'ODA to Kenya', s: 'encoded' },
         { q: 'ODA to Kenya' },
     ];
@@ -140,7 +141,8 @@ test('a stored link opens on the page for its stored format, whatever V2_SEARCH_
         '{"share":"v1share"}': ['DataSearch', 'DataSearch'],
         '{"share":"v2share"}': ['DataSearchV2', 'DataSearchV2'],
         '{"share":"gone"}': ['DataSearch', 'DataSearchV2'],
-        '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearch', 'DataSearchV2'],
+        '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearch', 'DataSearch'],
+        '{"spec":"spec_0123","v":"cv_0123","iv":"2"}': ['DataSearchV2', 'DataSearchV2'],
         '{"q":"ODA to Kenya","s":"encoded"}': ['DataSearch', 'DataSearch'],
         '{"q":"ODA to Kenya"}': ['DataSearch', 'DataSearchV2'],
     });

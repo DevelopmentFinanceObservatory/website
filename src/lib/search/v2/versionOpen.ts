@@ -23,6 +23,7 @@
  */
 
 import { SEARCH_BASE } from '../searchClient.ts';
+import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import {
     fileReady,
     requestVersionFacts,
@@ -97,13 +98,17 @@ export const openLinkOf = (params: Params): OpenLink | null => {
 };
 
 /** The permalink of the datasets an answer shows, each at its latest
- *  version, or of one version when `version` is given. */
+ *  version, or of one version when `version` is given, marked as a v2
+ *  link (LINK_FORMAT_PARAM), so it opens on the v2 page whatever
+ *  V2_SEARCH_ENABLED says (searchPageFor). */
 export const datasetLinkHref = (datasets: readonly string[], version?: string): string => {
     const query = new URLSearchParams(datasets.map((dataset) => ['spec', dataset]));
 
     if (version && datasets.length === 1) {
         query.set('v', version);
     }
+
+    query.set(LINK_FORMAT_PARAM, '2');
 
     return `/data?${query}`;
 };
