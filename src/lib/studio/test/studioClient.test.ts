@@ -10,6 +10,7 @@ import {
     cancelTurn,
     CompositionRefusal,
     fetchComponentRevision,
+    isConversationUnconvertible,
     isNoBlock,
     isStaleRevision,
     mutateComposition,
@@ -771,6 +772,114 @@ test('whileBusy: any other refusal reaches onRefusal once and is not retried', a
     assert.deepEqual(statuses, [409]);
 });
 
+// The harness's answers for a conversation stored before `/v2` datasets.
+const convertingAnswer = (seconds: number) =>
+    Response.json(
+        {
+            error: 'transient_unavailable',
+            retry: 'retry_after_delay',
+            detail: 'converting',
+            constraint_id: 'conversation_converting',
+            retry_after_seconds: seconds,
+        },
+        { status: 503 },
+    );
+const unconvertibleAnswer = () =>
+    Response.json(
+        {
+            error: 'capability_unavailable',
+            retry: 'do_not_retry',
+            detail: 'cannot convert',
+            constraint_id: 'conversation_unconvertible',
+        },
+        { status: 503 },
+    );
+
+test('whileBusy: a turn refused while its conversation converts is sent once more after the wait, and a second refusal reaches onRefusal', async (t) => {
+    const answers = [convertingAnswer(2), convertingAnswer(2)];
+    const fetch = t.mock.method(globalThis, 'fetch', async () => answers.shift()!);
+    const waits: number[] = [];
+    const statuses: number[] = [];
+
+    await whileBusy(
+        (handlers) => runTurn('conv', 'hi', handlers),
+        {
+            onFrame: () => {},
+            onRefusal: (refusal) => {
+                statuses.push(refusal.status);
+
+                return true;
+            },
+        },
+        undefined,
+        { sleep: async (ms) => void waits.push(ms) },
+    );
+
+    assert.equal(fetch.mock.callCount(), 2);
+    assert.deepEqual(waits, [2000]);
+    assert.deepEqual(statuses, [503]);
+});
+
+test('whileBusy: a conversation that cannot be converted is not sent again, and its refusal is named', async (t) => {
+    const fetch = t.mock.method(globalThis, 'fetch', async () => unconvertibleAnswer());
+    const refusals: StreamRefusal[] = [];
+
+    await whileBusy(
+        (handlers) => runTurn('conv', 'hi', handlers),
+        {
+            onFrame: () => {},
+            onRefusal: (refusal) => {
+                refusals.push(refusal);
+
+                return true;
+            },
+        },
+        undefined,
+        { sleep: async () => assert.fail('no wait') },
+    );
+
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.deepEqual(refusals.map(isConversationUnconvertible), [true]);
+});
+
+test('runPlaceOptions: a converting conversation is read once more after its wait', async (t) => {
+    const answers = [
+        convertingAnswer(3),
+        Response.json({
+            component_id: 'cmp_1',
+            role: 'destination',
+            options: [],
+            truncated: false,
+        }),
+    ];
+    const fetch = t.mock.method(globalThis, 'fetch', async () => answers.shift()!);
+    const waits: number[] = [];
+
+    const read = await runPlaceOptions(
+        'conv',
+        'cmp_1',
+        'destination',
+        undefined,
+        async (ms) => void waits.push(ms),
+    );
+
+    assert.equal(read.kind, 'options');
+    assert.equal(fetch.mock.callCount(), 2);
+    assert.deepEqual(waits, [3000]);
+
+    t.mock.method(globalThis, 'fetch', async () => convertingAnswer(1));
+
+    const failed = await runPlaceOptions('conv', 'cmp_1', 'destination', undefined, async () => {});
+
+    assert.deepEqual(failed, {
+        kind: 'failed',
+        status: 503,
+        code: 'conversation_converting',
+        detail: 'converting',
+        retry: true,
+    });
+});
+
 // The harness's answer for a conversation id its store does not hold
 // (`_unknown_conversation_response`), and the proxy's own problem documents.
 const unknownConversation = {
@@ -823,6 +932,23 @@ test('readState: a refusal the page acts on is named, any other is null', async 
                         code: 'sign_in_required',
                         upstreamStatus: null,
                         retryAfterSeconds: null,
+                    },
+                },
+            },
+        ],
+        [
+            'a conversation that cannot be converted',
+            () => unconvertibleAnswer(),
+            {
+                refusal: 'unconvertible',
+                http: {
+                    status: 503,
+                    detail: 'cannot convert',
+                    error: {
+                        error: 'capability_unavailable',
+                        retry: 'do_not_retry',
+                        detail: 'cannot convert',
+                        constraint_id: 'conversation_unconvertible',
                     },
                 },
             },

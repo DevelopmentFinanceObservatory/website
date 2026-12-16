@@ -384,6 +384,68 @@ test('a resend answered as a conversation the harness lost leaves the session an
     page.unmount();
 });
 
+test('a turn on a conversation the harness cannot convert ends with a note offering a new conversation, sent once', async (t) => {
+    const fetch = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) =>
+        String(input).startsWith('/api/studio/turn')
+            ? Response.json(
+                  {
+                      error: 'capability_unavailable',
+                      retry: 'do_not_retry',
+                      detail: 'cannot convert',
+                      constraint_id: 'conversation_unconvertible',
+                  },
+                  { status: 503 },
+              )
+            : new Response('{}', { status: 404 }),
+    );
+
+    t.mock.method(console, 'warn', () => {});
+
+    const page = renderHook(() => useChat());
+
+    page.result().send('hello');
+    await page.settle(30);
+
+    const turns = fetch.mock.calls.filter((call) =>
+        String(call.arguments[0]).startsWith('/api/studio/turn'),
+    );
+    const reply = page.result().messages.at(-1);
+
+    assert.equal(turns.length, 1);
+    assert.ok(reply?.role === 'bot' && reply.text.includes('new conversation'));
+    page.unmount();
+});
+
+test('a stored conversation the harness cannot convert opens with one note offering a new conversation, its state read once', async (t) => {
+    let reads = 0;
+    const page = await reopen(t, pinlessSave(5, ['cmp_a'], []), async (input) => {
+        if (!String(input).startsWith('/api/studio/state')) {
+            return new Response('{}', { status: 404 });
+        }
+
+        reads += 1;
+
+        return Response.json(
+            {
+                error: 'capability_unavailable',
+                retry: 'do_not_retry',
+                detail: 'cannot convert',
+                constraint_id: 'conversation_unconvertible',
+            },
+            { status: 503 },
+        );
+    });
+    const notes = page
+        .result()
+        .messages.filter(
+            (message) => message.role === 'bot' && message.text.includes('new conversation'),
+        );
+
+    assert.equal(reads, 1);
+    assert.equal(notes.length, 1);
+    page.unmount();
+});
+
 test('a picked example names its source on its own turn request alone, queued or not', async (t) => {
     const bodies: Record<string, unknown>[] = [];
     let endFirst = () => {};
@@ -653,6 +715,7 @@ test('a card change of places sends apply_change, marks its prompt, and only a s
         [422, 'scope_choice_stale', true],
         [422, 'change_not_offered', false],
         [422, 'change_no_data', false],
+        [422, 'dataset_history_only', false],
         [503, 'place_options_unavailable', false],
     ] as const) {
         const bodies: Record<string, unknown>[] = [];

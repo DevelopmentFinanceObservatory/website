@@ -133,6 +133,17 @@ export type ErrorCode =
 export type RetryMode =
     'correct_and_retry' | 'refresh_then_retry' | 'retry_after_delay' | 'do_not_retry';
 
+/** A ToolError's `constraint_id` for a conversation stored before `/v2`
+ *  datasets, which converts on its first request. `conversation_converting`
+ *  is a 503 `transient_unavailable` on `/turn`, `/state` and `/places`: ask
+ *  again once after `retry_after_seconds`. `conversation_unconvertible` is a
+ *  503 `capability_unavailable` with `do_not_retry`: the conversation cannot
+ *  be opened, so the user starts a new one. `dataset_history_only` is a 422
+ *  `constraint_violation` on `apply_choice`, `apply_unit` and `apply_change`:
+ *  the dataset can no longer be read, so the user searches again. */
+export type ConversionConstraintId =
+    'conversation_converting' | 'conversation_unconvertible' | 'dataset_history_only';
+
 export type ToolError = {
     error: ErrorCode;
     retry: RetryMode;
