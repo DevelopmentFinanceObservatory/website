@@ -29,7 +29,7 @@ import { anonymousDailyProblem } from '../problem.ts';
 import type { RateVerdict } from '../rateHeaders.ts';
 import type { Surface } from '../rateLimit.ts';
 
-const { decideAccess } = await import('../access.ts');
+const { decideAccess, identifyCaller } = await import('../access.ts');
 
 const SECRET = 'a-key-tag-secret-for-the-tests-0000';
 const KEY = signKey(`dfo_k_${'a'.repeat(32)}`, [SECRET]);
@@ -928,3 +928,48 @@ test('no daily count runs for a caller that opts out, a 0 allowance, mcp or pin'
         );
     }
 });
+
+for (const [name, key, found, expected] of [
+    ['no key', undefined, undefined, { status: undefined, kind: 'anonymous', outcome: undefined }],
+    ['a valid key', KEY, VALID, { status: undefined, kind: 'keyed', outcome: 'allowed' }],
+    ['a forged key', FORGED, undefined, { status: 401, kind: 'anonymous', outcome: 'forged' }],
+    [
+        'an invalid key',
+        KEY,
+        { kind: 'invalid' },
+        { status: 401, kind: 'anonymous', outcome: 'invalid' },
+    ],
+    [
+        'an unchecked key',
+        KEY,
+        { kind: 'unavailable' },
+        { status: undefined, kind: 'anonymous', outcome: 'unavailable' },
+    ],
+] as const) {
+    test(`identifyCaller: ${name} counts nothing`, async () => {
+        const verifier: KeyVerifier = {
+            cacheSize: () => 0,
+            cachedValid: async () => undefined,
+            verify: async () => found ?? assert.fail('the key was looked up'),
+        };
+        const access = await identifyCaller(
+            { verifier, tagValid: (value) => hasValidTag(value, [SECRET]) },
+            {
+                surface: 'api',
+                keys: true,
+                headers: new Headers(key ? { authorization: `Bearer ${key}` } : {}),
+            },
+        );
+
+        assert.deepEqual(
+            {
+                status: access.refusal?.status,
+                kind: access.identity.kind,
+                outcome: access.outcome,
+            },
+            expected,
+        );
+        assert.equal(access.verdict, undefined);
+        assert.equal(access.tier, undefined);
+    });
+}

@@ -19,36 +19,37 @@ import { forwardablePath } from './surfaces';
  * the site as the API wrote it. Off, every `/v2/*` path answers the 404
  * problem document of an unknown path and nothing is forwarded.
  *
- * Each call goes through forward() as an /api/v1 call does: the same key
- * check, allowances, caller naming and caching rule (src/lib/proxy/forward).
- * The datasets and jobs routes count on the `datasets` allowance and every
- * other `/v2` route on `api`. Beyond the default headers, a call carries
- * CONDITIONAL_CORS_HEADERS each way (src/lib/proxy/headers), since dfo-apis
- * answers CORS on `/v2` itself, and the Origin it reads also decides a `/v2`
- * POST: one off dfo-apis's first-party list is refused 403
- * (src/dfo_apis/v2/checks.py in dfo-apis), so a cross-origin `/v2` POST stays
- * refused. It also carries up `Prefer` (the wait a version request or job
- * read takes) and `Content-Encoding`, which that POST check refuses with a
- * 400 unless it is `identity`, and back `Preference-Applied`,
- * `Content-Location`, `Link` and `Cache-Tag`, the version a dataset or
- * version read names, by which the edge purges a withdrawn version.
- * dfo-apis's own X-RateLimit-* stay behind: the gateway's count is the one
- * the caller is held to. A file's 302 to signed storage goes back as dfo-apis
- * sent it, `no-store`, so the browser fetches the bytes itself.
+ * Each call goes through forward() with the key check, caller naming and
+ * caching rule an /api/v1 call has (src/lib/proxy/forward), and no allowance
+ * of the site's: dfo-apis counts every `/v2` caller the site names
+ * (`upstreamCounts`), so its 429s and `X-RateLimit-*` headers come back as it
+ * sent them. A key is checked on the surface its route group names, `datasets`
+ * for the datasets and jobs routes and `api` for the rest. Beyond the default
+ * headers, a call carries CONDITIONAL_CORS_HEADERS each way
+ * (src/lib/proxy/headers), since dfo-apis answers CORS on `/v2` itself, and
+ * the Origin it reads also decides a `/v2` POST: one off dfo-apis's
+ * first-party list is refused 403 (src/dfo_apis/v2/checks.py in dfo-apis), so
+ * a cross-origin `/v2` POST stays refused. It also carries up `Prefer` (the
+ * wait a version request or job read takes) and `Content-Encoding`, which
+ * that POST check refuses with a 400 unless it is `identity`, and back
+ * `Preference-Applied`, `Content-Location`, `Link`, `Cache-Tag` (the version a
+ * dataset or version read names, by which the edge purges a withdrawn
+ * version) and the `X-RateLimit-*` headers. A file's 302 to signed storage
+ * goes back as dfo-apis sent it, `no-store`, so the browser fetches the bytes
+ * itself.
  * `POST /v2/search/resolve` with `Accept: text/event-stream` answers an
  * event stream, which forward() relays unread, each event as dfo-apis sends
  * it.
  *
- * Every answer the gateway makes itself, a refusal, a spent allowance or an
- * unreachable API, is a problem in the v2 contract's shape (v2ProblemOf in
+ * Every answer the gateway makes itself, a key refusal or an unreachable API, is a problem in the v2 contract's shape (v2ProblemOf in
  * ./problem), the shape dfo-apis's own `/v2` problems take, so a client reads
  * every `/v2` problem by its `code` and `action` alike.
  *
- * dfo-apis counts a relayed caller in the tier the site vouches for. A call
- * from a signed-in browser, one with no valid API key and the site's session
- * cookie, names the user's account in x-dfo-caller, as a keyed call names its
- * key's account (`sessionUser` in ./forward), so dfo-apis counts it on the
- * signed-in tier and never in the anonymous pool of its address.
+ * dfo-apis counts a relayed caller in the tier the site vouches for. The site
+ * names one caller in x-dfo-caller: a valid API key's account, else the
+ * signed-in user's account for a call with the site's session cookie
+ * (`sessionUser` in ./forward), else the address. dfo-apis counts an account
+ * on the signed-in tier and never in the anonymous pool of its address.
  *
  * dfo-apis keys an anonymous `/v2` caller's IPv6 address by its /56
  * (V2_IPV6_BLOCK). The x-dfo-caller digest every `/v2` call carries folds the
@@ -63,6 +64,9 @@ export const V2_HEADERS: HeaderPass = {
         'content-location',
         'link',
         'cache-tag',
+        'x-ratelimit-limit',
+        'x-ratelimit-remaining',
+        'x-ratelimit-reset',
     ],
 };
 
@@ -71,7 +75,7 @@ export const V2_IPV6_BLOCK = 56;
 
 const DATASETS_GROUPS = new Set(['datasets', 'jobs']);
 
-/** The allowance a `/v2` path counts on, by its first segment. */
+/** The surface a `/v2` path checks a key on, by its first segment. */
 export const v2Surface = (segments: readonly string[]): Surface =>
     DATASETS_GROUPS.has(segments[0] ?? '') ? 'datasets' : 'api';
 
@@ -105,6 +109,7 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
         pass: V2_HEADERS,
         callerIpv6Prefix: V2_IPV6_BLOCK,
         unreachable: 'The API is unreachable.',
+        upstreamCounts: true,
         // A call with no cookie is a guest, and reads no session.
         sessionUser: req.headers.has('cookie')
             ? () => gatewayDeps.sessionUser(req.headers)

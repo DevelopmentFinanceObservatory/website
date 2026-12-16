@@ -11,6 +11,7 @@ import { setAccount } from './account';
 import {
     decideAccess,
     honorsKeys as surfaceHonorsKeys,
+    identifyCaller,
     limitHeaders as limitHeadersOf,
     LIMIT_TIER_HEADER,
     type Access,
@@ -67,7 +68,8 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * the account's limit on that surface and against the account's daily quota,
  * or refused with a 401 when the key is not valid (src/lib/proxy/access). A
  * Datasets API read the edge cache answers never reaches the proxy, so it is
- * neither counted nor checked. A CORS preflight (an OPTIONS with Origin and
+ * neither counted nor checked. A route whose upstream counts its calls (`upstreamCounts`,
+ * the `/v2` gateway) has a key checked and counts nothing here. A CORS preflight (an OPTIONS with Origin and
  * Access-Control-Request-Method) that forward() counts spends the 'preflight'
  * allowance of its address, apart from the call it clears, with no key,
  * visitor or daily count. On /mcp and on the Studio route a key is ignored: the call is anonymous and counted by
@@ -264,6 +266,13 @@ export type ForwardOptions = {
     // rejects, or has not answered within SESSION_TIMEOUT_MS, sends the call
     // as anonymous. Unset, no session is read.
     sessionUser?: () => Promise<string | null>;
+    // Whether the upstream counts the call (the `/v2` gateway: dfo-apis counts
+    // every caller the site names). forward() then checks a key and names the
+    // caller, the key's account, else the signed-in user's, else the address,
+    // and counts nothing itself (identifyCaller in ./access), so the
+    // upstream's 429 and quota headers are the only ones the client gets. A
+    // CORS preflight still spends the 'preflight' allowance.
+    upstreamCounts?: boolean;
     // Reshapes every answer the proxy makes itself, a refusal or an
     // unreachable upstream, before it goes out: the `/v2` gateway's problem
     // shape (v2ProblemOf in ./problem).
@@ -468,13 +477,19 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     const keysOn = keysEnabled();
     const access: Access =
         options.counted ??
-        (await decideAccess(accessDeps, {
-            surface,
-            keys: honorsKeys && keysOn,
-            headers: req.headers,
-            ip: clientIp(req),
-            daily: true,
-        }));
+        (options.upstreamCounts && !isPreflight
+            ? await identifyCaller(accessDeps, {
+                  surface,
+                  keys: honorsKeys && keysOn,
+                  headers: req.headers,
+              })
+            : await decideAccess(accessDeps, {
+                  surface,
+                  keys: honorsKeys && keysOn,
+                  headers: req.headers,
+                  ip: clientIp(req),
+                  daily: true,
+              }));
 
     logKeyUse(surface, access);
 

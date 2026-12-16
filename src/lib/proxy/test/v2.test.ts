@@ -1,10 +1,11 @@
 /**
  * The `/v2/*` gateway (src/app/v2, src/lib/proxy/v2): closed while
  * V2_VERSIONS_ENABLED is off, and while it is on a 1:1 mirror of dfo-apis's
- * `/v2` through forward(), with its key check, its allowance by route group,
+ * `/v2` through forward(), with its key check and no count of the site's,
  * `Prefer`, `Origin` and `Content-Encoding` up, and the API's own `Location`,
- * `Cache-Tag` and CORS headers back. Route 4's event stream comes back as
- * each event is sent, and the caller digest folds an IPv6 address to its /56.
+ * `Cache-Tag`, CORS, 429 and quota headers back. Route 4's event stream comes
+ * back as each event is sent, and the caller digest folds an IPv6 address to
+ * its /56.
  */
 import '../../test/serverModules.ts';
 
@@ -48,6 +49,17 @@ const streamAnswer = (res: ServerResponse): void => {
     };
 };
 
+// dfo-apis's own 429 for a spent allowance.
+const SPENT = {
+    type: 'https://docs.developmentfinance.org/codes/rate_limited',
+    title: 'Rate limited',
+    status: 429,
+    detail: 'This caller has spent its allowance.',
+    code: 'rate_limited',
+    action: 'retry',
+    retry_after: 37,
+};
+
 // What the upstream saw of each call: method, path and headers. A test sets
 // `upstreamHeaders` to add headers to the upstream's answer.
 const seen: { method: string; url: string; headers: IncomingHttpHeaders }[] = [];
@@ -57,6 +69,17 @@ const upstream = createServer((req, res) => {
 
     if (req.url === '/v2/search/resolve' && req.headers.accept === 'text/event-stream') {
         streamAnswer(res);
+        return;
+    }
+
+    if (req.url === '/v2/search/spent') {
+        res.writeHead(429, {
+            'content-type': 'application/problem+json',
+            'retry-after': '37',
+            'x-ratelimit-limit': '20',
+            'x-ratelimit-remaining': '0',
+            'x-ratelimit-reset': '37',
+        }).end(JSON.stringify(SPENT));
         return;
     }
 
@@ -92,11 +115,12 @@ accessDeps.admit = async ({ minute }) => {
         verdicts: { minute: { allowed: true, limit: 300, remaining: 299, reset: 30 } },
     };
 };
-accessDeps.hitAddress = async (surface) => {
+const hitAddress: typeof accessDeps.hitAddress = async (surface) => {
     counted.push(surface);
 
     return { allowed: true, limit: 300, remaining: 299, reset: 30 };
 };
+accessDeps.hitAddress = hitAddress;
 
 const call = (path: string, headers: Record<string, string> = {}, method = 'POST') =>
     V2.POST(
@@ -161,17 +185,25 @@ test('/v2: on, a version request reaches dfo-apis /v2 with Prefer, and its 202 c
         [['POST', '/v2/datasets/spec_a/versions']],
     );
     assert.equal(seen[0]!.headers['prefer'], 'wait=25');
-    // Named as an /api/v1 call is, on the datasets allowance.
+    // Named as an /api/v1 call is, and counted by dfo-apis alone.
     assert.equal(seen[0]!.headers['x-dfo-caller-principal'], 'test-principal');
-    assert.deepEqual(counted, ['datasets']);
+    assert.deepEqual(counted, []);
 });
 
-test('/v2: on, a route outside datasets and jobs counts on the api allowance', async () => {
+test('/v2: on, the site counts no call on any route group, guest or not', async () => {
     fresh('true');
+    accessDeps.admit = async () => assert.fail('the site counted a /v2 call');
+    accessDeps.hitAddress = async () => assert.fail('the site counted a /v2 call');
 
-    await call('/search/resolve');
+    try {
+        for (const path of ['/search/resolve', '/datasets/spec_a/versions', '/jobs/job_1']) {
+            assert.equal((await call(path)).status, 202, path);
+        }
+    } finally {
+        accessDeps.hitAddress = hitAddress;
+    }
 
-    assert.deepEqual(counted, ['api']);
+    assert.equal(seen.length, 3);
 });
 
 test('/v2: on, a key with a forged tag is refused 401 and never forwarded', async () => {
@@ -231,7 +263,7 @@ test(
         }
 
         assert.equal(rest, STREAMED.slice(1).join(''));
-        assert.deepEqual(counted, ['api']);
+        assert.deepEqual(counted, []);
     },
 );
 
@@ -359,21 +391,22 @@ test('/v2: an unreachable API is a v2 upstream_error the client may retry', asyn
     }
 });
 
-test("/v2: a spent allowance is a retry problem with its delay, which the page's answer stream reads", async () => {
+test("/v2: dfo-apis's 429 and quota headers reach the client as sent, which the page's answer stream reads", async () => {
     fresh('true');
-    accessDeps.admit = async () => ({
-        refusedBy: 'minute',
-        verdicts: { minute: { allowed: false, limit: 20, remaining: 0, reset: 37 } },
-    });
 
-    const response = await call('/search/resolve', {
+    const response = await call('/search/spent', {
         'content-type': 'application/json',
         accept: 'text/event-stream',
     });
 
     assert.equal(response.status, 429);
     assert.equal(response.headers.get('retry-after'), '37');
-    assert.equal(seen.length, 0);
+    assert.deepEqual(
+        ['limit', 'remaining', 'reset'].map((name) => response.headers.get(`x-ratelimit-${name}`)),
+        ['20', '0', '37'],
+    );
+    assert.equal(response.headers.get('x-dfo-limit-tier'), null);
+    assert.equal(seen.length, 1);
 
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async () => response) as typeof fetch;
@@ -431,10 +464,13 @@ const V2_HEADER_TABLE = {
         'content-location': '/v2/datasets/spec_a/versions/cv_a',
         link: '</v2/datasets/spec_a>; rel="up"',
         'cache-tag': 'cv_a',
+        'x-ratelimit-limit': '5',
+        'x-ratelimit-remaining': '4',
+        'x-ratelimit-reset': '30',
     },
 };
 
-test('/v2: the gateway passes exactly this header table, and keeps its own X-RateLimit-*', async () => {
+test('/v2: the gateway passes exactly this header table', async () => {
     const { V2_HEADERS } = await import('../v2.ts');
 
     assert.deepEqual(
@@ -447,11 +483,7 @@ test('/v2: the gateway passes exactly this header table, and keeps its own X-Rat
     );
 
     fresh('true');
-    upstreamHeaders = {
-        ...V2_HEADER_TABLE.down,
-        'x-ratelimit-limit': '5',
-        'x-ratelimit-remaining': '4',
-    };
+    upstreamHeaders = V2_HEADER_TABLE.down;
 
     const response = await call('/datasets/spec_a/versions', V2_HEADER_TABLE.up);
 
@@ -462,8 +494,55 @@ test('/v2: the gateway passes exactly this header table, and keeps its own X-Rat
     for (const [name, value] of Object.entries(V2_HEADER_TABLE.down)) {
         assert.equal(response.headers.get(name), value, `down: ${name}`);
     }
+});
 
-    // The gateway's own count (the fake allowance above), not dfo-apis's.
-    assert.equal(response.headers.get('x-ratelimit-limit'), '300');
-    assert.equal(response.headers.get('x-ratelimit-remaining'), '299');
+test('/v2: a signed-in browser whose guest allowance is spent is sent on as its account', async () => {
+    fresh('true');
+    accessDeps.admit = async () => ({
+        refusedBy: 'day',
+        verdicts: {
+            minute: { allowed: true, limit: 20, remaining: 19, reset: 37 },
+            day: { allowed: false, limit: 50, remaining: 0, reset: 3600 },
+        },
+    });
+    gatewayDeps.sessionUser = async () => 'user_1';
+
+    const response = await call('/search/resolve', { cookie: 'session=signed-in' });
+
+    assert.equal(response.status, 202);
+    assert.equal(seen[0]!.headers['x-dfo-caller'], userDigest('user_1'));
+});
+
+test('/v2: a valid API key names its account over a signed-in session, which is never read', async () => {
+    fresh('true');
+    const verifier = accessDeps.verifier;
+    const key = signKey(`dfo_k_${'v'.repeat(32)}`, [SECRET]);
+    accessDeps.verifier = {
+        cacheSize: () => 0,
+        cachedValid: async () => undefined,
+        verify: async () => ({
+            kind: 'valid',
+            keyId: 'key_1',
+            accountId: 'account_key',
+            rateLimit: null,
+            accountDailyLimit: null,
+            dailyLimit: null,
+            expiresAt: null,
+        }),
+    };
+    gatewayDeps.sessionUser = async () => assert.fail('the session was read');
+
+    try {
+        const response = await call('/search/resolve', {
+            authorization: `Bearer ${key}`,
+            cookie: 'session=signed-in',
+        });
+
+        assert.equal(response.status, 202);
+        assert.equal(seen[0]!.headers['x-dfo-caller'], userDigest('account_key'));
+        assert.equal(seen[0]!.headers.authorization, undefined);
+        assert.deepEqual(counted, []);
+    } finally {
+        accessDeps.verifier = verifier;
+    }
 });
