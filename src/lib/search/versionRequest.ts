@@ -251,57 +251,85 @@ export async function requestVersionFile(
         throw refusal(null, requested.status);
     }
 
+    // The poll's deadline, from the 202: no read starts past it, one signal
+    // on every read aborts a read still open at it, and a read that answers
+    // past it is not taken.
     const deadline = now() + deadlineMs;
-
-    while (job.status !== 'succeeded') {
-        if (job.status === 'failed') {
-            const problem = job.problem as { status?: unknown } | undefined;
-
-            throw refusal(problem, typeof problem?.status === 'number' ? problem.status : 500);
-        }
-
-        reportProgress(job, onProgress);
-
+    const expiry = new AbortController();
+    const timer = setTimeout(() => expiry.abort(), deadlineMs);
+    const bounded = signal ? AbortSignal.any([signal, expiry.signal]) : expiry.signal;
+    const pastDeadline = () =>
+        Object.assign(new Error('The build is taking too long. Try again later.'), {
+            status: 504,
+            code: 'job_deadline',
+        }) satisfies VersionPathError;
+    const read = async (path: string, init: RequestInit = {}) => {
         if (now() > deadline) {
-            throw Object.assign(new Error('The build is taking too long. Try again later.'), {
-                status: 504,
-                code: 'job_deadline',
-            }) satisfies VersionPathError;
+            throw pastDeadline();
         }
 
-        const started = now();
-        const read = await fetchImpl(`${base}${jobHref}`, {
-            headers: { Prefer: WAIT },
-            cache: 'no-store',
-            signal,
-        });
-        const readBody = await json(read);
+        try {
+            const res = await fetchImpl(`${base}${path}`, { ...init, signal: bounded });
+            const readBody = await json(res);
 
-        if (!read.ok) {
-            throw refusal(readBody, read.status);
+            if (expiry.signal.aborted || now() > deadline) {
+                throw pastDeadline();
+            }
+
+            return { res, body: readBody };
+        } catch (error) {
+            if (expiry.signal.aborted && !signal?.aborted) {
+                throw pastDeadline();
+            }
+
+            throw error;
         }
+    };
 
-        job = readBody as Job;
+    try {
+        while (job.status !== 'succeeded') {
+            if (job.status === 'failed') {
+                const problem = job.problem as { status?: unknown } | undefined;
 
-        if (job.status !== 'succeeded' && job.status !== 'failed') {
-            if (now() - started < JOB_READ_PAUSE_MS) {
-                await sleep(JOB_READ_PAUSE_MS);
+                throw refusal(problem, typeof problem?.status === 'number' ? problem.status : 500);
+            }
+
+            reportProgress(job, onProgress);
+
+            const started = now();
+            const jobRead = await read(jobHref, {
+                headers: { Prefer: WAIT },
+                cache: 'no-store',
+            });
+
+            if (!jobRead.res.ok) {
+                throw refusal(jobRead.body, jobRead.res.status);
+            }
+
+            job = jobRead.body as Job;
+
+            if (job.status !== 'succeeded' && job.status !== 'failed') {
+                if (now() - started < JOB_READ_PAUSE_MS) {
+                    await sleep(JOB_READ_PAUSE_MS);
+                }
             }
         }
+
+        const versionHref = job.result?.href;
+
+        if (!versionHref) {
+            throw refusal(null, 500);
+        }
+
+        const factsRead = await read(versionHref);
+        const facts = factsRead.body as VersionFacts | null;
+
+        if (!factsRead.res.ok || !facts) {
+            throw refusal(facts, factsRead.res.status);
+        }
+
+        return download(facts, choice, facts.id ?? job.result?.version ?? '');
+    } finally {
+        clearTimeout(timer);
     }
-
-    const versionHref = job.result?.href;
-
-    if (!versionHref) {
-        throw refusal(null, 500);
-    }
-
-    const factsRead = await fetchImpl(`${base}${versionHref}`, { signal });
-    const facts = (await json(factsRead)) as VersionFacts | null;
-
-    if (!factsRead.ok || !facts) {
-        throw refusal(facts, factsRead.status);
-    }
-
-    return download(facts, choice, facts.id ?? job.result?.version ?? '');
 }

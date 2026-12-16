@@ -353,3 +353,87 @@ test('a format the version does not list refuses 422 format_unavailable, with no
         { status: 503, code: 'file_pending', retryAfter: '30' },
     );
 });
+
+// A job read that never answers until its signal aborts, as a stalled
+// gateway would; the version request before it answers 202 at once.
+const stalledJobRead =
+    (signals: AbortSignal[]) =>
+    async (url: string, init: RequestInit = {}) => {
+        if (url.endsWith('/versions')) {
+            return Response.json(
+                { id: JOB, status: 'queued' },
+                { status: 202, headers: { location: `/v2/jobs/${JOB}` } },
+            );
+        }
+
+        signals.push(init.signal!);
+
+        return new Promise<Response>((_, reject) =>
+            init.signal!.addEventListener('abort', () => reject(init.signal!.reason)),
+        );
+    };
+
+test('a job read that outlasts the deadline is aborted and refused job_deadline', async () => {
+    const signals: AbortSignal[] = [];
+
+    await assert.rejects(
+        requestVersionFile(
+            SPEC,
+            { format: 'csv', bundle: false },
+            { fetchImpl: stalledJobRead(signals), sleep: noSleep, deadlineMs: 20 },
+        ),
+        { status: 504, code: 'job_deadline' },
+    );
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0]!.aborted, true);
+});
+
+test('a job read that answers succeeded past the deadline is refused job_deadline', async () => {
+    let clock = 0;
+    const reads: string[] = [];
+    const lateSuccess = async (url: string): Promise<Response> => {
+        reads.push(url);
+
+        if (url.endsWith('/versions')) {
+            return Response.json(
+                { id: JOB, status: 'queued' },
+                { status: 202, headers: { location: `/v2/jobs/${JOB}` } },
+            );
+        }
+
+        // The read takes longer than the whole deadline.
+        clock += 2_000;
+
+        return Response.json({
+            id: JOB,
+            status: 'succeeded',
+            result: { version: CV, href: VERSION },
+        });
+    };
+
+    await assert.rejects(
+        requestVersionFile(
+            SPEC,
+            { format: 'csv', bundle: false },
+            { fetchImpl: lateSuccess, sleep: noSleep, now: () => clock, deadlineMs: 1_000 },
+        ),
+        { status: 504, code: 'job_deadline' },
+    );
+    // The facts are never read.
+    assert.deepEqual(reads, [`/v2/datasets/${SPEC}/versions`, `/v2/jobs/${JOB}`]);
+});
+
+test("the caller's abort of a job read stays an abort, not job_deadline", async () => {
+    const signals: AbortSignal[] = [];
+    const caller = new AbortController();
+    const pending = requestVersionFile(
+        SPEC,
+        { format: 'csv', bundle: false },
+        { fetchImpl: stalledJobRead(signals), sleep: noSleep, signal: caller.signal },
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    caller.abort();
+
+    await assert.rejects(pending, { name: 'AbortError' });
+});
