@@ -1,11 +1,12 @@
 import { accountFor } from './account';
-import { accountCaller, requestCaller } from './caller';
+import { accountCaller, countedCaller } from './caller';
 
 import type { ForwardOptions } from './forward';
 
 // The Studio routes that name their caller to the harness: the caller the site
 // identified in x-dfo-caller (src/lib/proxy/caller), the signed-in user's
-// account as a `user:` key or else the visitor's `ip:` key, which the harness
+// account as a `user:` key or else the visitor's `ip:` key (countedCaller, by
+// the IPv6 block the `/v2` gateway names a caller by), which the harness
 // names to dfo-apis as the caller a turn serves, so dfo-apis counts the
 // turn's calls under that allowance; and, for a signed-in user, the account
 // digest the event export also writes (src/lib/proxy/account), which the
@@ -81,7 +82,7 @@ export const studioIdentity = (
         caller: async () => {
             const user = await userId();
 
-            return (user === null ? undefined : callerOf(user)) ?? requestCaller(incoming);
+            return (user === null ? undefined : callerOf(user)) ?? countedCaller(incoming);
         },
         account: async () => accountOf(await userId()),
     };

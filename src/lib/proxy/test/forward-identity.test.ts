@@ -43,7 +43,7 @@ process.env.EXPORT_ID_HMAC_KEY = 'export-key';
 const { forward } = await import('../forward.ts');
 const { studioIdentity } = await import('../studioIdentity.ts');
 const { exportDigest } = await import('../account.ts');
-const { accountCaller } = await import('../caller.ts');
+const { accountCaller, COUNTED_IPV6_BLOCK } = await import('../caller.ts');
 
 const IDENTITY = ['x-dfo-caller', 'x-dfo-caller-principal', 'x-dfo-surface', 'x-dfo-account'];
 
@@ -200,4 +200,37 @@ test('studioIdentity: a call the admit check refuses reads no session', async ()
 
     assert.equal(res.status, 429);
     assert.equal(reads, 0);
+});
+
+test('studioIdentity: a visitor is named by the key the /v2 gateway counts it by, one /56', async () => {
+    // Two addresses of one /56, in different /64s.
+    const visitor = { ...FORGED, 'x-forwarded-for': '2001:db8:1:2ff::1' };
+    const sibling = { ...FORGED, 'x-forwarded-for': '2001:db8:1:201::9' };
+    const viaStudio = await received(
+        `${otherBase}/api/studio/turn`,
+        visitor,
+        studioIdentity('turn', new Headers(visitor), async () => null),
+    );
+    const viaV2 = async (headers: Record<string, string>) =>
+        (
+            (await (
+                await forward(
+                    new Request('http://site.test/v2/search/resolve', { headers }) as NextRequest,
+                    {
+                        target: `${apisBase}/v2/search/resolve`,
+                        unreachable: 'unreachable',
+                        callerIpv6Prefix: COUNTED_IPV6_BLOCK,
+                    },
+                )
+            ).json()) as Record<string, string>
+        )['x-dfo-caller'];
+
+    assert.match(viaStudio['x-dfo-caller'] ?? '', /^ip:[0-9a-f]{32}$/);
+    assert.equal(viaStudio['x-dfo-caller'], await viaV2(visitor));
+    assert.equal(viaStudio['x-dfo-caller'], await viaV2(sibling));
+    // An /api/v1 call keeps the /64, so the two addresses stay apart there.
+    assert.notEqual(
+        (await received(`${apisBase}/api/datasets`, visitor))['x-dfo-caller'],
+        (await received(`${apisBase}/api/datasets`, sibling))['x-dfo-caller'],
+    );
 });

@@ -380,8 +380,12 @@ let warned = false;
 export const accountCaller = (accountId: string): string | undefined =>
     'problem' in config ? undefined : resolveAccountCaller(accountId, config);
 
-/** The caller for an incoming request, from this process's env. */
-export const requestCaller = (incoming: Headers): string | undefined => {
+/** The caller for an incoming request, from this process's env, its IPv6
+ *  address folded to `ipv6Prefix` bits (foldAddress). */
+export const requestCaller = (
+    incoming: Headers,
+    ipv6Prefix: number = IPV6_BLOCK,
+): string | undefined => {
     if ('problem' in config) {
         if (!warned) {
             warned = true;
@@ -393,5 +397,20 @@ export const requestCaller = (incoming: Headers): string | undefined => {
         return undefined;
     }
 
-    return resolveCaller(incoming.get('x-forwarded-for'), config);
+    return resolveCaller(incoming.get('x-forwarded-for'), config, ipv6Prefix);
 };
+
+/**
+ * The IPv6 block, in bits, dfo-apis keys a caller it counts by address:
+ * V2_IPV6_BLOCK in src/dfo_apis/v2/callers.py. The `/v2` gateway names an
+ * anonymous caller by it, and the Studio routes name a visitor by it, whose
+ * turns dfo-apis counts as that caller's, so one visitor holds one allowance
+ * however it reaches dfo-apis. /api/v1 calls and request logs keep the /64
+ * (IPV6_BLOCK).
+ */
+export const COUNTED_IPV6_BLOCK = 56;
+
+/** The `ip:` caller dfo-apis counts an anonymous `incoming` by: its address
+ *  folded to COUNTED_IPV6_BLOCK, from this process's env. */
+export const countedCaller = (incoming: Headers): string | undefined =>
+    requestCaller(incoming, COUNTED_IPV6_BLOCK);
