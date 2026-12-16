@@ -59,6 +59,9 @@ export type SearchShare = {
     query: string;
     createdAt: string;
     refs: SearchShareRef[];
+    // 2 for a v2 answer's share (versionShare.ts), whose parts name
+    // identity version 2 datasets; absent for a share the v1 page made.
+    identityVersion?: 2;
 };
 
 // A capture runs inside a server request, so its poll gets a short
@@ -66,6 +69,8 @@ export type SearchShare = {
 // failure, and POST /api/share answers 502 `platform_refused` without
 // storing a link that cannot open.
 const CAPTURE_POLL_DEADLINE_MS = 50_000;
+// How long a v2 share waits on a dataset's stored definition (route 6).
+const DEFINITION_READ_TIMEOUT_MS = 10_000;
 
 const capture = (part: SearchSharePart) =>
     captureShareSnapshot({
@@ -136,6 +141,18 @@ export const createSearchVersionShare = (
                 principal: process.env.DFO_PRINCIPAL,
                 pollDeadlineMs: CAPTURE_POLL_DEADLINE_MS,
             }),
+        readDefinition: async (dataset) => {
+            const res = await datasetsFetch(
+                `${searchApiBase()}/v2/datasets/${encodeURIComponent(dataset)}`,
+                { cache: 'no-store', signal: AbortSignal.timeout(DEFINITION_READ_TIMEOUT_MS) },
+            );
+
+            if (!res.ok) {
+                throw new Error(`route 6 answered ${res.status} for ${dataset}`);
+            }
+
+            return ((await res.json()) as { definition?: unknown }).definition ?? null;
+        },
         makeShare: (body) => makeShare(incoming, userId, body),
     });
 

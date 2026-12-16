@@ -70,7 +70,7 @@ test('a URL names a share, one version, several datasets, a v1 permalink, or not
             { partIndex: 1, dataset: NEW_SPEC, version: null, question: null },
         ],
     });
-    assert.deepEqual(of('q=aid&s=state'), { kind: 'permalink', state: 'state' });
+    assert.equal(of('q=aid&s=state'), null);
     assert.equal(of('q=aid'), null);
     assert.equal(of('spec=nope'), null);
     assert.equal(of(`spec=${SPEC}&spec=${NEW_SPEC}&v=${CV}`), null);

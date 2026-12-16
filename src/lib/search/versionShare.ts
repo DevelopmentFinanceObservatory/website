@@ -7,12 +7,15 @@ import type { CapturedSnapshot } from './snapshot.ts';
  * Search shares of a v2 answer, made while V2_SEARCH_ENABLED is on. A part
  * names its dataset by its identity version 2 id. Each distinct dataset's
  * version is requested (route 8), and a snapshot keeps it (captureVersion in
- * snapshot.ts). Every stored part holds the dataset id the facts name and
- * the `cv_` read, under the column names every search share uses
- * (searchSharePayload.ts), so the share download (shareDownload.ts) and the
- * search page read it as they read a v1 capture's `version`. The page opens
- * a snapshot part at its `cv_` (route 10) and a live part at its dataset's
- * latest version (route 8).
+ * snapshot.ts). Every stored part holds the dataset id the facts name, that
+ * dataset's stored definition as its `identity` (route 6), and the `cv_`
+ * read, under the column names every search share uses
+ * (searchSharePayload.ts). The payload carries `identity_version: 2`, so
+ * every reader takes it by its format whatever the switches say: the share
+ * download reads the `/v2` version path (shareDownloadReader), the search
+ * page opens it on the v2 page (searchPageFor), and the v1 page never
+ * replays it. The v2 page opens a snapshot part at its `cv_` (route 10) and
+ * a live part at its dataset's latest version (route 8).
  *
  * No database or path-alias dependency, so `node --test` imports it.
  */
@@ -81,13 +84,20 @@ export const readVersionShareRequest = (body: unknown): VersionShareRequest | nu
 
 /** The version a share read of a dataset: its id, and the dataset the
  *  facts name, which a mapped id resolves to. */
-export type SharedVersion = { dataset: string; version: string; digest: string | null };
+export type SharedVersion = {
+    dataset: string;
+    version: string;
+    digest: string | null;
+    identity: object;
+};
 
 export type VersionShareDeps = {
     /** Route 8: the latest version of `dataset`. */
     requestVersion: (dataset: string) => Promise<{ id: string; dataset?: string }>;
     /** Route 8 and a keep of the version (captureVersion). */
     keepVersion: (dataset: string) => Promise<CapturedSnapshot>;
+    /** Route 6: the stored definition of `dataset`, its `definition`. */
+    readDefinition: (dataset: string) => Promise<unknown>;
     makeShare: (body: {
         kind: 'search';
         latest: boolean;
@@ -97,11 +107,11 @@ export type VersionShareDeps = {
     }) => Promise<{ id: string }>;
 };
 
-const sharedVersion = async (
+const readVersion = async (
     mode: SearchShareMode,
     dataset: string,
     deps: VersionShareDeps,
-): Promise<SharedVersion> => {
+): Promise<Omit<SharedVersion, 'identity'>> => {
     if (mode === 'snapshot') {
         const kept = await deps.keepVersion(dataset);
 
@@ -117,16 +127,36 @@ const sharedVersion = async (
     return { dataset: facts.dataset ?? dataset, version: facts.id, digest: null };
 };
 
-/** A v2 answer's share payload: each part's dataset and version. */
+/** The version a share reads of `dataset`, and the stored definition of the
+ *  dataset it resolved to. A dataset with no definition rejects, so no share
+ *  stores a part without an identity. */
+const sharedVersion = async (
+    mode: SearchShareMode,
+    dataset: string,
+    deps: VersionShareDeps,
+): Promise<SharedVersion> => {
+    const read = await readVersion(mode, dataset, deps);
+    const identity = await deps.readDefinition(read.dataset);
+
+    if (identity === null || typeof identity !== 'object' || Array.isArray(identity)) {
+        throw new Error(`dataset ${read.dataset} has no stored definition`);
+    }
+
+    return { ...read, identity };
+};
+
+/** A v2 answer's share payload: each part's dataset, its definition and
+ *  version, marked `identity_version: 2`. */
 export const versionSharePayload = (
     query: string,
     parts: { part: VersionSharePart; shared: SharedVersion }[],
 ) => ({
+    identity_version: VERSION_SHARE,
     query,
     parts: parts.map(({ part, shared }) => ({
         part_index: part.partIndex,
         spec_id: shared.dataset,
-        identity: null,
+        identity: shared.identity,
         entity_groups: null,
         variable_text: part.question,
         content_version: shared.version,

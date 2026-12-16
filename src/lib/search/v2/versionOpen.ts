@@ -8,9 +8,9 @@
  * - `/data?spec=<id>&v=<cv>` opens one version (route 10), and
  *   `/data?spec=<id>[&spec=<id>...]` the latest version of each dataset
  *   (route 8). This is also the permalink of an edited answer.
- * - `/data?s=<state>` is an edited search's permalink from the v1 page: its
- *   question runs again on the v2 answer, and its edits, made as v1 entries,
- *   are left out.
+ *
+ * An edited search's permalink from the v1 page (`/data?s=<state>`) holds
+ * v1 entries and opens on the v1 page (searchPageFor).
  *
  * A share or link stored on the v1 path names identity version 1 ids. The
  * API's id map answers them: route 6 and route 8 answer 308 to the dataset's
@@ -24,6 +24,8 @@
 
 import { SEARCH_BASE } from '../searchClient.ts';
 import {
+    BUNDLE_FORMAT,
+    fileFor,
     requestVersionFacts,
     requestVersionFile,
     type RequestVersionOptions,
@@ -53,13 +55,11 @@ export type VersionTarget = {
 
 /** What a search page URL asks the v2 page to open, or null for none. */
 export type OpenLink =
-    | { kind: 'share'; id: string }
-    | { kind: 'datasets'; targets: VersionTarget[] }
-    | { kind: 'permalink'; state: string };
+    { kind: 'share'; id: string } | { kind: 'datasets'; targets: VersionTarget[] };
 
 type Params = { get(name: string): string | null; getAll(name: string): string[] };
 
-/** The link `params` carry, first match of share, `spec` and `s`, or null. */
+/** The link `params` carry, first match of share and `spec`, or null. */
 export const openLinkOf = (params: Params): OpenLink | null => {
     const share = params.get('share');
 
@@ -94,9 +94,7 @@ export const openLinkOf = (params: Params): OpenLink | null => {
         };
     }
 
-    const state = params.get('s');
-
-    return state ? { kind: 'permalink', state } : null;
+    return null;
 };
 
 /** The permalink of the datasets an answer shows, each at its latest
@@ -273,12 +271,17 @@ export const openVersion = async (
     );
 };
 
-/** The files a version offers for download, in the sheet's order. */
+/** The files a version offers for download, in the sheet's order, each
+ *  with the choice fileFor reads it by. */
 export const DOWNLOAD_FORMATS = [
-    { format: 'csv', label: 'CSV' },
-    { format: 'xlsx', label: 'Excel' },
-    { format: 'parquet', label: 'Parquet' },
-    { format: 'bundle', label: 'Bundle (CSV with citation and sources)' },
+    { format: 'csv', label: 'CSV', choice: { format: 'csv', bundle: false } },
+    { format: 'xlsx', label: 'Excel', choice: { format: 'xlsx', bundle: false } },
+    { format: 'parquet', label: 'Parquet', choice: { format: 'parquet', bundle: false } },
+    {
+        format: 'bundle',
+        label: 'Bundle (CSV with citation and sources)',
+        choice: { format: BUNDLE_FORMAT, bundle: true },
+    },
 ] as const;
 
 export type VersionDownloadLink = {
@@ -289,17 +292,22 @@ export type VersionDownloadLink = {
 };
 
 /**
- * The download links of a version: each file the facts list, at the route
- * 11 address they give, which answers 302 to a signed storage URL. Every
- * CSV and Excel file holds every enrichment column, so a link names a
- * format and nothing else.
+ * The download links of a version: each file the facts list, as fileFor
+ * reads it, at the route 11 address they give, which answers 302 to a
+ * signed storage URL. A file still being written keeps its link, marked
+ * pending; one with no link is left out. Every CSV and Excel file holds
+ * every enrichment column, so a link names a format and nothing else.
  */
 export const versionDownloads = (facts: Pick<OpenedFacts, 'files'>): VersionDownloadLink[] =>
-    DOWNLOAD_FORMATS.flatMap(({ format, label }) => {
-        const file = facts.files?.[format];
+    DOWNLOAD_FORMATS.flatMap(({ format, label, choice }): VersionDownloadLink[] => {
+        const found = fileFor(choice, facts);
 
-        return file?.href
-            ? [{ format, label, href: file.href, pending: file.state === 'pending' }]
+        if (found.kind === 'ready') {
+            return [{ format, label, href: found.file.href, pending: false }];
+        }
+
+        return found.kind === 'pending' && found.href
+            ? [{ format, label, href: found.href, pending: true }]
             : [];
     });
 

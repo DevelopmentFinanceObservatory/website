@@ -1279,8 +1279,13 @@ export async function fetchSearchShare(
 ): Promise<OpenedSearchShare | null> {
     try {
         const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { signal });
+        const shared = res.ok
+            ? ((await res.json()) as OpenedSearchShare & { identityVersion?: number })
+            : null;
 
-        return res.ok ? ((await res.json()) as OpenedSearchShare) : null;
+        // A v2 answer's share names identity version 2 datasets, which no v1
+        // replay takes, so the v1 page opens it as no share (searchPageFor).
+        return shared?.identityVersion === 2 ? null : shared;
     } catch {
         return null;
     }

@@ -19,6 +19,7 @@ import {
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
 const NEW_SPEC = 'spec_fedcba9876543210fedcba9876543210';
 const CV = 'cv_0123456789abcdef0123456789abcdef';
+const DEFINITION = { identity_version: 2, family: 'oda', shape: { measure: 'Amount' } };
 
 const deps = () => {
     const calls: string[] = [];
@@ -39,6 +40,11 @@ const deps = () => {
                 artifactDigest: `sha256:${'c5'.repeat(32)}`,
                 version: CV,
             };
+        },
+        readDefinition: async (dataset) => {
+            calls.push(`define ${dataset}`);
+
+            return dataset === NEW_SPEC ? DEFINITION : null;
         },
         makeShare: async (body) => {
             stored = body;
@@ -99,20 +105,34 @@ test('a live share stores the dataset id and cv_ route 8 answers, read once per 
         made,
     );
 
-    assert.deepEqual(calls, [`request ${SPEC}`]);
+    assert.deepEqual(calls, [`request ${SPEC}`, `define ${NEW_SPEC}`]);
 
     const share = searchShareOf(record(stored()!));
 
+    assert.equal(share?.identityVersion, 2);
     assert.deepEqual(
-        share?.refs.map(({ partIndex, specId, version, contentVersion }) => ({
+        share?.refs.map(({ partIndex, specId, version, contentVersion, identity }) => ({
             partIndex,
             specId,
             version,
             contentVersion,
+            identity,
         })),
         [
-            { partIndex: 0, specId: NEW_SPEC, version: CV, contentVersion: CV },
-            { partIndex: 1, specId: NEW_SPEC, version: CV, contentVersion: CV },
+            {
+                partIndex: 0,
+                specId: NEW_SPEC,
+                version: CV,
+                contentVersion: CV,
+                identity: DEFINITION,
+            },
+            {
+                partIndex: 1,
+                specId: NEW_SPEC,
+                version: CV,
+                contentVersion: CV,
+                identity: DEFINITION,
+            },
         ],
     );
 });
@@ -129,7 +149,7 @@ test('a snapshot share keeps the version, and its download reads that version', 
         made,
     );
 
-    assert.deepEqual(calls, [`keep ${SPEC}`]);
+    assert.deepEqual(calls, [`keep ${SPEC}`, `define ${NEW_SPEC}`]);
 
     const share = searchShareOf(record(stored()!))!;
     const target = selectShareDownload({ share, query: new URLSearchParams() });
@@ -137,4 +157,21 @@ test('a snapshot share keeps the version, and its download reads that version', 
     assert.equal(target.kind, 'snapshot');
     assert.equal(target.kind === 'snapshot' && target.specId, NEW_SPEC);
     assert.equal(target.kind === 'snapshot' && target.version, CV);
+});
+
+test('a dataset with no stored definition stores no share, so no part has a null identity', async () => {
+    const { made, stored } = deps();
+
+    await assert.rejects(
+        createVersionShare(
+            {
+                mode: 'live',
+                query: 'aid',
+                parts: [{ partIndex: 0, dataset: SPEC, question: null }],
+            },
+            { ...made, requestVersion: async () => ({ id: CV, dataset: SPEC }) },
+        ),
+        /no stored definition/,
+    );
+    assert.equal(stored(), null);
 });

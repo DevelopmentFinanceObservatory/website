@@ -94,7 +94,9 @@ const refOf = (raw: unknown): SearchShareRef | null => {
 };
 
 /** A search share as the search page and its download read it, or null for
- *  a share of another kind or a payload that is not a search's. */
+ *  a share of another kind or a payload that is not a search's. A v2
+ *  answer's payload, marked `identity_version: 2` (versionShare.ts), reads
+ *  with `identityVersion: 2`, so each reader takes it by its format. */
 export const searchShareOf = (record: ShareRecord): SearchShare | null => {
     const payload = asRecord(record.payload);
 
@@ -114,5 +116,6 @@ export const searchShareOf = (record: ShareRecord): SearchShare | null => {
         query: textOrNull(payload['query']) ?? record.title ?? '',
         createdAt: record.createdAt,
         refs: (refs as SearchShareRef[]).toSorted((a, b) => a.partIndex - b.partIndex),
+        ...(payload['identity_version'] === 2 ? { identityVersion: 2 as const } : {}),
     };
 };

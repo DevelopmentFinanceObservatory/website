@@ -234,26 +234,74 @@ export const selectShareDownload = ({
 
 /**
  * The `/v2` read of a snapshot download: the part's version and the digest
- * its capture stored. With `searchV2` (V2_SEARCH_ENABLED) on, every part
- * with a stored digest reads `/v2`, a v1 capture by its `content_version`;
- * with only `versions` (V2_VERSIONS_ENABLED) on, a part captured on the
- * `/v2` version path does. Null otherwise, and the link reads the v1 version
- * door by the same digest (sharedSnapshotFile).
+ * its capture stored, when the part was captured on the `/v2` version path
+ * and `versions` (V2_VERSIONS_ENABLED) is on. Null otherwise, and the link
+ * reads the v1 version door by the same digest (sharedSnapshotFile).
  */
 export const versionSnapshot = (
     target: ShareDownload,
     versions: boolean,
-    searchV2 = false,
 ): { specId: string; version: string; artifactDigest: string } | null =>
-    target.kind === 'snapshot' &&
-    target.artifactDigest &&
-    (searchV2 || (versions && target.version))
-        ? {
-              specId: target.specId,
-              version: target.version ?? target.contentVersion,
-              artifactDigest: target.artifactDigest,
-          }
+    versions && target.kind === 'snapshot' && target.version && target.artifactDigest
+        ? { specId: target.specId, version: target.version, artifactDigest: target.artifactDigest }
         : null;
+
+/** The reader a share download takes (shareDownloadReader). */
+export type ShareDownloadReader =
+    | { kind: 'live' }
+    | { kind: 'snapshot' }
+    | { kind: 'version'; specId: string; version: string; artifactDigest: string }
+    | { kind: 'latest'; specId: string; rendering: FileRendering }
+    | { kind: 'refused'; status: number; message: string };
+
+/**
+ * The reader a share download takes, chosen by the format the share was
+ * stored in, whatever the switches say now, since a stored share outlives
+ * them. A v1 share (`identityVersion` absent) reads as it did before v2
+ * search: a live part through the definition door (serveLiveDownload), a
+ * snapshot part by its digest through the v1 version door, or on the `/v2`
+ * version path when it was captured there and `versions`
+ * (V2_VERSIONS_ENABLED) is on (versionSnapshot). A v2 answer's share
+ * (`identityVersion: 2`, versionShare.ts) reads the `/v2` version path: a
+ * live part its dataset's latest version (serveLatestVersionDownload), a
+ * snapshot part the file its capture kept, by digest (serveVersionDownload).
+ */
+export const shareDownloadReader = ({
+    share,
+    target,
+    versions,
+}: {
+    share: Pick<SearchShare, 'identityVersion'>;
+    target: Exclude<ShareDownload, { kind: 'refused' }>;
+    versions: boolean;
+}): ShareDownloadReader => {
+    if (share.identityVersion === 2) {
+        if (target.kind === 'live') {
+            return { kind: 'latest', specId: target.specId, rendering: target.rendering };
+        }
+
+        return target.version && target.artifactDigest
+            ? {
+                  kind: 'version',
+                  specId: target.specId,
+                  version: target.version,
+                  artifactDigest: target.artifactDigest,
+              }
+            : {
+                  kind: 'refused',
+                  status: 404,
+                  message: 'This share stored no file of the dataset.',
+              };
+    }
+
+    const onVersion = versionSnapshot(target, versions);
+
+    if (onVersion) {
+        return { kind: 'version', ...onVersion };
+    }
+
+    return { kind: target.kind };
+};
 
 type ListedFile = NonNullable<VersionLinkDocument['artifacts']>[number];
 
@@ -737,13 +785,16 @@ export const serveVersionDownload = async ({
  * file the link's `format` and `bundle` name through fileFor, and answers
  * its route 11 302 as a 302. A file not written yet answers 503 with its
  * wait, and one the version cannot make 422. A refusal of route 8 answers as
- * the definition door's does.
+ * the definition door's does. The read holds a slot of `gate`, the cap the
+ * definition door's waits share (serveLiveDownload), and a full gate answers
+ * 503 at once.
  */
 export const serveLatestVersionDownload = async ({
     base,
     specId,
     rendering,
     signal,
+    gate,
     fetchImpl = datasetsFetch,
     deadlineMs = LATEST_VERSION_DEADLINE_MS,
 }: {
@@ -751,8 +802,37 @@ export const serveLatestVersionDownload = async ({
     specId: string;
     rendering: FileRendering;
     signal?: AbortSignal;
+    gate: WaitGate;
     fetchImpl?: typeof fetch;
     deadlineMs?: number;
+}): Promise<DownloadAnswer> => {
+    const release = gate.tryEnter();
+
+    if (!release) {
+        return busy();
+    }
+
+    try {
+        return await serveLatestVersion({ base, specId, rendering, signal, fetchImpl, deadlineMs });
+    } finally {
+        release();
+    }
+};
+
+const serveLatestVersion = async ({
+    base,
+    specId,
+    rendering,
+    signal,
+    fetchImpl,
+    deadlineMs,
+}: {
+    base: string;
+    specId: string;
+    rendering: FileRendering;
+    signal: AbortSignal | undefined;
+    fetchImpl: typeof fetch;
+    deadlineMs: number;
 }): Promise<DownloadAnswer> => {
     const log = (message: string, fields: Record<string, unknown>) =>
         console.error(`share-download: ${message}`, { spec: specId, ...fields });

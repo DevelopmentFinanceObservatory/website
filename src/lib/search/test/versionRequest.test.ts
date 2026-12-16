@@ -360,11 +360,13 @@ test('fileFor answers pending for a listed file not written, and absent for an u
         kind: 'pending',
         name: 'bundle',
         retryAfter: '12',
+        href: `${VERSION}/data?format=bundle`,
     });
     assert.deepEqual(fileFor({ format: 'csv', bundle: false }, { files: files('pending') }), {
         kind: 'pending',
         name: 'csv',
         retryAfter: '30',
+        href: `${VERSION}/data?format=csv`,
     });
     assert.deepEqual(fileFor({ format: 'csv', bundle: true }, { files: files() }), {
         kind: 'absent',

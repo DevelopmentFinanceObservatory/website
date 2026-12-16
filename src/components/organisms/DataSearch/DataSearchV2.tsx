@@ -41,7 +41,6 @@ import {
     type SearchSource,
 } from '@/lib/search/searchEvents';
 import { ROUTE_TO_STUDIO } from '@/lib/search/studioHandoff';
-import { decodePermalinkState } from '@/lib/search/permalink';
 import { guestPromptsSeen, type RouteStayTrigger } from '@/lib/search/studioRoute';
 import { useDataSearchV2 } from '@/lib/search/v2/useDataSearchV2';
 import { canRetry, type RunFailure } from '@/lib/search/v2/run';
@@ -110,7 +109,7 @@ const DataSearchV2 = ({
     const [promptEpoch, setPromptEpoch] = useState(0);
     const [shareOpen, setShareOpen] = useState(false);
     const link = openLinkOf(searchParams);
-    const openedLink = link && link.kind !== 'permalink' && phase === 'idle' ? link : null;
+    const openedLink = link && phase === 'idle' ? link : null;
     const linkKey = openedLink ? searchParams.toString() : '';
     const [draft, setDraft] = useState('');
     const sectionRef = useReveal<HTMLElement>(12, [phase, promptEpoch]);
@@ -160,28 +159,6 @@ const DataSearchV2 = ({
 
         submitRef.current(q, source);
     }, [searchParams]);
-    // A v1 page's edited permalink (`s`) runs its question on the v2 answer.
-    // Its edits are v1 entries, which no v2 route takes, so they are left out.
-    const permalinkState = link?.kind === 'permalink' ? link.state : null;
-    useEffect(() => {
-        if (!permalinkState || searchParams.get('q')) return;
-
-        let current = true;
-
-        void decodePermalinkState(permalinkState).then((state) => {
-            if (current) {
-                router.replace(
-                    state?.query
-                        ? dataSearchHref({ query: state.query, routingOff: false })
-                        : '/data',
-                );
-            }
-        });
-
-        return () => {
-            current = false;
-        };
-    }, [permalinkState, searchParams, router]);
 
     // An unmount aborts the run, so a mount after it runs `?q=` again: Strict
     // Mode's rehearsal of the unmount, then its second mount.
