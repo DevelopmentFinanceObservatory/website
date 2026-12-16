@@ -24,8 +24,6 @@
 
 import { SEARCH_BASE } from '../searchClient.ts';
 import {
-    BUNDLE_FORMAT,
-    fileFor,
     requestVersionFacts,
     requestVersionFile,
     type RequestVersionOptions,
@@ -272,16 +270,12 @@ export const openVersion = async (
 };
 
 /** The files a version offers for download, in the sheet's order, each
- *  with the choice fileFor reads it by. */
+ *  under its key in the facts' `files`. */
 export const DOWNLOAD_FORMATS = [
-    { format: 'csv', label: 'CSV', choice: { format: 'csv', bundle: false } },
-    { format: 'xlsx', label: 'Excel', choice: { format: 'xlsx', bundle: false } },
-    { format: 'parquet', label: 'Parquet', choice: { format: 'parquet', bundle: false } },
-    {
-        format: 'bundle',
-        label: 'Bundle (CSV with citation and sources)',
-        choice: { format: BUNDLE_FORMAT, bundle: true },
-    },
+    { format: 'csv', label: 'CSV' },
+    { format: 'xlsx', label: 'Excel' },
+    { format: 'parquet', label: 'Parquet' },
+    { format: 'bundle', label: 'Bundle (CSV with citation and sources)' },
 ] as const;
 
 export type VersionDownloadLink = {
@@ -292,22 +286,21 @@ export type VersionDownloadLink = {
 };
 
 /**
- * The download links of a version: each file the facts list, as fileFor
- * reads it, at the route 11 address they give, which answers 302 to a
- * signed storage URL. A file still being written keeps its link, marked
- * pending; one with no link is left out. Every CSV and Excel file holds
- * every enrichment column, so a link names a format and nothing else.
+ * The download links of a version: each file the facts list, at the route
+ * 11 address they give, which answers 302 to a signed storage URL. A file
+ * is ready by fileFor's rule (versionRequest.ts): it has a link and is not
+ * marked pending. A file still being written keeps its link, marked
+ * pending, so the sheet lists it; fileFor, which chooses one file to open,
+ * answers it as pending with no link.
+ * Every CSV and Excel file holds every enrichment column, so a link names a
+ * format and nothing else.
  */
 export const versionDownloads = (facts: Pick<OpenedFacts, 'files'>): VersionDownloadLink[] =>
-    DOWNLOAD_FORMATS.flatMap(({ format, label, choice }): VersionDownloadLink[] => {
-        const found = fileFor(choice, facts);
+    DOWNLOAD_FORMATS.flatMap(({ format, label }) => {
+        const file = facts.files?.[format];
 
-        if (found.kind === 'ready') {
-            return [{ format, label, href: found.file.href, pending: false }];
-        }
-
-        return found.kind === 'pending' && found.href
-            ? [{ format, label, href: found.href, pending: true }]
+        return file?.href
+            ? [{ format, label, href: file.href, pending: file.state === 'pending' }]
             : [];
     });
 

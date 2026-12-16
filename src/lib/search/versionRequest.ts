@@ -57,7 +57,7 @@ export type FileChoice = { format: string; bundle: boolean } | { digest: string 
  *  found by digest is named by the digest. */
 export type FileState =
     | { kind: 'ready'; name: string; file: VersionFile }
-    | { kind: 'pending'; name: string; retryAfter: string; href?: string }
+    | { kind: 'pending'; name: string; retryAfter: string }
     | { kind: 'absent'; name: string };
 
 /** The download a version request ends in: the version, the file served
@@ -93,8 +93,7 @@ export const servedName = ({ format, bundle }: { format: string; bundle: boolean
  * names the file whose `sha256` it is, so a captured file is served whatever
  * else the version comes to store. A listed entry marked pending, or one
  * chosen by format without a data link, is `pending`, waiting its
- * `ready_in`, else FILE_PENDING_RETRY_AFTER_S, with its link when it has
- * one. No other file stands in for
+ * `ready_in`, else FILE_PENDING_RETRY_AFTER_S. No other file stands in for
  * the one chosen.
  */
 export const fileFor = (
@@ -121,7 +120,6 @@ export const fileFor = (
             kind: 'pending',
             name,
             retryAfter: String(file.ready_in ?? FILE_PENDING_RETRY_AFTER_S),
-            ...(file.href ? { href: file.href } : {}),
         };
     }
 
