@@ -1,9 +1,15 @@
 import { getShare, makeShare } from '@/lib/chat/shareStore';
 import type { Assumption, DatasetIdentityEntry, EntityGroup, Operation } from '@/lib/search/types';
 import { searchApiBase } from '@/lib/searchApi';
+import { apisFetch } from '../apisAuth.ts';
 import { registerDefinitions } from './registerDefinitions.ts';
+import { normalizeResponse } from './searchClient.ts';
 import { searchShareOf, searchSharePayload, type Captured } from './searchSharePayload.ts';
-import type { SearchShareMode, SearchSharePart } from './searchShareRequest.ts';
+import {
+    resolutionShareParts,
+    type SearchShareMode,
+    type SearchSharePart,
+} from './searchShareRequest.ts';
 import { datasetsFetch } from './datasetsFetch.ts';
 import { captureShareSnapshot, captureVersion } from './snapshot.ts';
 import { requestVersionFacts } from './versionRequest.ts';
@@ -59,9 +65,12 @@ export type SearchShare = {
     query: string;
     createdAt: string;
     refs: SearchShareRef[];
-    // 2 for a v2 answer's share (versionShare.ts), whose parts name
-    // identity version 2 datasets; absent for a share the v1 page made.
+    // 2 for a v2 answer's share (versionShare.ts), whose refs name identity
+    // version 2 datasets; absent for a share the v1 page made.
     identityVersion?: 2;
+    // A v2 answer's share only: the v1 answer to its question, which the
+    // v1 page replays when V2_VERSIONS_ENABLED is off.
+    v1Refs?: SearchShareRef[];
 };
 
 // A capture runs inside a server request, so its poll gets a short
@@ -71,6 +80,36 @@ export type SearchShare = {
 const CAPTURE_POLL_DEADLINE_MS = 50_000;
 // How long a v2 share waits on a dataset's stored definition (route 6).
 const DEFINITION_READ_TIMEOUT_MS = 10_000;
+// How long a v2 share waits on the v1 answer to its question.
+const V1_RESOLVE_TIMEOUT_MS = 60_000;
+
+/** The v1 answer to `query` (Search's resolve, buffered, without
+ *  observations): its definite parts as the v1 page shares them, each
+ *  definition registered, as a live share of the v1 page registers its. */
+const resolveV1 = async (query: string): Promise<SearchSharePart[]> => {
+    const res = await apisFetch(`${searchApiBase()}/api/search/resolve`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+            schema_version: 1,
+            input: { kind: 'raw_text', query },
+            response_options: { include_option_coverage: false, include_observations: false },
+        }),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(V1_RESOLVE_TIMEOUT_MS),
+    });
+
+    if (!res.ok) {
+        throw new Error(`the v1 resolve answered ${res.status}`);
+    }
+
+    const parts = resolutionShareParts(normalizeResponse(await res.json()));
+    const distinct = new Map(parts.map((part) => [part.specId, part.definition]));
+
+    await registerDefinitions({ base: searchApiBase(), definitions: [...distinct.values()] });
+
+    return parts;
+};
 
 const capture = (part: SearchSharePart) =>
     captureShareSnapshot({
@@ -153,6 +192,7 @@ export const createSearchVersionShare = (
 
             return ((await res.json()) as { definition?: unknown }).definition ?? null;
         },
+        resolveV1,
         makeShare: (body) => makeShare(incoming, userId, body),
     });
 

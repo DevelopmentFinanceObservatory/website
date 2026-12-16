@@ -1,5 +1,6 @@
 import { asRecord } from '../asRecord.ts';
-import type { SearchShareMode } from './searchShareRequest.ts';
+import { searchSharePayload } from './searchSharePayload.ts';
+import type { SearchShareMode, SearchSharePart } from './searchShareRequest.ts';
 import { SEARCH_SHARE_MAX_PARTS } from './searchShareRequest.ts';
 import type { CapturedSnapshot } from './snapshot.ts';
 
@@ -7,15 +8,21 @@ import type { CapturedSnapshot } from './snapshot.ts';
  * Search shares of a v2 answer, made while V2_SEARCH_ENABLED is on. A part
  * names its dataset by its identity version 2 id. Each distinct dataset's
  * version is requested (route 8), and a snapshot keeps it (captureVersion in
- * snapshot.ts). Every stored part holds the dataset id the facts name, that
- * dataset's stored definition as its `identity` (route 6), and the `cv_`
- * read, under the column names every search share uses
- * (searchSharePayload.ts). The payload carries `identity_version: 2`, so
- * every reader takes it by its format whatever the switches say: the share
- * download reads the `/v2` version path (shareDownloadReader), the search
- * page opens it on the v2 page (searchPageFor), and the v1 page never
- * replays it. The v2 page opens a snapshot part at its `cv_` (route 10) and
- * a live part at its dataset's latest version (route 8).
+ * snapshot.ts). Every part in `version_parts` holds the dataset id the facts
+ * name, that dataset's stored definition as its `identity` (route 6), and
+ * the `cv_` read, under the column names every search share uses
+ * (searchSharePayload.ts).
+ *
+ * The payload's `parts` hold the v1 answer to the same question (resolveV1),
+ * written as the v1 page writes a live share, so a reader that knows only
+ * v1 shares, the v1 page with V2_VERSIONS_ENABLED off or a release from
+ * before v2 shares, replays them. The payload carries `identity_version: 2`,
+ * which such a release does not read; every reader since takes it by its
+ * format: the share download reads the `/v2` version path
+ * (shareDownloadReader), the search page opens it on the v2 page with
+ * versions on and on the v1 page, over `parts`, with versions off
+ * (searchPageFor). The v2 page opens a snapshot part at its `cv_` (route 10)
+ * and a live part at its dataset's latest version (route 8).
  *
  * No database or path-alias dependency, so `node --test` imports it.
  */
@@ -98,6 +105,9 @@ export type VersionShareDeps = {
     keepVersion: (dataset: string) => Promise<CapturedSnapshot>;
     /** Route 6: the stored definition of `dataset`, its `definition`. */
     readDefinition: (dataset: string) => Promise<unknown>;
+    /** The v1 answer to `query`: its definite parts as the v1 page shares
+     *  them, each definition registered for the replay. */
+    resolveV1: (query: string) => Promise<SearchSharePart[]>;
     makeShare: (body: {
         kind: 'search';
         latest: boolean;
@@ -145,15 +155,20 @@ const sharedVersion = async (
     return { ...read, identity };
 };
 
-/** A v2 answer's share payload: each part's dataset, its definition and
- *  version, marked `identity_version: 2`. */
+/** A v2 answer's share payload, marked `identity_version: 2`: in
+ *  `version_parts`, each part's dataset, its definition and version, and in
+ *  `parts`, the v1 answer's parts `v1`, live, as the v1 page stores them. */
 export const versionSharePayload = (
     query: string,
     parts: { part: VersionSharePart; shared: SharedVersion }[],
+    v1: SearchSharePart[],
 ) => ({
     identity_version: VERSION_SHARE,
-    query,
-    parts: parts.map(({ part, shared }) => ({
+    ...searchSharePayload(
+        query,
+        v1.map((part) => ({ part, captured: null })),
+    ),
+    version_parts: parts.map(({ part, shared }) => ({
         part_index: part.partIndex,
         spec_id: shared.dataset,
         identity: shared.identity,
@@ -170,8 +185,8 @@ export const versionSharePayload = (
 
 /**
  * Stores a share of a v2 answer: one version read (or keep) per distinct
- * dataset, then the share. A refused read or keep rejects, and no share is
- * stored.
+ * dataset and the v1 answer to the question, then the share. A refused
+ * read, keep or v1 answer rejects, and no share is stored.
  */
 export const createVersionShare = async (
     { mode, query, parts }: VersionShareRequest,
@@ -179,7 +194,10 @@ export const createVersionShare = async (
 ): Promise<{ id: string }> => {
     const ordered = parts.toSorted((a, b) => a.partIndex - b.partIndex);
     const datasets = [...new Set(ordered.map((part) => part.dataset))];
-    const read = await Promise.all(datasets.map((dataset) => sharedVersion(mode, dataset, deps)));
+    const [read, v1] = await Promise.all([
+        Promise.all(datasets.map((dataset) => sharedVersion(mode, dataset, deps))),
+        deps.resolveV1(query),
+    ]);
     const byDataset = new Map(datasets.map((dataset, index) => [dataset, read[index]!]));
 
     return deps.makeShare({
@@ -190,6 +208,7 @@ export const createVersionShare = async (
         payload: versionSharePayload(
             query,
             ordered.map((part) => ({ part, shared: byDataset.get(part.dataset)! })),
+            v1,
         ),
     });
 };

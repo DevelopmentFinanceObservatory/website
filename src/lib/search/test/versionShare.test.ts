@@ -8,18 +8,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { ShareRecord } from '../../chat/apisShares.ts';
+import { normalizeResponse } from '../searchClient.ts';
 import { selectShareDownload } from '../shareDownload.ts';
-import { searchShareOf } from '../searchSharePayload.ts';
+import { searchSharePayload, searchShareOf } from '../searchSharePayload.ts';
+import { resolutionShareParts } from '../searchShareRequest.ts';
 import {
     createVersionShare,
     readVersionShareRequest,
     type VersionShareDeps,
 } from '../versionShare.ts';
+import { fixtures } from './fixtures/index.ts';
+import * as step4 from './fixtures/step4SharePayload.ts';
 
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
 const NEW_SPEC = 'spec_fedcba9876543210fedcba9876543210';
 const CV = 'cv_0123456789abcdef0123456789abcdef';
 const DEFINITION = { identity_version: 2, family: 'oda', shape: { measure: 'Amount' } };
+// The v1 answer to the shared question: a recorded resolve body's definite
+// parts, as the v1 page shares them.
+const V1_PARTS = resolutionShareParts(normalizeResponse(fixtures['definite-rank-operation']));
 
 const deps = () => {
     const calls: string[] = [];
@@ -45,6 +52,11 @@ const deps = () => {
             calls.push(`define ${dataset}`);
 
             return dataset === NEW_SPEC ? DEFINITION : null;
+        },
+        resolveV1: async (query) => {
+            calls.push(`v1 ${query}`);
+
+            return V1_PARTS;
         },
         makeShare: async (body) => {
             stored = body;
@@ -105,7 +117,7 @@ test('a live share stores the dataset id and cv_ route 8 answers, read once per 
         made,
     );
 
-    assert.deepEqual(calls, [`request ${SPEC}`, `define ${NEW_SPEC}`]);
+    assert.deepEqual(calls.toSorted(), [`define ${NEW_SPEC}`, `request ${SPEC}`, 'v1 aid']);
 
     const share = searchShareOf(record(stored()!));
 
@@ -149,7 +161,7 @@ test('a snapshot share keeps the version, and its download reads that version', 
         made,
     );
 
-    assert.deepEqual(calls, [`keep ${SPEC}`, `define ${NEW_SPEC}`]);
+    assert.deepEqual(calls.toSorted(), [`define ${NEW_SPEC}`, `keep ${SPEC}`, 'v1 aid']);
 
     const share = searchShareOf(record(stored()!))!;
     const target = selectShareDownload({ share, query: new URLSearchParams() });
@@ -175,3 +187,39 @@ test('a dataset with no stored definition stores no share, so no part has a null
     );
     assert.equal(stored(), null);
 });
+
+// A site rolled back to the step 4 release reads a v2 answer's share with
+// that release's reader, which knows only `parts`: it opens the v1 answer
+// to the question, exactly as it opens a live share the v1 page made of
+// that answer. The reader since opens the v2 parts, and holds the v1 ones
+// for the v1 page.
+for (const mode of ['live', 'snapshot'] as const) {
+    test(`the step 4 release opens a ${mode} v2 share as the v1 page's live share of its question`, async () => {
+        const { made, stored } = deps();
+
+        await createVersionShare(
+            { mode, query: 'aid', parts: [{ partIndex: 0, dataset: SPEC, question: 'aid' }] },
+            made,
+        );
+
+        const written = record(stored()!);
+        const v1Share = record({
+            latest: true,
+            payload: searchSharePayload(
+                'aid',
+                V1_PARTS.map((part) => ({ part, captured: null })),
+            ),
+        });
+        const opened = step4.searchShareOf(written);
+
+        assert.ok(V1_PARTS.length > 0);
+        assert.deepEqual(opened?.refs, step4.searchShareOf(v1Share)?.refs);
+        assert.equal(opened?.refs[0]?.specId, V1_PARTS[0]!.specId);
+        assert.notEqual(opened?.refs[0]?.identity, DEFINITION);
+
+        const share = searchShareOf(written)!;
+
+        assert.equal(share.refs[0]?.specId, NEW_SPEC);
+        assert.deepEqual(share.v1Refs, searchShareOf(v1Share)?.refs);
+    });
+}

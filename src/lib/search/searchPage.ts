@@ -9,8 +9,8 @@
  * - a share made on the v1 page replays on the v1 page;
  * - a v2 answer's share (`identityVersion: 2`) opens on the v2 page, which
  *   reads it on the `/v2` version path. With V2_VERSIONS_ENABLED off that
- *   path is closed, and the v1 page, which never replays a v2 share
- *   (fetchSearchShare), opens it as no share.
+ *   path is closed, and the v1 page replays the v1 answer to the share's
+ *   question that it holds (fetchSearchShare, versionShare.ts).
  *
  * Anything else follows the switch.
  *

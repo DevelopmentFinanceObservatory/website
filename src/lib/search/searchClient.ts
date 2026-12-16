@@ -1280,12 +1280,31 @@ export async function fetchSearchShare(
     try {
         const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { signal });
         const shared = res.ok
-            ? ((await res.json()) as OpenedSearchShare & { identityVersion?: number })
+            ? ((await res.json()) as OpenedSearchShare & {
+                  identityVersion?: number;
+                  v1Refs?: OpenedSearchShare['refs'];
+              })
             : null;
 
+        if (shared?.identityVersion !== 2) {
+            return shared;
+        }
+
         // A v2 answer's share names identity version 2 datasets, which no v1
-        // replay takes, so the v1 page opens it as no share (searchPageFor).
-        return shared?.identityVersion === 2 ? null : shared;
+        // replay takes. The v1 page replays the v1 answer to its question
+        // that the share holds beside them (versionShare.ts), and a share
+        // that holds none opens as no share.
+        const { v1Refs } = shared;
+
+        return v1Refs?.length
+            ? {
+                  id: shared.id,
+                  mode: shared.mode,
+                  query: shared.query,
+                  createdAt: shared.createdAt,
+                  refs: v1Refs,
+              }
+            : null;
     } catch {
         return null;
     }
