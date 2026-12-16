@@ -182,6 +182,11 @@ export type PartyTotals = 'kept' | 'left_out';
 /** The members of a definition an edit sets. */
 export type DefinitionSet = {
     shape?: DefinitionShape;
+    /** Constraint slots to bind, by property id, each to one code, which
+     *  takes in its descendants; every other slot of the base's shape stays.
+     *  Route 7 gives each constraint-slot item the edit that sets its code
+     *  here. */
+    slots?: Record<string, NodeId>;
     roles?: DefinitionRoles;
     open_roles?: string[];
     window?: DefinitionWindow;

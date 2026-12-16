@@ -523,6 +523,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         schemas.DefinitionSet,
         {
             shape: true,
+            slots: true,
             roles: true,
             open_roles: true,
             window: true,
