@@ -10,8 +10,10 @@
  *   once it is in, and reads again after a failure.
  * - `more()` reads the next page and appends its items.
  *
- * A new dataset, role or currency starts over at `idle`. A read that answers
- * after it changed is dropped.
+ * A new dataset, role or currency, or a new `options` (useSearchRunV2 makes
+ * one per run), starts over at `idle`, so a picker read in one run, an empty
+ * one included, is read again in the next. A read that answers after it
+ * changed is dropped.
  */
 
 import { useCallback, useRef, useState } from 'react';
@@ -47,6 +49,21 @@ const IDLE: OptionPickerState = {
     failure: null,
 };
 
+// A number per `options` function, so the picker's key changes with it.
+const readerIds = new WeakMap<ReadOptions, number>();
+let lastReaderId = 0;
+
+const readerId = (options: ReadOptions): number => {
+    let id = readerIds.get(options);
+
+    if (id === undefined) {
+        id = ++lastReaderId;
+        readerIds.set(options, id);
+    }
+
+    return id;
+};
+
 const appended = (items: OptionItem[], page: OptionPage): OptionItem[] => {
     const seen = new Set(items.map((item) => item.id));
 
@@ -64,7 +81,7 @@ export const useOptionPicker = ({
     role: string;
     currency?: string;
 }) => {
-    const key = JSON.stringify([dataset, role, currency ?? null]);
+    const key = JSON.stringify([readerId(options), dataset, role, currency ?? null]);
     const [held, setHeld] = useState<Held>({ key, ...IDLE });
     // The read whose answer counts, per key; an older one's is dropped.
     const reads = useRef(0);

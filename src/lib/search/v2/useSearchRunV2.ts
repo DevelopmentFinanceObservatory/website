@@ -17,8 +17,11 @@
  *   index aborts the first.
  * - `options(dataset, role, pageToken?, currency?)` reads a page of a role's
  *   options (route 7), `currency` naming whose base years `base_year`
- *   lists, once per dataset, role, currency and page for the life of the
- *   hook, only when asked.
+ *   lists, once per dataset, role, currency and page within a run, only
+ *   when asked. A page route 7 answers `no-store`, cut short by a read that
+ *   did not finish, is read again next time, and a new run or a reset reads
+ *   every page afresh. Each run's `options` is a new function, so a picker
+ *   keyed on it (useOptionPicker) starts over with the run.
  * - `preview(dataset)` reads the first page of a dataset's rows into
  *   `previews`, only when asked: route 8 for the stored version, waiting
  *   PREVIEW_WAIT_SECONDS and following no build job, then route 11, all
@@ -40,7 +43,7 @@ import {
     DatasetsRequestError,
     postEdit,
     PreviewPendingError,
-    readOptions,
+    readOptionsPage,
     readRows,
     requestPreviewVersion,
 } from './datasets.ts';
@@ -135,7 +138,8 @@ export const useSearchRunV2 = ({
     const partOps = useRef(new Map<number, { op: number; controller: AbortController }>());
     // The datasets this run has asked a preview of.
     const previewed = useRef(new Set<SpecId>());
-    const optionPages = useRef(new Map<string, Promise<OptionPage>>());
+    // Route 7's pages read in this run; a new run or a reset starts empty.
+    const [optionPages, setOptionPages] = useState(() => new Map<string, Promise<OptionPage>>());
 
     useEffect(
         () => () => {
@@ -166,6 +170,7 @@ export const useSearchRunV2 = ({
 
             partOps.current.clear();
             previewed.current = new Set();
+            setOptionPages(new Map());
 
             const controller = new AbortController();
             const op = runOp.current + 1;
@@ -379,21 +384,28 @@ export const useSearchRunV2 = ({
             currency?: string,
         ): Promise<OptionPage> => {
             const key = JSON.stringify([datasetId, role, currency ?? null, pageToken ?? null]);
-            const cached = optionPages.current.get(key);
+            const cached = optionPages.get(key);
 
             if (cached) {
                 return cached;
             }
 
-            const page = readOptions(datasetId, role, pageToken, { currency });
+            const read = readOptionsPage(datasetId, role, pageToken, { currency });
+            const page = read.then(({ page }) => page);
 
-            optionPages.current.set(key, page);
-            // A failed read is asked again next time.
-            page.catch(() => optionPages.current.delete(key));
+            optionPages.set(key, page);
+            // A failed read, or a page cut short (no-store), is asked again
+            // next time.
+            read.then(
+                ({ complete }) => {
+                    if (!complete) optionPages.delete(key);
+                },
+                () => optionPages.delete(key),
+            );
 
             return page;
         },
-        [],
+        [optionPages],
     );
 
     const reset = useCallback(() => {
@@ -405,6 +417,7 @@ export const useSearchRunV2 = ({
 
         partOps.current.clear();
         previewed.current = new Set();
+        setOptionPages(new Map());
         runController.current = null;
         runOp.current += 1;
         setState(IDLE_RUN);

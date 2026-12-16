@@ -174,24 +174,34 @@ export const optionsHref = (
     return `${DATASETS_PATH}/${encodeURIComponent(dataset)}/options?${query}`;
 };
 
+type OptionsReadOptions = DatasetsRequestOptions & { currency?: string };
+
 /** Route 7: one page of `role`'s options of `dataset`, of `currency`'s
  *  base years for `role=base_year`. */
 export const readOptions = async (
     dataset: SpecId,
     role: string,
     pageToken: string | undefined,
-    {
-        signal,
-        fetchImpl = defaultFetch,
-        currency,
-    }: DatasetsRequestOptions & { currency?: string } = {},
-): Promise<OptionPage> => {
+    options: OptionsReadOptions = {},
+): Promise<OptionPage> => (await readOptionsPage(dataset, role, pageToken, options)).page;
+
+/** Route 7's page, as readOptions reads it, and whether it is `complete`:
+ *  false for a page route 7 answers `Cache-Control: no-store`, one cut
+ *  short by a read that did not finish, which a later read may answer in
+ *  full, so the page is not kept. */
+export const readOptionsPage = async (
+    dataset: SpecId,
+    role: string,
+    pageToken: string | undefined,
+    { signal, fetchImpl = defaultFetch, currency }: OptionsReadOptions = {},
+): Promise<{ page: OptionPage; complete: boolean }> => {
     const response = await fetchImpl(
         `${SEARCH_BASE}${optionsHref(dataset, role, pageToken, currency)}`,
         { signal },
     );
+    const page = await readJson(response, 'The options read', isOptionPage, signal);
 
-    return readJson(response, 'The options read', isOptionPage, signal);
+    return { page, complete: !/no-store/i.test(response.headers.get('cache-control') ?? '') };
 };
 
 /** The most rows route 11 returns in one page. */

@@ -607,6 +607,38 @@ test('options reads route 7 once per dataset, role and page, and only when asked
     hook.unmount();
 });
 
+test('options keeps a page only while it is whole, and only for the run that read it', async () => {
+    let cut = true;
+    const sent = scriptFetch(() =>
+        cut
+            ? new Response(JSON.stringify({ items: [] }), {
+                  headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+              })
+            : json({ items: [{ id: 'country/KEN', label: 'Kenya' }] }),
+    );
+    const hook = renderHook(() => useSearchRunV2());
+    const first = hook.result().options;
+
+    // A page cut short (no-store) is read again; a whole one is kept.
+    assert.deepEqual((await first('spec_a', 'recipient')).items, []);
+    await hook.settle();
+    cut = false;
+    assert.equal((await first('spec_a', 'recipient')).items.length, 1);
+    await hook.settle();
+    await first('spec_a', 'recipient');
+    assert.equal(sent.length, 2);
+
+    // A reset starts a fresh set of reads, under a new options function.
+    hook.result().reset();
+    await hook.settle();
+    const second = hook.result().options;
+
+    assert.notEqual(second, first);
+    await second('spec_a', 'recipient');
+    assert.equal(sent.length, 3);
+    hook.unmount();
+});
+
 // ---------------------------------------------------------------------------
 // Role pickers
 // ---------------------------------------------------------------------------
