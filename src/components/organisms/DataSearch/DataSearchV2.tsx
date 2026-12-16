@@ -461,6 +461,14 @@ const DataSearchV2 = ({
                                                 Share
                                             </Button>
                                         )}
+                                        {/* A definite answer hands its datasets to Studio, as
+                                            the v1 panel's Studio button does; a route that
+                                            offers Studio shows its own card instead. */}
+                                        {sharedParts.length > 0 && onStudio && (
+                                            <Button variant="outline" onClick={onStudio}>
+                                                Studio
+                                            </Button>
+                                        )}
                                         <Button variant="outline" onClick={startNew}>
                                             Start New
                                         </Button>
