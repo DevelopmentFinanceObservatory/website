@@ -130,6 +130,39 @@ test('resolveChoices keeps a remembered format only where the answer renders it'
     assert.deepEqual([unanswered.format, unanswered.bundle], ['xlsx', true]);
 });
 
+test('on the version path, Excel or Parquet with the bundle ticked downloads alone, and the button says so', () => {
+    const rows = [
+        { format: 'csv' as const, label: 'Download CSV (zip)', unavailable: false },
+        { format: 'xlsx' as const, label: 'Download Excel', unavailable: true },
+        { format: 'parquet' as const, label: 'Download Parquet', unavailable: true },
+    ];
+
+    for (const { format, label, unavailable } of rows) {
+        const resolved = resolveChoices({ format, bundle: true, enrichment: [] }, null, {
+            versions: true,
+        });
+        const formatLabel = resolved.formats.find((entry) => entry.id === format)!.label;
+
+        assert.equal(resolved.bundle, !unavailable, format);
+        assert.equal(resolved.bundleUnavailable, unavailable, format);
+        assert.equal(
+            downloadButtonLabel({
+                formatLabel,
+                bundleOffered: resolved.bundleOffered,
+                bundle: true,
+                downloading: false,
+                progress: null,
+            }),
+            label,
+        );
+    }
+
+    // Off the version path a mint bundles every format, as before.
+    const minted = resolveChoices({ format: 'xlsx', bundle: true, enrichment: [] }, null);
+
+    assert.deepEqual([minted.bundle, minted.bundleUnavailable], [true, false]);
+});
+
 test('choicesNeedOptions waits for the options document only when a choice depends on it', () => {
     assert.equal(choicesNeedOptions(DEFAULT_DOWNLOAD_CHOICES), false);
     assert.equal(choicesNeedOptions({ ...DEFAULT_DOWNLOAD_CHOICES, format: 'xlsx' }), true);

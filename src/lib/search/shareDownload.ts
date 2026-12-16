@@ -53,7 +53,7 @@ import {
     VERSION_SHAPE,
     type VersionLinkDocument,
 } from './versionLink.ts';
-import type { VersionFile } from './versionRequest.ts';
+import { fileFor, type VersionFile } from './versionRequest.ts';
 
 export type ShareDownload =
     | { kind: 'live'; specId: string; rendering: FileRendering; path: string }
@@ -596,12 +596,13 @@ const NO_VERSION = 'No such version.';
  * Serves a snapshot part captured on the `/v2` version path: reads the
  * version's facts (route 10), takes the file whose `sha256:<sha256>` is the
  * part's stored `artifactDigest` (the CSV its capture kept, see
- * captureVersion), and reads that file's link (route 11) without following
- * it, answering its 302 to storage as a 302. The digest alone picks the
- * file, so the link serves the bytes captured whatever else the version
- * comes to store, a bundle written later included. A file not written yet
- * (route 11's 503 `file_pending`, or a facts entry marked pending) answers
- * 503 with route 11's `Retry-After`, else BUSY_RETRY_AFTER_S. A withdrawn,
+ * captureVersion) through fileFor, and reads that file's link (route 11)
+ * without following it, answering its 302 to storage as a 302. The digest
+ * alone picks the file, so the link serves the bytes captured whatever else
+ * the version comes to store, a bundle written later included. A file not
+ * written yet (a facts entry fileFor finds pending, or route 11's 503
+ * `file_pending`) answers 503 with the entry's `ready_in` or route 11's
+ * `Retry-After`, else BUSY_RETRY_AFTER_S. A withdrawn,
  * expired or unknown version is not found. Facts that list no file under the
  * digest, and any other failure, answer 502.
  */
@@ -653,21 +654,19 @@ export const serveVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    const file = Object.values(facts.files ?? {}).find(
-        ({ sha256 }) => !!sha256 && `sha256:${sha256}` === artifactDigest,
-    );
+    const found = fileFor({ digest: artifactDigest }, facts);
 
-    if (!file?.href) {
+    if (found.kind === 'absent') {
         log('the version facts list no file under the stored digest', { digest: artifactDigest });
 
         return reply(502, NOT_PREPARED);
     }
 
-    if (file.state === 'pending') {
-        return reply(503, FILE_PENDING, BUSY_RETRY_AFTER_S);
+    if (found.kind === 'pending') {
+        return reply(503, FILE_PENDING, found.retryAfter);
     }
 
-    const dataRes = await read(file.href, { redirect: 'manual' });
+    const dataRes = await read(found.file.href, { redirect: 'manual' });
     const location = dataRes?.headers.get('location');
 
     if (dataRes && dataRes.status >= 300 && dataRes.status < 400 && location) {

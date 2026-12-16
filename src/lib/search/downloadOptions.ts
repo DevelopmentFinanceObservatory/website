@@ -20,6 +20,7 @@ import {
     type DatasetOutputOptions,
 } from './searchClient.ts';
 import { type OperationProgress, operationProgressText } from './operationPoll.ts';
+import { BUNDLE_FORMAT } from './versionRequest.ts';
 
 export type DownloadChoices = {
     format: DatasetFormat;
@@ -191,21 +192,29 @@ export const downloadAriaLabel = ({ name, ...choices }: ButtonChoices & { name: 
  * The remembered choices narrowed to what this answer offers: a format it
  * renders (its first one when the remembered format is not), the bundle only
  * where offered, and the mint's extra columns. Without an options document
- * every format and the bundle count as offered.
+ * every format and the bundle count as offered. On the `/v2` version path
+ * (`versions`) the version's one bundle is built from BUNDLE_FORMAT, so any
+ * other format is served alone: the bundle is then not offered, and
+ * `bundleUnavailable` says the sheet shows its switch as unavailable.
  */
 export const resolveChoices = (
     choices: DownloadChoices,
     options: DatasetOutputOptions | null | undefined,
+    { versions = false }: { versions?: boolean } = {},
 ) => {
     const formats = formatChoicesFor(options);
-    const bundleOffered = (options?.bundle?.state ?? 'available') === 'available';
+    const format = formats.some((entry) => entry.id === choices.format)
+        ? choices.format
+        : (formats[0]?.id ?? choices.format);
+    const bundleExists = (options?.bundle?.state ?? 'available') === 'available';
+    const bundleUnavailable = bundleExists && versions && format !== BUNDLE_FORMAT;
+    const bundleOffered = bundleExists && !bundleUnavailable;
 
     return {
         formats,
-        format: formats.some((entry) => entry.id === choices.format)
-            ? choices.format
-            : (formats[0]?.id ?? choices.format),
+        format,
         bundleOffered,
+        bundleUnavailable,
         bundle: choices.bundle && bundleOffered,
         columns: mintColumns(choices.enrichment, options),
     };

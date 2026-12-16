@@ -41,28 +41,78 @@ export type VersionFile = {
 /** The members of a version's facts this module reads. */
 type VersionFacts = { id: string; dataset?: string; files?: Record<string, VersionFile> };
 
-/** The download a version request ends in: the version, the file chosen,
- *  and whether that file is the bundle. */
+/** The format a version's one bundle is built from: the bundle zips this
+ *  format's file with the README, sources and citation, so only a download
+ *  of this format can arrive as the bundle. */
+export const BUNDLE_FORMAT = 'csv';
+
+/** Which file of a version a download wants: the viewer's format and bundle
+ *  choice, or the `sha256:<hex>` digest of a file captured earlier. */
+export type FileChoice = { format: string; bundle: boolean } | { digest: string };
+
+/** A file of a version as `fileFor` finds it, under `name`, its key in the
+ *  facts' `files`: `ready` with a data link, `pending` while it is being
+ *  written (`retryAfter` in seconds, a `Retry-After` value), or `absent`
+ *  when the version lists no such file and never will. An absent file
+ *  found by digest is named by the digest. */
+export type FileState =
+    | { kind: 'ready'; name: string; file: VersionFile }
+    | { kind: 'pending'; name: string; retryAfter: string }
+    | { kind: 'absent'; name: string };
+
+/** The download a version request ends in: the version, and the file served
+ *  under its `name` in the facts' `files` (`bundle`, or a format). */
 export type VersionDownload = {
     version: string;
     dataset: string | null;
+    name: string;
     file: VersionFile;
-    bundled: boolean;
 };
 
-const download = (
-    facts: VersionFacts,
-    choice: { format: string; bundle: boolean },
-    version: string,
-): VersionDownload => {
-    const file = chosenFile(facts.files, choice);
+/** How long a pending file's refusal asks the viewer to wait, in seconds,
+ *  when its facts entry gives no `ready_in`: the share download's own wait
+ *  (BUSY_RETRY_AFTER_S in shareDownload.ts). */
+const FILE_PENDING_RETRY_AFTER_S = 30;
 
-    return {
-        version,
-        dataset: facts.dataset ?? null,
-        file,
-        bundled: file === facts.files?.['bundle'],
-    };
+/** The key in a version's `files` a format and bundle choice is served from:
+ *  `bundle` for BUNDLE_FORMAT with the bundle chosen, else the format alone,
+ *  since the version's one bundle holds no other format. */
+export const servedName = ({ format, bundle }: { format: string; bundle: boolean }): string =>
+    bundle && format === BUNDLE_FORMAT ? 'bundle' : format;
+
+/**
+ * The one reader of a version's `files`: the file `choice` names, and its
+ * state. A format and bundle choice names its key by `servedName`; a digest
+ * names the file whose `sha256` it is, so a captured file is served whatever
+ * else the version comes to store. A listed entry marked pending, or one
+ * without a data link, is `pending`, waiting its `ready_in`, else
+ * FILE_PENDING_RETRY_AFTER_S. No other file stands in for the one chosen.
+ */
+export const fileFor = (
+    choice: FileChoice,
+    facts: { files?: Record<string, VersionFile> } | null | undefined,
+): FileState => {
+    const files = facts?.files ?? {};
+    const [name, file] =
+        'digest' in choice
+            ? (Object.entries(files).find(
+                  ([, entry]) => !!entry.sha256 && `sha256:${entry.sha256}` === choice.digest,
+              ) ?? [choice.digest, undefined])
+            : [servedName(choice), files[servedName(choice)]];
+
+    if (!file) {
+        return { kind: 'absent', name };
+    }
+
+    if (!file.href || file.state === 'pending') {
+        return {
+            kind: 'pending',
+            name,
+            retryAfter: String(file.ready_in ?? FILE_PENDING_RETRY_AFTER_S),
+        };
+    }
+
+    return { kind: 'ready', name, file };
 };
 
 /** A refusal on the version path: the problem's `code`, `status` and
@@ -86,36 +136,34 @@ const refusal = (body: unknown, status: number): VersionPathError => {
     });
 };
 
-/** How long a pending file's refusal asks the viewer to wait, in seconds,
- *  when its facts entry gives no `ready_in`: the share download's own wait
- *  (BUSY_RETRY_AFTER_S in shareDownload.ts). */
-const FILE_PENDING_RETRY_AFTER_S = 30;
+/** The download of the file `choice` names, or its refusal: a pending file
+ *  503 with the contract's `file_pending` cause and its `retryAfter`, and a
+ *  file the version does not list 422 `format_unavailable`, with nothing to
+ *  wait for. */
+const download = (
+    facts: VersionFacts,
+    choice: { format: string; bundle: boolean },
+    version: string,
+): VersionDownload => {
+    const found = fileFor(choice, facts);
 
-/** The file the viewer's choices name among those the version stores: the
- *  bundle when the bundle is chosen, else the chosen format. A version that
- *  lists no such file, or lists it still pending, is refused with status 503,
- *  the contract's `file_pending` cause as the code, and `retryAfter` from
- *  the entry's `ready_in`, else FILE_PENDING_RETRY_AFTER_S. No other file
- *  stands in for the one chosen. */
-export const chosenFile = (
-    files: Record<string, VersionFile> | undefined,
-    { format, bundle }: { format: string; bundle: boolean },
-): VersionFile => {
-    const name = bundle ? 'bundle' : format;
-    const file = files?.[name];
-
-    if (!file?.href || file.state === 'pending') {
-        const retryAfter = String(file?.ready_in ?? FILE_PENDING_RETRY_AFTER_S);
-
+    if (found.kind === 'pending') {
         throw Object.assign(
             new Error(
-                `This version's ${name} file is not ready yet. Try again in ${retryAfter} seconds.`,
+                `This version's ${found.name} file is not ready yet. Try again in ${found.retryAfter} seconds.`,
             ),
-            { status: 503, code: 'file_pending', retryAfter },
+            { status: 503, code: 'file_pending', retryAfter: found.retryAfter },
         ) satisfies VersionPathError;
     }
 
-    return file;
+    if (found.kind === 'absent') {
+        throw Object.assign(
+            new Error(`This version has no ${found.name} file. Choose another format.`),
+            { status: 422, code: 'format_unavailable' },
+        ) satisfies VersionPathError;
+    }
+
+    return { version, dataset: facts.dataset ?? null, name: found.name, file: found.file };
 };
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -156,7 +204,7 @@ const reportProgress = (job: Job, onProgress: RequestVersionOptions['onProgress'
 
 /**
  * Requests the latest version of dataset `specId` and resolves to the file
- * the viewer chose of it (`chosenFile`). A refusal at any step throws a
+ * the viewer chose of it (`fileFor`). A refusal at any step throws a
  * `VersionPathError`, and an abort of `signal` an `AbortError`.
  */
 export async function requestVersionFile(

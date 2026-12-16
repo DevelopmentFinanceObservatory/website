@@ -239,7 +239,7 @@ export const useDatasetDownload = ({
     const outputOptions = optionsDocument?.output_options;
     // Derived instead of synced into state: the options document can arrive
     // after the viewer has picked, and a format it lacks must not survive it.
-    const resolved = resolveChoices(choices, outputOptions);
+    const resolved = resolveChoices(choices, outputOptions, { versions });
     const renderingKeyOf = ({ format, bundle, columns }: ReturnType<typeof resolveChoices>) =>
         JSON.stringify([specId, format, bundle, columns ?? null]);
     const renderingKey = renderingKeyOf(resolved);
@@ -265,9 +265,11 @@ export const useDatasetDownload = ({
             // The /v2 path: the version request, its job when the build
             // outlasts the wait, and the file the version's facts list. The
             // version keeps by its own retention, so nothing is pinned here.
+            // The event records the file served: the bundle only when the
+            // facts' `bundle` file is the one opened.
             if (versions) {
-                const { format, bundle } = resolveChoices(choices, undefined);
-                const { file, bundled } = await requestVersionFile(
+                const { format, bundle } = resolveChoices(choices, undefined, { versions });
+                const { name, file } = await requestVersionFile(
                     specId,
                     { format, bundle },
                     {
@@ -290,7 +292,7 @@ export const useDatasetDownload = ({
                 }
 
                 window.location.assign(artifactHref(file.href));
-                downloaded?.({ specId, format, bundle: bundled });
+                downloaded?.({ specId, format, bundle: name === 'bundle' });
 
                 return;
             }
@@ -412,6 +414,7 @@ export const useDatasetDownload = ({
         format: resolved.format,
         setFormat: (format: DatasetFormat) => writeChoices({ format }),
         bundleOffered: resolved.bundleOffered,
+        bundleUnavailable: resolved.bundleUnavailable,
         bundle: choices.bundle,
         toggleBundle: () => writeChoices({ bundle: !choices.bundle }),
         // The extras this answer offers, by the column they join onto.

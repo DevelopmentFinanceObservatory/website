@@ -21,7 +21,7 @@ process.env.TRUSTED_PROXY_HOPS = '0';
 const { accessDeps } = await import('../../proxy/forward.ts');
 const { NextRequest } = await import('next/server.js');
 const V2 = await import('../../../app/v2/[[...path]]/route.ts');
-const { chosenFile, requestVersionFile } = await import('../versionRequest.ts');
+const { fileFor, requestVersionFile } = await import('../versionRequest.ts');
 
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
 const CV = 'cv_0123456789abcdef0123456789abcdef';
@@ -39,6 +39,8 @@ const files = (state?: 'stored' | 'pending') => ({
 let mode: 'build' | 'stored' | 'refused' = 'build';
 let jobOutcome: 'succeeded' | 'failed' = 'succeeded';
 let jobReads = 0;
+// The files a stored version's facts list (route 8's 200).
+let storedFiles: Record<string, unknown> = files('stored');
 const seen: { method: string; url: string; headers: IncomingHttpHeaders; body: string }[] = [];
 
 const upstream = createServer((req, res) => {
@@ -61,7 +63,7 @@ const upstream = createServer((req, res) => {
             if (mode === 'stored') {
                 return json(
                     200,
-                    { id: CV, dataset: SPEC, files: files('stored') },
+                    { id: CV, dataset: SPEC, files: storedFiles },
                     { 'content-location': VERSION },
                 );
             }
@@ -146,6 +148,7 @@ const fresh = () => {
     jobReads = 0;
     mode = 'build';
     jobOutcome = 'succeeded';
+    storedFiles = files('stored');
 };
 
 const noSleep = async () => {};
@@ -167,8 +170,8 @@ test('a download requests the version, follows its job to the facts, and the fil
     assert.deepEqual(download, {
         version: CV,
         dataset: SPEC,
+        name: 'csv',
         file: { href: `${VERSION}/data?format=csv`, bytes: 42 },
-        bundled: false,
     });
     assert.deepEqual(
         seen.map(({ method, url }) => [method, url]),
@@ -233,39 +236,120 @@ test('a refused version request and a failed job throw the problem code', async 
     );
 });
 
-test('chosenFile: the bundle when chosen and stored, else the format chosen', () => {
-    const bundled = { ...files(), bundle: { href: `${VERSION}/data?format=bundle` } };
+test('fileFor names the bundle only for CSV with the bundle chosen, else the chosen format', () => {
+    const all = {
+        files: {
+            ...files(),
+            xlsx: { href: `${VERSION}/data?format=xlsx` },
+            bundle: { href: `${VERSION}/data?format=bundle` },
+        },
+    };
+    const rows = [
+        { choice: { format: 'csv', bundle: true }, name: 'bundle' },
+        { choice: { format: 'csv', bundle: false }, name: 'csv' },
+        { choice: { format: 'xlsx', bundle: true }, name: 'xlsx' },
+        { choice: { format: 'parquet', bundle: true }, name: 'parquet' },
+    ];
 
-    assert.equal(
-        chosenFile(bundled, { format: 'csv', bundle: true }).href,
-        `${VERSION}/data?format=bundle`,
-    );
-    assert.equal(
-        chosenFile(bundled, { format: 'parquet', bundle: false }).href,
-        `${VERSION}/data?format=parquet`,
-    );
+    for (const { choice, name } of rows) {
+        const found = fileFor(choice, all);
+
+        assert.equal(found.kind, 'ready', name);
+        assert.equal(found.name, name);
+        assert.equal(found.kind === 'ready' && found.file.href, `${VERSION}/data?format=${name}`);
+    }
 });
 
-test('chosenFile: a chosen file pending or unlisted refuses 503 file_pending, never another file', () => {
-    const pendingBundle = {
-        ...files(),
-        bundle: { href: `${VERSION}/data?format=bundle`, state: 'pending' as const, ready_in: 12 },
+test('fileFor by digest finds the file captured under it, and nothing else', () => {
+    const facts = {
+        files: {
+            csv: { href: `${VERSION}/data?format=csv`, sha256: 'aa' },
+            bundle: { href: `${VERSION}/data?format=bundle`, sha256: 'bb' },
+        },
     };
 
-    assert.throws(() => chosenFile(pendingBundle, { format: 'csv', bundle: true }), {
-        status: 503,
-        code: 'file_pending',
+    assert.deepEqual(fileFor({ digest: 'sha256:aa' }, facts), {
+        kind: 'ready',
+        name: 'csv',
+        file: facts.files.csv,
+    });
+    assert.deepEqual(fileFor({ digest: 'sha256:cc' }, facts), {
+        kind: 'absent',
+        name: 'sha256:cc',
+    });
+});
+
+test('fileFor answers pending for a listed file not written, and absent for an unlisted one', () => {
+    const pendingBundle = {
+        files: {
+            ...files(),
+            bundle: {
+                href: `${VERSION}/data?format=bundle`,
+                state: 'pending' as const,
+                ready_in: 12,
+            },
+        },
+    };
+
+    assert.deepEqual(fileFor({ format: 'csv', bundle: true }, pendingBundle), {
+        kind: 'pending',
+        name: 'bundle',
         retryAfter: '12',
     });
-    assert.throws(() => chosenFile(files(), { format: 'csv', bundle: true }), {
-        status: 503,
-        code: 'file_pending',
+    assert.deepEqual(fileFor({ format: 'csv', bundle: false }, { files: files('pending') }), {
+        kind: 'pending',
+        name: 'csv',
         retryAfter: '30',
     });
-    assert.throws(() => chosenFile(files(), { format: 'xlsx', bundle: false }), {
-        code: 'file_pending',
+    assert.deepEqual(fileFor({ format: 'csv', bundle: true }, { files: files() }), {
+        kind: 'absent',
+        name: 'bundle',
     });
-    assert.throws(() => chosenFile(files('pending'), { format: 'csv', bundle: false }), {
-        code: 'file_pending',
+    assert.deepEqual(fileFor({ format: 'xlsx', bundle: false }, { files: files() }), {
+        kind: 'absent',
+        name: 'xlsx',
     });
+});
+
+test('a download of Excel with the bundle ticked serves the Excel file, named xlsx', async () => {
+    fresh();
+    mode = 'stored';
+    storedFiles = { ...files('stored'), xlsx: { href: `${VERSION}/data?format=xlsx` } };
+
+    const download = await requestVersionFile(
+        SPEC,
+        { format: 'xlsx', bundle: true },
+        { fetchImpl: throughGateway, sleep: noSleep },
+    );
+
+    assert.equal(download.name, 'xlsx');
+    assert.equal(download.file.href, `${VERSION}/data?format=xlsx`);
+});
+
+test('a format the version does not list refuses 422 format_unavailable, with no wait; a pending one 503', async () => {
+    fresh();
+    mode = 'stored';
+
+    await assert.rejects(
+        requestVersionFile(
+            SPEC,
+            { format: 'xlsx', bundle: false },
+            { fetchImpl: throughGateway, sleep: noSleep },
+        ),
+        (error: Record<string, unknown>) =>
+            error.status === 422 && error.code === 'format_unavailable' && !('retryAfter' in error),
+    );
+
+    fresh();
+    mode = 'stored';
+    storedFiles = files('pending');
+
+    await assert.rejects(
+        requestVersionFile(
+            SPEC,
+            { format: 'csv', bundle: false },
+            { fetchImpl: throughGateway, sleep: noSleep },
+        ),
+        { status: 503, code: 'file_pending', retryAfter: '30' },
+    );
 });
