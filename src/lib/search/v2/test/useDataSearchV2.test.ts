@@ -279,8 +279,8 @@ test('a Studio offer hands the question over with the accepted trace id and the 
     assert.equal(href.searchParams.get('seed'), 'seeds-1');
     assert.deepEqual(stored, [
         routedAnswer(route).parts.map((part) => ({
-            dataset_id: (part as PartDefinite).dataset.id,
-            operations: [],
+            dataset: (part as PartDefinite).dataset,
+            steps: [],
         })),
     ]);
 

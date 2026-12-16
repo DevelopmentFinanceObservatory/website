@@ -260,6 +260,16 @@ export type ComponentRef = {
     intent: 'follow_up' | 'edit';
 };
 
+/** One definite part's Spec block from a Search API response, as the
+ *  Search API returned it: `definition.spec_id` equals `spec_id`, and the
+ *  block runs to at most 1,048,576 bytes of compact JSON. The harness
+ *  accepts the block's other members too. */
+export type SeedSpec = {
+    spec_id: string;
+    definition: { schema_version: 1; spec_id: string; identity: object };
+    resolved: object;
+};
+
 /** An operation the question asked of a seed's data: the Search API's
  *  `Operation`. */
 export type SeedOperation = {
@@ -269,13 +279,32 @@ export type SeedOperation = {
     target_year?: number | null;
 };
 
-/** A Search result handed to Studio: the id of the dataset the user saw
- *  (`spec_` and 32 lowercase hex digits), and the operations the question
- *  asked of it. The harness refuses a seed with any other member. */
-export type Seed = {
-    dataset_id: string;
+/** A Search result the v1 search page hands to Studio: the Spec the user
+ *  saw, and the operations the question asked of it. */
+export type SpecSeed = {
+    spec: SeedSpec;
     operations: SeedOperation[];
 };
+
+/** A step of a `/v2` Search part as Studio reads it: an operation, with the
+ *  year a forecast projects to as `period`. */
+export type SeedStep = {
+    verb: SeedOperation['verb'];
+    phrase: string;
+    over?: SeedOperation['over'];
+    period?: number | null;
+};
+
+/** A Search result the v2 search page hands to Studio: the part's `dataset`
+ *  and the steps Studio reads, copied from the part. */
+export type DatasetSeed = {
+    dataset: { id: string; href?: string };
+    steps: SeedStep[];
+};
+
+/** A Search result handed to Studio, in the form of the page that wrote it.
+ *  The harness reads both and refuses a seed with any other member. */
+export type Seed = SpecSeed | DatasetSeed;
 
 /** A clicked `ApplyChoiceSuggestion`, echoed whole: the scope choice of a
  *  stored reading, the option it moves to, the conversation turn whose answer
@@ -436,8 +465,9 @@ export type TurnRequest = {
     surface?: 'studio' | 'download' | 'embed';
     component_ref?: ComponentRef | null;
     /** The Search results a "… in Studio" action hands over, one per
-     *  definite part, so 1 to 6. The harness describes each dataset by its
-     *  id and plans from those datasets and their operations. */
+     *  definite part, so 1 to 6. The harness reads a v1 seed's dataset by its
+     *  Spec block's identity and a v2 seed's by its dataset id, and plans
+     *  from those datasets and their operations. */
     seed_spec?: Seed[] | null;
     auto_add?: boolean;
     /** A clicked chip. The turn applies the option to the reading the

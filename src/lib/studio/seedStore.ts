@@ -1,9 +1,8 @@
 /**
- * Seeds on their way from the search page to Studio: each part's dataset id
- * and its operations. The search page writes the seeds to `sessionStorage`
- * under a random token and puts the token in `/studio`'s `seed` parameter,
- * so the URL stays the question's. Studio takes them back once, for the
- * first turn.
+ * Seeds on their way from the search page to Studio. A seed runs to 420 KB,
+ * too large for a URL, so the search page writes the seeds to
+ * `sessionStorage` under a random token and puts the token in `/studio`'s
+ * `seed` parameter. Studio takes them back once, for the first turn.
  *
  * Both sides treat a storage failure (quota, storage disabled, a token with
  * nothing behind it) as no seeds: Studio then opens on the question alone.

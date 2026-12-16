@@ -9,6 +9,7 @@ import test from 'node:test';
 
 import { MAX_PROPS_BYTES } from '../../events/limits.ts';
 import { EVENT_SAMPLE, searchEventName, searchEventProps } from '../searchEvents.ts';
+import { flattenSpec, unflattenSpec } from '../searchClient.ts';
 import { planSentenceText } from '../sentencePlan.ts';
 import {
     handoffEdited,
@@ -26,10 +27,12 @@ import {
     knownPart,
     type Operation,
     type Part,
+    type PartSpec,
     type SentenceToken,
+    type Spec,
 } from '../types.ts';
 import type { AnswerStep, Part as PartV2 } from '../v2/types.ts';
-import { resolution } from './fixtures/resolution.ts';
+import { readable, resolution } from './fixtures/resolution.ts';
 import { fixtures, type FixtureName } from './fixtures/index.ts';
 
 /** The fixture's normalized parts as a settled run holds them. */
@@ -74,20 +77,28 @@ test('handoffQuestion keeps the query when an edited answer has no sentence', ()
     );
 });
 
-test('handoffSeeds hands over the dataset id and the operations of a definite part', () => {
+test('handoffSeeds hands over the wire spec and the operations of a definite part', () => {
     assert.deepEqual(handoffSeeds(hydratedParts('definite-rank-operation')), [
         {
-            dataset_id: wireSpecOf('definite-rank-operation').spec_id,
+            spec: wireSpecOf('definite-rank-operation'),
             operations: [{ verb: 'rank', phrase: 'top 5 donors', over: 'origin' }],
         },
     ]);
+});
+
+test("handoffSeeds hands over a Spec's groups with their node under `ref`, the keys Studio's seed accepts", () => {
+    const [seed] = handoffSeeds(hydratedParts('region-group'));
+
+    assert.deepEqual((seed?.spec.resolved as any).entity_groups, {
+        observationAbout: { ref: 'africa', label: 'Africa', entity_type: 'Continent' },
+    });
 });
 
 test('handoffSeeds skips a part that is not definite', () => {
     const seeds = handoffSeeds(hydratedParts('two-part-ambiguous'));
 
     assert.deepEqual(
-        seeds.map((seed) => seed.dataset_id),
+        seeds.map((seed) => seed.spec.spec_id),
         [wireSpecOf('two-part-ambiguous').spec_id],
     );
 });
@@ -116,43 +127,100 @@ test('handoffSeeds gives a folded part one seed with the operations of both', ()
     );
 });
 
+for (const [name, spec] of [
+    ['with no definition', (read: Spec): PartSpec => ({ ...read, definition: null })],
+    [
+        'the site could not read',
+        (read: Spec): PartSpec => ({ ...read, stat_vars_unreadable: true }),
+    ],
+] as const) {
+    test(`handoffSeeds skips a spec ${name}, which Studio would refuse`, () => {
+        const [part] = hydratedParts('definite-single');
+        const definite = knownPart(part.part);
+
+        assert.ok(definite?.status === 'definite');
+
+        const left: HydratedPart = {
+            ...part,
+            part: { ...definite, spec: spec(readable(definite.spec)) },
+        };
+
+        assert.equal(handoffSeeds([part]).length, 1);
+        assert.deepEqual(handoffSeeds([left]), []);
+    });
+}
+
+test('unflattenSpec keeps the trace flattenSpec also reads as `resolution`', () => {
+    const wire = structuredClone(wireSpecOf('definite-single'));
+
+    wire.resolved.trace = { resolved_entities: [{ ref: 'country/KEN' }] };
+
+    assert.deepEqual(unflattenSpec(readable(flattenSpec(wire))), wire);
+});
+
 const KENYA_ID = `spec_${'a'.repeat(32)}`;
 const GHANA_ID = `spec_${'b'.repeat(32)}`;
 
 const definiteV2 = (id: string, steps?: AnswerStep[]): PartV2 => ({
     index: 0,
     status: 'definite',
-    dataset: { id },
+    dataset: { id, href: `/v2/datasets/${id}` },
     sentence: 'Aid to Kenya',
     ...(steps && { steps }),
 });
 
-test('handoffSeedsV2 hands over each definite part as its dataset id and the steps Studio reads', () => {
+test("handoffSeedsV2 hands over each definite part's dataset and the steps Studio reads", () => {
     const parts: PartV2[] = [
         definiteV2(KENYA_ID, [
             { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
             { verb: 'growth', phrase: 'change since 2015', over: null },
-            // A verb, an axis or a phrase Studio's wire does not take stays out of the seed.
+            // A verb, an axis, a phrase or a period Studio's wire does not take stays out.
             { verb: 'tally', phrase: 'tally them' },
             { verb: 'rank', phrase: 'top regions', over: 'region' },
             { verb: 'rank' },
+            { verb: 'rank', phrase: 'top 3', period: 2030 },
         ]),
         { index: 1, status: 'unsupported', refusal: { code: 'x', action: 'stop' } } as PartV2,
         definiteV2(GHANA_ID),
-        definiteV2(KENYA_ID, [{ verb: 'explain', phrase: 'why did it fall' }]),
+        definiteV2(KENYA_ID, [
+            { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
+            { verb: 'explain', phrase: 'why did it fall' },
+        ]),
     ];
 
     assert.deepEqual(handoffSeedsV2(parts), [
         {
-            dataset_id: KENYA_ID,
-            operations: [
+            dataset: { id: KENYA_ID, href: `/v2/datasets/${KENYA_ID}` },
+            steps: [
                 { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
-                { verb: 'growth', phrase: 'change since 2015' },
+                { verb: 'growth', phrase: 'change since 2015', over: null },
                 { verb: 'explain', phrase: 'why did it fall' },
             ],
         },
-        { dataset_id: GHANA_ID, operations: [] },
+        { dataset: { id: GHANA_ID, href: `/v2/datasets/${GHANA_ID}` }, steps: [] },
     ]);
+});
+
+// The seed of services/harness/tests/wire_fixtures/studio/request-24-turn-seeded-forecast.json
+// in dfo-ai, the form the harness's `Seed` (harness/wire/seed.py) validates.
+const HARNESS_FORECAST_SEED = {
+    dataset: {
+        id: 'spec_3c1a9e27d84b4f0e9a6b52d17c08e4f3',
+        href: '/v2/datasets/spec_3c1a9e27d84b4f0e9a6b52d17c08e4f3',
+    },
+    steps: [{ verb: 'forecast', phrase: 'through 2030', over: 'year', period: 2030 }],
+};
+
+test("handoffSeedsV2 writes a forecast's year as its step's period, the harness's seed form", () => {
+    const [seed, ...rest] = handoffSeedsV2([
+        definiteV2('spec_3c1a9e27d84b4f0e9a6b52d17c08e4f3', [
+            { verb: 'forecast', phrase: 'through 2030', over: 'year', period: 2030 },
+        ]),
+    ]);
+
+    assert.deepEqual(rest, []);
+    assert.deepEqual(seed, HARNESS_FORECAST_SEED);
+    assert.equal(JSON.stringify(seed), JSON.stringify(HARNESS_FORECAST_SEED));
 });
 
 test('handoffTargetV2 carries the seed token when the parts have seeds', () => {
@@ -243,10 +311,9 @@ test('a Studio click after a place and year edit hands over the edited question 
         }),
         query,
     );
-    assert.equal(
-        handoffSeeds(before)[0].dataset_id,
-        wireSpecOf('definite-explain-operation').spec_id,
-    );
+    assert.deepEqual((handoffSeeds(before)[0].spec.definition.identity as any).entities, {
+        observationAbout: ['country/ETH'],
+    });
 
     // The edit's answer replaces every part; the user has an edit on record.
     const edited = resolution(fixtures['definite-explain-edited']);
@@ -257,10 +324,18 @@ test('a Studio click after a place and year edit hands over the edited question 
         sentence: planSentenceText(edited.sentence_plan),
     });
     const [seed, ...rest] = handoffSeeds(after);
+    const { identity } = seed.spec.definition as any;
 
     assert.equal(question, 'Total population in Kenya in 2022, according to 4 sources.');
     assert.deepEqual(rest, []);
-    assert.equal(seed.dataset_id, 'spec_5b64672651da42cf4fd87664c7723c59');
+    assert.deepEqual(identity.entities, { observationAbout: ['country/KEN'] });
+    assert.deepEqual(identity.requested_window, {
+        kind: 'range',
+        start_year: 2022,
+        end_year: 2022,
+    });
+    assert.equal(seed.spec.spec_id, 'spec_5b64672651da42cf4fd87664c7723c59');
+    assert.deepEqual(seed.spec, wireSpecOf('definite-explain-edited'));
     assert.deepEqual(seed.operations, [{ verb: 'explain', phrase: 'why did it fall', over: null }]);
 
     // The click's event describes the same answer.
@@ -295,7 +370,9 @@ test('a Studio click on an opened share saved after an edit hands over the sente
 
     assert.equal(edited, true);
     assert.equal(question, 'Total population in Kenya in 2022, according to 4 sources.');
-    assert.equal(seed.dataset_id, 'spec_5b64672651da42cf4fd87664c7723c59');
+    assert.deepEqual((seed.spec.definition.identity as any).entities, {
+        observationAbout: ['country/KEN'],
+    });
     assert.equal(handoffEdited({ editCount: 0, fromShare: false }), false);
     assert.equal(handoffEdited({ editCount: 1, fromShare: false }), true);
 });
