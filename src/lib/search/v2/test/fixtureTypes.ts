@@ -51,7 +51,7 @@ import worldBankAmbiguousWorldBankAmbiguous from './fixtures/generated/world-ban
 import type { Answer } from '../types.ts';
 
 /** A type with every string literal widened to `string`. */
-type Widened<T> = T extends string
+export type Widened<T> = T extends string
     ? string
     : T extends readonly (infer Item)[]
       ? Widened<Item>[]

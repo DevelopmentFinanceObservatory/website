@@ -76,6 +76,7 @@ import type {
     Warning,
 } from '../types.ts';
 import { generatedAnswers } from './fixtureTypes.ts';
+import { type RecordedExchange, recordedExchanges } from './recordedJourney.ts';
 
 /**
  * The generated v2 fixtures (fixtures/generated) against the v2 contract
@@ -1095,4 +1096,28 @@ test('v2 types: the stream events are the five the contract names, each with its
         ]);
 
     assert.deepEqual(Object.fromEntries(declared), names);
+});
+
+test('recorded slot journey: every request and response passes its contract schema', () => {
+    const schemasOf = (exchange: RecordedExchange): [string | null, string] => {
+        if (exchange.path === '/v2/search/resolve') return ['AnswerRequest', 'Answer'];
+        if (exchange.path.endsWith('/options')) return [null, 'OptionPage'];
+        if (exchange.method === 'POST' && exchange.path === '/v2/datasets') {
+            return ['DatasetCreateRequest', 'Dataset'];
+        }
+        throw new Error(`no schema for ${exchange.method} ${exchange.path}`);
+    };
+    const entries = Object.entries(recordedExchanges);
+
+    assert.ok(entries.length > 0);
+    for (const [name, exchange] of entries) {
+        const [request, response] = schemasOf(exchange);
+
+        if (request) {
+            const validate = validator(request);
+            assert.ok(validate(exchange.body), `${name} request: ${errorsOf(validate)}`);
+        }
+        const validate = validator(response);
+        assert.ok(validate(exchange.response), `${name} response: ${errorsOf(validate)}`);
+    }
 });

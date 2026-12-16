@@ -1,0 +1,1455 @@
+{
+    "source": {
+        "note": "Recorded from dfo-apis's tests/apis/search/v2_identity/test_slot_edit_journey.py (test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7) with DFO_V2_IDENTITY=true: each exchange is the request the test sent and the app's response, as served. Rerecord when the v2 contract changes the option, edit or dataset shapes.",
+        "apis_commit": "00945bd68bbdbe8438bbccbbd06027ea0d71dd6a",
+        "contract_sha256": "b06a888dec792b3fcff6481e71e1867a90a7cb6501fab23ca91a35c90b17bdcf"
+    },
+    "exchanges": {
+        "baseAnswer": {
+            "method": "POST",
+            "path": "/v2/search/resolve",
+            "body": {
+                "base": "spec_a17f0484eb83ceb7359699d228bfe92d"
+            },
+            "status": 200,
+            "response": {
+                "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
+                "question": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                "as_of": "2026-12-16",
+                "status": "definite",
+                "sentence": "United States' gross ODA disbursements to Kenya for health and population policy, programme, and reproductive health, 2015 to 2020. Current US dollars.",
+                "parts": [
+                    {
+                        "index": 0,
+                        "status": "definite",
+                        "question": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                        "dataset": {
+                            "id": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                            "href": "/v2/datasets/spec_a17f0484eb83ceb7359699d228bfe92d"
+                        },
+                        "sentence": "United States' gross ODA disbursements to Kenya for health and population policy, programme, and reproductive health, 2015 to 2020. Current US dollars.",
+                        "tokens": [
+                            {
+                                "kind": "provider",
+                                "text": "United States",
+                                "node": "country/USA",
+                                "origin": "asked",
+                                "about": "origin:",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": "' ",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "measure",
+                                "text": "gross ODA disbursements",
+                                "node": "amount",
+                                "origin": "asked",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": " to ",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "recipient",
+                                "text": "Kenya",
+                                "node": "country/KEN",
+                                "origin": "asked",
+                                "about": "where:",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": " for ",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "slot",
+                                "text": "health and population policy, programme, and reproductive health",
+                                "origin": "asked",
+                                "about": "how:crsPurpose",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": ", ",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "period",
+                                "text": "2015 to 2020",
+                                "origin": "asked",
+                                "about": "when:",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": ".",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": " ",
+                                "segment": "byline"
+                            },
+                            {
+                                "kind": "unit",
+                                "text": "Current US dollars",
+                                "node": "USD",
+                                "origin": "asked",
+                                "about": "unit:",
+                                "segment": "byline"
+                            },
+                            {
+                                "kind": "text",
+                                "text": ".",
+                                "segment": "byline"
+                            }
+                        ],
+                        "names": [
+                            {
+                                "kind": "provider",
+                                "node": "country/USA",
+                                "label": "United States",
+                                "role": "asked",
+                                "about": "origin:"
+                            },
+                            {
+                                "kind": "measure",
+                                "node": "amount",
+                                "label": "gross ODA disbursements",
+                                "role": "asked"
+                            },
+                            {
+                                "kind": "recipient",
+                                "node": "country/KEN",
+                                "label": "Kenya",
+                                "role": "asked",
+                                "about": "where:"
+                            },
+                            {
+                                "kind": "slot",
+                                "label": "health and population policy, programme, and reproductive health",
+                                "role": "asked",
+                                "about": "how:crsPurpose"
+                            },
+                            {
+                                "kind": "period",
+                                "label": "2015 to 2020",
+                                "role": "asked",
+                                "about": "when:"
+                            },
+                            {
+                                "kind": "unit",
+                                "node": "USD",
+                                "label": "Current US dollars",
+                                "role": "asked",
+                                "about": "unit:"
+                            },
+                            {
+                                "kind": "source",
+                                "node": "provenance/OECDCreditorReportingSystem",
+                                "label": "provenance/OECDCreditorReportingSystem",
+                                "role": "provider_reported"
+                            }
+                        ],
+                        "assumptions": [
+                            {
+                                "code": "expanded_to_children",
+                                "about": "how:crsPurpose",
+                                "value": [
+                                    {
+                                        "id": "CRSPurposeCode121",
+                                        "label": "general health"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode122",
+                                        "label": "basic health"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode123",
+                                        "label": "noncommunicable disease"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12110",
+                                        "label": "health policy and administrative management"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12181",
+                                        "label": "medical education and training"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12182",
+                                        "label": "medical research"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12191",
+                                        "label": "medical service"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12196",
+                                        "label": "health statistics and data"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12220",
+                                        "label": "basic health care"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12230",
+                                        "label": "basic health infrastructure"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12240",
+                                        "label": "basic nutrition"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12250",
+                                        "label": "infectious disease control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12261",
+                                        "label": "health education"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12262",
+                                        "label": "malaria control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12263",
+                                        "label": "tuberculosis control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12264",
+                                        "label": "COVID-19 control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12281",
+                                        "label": "health personnel development"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12310",
+                                        "label": "general noncommunicable disease control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12320",
+                                        "label": "tobacco use control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12330",
+                                        "label": "control of harmful use of alcohol and drugs"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12340",
+                                        "label": "mental health and well-being promotion"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12350",
+                                        "label": "other noncommunicable disease prevention and treatment"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12382",
+                                        "label": "research for noncommunicable disease prevention and control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode13010",
+                                        "label": "population policy and administrative management"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode13020",
+                                        "label": "reproductive health care"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode13030",
+                                        "label": "family planning"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode13040",
+                                        "label": "sexually transmitted disease control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode13081",
+                                        "label": "personnel development for population and reproductive health"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode13096",
+                                        "label": "population statistics and data"
+                                    }
+                                ]
+                            }
+                        ],
+                        "coverage": {
+                            "kind": "exact",
+                            "places": 1,
+                            "from": 2015,
+                            "to": 2020,
+                            "series": 2,
+                            "rows": 12,
+                            "rows_exact": true,
+                            "gaps_known": true
+                        },
+                        "members": {
+                            "count": 2,
+                            "exact": true,
+                            "served": 375,
+                            "digest": "769b7fe44c1a9ab15a477d24c1c844335549f39826dc86428fa6274a50798849"
+                        },
+                        "alternatives": [
+                            {
+                                "relation": "scope",
+                                "axis": "sector",
+                                "label": "health incl. population and reproductive health (CRS 120 + 130)",
+                                "id": "sector:120+130",
+                                "active": true,
+                                "settled_by": "held",
+                                "available": true
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "sector",
+                                "label": "health, CRS 120 alone",
+                                "id": "sector:120",
+                                "active": false,
+                                "available": true,
+                                "edit": {
+                                    "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                                    "options": ["sector:120"]
+                                }
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "sector",
+                                "label": "population policy, programme, and reproductive health, CRS 130 alone",
+                                "id": "sector:130",
+                                "active": false,
+                                "available": true,
+                                "edit": {
+                                    "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                                    "options": ["sector:130"]
+                                }
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "measure_basis",
+                                "label": "gross disbursements, current USD",
+                                "id": "measure_basis:gross",
+                                "active": true,
+                                "settled_by": "held",
+                                "available": true
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "measure_basis",
+                                "label": "net disbursements, current USD",
+                                "id": "measure_basis:net",
+                                "active": false,
+                                "available": false,
+                                "reason": "option_not_covered"
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "measure_basis",
+                                "label": "grant equivalents, current USD",
+                                "id": "measure_basis:grant_equivalent",
+                                "active": false,
+                                "available": false,
+                                "reason": "option_not_covered"
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "measure_basis",
+                                "label": "commitments, current USD",
+                                "id": "measure_basis:commitments",
+                                "active": false,
+                                "available": false,
+                                "reason": "option_not_covered"
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "provider",
+                                "label": "bilateral flows only",
+                                "id": "provider:bilateral",
+                                "active": true,
+                                "settled_by": "held",
+                                "available": true
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "provider",
+                                "label": "bilateral plus imputed multilateral",
+                                "id": "provider:inclusive",
+                                "active": false,
+                                "available": true,
+                                "edit": {
+                                    "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                                    "options": ["provider:inclusive"]
+                                }
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "OECD Creditor Reporting System (CRS)",
+                                "node": "provenance/OECDCreditorReportingSystem",
+                                "active": true,
+                                "available": true
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "OECD DAC1",
+                                "node": "provenance/OECDDAC1",
+                                "active": false,
+                                "reason": "role_not_published",
+                                "available": false
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "OECD DAC2a",
+                                "node": "provenance/OECDDAC2A",
+                                "active": false,
+                                "reason": "no_counterpart",
+                                "available": false
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "OECD DAC2b",
+                                "node": "provenance/OECDDAC2B",
+                                "active": false,
+                                "reason": "no_counterpart",
+                                "available": false
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "IATI",
+                                "node": "dataset/InternationalAidTransparencyInitiative",
+                                "active": false,
+                                "reason": "no_data",
+                                "caveats": ["overlapping_reporters"],
+                                "available": false
+                            }
+                        ],
+                        "alternatives_truncated": false,
+                        "warnings": [
+                            {
+                                "code": "members_absent_from_graph",
+                                "severity": "warn",
+                                "detail": "373 of the series this definition holds are not in the graph, so the answer leaves them out: Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12110_Nominal, Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12181_Nominal, Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12182_Nominal, Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12191_Nominal, Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12220_Nominal and 368 more"
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        "basePurposeOptions": {
+            "method": "GET",
+            "path": "/v2/datasets/spec_a17f0484eb83ceb7359699d228bfe92d/options",
+            "params": {
+                "role": "crsPurpose"
+            },
+            "status": 200,
+            "response": {
+                "items": [
+                    {
+                        "id": "CRSPurposeCode100",
+                        "label": "social infrastructure and services",
+                        "rows": 12,
+                        "rows_exact": true,
+                        "edit": {
+                            "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                            "set": {
+                                "slots": {
+                                    "crsPurpose": "CRSPurposeCode100"
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "id": "CRSPurposeCode120",
+                        "label": "health",
+                        "rows": 6,
+                        "rows_exact": true,
+                        "parent": "CRSPurposeCode100",
+                        "edit": {
+                            "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                            "set": {
+                                "slots": {
+                                    "crsPurpose": "CRSPurposeCode120"
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "id": "CRSPurposeCode130",
+                        "label": "population policy, programme, and reproductive health",
+                        "rows": 6,
+                        "rows_exact": true,
+                        "parent": "CRSPurposeCode100",
+                        "edit": {
+                            "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                            "set": {
+                                "slots": {
+                                    "crsPurpose": "CRSPurposeCode130"
+                                }
+                            }
+                        }
+                    }
+                ]
+            }
+        },
+        "healthStored": {
+            "method": "POST",
+            "path": "/v2/datasets",
+            "body": {
+                "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                "set": {
+                    "slots": {
+                        "crsPurpose": "CRSPurposeCode120"
+                    }
+                }
+            },
+            "status": 201,
+            "response": {
+                "id": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                "kind": "base",
+                "definition": {
+                    "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+                    "identity_version": 2,
+                    "roles": {
+                        "provider": ["country/USA"],
+                        "recipient": ["country/KEN"]
+                    },
+                    "shape": {
+                        "measure": "amount",
+                        "measurement_qualifier": "Nominal",
+                        "population_type": "FinancialFlow",
+                        "slots": {
+                            "crsPurpose": "CRSPurposeCode120",
+                            "crsTypeOfFlow": "CRSTypeOfFlow10",
+                            "financialFlowType": "Disbursement",
+                            "nettingBasis": "Gross"
+                        },
+                        "stat_type": "measuredValue"
+                    },
+                    "window": {
+                        "from": 2015,
+                        "kind": "range",
+                        "to": 2020
+                    }
+                },
+                "latest_version": null,
+                "links": {
+                    "versions": "/v2/datasets/spec_31a6d7761a7f66817fdfc7051aa9bf7c/versions"
+                }
+            }
+        },
+        "healthAnswer": {
+            "method": "POST",
+            "path": "/v2/search/resolve",
+            "body": {
+                "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c"
+            },
+            "status": 200,
+            "response": {
+                "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
+                "question": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                "as_of": "2026-12-16",
+                "status": "definite",
+                "sentence": "United States' gross ODA disbursements to Kenya for health, 2015 to 2020. Current US dollars.",
+                "parts": [
+                    {
+                        "index": 0,
+                        "status": "definite",
+                        "question": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                        "dataset": {
+                            "id": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                            "href": "/v2/datasets/spec_31a6d7761a7f66817fdfc7051aa9bf7c"
+                        },
+                        "sentence": "United States' gross ODA disbursements to Kenya for health, 2015 to 2020. Current US dollars.",
+                        "tokens": [
+                            {
+                                "kind": "provider",
+                                "text": "United States",
+                                "node": "country/USA",
+                                "origin": "asked",
+                                "about": "origin:",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": "' ",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "measure",
+                                "text": "gross ODA disbursements",
+                                "node": "amount",
+                                "origin": "asked",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": " to ",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "recipient",
+                                "text": "Kenya",
+                                "node": "country/KEN",
+                                "origin": "asked",
+                                "about": "where:",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": " for ",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "slot",
+                                "text": "health",
+                                "node": "CRSPurposeCode120",
+                                "origin": "asked",
+                                "about": "how:crsPurpose",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": ", ",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "period",
+                                "text": "2015 to 2020",
+                                "origin": "asked",
+                                "about": "when:",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": ".",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": " ",
+                                "segment": "byline"
+                            },
+                            {
+                                "kind": "unit",
+                                "text": "Current US dollars",
+                                "node": "USD",
+                                "origin": "asked",
+                                "about": "unit:",
+                                "segment": "byline"
+                            },
+                            {
+                                "kind": "text",
+                                "text": ".",
+                                "segment": "byline"
+                            }
+                        ],
+                        "names": [
+                            {
+                                "kind": "provider",
+                                "node": "country/USA",
+                                "label": "United States",
+                                "role": "asked",
+                                "about": "origin:"
+                            },
+                            {
+                                "kind": "measure",
+                                "node": "amount",
+                                "label": "gross ODA disbursements",
+                                "role": "asked"
+                            },
+                            {
+                                "kind": "recipient",
+                                "node": "country/KEN",
+                                "label": "Kenya",
+                                "role": "asked",
+                                "about": "where:"
+                            },
+                            {
+                                "kind": "slot",
+                                "node": "CRSPurposeCode120",
+                                "label": "health",
+                                "role": "asked",
+                                "about": "how:crsPurpose"
+                            },
+                            {
+                                "kind": "period",
+                                "label": "2015 to 2020",
+                                "role": "asked",
+                                "about": "when:"
+                            },
+                            {
+                                "kind": "unit",
+                                "node": "USD",
+                                "label": "Current US dollars",
+                                "role": "asked",
+                                "about": "unit:"
+                            },
+                            {
+                                "kind": "source",
+                                "node": "provenance/OECDCreditorReportingSystem",
+                                "label": "provenance/OECDCreditorReportingSystem",
+                                "role": "provider_reported"
+                            }
+                        ],
+                        "assumptions": [
+                            {
+                                "code": "expanded_to_children",
+                                "about": "how:crsPurpose",
+                                "value": [
+                                    {
+                                        "id": "CRSPurposeCode121",
+                                        "label": "general health"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode122",
+                                        "label": "basic health"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode123",
+                                        "label": "noncommunicable disease"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12110",
+                                        "label": "health policy and administrative management"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12181",
+                                        "label": "medical education and training"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12182",
+                                        "label": "medical research"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12191",
+                                        "label": "medical service"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12196",
+                                        "label": "health statistics and data"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12220",
+                                        "label": "basic health care"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12230",
+                                        "label": "basic health infrastructure"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12240",
+                                        "label": "basic nutrition"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12250",
+                                        "label": "infectious disease control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12261",
+                                        "label": "health education"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12262",
+                                        "label": "malaria control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12263",
+                                        "label": "tuberculosis control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12264",
+                                        "label": "COVID-19 control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12281",
+                                        "label": "health personnel development"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12310",
+                                        "label": "general noncommunicable disease control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12320",
+                                        "label": "tobacco use control"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12330",
+                                        "label": "control of harmful use of alcohol and drugs"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12340",
+                                        "label": "mental health and well-being promotion"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12350",
+                                        "label": "other noncommunicable disease prevention and treatment"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12382",
+                                        "label": "research for noncommunicable disease prevention and control"
+                                    }
+                                ]
+                            }
+                        ],
+                        "coverage": {
+                            "kind": "exact",
+                            "places": 1,
+                            "from": 2015,
+                            "to": 2020,
+                            "series": 1,
+                            "rows": 6,
+                            "rows_exact": true,
+                            "gaps_known": true
+                        },
+                        "members": {
+                            "count": 1,
+                            "exact": true,
+                            "served": 288,
+                            "digest": "08f9a23be08b0fa02003c22bc0707f2c9b263a5cfdeeaf09f6342c15a77cf62f"
+                        },
+                        "alternatives": [
+                            {
+                                "relation": "scope",
+                                "axis": "sector",
+                                "label": "health, CRS 120 alone",
+                                "id": "sector:120",
+                                "active": true,
+                                "settled_by": "held",
+                                "available": true
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "sector",
+                                "label": "health incl. population and reproductive health (CRS 120 + 130)",
+                                "id": "sector:120+130",
+                                "active": false,
+                                "available": true,
+                                "edit": {
+                                    "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                                    "options": ["sector:120+130"]
+                                }
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "sector",
+                                "label": "population policy, programme, and reproductive health, CRS 130 alone",
+                                "id": "sector:130",
+                                "active": false,
+                                "available": true,
+                                "edit": {
+                                    "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                                    "options": ["sector:130"]
+                                }
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "measure_basis",
+                                "label": "gross disbursements, current USD",
+                                "id": "measure_basis:gross",
+                                "active": true,
+                                "settled_by": "held",
+                                "available": true
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "measure_basis",
+                                "label": "net disbursements, current USD",
+                                "id": "measure_basis:net",
+                                "active": false,
+                                "available": false,
+                                "reason": "option_not_covered"
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "measure_basis",
+                                "label": "grant equivalents, current USD",
+                                "id": "measure_basis:grant_equivalent",
+                                "active": false,
+                                "available": false,
+                                "reason": "option_not_covered"
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "measure_basis",
+                                "label": "commitments, current USD",
+                                "id": "measure_basis:commitments",
+                                "active": false,
+                                "available": false,
+                                "reason": "option_not_covered"
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "provider",
+                                "label": "bilateral flows only",
+                                "id": "provider:bilateral",
+                                "active": true,
+                                "settled_by": "held",
+                                "available": true
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "provider",
+                                "label": "bilateral plus imputed multilateral",
+                                "id": "provider:inclusive",
+                                "active": false,
+                                "available": true,
+                                "edit": {
+                                    "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                                    "options": ["provider:inclusive"]
+                                }
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "OECD Creditor Reporting System (CRS)",
+                                "node": "provenance/OECDCreditorReportingSystem",
+                                "active": true,
+                                "available": true
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "OECD DAC1",
+                                "node": "provenance/OECDDAC1",
+                                "active": false,
+                                "reason": "role_not_published",
+                                "available": false
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "OECD DAC2a",
+                                "node": "provenance/OECDDAC2A",
+                                "active": false,
+                                "reason": "not_declared",
+                                "available": false
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "OECD DAC2b",
+                                "node": "provenance/OECDDAC2B",
+                                "active": false,
+                                "reason": "not_declared",
+                                "available": false
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "IATI",
+                                "node": "dataset/InternationalAidTransparencyInitiative",
+                                "active": false,
+                                "reason": "no_data",
+                                "caveats": ["overlapping_reporters"],
+                                "available": false
+                            }
+                        ],
+                        "alternatives_truncated": false,
+                        "warnings": [
+                            {
+                                "code": "members_absent_from_graph",
+                                "severity": "warn",
+                                "detail": "287 of the series this definition holds are not in the graph, so the answer leaves them out: Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12110_Nominal, Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12181_Nominal, Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12182_Nominal, Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12191_Nominal, Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12220_Nominal and 282 more"
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        "healthPurposeOptions": {
+            "method": "GET",
+            "path": "/v2/datasets/spec_31a6d7761a7f66817fdfc7051aa9bf7c/options",
+            "params": {
+                "role": "crsPurpose"
+            },
+            "status": 200,
+            "response": {
+                "items": [
+                    {
+                        "id": "CRSPurposeCode121",
+                        "label": "general health",
+                        "rows": 6,
+                        "rows_exact": true,
+                        "parent": "CRSPurposeCode120",
+                        "edit": {
+                            "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                            "set": {
+                                "slots": {
+                                    "crsPurpose": "CRSPurposeCode121"
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "id": "CRSPurposeCode100",
+                        "label": "social infrastructure and services",
+                        "rows": 12,
+                        "rows_exact": true,
+                        "edit": {
+                            "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                            "set": {
+                                "slots": {
+                                    "crsPurpose": "CRSPurposeCode100"
+                                }
+                            }
+                        }
+                    }
+                ]
+            }
+        },
+        "generalHealthStored": {
+            "method": "POST",
+            "path": "/v2/datasets",
+            "body": {
+                "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                "set": {
+                    "slots": {
+                        "crsPurpose": "CRSPurposeCode121"
+                    }
+                }
+            },
+            "status": 201,
+            "response": {
+                "id": "spec_7adf21a16dc646fb238e25a3c9d0c952",
+                "kind": "base",
+                "definition": {
+                    "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+                    "identity_version": 2,
+                    "roles": {
+                        "provider": ["country/USA"],
+                        "recipient": ["country/KEN"]
+                    },
+                    "shape": {
+                        "measure": "amount",
+                        "measurement_qualifier": "Nominal",
+                        "population_type": "FinancialFlow",
+                        "slots": {
+                            "crsPurpose": "CRSPurposeCode121",
+                            "crsTypeOfFlow": "CRSTypeOfFlow10",
+                            "financialFlowType": "Disbursement",
+                            "nettingBasis": "Gross"
+                        },
+                        "stat_type": "measuredValue"
+                    },
+                    "window": {
+                        "from": 2015,
+                        "kind": "range",
+                        "to": 2020
+                    }
+                },
+                "latest_version": null,
+                "links": {
+                    "versions": "/v2/datasets/spec_7adf21a16dc646fb238e25a3c9d0c952/versions"
+                }
+            }
+        },
+        "generalHealthAnswer": {
+            "method": "POST",
+            "path": "/v2/search/resolve",
+            "body": {
+                "base": "spec_7adf21a16dc646fb238e25a3c9d0c952"
+            },
+            "status": 200,
+            "response": {
+                "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
+                "question": "spec_7adf21a16dc646fb238e25a3c9d0c952",
+                "as_of": "2026-12-16",
+                "status": "definite",
+                "sentence": "United States' gross ODA disbursements to Kenya for general health, 2015 to 2020. Current US dollars.",
+                "parts": [
+                    {
+                        "index": 0,
+                        "status": "definite",
+                        "question": "spec_7adf21a16dc646fb238e25a3c9d0c952",
+                        "dataset": {
+                            "id": "spec_7adf21a16dc646fb238e25a3c9d0c952",
+                            "href": "/v2/datasets/spec_7adf21a16dc646fb238e25a3c9d0c952"
+                        },
+                        "sentence": "United States' gross ODA disbursements to Kenya for general health, 2015 to 2020. Current US dollars.",
+                        "tokens": [
+                            {
+                                "kind": "provider",
+                                "text": "United States",
+                                "node": "country/USA",
+                                "origin": "asked",
+                                "about": "origin:",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": "' ",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "measure",
+                                "text": "gross ODA disbursements",
+                                "node": "amount",
+                                "origin": "asked",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": " to ",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "recipient",
+                                "text": "Kenya",
+                                "node": "country/KEN",
+                                "origin": "asked",
+                                "about": "where:",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": " for ",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "slot",
+                                "text": "general health",
+                                "node": "CRSPurposeCode121",
+                                "origin": "asked",
+                                "about": "how:crsPurpose",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": ", ",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "period",
+                                "text": "2015 to 2020",
+                                "origin": "asked",
+                                "about": "when:",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": ".",
+                                "segment": "heading"
+                            },
+                            {
+                                "kind": "text",
+                                "text": " ",
+                                "segment": "byline"
+                            },
+                            {
+                                "kind": "unit",
+                                "text": "Current US dollars",
+                                "node": "USD",
+                                "origin": "asked",
+                                "about": "unit:",
+                                "segment": "byline"
+                            },
+                            {
+                                "kind": "text",
+                                "text": ".",
+                                "segment": "byline"
+                            }
+                        ],
+                        "names": [
+                            {
+                                "kind": "provider",
+                                "node": "country/USA",
+                                "label": "United States",
+                                "role": "asked",
+                                "about": "origin:"
+                            },
+                            {
+                                "kind": "measure",
+                                "node": "amount",
+                                "label": "gross ODA disbursements",
+                                "role": "asked"
+                            },
+                            {
+                                "kind": "recipient",
+                                "node": "country/KEN",
+                                "label": "Kenya",
+                                "role": "asked",
+                                "about": "where:"
+                            },
+                            {
+                                "kind": "slot",
+                                "node": "CRSPurposeCode121",
+                                "label": "general health",
+                                "role": "asked",
+                                "about": "how:crsPurpose"
+                            },
+                            {
+                                "kind": "period",
+                                "label": "2015 to 2020",
+                                "role": "asked",
+                                "about": "when:"
+                            },
+                            {
+                                "kind": "unit",
+                                "node": "USD",
+                                "label": "Current US dollars",
+                                "role": "asked",
+                                "about": "unit:"
+                            },
+                            {
+                                "kind": "source",
+                                "node": "provenance/OECDCreditorReportingSystem",
+                                "label": "provenance/OECDCreditorReportingSystem",
+                                "role": "provider_reported"
+                            }
+                        ],
+                        "assumptions": [
+                            {
+                                "code": "expanded_to_children",
+                                "about": "how:crsPurpose",
+                                "value": [
+                                    {
+                                        "id": "CRSPurposeCode12110",
+                                        "label": "health policy and administrative management"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12181",
+                                        "label": "medical education and training"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12182",
+                                        "label": "medical research"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12191",
+                                        "label": "medical service"
+                                    },
+                                    {
+                                        "id": "CRSPurposeCode12196",
+                                        "label": "health statistics and data"
+                                    }
+                                ]
+                            }
+                        ],
+                        "coverage": {
+                            "kind": "exact",
+                            "places": 1,
+                            "from": 2015,
+                            "to": 2020,
+                            "series": 1,
+                            "rows": 6,
+                            "rows_exact": true,
+                            "gaps_known": true
+                        },
+                        "members": {
+                            "count": 1,
+                            "exact": true,
+                            "served": 77,
+                            "digest": "f7ed8064d523a442cc7a09ba393c584705701f1ae187053f04313876641e9466"
+                        },
+                        "alternatives": [
+                            {
+                                "relation": "scope",
+                                "axis": "sector",
+                                "label": "general health (CRS 121)",
+                                "id": "sector:121",
+                                "active": true,
+                                "settled_by": "held",
+                                "available": true
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "measure_basis",
+                                "label": "gross disbursements, current USD",
+                                "id": "measure_basis:gross",
+                                "active": true,
+                                "settled_by": "held",
+                                "available": true
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "measure_basis",
+                                "label": "net disbursements, current USD",
+                                "id": "measure_basis:net",
+                                "active": false,
+                                "available": false,
+                                "reason": "option_not_covered"
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "measure_basis",
+                                "label": "grant equivalents, current USD",
+                                "id": "measure_basis:grant_equivalent",
+                                "active": false,
+                                "available": false,
+                                "reason": "option_not_covered"
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "measure_basis",
+                                "label": "commitments, current USD",
+                                "id": "measure_basis:commitments",
+                                "active": false,
+                                "available": false,
+                                "reason": "option_not_covered"
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "provider",
+                                "label": "bilateral flows only",
+                                "id": "provider:bilateral",
+                                "active": true,
+                                "settled_by": "held",
+                                "available": true
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "provider",
+                                "label": "bilateral plus imputed multilateral",
+                                "id": "provider:inclusive",
+                                "active": false,
+                                "available": true,
+                                "edit": {
+                                    "base": "spec_7adf21a16dc646fb238e25a3c9d0c952",
+                                    "options": ["provider:inclusive"]
+                                }
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "OECD Creditor Reporting System (CRS)",
+                                "node": "provenance/OECDCreditorReportingSystem",
+                                "active": true,
+                                "available": true
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "OECD DAC1",
+                                "node": "provenance/OECDDAC1",
+                                "active": false,
+                                "reason": "role_not_published",
+                                "available": false
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "OECD DAC2a",
+                                "node": "provenance/OECDDAC2A",
+                                "active": false,
+                                "reason": "not_declared",
+                                "available": false
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "OECD DAC2b",
+                                "node": "provenance/OECDDAC2B",
+                                "active": false,
+                                "reason": "not_declared",
+                                "available": false
+                            },
+                            {
+                                "relation": "scope",
+                                "axis": "source",
+                                "label": "IATI",
+                                "node": "dataset/InternationalAidTransparencyInitiative",
+                                "active": false,
+                                "reason": "no_data",
+                                "caveats": ["overlapping_reporters"],
+                                "available": false
+                            }
+                        ],
+                        "alternatives_truncated": false,
+                        "warnings": [
+                            {
+                                "code": "members_absent_from_graph",
+                                "severity": "warn",
+                                "detail": "76 of the series this definition holds are not in the graph, so the answer leaves them out: Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12110_Nominal, Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12181_Nominal, Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12182_Nominal, Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12191_Nominal, Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityB01_CRSPurposeCode12110_Nominal and 71 more"
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        "healthProviderOptions": {
+            "method": "GET",
+            "path": "/v2/datasets/spec_31a6d7761a7f66817fdfc7051aa9bf7c/options",
+            "params": {
+                "role": "provider"
+            },
+            "status": 200,
+            "response": {
+                "items": [
+                    {
+                        "id": "country/USA",
+                        "label": "United States",
+                        "coverage": {
+                            "from": 2015,
+                            "to": 2020
+                        },
+                        "edit": {
+                            "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                            "set": {
+                                "roles": {
+                                    "provider": ["country/USA"]
+                                }
+                            }
+                        }
+                    }
+                ]
+            }
+        },
+        "providerStored": {
+            "method": "POST",
+            "path": "/v2/datasets",
+            "body": {
+                "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                "set": {
+                    "roles": {
+                        "provider": ["country/USA"]
+                    }
+                }
+            },
+            "status": 200,
+            "response": {
+                "id": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                "kind": "base",
+                "definition": {
+                    "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+                    "identity_version": 2,
+                    "roles": {
+                        "provider": ["country/USA"],
+                        "recipient": ["country/KEN"]
+                    },
+                    "shape": {
+                        "measure": "amount",
+                        "measurement_qualifier": "Nominal",
+                        "population_type": "FinancialFlow",
+                        "slots": {
+                            "crsPurpose": "CRSPurposeCode120",
+                            "crsTypeOfFlow": "CRSTypeOfFlow10",
+                            "financialFlowType": "Disbursement",
+                            "nettingBasis": "Gross"
+                        },
+                        "stat_type": "measuredValue"
+                    },
+                    "window": {
+                        "from": 2015,
+                        "kind": "range",
+                        "to": 2020
+                    }
+                },
+                "latest_version": null,
+                "links": {
+                    "versions": "/v2/datasets/spec_31a6d7761a7f66817fdfc7051aa9bf7c/versions"
+                }
+            }
+        }
+    }
+}
