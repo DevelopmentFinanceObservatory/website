@@ -17,8 +17,8 @@
  *              one its capture pinned (sharedSnapshotFile) and takes neither
  *              `format` nor `bundle`. A part captured on the `/v2` version
  *              path names its `version`, and while V2_VERSIONS_ENABLED is on
- *              the link reads the version's facts (route 10) and serves its
- *              CSV bundle, else its CSV, through route 11
+ *              the link reads the version's facts (route 10) and serves the
+ *              file stored under the part's digest through route 11
  *              (serveVersionDownload).
  *
  * `part` is a stored `partIndex`. It may be left out when every part of the
@@ -53,7 +53,7 @@ import {
     VERSION_SHAPE,
     type VersionLinkDocument,
 } from './versionLink.ts';
-import { chosenFile, type VersionFile } from './versionRequest.ts';
+import { fileFor, type VersionFile } from './versionRequest.ts';
 
 export type ShareDownload =
     | { kind: 'live'; specId: string; rendering: FileRendering; path: string }
@@ -225,6 +225,20 @@ export const selectShareDownload = ({
         path: `/api/datasets/${ref.specId}?${params}`,
     };
 };
+
+/**
+ * The `/v2` read of a snapshot download: the part's version and the digest
+ * its capture stored, when the part was captured on the `/v2` version path
+ * and `versions` (V2_VERSIONS_ENABLED) is on. Null otherwise, and the link
+ * reads the v1 version door by the same digest (sharedSnapshotFile).
+ */
+export const versionSnapshot = (
+    target: ShareDownload,
+    versions: boolean,
+): { specId: string; version: string; artifactDigest: string } | null =>
+    versions && target.kind === 'snapshot' && target.version && target.artifactDigest
+        ? { specId: target.specId, version: target.version, artifactDigest: target.artifactDigest }
+        : null;
 
 type ListedFile = NonNullable<VersionLinkDocument['artifacts']>[number];
 
@@ -580,24 +594,30 @@ const NO_VERSION = 'No such version.';
 
 /**
  * Serves a snapshot part captured on the `/v2` version path: reads the
- * version's facts (route 10), picks its CSV bundle, else its CSV
- * (MINT_DEFAULT_RENDERING, as a v1 capture serves), and reads that file's
- * link (route 11) without following it, answering its 302 to storage as a
- * 302. A file not written yet (route 11's 503 `file_pending`, or a facts
- * entry marked pending) answers 503 with route 11's `Retry-After`, else
- * BUSY_RETRY_AFTER_S. A withdrawn, expired or unknown version is not found,
- * and any other failure is 502.
+ * version's facts (route 10), takes the file whose `sha256:<sha256>` is the
+ * part's stored `artifactDigest` (the CSV its capture kept, see
+ * captureVersion) through fileFor, and reads that file's link (route 11)
+ * without following it, answering its 302 to storage as a 302. The digest
+ * alone picks the file, so the link serves the bytes captured whatever else
+ * the version comes to store, a bundle written later included. A file not
+ * written yet (a facts entry marked pending, or route 11's 503
+ * `file_pending`) answers 503 with route 11's `Retry-After`, else
+ * BUSY_RETRY_AFTER_S. A withdrawn,
+ * expired or unknown version is not found. Facts that list no file under the
+ * digest, or list it with no link, and any other failure, answer 502.
  */
 export const serveVersionDownload = async ({
     base,
     specId,
     version,
+    artifactDigest,
     signal,
     fetchImpl = datasetsFetch,
 }: {
     base: string;
     specId: string;
     version: string;
+    artifactDigest: string;
     signal?: AbortSignal;
     fetchImpl?: typeof fetch;
 }): Promise<DownloadAnswer> => {
@@ -634,15 +654,19 @@ export const serveVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    let file: VersionFile;
+    const found = fileFor({ digest: artifactDigest }, facts);
 
-    try {
-        file = chosenFile(facts.files, MINT_DEFAULT_RENDERING);
-    } catch {
-        return reply(503, FILE_PENDING, BUSY_RETRY_AFTER_S);
+    if (found.kind === 'absent') {
+        log('the version facts list no file under the stored digest', { digest: artifactDigest });
+
+        return reply(502, NOT_PREPARED);
     }
 
-    const dataRes = await read(file.href, { redirect: 'manual' });
+    if (found.kind === 'pending') {
+        return reply(503, FILE_PENDING, found.retryAfter);
+    }
+
+    const dataRes = await read(found.file.href, { redirect: 'manual' });
     const location = dataRes?.headers.get('location');
 
     if (dataRes && dataRes.status >= 300 && dataRes.status < 400 && location) {
