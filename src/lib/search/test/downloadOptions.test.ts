@@ -13,6 +13,7 @@ import {
     parseDownloadChoices,
     resolveChoices,
     totalsNote,
+    versionDownloaded,
 } from '../downloadOptions.ts';
 import { operationProgressText } from '../operationPoll.ts';
 import type { DatasetEnrichment, DatasetOutputOptions } from '../searchClient.ts';
@@ -128,6 +129,55 @@ test('resolveChoices keeps a remembered format only where the answer renders it'
     const unanswered = resolveChoices(remembered, null);
 
     assert.deepEqual([unanswered.format, unanswered.bundle], ['xlsx', true]);
+});
+
+test('on the version path, Excel or Parquet with the bundle ticked downloads alone, and the button says so', () => {
+    const rows = [
+        { format: 'csv' as const, label: 'Download CSV (zip)', unavailable: false },
+        { format: 'xlsx' as const, label: 'Download Excel', unavailable: true },
+        { format: 'parquet' as const, label: 'Download Parquet', unavailable: true },
+    ];
+
+    for (const { format, label, unavailable } of rows) {
+        const resolved = resolveChoices({ format, bundle: true, enrichment: [] }, null, {
+            versions: true,
+        });
+        const formatLabel = resolved.formats.find((entry) => entry.id === format)!.label;
+
+        assert.equal(resolved.bundle, !unavailable, format);
+        assert.equal(resolved.bundleUnavailable, unavailable, format);
+        assert.equal(
+            downloadButtonLabel({
+                formatLabel,
+                bundleOffered: resolved.bundleOffered,
+                bundle: true,
+                downloading: false,
+                progress: null,
+            }),
+            label,
+        );
+    }
+
+    // Off the version path a mint bundles every format, as before.
+    const minted = resolveChoices({ format: 'xlsx', bundle: true, enrichment: [] }, null);
+
+    assert.deepEqual([minted.bundle, minted.bundleUnavailable], [true, false]);
+});
+
+test('versionDownloaded records the bundle only when the served file is the bundle', () => {
+    assert.deepEqual(versionDownloaded({ format: 'csv', name: 'bundle' }), {
+        format: 'csv',
+        bundle: true,
+    });
+    assert.deepEqual(versionDownloaded({ format: 'csv', name: 'csv' }), {
+        format: 'csv',
+        bundle: false,
+    });
+    // Excel with the switch on serves the xlsx alone.
+    assert.deepEqual(versionDownloaded({ format: 'xlsx', name: 'xlsx' }), {
+        format: 'xlsx',
+        bundle: false,
+    });
 });
 
 test('choicesNeedOptions waits for the options document only when a choice depends on it', () => {
