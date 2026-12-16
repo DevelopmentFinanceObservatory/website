@@ -44,6 +44,9 @@ let jobReads = 0;
 let storedFiles: Record<string, unknown> = files('stored');
 // The files a built version's facts list (route 10, after a job).
 let builtFiles: Record<string, unknown> = files();
+// Where the csv link (route 11) redirects, and what the parquet link answers.
+let csvLocation = STORAGE;
+let parquetLink: { status: number; body: unknown } = { status: 404, body: {} };
 const seen: { method: string; url: string; headers: IncomingHttpHeaders; body: string }[] = [];
 
 const upstream = createServer((req, res) => {
@@ -116,7 +119,18 @@ const upstream = createServer((req, res) => {
         }
 
         if (req.url === `${VERSION}/data?format=csv`) {
-            return res.writeHead(302, { location: STORAGE, 'cache-control': 'no-store' }).end();
+            return res
+                .writeHead(302, {
+                    location: csvLocation,
+                    'cache-control': 'no-store',
+                    'access-control-allow-origin': '*',
+                })
+                .end();
+        }
+
+        // The parquet link answers as `parquetLink` says.
+        if (req.url === `${VERSION}/data?format=parquet`) {
+            return json(parquetLink.status, parquetLink.body);
         }
 
         return json(404, { code: 'not_found' });
@@ -172,6 +186,8 @@ const fresh = () => {
     jobOutcome = 'succeeded';
     storedFiles = files('stored');
     builtFiles = files();
+    csvLocation = STORAGE;
+    parquetLink = { status: 404, body: { code: 'not_found', detail: 'No such version.' } };
 };
 
 const noSleep = async () => {};
@@ -528,19 +544,122 @@ test('a share capture reads the facts after a job and never reads the link', asy
     assert.equal(seen.at(-1)!.url, VERSION);
 });
 
-test('after a job, a listed file its link does not serve refuses 422 format_unavailable', async () => {
+test('after a job, a link refusal other than file_pending goes through as the API gave it', async () => {
+    const rows = [
+        {
+            link: { status: 404, body: { code: 'not_found', detail: 'No such version.' } },
+            refused: { status: 404, code: 'not_found', message: 'No such version.' },
+        },
+        {
+            link: { status: 503, body: { code: 'service_unavailable', detail: 'Busy.' } },
+            refused: { status: 503, code: 'service_unavailable', message: 'Busy.' },
+        },
+    ];
+
+    for (const { link, refused } of rows) {
+        fresh();
+        parquetLink = link;
+
+        await assert.rejects(
+            requestVersionFile(
+                SPEC,
+                { format: 'parquet', bundle: false },
+                { fetchImpl: throughGateway, sleep: noSleep },
+            ),
+            (error: Record<string, unknown>) =>
+                error.status === refused.status &&
+                error.code === refused.code &&
+                error.message === refused.message &&
+                !('retryAfter' in error),
+        );
+    }
+});
+
+test('after a job, a Location that is neither https nor a /v2 path is refused 502, and opens nothing', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+
+    for (const location of [
+        'javascript:alert(1)',
+        '//other.test/x',
+        'http://storage.test/bucket/version.csv',
+        '/elsewhere/x',
+    ]) {
+        fresh();
+        csvLocation = location;
+
+        await assert.rejects(
+            requestVersionFile(
+                SPEC,
+                { format: 'csv', bundle: false },
+                { fetchImpl: throughGateway, sleep: noSleep },
+            ),
+            { status: 502 },
+            location,
+        );
+    }
+
+    assert.equal(logged.mock.callCount(), 4);
+
+    // A moved version's /v2 path opens on the site.
+    fresh();
+    csvLocation = `/v2/datasets/${SPEC}/versions/${CV}/data?format=csv`;
+
+    const moved = await requestVersionFile(
+        SPEC,
+        { format: 'csv', bundle: false },
+        { fetchImpl: throughGateway, sleep: noSleep },
+    );
+
+    assert.equal(moved.open, csvLocation);
+});
+
+test('/api/v2-link answers its JSON without the API CORS headers, and takes only one file format', async () => {
     fresh();
 
-    // The mock dfo-apis answers 404 for the parquet link.
-    await assert.rejects(
-        requestVersionFile(
-            SPEC,
-            { format: 'parquet', bundle: false },
-            { fetchImpl: throughGateway, sleep: noSleep },
-        ),
-        (error: Record<string, unknown>) =>
-            error.status === 422 && error.code === 'format_unavailable' && !('retryAfter' in error),
+    const link = await throughGateway(`/api/v2-link${VERSION.slice('/v2'.length)}/data?format=csv`);
+
+    assert.deepEqual(await link.json(), { location: STORAGE });
+    assert.equal(link.headers.get('access-control-allow-origin'), null);
+    assert.equal(link.headers.get('cache-control'), 'no-store');
+
+    for (const query of ['?format=json', '?format=csv&page_size=10', '?page_token=a']) {
+        fresh();
+
+        const refused = await throughGateway(
+            `/api/v2-link${VERSION.slice('/v2'.length)}/data${query}`,
+        );
+
+        assert.equal(refused.status, 400, query);
+        assert.equal(seen.length, 0, query);
+    }
+});
+
+test("with a remote API base, the link is read on the page's own origin", async () => {
+    fresh();
+
+    const urls: string[] = [];
+    const download = await requestVersionFile(
+        SPEC,
+        { format: 'csv', bundle: false },
+        {
+            base: 'https://engine.test',
+            fetchImpl: (url, init) => {
+                urls.push(url);
+
+                return throughGateway(url, init);
+            },
+            sleep: noSleep,
+        },
     );
+
+    assert.equal(download.open, STORAGE);
+    assert.deepEqual(urls, [
+        `https://engine.test/v2/datasets/${SPEC}/versions`,
+        `https://engine.test/v2/jobs/${JOB}`,
+        `https://engine.test/v2/jobs/${JOB}`,
+        `https://engine.test${VERSION}`,
+        `/api/v2-link${VERSION.slice('/v2'.length)}/data?format=csv`,
+    ]);
 });
 
 test('/api/v2-link answers 404 for a path that is not a file link, and forwards nothing', async () => {

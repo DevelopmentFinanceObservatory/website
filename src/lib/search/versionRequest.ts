@@ -300,13 +300,18 @@ export async function requestVersionFile(
             status: 504,
             code: 'job_deadline',
         }) satisfies VersionPathError;
-    const read = async (path: string, init: RequestInit = {}) => {
+    // `url` is a path the API names, read on `base`, or with `onSite` a path
+    // on the page's own origin.
+    const read = async (url: string, init: RequestInit = {}, onSite = false) => {
         if (now() > deadline) {
             throw pastDeadline();
         }
 
         try {
-            const res = await fetchImpl(`${base}${path}`, { ...init, signal: bounded });
+            const res = await fetchImpl(onSite ? url : `${base}${url}`, {
+                ...init,
+                signal: bounded,
+            });
             const readBody = await json(res);
 
             if (expiry.signal.aborted || now() > deadline) {
@@ -373,31 +378,37 @@ export async function requestVersionFile(
 
         // Route 10's facts carry no file state, so a file still being written
         // after the build shows only on its link (route 11), as a 503
-        // `file_pending`. The site's V2_LINK_PATH reads the link once and
-        // answers its redirect as `{ location }`, which the browser then
-        // opens, so the download counts once.
+        // `file_pending`. The site's V2_LINK_PATH, on the page's own origin
+        // whatever `base` names, reads the link once and answers its
+        // redirect as `{ location }`, which the browser then opens, so the
+        // download counts once. Only route 11's `file_pending` cause is a
+        // file still being written; any other refusal goes through as the
+        // API gave it.
         if (!served.file.href.startsWith('/v2/')) {
             throw refusal(null, 502);
         }
 
-        const link = await read(`${V2_LINK_PATH}${served.file.href.slice('/v2'.length)}`, {
-            cache: 'no-store',
-        });
+        const link = await read(
+            `${V2_LINK_PATH}${served.file.href.slice('/v2'.length)}`,
+            { cache: 'no-store' },
+            true,
+        );
         const location = (link.body as { location?: unknown } | null)?.location;
 
         if (link.res.ok && typeof location === 'string') {
-            return { ...served, open: location.startsWith('/') ? `${base}${location}` : location };
+            return {
+                ...served,
+                open: location.startsWith('/v2/') ? `${base}${location}` : location,
+            };
         }
 
-        if (link.res.status === 503) {
+        const cause = (link.body as { cause?: unknown } | null)?.cause;
+
+        if (link.res.status === 503 && cause === 'file_pending') {
             throw pendingRefusal(
                 served.name,
                 link.res.headers.get('retry-after') ?? String(FILE_PENDING_RETRY_AFTER_S),
             );
-        }
-
-        if (link.res.status === 404) {
-            throw absentRefusal(served.name);
         }
 
         throw refusal(link.body, link.res.status);
