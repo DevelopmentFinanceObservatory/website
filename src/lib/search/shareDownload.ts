@@ -600,11 +600,11 @@ const NO_VERSION = 'No such version.';
  * without following it, answering its 302 to storage as a 302. The digest
  * alone picks the file, so the link serves the bytes captured whatever else
  * the version comes to store, a bundle written later included. A file not
- * written yet (a facts entry fileFor finds pending, or route 11's 503
- * `file_pending`) answers 503 with the entry's `ready_in` or route 11's
- * `Retry-After`, else BUSY_RETRY_AFTER_S. A withdrawn,
+ * written yet (a facts entry marked pending, or route 11's 503
+ * `file_pending`) answers 503 with route 11's `Retry-After`, else
+ * BUSY_RETRY_AFTER_S. A withdrawn,
  * expired or unknown version is not found. Facts that list no file under the
- * digest, and any other failure, answer 502.
+ * digest, or list it with no link, and any other failure, answer 502.
  */
 export const serveVersionDownload = async ({
     base,

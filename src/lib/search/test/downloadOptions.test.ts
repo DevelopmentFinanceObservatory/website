@@ -13,6 +13,7 @@ import {
     parseDownloadChoices,
     resolveChoices,
     totalsNote,
+    versionDownloaded,
 } from '../downloadOptions.ts';
 import { operationProgressText } from '../operationPoll.ts';
 import type { DatasetEnrichment, DatasetOutputOptions } from '../searchClient.ts';
@@ -161,6 +162,22 @@ test('on the version path, Excel or Parquet with the bundle ticked downloads alo
     const minted = resolveChoices({ format: 'xlsx', bundle: true, enrichment: [] }, null);
 
     assert.deepEqual([minted.bundle, minted.bundleUnavailable], [true, false]);
+});
+
+test('versionDownloaded records the bundle only when the served file is the bundle', () => {
+    assert.deepEqual(versionDownloaded({ format: 'csv', name: 'bundle' }), {
+        format: 'csv',
+        bundle: true,
+    });
+    assert.deepEqual(versionDownloaded({ format: 'csv', name: 'csv' }), {
+        format: 'csv',
+        bundle: false,
+    });
+    // Excel with the switch on serves the xlsx alone.
+    assert.deepEqual(versionDownloaded({ format: 'xlsx', name: 'xlsx' }), {
+        format: 'xlsx',
+        bundle: false,
+    });
 });
 
 test('choicesNeedOptions waits for the options document only when a choice depends on it', () => {

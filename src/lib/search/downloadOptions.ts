@@ -220,6 +220,17 @@ export const resolveChoices = (
     };
 };
 
+/** What a download on the version path records: the format chosen, and the
+ *  bundle only when the file served (`name`, its key in the version's
+ *  `files`) is the bundle, whatever the remembered switch says. */
+export const versionDownloaded = <F extends string>({
+    format,
+    name,
+}: {
+    format: F;
+    name: string;
+}): { format: F; bundle: boolean } => ({ format, bundle: name === 'bundle' });
+
 /**
  * Whether a one-click download must read the answer's options document
  * before it mints: a remembered extra column must be one the answer offers,

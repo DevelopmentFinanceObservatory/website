@@ -37,8 +37,10 @@ const CheckRow = ({
         role="checkbox"
         aria-checked={checked}
         className={styles.check}
-        onClick={onToggle}
-        disabled={disabled}
+        // aria-disabled keeps the row in the tab order, so its detail line
+        // saying why it is off is still read out.
+        aria-disabled={disabled || undefined}
+        onClick={disabled ? undefined : onToggle}
     >
         <span className={styles.box} aria-hidden="true">
             <Icon name="check" />

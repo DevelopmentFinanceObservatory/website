@@ -90,7 +90,7 @@
     }
 
     // A switch this format does not offer: shown, dimmed, and inert.
-    &:disabled {
+    &[aria-disabled="true"] {
         opacity: 0.5;
         cursor: default;
     }

@@ -277,6 +277,15 @@ test('fileFor by digest finds the file captured under it, and nothing else', () 
         kind: 'absent',
         name: 'sha256:cc',
     });
+    // Route 10 always links a written file, so a linkless one is absent.
+    const linkless = { files: { csv: { sha256: 'aa' } } } as unknown as Parameters<
+        typeof fileFor
+    >[1];
+
+    assert.deepEqual(fileFor({ digest: 'sha256:aa' }, linkless), {
+        kind: 'absent',
+        name: 'csv',
+    });
 });
 
 test('fileFor answers pending for a listed file not written, and absent for an unlisted one', () => {
@@ -338,6 +347,19 @@ test('a format the version does not list refuses 422 format_unavailable, with no
         ),
         (error: Record<string, unknown>) =>
             error.status === 422 && error.code === 'format_unavailable' && !('retryAfter' in error),
+    );
+
+    // An unlisted bundle names the switch that drops it.
+    fresh();
+    mode = 'stored';
+
+    await assert.rejects(
+        requestVersionFile(
+            SPEC,
+            { format: 'csv', bundle: true },
+            { fetchImpl: throughGateway, sleep: noSleep },
+        ),
+        { status: 422, code: 'format_unavailable', message: /Untick README/ },
     );
 
     fresh();

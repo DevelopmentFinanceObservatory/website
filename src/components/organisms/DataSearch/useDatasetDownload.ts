@@ -12,6 +12,7 @@ import {
     parseDownloadChoices,
     resolveChoices,
     totalsNote,
+    versionDownloaded,
 } from '@/lib/search/downloadOptions';
 import type { OperationProgress } from '@/lib/search/operationPoll';
 import {
@@ -265,8 +266,7 @@ export const useDatasetDownload = ({
             // The /v2 path: the version request, its job when the build
             // outlasts the wait, and the file the version's facts list. The
             // version keeps by its own retention, so nothing is pinned here.
-            // The event records the file served: the bundle only when the
-            // facts' `bundle` file is the one opened.
+            // The event records the file served (versionDownloaded).
             if (versions) {
                 const { format, bundle } = resolveChoices(choices, undefined, { versions });
                 const { name, file } = await requestVersionFile(
@@ -292,7 +292,7 @@ export const useDatasetDownload = ({
                 }
 
                 window.location.assign(artifactHref(file.href));
-                downloaded?.({ specId, format, bundle: name === 'bundle' });
+                downloaded?.({ specId, ...versionDownloaded({ format, name }) });
 
                 return;
             }

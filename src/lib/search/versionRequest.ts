@@ -85,8 +85,9 @@ export const servedName = ({ format, bundle }: { format: string; bundle: boolean
  * state. A format and bundle choice names its key by `servedName`; a digest
  * names the file whose `sha256` it is, so a captured file is served whatever
  * else the version comes to store. A listed entry marked pending, or one
- * without a data link, is `pending`, waiting its `ready_in`, else
- * FILE_PENDING_RETRY_AFTER_S. No other file stands in for the one chosen.
+ * chosen by format without a data link, is `pending`, waiting its
+ * `ready_in`, else FILE_PENDING_RETRY_AFTER_S. No other file stands in for
+ * the one chosen.
  */
 export const fileFor = (
     choice: FileChoice,
@@ -100,7 +101,10 @@ export const fileFor = (
               ) ?? [choice.digest, undefined])
             : [servedName(choice), files[servedName(choice)]];
 
-    if (!file) {
+    // Only route 8's facts list a file before it is written. A file found by
+    // digest was written when it was captured, so an entry with no link
+    // there breaks the contract and is absent.
+    if (!file || (!file.href && 'digest' in choice)) {
         return { kind: 'absent', name };
     }
 
@@ -158,7 +162,11 @@ const download = (
 
     if (found.kind === 'absent') {
         throw Object.assign(
-            new Error(`This version has no ${found.name} file. Choose another format.`),
+            new Error(
+                found.name === 'bundle'
+                    ? 'This version has no README, sources and citation to zip with the CSV. Untick README to download the CSV alone.'
+                    : `This version has no ${found.name} file. Choose another format.`,
+            ),
             { status: 422, code: 'format_unavailable' },
         ) satisfies VersionPathError;
     }

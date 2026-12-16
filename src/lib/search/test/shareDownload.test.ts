@@ -566,7 +566,7 @@ test('a /v2 file not written yet answers 503 with the Retry-After route 11 names
 });
 
 test('a /v2 version listing nothing under the digest answers 502, its pending file 503, and a gone version 404', async (t) => {
-    t.mock.method(console, 'error', () => {});
+    const logged = t.mock.method(console, 'error', () => {});
 
     const unlisted = await serveVersion(
         versionPath({
@@ -578,6 +578,17 @@ test('a /v2 version listing nothing under the digest answers 502, its pending fi
     );
 
     assert.equal(unlisted.kind === 'reply' && unlisted.status, 502);
+
+    // An entry under the digest with no link breaks route 10's contract: 502
+    // and logged, never a retry.
+    logged.mock.resetCalls();
+
+    const linkless = await serveVersion(
+        versionPath({ files: { csv: { sha256: 'c5'.repeat(32) } } }).fetchImpl,
+    );
+
+    assert.equal(linkless.kind === 'reply' && linkless.status, 502);
+    assert.match(String(logged.mock.calls[0]?.arguments[0]), /no file under the stored digest/);
 
     const pending = await serveVersion(
         versionPath({
