@@ -41,6 +41,8 @@ let jobOutcome: 'succeeded' | 'failed' = 'succeeded';
 let jobReads = 0;
 // The files a stored version's facts list (route 8's 200).
 let storedFiles: Record<string, unknown> = files('stored');
+// The files a built version's facts list (route 10, after a job).
+let builtFiles: Record<string, unknown> = files();
 const seen: { method: string; url: string; headers: IncomingHttpHeaders; body: string }[] = [];
 
 const upstream = createServer((req, res) => {
@@ -100,7 +102,16 @@ const upstream = createServer((req, res) => {
         }
 
         if (req.url === VERSION) {
-            return json(200, { id: CV, dataset: SPEC, files: files() });
+            return json(200, { id: CV, dataset: SPEC, files: builtFiles });
+        }
+
+        // An xlsx still being written after the build.
+        if (req.url === `${VERSION}/data?format=xlsx`) {
+            return json(
+                503,
+                { code: 'service_unavailable', cause: 'file_pending' },
+                { 'retry-after': '9' },
+            );
         }
 
         if (req.url === `${VERSION}/data?format=csv`) {
@@ -149,6 +160,7 @@ const fresh = () => {
     mode = 'build';
     jobOutcome = 'succeeded';
     storedFiles = files('stored');
+    builtFiles = files();
 };
 
 const noSleep = async () => {};
@@ -180,6 +192,9 @@ test('a download requests the version, follows its job to the facts, and the fil
             ['GET', `/v2/jobs/${JOB}`],
             ['GET', `/v2/jobs/${JOB}`],
             ['GET', VERSION],
+            // The link is read before the file is handed back, since route
+            // 10's facts cannot say a file is still being written.
+            ['GET', `${VERSION}/data?format=csv`],
         ],
     );
     assert.equal(seen[0]!.body, '{}');
@@ -458,4 +473,32 @@ test("the caller's abort of a job read stays an abort, not job_deadline", async 
     caller.abort();
 
     await assert.rejects(pending, { name: 'AbortError' });
+});
+
+test('after a job, a file its link says is still being written refuses 503 file_pending, and nothing opens', async () => {
+    fresh();
+    builtFiles = { ...files(), xlsx: { href: `${VERSION}/data?format=xlsx` } };
+
+    await assert.rejects(
+        requestVersionFile(
+            SPEC,
+            { format: 'xlsx', bundle: false },
+            { fetchImpl: throughGateway, sleep: noSleep },
+        ),
+        { status: 503, code: 'file_pending', retryAfter: '9' },
+    );
+    assert.equal(seen.at(-1)!.url, `${VERSION}/data?format=xlsx`);
+});
+
+test('a share capture reads the facts after a job and never reads the link', async () => {
+    fresh();
+
+    const download = await requestVersionFile(
+        SPEC,
+        { format: 'csv', bundle: false },
+        { fetchImpl: throughGateway, sleep: noSleep, opensFile: false },
+    );
+
+    assert.equal(download.name, 'csv');
+    assert.equal(seen.at(-1)!.url, VERSION);
 });

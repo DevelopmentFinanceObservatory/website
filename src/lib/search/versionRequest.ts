@@ -140,10 +140,30 @@ const refusal = (body: unknown, status: number): VersionPathError => {
     });
 };
 
-/** The download of the file `choice` names, or its refusal: a pending file
- *  503 with the contract's `file_pending` cause and its `retryAfter`, and a
- *  file the version does not list 422 `format_unavailable`, with nothing to
- *  wait for. */
+/** A file listed and not yet written: 503 with the contract's `file_pending`
+ *  cause, waiting `retryAfter` seconds. */
+const pendingRefusal = (name: string, retryAfter: string): VersionPathError =>
+    Object.assign(
+        new Error(
+            `This version's ${name} file is not ready yet. Try again in ${retryAfter} seconds.`,
+        ),
+        { status: 503, code: 'file_pending', retryAfter },
+    );
+
+/** A file the version cannot make: 422 `format_unavailable`, with nothing to
+ *  wait for. A missing bundle names the switch that drops it. */
+const absentRefusal = (name: string): VersionPathError =>
+    Object.assign(
+        new Error(
+            name === 'bundle'
+                ? 'This version has no README, sources and citation to zip with the CSV. Untick README to download the CSV alone.'
+                : `This version has no ${name} file. Choose another format.`,
+        ),
+        { status: 422, code: 'format_unavailable' },
+    );
+
+/** The download of the file `choice` names, or its refusal (pendingRefusal,
+ *  absentRefusal). */
 const download = (
     facts: VersionFacts,
     choice: { format: string; bundle: boolean },
@@ -152,23 +172,11 @@ const download = (
     const found = fileFor(choice, facts);
 
     if (found.kind === 'pending') {
-        throw Object.assign(
-            new Error(
-                `This version's ${found.name} file is not ready yet. Try again in ${found.retryAfter} seconds.`,
-            ),
-            { status: 503, code: 'file_pending', retryAfter: found.retryAfter },
-        ) satisfies VersionPathError;
+        throw pendingRefusal(found.name, found.retryAfter);
     }
 
     if (found.kind === 'absent') {
-        throw Object.assign(
-            new Error(
-                found.name === 'bundle'
-                    ? 'This version has no README, sources and citation to zip with the CSV. Untick README to download the CSV alone.'
-                    : `This version has no ${found.name} file. Choose another format.`,
-            ),
-            { status: 422, code: 'format_unavailable' },
-        ) satisfies VersionPathError;
+        throw absentRefusal(found.name);
     }
 
     return { version, dataset: facts.dataset ?? null, name: found.name, file: found.file };
@@ -187,6 +195,11 @@ export type RequestVersionOptions = {
     sleep?: (ms: number) => Promise<void>;
     now?: () => number;
     deadlineMs?: number;
+    /** Whether the caller opens the file's link. On (the default), a file
+     *  found after a job is checked on its link before it is returned, since
+     *  route 10 cannot say it is still being written. Off for a caller that
+     *  reads only the facts, as a share capture reads the CSV digest. */
+    opensFile?: boolean;
 };
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -226,6 +239,7 @@ export async function requestVersionFile(
         sleep = defaultSleep,
         now = Date.now,
         deadlineMs = JOB_DEADLINE_MS,
+        opensFile = true,
     }: RequestVersionOptions = {},
 ): Promise<VersionDownload> {
     const requested = await fetchImpl(
@@ -336,7 +350,35 @@ export async function requestVersionFile(
             throw refusal(facts, factsRead.res.status);
         }
 
-        return download(facts, choice, facts.id ?? job.result?.version ?? '');
+        const served = download(facts, choice, facts.id ?? job.result?.version ?? '');
+
+        if (!opensFile) {
+            return served;
+        }
+
+        // Route 10's facts carry no file state, so a file still being written
+        // after the build shows only on its link (route 11), as a 503
+        // `file_pending`. The link is read without following it: a redirect
+        // (opaque in a browser) means the file is written.
+        const link = await read(served.file.href, { cache: 'no-store', redirect: 'manual' });
+        const { status, type } = link.res;
+
+        if (type === 'opaqueredirect' || (status >= 300 && status < 400)) {
+            return served;
+        }
+
+        if (status === 503) {
+            throw pendingRefusal(
+                served.name,
+                link.res.headers.get('retry-after') ?? String(FILE_PENDING_RETRY_AFTER_S),
+            );
+        }
+
+        if (status === 404) {
+            throw absentRefusal(served.name);
+        }
+
+        throw refusal(link.body, status);
     } finally {
         clearTimeout(timer);
     }
