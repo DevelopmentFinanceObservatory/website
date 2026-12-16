@@ -21,6 +21,7 @@ process.env.TRUSTED_PROXY_HOPS = '0';
 const { accessDeps } = await import('../../proxy/forward.ts');
 const { NextRequest } = await import('next/server.js');
 const V2 = await import('../../../app/v2/[[...path]]/route.ts');
+const V2_LINK = await import('../../../app/api/v2-link/[...path]/route.ts');
 const { fileFor, requestVersionFile } = await import('../versionRequest.ts');
 
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
@@ -139,10 +140,20 @@ accessDeps.admit = async () => ({
 });
 accessDeps.hitAddress = async () => ({ allowed: true, limit: 300, remaining: 299, reset: 30 });
 
-// The browser's fetch of a same-origin path, answered by the site's gateway.
+// The browser's fetch of a same-origin path, answered by the site's gateway
+// or, for a file link read, by /api/v2-link.
 const throughGateway = async (url: string, init: RequestInit = {}): Promise<Response> => {
     const { pathname } = new URL(url, 'http://site.test');
     const method = (init.method ?? 'GET') as 'GET' | 'POST';
+
+    if (pathname.startsWith('/api/v2-link/')) {
+        return V2_LINK.GET(
+            new NextRequest(new URL(url, 'http://site.test'), {
+                headers: { 'x-forwarded-for': '203.0.113.7' },
+            }),
+            { params: Promise.resolve({ path: pathname.split('/').slice(3) }) },
+        );
+    }
 
     return V2[method](
         new NextRequest(new URL(url, 'http://site.test'), {
@@ -165,7 +176,7 @@ const fresh = () => {
 
 const noSleep = async () => {};
 
-test('a download requests the version, follows its job to the facts, and the file href answers 302', async () => {
+test('a download requests the version, follows its job to the facts, and opens the storage URL its link answered', async () => {
     fresh();
 
     const progress: unknown[] = [];
@@ -184,6 +195,9 @@ test('a download requests the version, follows its job to the facts, and the fil
         dataset: SPEC,
         name: 'csv',
         file: { href: `${VERSION}/data?format=csv`, bytes: 42 },
+        // The storage URL route 11 answered, so the browser opens it and the
+        // link is read once.
+        open: STORAGE,
     });
     assert.deepEqual(
         seen.map(({ method, url }) => [method, url]),
@@ -192,8 +206,8 @@ test('a download requests the version, follows its job to the facts, and the fil
             ['GET', `/v2/jobs/${JOB}`],
             ['GET', `/v2/jobs/${JOB}`],
             ['GET', VERSION],
-            // The link is read before the file is handed back, since route
-            // 10's facts cannot say a file is still being written.
+            // The link, read once through /api/v2-link, since route 10's
+            // facts cannot say a file is still being written.
             ['GET', `${VERSION}/data?format=csv`],
         ],
     );
@@ -202,10 +216,21 @@ test('a download requests the version, follows its job to the facts, and the fil
     assert.equal(seen[0]!.headers['prefer'], 'wait=25');
     assert.equal(seen[1]!.headers['prefer'], 'wait=25');
     assert.deepEqual(progress, [{ rows_written: 10, estimate_rows: 40 }]);
+});
 
-    // The browser then opens the file's href, which the gateway relays as
-    // dfo-apis's 302 to signed storage.
-    const file = await throughGateway(download.file.href);
+test('a stored version opens its file link, which the gateway relays as the 302 to storage', async () => {
+    fresh();
+    mode = 'stored';
+
+    const download = await requestVersionFile(
+        SPEC,
+        { format: 'csv', bundle: false },
+        { fetchImpl: throughGateway, sleep: noSleep },
+    );
+
+    assert.equal(download.open, `${VERSION}/data?format=csv`);
+
+    const file = await throughGateway(download.open);
 
     assert.equal(file.status, 302);
     assert.equal(file.headers.get('location'), STORAGE);
@@ -501,4 +526,28 @@ test('a share capture reads the facts after a job and never reads the link', asy
 
     assert.equal(download.name, 'csv');
     assert.equal(seen.at(-1)!.url, VERSION);
+});
+
+test('after a job, a listed file its link does not serve refuses 422 format_unavailable', async () => {
+    fresh();
+
+    // The mock dfo-apis answers 404 for the parquet link.
+    await assert.rejects(
+        requestVersionFile(
+            SPEC,
+            { format: 'parquet', bundle: false },
+            { fetchImpl: throughGateway, sleep: noSleep },
+        ),
+        (error: Record<string, unknown>) =>
+            error.status === 422 && error.code === 'format_unavailable' && !('retryAfter' in error),
+    );
+});
+
+test('/api/v2-link answers 404 for a path that is not a file link, and forwards nothing', async () => {
+    fresh();
+
+    const response = await throughGateway(`/api/v2-link/datasets/${SPEC}/versions`);
+
+    assert.equal(response.status, 404);
+    assert.equal(seen.length, 0);
 });

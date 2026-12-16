@@ -60,14 +60,21 @@ export type FileState =
     | { kind: 'pending'; name: string; retryAfter: string }
     | { kind: 'absent'; name: string };
 
-/** The download a version request ends in: the version, and the file served
- *  under its `name` in the facts' `files` (`bundle`, or a format). */
+/** The download a version request ends in: the version, the file served
+ *  under its `name` in the facts' `files` (`bundle`, or a format), and
+ *  `open`, the address the browser opens for it: the file's link on the
+ *  site, or after a job the storage URL that link answered. */
 export type VersionDownload = {
     version: string;
     dataset: string | null;
     name: string;
     file: VersionFile;
+    open: string;
 };
+
+/** The site's route that reads a file link (route 11) for the browser and
+ *  answers its redirect as `{ location }` (src/app/api/v2-link). */
+export const V2_LINK_PATH = '/api/v2-link';
 
 /** How long a pending file's refusal asks the viewer to wait, in seconds,
  *  when its facts entry gives no `ready_in`: the share download's own wait
@@ -168,6 +175,7 @@ const download = (
     facts: VersionFacts,
     choice: { format: string; bundle: boolean },
     version: string,
+    base: string,
 ): VersionDownload => {
     const found = fileFor(choice, facts);
 
@@ -179,7 +187,13 @@ const download = (
         throw absentRefusal(found.name);
     }
 
-    return { version, dataset: facts.dataset ?? null, name: found.name, file: found.file };
+    return {
+        version,
+        dataset: facts.dataset ?? null,
+        name: found.name,
+        file: found.file,
+        open: `${base}${found.file.href}`,
+    };
 };
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -195,10 +209,11 @@ export type RequestVersionOptions = {
     sleep?: (ms: number) => Promise<void>;
     now?: () => number;
     deadlineMs?: number;
-    /** Whether the caller opens the file's link. On (the default), a file
-     *  found after a job is checked on its link before it is returned, since
-     *  route 10 cannot say it is still being written. Off for a caller that
-     *  reads only the facts, as a share capture reads the CSV digest. */
+    /** Whether the caller opens the file. On (the default), a file found
+     *  after a job is read on its link (V2_LINK_PATH) before it is returned,
+     *  since route 10 cannot say it is still being written, and `open` is
+     *  the address that link answered. Off for a caller that reads only the
+     *  facts, as a share capture reads the CSV digest. */
     opensFile?: boolean;
 };
 
@@ -261,7 +276,7 @@ export async function requestVersionFile(
 
         const facts = body as VersionFacts;
 
-        return download(facts, choice, facts.id);
+        return download(facts, choice, facts.id, base);
     }
 
     let job = body as Job;
@@ -350,7 +365,7 @@ export async function requestVersionFile(
             throw refusal(facts, factsRead.res.status);
         }
 
-        const served = download(facts, choice, facts.id ?? job.result?.version ?? '');
+        const served = download(facts, choice, facts.id ?? job.result?.version ?? '', base);
 
         if (!opensFile) {
             return served;
@@ -358,27 +373,34 @@ export async function requestVersionFile(
 
         // Route 10's facts carry no file state, so a file still being written
         // after the build shows only on its link (route 11), as a 503
-        // `file_pending`. The link is read without following it: a redirect
-        // (opaque in a browser) means the file is written.
-        const link = await read(served.file.href, { cache: 'no-store', redirect: 'manual' });
-        const { status, type } = link.res;
-
-        if (type === 'opaqueredirect' || (status >= 300 && status < 400)) {
-            return served;
+        // `file_pending`. The site's V2_LINK_PATH reads the link once and
+        // answers its redirect as `{ location }`, which the browser then
+        // opens, so the download counts once.
+        if (!served.file.href.startsWith('/v2/')) {
+            throw refusal(null, 502);
         }
 
-        if (status === 503) {
+        const link = await read(`${V2_LINK_PATH}${served.file.href.slice('/v2'.length)}`, {
+            cache: 'no-store',
+        });
+        const location = (link.body as { location?: unknown } | null)?.location;
+
+        if (link.res.ok && typeof location === 'string') {
+            return { ...served, open: location.startsWith('/') ? `${base}${location}` : location };
+        }
+
+        if (link.res.status === 503) {
             throw pendingRefusal(
                 served.name,
                 link.res.headers.get('retry-after') ?? String(FILE_PENDING_RETRY_AFTER_S),
             );
         }
 
-        if (status === 404) {
+        if (link.res.status === 404) {
             throw absentRefusal(served.name);
         }
 
-        throw refusal(link.body, status);
+        throw refusal(link.body, link.res.status);
     } finally {
         clearTimeout(timer);
     }

@@ -269,7 +269,7 @@ export const useDatasetDownload = ({
             // The event records the file served (versionDownloaded).
             if (versions) {
                 const { format, bundle } = resolveChoices(choices, undefined, { versions });
-                const { name, file } = await requestVersionFile(
+                const { name, file, open } = await requestVersionFile(
                     specId,
                     { format, bundle },
                     {
@@ -291,7 +291,7 @@ export const useDatasetDownload = ({
                     setFileSize({ key: renderingKey, bytes: file.bytes });
                 }
 
-                window.location.assign(artifactHref(file.href));
+                window.location.assign(open);
                 downloaded?.({ specId, ...versionDownloaded({ format, name }) });
 
                 return;
