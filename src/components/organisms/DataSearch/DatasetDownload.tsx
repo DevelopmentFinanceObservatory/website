@@ -30,8 +30,9 @@ export type DownloadSheetState = Pick<
     | 'error'
     | 'download'
 > &
-    // Studio's card download pins nothing, so it supplies no note.
-    Partial<Pick<DatasetDownloadState, 'pinNote'>>;
+    // Studio's card download pins nothing, so it supplies no note, and
+    // offers the bundle with every format.
+    Partial<Pick<DatasetDownloadState, 'pinNote' | 'bundleUnavailable'>>;
 
 /**
  * The download sheet: the Download button, which repeats the viewer's last
