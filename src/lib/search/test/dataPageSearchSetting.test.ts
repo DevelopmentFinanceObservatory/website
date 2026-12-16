@@ -117,18 +117,19 @@ test('a stored link opens on the page for its stored format, whatever V2_SEARCH_
     set('V2_VERSIONS_ENABLED', 'true');
 
     const pages: Record<string, string[]> = {};
+    const links: Record<string, string>[] = [
+        { share: 'v1share' },
+        { share: 'v2share' },
+        { share: 'gone' },
+        { spec: 'spec_0123', v: 'cv_0123' },
+        { q: 'ODA to Kenya', s: 'encoded' },
+        { q: 'ODA to Kenya' },
+    ];
 
     for (const search of [undefined, 'true']) {
         set('V2_SEARCH_ENABLED', search);
 
-        for (const params of <Record<string, string>[]>[
-            { share: 'v1share' },
-            { share: 'v2share' },
-            { share: 'gone' },
-            { spec: 'spec_0123', v: 'cv_0123' },
-            { q: 'ODA to Kenya', s: 'encoded' },
-            { q: 'ODA to Kenya' },
-        ]) {
+        for (const params of links) {
             const key = JSON.stringify(params);
 
             pages[key] = [...(pages[key] ?? []), (await container(params)).name];
