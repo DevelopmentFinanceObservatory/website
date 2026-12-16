@@ -43,6 +43,7 @@ process.env.EXPORT_ID_HMAC_KEY = 'export-key';
 const { forward } = await import('../forward.ts');
 const { studioIdentity } = await import('../studioIdentity.ts');
 const { exportDigest } = await import('../account.ts');
+const { accountCaller } = await import('../caller.ts');
 
 const IDENTITY = ['x-dfo-caller', 'x-dfo-caller-principal', 'x-dfo-surface', 'x-dfo-account'];
 
@@ -100,14 +101,16 @@ test('forward: another upstream gets the route’s caller and account only', asy
     const sent = await received(
         `${otherBase}/api/studio/turn`,
         { ...FORGED, 'sec-fetch-site': 'same-origin' },
-        { caller: 'ip:visitor', account: async () => 'digest' },
+        { caller: async () => 'ip:visitor', account: async () => 'digest' },
     );
 
     assert.deepEqual(sent, { 'x-dfo-caller': 'ip:visitor', 'x-dfo-account': 'digest' });
 });
 
 test('forward: a guest’s call to another upstream carries no account', async () => {
-    const sent = await received(`${otherBase}/api/studio/turn`, FORGED, { caller: 'ip:visitor' });
+    const sent = await received(`${otherBase}/api/studio/turn`, FORGED, {
+        caller: async () => 'ip:visitor',
+    });
 
     assert.deepEqual(sent, { 'x-dfo-caller': 'ip:visitor' });
 });
@@ -120,14 +123,28 @@ const studioSent = (route: string, readUserId: () => Promise<string | null>) =>
         studioIdentity(route, new Headers(FORGED), readUserId),
     );
 
-test('studioIdentity: turn and interrupt send the caller and the account digest', async () => {
-    for (const route of ['turn', 'interrupt']) {
-        const sent = await studioSent(route, async () => 'user_1');
+test('studioIdentity: a signed-in turn, interrupt or resume names the account', async () => {
+    for (const route of ['turn', 'interrupt', 'resume']) {
+        let reads = 0;
+        const sent = await studioSent(route, async () => {
+            reads += 1;
 
-        assert.match(sent['x-dfo-caller'] ?? '', /^ip:[0-9a-f]{32}$/, route);
+            return 'user_1';
+        });
+
+        assert.match(sent['x-dfo-caller'] ?? '', /^user:[0-9a-f]{32}$/, route);
+        assert.equal(sent['x-dfo-caller'], accountCaller('user_1'), route);
         assert.equal(sent['x-dfo-account'], exportDigest('user_1', 'export-key'), route);
         assert.equal('x-dfo-caller-principal' in sent, false, route);
+        assert.equal(reads, 1, route);
     }
+});
+
+test('studioIdentity: a guest’s turn names the visitor and no account', async () => {
+    const sent = await studioSent('turn', async () => null);
+
+    assert.match(sent['x-dfo-caller'] ?? '', /^ip:[0-9a-f]{32}$/);
+    assert.equal('x-dfo-account' in sent, false);
 });
 
 test('studioIdentity: cancel and composition send neither header', async () => {

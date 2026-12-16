@@ -226,9 +226,10 @@ export type ForwardOptions = {
     // caller's own Authorization header goes through instead.
     bearer?: string;
     // The x-dfo-caller value to send to an upstream other than dfo-apis,
-    // which gets its own (src/lib/proxy/caller). Any value the client sent is
+    // which gets its own (src/lib/proxy/caller), resolved once after the rate
+    // limit and admit checks, as `account` is. Any value the client sent is
     // dropped either way.
-    caller?: string;
+    caller?: () => Promise<string | undefined>;
     // The x-dfo-account digest to send to an upstream other than dfo-apis
     // (src/lib/proxy/account), resolved once after the rate limit and admit
     // checks so a refused call costs no lookup. Any value the client sent is
@@ -520,7 +521,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
             headers.set(SOURCE_HEADER, DOCS_PLAYGROUND_SOURCE);
         }
     } else {
-        setCaller(headers, options.caller);
+        setCaller(headers, await options.caller?.());
         setAccount(headers, await options.account?.());
     }
 
