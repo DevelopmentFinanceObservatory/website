@@ -6,7 +6,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { fileFor } from '../../versionRequest.ts';
 import { readVersionShareRequest } from '../../versionShare.ts';
 import {
     datasetLinkHref,
@@ -200,32 +199,6 @@ test('a version offers each stored file at its route 11 link, with no column cho
             pending: true,
         },
     ]);
-});
-
-test('a listed download is ready exactly when fileFor would open it', () => {
-    const href = (name: string) => `/v2/datasets/${SPEC}/versions/${CV}/data?format=${name}`;
-    const listed = {
-        csv: { href: href('csv') },
-        xlsx: { href: href('xlsx'), state: 'pending' as const },
-        parquet: { href: href('parquet'), state: 'stored' as const },
-        bundle: { href: href('bundle'), state: 'pending' as const },
-    };
-    const links = versionDownloads({ files: listed });
-
-    assert.deepEqual(
-        links.map(({ format }) => format),
-        ['csv', 'xlsx', 'parquet', 'bundle'],
-    );
-
-    for (const link of links) {
-        const choice = { format: link.format, bundle: false };
-
-        assert.equal(
-            link.pending,
-            fileFor(choice, { files: listed }).kind !== 'ready',
-            link.format,
-        );
-    }
 });
 
 test("a part's download requests the latest version and opens the file the facts list", async () => {

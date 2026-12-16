@@ -87,6 +87,10 @@ const FILE_PENDING_RETRY_AFTER_S = 30;
 export const servedName = ({ format, bundle }: { format: string; bundle: boolean }): string =>
     bundle && format === BUNDLE_FORMAT ? 'bundle' : format;
 
+/** Whether a listed file of a version can be opened now: it has a data link
+ *  and is not marked pending. Any other listed file is still being written. */
+export const fileReady = (file: VersionFile): boolean => !!file.href && file.state !== 'pending';
+
 /**
  * The one reader of a version's `files`: the file `choice` names, and its
  * state. A format and bundle choice names its key by `servedName`; a digest
@@ -115,7 +119,7 @@ export const fileFor = (
         return { kind: 'absent', name };
     }
 
-    if (!file.href || file.state === 'pending') {
+    if (!fileReady(file)) {
         return {
             kind: 'pending',
             name,

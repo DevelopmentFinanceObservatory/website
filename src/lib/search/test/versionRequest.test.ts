@@ -22,7 +22,7 @@ const { accessDeps } = await import('../../proxy/forward.ts');
 const { NextRequest } = await import('next/server.js');
 const V2 = await import('../../../app/v2/[[...path]]/route.ts');
 const V2_LINK = await import('../../../app/api/v2-link/[...path]/route.ts');
-const { fileFor, requestVersionFile } = await import('../versionRequest.ts');
+const { fileFor, fileReady, requestVersionFile } = await import('../versionRequest.ts');
 
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
 const CV = 'cv_0123456789abcdef0123456789abcdef';
@@ -342,6 +342,17 @@ test('fileFor by digest finds the file captured under it, and nothing else', () 
         kind: 'absent',
         name: 'csv',
     });
+});
+
+test('fileReady opens a linked file not marked pending, and no other', () => {
+    for (const [file, ready] of [
+        [{ href: 'h' }, true],
+        [{ href: 'h', state: 'stored' }, true],
+        [{ href: 'h', state: 'pending' }, false],
+        [{ href: '', state: 'stored' }, false],
+    ] as const) {
+        assert.equal(fileReady(file), ready, JSON.stringify(file));
+    }
 });
 
 test('fileFor answers pending for a listed file not written, and absent for an unlisted one', () => {

@@ -24,6 +24,7 @@
 
 import { SEARCH_BASE } from '../searchClient.ts';
 import {
+    fileReady,
     requestVersionFacts,
     requestVersionFile,
     type RequestVersionOptions,
@@ -288,10 +289,8 @@ export type VersionDownloadLink = {
 /**
  * The download links of a version: each file the facts list, at the route
  * 11 address they give, which answers 302 to a signed storage URL. A file
- * is ready by fileFor's rule (versionRequest.ts): it has a link and is not
- * marked pending. A file still being written keeps its link, marked
- * pending, so the sheet lists it; fileFor, which chooses one file to open,
- * answers it as pending with no link.
+ * is ready by fileReady, the rule fileFor reads by. A file still being
+ * written keeps its link, marked pending, so the sheet lists it.
  * Every CSV and Excel file holds every enrichment column, so a link names a
  * format and nothing else.
  */
@@ -299,9 +298,7 @@ export const versionDownloads = (facts: Pick<OpenedFacts, 'files'>): VersionDown
     DOWNLOAD_FORMATS.flatMap(({ format, label }) => {
         const file = facts.files?.[format];
 
-        return file?.href
-            ? [{ format, label, href: file.href, pending: file.state === 'pending' }]
-            : [];
+        return file?.href ? [{ format, label, href: file.href, pending: !fileReady(file) }] : [];
     });
 
 const valueFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
