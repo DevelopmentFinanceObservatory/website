@@ -14,7 +14,7 @@ import type { CapturedSnapshot } from './snapshot.ts';
  * (searchSharePayload.ts).
  *
  * The payload's `parts` hold the v1 answer to the same question (resolveV1),
- * written as the v1 page writes a live share, so a reader that knows only
+ * empty when that answer fails, written as the v1 page writes a live share, so a reader that knows only
  * v1 shares, the v1 page with V2_VERSIONS_ENABLED off or a release from
  * before v2 shares, replays them. The payload carries `identity_version: 2`,
  * which such a release does not read; every reader since takes it by its
@@ -186,7 +186,10 @@ export const versionSharePayload = (
 /**
  * Stores a share of a v2 answer: one version read (or keep) per distinct
  * dataset and the v1 answer to the question, then the share. A refused
- * read, keep or v1 answer rejects, and no share is stored.
+ * read or keep rejects, and no share is stored. A v1 answer that fails is
+ * logged and the share stores no v1 parts, as when the v1 answer has no
+ * definite part: the v2 reader opens it, and the v1 page opens it as no
+ * share (fetchSearchShare).
  */
 export const createVersionShare = async (
     { mode, query, parts }: VersionShareRequest,
@@ -196,7 +199,11 @@ export const createVersionShare = async (
     const datasets = [...new Set(ordered.map((part) => part.dataset))];
     const [read, v1] = await Promise.all([
         Promise.all(datasets.map((dataset) => sharedVersion(mode, dataset, deps))),
-        deps.resolveV1(query),
+        deps.resolveV1(query).catch((error: unknown) => {
+            console.error('A v2 share stores no v1 answer: the v1 resolve failed.', error);
+
+            return [];
+        }),
     ]);
     const byDataset = new Map(datasets.map((dataset, index) => [dataset, read[index]!]));
 

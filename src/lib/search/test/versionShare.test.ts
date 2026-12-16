@@ -223,3 +223,32 @@ for (const mode of ['live', 'snapshot'] as const) {
         assert.deepEqual(share.v1Refs, searchShareOf(v1Share)?.refs);
     });
 }
+
+test('a v1 resolve that fails still stores the share, with no v1 parts, and logs why', async (t) => {
+    const { made, stored } = deps();
+    const logged = t.mock.method(console, 'error', () => {});
+
+    made.resolveV1 = async () => {
+        throw new Error('the v1 resolve answered 503');
+    };
+
+    assert.deepEqual(
+        await createVersionShare(
+            {
+                mode: 'live',
+                query: 'aid',
+                parts: [{ partIndex: 0, dataset: SPEC, question: 'aid' }],
+            },
+            made,
+        ),
+        { id: 'abc' },
+    );
+
+    const share = searchShareOf(record(stored()!))!;
+
+    assert.equal(share.identityVersion, 2);
+    assert.equal(share.refs[0]?.specId, NEW_SPEC);
+    assert.equal(share.refs[0]?.contentVersion, CV);
+    assert.deepEqual(share.v1Refs, []);
+    assert.equal(logged.mock.callCount(), 1);
+});
