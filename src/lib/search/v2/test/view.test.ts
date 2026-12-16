@@ -643,7 +643,7 @@ test('every key equality.json licenses is a difference the surfaces show', (t) =
         parts.forEach((surfaces, part) => {
             for (const [surface, sides] of Object.entries(surfaces)) {
                 for (const side of ['v1_only', 'v2_only'] as const) {
-                    for (const key of Object.keys(sides[side])) {
+                    for (const key of Object.keys(sides?.[side] ?? {})) {
                         const id = [fixture, part, surface, side, key].join('|');
 
                         if (!seen.has(id)) stale.push(id);
