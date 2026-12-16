@@ -311,6 +311,7 @@ export const captureVersion = async ({
         fetchImpl,
         deadlineMs: pollDeadlineMs,
         signal: AbortSignal.timeout(MINT_TIMEOUT_MS),
+        opensFile: false,
     }).catch((error: unknown) => {
         const refused = error as Partial<VersionPathError>;
 
