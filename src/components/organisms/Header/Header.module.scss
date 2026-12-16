@@ -446,7 +446,13 @@
 .menuContent {
     z-index: $z-header;
     min-width: rem(180);
+
+    // The buttons and two header groups of eight links outgrow a short
+    // phone, so the menu ends inside the viewport and scrolls.
+    max-height: var(--radix-dropdown-menu-content-available-height);
     padding: rem(6);
+    overflow-y: auto;
+    overscroll-behavior: contain;
 
     // Tokens not touched by the header's dark override — same look on any background.
     background-color: var(--color-media-bg);

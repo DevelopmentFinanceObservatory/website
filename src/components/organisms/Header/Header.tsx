@@ -119,9 +119,12 @@ const Header = ({
         (navItems.find((item) => item.id === id)?.paths ?? []).some(
             (path) => sitePath === path || (sitePath?.startsWith(`${path}/`) ?? false),
         );
-    // Whether a link leads to the page shown, whatever its query or fragment.
-    // An address of another website leads to no page of the site.
-    const isPage = (href: string) => sitePath !== null && sitePathOf(href) === sitePath;
+    // Whether a link leads to the page shown. A current row of the desktop
+    // menu takes no click, so a link with a query or a fragment, which leads
+    // to a view or a part of the page, is never current. An address of another website leads to
+    // no page of the site.
+    const isPage = (href: string) =>
+        sitePath !== null && !/[?#]/.test(href) && sitePathOf(href) === sitePath;
     const navigate = useSiteNavigate();
     // A button to a path of the site moves within the app, and one to a mail
     // address hands it to the mail app, as the footer's contact button does.
@@ -481,6 +484,7 @@ const Header = ({
                     className={classNames(styles.menuContent, menuInstant && styles.menuInstant)}
                     align="start"
                     sideOffset={8}
+                    collisionPadding={8}
                     onCloseAutoFocus={(event) => event.preventDefault()}
                 >
                     {/* The bar's own actions first (they hide on phone), then
