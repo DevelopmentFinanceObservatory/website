@@ -7,7 +7,8 @@
  *
  * - `load()` reads the first page. The picker calls it when its menu opens,
  *   so nothing is read before. It does nothing while that page is loading or
- *   once it is in, and reads again after a failure.
+ *   once every page read is in whole, and reads again after a failure or
+ *   when a page read was cut short (route 7's `no-store`).
  * - `more()` reads the next page and appends its items.
  *
  * A new dataset, role or currency, or a new `options` (useSearchRunV2 makes
@@ -18,6 +19,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 
+import type { OptionsRead } from './datasets.ts';
 import type { RunFailure } from './run.ts';
 import type { OptionItem, OptionPage, SpecId } from './types.ts';
 import { failureOf } from './useSearchRunV2.ts';
@@ -27,7 +29,7 @@ export type ReadOptions = (
     role: string,
     pageToken?: string,
     currency?: string,
-) => Promise<OptionPage>;
+) => Promise<OptionsRead>;
 
 export type OptionPickerState = {
     phase: 'idle' | 'loading' | 'ready' | 'failed';
@@ -37,6 +39,8 @@ export type OptionPickerState = {
     loadingMore: boolean;
     /** why the first page, or the last `more()`, failed */
     failure: RunFailure | null;
+    /** a page read was cut short, so the next `load()` reads again */
+    cut: boolean;
 };
 
 type Held = OptionPickerState & { key: string };
@@ -47,6 +51,7 @@ const IDLE: OptionPickerState = {
     next: null,
     loadingMore: false,
     failure: null,
+    cut: false,
 };
 
 // A number per `options` function, so the picker's key changes with it.
@@ -95,24 +100,25 @@ export const useOptionPicker = ({
     );
 
     const load = useCallback(() => {
-        if (state.phase === 'loading' || state.phase === 'ready') return;
+        if (state.phase === 'loading' || (state.phase === 'ready' && !state.cut)) return;
 
         const read = ++reads.current;
 
         setHeld({ key, ...IDLE, phase: 'loading' });
         options(dataset, role, undefined, currency).then(
-            (page) =>
+            ({ page, complete }) =>
                 update(read, (prev) => ({
                     ...prev,
                     phase: 'ready',
                     items: page.items,
                     next: page.next_page_token ?? null,
                     failure: null,
+                    cut: !complete,
                 })),
             (error: unknown) =>
                 update(read, (prev) => ({ ...prev, phase: 'failed', failure: failureOf(error) })),
         );
-    }, [state.phase, key, options, dataset, role, currency, update]);
+    }, [state.phase, state.cut, key, options, dataset, role, currency, update]);
 
     const more = useCallback(() => {
         const next = state.next;
@@ -123,12 +129,13 @@ export const useOptionPicker = ({
 
         setHeld((prev) => ({ ...prev, loadingMore: true, failure: null }));
         options(dataset, role, next, currency).then(
-            (page) =>
+            ({ page, complete }) =>
                 update(read, (prev) => ({
                     ...prev,
                     items: appended(prev.items, page),
                     next: page.next_page_token ?? null,
                     loadingMore: false,
+                    cut: prev.cut || !complete,
                 })),
             (error: unknown) =>
                 update(read, (prev) => ({

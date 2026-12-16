@@ -185,16 +185,18 @@ export const readOptions = async (
     options: OptionsReadOptions = {},
 ): Promise<OptionPage> => (await readOptionsPage(dataset, role, pageToken, options)).page;
 
-/** Route 7's page, as readOptions reads it, and whether it is `complete`:
- *  false for a page route 7 answers `Cache-Control: no-store`, one cut
- *  short by a read that did not finish, which a later read may answer in
- *  full, so the page is not kept. */
+/** Route 7's page and whether it is `complete`: false for a page route 7
+ *  answers `Cache-Control: no-store`, one cut short by a read that did not
+ *  finish, which a later read may answer in full, so the page is not kept. */
+export type OptionsRead = { page: OptionPage; complete: boolean };
+
+/** Route 7's page, as readOptions reads it, and whether it is complete. */
 export const readOptionsPage = async (
     dataset: SpecId,
     role: string,
     pageToken: string | undefined,
     { signal, fetchImpl = defaultFetch, currency }: OptionsReadOptions = {},
-): Promise<{ page: OptionPage; complete: boolean }> => {
+): Promise<OptionsRead> => {
     const response = await fetchImpl(
         `${SEARCH_BASE}${optionsHref(dataset, role, pageToken, currency)}`,
         { signal },

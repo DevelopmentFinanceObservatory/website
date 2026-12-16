@@ -585,7 +585,7 @@ test('options reads route 7 once per dataset, role and page, and only when asked
     const { options } = hook.result();
 
     assert.equal(sent.length, 0);
-    assertSchema('OptionPage', await options('spec_a', 'recipient'));
+    assertSchema('OptionPage', (await options('spec_a', 'recipient')).page);
     await options('spec_a', 'recipient');
     await Promise.all([options('spec_a', 'recipient', 'p2'), options('spec_a', 'recipient', 'p2')]);
     await options('spec_a', 'provider');
@@ -609,7 +609,7 @@ test('options reads route 7 once per dataset, role and page, and only when asked
     hook.unmount();
 });
 
-test('options keeps a page only while it is whole, and only for the run that read it', async () => {
+test('options and its picker keep a page only while it is whole, and only for the run that read it', async () => {
     let cut = true;
     const sent = scriptFetch(() =>
         cut
@@ -618,22 +618,34 @@ test('options keeps a page only while it is whole, and only for the run that rea
               })
             : json({ items: [{ id: 'country/KEN', label: 'Kenya' }] }),
     );
-    const hook = renderHook(() => useSearchRunV2());
-    const first = hook.result().options;
+    const hook = renderHook(() => {
+        const run = useSearchRunV2();
+        return {
+            run,
+            picker: useOptionPicker({ options: run.options, dataset: 'spec_a', role: 'recipient' }),
+        };
+    });
+    const first = hook.result().run.options;
 
-    // A page cut short (no-store) is read again; a whole one is kept.
-    assert.deepEqual((await first('spec_a', 'recipient')).items, []);
+    // A page cut short (no-store) shows, and opening the picker again reads
+    // it again; a whole one is kept, and opening again reads nothing.
+    hook.result().picker.load();
     await hook.settle();
+    assert.equal(hook.result().picker.phase, 'ready');
+    assert.deepEqual(hook.result().picker.items, []);
     cut = false;
-    assert.equal((await first('spec_a', 'recipient')).items.length, 1);
+    hook.result().picker.load();
     await hook.settle();
-    await first('spec_a', 'recipient');
+    assert.equal(hook.result().picker.items.length, 1);
+    hook.result().picker.load();
+    await hook.settle();
+    assert.equal((await first('spec_a', 'recipient')).complete, true);
     assert.equal(sent.length, 2);
 
     // A reset starts a fresh set of reads, under a new options function.
-    hook.result().reset();
+    hook.result().run.reset();
     await hook.settle();
-    const second = hook.result().options;
+    const second = hook.result().run.options;
 
     assert.notEqual(second, first);
     await second('spec_a', 'recipient');

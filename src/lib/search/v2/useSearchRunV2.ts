@@ -18,9 +18,9 @@
  * - `options(dataset, role, pageToken?, currency?)` reads a page of a role's
  *   options (route 7), `currency` naming whose base years `base_year`
  *   lists, once per dataset, role, currency and page within a run, only
- *   when asked. A page route 7 answers `no-store`, cut short by a read that
- *   did not finish, is read again next time, and a new run or a reset reads
- *   every page afresh. Each run's `options` is a new function, so a picker
+ *   when asked, with whether the page is `complete`. A page route 7 answers
+ *   `no-store`, cut short by a read that did not finish, is read again next
+ *   time, and a new run or a reset reads every page afresh. Each run's `options` is a new function, so a picker
  *   keyed on it (useOptionPicker) starts over with the run.
  * - `preview(dataset)` reads the first page of a dataset's rows into
  *   `previews`, only when asked: route 8 for the stored version, waiting
@@ -41,6 +41,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
     DatasetsRequestError,
+    type OptionsRead,
     postEdit,
     PreviewPendingError,
     readOptionsPage,
@@ -58,7 +59,7 @@ import {
     routeMoveV2,
 } from './run.ts';
 import { AnswerStreamError, resolveStreamV2 } from './stream.ts';
-import type { Action, AnswerRequest, Edit, OptionPage, SpecId } from './types.ts';
+import type { Action, AnswerRequest, Edit, SpecId } from './types.ts';
 
 /** The longest a preview's version request and rows read take together. */
 export const PREVIEW_DEADLINE_MS = 10_000;
@@ -139,7 +140,7 @@ export const useSearchRunV2 = ({
     // The datasets this run has asked a preview of.
     const previewed = useRef(new Set<SpecId>());
     // Route 7's pages read in this run; a new run or a reset starts empty.
-    const [optionPages, setOptionPages] = useState(() => new Map<string, Promise<OptionPage>>());
+    const [optionPages, setOptionPages] = useState(() => new Map<string, Promise<OptionsRead>>());
 
     useEffect(
         () => () => {
@@ -382,7 +383,7 @@ export const useSearchRunV2 = ({
             role: string,
             pageToken?: string,
             currency?: string,
-        ): Promise<OptionPage> => {
+        ): Promise<OptionsRead> => {
             const key = JSON.stringify([datasetId, role, currency ?? null, pageToken ?? null]);
             const cached = optionPages.get(key);
 
@@ -391,9 +392,8 @@ export const useSearchRunV2 = ({
             }
 
             const read = readOptionsPage(datasetId, role, pageToken, { currency });
-            const page = read.then(({ page }) => page);
 
-            optionPages.set(key, page);
+            optionPages.set(key, read);
             // A failed read, or a page cut short (no-store), is asked again
             // next time.
             read.then(
@@ -403,7 +403,7 @@ export const useSearchRunV2 = ({
                 () => optionPages.delete(key),
             );
 
-            return page;
+            return read;
         },
         [optionPages],
     );
