@@ -225,6 +225,7 @@ test('the Why panel says what settled each rule axis, as the name roles say it',
             .filter((line) => line.kind === 'scope')
             .map((line) => [line.about, line.code, line.text]),
         [
+            ['unit', 'assumed', 'Assumed: Current US dollars'],
             [
                 'sector',
                 'assumed',
@@ -235,7 +236,7 @@ test('the Why panel says what settled each rule axis, as the name roles say it',
         ],
     );
 
-    const settled = ['asked', 'carried', 'held'] as const;
+    const settled = ['asked', 'carried', 'held', 'assumed'] as const;
     let next = 0;
 
     for (const alternative of part.alternatives ?? []) {
@@ -249,7 +250,7 @@ test('the Why panel says what settled each rule axis, as the name roles say it',
         whyRows(part)
             .filter((line) => line.kind === 'scope')
             .map((line) => line.text.split(':')[0]),
-        ['Asked for', 'Carried from earlier', 'Kept from the dataset'],
+        ['Asked for', 'Carried from earlier', 'Kept from the dataset', 'Assumed'],
     );
 });
 
