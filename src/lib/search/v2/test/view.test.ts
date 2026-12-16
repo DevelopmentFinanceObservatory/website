@@ -557,6 +557,10 @@ const licensed = (fixture: string, part: number, surface: Surface) =>
 type Unlicensed = { fixture: string; part: number; surface: Surface; side: string; key: string };
 
 const unlicensed: Unlicensed[] = [];
+// Every one-side key seen, as `fixture|part|surface|side|key`, so each
+// license can be checked against a difference it covers.
+const seen = new Set<string>();
+const judged = new Set<string>();
 const modules = new Map<string, Record<string, unknown>>();
 let compared = 0;
 let differing = 0;
@@ -576,6 +580,8 @@ for (const row of manifest.rows) {
 
     assert.ok(v2, `${row.v2} is not in fixtureTypes.ts`);
     compared += 1;
+
+    judged.add(row.v2);
 
     const v1Parts: any[] = v1.parts ?? [];
     const empty = Object.fromEntries(SURFACES.map((s) => [s, []])) as unknown as Offered;
@@ -599,6 +605,8 @@ for (const row of manifest.rows) {
 
             for (const [side, keys, entries] of sides) {
                 for (const key of keys) {
+                    seen.add([row.v2, index, surface, side, key].join('|'));
+
                     if (!(key in entries)) {
                         unlicensed.push({ fixture: row.v2, part: index, surface, side, key });
                     }
@@ -612,6 +620,46 @@ test('every key a surface offers on one side only is one equality.json licenses 
     t.diagnostic(`${compared} fixtures compared, ${differing} part surfaces differ`);
     assert.ok(compared > 0);
     assert.deepEqual(unlicensed, []);
+});
+
+// The other direction of the check above. equality.json is dfo-apis's model
+// of this site's surfaces, and it licenses 29 why_panel keys as v2_only that
+// this site shows on both sides (the served provenance node, a bound slot's
+// node) or on neither (warning:loose_match, which whyRows leaves out). The
+// test stays a todo, listing them, until dfo-apis regenerates the register
+// (scripts/project_consumer_fixtures.py --consumer website) against the keys
+// this site renders; it then holds every license to a difference.
+const STALE_LICENSES = 29;
+
+test('every key equality.json licenses is a difference the surfaces show', (t) => {
+    const stale: string[] = [];
+
+    for (const [fixture, parts] of Object.entries(equality.may_differ)) {
+        if (!judged.has(fixture)) {
+            stale.push(`${fixture}: not a compared fixture`);
+            continue;
+        }
+
+        parts.forEach((surfaces, part) => {
+            for (const [surface, sides] of Object.entries(surfaces)) {
+                for (const side of ['v1_only', 'v2_only'] as const) {
+                    for (const key of Object.keys(sides[side])) {
+                        const id = [fixture, part, surface, side, key].join('|');
+
+                        if (!seen.has(id)) stale.push(id);
+                    }
+                }
+            }
+        });
+    }
+
+    if (stale.length === STALE_LICENSES) {
+        t.todo(`equality.json licenses keys no surface differs on:\n${stale.join('\n')}`);
+
+        return;
+    }
+
+    assert.deepEqual(stale, []);
 });
 
 test("equality.json is the website's, and an entry licenses every key it lists", () => {
