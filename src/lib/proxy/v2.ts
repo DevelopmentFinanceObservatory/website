@@ -6,7 +6,7 @@ import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { searchApiBase } from '@/lib/searchApi';
 
 import { forward } from './forward';
-import type { HeaderPass } from './headers';
+import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
 import { dotSegmentProblem, notFoundProblem } from './problem';
 import type { Surface } from './rateLimit';
 import { forwardablePath } from './surfaces';
@@ -23,10 +23,18 @@ import { forwardablePath } from './surfaces';
  * check, allowances, caller naming and caching rule (src/lib/proxy/forward).
  * The datasets and jobs routes count on the `datasets` allowance and every
  * other `/v2` route on `api`. Beyond the default headers, a call carries
- * `Prefer` (the wait a version request or job read takes) and
- * `If-None-Match` up, and `Preference-Applied`, `ETag`, `Content-Location`,
- * `Link` and `Vary` back. A file's 302 to signed storage goes back as
- * dfo-apis sent it, `no-store`, so the browser fetches the bytes itself.
+ * CONDITIONAL_CORS_HEADERS each way (src/lib/proxy/headers), since dfo-apis
+ * answers CORS on `/v2` itself, and the Origin it reads also decides a `/v2`
+ * POST: one off dfo-apis's first-party list is refused 403
+ * (src/dfo_apis/v2/checks.py in dfo-apis), so a cross-origin `/v2` POST stays
+ * refused. It also carries up `Prefer` (the wait a version request or job
+ * read takes) and `Content-Encoding`, which that POST check refuses with a
+ * 400 unless it is `identity`, and back `Preference-Applied`,
+ * `Content-Location`, `Link` and `Cache-Tag`, the version a dataset or
+ * version read names, by which the edge purges a withdrawn version.
+ * dfo-apis's own X-RateLimit-* stay behind: the gateway's count is the one
+ * the caller is held to. A file's 302 to signed storage goes back as dfo-apis
+ * sent it, `no-store`, so the browser fetches the bytes itself.
  * `POST /v2/search/resolve` with `Accept: text/event-stream` answers an
  * event stream, which forward() relays unread, each event as dfo-apis sends
  * it.
@@ -37,8 +45,14 @@ import { forwardablePath } from './surfaces';
  * dfo-apis directly or through the site. /api/v1 calls fold by /64.
  */
 export const V2_HEADERS: HeaderPass = {
-    request: ['prefer', 'if-none-match'],
-    response: ['preference-applied', 'etag', 'content-location', 'link', 'vary'],
+    request: [...CONDITIONAL_CORS_HEADERS.request, 'prefer', 'content-encoding'],
+    response: [
+        ...CONDITIONAL_CORS_HEADERS.response,
+        'preference-applied',
+        'content-location',
+        'link',
+        'cache-tag',
+    ],
 };
 
 /** The IPv6 block, in bits, dfo-apis keys an anonymous `/v2` caller by. */

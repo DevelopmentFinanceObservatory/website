@@ -12,6 +12,7 @@ import {
     sharedSnapshotFile,
     type DownloadAnswer,
     type PinServed,
+    versionSnapshot,
 } from '@/lib/search/shareDownload';
 import { pinArtifact } from '@/lib/search/snapshot';
 import { downloadAllowance, readVersionFile } from '@/lib/search/storedFile';
@@ -41,8 +42,8 @@ type Redirect = (status: 302 | 303, location: string) => Response;
 // answer, including the wait for a definition too large for the door's sync
 // budget. A snapshot share serves the file its capture pinned
 // (sharedSnapshotFile), or, for a part captured on the `/v2` version path
-// while V2_VERSIONS_ENABLED is on, the version's file through routes 10 and
-// 11 (serveVersionDownload). 404 for a missing or non-search share or an unknown
+// while V2_VERSIONS_ENABLED is on, the file stored under its digest through
+// routes 10 and 11 (serveVersionDownload). 404 for a missing or non-search share or an unknown
 // part, 400 for a bad query, 429 past the `api` allowance, 503 with
 // `Retry-After` when busy, and the door's own 400 or 422 passed on; 502 when
 // the door, or the share store, fails otherwise. Every body is plain text
@@ -120,13 +121,10 @@ const serve = async ({
         return { kind: 'reply', status: target.status, text: target.message };
     }
 
-    if (target.kind === 'snapshot' && target.version && versionsEnabled()) {
-        return serveVersionDownload({
-            base: searchApiBase(),
-            specId: target.specId,
-            version: target.version,
-            signal,
-        });
+    const onVersion = versionSnapshot(target, versionsEnabled());
+
+    if (onVersion) {
+        return serveVersionDownload({ base: searchApiBase(), ...onVersion, signal });
     }
 
     if (target.kind === 'snapshot') {
