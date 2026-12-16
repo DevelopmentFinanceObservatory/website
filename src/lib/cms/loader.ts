@@ -10,7 +10,8 @@
  * waits on Sanity. The root layout's revalidate period renders a prerendered
  * page again from the copy once a minute while the page is visited.
  *
- * `next build` renders from the snapshot and asks Sanity nothing.
+ * A server reads Sanity once at startup too (`startCmsCopy`). `next build`
+ * renders from the snapshot and asks Sanity nothing.
  */
 
 import 'server-only';
@@ -52,6 +53,13 @@ const cmsCopy = (): CmsCopy =>
         documents: startingDocuments(),
         sanity: building() ? null : cmsConfig(),
     }));
+
+/**
+ * Starts this process's copy and reads Sanity beside it, giving up after
+ * `timeoutMs`, for `register()` in src/instrumentation.ts. It throws when the
+ * file the copy starts from is missing or refused. The promise never rejects.
+ */
+export const startCmsCopy = (timeoutMs: number): Promise<void> => cmsCopy().read(timeoutMs);
 
 /**
  * The site's copy as this process holds it. It throws when the file it

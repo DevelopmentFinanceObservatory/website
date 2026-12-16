@@ -264,6 +264,17 @@ test(
     },
 );
 
+test('a read given its own timeout gives up after it', async (t) => {
+    const timeout = t.mock.method(AbortSignal, 'timeout', () => new AbortController().signal);
+    const { copy } = setup(async () => answer([]));
+
+    await copy.read(8_000);
+    assert.deepEqual(
+        timeout.mock.calls.map(({ arguments: [ms] }) => ms),
+        [8000],
+    );
+});
+
 test('getOutsideNext answers with the status and body, and gives up when its signal aborts', async (t) => {
     const server = createServer((req, res) => {
         if (req.url === '/hang') {

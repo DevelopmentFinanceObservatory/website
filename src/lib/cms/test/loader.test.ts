@@ -1,6 +1,6 @@
 /**
- * `setting.ts` and `loader.ts`: where the copy comes from, and the copy a
- * process serves with the CMS off. The copy itself is tested in copy.test.ts.
+ * `setting.ts` and `loader.ts`: where the copy comes from, the copy a process
+ * serves with the CMS off, and its start. The copy itself is tested in copy.test.ts.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,7 +22,7 @@ import {
 
 import { cmsConfig, cmsSetting, startingFile } from '../setting.ts';
 
-const { loadSiteCopy } = await import('../loader.ts');
+const { loadSiteCopy, startCmsCopy } = await import('../loader.ts');
 
 const fileDocuments = documentsOf(
     readFileSync(new URL('fixtures/copy.ndjson', import.meta.url), 'utf8'),
@@ -48,6 +48,30 @@ test('with no project id the site serves the copy file it starts from', () => {
             siteSettings: fileCopyOf('siteSettings'),
         }),
     );
+});
+
+test('a process with no copy to start from throws at startup', () => {
+    const key = Symbol.for('dfo.cms.copy');
+    const held: unknown = Reflect.get(globalThis, key);
+    const copyFile = process.env.CMS_COPY_FILE;
+
+    Reflect.deleteProperty(globalThis, key);
+    process.env.CMS_COPY_FILE = 'missing/copy.ndjson';
+
+    try {
+        assert.throws(
+            () => startCmsCopy(1),
+            (error: Error) => (error.cause as { code?: unknown }).code === 'ENOENT',
+        );
+    } finally {
+        if (copyFile === undefined) {
+            delete process.env.CMS_COPY_FILE;
+        } else {
+            process.env.CMS_COPY_FILE = copyFile;
+        }
+
+        Reflect.set(globalThis, key, held);
+    }
 });
 
 test('the CMS is off unless the project id is one Sanity could have issued', () => {

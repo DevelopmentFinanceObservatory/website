@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/nextjs';
 
-// The longest register() waits for the docs corpus to load. A load on
+// The longest register() waits for the docs corpus to load, and the startup
+// read of the CMS copy runs inside the same wait. A load on
 // startup CPU takes 2 to 5 s. While register() waits, the startup probe keeps
 // the instance out of traffic, and during a scale-out Cloud Run queues
 // requests only for the greater of 10 s or 3.5 times the average startup
@@ -66,6 +67,30 @@ export async function register(): Promise<void> {
         console.warn(error instanceof Error ? error.message : String(error));
     }
 
+    const { startCmsCopy } = await import('./lib/cms/loader');
+    let cmsRead: Promise<void> | undefined;
+
+    try {
+        // Reads Sanity beside the docs load below, so a new instance answers
+        // its first request with Sanity's copy. The read gives up after
+        // DOCS_LOAD_WAIT_MS, not the 3 s of a later read, because the docs
+        // load holds the event loop for seconds and a timer that fires
+        // meanwhile would abort an answer that has arrived. A read that fails
+        // or times out logs cms_copy_read_failed and leaves the instance on
+        // the copy it started from, and the first request a minute after the
+        // read started reads again.
+        cmsRead = startCmsCopy(DOCS_LOAD_WAIT_MS);
+    } catch (error) {
+        // Without a copy to start from (the snapshot pnpm build writes, or
+        // CMS_COPY_FILE) every page fails, so a production server refuses to
+        // start. In dev each page shows the same error.
+        if (process.env.NODE_ENV === 'production') {
+            throw error;
+        }
+
+        console.warn(error instanceof Error ? error.message : String(error));
+    }
+
     const { DOCS_UNCONFIGURED, docsCorpusSetting } = await import('./lib/docs/source/setting');
 
     if (!docsCorpusSetting()) {
@@ -96,6 +121,8 @@ export async function register(): Promise<void> {
 
         await awaitDocsWarmup(docsCorpus, DOCS_LOAD_WAIT_MS);
     }
+
+    await cmsRead;
 
     const { tagSecrets } = await import('./lib/auth/keyTag');
     const { keysEnabled } = await import('./lib/proxy/keysSwitch');

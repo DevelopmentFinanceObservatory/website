@@ -70,8 +70,9 @@ export type CmsCopy = {
     /** The copy as it stands. Starts a read beside the caller when the last
      *  one is older than the read interval. */
     current: () => Copies;
-    /** Reads Sanity now, or joins the read running. Never rejects. */
-    read: () => Promise<void>;
+    /** Reads Sanity now, giving up after `timeoutMs` (READ_TIMEOUT_MS when
+     *  omitted), or joins the read running. Never rejects. */
+    read: (timeoutMs?: number) => Promise<void>;
 };
 
 const logLine = (line: Record<string, unknown>) => {
@@ -188,11 +189,11 @@ export const createCmsCopy = ({
         return { copy: read.copy, rev };
     };
 
-    const run = async (sanity: CmsConfig) => {
+    const run = async (sanity: CmsConfig, timeoutMs: number) => {
         readAt = now();
 
         try {
-            const answer = await readSanity(sanity, fetch, READ_TIMEOUT_MS);
+            const answer = await readSanity(sanity, fetch, timeoutMs);
             const next: Live = {
                 homePage: take('homePage', answer),
                 navigation: take('navigation', answer),
@@ -220,12 +221,12 @@ export const createCmsCopy = ({
         }
     };
 
-    const read = (): Promise<void> => {
+    const read = (timeoutMs = READ_TIMEOUT_MS): Promise<void> => {
         if (!sanity) {
             return Promise.resolve();
         }
 
-        running ??= run(sanity).finally(() => {
+        running ??= run(sanity, timeoutMs).finally(() => {
             running = undefined;
         });
 
