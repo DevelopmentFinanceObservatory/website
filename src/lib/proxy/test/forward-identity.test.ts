@@ -43,7 +43,7 @@ process.env.EXPORT_ID_HMAC_KEY = 'export-key';
 const { forward } = await import('../forward.ts');
 const { studioIdentity } = await import('../studioIdentity.ts');
 const { exportDigest } = await import('../account.ts');
-const { accountCaller, COUNTED_IPV6_BLOCK } = await import('../caller.ts');
+const { accountCaller, countedBucket } = await import('../caller.ts');
 
 const IDENTITY = ['x-dfo-caller', 'x-dfo-caller-principal', 'x-dfo-surface', 'x-dfo-account'];
 
@@ -219,7 +219,7 @@ test('studioIdentity: a visitor is named by the key the /v2 gateway counts it by
                     {
                         target: `${apisBase}/v2/search/resolve`,
                         unreachable: 'unreachable',
-                        callerIpv6Prefix: COUNTED_IPV6_BLOCK,
+                        callerBucket: countedBucket,
                     },
                 )
             ).json()) as Record<string, string>

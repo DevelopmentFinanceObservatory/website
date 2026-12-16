@@ -18,7 +18,14 @@ import {
     type AccessDeps,
 } from './access';
 import { API_KEY_HEADER, carriesKey } from './apiKey';
-import { accountCaller, limiterKeyFor, setApisCaller, setCaller, trustedHops } from './caller';
+import {
+    accountCaller,
+    type CallerBucket,
+    limiterKeyFor,
+    setApisCaller,
+    setCaller,
+    trustedHops,
+} from './caller';
 import {
     clientResponseHeaders,
     dropEncodedLength,
@@ -239,9 +246,9 @@ export type ForwardOptions = {
     account?: () => Promise<string | undefined>;
     // Headers carried beyond the defaults (src/lib/proxy/headers).
     pass?: HeaderPass;
-    // The IPv6 block, in bits, the x-dfo-caller digest sent to dfo-apis folds
-    // the client address to (foldAddress in src/lib/proxy/caller); unset, /64.
-    callerIpv6Prefix?: number;
+    // How the x-dfo-caller digest sent to dfo-apis folds the client address
+    // (src/lib/proxy/caller); unset, limiterBucket's /64.
+    callerBucket?: CallerBucket;
     // What to answer when the upstream is unreachable.
     unreachable: string;
     // How long the relay waits on the upstream: `headersMs` for its status
@@ -580,7 +587,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
               : undefined;
 
     if (apisTarget) {
-        setApisCaller(headers, req.headers, undefined, accountName, options.callerIpv6Prefix);
+        setApisCaller(headers, req.headers, undefined, accountName, options.callerBucket);
 
         if (isDocsPlaygroundCall(req)) {
             headers.set(SOURCE_HEADER, DOCS_PLAYGROUND_SOURCE);

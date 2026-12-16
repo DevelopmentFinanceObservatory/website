@@ -14,6 +14,7 @@ import {
     CALLER_HEADER,
     callerConfig,
     clientAddress,
+    countedBucket,
     foldAddress,
     limiterBucket,
     limiterKeyFor,
@@ -74,7 +75,9 @@ for (const [address, prefix, preimage] of [
     ['203.0.113.7', 56, '203.0.113.7'],
 ] as const) {
     test(`resolveCaller: ${address} at /${prefix} is digested as ${preimage}`, () => {
-        assert.equal(resolveCaller(address, { key: KEY, hops: 0 }, prefix), digest(preimage));
+        const bucket = prefix === 56 ? countedBucket : limiterBucket;
+
+        assert.equal(resolveCaller(address, { key: KEY, hops: 0 }, bucket), digest(preimage));
     });
 }
 

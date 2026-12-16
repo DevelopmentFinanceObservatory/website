@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { inboxOf } from '../auth/inbox.ts';
-import { limiterBucket } from '../proxy/caller.ts';
+import { countedBucket } from '../proxy/caller.ts';
 import {
     refundReservation,
     reserveHit,
@@ -19,7 +19,8 @@ import type { ToolError } from './wire.ts';
  * An email code makes a separate account for each spelling of an address
  * (`ana.silva@gmail.com`, `anasilva+1@gmail.com`), and those accounts share
  * one allowance. A guest is counted by network
- * address, an IPv6 one by its /64 (limiterBucket), so a cleared or private
+ * address, an IPv6 one by its /56 (countedBucket, the block dfo-apis and the
+ * Studio visitor key count by), so a cleared or private
  * browser starts no fresh allowance. Guests behind one shared address (an
  * office, a carrier's NAT) share its allowance and are asked to sign in
  * sooner. Both allowances run per UTC day.
@@ -68,7 +69,7 @@ export type PromptSpend =
 // email address.
 const counterOf = (prompter: Prompter) =>
     'address' in prompter
-        ? { key: `studio-guest:${limiterBucket(prompter.address)}`, allowance: GUEST_PROMPTS }
+        ? { key: `studio-guest:${countedBucket(prompter.address)}`, allowance: GUEST_PROMPTS }
         : {
               key: `studio-user:${createHash('sha256').update(inboxOf(prompter.email)).digest('hex')}`,
               allowance: USER_DAILY_PROMPTS,

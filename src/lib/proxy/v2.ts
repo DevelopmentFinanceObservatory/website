@@ -5,7 +5,7 @@ import type { NextRequest } from 'next/server';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { searchApiBase } from '@/lib/searchApi';
 
-import { COUNTED_IPV6_BLOCK } from './caller';
+import { countedBucket } from './caller';
 import { forward } from './forward';
 import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
 import { v2DotSegmentProblem, v2NotFoundProblem, v2ProblemOf } from './problem';
@@ -54,7 +54,7 @@ import { forwardablePath } from './surfaces';
  *
  * dfo-apis keys an anonymous `/v2` caller's IPv6 address by its /56. The
  * x-dfo-caller digest every `/v2` call carries folds the address to the same
- * block (COUNTED_IPV6_BLOCK in ./caller, which a Studio visitor's key uses
+ * block (countedBucket in ./caller, which a Studio visitor's key uses
  * too), so a client counts alike whether it calls dfo-apis directly, through
  * the site or through Studio. /api/v1 calls fold by /64.
  */
@@ -114,7 +114,7 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
         surface: v2Surface(segments),
         target: `${searchApiBase()}/v2${rest}${req.nextUrl.search}`,
         pass: V2_HEADERS,
-        callerIpv6Prefix: COUNTED_IPV6_BLOCK,
+        callerBucket: countedBucket,
         timeouts: V2_TIMEOUTS,
         unreachable: 'The API is unreachable.',
         upstreamCounts: true,
