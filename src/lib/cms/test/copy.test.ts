@@ -264,7 +264,7 @@ test(
     },
 );
 
-test('a read given its own timeout gives up after it', async (t) => {
+test('a read takes the timeout it is given', async (t) => {
     const timeout = t.mock.method(AbortSignal, 'timeout', () => new AbortController().signal);
     const { copy } = setup(async () => answer([]));
 

@@ -129,9 +129,9 @@ A field has a length limit where the design has a fixed box. The hero's panel ha
 
 ### 5. One loader reads Sanity, and each instance holds the copy in memory
 
-`src/lib/cms/loader.ts` is the only module that talks to Sanity, and it hands the rest of the site a `SiteCopy`, a typed object with no Sanity types in it. Pages and components read `SiteCopy` and import nothing from Sanity, so another CMS would replace the loader alone. The loader follows the docs corpus's pointer (`src/lib/docs/source/pointer.ts`).
+Only the modules in `src/lib/cms/` talk to Sanity, and `src/lib/cms/loader.ts` hands the rest of the site a `SiteCopy`, a typed object with no Sanity types in it. Pages and components read `SiteCopy` and import nothing from Sanity, so another CMS would replace the loader alone. The loader follows the docs corpus's pointer (`src/lib/docs/source/pointer.ts`).
 
-- **At startup.** `register()` in `src/instrumentation.ts` reads Sanity before the server takes requests, beside the docs corpus load and inside the same 8-second wait. Cloud Run's startup probe holds traffic until `register()` resolves, so a new instance answers its first request with Sanity's copy. The read gives up at the end of the wait, not after 3 seconds, because the docs load holds the event loop for seconds and a shorter timer could abort an answer that has arrived. A read that fails or times out leaves the instance on its snapshot, and the first request 60 seconds after the read started reads again. A production server with no copy to start from refuses to start, and under `next dev` each page shows the error.
+- **At startup.** `register()` in `src/instrumentation.ts` reads Sanity before the server takes requests, beside the docs corpus load and inside the same 8-second wait. Cloud Run's startup probe holds traffic until `register()` resolves, so every render on a new instance uses Sanity's copy. A prerendered page is the exception: its first visit on a new instance gets the render from the build, and starts a render from the copy in memory, which the next visit gets. The read gives up at the end of the wait, not after 3 seconds, because the docs load holds the event loop for seconds and a shorter timer could abort an answer that has arrived. A read that fails or times out leaves the instance on its snapshot, and the first request 60 seconds after the read started reads again. A production server with no copy to start from refuses to start, and under `next dev` each page shows the error.
 - **After that.** A request that finds the copy older than 60 seconds starts one read and is answered from the copy it finds. Requests that arrive while a read runs share it. The read runs inside a request because Cloud Run throttles the CPU of an instance between requests, so a timer cannot be trusted to fire, as `pointer.ts` states for the docs.
 - **After a quiet spell.** The copy is one per instance and holds every document the site reads, so a request to any page starts the read, and the copy does not age page by page. A page's render does. A prerendered page keeps its last render, so the first visitor to a page nobody opened for a while is answered with that render while the page renders again from the copy in memory, and the next visitor gets the new render. A page that renders on each request, as the docs pages do, shows the copy as it stands. When the instance served no request for over 60 seconds after a publish, the next request on any page is answered before the read ends, and every render after the read uses the new copy.
 - **Pages.** The root layout sets a revalidate period of 60 seconds, so a prerendered page renders again from the copy in memory once a minute while it is visited. Next serves the page it holds while that render runs.
@@ -267,7 +267,7 @@ The code:
 | Copy when a check fails    | The field's default from the code                              | The last version of the document that passed                                                      |
 | Copy before the first read | The built-in defaults                                          | The snapshot in the image, and a read in `register()` before traffic                              |
 | Refresh                    | Webhook, `unstable_cache` with the `cms` tag, and `expireTime` | A read at most once a minute, started by a request, and a revalidate period of 60 s on the layout |
-| Talking to Sanity          | `loader.ts` and `webhook.ts`                                   | `loader.ts` alone, which returns `SiteCopy`                                                       |
+| Talking to Sanity          | `loader.ts` and `webhook.ts`                                   | `src/lib/cms/` alone, through `loader.ts`, which returns `SiteCopy`                               |
 | CI and local copy          | The defaults in `content.ts`                                   | `CMS_COPY_FILE`, the copy file in the repository                                                  |
 | Seeding a dataset          | `scripts/cms-seed.ts` prints the defaults                      | `sanity dataset import` of the copy file                                                          |
 | Status                     | None                                                           | `GET /api/cms/copy`                                                                               |
@@ -290,7 +290,7 @@ The bounds follow from the two 60-second periods, one for the copy and one for t
 
 - **A page that is visited.** A publish reaches an instance at its next read, which a request starts once the copy is 60 seconds old. The page renders from the new copy at its next refresh, which comes at most 60 seconds after its last. A publish shows within about two minutes.
 - **A page after a quiet spell.** The first request is served the page as it was, and starts both the read and the page's render. When the render runs before the read ends, it uses the copy it finds, and the new copy shows at the page's next refresh a minute later.
-- **A new instance.** `register()` reads Sanity before the first request, so a new instance serves the current copy. One whose read fails at startup serves its snapshot until a later read succeeds.
+- **A new instance.** `register()` reads Sanity before the first request, so a new instance renders from the current copy. The first visit to a prerendered page gets the render from the build, and the next visit the current copy. One whose read fails at startup serves its snapshot until a later read succeeds.
 - **Several instances.** Each instance reads on its own, so two instances can serve different versions for up to a minute.
 - **A draft.** The site reads published documents outside preview, and the public API returns no drafts, so a draft never reaches a visitor.
 - **An open tab.** The header and footer are a shared layout that a client-side navigation does not fetch again, so a visitor with an open tab can see the old menus until a reload.
@@ -368,7 +368,7 @@ Sanity itself holds the project id, two datasets, two Studio deployments, and a 
 
 A schema change merges on the site first, with the new field optional in the reader, and the Studio of that environment is deployed after it. `sanity deploy` asks for a hostname on a Studio's first deploy and prints an app id. `cms/sanity.cli.ts` reads it from `SANITY_STUDIO_APP_ID` as `deployment.appId`, so each Studio's later deploys name their own. CI needs a job that typechecks and builds `cms/`, which the site's lint and typecheck leave out.
 
-Rollback is removing `SANITY_PROJECT_ID` from the Cloud Run service. The next revision makes no request to Sanity and serves the snapshot in its image. A bad edit is rolled back in the Studio, which keeps each document's versions for 90 days on Growth.
+Rollback is removing `SANITY_PROJECT_ID` from the Cloud Run service. The next revision makes no request to Sanity and serves the snapshot in its image. A deploy builds its snapshot from Sanity, so while Sanity does not answer or refuses a document, a deploy fails and the running revision keeps serving. A bad edit is rolled back in the Studio, which keeps each document's versions for 90 days on Growth.
 
 ### Test plan
 
@@ -400,7 +400,7 @@ The tests:
 
 - [ ] **No HTML at the edge.** Two requests for `/about` a few seconds apart both answer with a `cf-cache-status` of `DYNAMIC` or `BYPASS`. A `MISS` followed by a `HIT` fails.
 - [ ] **No RSC payload at the edge.** The same for the payload a client-side navigation fetches: `/about?_rsc=1` with the header `RSC: 1`.
-- [ ] **A publish shows.** An edit to the hero's headline published in the development Studio shows on `/` within two minutes while the site is visited. Each instance logs one `cms_copy_loaded` line naming `homePage`.
+- [ ] **A publish shows.** An edit to the hero's headline published in the development Studio shows on `/` within about two minutes while the site is visited. Each instance logs one `cms_copy_loaded` line naming `homePage`.
 - [ ] **A refused document.** An Administrator writes a `homePage` with a headline over its limit through Sanity's API, which the Studio would refuse. The site keeps the last version that passed, and each read logs `cms_copy_refused` at ERROR naming `hero.lines[0]` and `too-long`, until a version that passes is published.
 - [ ] **A quiet spell.** With no requests for over a minute, publish an edit, then open a docs page twice. The first request is answered with the copy from before the publish and logs `cms_copy_loaded`, and the second shows the edit in the footer or the header.
 - [ ] **Several instances.** With two or more instances running, each logs `cms_copy_loaded` for a publish, and each serves the edit within two minutes.
@@ -436,8 +436,9 @@ What can be checked on one machine:
 
 - `node --test src/lib/cms/test/*.test.ts` covers the readers' refusals, the copy file, and the copy in memory: the 60-second interval, one read shared by the requests that find it due, the timeout, a failed read, and a refused document.
 - `node scripts/cms-copy.ts <id> development` writes the copy file from the dataset and stops on a document that fails its reader.
-- With the site running, the first request logs `cms_copy_loaded` for the three documents. An edit published in the Studio shows on the second request made more than a minute after the last read, since `next dev` renders every page on each request.
+- With the site running, the server logs `cms_copy_loaded` for the three documents at startup, since the copy file carries no revisions. An edit published in the Studio shows on the second request made more than a minute after the last read, since `next dev` renders every page on each request.
 - Without `SANITY_PROJECT_ID`, `just dev` serves the copy file and logs no `cms_copy_*` line, and a production build serves its snapshot.
+- The standalone server of a production build (`node .next/standalone/server.js`, set up as `AGENTS.md` describes, without `CMS_COPY_FILE`) started with `SANITY_DATASET` set to a dataset that does not exist logs `cms_copy_read_failed` at startup and serves its snapshot. With `.next/standalone/.cms-snapshot/copy.ndjson` removed, it answers every request with 500 and logs an error naming the missing file.
 - `pnpm build` with neither `SANITY_PROJECT_ID` nor `CMS_COPY_FILE` fails before `next build` starts, and with `SANITY_PROJECT_ID` it writes the dataset's documents to `.cms-snapshot/copy.ndjson`.
 
 [At a glance]: #at-a-glance

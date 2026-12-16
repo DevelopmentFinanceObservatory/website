@@ -35,7 +35,8 @@ import type { CmsConfig } from './setting.ts';
  * last version that passed and logs `cms_copy_refused` at ERROR, and every
  * later read that finds the same version logs it again, so an alert on the
  * line stays open until an editor publishes a version that passes. A read
- * that fails or outlasts READ_TIMEOUT_MS keeps the copy, logs
+ * that fails or outlasts its timeout (READ_TIMEOUT_MS, or the longer one
+ * `register()` gives the startup read) keeps the copy, logs
  * `cms_copy_read_failed`, and the next read waits the interval.
  *
  * The copy starts from the documents it is given, and each of them must
