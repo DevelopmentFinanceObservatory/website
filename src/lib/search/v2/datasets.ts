@@ -158,14 +158,16 @@ export const readOptions = async (
     return readJson(response, 'The options read', isOptionPage, signal);
 };
 
-/** The most rows route 11 returns in one page. */
-export const ROWS_PAGE_SIZE = 500;
+/** The rows a preview shows, and so the rows it reads: route 11's first
+ *  page at this size. */
+export const PREVIEW_ROWS = 10;
 
-/** Route 11's address for the first page of `version`'s rows as JSON. */
+/** Route 11's address for the first PREVIEW_ROWS of `version`'s rows as
+ *  JSON. */
 export const rowsHref = (dataset: SpecId, version: string): string =>
-    `${DATASETS_PATH}/${encodeURIComponent(dataset)}/versions/${encodeURIComponent(version)}/data?${new URLSearchParams({ format: 'json', page_size: String(ROWS_PAGE_SIZE) })}`;
+    `${DATASETS_PATH}/${encodeURIComponent(dataset)}/versions/${encodeURIComponent(version)}/data?${new URLSearchParams({ format: 'json', page_size: String(PREVIEW_ROWS) })}`;
 
-/** Route 11: the first page of `version`'s rows. */
+/** Route 11: the first PREVIEW_ROWS of `version`'s rows. */
 export const readRows = async (
     dataset: SpecId,
     version: string,
