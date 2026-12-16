@@ -43,6 +43,7 @@ import {
     measureMenu,
     noDataCallout,
     offersUnitScope,
+    partLabels,
     type PickerRole,
     pickerCurrent,
     pickerOptions,
@@ -181,7 +182,12 @@ const RolePicker = ({
     const label = token.text ?? '';
     const title = isEntityRole(role) ? ROLE_TITLES[role] : SLOT_TITLE;
     const plural = isEntityRole(role) ? ROLE_PLURALS[role] : SLOT_PLURAL;
-    const rows = pickerOptions(role, picker.items, pickerCurrent(part, role, token));
+    const rows = pickerOptions(
+        role,
+        picker.items,
+        pickerCurrent(part, role, token),
+        partLabels(part),
+    );
     const showFilter = shouldShowOptionFilter(rows.length);
     const shown = showFilter ? filterOptionsByQuery(rows, filter, (row) => row.label) : rows;
 
@@ -239,6 +245,7 @@ const RolePicker = ({
                                     pinned={row.current}
                                     muted={!row.action && !row.current}
                                     meta={row.meta}
+                                    detail={row.detail}
                                 >
                                     {row.label}
                                 </OptionRow>

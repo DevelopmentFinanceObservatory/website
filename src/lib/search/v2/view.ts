@@ -452,6 +452,8 @@ export type PickerOption = {
     /** the option's parent in its hierarchy; only a constraint slot's options
      *  have one */
     parent: NodeId | null;
+    /** the line under the label naming the parent, where its label is known */
+    detail: string | null;
     /** the edit a pick posts, as route 7 gives it; null for the current option
      *  and for an option with no edit */
     action: ViewAction | null;
@@ -484,18 +486,31 @@ export const pickerCurrent = (part: Part, role: PickerRole, token: Token): NodeI
     return token.node ? [token.node] : [];
 };
 
+/** The label of each node the part names. */
+export const partLabels = (part: Part): Map<NodeId, string> =>
+    new Map(
+        (part.names ?? []).flatMap((name) =>
+            'node' in name && name.node ? [[name.node, name.label] as const] : [],
+        ),
+    );
+
 /** Route 7's items for `role` as picker rows, the options the part reads now
- *  (`current`) first. */
+ *  (`current`) first. A row's parent is named by the label route 7 gives it
+ *  among `items`, else by `labels` (the part's own names). */
 export const pickerOptions = (
     role: PickerRole,
     items: readonly OptionItem[],
     current: readonly NodeId[],
-): PickerOption[] =>
-    items
+    labels: ReadonlyMap<NodeId, string> = new Map(),
+): PickerOption[] => {
+    const known = new Map([...labels, ...items.map((item) => [item.id, item.label] as const)]);
+
+    return items
         .map((item): PickerOption => {
             const isCurrent = current.includes(item.id);
             const action: ViewAction | null =
                 isCurrent || !item.edit ? null : { kind: 'edit', edit: item.edit };
+            const parentLabel = item.parent ? known.get(item.parent) : undefined;
 
             return {
                 key: `${role}:${item.id}`,
@@ -506,10 +521,12 @@ export const pickerOptions = (
                         .join(' · ') || null,
                 current: isCurrent,
                 parent: item.parent ?? null,
+                detail: parentLabel ? `Within ${parentLabel}` : null,
                 action,
             };
         })
         .toSorted((a, b) => Number(b.current) - Number(a.current));
+};
 
 // ---------------------------------------------------------------------------
 // Unit picker (route 7 role=currency and role=base_year)

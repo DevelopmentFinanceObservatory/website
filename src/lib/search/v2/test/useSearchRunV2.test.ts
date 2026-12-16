@@ -28,12 +28,14 @@ import {
     BASE_YEAR_ROLE,
     CURRENCY_ROLE,
     currencyRows,
+    partLabels,
     pickerCurrent,
     pickerOptions,
     pickerRole,
     previewTable,
 } from '../view.ts';
 import { answerEvents, generatedAnswer, sseFrame } from './fixtures/streams.ts';
+import { recordedAnswer, recordedExchanges, recordedOptions } from './recordedJourney.ts';
 import { assertSchema, fixtureAsk, fixtureEdit } from './runFixtures.ts';
 
 const REPO = join(import.meta.dirname, '../../../../..');
@@ -853,42 +855,34 @@ test('a failed read shows the problem, and opening again reads again', async () 
     hook.unmount();
 });
 
-test("a constraint slot's picker reads route 7 by the slot's property id and picks an option", async () => {
-    const purpose = generatedAnswer('crs-hierarchical-purpose.crsHierarchicalPurpose.json');
-    const part = purpose.parts[0]!;
+test("a constraint slot's picker lists route 7's recorded codes and posts the picked item's edit as written", async () => {
+    const base = recordedAnswer('base');
+    const health = recordedAnswer('health');
+    const part = base.parts[0]!;
     assert.ok(part.status === 'definite');
     const slot = (part.tokens ?? []).find((token) => token.kind === 'slot');
-    assert.ok(slot?.node, 'the purpose answer has no bound slot token');
+    assert.ok(slot, 'the recorded answer has no slot token');
     const role = pickerRole(slot);
     assert.equal(role, 'crsPurpose');
 
-    // Route 7's options of the slot: each with rows and its parent.
-    const vectors = {
-        id: 'CRSPurposeCode12263',
-        label: 'Tuberculosis control',
-        parent: 'CRSPurposeCode122',
-        rows: 812,
-        rows_exact: true,
-        edit: { base: part.dataset.id, set: { roles: { crsPurpose: ['CRSPurposeCode12263'] } } },
-    };
-    const page: OptionPage = {
-        items: [
-            { id: slot.node, label: 'Malaria control', parent: 'CRSPurposeCode122', rows: 1204 },
-            vectors,
-        ],
-    };
-    assertSchema('OptionPage', page);
-    const sent = scriptFetch((request) => {
-        if (request.url.pathname.endsWith('/options')) return json(page);
-        if (request.method === 'POST' && request.url.pathname === '/v2/datasets') {
-            return json({ id: 'spec_0123456789abcdef0123456789abcdef' }, 201);
+    const stored = recordedExchanges.healthStored!;
+    const posted: string[] = [];
+    const sent = scriptFetch((request, init) => {
+        const { pathname } = request.url;
+        if (pathname === `/v2/datasets/${part.dataset.id}/options`) {
+            return json(recordedOptions('basePurpose'));
         }
-        if (request.url.pathname === '/v2/search/resolve') {
-            return new Response(answerEvents(single).map(sseFrame).join(''), {
+        if (request.method === 'POST' && pathname === '/v2/datasets') {
+            posted.push(String(init?.body));
+            return json(stored.response, stored.status);
+        }
+        if (pathname === '/v2/search/resolve') {
+            const answer = (request.body as { base?: string }).base ? health : base;
+            return new Response(answerEvents(answer).map(sseFrame).join(''), {
                 headers: { 'content-type': 'text/event-stream' },
             });
         }
-        assert.fail(`unscripted ${request.method} ${request.url.pathname}`);
+        assert.fail(`unscripted ${request.method} ${pathname}`);
     });
     const hook = renderHook(() => {
         const run = useSearchRunV2();
@@ -898,32 +892,85 @@ test("a constraint slot's picker reads route 7 by the slot's property id and pic
         };
     });
 
+    hook.result().run.run('health aid from the United States to Kenya');
+    await hook.settle();
     hook.result().slot.load();
     await hook.settle();
-    assert.deepEqual(
-        sent.map((r) => `${r.url.pathname}${r.url.search}`),
-        [`/v2/datasets/${part.dataset.id}/options?role=crsPurpose`],
+    assert.ok(
+        sent.some(
+            (r) =>
+                `${r.url.pathname}${r.url.search}` ===
+                `/v2/datasets/${part.dataset.id}/options?role=crsPurpose`,
+        ),
     );
 
-    const rows = pickerOptions(role, hook.result().slot.items, pickerCurrent(part, role, slot));
+    // Each code shows its rows and its parent, and every one route 7 gives an
+    // edit is enabled; the part's set of two codes is no single code, so none
+    // is current.
+    const rows = pickerOptions(
+        role,
+        hook.result().slot.items,
+        pickerCurrent(part, role, slot),
+        partLabels(part),
+    );
     assert.deepEqual(
-        rows.map((row) => [row.key, row.current, row.parent, row.meta]),
+        rows.map((row) => [row.label, row.meta, row.detail, row.action !== null]),
         [
-            [`crsPurpose:${slot.node}`, true, 'CRSPurposeCode122', '1,204 rows'],
-            ['crsPurpose:CRSPurposeCode12263', false, 'CRSPurposeCode122', '812 rows'],
+            ['social infrastructure and services', '12 rows', null, true],
+            ['health', '6 rows', 'Within social infrastructure and services', true],
+            [
+                'population policy, programme, and reproductive health',
+                '6 rows',
+                'Within social infrastructure and services',
+                true,
+            ],
         ],
     );
 
+    // Picking health posts route 7's edit for it byte for byte, then shows
+    // route 4's answer for the dataset route 5 stored.
     const action = rows[1]?.action;
     assert.ok(action?.kind === 'edit');
     hook.result().run.edit(0, action.edit);
     await hook.settle();
 
-    assert.deepEqual(
-        sent.find((r) => r.method === 'POST' && r.url.pathname === '/v2/datasets')?.body,
-        vectors.edit,
-    );
+    assert.deepEqual(posted, [JSON.stringify(stored.body)]);
+    const described = sent.filter((r) => r.url.pathname === '/v2/search/resolve').at(-1);
+    assert.deepEqual(described?.body, { base: (stored.response as { id: string }).id });
+    assert.equal(hook.result().run.actions[0]?.phase, 'answered');
+    assert.deepEqual(hook.result().run.parts[0], { index: 0, part: health.parts[0] });
     hook.unmount();
+});
+
+test("a slot code's parent outside route 7's page is named by the part's own name for it", () => {
+    const health = recordedAnswer('health');
+    const part = health.parts[0]!;
+    assert.ok(part.status === 'definite');
+    const slot = (part.tokens ?? []).find((token) => token.kind === 'slot');
+    assert.ok(slot);
+
+    const rows = pickerOptions(
+        'crsPurpose',
+        recordedOptions('healthPurpose').items,
+        pickerCurrent(part, 'crsPurpose', slot),
+        partLabels(part),
+    );
+
+    assert.deepEqual(
+        rows.map((row) => [
+            row.label,
+            row.detail,
+            row.action?.kind === 'edit' ? row.action.edit : null,
+        ]),
+        [
+            ['general health', 'Within health', recordedExchanges.generalHealthStored!.body],
+            [
+                'social infrastructure and services',
+                null,
+                recordedOptions('healthPurpose').items[1]!.edit,
+            ],
+        ],
+    );
 });
 
 test("a unit token's picker lists route 7's currencies and base years and posts their edits as given", async () => {
