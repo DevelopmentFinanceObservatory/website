@@ -17,8 +17,8 @@
  *              one its capture pinned (sharedSnapshotFile) and takes neither
  *              `format` nor `bundle`. A part captured on the `/v2` version
  *              path names its `version`, and while V2_VERSIONS_ENABLED is on
- *              the link reads the version's facts (route 10) and serves its
- *              CSV bundle, else its CSV, through route 11
+ *              the link reads the version's facts (route 10) and serves the
+ *              file stored under the part's digest through route 11
  *              (serveVersionDownload).
  *
  * `part` is a stored `partIndex`. It may be left out when every part of the
@@ -54,7 +54,7 @@ import {
     type VersionLinkDocument,
 } from './versionLink.ts';
 import {
-    chosenFile,
+    fileFor,
     requestVersionFacts,
     type VersionFacts,
     type VersionFile,
@@ -231,6 +231,29 @@ export const selectShareDownload = ({
         path: `/api/datasets/${ref.specId}?${params}`,
     };
 };
+
+/**
+ * The `/v2` read of a snapshot download: the part's version and the digest
+ * its capture stored. With `searchV2` (V2_SEARCH_ENABLED) on, every part
+ * with a stored digest reads `/v2`, a v1 capture by its `content_version`;
+ * with only `versions` (V2_VERSIONS_ENABLED) on, a part captured on the
+ * `/v2` version path does. Null otherwise, and the link reads the v1 version
+ * door by the same digest (sharedSnapshotFile).
+ */
+export const versionSnapshot = (
+    target: ShareDownload,
+    versions: boolean,
+    searchV2 = false,
+): { specId: string; version: string; artifactDigest: string } | null =>
+    target.kind === 'snapshot' &&
+    target.artifactDigest &&
+    (searchV2 || (versions && target.version))
+        ? {
+              specId: target.specId,
+              version: target.version ?? target.contentVersion,
+              artifactDigest: target.artifactDigest,
+          }
+        : null;
 
 type ListedFile = NonNullable<VersionLinkDocument['artifacts']>[number];
 
@@ -607,27 +630,17 @@ const versionReader =
             return null;
         });
 
-/** The 302 to storage of the file of `facts` that `rendering` names, read
- *  from its data link (route 11) without following it. */
-const serveFactsFile = async ({
-    facts,
-    rendering,
+/** The 302 to storage of a ready `file`, read from its data link (route 11)
+ *  without following it. */
+const serveFileLink = async ({
+    file,
     read,
     log,
 }: {
-    facts: { files?: Record<string, VersionFile> };
-    rendering: FileRendering;
+    file: VersionFile;
     read: VersionRead;
     log: (message: string, fields: Record<string, unknown>) => void;
 }): Promise<DownloadAnswer> => {
-    let file: VersionFile;
-
-    try {
-        file = chosenFile(facts.files, rendering);
-    } catch {
-        return reply(503, FILE_PENDING, BUSY_RETRY_AFTER_S);
-    }
-
     const dataRes = await read(file.href, { redirect: 'manual' });
     const location = dataRes?.headers.get('location');
 
@@ -650,26 +663,31 @@ const serveFactsFile = async ({
 
 /**
  * Serves a snapshot part on the `/v2` version path: reads the version's
- * facts (route 10), picks its CSV bundle, else its CSV
- * (MINT_DEFAULT_RENDERING, as a v1 capture serves), and reads that file's
- * link (route 11) without following it, answering its 302 to storage as a
- * 302. A v1 capture's `content_version` reads the same way: the id map
- * answers 308 to its kept version, which `fetch` follows. A file not written
- * yet (route 11's 503 `file_pending`, or a facts entry marked pending)
- * answers 503 with route 11's `Retry-After`, else BUSY_RETRY_AFTER_S. A
- * withdrawn, expired or unknown version is not found, and any other failure
- * is 502.
+ * facts (route 10), takes the file whose `sha256:<sha256>` is the part's
+ * stored `artifactDigest` (the CSV its capture kept, see captureVersion)
+ * through fileFor, and reads that file's link (route 11) without following
+ * it, answering its 302 to storage as a 302. The digest alone picks the
+ * file, so the link serves the bytes captured whatever else the version
+ * comes to store, a bundle written later included. A v1 capture's
+ * `content_version` reads the same way: the id map answers 308 to its kept
+ * version, which `fetch` follows. A file not written yet (a facts entry
+ * marked pending, or route 11's 503 `file_pending`) answers 503 with route
+ * 11's `Retry-After`, else BUSY_RETRY_AFTER_S. A withdrawn, expired or
+ * unknown version is not found. Facts that list no file under the digest,
+ * or list it with no link, and any other failure, answer 502.
  */
 export const serveVersionDownload = async ({
     base,
     specId,
     version,
+    artifactDigest,
     signal,
     fetchImpl = datasetsFetch,
 }: {
     base: string;
     specId: string;
     version: string;
+    artifactDigest: string;
     signal?: AbortSignal;
     fetchImpl?: typeof fetch;
 }): Promise<DownloadAnswer> => {
@@ -697,15 +715,29 @@ export const serveVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    return serveFactsFile({ facts, rendering: MINT_DEFAULT_RENDERING, read, log });
+    const found = fileFor({ digest: artifactDigest }, facts);
+
+    if (found.kind === 'absent') {
+        log('the version facts list no file under the stored digest', { digest: artifactDigest });
+
+        return reply(502, NOT_PREPARED);
+    }
+
+    if (found.kind === 'pending') {
+        return reply(503, FILE_PENDING, found.retryAfter);
+    }
+
+    return serveFileLink({ file: found.file, read, log });
 };
 
 /**
  * Serves a live part on the `/v2` version path, while V2_SEARCH_ENABLED is
  * on: requests the dataset's latest version (route 8, following a build's
- * job; a v1 id answers 308 to its identity version 2 dataset), picks the
- * file the link's `format` and `bundle` name, and answers its route 11 302
- * as a 302. A refusal of route 8 answers as the definition door's does.
+ * job; a v1 id answers 308 to its identity version 2 dataset), takes the
+ * file the link's `format` and `bundle` name through fileFor, and answers
+ * its route 11 302 as a 302. A file not written yet answers 503 with its
+ * wait, and one the version cannot make 422. A refusal of route 8 answers as
+ * the definition door's does.
  */
 export const serveLatestVersionDownload = async ({
     base,
@@ -757,9 +789,21 @@ export const serveLatestVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    return serveFactsFile({
-        facts,
-        rendering,
+    const found = fileFor({ format: rendering.format, bundle: rendering.bundle }, facts);
+
+    if (found.kind === 'absent') {
+        return reply(
+            422,
+            'The Datasets API cannot build this file (format_unavailable). Open the share to download it from the page.',
+        );
+    }
+
+    if (found.kind === 'pending') {
+        return reply(503, FILE_PENDING, found.retryAfter);
+    }
+
+    return serveFileLink({
+        file: found.file,
         read: versionReader(base, signal, fetchImpl, log),
         log,
     });

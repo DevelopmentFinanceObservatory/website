@@ -24,8 +24,8 @@
 
 import { SEARCH_BASE } from '../searchClient.ts';
 import {
-    chosenFile,
     requestVersionFacts,
+    requestVersionFile,
     type RequestVersionOptions,
     type VersionPathError,
 } from '../versionRequest.ts';
@@ -346,21 +346,19 @@ const fileChoice = (format: VersionDownloadLink['format']) => ({
 });
 
 /**
- * The route 11 address of `format` in the latest version of `dataset`: route
- * 8 (following a build's job), then the file the facts list. The browser
- * opens it, and route 11 answers 302 to the signed storage URL. A refusal
- * rejects with route 8's VersionPathError, and a file not stored yet with
- * `file_pending`.
+ * The address the browser opens for `format` in the latest version of
+ * `dataset`: requestVersionFile's `open`, the route 11 link the facts list
+ * (fileFor), or after a build's job the storage URL that link answered.
+ * Route 11 answers 302 to the signed storage URL. A refusal rejects with a
+ * VersionPathError: route 8's, `file_pending` for a file not written yet,
+ * or `format_unavailable` for one the version does not list.
  */
 export const latestFileHref = async (
     dataset: string,
     format: VersionDownloadLink['format'],
     options: RequestVersionOptions = {},
-): Promise<string> => {
-    const facts = await requestVersionFacts(dataset, { base: SEARCH_BASE, ...options });
-
-    return chosenFile(facts.files, fileChoice(format)).href;
-};
+): Promise<string> =>
+    (await requestVersionFile(dataset, fileChoice(format), { base: SEARCH_BASE, ...options })).open;
 
 /** One definite part of a v2 answer a share names. */
 export type VersionSharePart = { partIndex: number; dataset: string; question: string | null };

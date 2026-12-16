@@ -18,6 +18,7 @@ import {
     shareDownloadText,
     sharedSnapshotFile,
     type ShareDownload,
+    versionSnapshot,
 } from '../shareDownload.ts';
 
 const ref = (
@@ -512,8 +513,42 @@ const versionPath = ({
     return { calls, fetchImpl };
 };
 
+// Which snapshot parts read `/v2` by their stored digest: a `/v2` capture
+// with V2_VERSIONS_ENABLED on, and with V2_SEARCH_ENABLED on any part with a
+// digest, a v1 capture by its content_version. A part with no digest, or both
+// settings off, reads the v1 door.
+for (const [name, part, versions, searchV2, read] of [
+    ['a /v2 capture, versions on', { version: 'cv_a' }, true, false, 'cv_a'],
+    ['a /v2 capture, both off', { version: 'cv_a' }, false, false, null],
+    ['a v1 capture, versions on', {}, true, false, null],
+    ['a v1 capture, v2 search on', {}, false, true, 'ocv_1'],
+    ['a v1 capture with no digest, v2 search on', { artifactDigest: null }, true, true, null],
+] as const) {
+    test(`versionSnapshot: ${name}`, () => {
+        const target: ShareDownload = {
+            kind: 'snapshot',
+            specId: 'spec_a',
+            contentVersion: 'ocv_1',
+            artifactDigest: 'sha256:aa',
+            path: '/api/datasets/spec_a/ocv_1',
+            ...part,
+        };
+
+        assert.deepEqual(
+            versionSnapshot(target, versions, searchV2),
+            read && { specId: 'spec_a', version: read, artifactDigest: 'sha256:aa' },
+        );
+    });
+}
+
 const serveVersion = (fetchImpl: typeof fetch) =>
-    serveVersionDownload({ base: 'https://api', specId: V2_SPEC, version: V2_CV, fetchImpl });
+    serveVersionDownload({
+        base: 'https://api',
+        specId: V2_SPEC,
+        version: V2_CV,
+        artifactDigest: CSV_DIGEST,
+        fetchImpl,
+    });
 
 test('with the setting on, a /v2 part reads its facts, then answers the CSV link 302 to storage', async () => {
     const { calls, fetchImpl } = versionPath();
@@ -529,30 +564,20 @@ test('with the setting on, a /v2 part reads its facts, then answers the CSV link
     ]);
 });
 
-test('a /v2 part serves its CSV bundle when the version stores one', async () => {
-    const { calls, fetchImpl } = versionPath({
-        files: {
-            csv: { href: `${V2_VERSION}/data?format=csv` },
-            bundle: { href: `${V2_VERSION}/data?format=bundle` },
-        },
-    });
+test('a /v2 part serves the file stored under its digest, before and after the bundle is ready', async () => {
+    const csv = { href: `${V2_VERSION}/data?format=csv`, sha256: 'c5'.repeat(32) };
+    const bundle = { href: `${V2_VERSION}/data?format=bundle`, sha256: 'b0'.repeat(32) };
 
-    await serveVersion(fetchImpl);
+    for (const files of [
+        { bundle: { ...bundle, state: 'pending' }, csv },
+        { bundle: { ...bundle, state: 'stored' }, csv },
+    ]) {
+        const { calls, fetchImpl } = versionPath({ files });
 
-    assert.equal(calls[1]!.url, `https://api${V2_VERSION}/data?format=bundle`);
-});
+        await serveVersion(fetchImpl);
 
-test('a /v2 part with its bundle still pending serves the stored CSV', async () => {
-    const { calls, fetchImpl } = versionPath({
-        files: {
-            csv: { href: `${V2_VERSION}/data?format=csv`, state: 'stored' },
-            bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'pending' },
-        },
-    });
-
-    await serveVersion(fetchImpl);
-
-    assert.equal(calls[1]!.url, `https://api${V2_VERSION}/data?format=csv`);
+        assert.equal(calls[1]!.url, `https://api${V2_VERSION}/data?format=csv`, files.bundle.state);
+    }
 });
 
 test('a /v2 file not written yet answers 503 with the Retry-After route 11 names', async () => {
@@ -570,10 +595,41 @@ test('a /v2 file not written yet answers 503 with the Retry-After route 11 names
     assert.equal(answer.kind === 'reply' && answer.retryAfter, '7');
 });
 
-test('a /v2 version with no CSV listed answers 503 file_pending, and a gone version 404', async () => {
+test('a /v2 version listing nothing under the digest answers 502, its pending file 503, and a gone version 404', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+
+    const unlisted = await serveVersion(
+        versionPath({
+            files: {
+                parquet: { href: `${V2_VERSION}/data?format=parquet`, sha256: 'a1'.repeat(32) },
+                bundle: { href: `${V2_VERSION}/data?format=bundle`, sha256: 'b0'.repeat(32) },
+            },
+        }).fetchImpl,
+    );
+
+    assert.equal(unlisted.kind === 'reply' && unlisted.status, 502);
+
+    // An entry under the digest with no link breaks route 10's contract: 502
+    // and logged, never a retry.
+    logged.mock.resetCalls();
+
+    const linkless = await serveVersion(
+        versionPath({ files: { csv: { sha256: 'c5'.repeat(32) } } }).fetchImpl,
+    );
+
+    assert.equal(linkless.kind === 'reply' && linkless.status, 502);
+    assert.match(String(logged.mock.calls[0]?.arguments[0]), /no file under the stored digest/);
+
     const pending = await serveVersion(
-        versionPath({ files: { parquet: { href: `${V2_VERSION}/data?format=parquet` } } })
-            .fetchImpl,
+        versionPath({
+            files: {
+                csv: {
+                    href: `${V2_VERSION}/data?format=csv`,
+                    sha256: 'c5'.repeat(32),
+                    state: 'pending',
+                },
+            },
+        }).fetchImpl,
     );
 
     assert.equal(pending.kind === 'reply' && pending.status, 503);

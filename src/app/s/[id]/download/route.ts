@@ -13,6 +13,7 @@ import {
     sharedSnapshotFile,
     type DownloadAnswer,
     type PinServed,
+    versionSnapshot,
 } from '@/lib/search/shareDownload';
 import { pinArtifact } from '@/lib/search/snapshot';
 import { downloadAllowance, readVersionFile } from '@/lib/search/storedFile';
@@ -43,10 +44,10 @@ type Redirect = (status: 302 | 303, location: string) => Response;
 // answer, including the wait for a definition too large for the door's sync
 // budget. A snapshot share serves the file its capture pinned
 // (sharedSnapshotFile), or, for a part captured on the `/v2` version path
-// while V2_VERSIONS_ENABLED is on, the version's file through routes 10 and
-// 11 (serveVersionDownload). With V2_SEARCH_ENABLED on, a snapshot reads
-// routes 10 and 11 and a live share routes 8 and 11
-// (serveLatestVersionDownload), whatever path captured it. 404 for a missing or non-search share or an unknown
+// while V2_VERSIONS_ENABLED is on, the file stored under its digest through
+// routes 10 and 11 (serveVersionDownload). With V2_SEARCH_ENABLED on, a
+// snapshot reads routes 10 and 11 by its digest whatever path captured it,
+// and a live share routes 8 and 11 (serveLatestVersionDownload). 404 for a missing or non-search share or an unknown
 // part, 400 for a bad query, 429 past the `api` allowance, 503 with
 // `Retry-After` when busy, and the door's own 400 or 422 passed on; 502 when
 // the door, or the share store, fails otherwise. Every body is plain text
@@ -125,18 +126,9 @@ const serve = async ({
     }
 
     // With V2_SEARCH_ENABLED on, every part reads the `/v2` version path: a
-    // snapshot its stored version (a v1 capture's through the id map), a
+    // snapshot the file its capture stored, by digest (versionSnapshot), a
     // live part its dataset's latest version.
     const v2 = searchV2Enabled();
-
-    if (target.kind === 'snapshot' && (v2 || (target.version && versionsEnabled()))) {
-        return serveVersionDownload({
-            base: searchApiBase(),
-            specId: target.specId,
-            version: target.version ?? target.contentVersion,
-            signal,
-        });
-    }
 
     if (target.kind === 'live' && v2) {
         return serveLatestVersionDownload({
@@ -145,6 +137,12 @@ const serve = async ({
             rendering: target.rendering,
             signal,
         });
+    }
+
+    const onVersion = versionSnapshot(target, versionsEnabled(), v2);
+
+    if (onVersion) {
+        return serveVersionDownload({ base: searchApiBase(), ...onVersion, signal });
     }
 
     if (target.kind === 'snapshot') {

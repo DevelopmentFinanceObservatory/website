@@ -2,9 +2,9 @@
  * The `/v2/*` gateway (src/app/v2, src/lib/proxy/v2): closed while
  * V2_VERSIONS_ENABLED is off, and while it is on a 1:1 mirror of dfo-apis's
  * `/v2` through forward(), with its key check, its allowance by route group,
- * `Prefer` up, and the API's own `Location` back. Route 4's event stream
- * comes back as each event is sent, and the caller digest folds an IPv6
- * address to its /56.
+ * `Prefer`, `Origin` and `Content-Encoding` up, and the API's own `Location`,
+ * `Cache-Tag` and CORS headers back. Route 4's event stream comes back as
+ * each event is sent, and the caller digest folds an IPv6 address to its /56.
  */
 import '../../test/serverModules.ts';
 
@@ -48,8 +48,10 @@ const streamAnswer = (res: ServerResponse): void => {
     };
 };
 
-// What the upstream saw of each call: method, path and headers.
+// What the upstream saw of each call: method, path and headers. A test sets
+// `upstreamHeaders` to add headers to the upstream's answer.
 const seen: { method: string; url: string; headers: IncomingHttpHeaders }[] = [];
+let upstreamHeaders: Record<string, string> = {};
 const upstream = createServer((req, res) => {
     seen.push({ method: req.method ?? '', url: req.url ?? '', headers: req.headers });
 
@@ -63,6 +65,9 @@ const upstream = createServer((req, res) => {
         location: '/v2/jobs/job_01J0000000000000000000000A',
         'retry-after': '3',
         'preference-applied': 'wait=25',
+        'cache-tag': 'cv_0123456789abcdef0123456789abcdef',
+        'access-control-allow-origin': 'https://site.test',
+        ...upstreamHeaders,
     }).end('{"id":"job_01J0000000000000000000000A","status":"queued"}');
 });
 
@@ -117,6 +122,7 @@ const fresh = (enabled: string | undefined) => {
 
         return null;
     };
+    upstreamHeaders = {};
 
     if (enabled === undefined) {
         delete process.env.V2_VERSIONS_ENABLED;
@@ -385,4 +391,79 @@ test("/v2: a spent allowance is a retry problem with its delay, which the page's
     } finally {
         globalThis.fetch = realFetch;
     }
+});
+
+test('/v2: on, the Origin and Content-Encoding a POST checks go up, and Cache-Tag and CORS come back', async () => {
+    fresh('true');
+
+    const response = await call('/datasets/spec_a/versions', {
+        'content-type': 'application/json',
+        origin: 'https://site.test',
+        'content-encoding': 'gzip',
+    });
+
+    assert.equal(seen[0]!.headers['origin'], 'https://site.test');
+    assert.equal(seen[0]!.headers['content-encoding'], 'gzip');
+    assert.equal(response.headers.get('cache-tag'), 'cv_0123456789abcdef0123456789abcdef');
+    assert.equal(response.headers.get('access-control-allow-origin'), 'https://site.test');
+});
+
+// The `/v2` gateway's header table, row by row. A merge that drops a row, or
+// adds one this table does not list, fails here.
+const V2_HEADER_TABLE = {
+    up: {
+        'if-none-match': '"v1"',
+        origin: 'https://site.test',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type',
+        prefer: 'wait=25',
+        'content-encoding': 'identity',
+    },
+    down: {
+        etag: '"v1"',
+        vary: 'Origin',
+        'access-control-allow-origin': 'https://site.test',
+        'access-control-allow-methods': 'GET, POST',
+        'access-control-allow-headers': 'content-type',
+        'access-control-expose-headers': 'location',
+        'access-control-max-age': '600',
+        'preference-applied': 'wait=25',
+        'content-location': '/v2/datasets/spec_a/versions/cv_a',
+        link: '</v2/datasets/spec_a>; rel="up"',
+        'cache-tag': 'cv_a',
+    },
+};
+
+test('/v2: the gateway passes exactly this header table, and keeps its own X-RateLimit-*', async () => {
+    const { V2_HEADERS } = await import('../v2.ts');
+
+    assert.deepEqual(
+        [...V2_HEADERS.request].toSorted(),
+        Object.keys(V2_HEADER_TABLE.up).toSorted(),
+    );
+    assert.deepEqual(
+        [...V2_HEADERS.response].toSorted(),
+        Object.keys(V2_HEADER_TABLE.down).toSorted(),
+    );
+
+    fresh('true');
+    upstreamHeaders = {
+        ...V2_HEADER_TABLE.down,
+        'x-ratelimit-limit': '5',
+        'x-ratelimit-remaining': '4',
+    };
+
+    const response = await call('/datasets/spec_a/versions', V2_HEADER_TABLE.up);
+
+    for (const [name, value] of Object.entries(V2_HEADER_TABLE.up)) {
+        assert.equal(seen[0]!.headers[name], value, `up: ${name}`);
+    }
+
+    for (const [name, value] of Object.entries(V2_HEADER_TABLE.down)) {
+        assert.equal(response.headers.get(name), value, `down: ${name}`);
+    }
+
+    // The gateway's own count (the fake allowance above), not dfo-apis's.
+    assert.equal(response.headers.get('x-ratelimit-limit'), '300');
+    assert.equal(response.headers.get('x-ratelimit-remaining'), '299');
 });
