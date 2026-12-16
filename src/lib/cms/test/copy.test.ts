@@ -4,10 +4,11 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import test from 'node:test';
 
 import { documentsOf } from '../content.ts';
-import { type CmsCopyOptions, createCmsCopy, READ_INTERVAL_MS } from '../copy.ts';
+import { type CmsCopyOptions, createCmsCopy, getOutsideNext, READ_INTERVAL_MS } from '../copy.ts';
 
 const FILE = documentsOf(readFileSync(new URL('fixtures/copy.ndjson', import.meta.url), 'utf8'));
 
@@ -191,6 +192,23 @@ test('a document missing from the answer keeps its last version and is logged as
     );
 });
 
+test('a failed read after a good one keeps the copy the good one read', async () => {
+    let fail = false;
+    const { copy, tick, headline } = setup(async () => {
+        if (fail) {
+            throw new TypeError('fetch failed');
+        }
+
+        return answer(published('r2', 'Edited'));
+    });
+
+    await copy.read();
+    fail = true;
+    tick(READ_INTERVAL_MS);
+    await copy.read();
+    assert.deepEqual(headline(), ['Edited']);
+});
+
 for (const [label, respond] of [
     ['a 503', async () => answer(null, 503)],
     ['a 200 that carries no list', async () => new Response('{"result":{}}', { status: 200 })],
@@ -245,3 +263,34 @@ test(
         assert.deepEqual(lines.at(-1)?.reason, 'The operation timed out');
     },
 );
+
+test('getOutsideNext answers with the status and body, and gives up when its signal aborts', async (t) => {
+    const server = createServer((req, res) => {
+        if (req.url === '/hang') {
+            res.writeHead(200);
+            res.write('{"result":');
+
+            return;
+        }
+
+        res.writeHead(503);
+        res.end('{"error":"down"}');
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
+    server.unref();
+
+    const { port } = server.address() as { port: number };
+    const res = await getOutsideNext(`http://127.0.0.1:${port}/`, {});
+
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { error: 'down' });
+
+    const timer = new AbortController();
+    const read = getOutsideNext(`http://127.0.0.1:${port}/hang`, { signal: timer.signal });
+
+    setTimeout(() => timer.abort(new Error('timed out')), 50);
+    await assert.rejects(read);
+    server.closeAllConnections();
+});

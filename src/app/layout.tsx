@@ -36,6 +36,11 @@ export const metadata: Metadata = {
     twitter: { card: 'summary_large_image' },
 };
 
+// Every page renders again at most once a minute while it is visited, so the
+// site's copy, which each process holds in memory (src/lib/cms/loader.ts),
+// reaches a prerendered page within a minute of reaching the process.
+export const revalidate = 60;
+
 // Cover the phone's safe areas (the notch band, the home-indicator strip):
 // the page paints under them and the fixed pieces (header, footer, Studio,
 // drawers) pad by env(safe-area-inset-*) themselves.

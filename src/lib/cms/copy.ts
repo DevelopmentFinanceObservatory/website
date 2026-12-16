@@ -1,3 +1,7 @@
+import { get as httpGet, type IncomingMessage } from 'node:http';
+import { get as httpsGet } from 'node:https';
+import { text } from 'node:stream/consumers';
+
 import {
     type Copies,
     DOCUMENT_IDS,
@@ -18,6 +22,11 @@ import {
  * The read runs inside a request because Cloud Run throttles the CPU between
  * requests, so a timer cannot be trusted to fire (the docs pointer,
  * src/lib/docs/source/pointer.ts, works the same way).
+ *
+ * The read goes through Node's own HTTP client (`getOutsideNext`). It
+ * starts inside the render that finds the copy due, a prerender or a
+ * background revalidation included, and Next's `fetch` turns such a render
+ * dynamic for a request it may not cache.
  *
  * A read is one query for the published documents. A document that passes
  * replaces its copy, and the documents whose `_rev` changed are logged in one
@@ -74,6 +83,22 @@ const logLine = (line: Record<string, unknown>) => {
     }
 };
 
+/** A GET through `node:https` (or `node:http`, for a local server), which
+ *  Next does not patch, answered as a `Response`. */
+export const getOutsideNext = (url: string, { signal }: RequestInit): Promise<Response> =>
+    new Promise<IncomingMessage>((resolve, reject) => {
+        const get = url.startsWith('https:') ? httpsGet : httpGet;
+
+        get(url, { signal: signal ?? undefined }, resolve).on('error', reject);
+    }).then(async (res) => {
+        const body = await text(res);
+
+        // A Response with one of these statuses takes no body.
+        return new Response(res.statusCode === 204 || res.statusCode === 304 ? null : body, {
+            status: res.statusCode,
+        });
+    });
+
 const revOf = (document: unknown): string | null => {
     const rev = (document as { _rev?: unknown } | undefined)?._rev;
 
@@ -85,8 +110,7 @@ export const createCmsCopy = ({
     sanity,
     intervalMs = READ_INTERVAL_MS,
     now = Date.now,
-    // Looked up at each read, so a fetch installed after the copy is made is used.
-    fetch = (url, init) => globalThis.fetch(url, init),
+    fetch = getOutsideNext,
     log = logLine,
 }: CmsCopyOptions): CmsCopy => {
     const start = <Id extends DocumentId>(id: Id): Entry<Id> => {
@@ -140,10 +164,7 @@ export const createCmsCopy = ({
         readAt = now();
 
         try {
-            // `no-store` keeps the answer out of Next's data cache, so each
-            // read sees the last publish.
             const res = await fetch(queryUrl(sanity, SITE_COPY_QUERY), {
-                cache: 'no-store',
                 signal: AbortSignal.timeout(READ_TIMEOUT_MS),
             });
 

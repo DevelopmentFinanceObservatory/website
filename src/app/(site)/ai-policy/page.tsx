@@ -111,6 +111,6 @@ const AiPolicy = ({ contactEmail }: { contactEmail: string }) => (
 );
 
 // The contact address is the one the footer shows, from the CMS.
-const AiPolicyPage = async () => <AiPolicy contactEmail={(await loadSiteCopy()).contactEmail} />;
+const AiPolicyPage = () => <AiPolicy contactEmail={loadSiteCopy().contactEmail} />;
 
 export default AiPolicyPage;

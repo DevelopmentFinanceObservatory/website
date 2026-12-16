@@ -2,7 +2,7 @@
 
 Staff at ONE Data edit the site's text, links, and images in Sanity and see the change on the site without a developer and without a deploy. Developers own the pages and their layout, so an editor cannot add a page or add, remove, or reorder a section. A working spike covers the home page's hero and metadata, the header and footer menus, and the footer's statement and contact copy. It runs locally against the `development` dataset of ONE Data's Sanity project, and it is not deployed.
 
-This document opens with the design at a glance, the approach for the full build, and what ONE Data needs to provide. The choices and risks Ode settles itself follow them. The spike reads Sanity through Next's cache and a webhook, and the full build serves a copy held in memory, as the site serves the docs corpus. [What the full build changes][] lists the difference.
+This document opens with the design at a glance, the approach for the full build, and what ONE Data needs to provide. The choices and risks Ode settles itself follow them. The full build serves a copy held in memory, as the site serves the docs corpus, in place of the spike's webhook and Next's cache. [What the full build changes][] lists the difference.
 
 ## Contents
 
@@ -22,6 +22,7 @@ This document opens with the design at a glance, the approach for the full build
     - [Settings and secrets][]
     - [Rollout and rollback][]
     - [Test plan][]
+    - [Acceptance tests][]
     - [Run it locally][]
 
 ## At a glance
@@ -132,9 +133,12 @@ A field has a length limit where the design has a fixed box. The hero's panel ha
 
 - **At startup.** `register()` in `src/instrumentation.ts` reads Sanity before the server takes requests, beside the docs corpus load and inside the same 8-second wait. Cloud Run's startup probe holds traffic until `register()` resolves, so a new instance answers its first request with Sanity's copy. A read that fails or outlasts the wait leaves the instance on its snapshot, and the read goes on.
 - **After that.** A request that finds the copy older than 60 seconds starts one read and is answered from the copy it finds. Requests that arrive while a read runs share it. The read runs inside a request because Cloud Run throttles the CPU of an instance between requests, so a timer cannot be trusted to fire, as `pointer.ts` states for the docs.
+- **After a quiet spell.** The copy is one per instance and holds every document the site reads, so a request to any page starts the read, and the copy does not age page by page. A page's render does. A prerendered page keeps its last render, so the first visitor to a page nobody opened for a while is answered with that render while the page renders again from the copy in memory, and the next visitor gets the new render. A page that renders on each request, as the docs pages do, shows the copy as it stands. When the instance served no request for over 60 seconds after a publish, the next request on any page is answered before the read ends, and every render after the read uses the new copy.
 - **Pages.** The root layout sets a revalidate period of 60 seconds, so a prerendered page renders again from the copy in memory once a minute while it is visited. Next serves the page it holds while that render runs.
 
 The dataset is public, so the site reads published documents with no token. One read is one request, so an instance that serves requests all month makes at most 43,200 a month. Growth includes 250,000 API requests a month and bills 1 USD for each further 25,000.
+
+The period is 60 seconds because of that quota. Five production instances make 216,000 reads a month, inside the plan. A read every 10 seconds makes 259,200 a month on one instance, past the plan alone. An editor making quick changes sees each one in preview ([decision 10][Preview before publish]) before publishing, so the period does not slow the editing.
 
 The webhook, its route, its secret, the second expiry, and `expireTime` go. An instance learns of a publish at its next read.
 
@@ -246,9 +250,9 @@ Three documents exist once each in the dataset, and the site reads them by fixed
 The code:
 
 - `src/lib/cms/content.ts` holds the limits, the query, and one reader per document (`readDocument`), which returns the document's copy or refuses the whole document, naming the first field that fails and why. Each module has one reader (`hero`, `seo`). `src/lib/cms/test/fixtures/copy.ndjson` is the copy file: a version of each document that passes.
-- `src/lib/cms/loader.ts` reads and caches the copy (`loadSiteCopy`) with `unstable_cache` and a 3 s timeout, and reads again when a render is handed a cached read older than 120 seconds. A refused document keeps its last version that passed, and the copy file stands before the first good read.
-- `next.config.ts` sets `expireTime` to 120 seconds, so a prerendered page older than that renders before it answers.
-- `src/lib/cms/webhook.ts`, behind `src/app/api/cms/revalidate/route.ts`, takes Sanity's webhook, checks its signature with `@sanity/webhook`, and expires the `cms` cache tag, once on the call and again ten seconds later.
+- `src/lib/cms/copy.ts` holds the copy in memory (`createCmsCopy`): for each document, the last version that passed and its `_rev`. A request that finds the copy older than 60 seconds starts one read, with a 3 s timeout, which requests that arrive meanwhile share. The read goes through `node:https`, because it starts inside the render that finds the copy due, and Next's `fetch` turns a prerender or a background revalidation dynamic for a request it may not cache.
+- `src/lib/cms/loader.ts` keeps one copy per process on `globalThis`, started from the copy file, and hands pages a `SiteCopy` (`loadSiteCopy`). `next build` renders from the copy file and asks Sanity nothing.
+- `src/app/layout.tsx` sets a revalidate period of 60 seconds, so every prerendered page renders again from the copy in memory at most once a minute while it is visited.
 - `SiteHeader` and `SiteFooter` are server components that load the copy and pass it to `Header` and `Footer`. An editor adds, removes, reorders, and relabels links and sets where each leads: a path of the site, another website, or the contact email. A link to the Library, as a path or as a full address on the site's host, shows in a group only. A path is refused when it holds a `.` or `..` segment or a percent-encoded character, since the browser or the server would read it as another path, as `/data/../library` is. `CmsLink` draws every such link with router prefetch off, since `/data`, `/data/sources`, `/studio`, and the docs pages render on each request.
 - Three things stay in the components. A group marked as documentation lists the docs areas and the action row of `src/lib/docs/nav.ts`. A link to `/library` is read only inside a group, and shows only in the footer while `LIBRARY_ENABLED` is on. "Privacy settings" is a button of the consent banner.
 - `cms/` is the Studio. `schemaTypes/` holds the three documents and `schemaTypes/modules/` the modules. The structure lists the three documents and offers no way to create, duplicate, or delete one.
@@ -355,9 +359,9 @@ Sanity itself holds the project id, two datasets, two Studio deployments, and a 
 
 1. Seed the `development` and `production` datasets from the copy file with `sanity dataset import --missing`, which writes the documents that do not exist.
 2. `infra` sets `SANITY_PROJECT_ID` and `SANITY_DATASET` on each Cloud Run service and in each GitHub environment, and adds the uptime check and the alert.
-3. Merge the loader into `dev`. The dev image builds from the `development` dataset. Check the dev site and `/api/cms/copy`.
+3. Merge the loader into `dev`. The dev image builds from the `development` dataset. Run the [Acceptance tests][] on the dev site.
 4. Deploy the development Studio, built from `dev` with `SANITY_STUDIO_DATASET=development`.
-5. Release to `main`, and deploy the production Studio, built from `main` with `SANITY_STUDIO_DATASET=production`.
+5. Release to `main`, and deploy the production Studio, built from `main` with `SANITY_STUDIO_DATASET=production`. Run the first two [Acceptance tests][] on the production site.
 6. Invite the editors and give them the production Studio's address.
 
 A schema change merges on the site first, with the new field optional in the reader, and the Studio of that environment is deployed after it. `sanity deploy` asks for a hostname on a Studio's first deploy and prints an app id. `cms/sanity.cli.ts` reads it from `SANITY_STUDIO_APP_ID` as `deployment.appId`, so each Studio's later deploys name their own. CI needs a job that typechecks and builds `cms/`, which the site's lint and typecheck leave out.
@@ -378,9 +382,38 @@ The spike passed `just check` and 31 unit tests in `src/lib/cms/test`, and was c
 - **Roles.** An Editor publishes copy and is refused the project's settings.
 - **Images.** A cover cropped around its hotspot, and a page load that makes no request to `cdn.sanity.io`.
 
+### Acceptance tests
+
+Several instances, a start from zero, Cloud Run's CPU throttled between requests, and Cloudflare in front exist on a deployment only, so these tests run on the dev site once the branch merges into `dev`, and the first two again on production after the release.
+
+The dev service needs the following from ONE Data, kept in place for as long as the site reads Sanity, so that each later change to the CMS can be tested the same way:
+
+- `SANITY_PROJECT_ID` and `SANITY_DATASET=development` on the dev Cloud Run service and in the dev GitHub environment.
+- The `development` dataset seeded from the copy file, and an account with the Editor role in the development Studio for whoever runs the tests. Test 4 also needs an Administrator, who writes a document through Sanity's API.
+- A maximum of at least two instances, and a way to run two at once for test 6, such as a minimum of two for the duration of the test.
+- Read access to the dev service's logs, where the `cms_copy_*` lines are, and to its revisions. Otherwise the maintainers run the tests and report the results.
+- Cloudflare rules for the dev host that cache no HTML and no RSC payload, as for production.
+
+The tests:
+
+- [ ] **No HTML at the edge.** Two requests for `/about` a few seconds apart both answer with a `cf-cache-status` of `DYNAMIC` or `BYPASS`. A `MISS` followed by a `HIT` fails.
+- [ ] **No RSC payload at the edge.** The same for the payload a client-side navigation fetches: `/about?_rsc=1` with the header `RSC: 1`.
+- [ ] **A publish shows.** An edit to the hero's headline published in the development Studio shows on `/` within two minutes while the site is visited. Each instance logs one `cms_copy_loaded` line naming `homePage`.
+- [ ] **A refused document.** An Administrator writes a `homePage` with a headline over its limit through Sanity's API, which the Studio would refuse. The site keeps the last version that passed, and each read logs `cms_copy_refused` at ERROR naming `hero.lines[0]` and `too-long`, until a version that passes is published.
+- [ ] **A quiet spell.** With no requests for over a minute, publish an edit, then open a docs page twice. The first request is answered with the copy from before the publish and logs `cms_copy_loaded`, and the second shows the edit in the footer or the header.
+- [ ] **Several instances.** With two or more instances running, each logs `cms_copy_loaded` for a publish, and each serves the edit within two minutes.
+- [ ] **The status route.** `GET /api/cms/copy` answers 200 on each instance of the dev service.
+- [ ] **A start without Sanity.** A dev revision started with Sanity unreachable serves its snapshot, then Sanity's copy once a read succeeds.
+
+```sh
+# The first two tests, where <host> is the site's host
+curl -sI https://<host>/about | grep -i cf-cache-status
+curl -sI -H 'RSC: 1' 'https://<host>/about?_rsc=1' | grep -i cf-cache-status
+```
+
 ### Run it locally
 
-These steps run the spike on this branch.
+These steps run the Studio and the site with the CMS on.
 
 ```sh
 # The Studio
@@ -396,6 +429,13 @@ pnpm exec sanity dataset import ../src/lib/cms/test/fixtures/copy.ndjson --datas
 # The site, from the repository root
 SANITY_PROJECT_ID=<id> SANITY_DATASET=development just dev
 ```
+
+What can be checked on one machine:
+
+- `node --test src/lib/cms/test/*.test.ts` covers the readers' refusals, the copy file, and the copy in memory: the 60-second interval, one read shared by the requests that find it due, the timeout, a failed read, and a refused document.
+- `node scripts/cms-copy.ts <id> development` writes the copy file from the dataset and stops on a document that fails its reader.
+- With the site running, the first request logs `cms_copy_loaded` for the three documents. An edit published in the Studio shows on the second request made more than a minute after the last read, since `next dev` renders every page on each request.
+- Without `SANITY_PROJECT_ID` the site serves the copy file and logs no `cms_copy_*` line.
 
 [At a glance]: #at-a-glance
 [Who talks to what]: #who-talks-to-what
@@ -415,4 +455,6 @@ SANITY_PROJECT_ID=<id> SANITY_DATASET=development just dev
 [Settings and secrets]: #settings-and-secrets
 [Rollout and rollback]: #rollout-and-rollback
 [Test plan]: #test-plan
+[Acceptance tests]: #acceptance-tests
 [Run it locally]: #run-it-locally
+[Preview before publish]: #10-preview-before-publish-through-the-presentation-tool
