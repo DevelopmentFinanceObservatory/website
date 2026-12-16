@@ -783,6 +783,27 @@ export const refusalCallout = (
     };
 };
 
+/**
+ * A callout's choices in the order it shows them: `lead`, the group its kind
+ * names (the re-asks and edits for `choose` and `change`, the readings and
+ * the dataset `next` requests for `alternate` and `readings`, the `next`
+ * requests for `catalogue` and `studio`), and `more`, every other group's,
+ * so a refusal that offers several kinds of choice shows each one.
+ */
+export const calloutChoices = (callout: Callout): { lead: ViewEntry[]; more: ViewEntry[] } => {
+    switch (callout.kind) {
+        case 'choose':
+        case 'change':
+            return { lead: callout.changes, more: [...callout.readings, ...callout.next] };
+        case 'alternate':
+        case 'readings':
+            return { lead: [...callout.readings, ...callout.next], more: callout.changes };
+        case 'catalogue':
+        case 'studio':
+            return { lead: callout.next, more: [...callout.changes, ...callout.readings] };
+    }
+};
+
 /** A no_data or unsupported part's callout; null for any other part. */
 export const noDataCallout = (part: Part): Callout | null =>
     'refusal' in part

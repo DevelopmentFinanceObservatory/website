@@ -28,6 +28,7 @@ import {
     BASE_YEAR_ROLE,
     type Callout,
     type CalloutCatalogue,
+    calloutChoices,
     candidateCards,
     type CandidateCard,
     CURRENCY_ROLE,
@@ -733,11 +734,17 @@ export const RefusalCallout = ({
         </div>
     );
 
+    // Every group the refusal offers shows: its lead group under the
+    // callout's title, the others after it.
+    const { lead, more } = calloutChoices(callout);
+    const others = more.length > 0 && cards(more);
+
     if (callout.kind === 'choose') {
         return (
             <div className={styles.cardsBlock}>
                 <p className={styles.cardsTitle}>Choose a Match</p>
-                {cards(callout.changes)}
+                {cards(lead)}
+                {others}
             </div>
         );
     }
@@ -747,7 +754,8 @@ export const RefusalCallout = ({
             <div className={styles.callout}>
                 <p className={styles.calloutTitle}>Close, but not quite…</p>
                 {callout.detail && <p className={styles.calloutText}>{callout.detail}</p>}
-                {cards(callout.changes)}
+                {cards(lead)}
+                {others}
             </div>
         );
     }
@@ -761,7 +769,8 @@ export const RefusalCallout = ({
                         : 'Other datasets have data for this'}
                 </p>
                 {callout.detail && <p className={styles.calloutText}>{callout.detail}</p>}
-                {cards([...callout.readings, ...callout.next])}
+                {cards(lead)}
+                {others}
             </div>
         );
     }
@@ -771,7 +780,14 @@ export const RefusalCallout = ({
             <CatalogueCallout
                 catalogue={callout.catalogue}
                 detail={callout.detail}
-                next={callout.next.length > 0 ? cards(callout.next) : null}
+                next={
+                    lead.length > 0 || others ? (
+                        <>
+                            {lead.length > 0 && cards(lead)}
+                            {others}
+                        </>
+                    ) : null
+                }
                 onAct={onAct}
             />
         );
@@ -781,7 +797,8 @@ export const RefusalCallout = ({
         <div className={styles.callout}>
             <p className={styles.calloutTitle}>This needs more than a dataset query…</p>
             {callout.detail && <p className={styles.calloutText}>{callout.detail}</p>}
-            {callout.next.length > 0 && cards(callout.next)}
+            {lead.length > 0 && cards(lead)}
+            {others}
             {onStudio && (
                 <Button icon="arrow" wide onClick={onStudio}>
                     Open Studio

@@ -38,6 +38,7 @@ import type { Answer, AnswerRequest, Edit, Part, Refusal } from '../types.ts';
 import {
     alsoAvailable,
     answerCallout,
+    calloutChoices,
     candidateCards,
     editKindOf,
     looseMatch,
@@ -425,6 +426,36 @@ test("a declined answer's callout offers only asks: a dataset as its base", () =
         { kind: 'ask', request: { base: SPEC_B } },
     ]);
     actions.forEach((action) => assertAction(action, 'declined answer'));
+});
+
+test('a callout with several kinds of choice shows every one: its lead group, then the rest', () => {
+    const callout = answerCallout({
+        refusal: refusal({
+            alternatives: [
+                { relation: 'edit', label: 'Kenya', edit: EDIT, ask: ASK },
+                { relation: 'nearest', label: 'C', dataset: { id: SPEC_C } },
+            ],
+            next: [{ method: 'GET', href: `/v2/datasets/${SPEC_B}` }],
+        }),
+    })!;
+    const { lead, more } = calloutChoices(callout);
+
+    assert.equal(callout.kind, 'choose');
+    assert.deepEqual(
+        lead.map((entry) => entry.action),
+        [{ kind: 'ask', request: ASK }],
+    );
+    assert.deepEqual(
+        more.map((entry) => entry.action),
+        [
+            { kind: 'ask', request: { base: SPEC_C } },
+            { kind: 'ask', request: { base: SPEC_B } },
+        ],
+    );
+    assert.equal(
+        lead.length + more.length,
+        callout.changes.length + callout.readings.length + callout.next.length,
+    );
 });
 
 // ---------------------------------------------------------------------------
