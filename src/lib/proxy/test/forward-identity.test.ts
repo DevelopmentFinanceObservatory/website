@@ -234,3 +234,51 @@ test('studioIdentity: a visitor is named by the key the /v2 gateway counts it by
         (await received(`${apisBase}/api/datasets`, sibling))['x-dfo-caller'],
     );
 });
+
+// An upstream that sends no headers (`/silent`), or its headers and one
+// chunk of a JSON body and then nothing (`/stalled`).
+const quiet = createServer((req, res) => {
+    if (req.url === '/stalled') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.write('{"items":');
+    }
+});
+
+quiet.listen(0, '127.0.0.1');
+await once(quiet, 'listening');
+test.after(() => {
+    quiet.closeAllConnections();
+    quiet.close();
+});
+
+const quietBase = `http://127.0.0.1:${(quiet.address() as AddressInfo).port}`;
+const TIMEOUTS = { headersMs: 100, bodyIdleMs: 100 };
+
+test('forward: an upstream past its headers timeout answers the unreachable problem', async () => {
+    const started = Date.now();
+    const res = await forward(new Request('http://site.test/v2/x') as NextRequest, {
+        target: `${quietBase}/silent`,
+        unreachable: 'unreachable',
+        timeouts: TIMEOUTS,
+    });
+
+    assert.equal(res.status, 502);
+    assert.ok(Date.now() - started < 2_000);
+});
+
+test('forward: a buffered body that goes quiet past its idle timeout errors', async () => {
+    const res = await forward(new Request('http://site.test/v2/x') as NextRequest, {
+        target: `${quietBase}/stalled`,
+        unreachable: 'unreachable',
+        timeouts: TIMEOUTS,
+    });
+
+    assert.equal(res.status, 200);
+    await assert.rejects(res.text(), /sent nothing for 100 ms/);
+});
+
+test('the /v2 gateway waits on headers past the longest Prefer wait the contract takes', async () => {
+    const { V2_TIMEOUTS } = await import('../v2.ts');
+
+    assert.ok(V2_TIMEOUTS.headersMs > 60_000);
+});

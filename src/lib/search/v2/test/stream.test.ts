@@ -251,6 +251,27 @@ test('readAnswerStream: an event the contract does not list is skipped', async (
     assert.equal(outcome.kind, 'answer');
 });
 
+test('readAnswerStream: a read that fails cancels the body and releases it', async () => {
+    let cancelled = false;
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+            pulls += 1;
+
+            if (pulls === 1) {
+                controller.enqueue(new TextEncoder().encode('event: part\ndata: {"index": 0,\n\n'));
+            }
+        },
+        cancel() {
+            cancelled = true;
+        },
+    });
+
+    await assert.rejects(readAnswerStream(body, { stallTimeoutMs: 1000 }));
+    assert.ok(cancelled);
+    assert.equal(body.locked, false);
+});
+
 test('readAnswerStream: a stream that goes quiet fails as stalled', async () => {
     const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -263,6 +284,7 @@ test('readAnswerStream: a stream that goes quiet fails as stalled', async () => 
         assert.equal(error.code, 'stalled');
         return true;
     });
+    assert.equal(body.locked, false);
 });
 
 test('applyAnswerEvent: a later part replaces the earlier part of its index', () => {

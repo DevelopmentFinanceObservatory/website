@@ -244,6 +244,13 @@ export type ForwardOptions = {
     callerIpv6Prefix?: number;
     // What to answer when the upstream is unreachable.
     unreachable: string;
+    // How long the relay waits on the upstream: `headersMs` for its status
+    // and headers, `bodyIdleMs` between chunks of a body that is not an event
+    // stream (an event stream's reader holds its own stall timeout). Past
+    // either, the upstream call is cancelled: before the first byte the
+    // client gets the unreachable problem, after it the body errors. Unset,
+    // the relay waits as long as the client does.
+    timeouts?: { headersMs: number; bodyIdleMs: number };
     // The request body to send in place of the client's, which the caller has
     // already read (the Studio proxy's canonical call body).
     body?: string;
@@ -328,12 +335,50 @@ export const isApisTarget = (target: string): boolean => {
 const isEventStream = (headers: Headers): boolean =>
     /^text\/event-stream\s*(?:;|$)/i.test(headers.get('content-type') ?? '');
 
+// One read of `reader`, rejecting when `idleMs` passes first; unset, no bound.
+const readWithin = async (
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    idleMs: number | undefined,
+): Promise<ReadableStreamReadResult<Uint8Array>> => {
+    if (idleMs === undefined) {
+        return reader.read();
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    try {
+        return await Promise.race([
+            reader.read(),
+            new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                    () => reject(new Error(`the upstream body sent nothing for ${idleMs} ms`)),
+                    idleMs,
+                );
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
 // Reads the first chunk of `body`, rejecting if the upstream fails first, and
 // returns a stream that yields that chunk and then pulls the rest as the
-// client reads, so nothing more is buffered.
-const peeked = async (body: ReadableStream<Uint8Array>): Promise<ReadableStream<Uint8Array>> => {
+// client reads, so nothing more is buffered. With `idleMs`, a read that waits
+// longer cancels the upstream body: the first rejects, a later one errors the
+// stream.
+const peeked = async (
+    body: ReadableStream<Uint8Array>,
+    idleMs?: number,
+): Promise<ReadableStream<Uint8Array>> => {
     const reader = body.getReader();
-    const first = await reader.read();
+    let first: ReadableStreamReadResult<Uint8Array>;
+
+    try {
+        first = await readWithin(reader, idleMs);
+    } catch (error) {
+        await reader.cancel(error).catch(() => {});
+        throw error;
+    }
 
     return new ReadableStream<Uint8Array>({
         start(controller) {
@@ -344,12 +389,17 @@ const peeked = async (body: ReadableStream<Uint8Array>): Promise<ReadableStream<
             }
         },
         async pull(controller) {
-            const { done, value } = await reader.read();
+            try {
+                const { done, value } = await readWithin(reader, idleMs);
 
-            if (done) {
-                controller.close();
-            } else {
-                controller.enqueue(value);
+                if (done) {
+                    controller.close();
+                } else {
+                    controller.enqueue(value);
+                }
+            } catch (error) {
+                await reader.cancel(error).catch(() => {});
+                controller.error(error);
             }
         },
         cancel: (reason) => reader.cancel(reason),
@@ -542,7 +592,20 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
 
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && !isPreflight;
     const streamed = hasBody && options.body === undefined;
+    // Cancels the upstream call when the client leaves, or when its headers
+    // take longer than `timeouts.headersMs`.
+    const call = new AbortController();
+    const leave = () => call.abort(req.signal.reason);
+    const headersTimer = options.timeouts
+        ? setTimeout(
+              () => call.abort(new Error('the upstream sent no headers in time')),
+              options.timeouts.headersMs,
+          )
+        : undefined;
     let upstream: Response;
+
+    if (req.signal.aborted) leave();
+    req.signal.addEventListener('abort', leave, { once: true });
 
     try {
         upstream = await apisFetch(options.target, {
@@ -555,12 +618,14 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
             redirect: 'manual',
             // A client that leaves takes the upstream call with it, a body
             // that has gone quiet included.
-            signal: req.signal,
+            signal: call.signal,
         } as RequestInit);
     } catch {
         // No response, so the upstream is taken not to have received the
         // call: a connection reset after the body went out reads the same.
         return own(unreachableProblem(options.unreachable, limitHeaders));
+    } finally {
+        clearTimeout(headersTimer);
     }
 
     // The upstream answered `status`, so it received the call, and the
@@ -597,7 +662,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
 
     if (body && !isEventStream(upstream.headers)) {
         try {
-            body = await peeked(body);
+            body = await peeked(body, options.timeouts?.bodyIdleMs);
         } catch (error) {
             return earlyFailure(error, upstream.status);
         }

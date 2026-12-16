@@ -257,33 +257,42 @@ export const readAnswerStream = async (
 
     const reader = body.getReader();
     const decoder = new TextDecoder();
+    // Whether the stream ran to its end; on any other way out the reader
+    // cancels the body, so the connection does not outlive the read.
+    let ended = false;
 
-    for (;;) {
-        const read = await readOrStall(reader, stallTimeoutMs);
+    try {
+        for (;;) {
+            const read = await readOrStall(reader, stallTimeoutMs);
 
-        if (read === 'stalled') {
+            if (read === 'stalled') {
+                throw new AnswerStreamError(
+                    'stalled',
+                    `The answer stream sent nothing for ${stallTimeoutMs} ms.`,
+                    state,
+                );
+            }
+
+            if (read.done) {
+                ended = true;
+                // A frame without its closing blank line is incomplete, and is
+                // dropped as the SSE format says.
+                parse(decoder.decode());
+                break;
+            }
+
+            parse(decoder.decode(read.value, { stream: true }));
+
+            if (settled.outcome || settled.failure) {
+                break;
+            }
+        }
+    } finally {
+        if (!ended) {
             await reader.cancel().catch(() => {});
-
-            throw new AnswerStreamError(
-                'stalled',
-                `The answer stream sent nothing for ${stallTimeoutMs} ms.`,
-                state,
-            );
         }
 
-        if (read.done) {
-            // A frame without its closing blank line is incomplete, and is
-            // dropped as the SSE format says.
-            parse(decoder.decode());
-            break;
-        }
-
-        parse(decoder.decode(read.value, { stream: true }));
-
-        if (settled.outcome || settled.failure) {
-            await reader.cancel().catch(() => {});
-            break;
-        }
+        reader.releaseLock();
     }
 
     if (settled.failure) {

@@ -72,6 +72,14 @@ export const V2_HEADERS: HeaderPass = {
     ],
 };
 
+/**
+ * How long the gateway waits on dfo-apis (forward's `timeouts`): its
+ * headers for the longest `Prefer: wait` the contract takes (60 s) and a
+ * margin, and each chunk of a buffered body. An event stream answers its
+ * headers at once and its reader holds its own stall timeout.
+ */
+export const V2_TIMEOUTS = { headersMs: 75_000, bodyIdleMs: 20_000 };
+
 const DATASETS_GROUPS = new Set(['datasets', 'jobs']);
 
 /** The surface a `/v2` path checks a key on, by its first segment. */
@@ -107,6 +115,7 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
         target: `${searchApiBase()}/v2${rest}${req.nextUrl.search}`,
         pass: V2_HEADERS,
         callerIpv6Prefix: COUNTED_IPV6_BLOCK,
+        timeouts: V2_TIMEOUTS,
         unreachable: 'The API is unreachable.',
         upstreamCounts: true,
         // A call with no cookie is a guest, and reads no session.
