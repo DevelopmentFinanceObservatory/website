@@ -13,6 +13,7 @@
  */
 import { TITLES } from './problem.ts';
 import contract from './proxy-codes.json' with { type: 'json' };
+import removedRouteCode from './route-removed-code.json' with { type: 'json' };
 
 type CodeRegistryEntry = {
     code: string;
@@ -43,7 +44,7 @@ const entry = ({ code, status, condition }: (typeof contract.codes)[number]): Co
 };
 
 const ENTRIES: ReadonlyMap<string, CodeRegistryEntry> = new Map(
-    contract.codes.map((proxyCode) => [proxyCode.code, entry(proxyCode)]),
+    [...contract.codes, removedRouteCode].map((proxyCode) => [proxyCode.code, entry(proxyCode)]),
 );
 
 /** The registry entry for a code the proxy raises, or undefined for any other code. */

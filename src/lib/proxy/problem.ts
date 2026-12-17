@@ -41,6 +41,7 @@ export const REGISTRY_CODES = [
     'request_invalid',
     'not_found',
     'rate_limited',
+    'route_removed',
     'transient_unavailable',
 ] as const;
 
