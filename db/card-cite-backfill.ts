@@ -2,6 +2,8 @@ import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { readShareRecord, SharesError, type SharesBackend } from '../src/lib/chat/apisShares.ts';
+import { ComponentError, readComponent } from '../src/lib/components/client.ts';
+import { COMPONENT_ID, componentPagesEnabled } from '../src/lib/components/paths.ts';
 import { SHARE_CALL_DEADLINE_MS } from '../src/lib/share/readBudgets.ts';
 import { shownDataCardIds } from '../src/lib/studio/slotCards.ts';
 import { type LibraryCardCite, libraryArtifact } from './schema.ts';
@@ -49,7 +51,8 @@ const controlFailure = async (backend: SharesBackend): Promise<object | null> =>
     backend.nameCaller(headers);
 
     try {
-        const res = await backend.fetch(`${backend.base}${CONTROL_PATH}`, {
+        const v2 = componentPagesEnabled();
+        const res = await backend.fetch(`${backend.base}${v2 ? '/v2' : CONTROL_PATH}`, {
             headers,
             signal: AbortSignal.timeout(SHARE_CALL_DEADLINE_MS),
         });
@@ -59,7 +62,12 @@ const controlFailure = async (backend: SharesBackend): Promise<object | null> =>
             unknown
         >;
 
-        if (res.ok && fields['status'] === 'ok') {
+        if (
+            res.ok &&
+            (v2
+                ? typeof fields.stability === 'string' && Array.isArray(fields.formats)
+                : fields.status === 'ok')
+        ) {
             return null;
         }
 
@@ -188,7 +196,25 @@ const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
     let ids: string[];
 
     try {
-        ids = shownDataCardIds(await readShareRecord(backend, row.shareId));
+        if (COMPONENT_ID.test(row.shareId)) {
+            const found = await readComponent(backend, row.shareId, { expand: true });
+
+            if (!found?.component.published || found.component.kind !== 'page') {
+                return { outcome: 'share_gone' };
+            }
+
+            const { items } = found.component;
+
+            if (items.some((item) => typeof item === 'string')) {
+                return { outcome: 'unreadable', detail: { code: 'item_unavailable' } };
+            }
+
+            ids = items.flatMap((item) =>
+                typeof item === 'string' || item.kind === 'note' ? [] : [item.id],
+            );
+        } else {
+            ids = shownDataCardIds(await readShareRecord(backend, row.shareId));
+        }
     } catch (error) {
         // The control read showed the base URL reaches the Presentation API,
         // so its `not_found` here names a missing share. A 404 from a proxy
@@ -201,7 +227,7 @@ const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
             outcome: 'unreadable',
             detail: {
                 code:
-                    error instanceof SharesError
+                    error instanceof SharesError || error instanceof ComponentError
                         ? error.code
                         : error instanceof Error
                           ? error.name
