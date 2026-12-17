@@ -1131,6 +1131,18 @@ test('v2 types: the stream events are the five the contract names, each with its
     assert.deepEqual(Object.fromEntries(declared), names);
 });
 
+test('recorded slot journey: it was recorded against the contract the generated fixtures pin', () => {
+    const { source } = readJson(
+        path.join(HERE, 'fixtures', 'recorded', 'slot-edit-journey.json'),
+    ) as { source: { contract_sha256?: string } };
+
+    assert.equal(
+        source.contract_sha256,
+        manifest.contract_sha256,
+        'slot-edit-journey.json was recorded against another contract; rerecord it',
+    );
+});
+
 test('recorded slot journey: every request and response passes its contract schema', () => {
     const schemasOf = (exchange: RecordedExchange): [string | null, string] => {
         if (exchange.path === '/v2/search/resolve') return ['AnswerRequest', 'Answer'];
