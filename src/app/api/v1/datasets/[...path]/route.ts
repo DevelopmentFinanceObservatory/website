@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import { forwardDatasets } from '@/lib/proxy/datasetReads';
 import { dotSegmentProblem } from '@/lib/proxy/problem';
 import { forwardablePath } from '@/lib/proxy/surfaces';
+import { legacyApi } from '@/lib/proxy/sunset';
 import { searchApiBase } from '@/lib/searchApi';
 
 // The Datasets API's document routes, mirrored 1:1 under the site's domain
@@ -26,8 +27,10 @@ const proxy = (req: NextRequest, { params }: { params: Promise<{ path: string[] 
         });
     });
 
-export const GET = proxy;
-export const POST = proxy;
-export const PUT = proxy;
-export const DELETE = proxy;
-export const OPTIONS = proxy;
+const legacy = legacyApi(proxy);
+
+export const GET = legacy;
+export const POST = legacy;
+export const PUT = legacy;
+export const DELETE = legacy;
+export const OPTIONS = legacy;

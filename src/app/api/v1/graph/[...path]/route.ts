@@ -4,6 +4,7 @@ import { forward } from '@/lib/proxy/forward';
 import { CONDITIONAL_CORS_HEADERS, PUBLIC_GRAPH_PATHS } from '@/lib/proxy/headers';
 import { dotSegmentProblem } from '@/lib/proxy/problem';
 import { forwardablePath } from '@/lib/proxy/surfaces';
+import { legacyApi } from '@/lib/proxy/sunset';
 import { searchApiBase } from '@/lib/searchApi';
 
 // The Graph API (node, documentation, sources, resolve, capabilities),
@@ -30,6 +31,8 @@ const proxy = (req: NextRequest, { params }: { params: Promise<{ path: string[] 
         });
     });
 
-export const GET = proxy;
-export const POST = proxy;
-export const OPTIONS = proxy;
+const legacy = legacyApi(proxy);
+
+export const GET = legacy;
+export const POST = legacy;
+export const OPTIONS = legacy;
