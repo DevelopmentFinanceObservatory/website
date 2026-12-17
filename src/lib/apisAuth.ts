@@ -8,7 +8,9 @@
  * that origin as its audience. Cloud Run checks that header ahead of
  * `Authorization` and strips its signature before the container sees it, so
  * a caller's own `Authorization` (the proxy's pass-through, the bearer for
- * dfo-ai) goes through untouched.
+ * dfo-ai) goes through untouched. A pin or frame refresh that sends the
+ * legacy principal also sends the raw ID token in X-DFO-Service-Token,
+ * allowing apis to compare the two identities during the grant migration.
  *
  * The token never leaves the apis origin. A tokened request that follows
  * redirects (the default) is sent with `redirect: 'manual'` and followed here,
@@ -40,6 +42,7 @@ type Env = Record<string, string | undefined>;
 export type { Fetch };
 
 export const APIS_AUTH_HEADER = 'x-serverless-authorization';
+export const SERVICE_TOKEN_HEADER = 'x-dfo-service-token';
 
 // A refresh this long before expiry leaves a token minted for an hour 55
 // minutes of use and covers clock skew and a slow request.
@@ -49,7 +52,14 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 5;
 
 // Dropped from a hop that leaves the apis origin, as fetch drops `Authorization`.
-const CREDENTIAL_HEADERS = [APIS_AUTH_HEADER, 'authorization'];
+const LEGACY_PRINCIPAL_HEADER = 'x-dfo-principal';
+const CREDENTIAL_HEADERS = [
+    APIS_AUTH_HEADER,
+    SERVICE_TOKEN_HEADER,
+    LEGACY_PRINCIPAL_HEADER,
+    'authorization',
+];
+const LEGACY_SERVICE_WRITE = /^\/api\/datasets\/(?:frames\/refresh|[^/]+\/[^/]+\/pin)$/;
 
 type Minted = { token: string; refreshAt: number; expiresAt: number };
 
@@ -74,7 +84,7 @@ export const createApisFetch = ({
     env?: Env;
     now?: () => number;
     log?: (message: string, error: unknown) => void;
-} = {}): Fetch => {
+} = {}) => {
     const held = new Map<string, Minted>();
     const minting = new Map<string, Promise<Minted>>();
 
@@ -163,14 +173,20 @@ export const createApisFetch = ({
         }
     };
 
-    return async (input, init) => {
-        if (!env.K_SERVICE && !env.CLOUD_RUN_JOB) {
-            return fetchImpl(input, init);
-        }
+    return async (
+        input: Parameters<Fetch>[0],
+        init?: RequestInit,
+        serviceWork = false,
+    ): Promise<Response> => {
+        const url = urlOf(input);
+        const audience =
+            env.K_SERVICE || env.CLOUD_RUN_JOB ? new URL(searchApiBase(env)).origin : null;
 
-        const audience = new URL(searchApiBase(env)).origin;
+        if (audience === null || originOf(url) !== audience) {
+            if (serviceWork) {
+                throw new Error('apis auth: service identity requires the Cloud Run apis origin');
+            }
 
-        if (originOf(urlOf(input)) !== audience) {
             return fetchImpl(input, init);
         }
 
@@ -178,7 +194,23 @@ export const createApisFetch = ({
             init?.headers ?? (input instanceof Request ? input.headers : undefined),
         );
 
-        headers.set(APIS_AUTH_HEADER, `Bearer ${await tokenFor(audience)}`);
+        const token = await tokenFor(audience);
+        const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+        const legacyWrite =
+            method.toUpperCase() === 'POST' &&
+            headers.has(LEGACY_PRINCIPAL_HEADER) &&
+            LEGACY_SERVICE_WRITE.test(new URL(url).pathname);
+
+        headers.set(APIS_AUTH_HEADER, `Bearer ${token}`);
+        headers.delete(SERVICE_TOKEN_HEADER);
+
+        if (serviceWork || legacyWrite) {
+            headers.set(SERVICE_TOKEN_HEADER, token);
+        }
+
+        if (serviceWork) {
+            return fetchImpl(input, { ...init, headers, redirect: 'error' });
+        }
 
         const redirect = init?.redirect ?? (input instanceof Request ? input.redirect : 'follow');
 
@@ -189,4 +221,9 @@ export const createApisFetch = ({
 };
 
 /** The global `fetch`, read at call time, with the apis token on Cloud Run. */
-export const apisFetch: Fetch = createApisFetch();
+const fetchWithIdentity = createApisFetch();
+
+export const apisFetch: Fetch = fetchWithIdentity;
+
+/** A workload-authenticated server call to apis, with redirects refused. */
+export const apisServiceFetch: Fetch = (input, init) => fetchWithIdentity(input, init, true);
