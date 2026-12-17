@@ -1290,10 +1290,11 @@ export async function fetchSearchShare(
             return shared;
         }
 
-        // A v2 answer's share names identity version 2 datasets, which no v1
-        // replay takes. The v1 page replays the v1 answer to its question
-        // that the share holds beside them (versionShare.ts), and a share
-        // that holds none opens as no share.
+        // A v2 answer's share names identity version 2 datasets in
+        // `version_parts`, which the v1 page does not read. It opens the v1
+        // snapshot form of the same versions that dfo-apis writes beside
+        // them (versionShare.ts), and a share that holds none opens as no
+        // share.
         const { v1Refs } = shared;
 
         return v1Refs?.length

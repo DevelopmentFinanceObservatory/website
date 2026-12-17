@@ -236,12 +236,12 @@ test('the facts give the series rows and the preview table', () => {
 
 test("a v2 answer's share body is the request the share route reads", () => {
     const body = versionShareBody('snapshot', 'aid to Chad', [
-        { partIndex: 0, dataset: SPEC, question: 'aid' },
+        { partIndex: 0, dataset: SPEC, question: 'aid', version: CV },
     ]);
 
     assert.deepEqual(readVersionShareRequest(body), {
         mode: 'snapshot',
         query: 'aid to Chad',
-        parts: [{ partIndex: 0, dataset: SPEC, question: 'aid' }],
+        parts: [{ partIndex: 0, dataset: SPEC, question: 'aid', version: CV }],
     });
 });

@@ -1,28 +1,28 @@
 import { asRecord } from '../asRecord.ts';
-import { searchSharePayload } from './searchSharePayload.ts';
-import type { SearchShareMode, SearchSharePart } from './searchShareRequest.ts';
+import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
+import { accountCaller, countedBucket, setApisCaller } from '../proxy/caller.ts';
+import type { SearchShareMode } from './searchShareRequest.ts';
 import { SEARCH_SHARE_MAX_PARTS } from './searchShareRequest.ts';
-import type { CapturedSnapshot } from './snapshot.ts';
+import { requestVersionFacts } from './versionRequest.ts';
 
 /**
- * Search shares of a v2 answer, made while V2_SEARCH_ENABLED is on. A part
- * names its dataset by its identity version 2 id. Each distinct dataset's
- * version is requested (route 8), and a snapshot keeps it (captureVersion in
- * snapshot.ts). Every part in `version_parts` holds the dataset id the facts
- * name, that dataset's stored definition as its `identity` (route 6), and
- * the `cv_` read, under the column names every search share uses
- * (searchSharePayload.ts).
+ * Search shares of a v2 answer, made while V2_SEARCH_ENABLED is on. The
+ * share is one create on the shares door (`POST /api/presentation/shares`)
+ * naming `answer`: the query and, per part, its identity version 2 dataset,
+ * its question and the `cv_` the page drew its chart from. dfo-apis reads
+ * each dataset's definition and version, keeps a snapshot's versions, and
+ * writes the payload: `version_parts`, which the v2 page and the share
+ * download read, and `parts`, the v1 snapshot form of the same versions,
+ * which the v1 page reads with V2_VERSIONS_ENABLED off and a release from
+ * before v2 shares reads as its own (searchShareOf in searchSharePayload.ts).
  *
- * The payload's `parts` hold the v1 answer to the same question (resolveV1),
- * empty when that answer fails, written as the v1 page writes a live share, so a reader that knows only
- * v1 shares, the v1 page with V2_VERSIONS_ENABLED off or a release from
- * before v2 shares, replays them. The payload carries `identity_version: 2`,
- * which such a release does not read; every reader since takes it by its
- * format: the share download reads the `/v2` version path
- * (shareDownloadReader), the search page opens it on the v2 page with
- * versions on and on the v1 page, over `parts`, with versions off
- * (searchPageFor). The v2 page opens a snapshot part at its `cv_` (route 10)
- * and a live part at its dataset's latest version (route 8).
+ * A snapshot part sent without a version refuses 409 `version_required`.
+ * The website then requests each such part's dataset version on route 8 and
+ * sends the create once more with it.
+ *
+ * Every call goes as the end caller (endCallerOf), named as the `/v2`
+ * gateway names a browser's call, so a signed-in share counts on its
+ * account.
  *
  * No database or path-alias dependency, so `node --test` imports it.
  */
@@ -30,7 +30,13 @@ import type { CapturedSnapshot } from './snapshot.ts';
 /** The `identity_version` a v2 answer's share request carries. */
 export const VERSION_SHARE = 2;
 
-export type VersionSharePart = { partIndex: number; dataset: string; question: string | null };
+export type VersionSharePart = {
+    partIndex: number;
+    dataset: string;
+    question: string | null;
+    /** The `cv_` the part's chart was drawn from, null when the page has none. */
+    version: string | null;
+};
 
 export type VersionShareRequest = {
     mode: SearchShareMode;
@@ -39,17 +45,20 @@ export type VersionShareRequest = {
 };
 
 const DATASET_SHAPE = /^spec_[a-z0-9]+$/;
+const VERSION_SHAPE = /^cv_[0-9a-f]{32}$/;
 const QUESTION_MAX_LENGTH = 500;
 
 const readPart = (value: unknown): VersionSharePart | null => {
     const part = asRecord(value);
+    const version = part?.['version'];
 
     if (
         !part ||
         !Number.isInteger(part['partIndex']) ||
         typeof part['dataset'] !== 'string' ||
         !DATASET_SHAPE.test(part['dataset']) ||
-        (part['question'] != null && typeof part['question'] !== 'string')
+        (part['question'] != null && typeof part['question'] !== 'string') ||
+        (version != null && (typeof version !== 'string' || !VERSION_SHAPE.test(version)))
     ) {
         return null;
     }
@@ -61,6 +70,7 @@ const readPart = (value: unknown): VersionSharePart | null => {
             typeof part['question'] === 'string'
                 ? part['question'].slice(0, QUESTION_MAX_LENGTH)
                 : null,
+        version: typeof version === 'string' ? version : null,
     };
 };
 
@@ -89,133 +99,125 @@ export const readVersionShareRequest = (body: unknown): VersionShareRequest | nu
     return { mode, query, parts: parts as VersionSharePart[] };
 };
 
-/** The version a share read of a dataset: its id, and the dataset the
- *  facts name, which a mapped id resolves to. */
-export type SharedVersion = {
-    dataset: string;
-    version: string;
-    digest: string | null;
-    identity: object;
-};
-
 export type VersionShareDeps = {
-    /** Route 8: the latest version of `dataset`. */
+    /** Route 8, as the end caller: the latest version of `dataset`, and the
+     *  dataset its facts name. */
     requestVersion: (dataset: string) => Promise<{ id: string; dataset?: string }>;
-    /** Route 8 and a keep of the version (captureVersion). */
-    keepVersion: (dataset: string) => Promise<CapturedSnapshot>;
-    /** Route 6: the stored definition of `dataset`, its `definition`. */
-    readDefinition: (dataset: string) => Promise<unknown>;
-    /** The v1 answer to `query`: its definite parts as the v1 page shares
-     *  them, each definition registered for the replay. */
-    resolveV1: (query: string) => Promise<SearchSharePart[]>;
-    makeShare: (body: {
-        kind: 'search';
-        latest: boolean;
-        title: string;
-        cards: [];
-        payload: unknown;
-    }) => Promise<{ id: string }>;
+    /** The create on the shares door, as the end caller. */
+    makeShare: (body: CreateShareBody) => Promise<{ id: string }>;
 };
 
-const readVersion = async (
-    mode: SearchShareMode,
-    dataset: string,
-    deps: VersionShareDeps,
-): Promise<Omit<SharedVersion, 'identity'>> => {
-    if (mode === 'snapshot') {
-        const kept = await deps.keepVersion(dataset);
-
-        return {
-            dataset: kept.specId,
-            version: kept.version ?? kept.contentVersion,
-            digest: kept.artifactDigest,
-        };
-    }
-
-    const facts = await deps.requestVersion(dataset);
-
-    return { dataset: facts.dataset ?? dataset, version: facts.id, digest: null };
-};
-
-/** The version a share reads of `dataset`, and the stored definition of the
- *  dataset it resolved to. A dataset with no definition rejects, so no share
- *  stores a part without an identity. */
-const sharedVersion = async (
-    mode: SearchShareMode,
-    dataset: string,
-    deps: VersionShareDeps,
-): Promise<SharedVersion> => {
-    const read = await readVersion(mode, dataset, deps);
-    const identity = await deps.readDefinition(read.dataset);
-
-    if (identity === null || typeof identity !== 'object' || Array.isArray(identity)) {
-        throw new Error(`dataset ${read.dataset} has no stored definition`);
-    }
-
-    return { ...read, identity };
-};
-
-/** A v2 answer's share payload, marked `identity_version: 2`: in
- *  `version_parts`, each part's dataset, its definition and version, and in
- *  `parts`, the v1 answer's parts `v1`, live, as the v1 page stores them. */
-export const versionSharePayload = (
-    query: string,
-    parts: { part: VersionSharePart; shared: SharedVersion }[],
-    v1: SearchSharePart[],
-) => ({
-    identity_version: VERSION_SHARE,
-    ...searchSharePayload(
+/** The shares door's create of a v2 answer: its parts in `part_index`
+ *  order, each naming its version when it has one. */
+export const versionShareBody = ({ mode, query, parts }: VersionShareRequest): CreateShareBody => ({
+    kind: 'search',
+    latest: mode === 'live',
+    title: query,
+    cards: [],
+    answer: {
         query,
-        v1.map((part) => ({ part, captured: null })),
-    ),
-    version_parts: parts.map(({ part, shared }) => ({
-        part_index: part.partIndex,
-        spec_id: shared.dataset,
-        identity: shared.identity,
-        entity_groups: null,
-        variable_text: part.question,
-        content_version: shared.version,
-        artifact_digest: shared.digest,
-        operations: [],
-        assumptions: null,
-        entry: null,
-        version: shared.version,
-    })),
+        parts: parts
+            .toSorted((a, b) => a.partIndex - b.partIndex)
+            .map((part) => ({
+                part_index: part.partIndex,
+                dataset: part.dataset,
+                question: part.question,
+                ...(part.version ? { version: part.version } : {}),
+            })),
+    },
 });
 
-/**
- * Stores a share of a v2 answer: one version read (or keep) per distinct
- * dataset and the v1 answer to the question, then the share. A refused
- * read or keep rejects, and no share is stored. A v1 answer that fails is
- * logged and the share stores no v1 parts, as when the v1 answer has no
- * definite part: the v2 reader opens it, and the v1 page opens it as no
- * share (fetchSearchShare).
- */
-export const createVersionShare = async (
-    { mode, query, parts }: VersionShareRequest,
+const versionRequired = (error: unknown): boolean =>
+    error instanceof SharesError && error.code === 'version_required';
+
+/** `parts` with each part that has no version given its dataset's latest
+ *  version (route 8), read once per dataset. A part sends no version only when
+ *  its chart never loaded, so the user saw no version and the latest is the
+ *  one to keep. A mapped id takes the dataset the version's facts name. */
+const withVersions = async (
+    parts: VersionSharePart[],
     deps: VersionShareDeps,
-): Promise<{ id: string }> => {
-    const ordered = parts.toSorted((a, b) => a.partIndex - b.partIndex);
-    const datasets = [...new Set(ordered.map((part) => part.dataset))];
-    const [read, v1] = await Promise.all([
-        Promise.all(datasets.map((dataset) => sharedVersion(mode, dataset, deps))),
-        deps.resolveV1(query).catch((error: unknown) => {
-            console.error('A v2 share stores no v1 answer: the v1 resolve failed.', error);
+): Promise<VersionSharePart[]> => {
+    const missing = [...new Set(parts.filter((part) => !part.version).map((part) => part.dataset))];
+    const facts = await Promise.all(missing.map((dataset) => deps.requestVersion(dataset)));
+    const byDataset = new Map(missing.map((dataset, index) => [dataset, facts[index]!]));
 
-            return [];
-        }),
-    ]);
-    const byDataset = new Map(datasets.map((dataset, index) => [dataset, read[index]!]));
+    return parts.map((part) => {
+        const read = part.version ? undefined : byDataset.get(part.dataset);
 
-    return deps.makeShare({
-        kind: 'search',
-        latest: mode === 'live',
-        title: query,
-        cards: [],
-        payload: versionSharePayload(
-            query,
-            ordered.map((part) => ({ part, shared: byDataset.get(part.dataset)! })),
-            v1,
-        ),
+        return read ? { ...part, dataset: read.dataset ?? part.dataset, version: read.id } : part;
     });
 };
+
+/**
+ * Stores a share of a v2 answer with one create on the shares door. A
+ * snapshot that dfo-apis refuses `version_required` is sent once more, each
+ * part without a version given its dataset's version from route 8. Every
+ * other refusal rejects, and no share is stored.
+ */
+export const createVersionShare = async (
+    request: VersionShareRequest,
+    deps: VersionShareDeps,
+): Promise<{ id: string }> => {
+    try {
+        return await deps.makeShare(versionShareBody(request));
+    } catch (error) {
+        if (request.mode !== 'snapshot' || !versionRequired(error)) {
+            throw error;
+        }
+    }
+
+    const parts = await withVersions(request.parts, deps);
+
+    return deps.makeShare(versionShareBody({ ...request, parts }));
+};
+
+/**
+ * Names the end caller of `incoming` on headers bound for dfo-apis, as the
+ * `/v2` gateway names a browser's call (forwardV2): a signed-in user by
+ * their account, anyone else by their address folded as dfo-apis counts it.
+ */
+export const endCallerOf =
+    (incoming: Headers, userId: string | null) =>
+    (outgoing: Headers): void =>
+        setApisCaller(
+            outgoing,
+            incoming,
+            'website',
+            userId ? accountCaller(userId) : undefined,
+            countedBucket,
+        );
+
+type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** The deps of createVersionShare: route 8 on `base` through `fetchImpl`,
+ *  naming the caller with `nameCaller`, and the create through
+ *  `makeShare`. */
+export const versionShareDeps = ({
+    base,
+    fetchImpl,
+    nameCaller,
+    deadlineMs,
+    makeShare,
+}: {
+    base: string;
+    fetchImpl: Fetch;
+    nameCaller: (headers: Headers) => void;
+    deadlineMs: number;
+    makeShare: VersionShareDeps['makeShare'];
+}): VersionShareDeps => ({
+    requestVersion: (dataset) =>
+        requestVersionFacts(dataset, {
+            base,
+            deadlineMs,
+            opensFile: false,
+            fetchImpl: (url, init) => {
+                const headers = new Headers(init?.headers);
+
+                nameCaller(headers);
+
+                return fetchImpl(url, { ...init, headers });
+            },
+        }),
+    makeShare,
+});

@@ -146,7 +146,9 @@ test('with both on, a v2 share is stored by its datasets', async () => {
         {
             mode: 'snapshot',
             query: 'aid to Chad',
-            parts: [{ partIndex: 0, dataset: 'spec_0123456789abcdef', question: 'aid' }],
+            parts: [
+                { partIndex: 0, dataset: 'spec_0123456789abcdef', question: 'aid', version: null },
+            ],
         },
     ]);
 });

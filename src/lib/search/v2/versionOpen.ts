@@ -363,8 +363,14 @@ export const latestFileHref = async (
 ): Promise<string> =>
     (await requestVersionFile(dataset, fileChoice(format), { base: SEARCH_BASE, ...options })).open;
 
-/** One definite part of a v2 answer a share names. */
-export type VersionSharePart = { partIndex: number; dataset: string; question: string | null };
+/** One definite part of a v2 answer a share names, with the `cv_` its
+ *  chart was drawn from, null when none was drawn. */
+export type VersionSharePart = {
+    partIndex: number;
+    dataset: string;
+    question: string | null;
+    version: string | null;
+};
 
 /** The body of a v2 answer's share (`POST /api/share`, read by
  *  src/lib/search/versionShare). */

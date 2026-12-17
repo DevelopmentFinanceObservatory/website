@@ -111,8 +111,8 @@ const refsOf = (parts: unknown): SearchShareRef[] | null => {
  *  a share of another kind or a payload that is not a search's. A v2
  *  answer's payload, marked `identity_version: 2` (versionShare.ts), reads
  *  with `identityVersion: 2`, so each reader takes it by its format: its
- *  `refs` are its `version_parts`, and its `parts`, the v1 answer to the
- *  same question, are `v1Refs`. */
+ *  `refs` are its `version_parts`, and its `parts`, the v1 snapshot form of
+ *  the same versions, are `v1Refs`. */
 export const searchShareOf = (record: ShareRecord): SearchShare | null => {
     const payload = asRecord(record.payload);
 
