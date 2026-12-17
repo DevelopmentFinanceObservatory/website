@@ -30,7 +30,6 @@ export const asSharesError = (error: unknown): never => {
 /** A canvas whose shown widgets are all resolved to page items. */
 export const componentPageDraft = ({
     title,
-    latest,
     kind,
     cards,
     payload,

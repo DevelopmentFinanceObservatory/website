@@ -16,7 +16,7 @@
  *   GET  /api/studio/state       the turns played so far and the canvas
  *   GET  /api/studio/places      what `answerPlaces` says
  *   POST /api/studio/composition the canvas with the page's operations
- *   GET  /api/presentation/components/{id}   a card the scenario drew
+ *   GET  /api/studio/components/{id}   a card the scenario drew
  *
  * Anything else, a request out of the scenario's order or a question other
  * than the scenario's, and a turn or interrupt request while a stream is
@@ -508,7 +508,7 @@ export class Player extends EventEmitter {
                 break;
         }
 
-        const read = /^\/api\/presentation\/components\/([^/]+)$/.exec(url.pathname);
+        const read = /^\/api\/studio\/components\/([^/]+)$/.exec(url.pathname);
         const card =
             read && req.method === 'GET' ? this.cards.get(decodeURIComponent(read[1]!)) : null;
 

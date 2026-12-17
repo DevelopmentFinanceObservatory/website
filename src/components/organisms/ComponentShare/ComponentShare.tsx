@@ -1,7 +1,7 @@
 import Image from 'next/image';
 
 import type { Component } from '@/lib/components/client';
-import { componentCsvHref } from '@/lib/components/paths';
+import { componentBundleHref, componentCsvHref } from '@/lib/components/paths';
 
 import styles from './ComponentShare.module.scss';
 
@@ -48,9 +48,7 @@ const Card = ({ component, expanded }: { component: Component; expanded: boolean
     const { imageHref, revision, rowsHref, since, history, versionDataHref } = component;
     const version = component.drawnVersion ?? component.sourceVersion;
     const bundle =
-        versionDataHref && version
-            ? `/s/${component.id}/download?${new URLSearchParams({ revision: String(revision), version })}`
-            : null;
+        versionDataHref && version ? componentBundleHref(component.id, revision, version) : null;
     const csv =
         rowsHref ??
         (expanded && since && component.rows.length

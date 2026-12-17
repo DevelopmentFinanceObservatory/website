@@ -17,6 +17,7 @@
  * slots, exports its own revision.
  */
 
+import { COMPONENT_ID } from '../components/paths.ts';
 import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
 import type { DatasetFormat } from '../search/searchClient.ts';
 import { type ServedCard, servedPin } from '../share/servedCard.ts';
@@ -139,7 +140,11 @@ const dataQuery = (
 
 /** The site's proxy URL for one revision's rows. */
 export const cardDataUrl = (ref: CardRef, options: CardDataOptions): string =>
-    `${componentDataPath(ref.component_id, ref.revision)}?${dataQuery(options)}`;
+    `${
+        COMPONENT_ID.test(ref.component_id)
+            ? `/api/studio/components/${ref.component_id}/revisions/${ref.revision}/data`
+            : componentDataPath(ref.component_id, ref.revision)
+    }?${dataQuery(options)}`;
 
 /** The share route for the rows a shared card's slot serves, on the card
  *  and frame of `pin` when the address names one. With `name`, the route

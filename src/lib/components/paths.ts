@@ -12,3 +12,9 @@ export const componentCsvHref = (id: string, revision?: number): string =>
     })}`;
 
 export const componentPagesEnabled = (): boolean => process.env.V2_COMPONENTS_ENABLED === 'true';
+
+export const componentBundleHref = (id: string, revision: number, version?: string): string =>
+    `/s/${encodeURIComponent(id)}/download?${new URLSearchParams({
+        revision: String(revision),
+        ...(version === undefined ? {} : { version }),
+    })}`;

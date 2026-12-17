@@ -1623,7 +1623,7 @@ const readComponentBody = async (
 ): Promise<Record<string, unknown> | null> => {
     try {
         const res = await fetch(
-            `/api/presentation/components/${encodeURIComponent(componentId)}?revision=${revision}`,
+            `/api/studio/components/${encodeURIComponent(componentId)}?revision=${revision}`,
         );
 
         if (!res.ok) {
