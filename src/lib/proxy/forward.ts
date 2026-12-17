@@ -718,24 +718,16 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     return new Response(body, { status: upstream.status, headers: out });
 };
 
-/** forward() with the caching rule applied to whatever it answers. */
-export const forward = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
-    const answer = await relay(req, options);
-
-    // The rule changes nothing, so the answer goes out as it is.
-    if (
-        !options.identityEncoding &&
-        !carriesCredential(req.headers) &&
-        !sharedCacheable(answer.headers.get('cache-control'))
-    ) {
-        return answer;
-    }
-
+const responseForCaller = (
+    req: NextRequest,
+    answer: Response,
+    identityEncoding: boolean,
+): Response => {
     const headers = new Headers(answer.headers);
 
     cacheForCaller(req.headers, headers);
 
-    if (options.identityEncoding) {
+    if (identityEncoding) {
         const cache = headers.get('cache-control') ?? 'no-store';
 
         if (
@@ -750,6 +742,20 @@ export const forward = async (req: NextRequest, options: ForwardOptions): Promis
         statusText: answer.statusText,
         headers,
     });
+};
+
+/** Preserve edit validators even on private responses with no shared cache entry. */
+export const forward = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
+    const answer = await relay(req, options);
+
+    if (options.identityEncoding) return responseForCaller(req, answer, true);
+
+    // The rule changes nothing, so the answer goes out as it is.
+    if (!carriesCredential(req.headers) && !sharedCacheable(answer.headers.get('cache-control'))) {
+        return answer;
+    }
+
+    return responseForCaller(req, answer, false);
 };
 
 // A static asset's request and response headers: conditional requests out,
