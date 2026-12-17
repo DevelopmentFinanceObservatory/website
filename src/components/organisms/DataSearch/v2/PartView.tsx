@@ -1001,7 +1001,9 @@ export const PreviewGrid = ({ rows }: { rows: RowPage }) => {
     return (
         <div className={styles.results}>
             <p className={styles.resultsTitle}>
-                {`Results Preview ${table.rows.length} of ${table.read}${table.more ? '+' : ''}`}
+                {table.more
+                    ? `Results Preview, first ${table.rows.length} rows`
+                    : `Results Preview, ${table.rows.length} ${table.rows.length === 1 ? 'row' : 'rows'}`}
             </p>
             <div className={styles.table}>
                 <div className={styles.tableHeadStick}>

@@ -306,7 +306,6 @@ test("an answer reads no rows; preview reads a dataset's rows once, when asked",
             { key: 'value', label: 'Value' },
         ],
         rows: [['2022', '1.5']],
-        read: 1,
         more: false,
     });
     const versions = sent.filter(isVersionRequest);

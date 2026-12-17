@@ -1181,10 +1181,8 @@ export type PreviewColumn = { key: string; label: string };
 
 export type PreviewTable = {
     columns: PreviewColumn[];
-    /** one cell text per column, for the first `limit` rows */
+    /** one cell text per column, for each row the page read */
     rows: string[][];
-    /** the rows read, of which `rows` shows the first */
-    read: number;
     /** the version holds more rows than the page read */
     more: boolean;
 };
@@ -1216,10 +1214,10 @@ const columnLabel = (key: string): string => {
 
 const FIRST_COLUMNS = ['period', 'date'];
 
-/** The first `limit` rows of a version's first page as a table: every
- *  column some row has text for, in the rows' own order, with the period
- *  first and the value last. */
-export const previewTable = (page: RowPage, limit = 10): PreviewTable => {
+/** A version's first page as a table, the rows route 11 read
+ *  (PREVIEW_ROWS, rowsHref): every column some row has text for, in the
+ *  rows' own order, with the period first and the value last. */
+export const previewTable = (page: RowPage): PreviewTable => {
     const keys = [...new Set(page.items.flatMap((row) => Object.keys(row)))].filter((key) =>
         page.items.some((row) => cellText(row[key], key) !== null),
     );
@@ -1230,10 +1228,7 @@ export const previewTable = (page: RowPage, limit = 10): PreviewTable => {
 
     return {
         columns,
-        rows: page.items
-            .slice(0, limit)
-            .map((row) => columns.map(({ key }) => cellText(row[key], key) ?? '—')),
-        read: page.items.length,
+        rows: page.items.map((row) => columns.map(({ key }) => cellText(row[key], key) ?? '—')),
         more: page.next_page_token !== undefined,
     };
 };

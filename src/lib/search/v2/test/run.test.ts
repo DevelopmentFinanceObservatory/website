@@ -306,7 +306,8 @@ test('addresses: route 7 and route 11 take their parameters in the query', () =>
 
     const rows = new URL(rowsHref('spec_a', 'cv_b'), 'https://x');
     assert.equal(rows.pathname, '/v2/datasets/spec_a/versions/cv_b/data');
-    assert.deepEqual(Object.fromEntries(rows.searchParams), { format: 'json', page_size: '500' });
+    // A preview reads the rows it shows, and no more.
+    assert.deepEqual(Object.fromEntries(rows.searchParams), { format: 'json', page_size: '10' });
 });
 
 /** A fetch that answers every request with `body` as JSON, status 200. */
