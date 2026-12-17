@@ -191,6 +191,17 @@ test('/v2: with V2_VERSIONS_ENABLED unset or not exactly true, answers 404 and f
     }
 });
 
+test('v2 Graph can be enabled independently of version routes', async (t) => {
+    fresh(undefined);
+    process.env.V2_GRAPH_ENABLED = 'true';
+    t.after(() => delete process.env.V2_GRAPH_ENABLED);
+
+    await call('/graph/node', {}, 'GET');
+    assert.equal(seen[0]?.url, '/v2/graph/node');
+    assert.equal((await call('/datasets/spec_a/versions')).status, 404);
+    assert.equal(seen.length, 1);
+});
+
 test('/v2: on, a version request reaches dfo-apis /v2 with Prefer, and its 202 comes back as sent', async () => {
     fresh('true');
 

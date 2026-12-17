@@ -27,6 +27,7 @@ import {
     localDay,
     type PanelOptions,
     type PanelView,
+    documentedSource,
 } from '../descriptionBlocks.ts';
 import {
     cardDescription,
@@ -1743,4 +1744,11 @@ test("a described source card lists its description's sources", () => {
             'Other source (no licence)',
         ].join('\n'),
     );
+});
+
+test('documentation links resolve both graph paths to the same source page id', () => {
+    assert.equal(documentedSource('/api/graph/documentation/dc/d/A'), 'dc/d/A');
+    assert.equal(documentedSource('/v2/graph/node/detail?id=dc%2Fd%2FA'), 'dc/d/A');
+    assert.equal(documentedSource('/v2/graph/node/detail?id=a&id=b'), null);
+    assert.equal(documentedSource('/v2/graph/node/detail?id=dc%2Fa%3Fother'), null);
 });

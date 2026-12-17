@@ -188,7 +188,7 @@ export function measureDefinitionValues(
 /** A graph node's own prose, from the batch door: its `description`. Null
  *  when the graph holds no node or the node has no description, which hides
  *  the info icon. */
-export function graphNodeDescription(node: GraphNode | null): string | null {
+export function graphNodeDescription(node: Pick<GraphNode, 'description'> | null): string | null {
     return node?.description?.trim() ? node.description : null;
 }
 

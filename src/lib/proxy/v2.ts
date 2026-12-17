@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { NextRequest } from 'next/server';
 
+import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { searchApiBase } from '@/lib/searchApi';
 import { visitorTokensEnabled } from '@/lib/tokens/sign';
@@ -116,7 +117,7 @@ export const gatewayDeps = {
 
 /** Forwards `req`, whose path below `/v2` is `segments`, to dfo-apis's `/v2`. */
 export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promise<Response> => {
-    if (!versionsEnabled()) {
+    if (!versionsEnabled() && !(segments[0] === 'graph' && graphV2Enabled())) {
         return v2NotFoundProblem(req.nextUrl.pathname);
     }
 

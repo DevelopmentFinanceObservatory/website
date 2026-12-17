@@ -2,8 +2,10 @@ import type { Metadata } from 'next';
 
 import DataSearch from '@/components/organisms/DataSearch/DataSearch';
 import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
+import { GraphInfoProvider } from '@/components/organisms/DataSearch/GraphInfo';
 import { getSession } from '@/lib/auth/session';
 import { dataPageMetadata } from '@/lib/crawl';
+import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
 import { getSearchShare } from '@/lib/search/searchShare';
 import { linkFormatOf, searchPageFor } from '@/lib/search/searchPage';
@@ -71,13 +73,15 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
 
     return (
         <main>
-            <Search
-                catalogue={catalogue}
-                guest={guest}
-                studioRouting={studioRoutingEnabled()}
-                studioSeed={studioSeedEnabled()}
-                versions={versionsEnabled()}
-            />
+            <GraphInfoProvider v2={graphV2Enabled()}>
+                <Search
+                    catalogue={catalogue}
+                    guest={guest}
+                    studioRouting={studioRoutingEnabled()}
+                    studioSeed={studioSeedEnabled()}
+                    versions={versionsEnabled()}
+                />
+            </GraphInfoProvider>
         </main>
     );
 };
