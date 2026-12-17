@@ -37,7 +37,7 @@ import {
 import { cacheLifetimes, createKeyVerifier } from './keyVerifier';
 import { keysEnabled } from './keysSwitch';
 import { DOCS_PLAYGROUND_SOURCE, isDocsPlaygroundCall, SOURCE_HEADER } from './playground';
-import { unreachableProblem } from './problem';
+import { problem, unreachableProblem } from './problem';
 import {
     admit,
     hit,
@@ -234,6 +234,12 @@ export type ForwardOptions = {
     // A bearer the proxy attaches on the caller's behalf; when unset, the
     // caller's own Authorization header goes through instead.
     bearer?: string;
+    // Mint a visitor token for the verified key owner, signed-in user or guest.
+    visitorToken?: (headers: Headers, userId: string | null) => string | undefined;
+    // Carry a server-minted visitor token to the Studio harness.
+    studioVisitorToken?: () => Promise<string | undefined>;
+    // Keep an editable component JSON representation stable through the gateway.
+    identityEncoding?: boolean;
     // The x-dfo-caller value to send to an upstream other than dfo-apis,
     // which gets its own (src/lib/proxy/caller), resolved once after the rate
     // limit and admit checks, as `account` is. Any value the client sent is
@@ -301,9 +307,7 @@ const SESSION_TIMEOUT_MS = 1_000;
 
 /** The account caller of the signed-in user `sessionUser` reads, or
  *  undefined for a guest, a read that fails and a read past the timeout. */
-const sessionCaller = async (
-    sessionUser: () => Promise<string | null>,
-): Promise<string | undefined> => {
+const sessionId = async (sessionUser: () => Promise<string | null>): Promise<string | null> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     try {
@@ -317,7 +321,7 @@ const sessionCaller = async (
             }),
         ]);
 
-        return userId ? accountCaller(userId) : undefined;
+        return userId;
     } catch (error) {
         // A session read error can carry the cookie it read, so only its name.
         console.error(
@@ -325,7 +329,7 @@ const sessionCaller = async (
             error instanceof Error ? error.name : 'unknown',
         );
 
-        return undefined;
+        return null;
     } finally {
         clearTimeout(timer);
     }
@@ -541,6 +545,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
                   surface,
                   keys: honorsKeys && keysOn,
                   headers: req.headers,
+                  keyLimits: options.visitorToken ? accessDeps : undefined,
               })
             : await decideAccess(accessDeps, {
                   surface,
@@ -556,7 +561,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         return own(access.refusal);
     }
 
-    const limitHeaders = limitHeadersOf(access);
+    const limitHeaders = options.upstreamCounts && !isPreflight ? {} : limitHeadersOf(access);
 
     const refusal = await options.admit?.();
 
@@ -566,27 +571,45 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
 
     const headers = upstreamRequestHeaders(req.headers, new Headers(), options.pass?.request);
 
+    if (options.identityEncoding) headers.set('accept-encoding', 'identity');
+
     const callerAuth = req.headers.get('authorization');
     const apisTarget = isApisTarget(options.target);
+    const userId =
+        access.identity.kind === 'keyed'
+            ? access.identity.accountId
+            : apisTarget && options.sessionUser && !isPreflight
+              ? await sessionId(options.sessionUser)
+              : null;
+    const accountName = userId ? accountCaller(userId) : undefined;
+    let visitor: string | undefined;
+    let studioVisitor: string | undefined;
 
-    if (options.bearer) {
-        headers.set('authorization', `Bearer ${options.bearer}`);
+    try {
+        if (!isPreflight && apisTarget) visitor = options.visitorToken?.(req.headers, userId);
+        if (!apisTarget) studioVisitor = await options.studioVisitorToken?.();
+    } catch {
+        return own(
+            problem({
+                status: 503,
+                code: 'service_unavailable',
+                detail: 'Visitor credentials are unavailable.',
+                retryable: true,
+            }),
+        );
+    }
+
+    const bearer = visitor ?? options.bearer;
+
+    if (bearer) {
+        headers.set('authorization', `Bearer ${bearer}`);
     } else if (callerAuth && !apisTarget && !carriesKey(callerAuth)) {
-        // Any other credential passes through, to the MCP harness say.
-        // dfo-apis reads no caller's Authorization on a route the proxy
-        // serves, so it gets none. A value holding one of our keys, in any
-        // scheme, goes no further, verified or not.
         headers.set('authorization', callerAuth);
     }
 
     headers.delete(API_KEY_HEADER);
 
-    const accountName =
-        access.identity.kind === 'keyed'
-            ? accountCaller(access.identity.accountId)
-            : apisTarget && options.sessionUser
-              ? await sessionCaller(options.sessionUser)
-              : undefined;
+    if (studioVisitor) headers.set('x-dfo-visitor-token', studioVisitor);
 
     if (apisTarget) {
         setApisCaller(headers, req.headers, undefined, accountName, options.callerBucket);
@@ -700,13 +723,27 @@ export const forward = async (req: NextRequest, options: ForwardOptions): Promis
     const answer = await relay(req, options);
 
     // The rule changes nothing, so the answer goes out as it is.
-    if (!carriesCredential(req.headers) && !sharedCacheable(answer.headers.get('cache-control'))) {
+    if (
+        !options.identityEncoding &&
+        !carriesCredential(req.headers) &&
+        !sharedCacheable(answer.headers.get('cache-control'))
+    ) {
         return answer;
     }
 
     const headers = new Headers(answer.headers);
 
     cacheForCaller(req.headers, headers);
+
+    if (options.identityEncoding) {
+        const cache = headers.get('cache-control') ?? 'no-store';
+
+        if (
+            !cache.split(',').some((directive) => directive.trim().toLowerCase() === 'no-transform')
+        ) {
+            headers.set('Cache-Control', `${cache}, no-transform`);
+        }
+    }
 
     return new Response(answer.body, {
         status: answer.status,
