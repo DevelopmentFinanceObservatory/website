@@ -11,7 +11,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { after, afterEach, before, test } from 'node:test';
+import { after, afterEach, before, mock, test } from 'node:test';
 
 import { build } from 'esbuild';
 
@@ -329,10 +329,8 @@ const pending = (retryAfter: string) =>
 
 test('a preview whose version is building waits the Retry-After, then follows the job to its rows', async () => {
     const id = 'spec_0123456789abcdef0123456789abcdef';
-    const at: number[] = [];
     let reads = 0;
     const sent = scriptFetch((request) => {
-        at.push(Date.now());
         if (isVersionRequest(request)) return pending('1');
         if (request.url.pathname === JOB) {
             reads += 1;
@@ -348,10 +346,19 @@ test('a preview whose version is building waits the Retry-After, then follows th
     });
     const hook = renderHook(() => useSearchRunV2());
 
+    mock.timers.enable({ apis: ['setTimeout'] });
     hook.result().preview(id);
-    // The Retry-After of a real second is the test's wait.
-    await new Promise((resolve) => setTimeout(resolve, 1300));
     await hook.settle();
+    // Retry-After: 1 holds the first job read back.
+    mock.timers.tick(999);
+    await hook.settle();
+    assert.deepEqual(
+        sent.map((request) => request.method),
+        ['POST'],
+    );
+    mock.timers.tick(1);
+    await hook.settle();
+    mock.timers.reset();
 
     assert.deepEqual(hook.result().previews[id], { phase: 'ready', version: VERSION, rows: ROWS });
     assert.deepEqual(
@@ -363,8 +370,6 @@ test('a preview whose version is building waits the Retry-After, then follows th
             `GET /v2/datasets/${id}/versions/${VERSION}/data`,
         ],
     );
-    // Retry-After: 1 holds the first job read back.
-    assert.ok(at[1]! - at[0]! >= 900, 'the job was read before the Retry-After');
     hook.unmount();
 });
 
@@ -426,7 +431,11 @@ test('a preview whose job failed is asked of route 8 again', async () => {
     hook.result().preview(id);
     await hook.settle();
     assert.equal(hook.result().previews[id]?.phase, 'ready');
-    assert.equal(sent.filter(isVersionRequest).length, 2);
+    // The failed job was read before the second version request.
+    assert.deepEqual(
+        sent.map((request) => `${request.method} ${request.url.pathname}`).slice(0, 3),
+        [`POST /v2/datasets/${id}/versions`, `GET ${JOB}`, `POST /v2/datasets/${id}/versions`],
+    );
     hook.unmount();
 });
 
