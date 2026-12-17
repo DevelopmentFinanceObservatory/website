@@ -15,11 +15,13 @@ import {
     type PinServed,
     shareDownloadReader,
 } from '@/lib/search/shareDownload';
-import { pinArtifact } from '@/lib/search/snapshot';
+import { citeDownloadedVersion, pinArtifact } from '@/lib/search/snapshot';
 import { downloadAllowance, readVersionFile } from '@/lib/search/storedFile';
 import { pinVersionOnce } from '@/lib/search/versionPin';
+import { endCallerOf } from '@/lib/search/versionShare';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { searchApiBase } from '@/lib/searchApi';
+import { mintDownloadCitationToken } from '@/lib/tokens/sign';
 
 const EVERY_RESPONSE = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
 const NOT_PREPARED = 'The dataset could not be prepared. Open the share to download it.';
@@ -82,6 +84,7 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
             id,
             query: req.nextUrl.searchParams,
             html: acceptsHtml(req.headers.get('accept')),
+            headers: req.headers,
             signal: req.signal,
         });
 
@@ -106,11 +109,13 @@ const serve = async ({
     id,
     query,
     html,
+    headers,
     signal,
 }: {
     id: string;
     query: URLSearchParams;
     html: boolean;
+    headers: Headers;
     signal: AbortSignal;
 }): Promise<DownloadAnswer> => {
     const share = await getSearchShare(id);
@@ -131,12 +136,26 @@ const serve = async ({
         return { kind: 'reply', status: reader.status, text: reader.message };
     }
 
+    const cite =
+        process.env.V2_DOWNLOAD_CITATIONS_ENABLED === 'true'
+            ? (specId: string, contentVersion: string, artifactDigest: string) =>
+                  citeDownloadedVersion({
+                      base: searchApiBase(),
+                      specId,
+                      contentVersion,
+                      artifactDigest,
+                      nameCaller: endCallerOf(headers, null),
+                      mintToken: mintDownloadCitationToken,
+                  })
+            : undefined;
+
     if (reader.kind === 'latest') {
         return serveLatestVersionDownload({
             base: searchApiBase(),
             specId: reader.specId,
             rendering: reader.rendering,
             signal,
+            cite,
             gate: upstreamWaits,
         });
     }
@@ -148,6 +167,7 @@ const serve = async ({
             version: reader.version,
             artifactDigest: reader.artifactDigest,
             signal,
+            cite,
         });
     }
 
