@@ -15,6 +15,8 @@ import Icon from '@/components/atoms/Icon/Icon';
 import CodeBox from '@/components/molecules/CodeBox/CodeBox';
 import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
+import { ComponentShare } from '@/components/organisms/ComponentShare/ComponentShare';
+import type { Component } from '@/lib/components/client';
 import {
     artifactPath,
     KIND_LABELS,
@@ -136,6 +138,7 @@ const LibraryArtifact = ({
     dataIds,
     accessed,
     replacements,
+    componentPage,
 }: {
     artifact: Artifact;
     chartData: readonly ChartData[];
@@ -145,6 +148,7 @@ const LibraryArtifact = ({
     dataIds: readonly string[];
     accessed: Date;
     replacements?: readonly ReplacementChoice[];
+    componentPage?: Component;
 }) => {
     const dataThrough =
         artifact.mode === 'snapshot'
@@ -197,6 +201,8 @@ const LibraryArtifact = ({
                                 Open the data
                             </Button>
                         </div>
+                    ) : componentPage ? (
+                        <ComponentShare component={componentPage} />
                     ) : (
                         <ArtifactEmbed
                             className={classNames(

@@ -4,6 +4,8 @@ import { studioShareBody, type StudioShareBody } from './sharePayload';
 import type { StudioShareRequest } from './shareMode';
 
 import { readBoundedText } from '@/lib/proxy/boundedBody';
+import { COMPONENT_ID } from '@/lib/components/paths';
+import { componentShareWritesEnabled, nativeCards } from '@/lib/components/sharePages';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { liveCardsRefusal, type SlotDeps } from '@/lib/studio/slotCards';
 
@@ -69,7 +71,20 @@ export const buildStudioShare = async (
         return requestInvalidProblem('This card has no saved revision, so it cannot be shared.');
     }
 
-    const refusal = share.latest ? await liveCardsRefusal(deps, share) : null;
+    const hasNative = share.cards.some(({ component_id: id }) => COMPONENT_ID.test(id));
+    const native = componentShareWritesEnabled() && nativeCards(share.cards);
+
+    if (hasNative && (share.kind === 'conversation' || !native)) {
+        if (share.latest || share.kind === 'card') {
+            return requestInvalidProblem('This share needs components from the same API.');
+        }
+
+        const stored = studioShareBody({ ...request, maxSlots: 0 });
+
+        if (!('unslotted' in stored)) return stored;
+    }
+
+    const refusal = share.latest && !native ? await liveCardsRefusal(deps, share) : null;
 
     return refusal ?? share;
 };

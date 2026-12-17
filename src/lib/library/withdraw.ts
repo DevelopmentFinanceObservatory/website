@@ -1,4 +1,6 @@
 import { type SharesBackend, SharesError, takeDown } from '../chat/apisShares.ts';
+import { ComponentError, mutatePage } from '../components/client.ts';
+import { COMPONENT_ID } from '../components/paths.ts';
 import type { ArtifactShare } from './store.ts';
 
 /**
@@ -19,13 +21,24 @@ export type TokenShare = { shareId: string; writeToken: string };
 export const takeDownShare = async (
     backendOf: () => SharesBackend,
     { shareId, writeToken }: TokenShare,
+    mintComponentToken?: (owner: string) => string,
 ): Promise<string> => {
     try {
-        await takeDown(backendOf(), shareId, writeToken);
+        const backend = backendOf();
+
+        if (COMPONENT_ID.test(shareId)) {
+            const owner = /^component-owner:([A-Za-z0-9_-]+)$/.exec(writeToken)?.[1];
+
+            if (!owner || !mintComponentToken) return 'backend_invalid';
+
+            await mutatePage(backend, shareId, mintComponentToken(owner), 'delete');
+        } else {
+            await takeDown(backend, shareId, writeToken);
+        }
 
         return 'done';
     } catch (error) {
-        if (error instanceof SharesError) {
+        if (error instanceof SharesError || error instanceof ComponentError) {
             return error.code === 'not_found' ? 'done' : error.code;
         }
 

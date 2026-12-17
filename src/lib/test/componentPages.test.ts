@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { componentOf, mutatePage, resolveComponentAlias } from '../components/client.ts';
+import { componentPageDraft } from '../components/sharePages.ts';
+
+const APIS = 'https://apis.example.org';
+const ID = 'comp_00000000000000000000000001';
+const ITEM = 'comp_00000000000000000000000002';
+const LEGACY = 'Abcd1234';
+const PAYLOAD = {
+    id: ID,
+    kind: 'page',
+    revision: 1,
+    published: true,
+    created_at: '2026-12-17T00:00:00Z',
+    items: [ITEM],
+};
+
+test('a component page reads ordered items, version history, and only its checked local links', () => {
+    const page = componentOf({
+        ...PAYLOAD,
+        items: [
+            {
+                ...PAYLOAD,
+                id: ITEM,
+                kind: 'line',
+                items: undefined,
+                drawn_on: { version: 'cv_a1', since: '2026-12-17T01:00:00Z' },
+                history: [{ version: 'cv_a1', since: '2026-12-17T01:00:00Z' }],
+                payload: { rows: [{ value: 3 }, null] },
+                links: {
+                    rows: `/v2/components/${ITEM}?format=csv`,
+                    image: 'https://other.invalid/image',
+                    data: '/v2/datasets/spec_a/versions/cv_a1/data?format=csv',
+                },
+            },
+        ],
+    });
+
+    assert.equal(page?.id, ID);
+    const item = page?.items[0];
+    assert.ok(item && typeof item !== 'string');
+    assert.equal(item.since, '2026-12-17T01:00:00Z');
+    assert.equal(item.history[0]?.version, 'cv_a1');
+    assert.deepEqual(item.rows, [{ value: 3 }]);
+    assert.equal(item.imageHref, null);
+    assert.equal(item.rowsHref, `/v2/components/${ITEM}?format=csv`);
+});
+
+test('make-fixed reads one strong validator before sending one merge patch', async () => {
+    const requests: { url: string; method: string; headers: Headers; body: RequestInit['body'] }[] =
+        [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+        requests.push({
+            url: String(input),
+            method: init?.method ?? 'GET',
+            headers: new Headers(init?.headers),
+            body: init?.body,
+        });
+        assert.equal(init?.redirect, 'manual');
+
+        return Response.json(PAYLOAD, { headers: { etag: '"strong"' } });
+    };
+
+    assert.equal(
+        await mutatePage({ base: APIS, fetch: fetchImpl }, ID, 'owner-token', 'snapshot'),
+        true,
+    );
+    assert.deepEqual(
+        requests.map(({ url, method }) => [url, method]),
+        [
+            [`${APIS}/v2/components/${ID}`, 'GET'],
+            [`${APIS}/v2/components/${ID}`, 'PATCH'],
+        ],
+    );
+    assert.equal(requests[0]?.headers.get('accept-encoding'), 'identity');
+    assert.equal(requests[1]?.headers.get('authorization'), 'Bearer owner-token');
+    assert.equal(requests[1]?.headers.get('if-match'), '"strong"');
+    assert.equal(requests[1]?.headers.get('content-type'), 'application/merge-patch+json');
+    assert.equal(requests[1]?.body, '{"fix":true}');
+});
+
+test('a component alias accepts only its same-origin canonical 308', async () => {
+    let location = `/v2/components/${ID}`;
+    const backend = {
+        base: APIS,
+        fetch: async (_input: unknown, init?: RequestInit) => {
+            assert.equal(init?.redirect, 'manual');
+            return new Response(null, { status: 308, headers: { location } });
+        },
+    };
+
+    assert.deepEqual(await resolveComponentAlias(backend, LEGACY), { id: ID });
+    location += '?revision=3';
+    assert.deepEqual(await resolveComponentAlias(backend, LEGACY, { revision: 9 }), {
+        id: ID,
+        revision: 3,
+    });
+    location = `https://outside.invalid/v2/components/${ID}`;
+    assert.equal(await resolveComponentAlias(backend, LEGACY), null);
+});
+
+test('a native page carries its data items and notes, with conversations kept on their existing path', () => {
+    const input = {
+        latest: true,
+        title: '  A page  ',
+        cards: [{ component_id: ITEM, revision: 1 }],
+        payload: { widgets: [{ kind: 'text', title: 'Context', body: 'Notes' }] },
+    };
+
+    assert.deepEqual(componentPageDraft({ ...input, kind: 'canvas' }), {
+        title: 'A page',
+        items: [ITEM],
+        text: 'Context\nNotes',
+    });
+    assert.equal(componentPageDraft({ ...input, kind: 'conversation' }), null);
+});

@@ -1,0 +1,14 @@
+export const COMPONENT_ID = /^comp_[0-9A-HJKMNP-TV-Z]{26}$/;
+const LEGACY_ID = /^(?:cmp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})$/;
+
+export const componentPath = (id: string): string => `/v2/components/${encodeURIComponent(id)}`;
+
+export const legacyComponentId = (id: string): boolean => LEGACY_ID.test(id);
+
+export const componentCsvHref = (id: string, revision?: number): string =>
+    `${componentPath(id)}?${new URLSearchParams({
+        format: 'csv',
+        ...(revision === undefined ? {} : { revision: String(revision) }),
+    })}`;
+
+export const componentPagesEnabled = (): boolean => process.env.V2_COMPONENTS_ENABLED === 'true';

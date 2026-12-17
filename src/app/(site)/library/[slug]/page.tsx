@@ -5,7 +5,8 @@ import { after } from 'next/server';
 
 import LibraryArtifact from '@/components/organisms/Library/LibraryArtifact';
 import WithdrawnArtifact from '@/components/organisms/Library/WithdrawnArtifact';
-import { sharesBackendFor } from '@/lib/chat/shareStore';
+import { getComponentShare, sharesBackendFor } from '@/lib/chat/shareStore';
+import { COMPONENT_ID } from '@/lib/components/paths';
 import { libraryAdmin, libraryView } from '@/lib/library/server';
 import { artifactPath } from '@/lib/library/artifact';
 import { libraryPageData } from '@/lib/library/chartData';
@@ -105,20 +106,29 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
     // the text after the embed frame from the same loads. `share_revision`
     // is the share record's revision the artifact's embed found a card moved
     // on under (ArtifactEmbed), and the cards come from a record no older.
+    const componentPage = COMPONENT_ID.test(found.artifact.shareId)
+        ? await getComponentShare(found.artifact.shareId)
+        : null;
     const {
         charts: chartData,
         dataIds,
         embedText,
-    } = await libraryPageData(
-        sharesBackendFor(await headers()),
-        found.artifact,
-        SITE_ORIGIN,
-        cited,
-        {
-            waitUntil: after,
-            seenRevision: shareRevisionOfQuery((await searchParams)?.[SHARE_REVISION_PARAM]),
-        },
-    );
+    } = componentPage
+        ? {
+              charts: [],
+              dataIds: found.artifact.cardCites.flatMap(({ card }) => (card ? [card] : [])),
+              embedText: null,
+          }
+        : await libraryPageData(
+              sharesBackendFor(await headers()),
+              found.artifact,
+              SITE_ORIGIN,
+              cited,
+              {
+                  waitUntil: after,
+                  seenRevision: shareRevisionOfQuery((await searchParams)?.[SHARE_REVISION_PARAM]),
+              },
+          );
     // The page cites itself, in preview too. The embed text cites the share
     // by its citable address (`cited`), which is this page only while the
     // Library is open.
@@ -140,6 +150,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
                 dataIds={dataIds}
                 accessed={new Date()}
                 replacements={replacements}
+                componentPage={componentPage ?? undefined}
             />
         </main>
     );

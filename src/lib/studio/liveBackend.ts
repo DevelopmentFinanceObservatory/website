@@ -19,6 +19,8 @@
 
 import { asRecord } from '../asRecord.ts';
 import type { CardRef, FrameRef } from '../chat/widgets.ts';
+import { readComponent as readV2Component } from '../components/client.ts';
+import { COMPONENT_ID as V2_COMPONENT_ID } from '../components/paths.ts';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -260,6 +262,18 @@ export const readPeriodMode = async (
     backend: LiveBackend,
     ref: CardRef,
 ): Promise<PeriodMode | 'missing' | 'unknown'> => {
+    if (V2_COMPONENT_ID.test(ref.component_id)) {
+        const response = await readV2Component(
+            { base: backend.apisBase, fetch: backend.fetch, signal: backend.signal },
+            ref.component_id,
+            { revision: ref.revision },
+        );
+
+        if (!response?.component.dataset) return 'missing';
+
+        return response.component.sourceVersion ? 'fixed' : 'unknown';
+    }
+
     const read = await json(
         backend,
         `${backend.apisBase}${componentPath(ref)}?revision=${ref.revision}`,
