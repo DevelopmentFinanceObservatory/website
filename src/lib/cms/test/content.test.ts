@@ -194,6 +194,8 @@ const REFUSALS: [DocumentId, string, unknown, string, Refusal['reason']][] = [
     ['siteSettings', 'contactLabel', long(LIMITS.navLabel), 'contactLabel', 'too-long'],
     ['siteSettings', 'contactLabel', '', 'contactLabel', 'missing'],
     ['siteSettings', 'contactEmail', '  ', 'contactEmail', 'missing'],
+    ['siteSettings', 'seo', 'text', 'seo', 'malformed'],
+    ['siteSettings', 'seo.title', undefined, 'seo.title', 'missing'],
     ['homePage', 'hero.scrollHref', '   ', 'hero.scrollHref', 'missing'],
     ['homePage', 'hero.scrollHref', 7, 'hero.scrollHref', 'malformed'],
     ['homePage', 'hero.phoneLines[0]', ' ', 'hero.phoneLines[0]', 'missing'],
@@ -412,6 +414,17 @@ test('a docs group has no links of its own, and a group may link to the Library'
     );
 
     assert.equal(library.groups[0]?.links[3]?.href, '/library?type=chart');
+});
+
+test('the settings take a default title and description, and pass without them', () => {
+    const settings = documentOf(documents, 'siteSettings') as Record<string, unknown>;
+    const without = { ...settings, seo: undefined };
+
+    assert.equal(
+        copyOf('siteSettings', settings).seo?.title,
+        'DFO — Development Finance Observatory',
+    );
+    assert.equal(copyOf('siteSettings', without).seo, null);
 });
 
 test('a contact link writes to the contact email of the settings', () => {

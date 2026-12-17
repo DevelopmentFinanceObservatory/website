@@ -58,6 +58,9 @@ export type Seo = { title: string; description: string };
 export type SiteCopy = {
     /** The home page, by module. */
     home: { hero: HeroCopy; seo: Seo };
+    /** The title of a page that sets none of its own, and the description
+     *  of one that sets none, or null while the settings hold none. */
+    seo: Seo | null;
     nav: Navigation;
     /** The footer's funder statement. */
     attribution: Span[];
@@ -78,7 +81,7 @@ export type Copies = {
     navigation: Navigation;
     siteSettings: Pick<
         SiteCopy,
-        'attribution' | 'contactEmail' | 'contactHeading' | 'contactLabel'
+        'attribution' | 'contactEmail' | 'contactHeading' | 'contactLabel' | 'seo'
     >;
 };
 
@@ -547,6 +550,9 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
             refuse('contactEmail', blank(document.contactEmail) ? 'missing' : 'malformed'),
         contactHeading: string(document.contactHeading, 'contactHeading', LIMITS.contactHeading),
         contactLabel: string(document.contactLabel, 'contactLabel', LIMITS.navLabel),
+        // Optional until both datasets hold it, so a settings document
+        // published before the field existed still passes.
+        seo: absent(document.seo) ? null : seo(document.seo, 'seo'),
     }),
 };
 

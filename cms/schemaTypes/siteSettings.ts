@@ -88,6 +88,14 @@ export const siteSettings = defineType({
             type: 'string',
             validation: (rule) => rule.required().max(LIMITS.navLabel).custom(filled),
         }),
+        defineField({
+            name: 'seo',
+            title: 'Default search and link previews',
+            description:
+                'The title of every page that sets no title of its own, and the description of every page that sets no description of its own. The home page sets both.',
+            type: 'seo',
+            validation: (rule) => rule.required(),
+        }),
     ],
     preview: { prepare: () => ({ title: 'Site settings' }) },
 });

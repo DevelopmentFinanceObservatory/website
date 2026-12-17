@@ -241,11 +241,11 @@ Taken on a local build, signed in to the Studio as an Editor.
 
 Three documents exist once each in the dataset, and the site reads them by fixed id.
 
-| Document       | Holds                                                                                                                                                                | Where it shows                                                  |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `homePage`     | A `hero` module (headline as desktop lines and phone lines, introduction, button label and target, and credit line) and an `seo` module (page title and description) | The hero and the metadata of `/`                                |
-| `navigation`   | Groups of links (label, address, shown in the header or the footer only), the header buttons, and the legal links                                                    | The header menus and buttons, the footer columns and bottom row |
-| `siteSettings` | Funder statement with links, contact email, contact heading, and contact button label                                                                                | The footer, and the contact address on `/ai-policy`             |
+| Document       | Holds                                                                                                                                                                | Where it shows                                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `homePage`     | A `hero` module (headline as desktop lines and phone lines, introduction, button label and target, and credit line) and an `seo` module (page title and description) | The hero and the metadata of `/`                                                                                   |
+| `navigation`   | Groups of links (label, address, shown in the header or the footer only), the header buttons, and the legal links                                                    | The header menus and buttons, the footer columns and bottom row                                                    |
+| `siteSettings` | Funder statement with links, contact email, contact heading, contact button label, and an `seo` module (the default title and description)                           | The footer, the contact address on `/ai-policy`, and the title and description of a page that sets none of its own |
 
 The code:
 

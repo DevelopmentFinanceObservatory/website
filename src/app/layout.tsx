@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 
 import Analytics from '@/components/atoms/Analytics/Analytics';
 import PageView from '@/components/atoms/PageView/PageView';
+import { loadSiteCopy } from '@/lib/cms/loader';
 import { SITE_NAME, SITE_ORIGIN } from '@/lib/site';
 
 import '@fontsource/outfit/300.css';
@@ -15,25 +16,29 @@ import '@fontsource/dm-mono/500.css';
 
 import '@/styles/main.scss';
 
-const SITE_DESCRIPTION =
-    'The Development Finance Observatory integrates aid, debt, climate and health finance, domestic budgets, and remittances into a single open platform, where every number is traceable to its source.';
-
 // Link previews need absolute image URLs, so the base is the production
 // origin (lib/site.ts). Without it Next writes localhost. Pages that set no
 // openGraph of their own inherit this card, and the image is
-// app/opengraph-image.tsx.
-export const metadata: Metadata = {
-    metadataBase: new URL(SITE_ORIGIN),
+// app/opengraph-image.tsx. A page that sets no title or no description of
+// its own takes the one in the CMS's site settings, or these while the
+// settings hold none.
+const DEFAULT_SEO = {
     title: 'DFO — Development Finance Observatory',
-    description: SITE_DESCRIPTION,
-    openGraph: {
-        type: 'website',
-        siteName: SITE_NAME,
-        title: SITE_NAME,
-        description: SITE_DESCRIPTION,
-    },
-    // X reads the Open Graph tags; this only picks its large-image layout.
-    twitter: { card: 'summary_large_image' },
+    description:
+        'The Development Finance Observatory integrates aid, debt, climate and health finance, domestic budgets, and remittances into a single open platform, where every number is traceable to its source.',
+};
+
+export const generateMetadata = (): Metadata => {
+    const { title, description } = loadSiteCopy().seo ?? DEFAULT_SEO;
+
+    return {
+        metadataBase: new URL(SITE_ORIGIN),
+        title,
+        description,
+        openGraph: { type: 'website', siteName: SITE_NAME, title: SITE_NAME, description },
+        // X reads the Open Graph tags; this only picks its large-image layout.
+        twitter: { card: 'summary_large_image' },
+    };
 };
 
 // Every page renders again at most once a minute while it is visited, so the
