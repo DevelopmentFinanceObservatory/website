@@ -82,10 +82,12 @@ const DataSearchV2 = ({
     catalogue,
     guest,
     studioRouting,
+    studioSeed,
 }: {
     catalogue: SearchCatalogue | null;
     guest: boolean;
     studioRouting: boolean;
+    studioSeed: boolean;
     versions?: boolean;
 }) => {
     const router = useRouter();
@@ -97,6 +99,7 @@ const DataSearchV2 = ({
     );
     const search = useDataSearchV2({
         studioRouting,
+        studioSeed,
         guestOutOfPrompts: guestOutOfPrompts({ guest, used: guestUsed }),
         navigate: (href) => router.push(href, { transitionTypes: [ROUTE_TO_STUDIO] }),
         track: (name, props, page) => track(name as BrowserEventName, props, page),
@@ -233,7 +236,7 @@ const DataSearchV2 = ({
     const interpreted = search.stream.interpretation?.parts ?? [];
     const declined = search.declined;
     const studioOffered = offerRoute !== null;
-    const onStudio = studioOffered ? undefined : search.studioClick;
+    const onStudio = studioOffered || !studioSeed ? undefined : search.studioClick;
     const severalParts = search.parts.length > 1;
 
     // Share: the definite parts on screen, each by its dataset id. The server
@@ -327,7 +330,7 @@ const DataSearchV2 = ({
                                     onShowCatalogue={() =>
                                         submit(STARTING_POINT_QUERY, 'catalogue')
                                     }
-                                    onStudio={search.studioClick}
+                                    onStudio={studioSeed ? search.studioClick : undefined}
                                 />
                             </div>
                         </div>
