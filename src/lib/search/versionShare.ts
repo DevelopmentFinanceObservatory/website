@@ -167,6 +167,9 @@ export const createVersionShare = async (
         }
     }
 
+    // Only a part the page drew no chart for, one whose preview never
+    // loaded, reaches here without a version. The user saw no rows of it,
+    // so keeping its dataset's latest version is right.
     const parts = await withVersions(request.parts, deps);
 
     return deps.makeShare(versionShareBody({ ...request, parts }));

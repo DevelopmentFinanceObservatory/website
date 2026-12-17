@@ -45,7 +45,12 @@ import { guestPromptsSeen, type RouteStayTrigger } from '@/lib/search/studioRout
 import { useDataSearchV2 } from '@/lib/search/v2/useDataSearchV2';
 import { canRetry, type RunFailure } from '@/lib/search/v2/run';
 import type { ViewAction } from '@/lib/search/v2/view';
-import { openLinkOf, postVersionShare, versionShareBody } from '@/lib/search/v2/versionOpen';
+import {
+    openLinkOf,
+    postVersionShare,
+    sharedVersionParts,
+    versionShareBody,
+} from '@/lib/search/v2/versionOpen';
 import { guestOutOfPrompts } from '@/lib/studio/promptAllowance';
 import { writeSeeds } from '@/lib/studio/seedStore';
 import { uuid } from '@/lib/uuid';
@@ -239,23 +244,9 @@ const DataSearchV2 = ({
     const onStudio = studioOffered || !studioSeed ? undefined : search.studioClick;
     const severalParts = search.parts.length > 1;
 
-    // Share: the definite parts on screen, each by its dataset id and the
-    // version its preview was drawn from, which a snapshot keeps
-    // (src/lib/search/versionShare).
-    const sharedParts = search.parts.flatMap(({ index, part }) => {
-        if (part.status !== 'definite') return [];
-
-        const preview = search.previews[part.dataset.id];
-
-        return [
-            {
-                partIndex: index,
-                dataset: part.dataset.id,
-                question: part.question ?? null,
-                version: preview?.phase === 'ready' ? preview.version : null,
-            },
-        ];
-    });
+    // Share: the definite parts on screen and the versions their previews
+    // were drawn from (src/lib/search/versionShare).
+    const sharedParts = sharedVersionParts(search.parts, search.previews);
     const createShare: CreateSearchShare = async (mode) => {
         const result = await postVersionShare(versionShareBody(mode, query, sharedParts));
 

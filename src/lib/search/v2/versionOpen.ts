@@ -33,6 +33,7 @@ import {
 } from '../versionRequest.ts';
 
 import { DatasetsRequestError } from './datasets.ts';
+import type { PreviewRows, ShownPart } from './run.ts';
 import type { NextRequest, Problem } from './types.ts';
 
 /** A dataset id the version routes take: an identity version 2 `spec_`, or
@@ -371,6 +372,28 @@ export type VersionSharePart = {
     question: string | null;
     version: string | null;
 };
+
+/** The parts a v2 answer's share names: each definite part on screen, by
+ *  its dataset id and the version its preview was drawn from, which a
+ *  snapshot keeps. A part whose preview is not ready names no version. */
+export const sharedVersionParts = (
+    parts: readonly ShownPart[],
+    previews: Readonly<Record<string, PreviewRows>>,
+): VersionSharePart[] =>
+    parts.flatMap(({ index, part }) => {
+        if (part.status !== 'definite') return [];
+
+        const preview = previews[part.dataset.id];
+
+        return [
+            {
+                partIndex: index,
+                dataset: part.dataset.id,
+                question: part.question ?? null,
+                version: preview?.phase === 'ready' ? preview.version : null,
+            },
+        ];
+    });
 
 /** The body of a v2 answer's share (`POST /api/share`, read by
  *  src/lib/search/versionShare). */

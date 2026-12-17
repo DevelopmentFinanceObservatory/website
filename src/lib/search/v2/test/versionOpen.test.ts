@@ -15,6 +15,7 @@ import {
     openVersion,
     seriesRows,
     shareTargets,
+    sharedVersionParts,
     versionDownloads,
     versionShareBody,
     type OpenedShare,
@@ -234,14 +235,43 @@ test('the facts give the series rows and the preview table', () => {
     });
 });
 
-test("a v2 answer's share body is the request the share route reads", () => {
-    const body = versionShareBody('snapshot', 'aid to Chad', [
-        { partIndex: 0, dataset: SPEC, question: 'aid', version: CV },
-    ]);
+test("a v2 answer's share body names each part's drawn version, and is the request the share route reads", () => {
+    const OTHER = 'spec_00000000000000000000000000000001';
+    const parts = sharedVersionParts(
+        [
+            {
+                index: 0,
+                part: {
+                    index: 0,
+                    status: 'definite',
+                    dataset: { id: SPEC },
+                    sentence: 's',
+                    question: 'aid',
+                },
+            },
+            // A chart that never loaded: no version drawn.
+            {
+                index: 1,
+                part: { index: 1, status: 'definite', dataset: { id: OTHER }, sentence: 's' },
+            },
+            {
+                index: 2,
+                part: { index: 2, status: 'candidates', candidates: [], question: 'debt' },
+            },
+        ],
+        {
+            [SPEC]: { phase: 'ready', version: CV, rows: { items: [] } },
+            [OTHER]: { phase: 'loading' },
+        },
+    );
+    const body = versionShareBody('snapshot', 'aid to Chad', parts);
 
     assert.deepEqual(readVersionShareRequest(body), {
         mode: 'snapshot',
         query: 'aid to Chad',
-        parts: [{ partIndex: 0, dataset: SPEC, question: 'aid', version: CV }],
+        parts: [
+            { partIndex: 0, dataset: SPEC, question: 'aid', version: CV },
+            { partIndex: 1, dataset: OTHER, question: null, version: null },
+        ],
     });
 });
