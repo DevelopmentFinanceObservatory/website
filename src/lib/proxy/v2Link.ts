@@ -32,14 +32,17 @@ const VERSION_PATH = /^\/v2\/datasets\/[^/?#]+\/versions\/[^/?#]+(?:\/data(?:\?f
 
 /** A Location the browser may open: an absolute `https:` URL (signed
  *  storage), or a version or data path below `/v2/` on the site (a moved
- *  version). */
+ *  version) with no dot segment. A browser reads `\` in an http(s) path as
+ *  `/`, so a path holding `\` or `%5c` is refused, and segments split on
+ *  both. */
 export const isOpenable = (location: string): boolean => {
     if (location.startsWith('/')) {
         return (
             VERSION_PATH.test(location) &&
+            !/\\|%5c/i.test(location) &&
             !location
                 .split('?')[0]!
-                .split('/')
+                .split(/[/\\]/)
                 .some((segment) => /^(?:\.|%2e){1,2}$/i.test(segment))
         );
     }

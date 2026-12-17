@@ -592,6 +592,10 @@ test('v2-link: a Location opens only as signed storage or a version or data path
         ['/v2/datasets/spec_a/versions/cv_b/data/extra', false],
         ['/v2/datasets/../versions/cv_b', false],
         ['/v2/datasets/%2e%2E/versions/cv_b', false],
+        // A browser reads `\` in an http(s) path as `/`.
+        ['/v2/datasets/spec_x/versions/cv_y\\..\\..\\..\\..\\account\\delete', false],
+        ['/v2/datasets/spec_x/versions/cv_y%5C..%5c..', false],
+        ['/v2/datasets/spec_x/versions/cv_y\\data', false],
         ['/api/v1/anything', false],
         ['//evil.example/v2/datasets/a/versions/b', false],
         ['http://example.org/object', false],
