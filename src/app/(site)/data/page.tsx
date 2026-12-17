@@ -71,17 +71,19 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
     });
     const Search = page === 'v2' ? DataSearchV2 : DataSearch;
 
+    const search = (
+        <Search
+            catalogue={catalogue}
+            guest={guest}
+            studioRouting={studioRoutingEnabled()}
+            studioSeed={studioSeedEnabled()}
+            versions={versionsEnabled()}
+        />
+    );
+
     return (
         <main>
-            <GraphInfoProvider v2={graphV2Enabled()}>
-                <Search
-                    catalogue={catalogue}
-                    guest={guest}
-                    studioRouting={studioRoutingEnabled()}
-                    studioSeed={studioSeedEnabled()}
-                    versions={versionsEnabled()}
-                />
-            </GraphInfoProvider>
+            {graphV2Enabled() ? <GraphInfoProvider v2>{search}</GraphInfoProvider> : search}
         </main>
     );
 };
