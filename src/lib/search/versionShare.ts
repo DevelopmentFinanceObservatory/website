@@ -131,8 +131,9 @@ const versionRequired = (error: unknown): boolean =>
     error instanceof SharesError && error.code === 'version_required';
 
 /** `parts` with each part that has no version given its dataset's latest
- *  version (route 8), read once per dataset. A mapped id takes the dataset
- *  the version's facts name. */
+ *  version (route 8), read once per dataset. A part sends no version only when
+ *  its chart never loaded, so the user saw no version and the latest is the
+ *  one to keep. A mapped id takes the dataset the version's facts name. */
 const withVersions = async (
     parts: VersionSharePart[],
     deps: VersionShareDeps,
