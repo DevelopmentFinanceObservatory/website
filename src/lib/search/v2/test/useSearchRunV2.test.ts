@@ -11,7 +11,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { after, afterEach, before, test } from 'node:test';
+import { after, afterEach, before, mock, test } from 'node:test';
 
 import { build } from 'esbuild';
 
@@ -315,13 +315,108 @@ test("an answer reads no rows; preview reads a dataset's rows once, when asked",
     hook.unmount();
 });
 
-test('a preview whose version is still building fails without reading the job', async () => {
+const JOB = '/v2/jobs/job_1';
+
+const pending = (retryAfter: string) =>
+    new Response(JSON.stringify({ id: 'job_1', status: 'queued' }), {
+        status: 202,
+        headers: {
+            'content-type': 'application/json',
+            location: JOB,
+            'retry-after': retryAfter,
+        },
+    });
+
+test('a preview whose version is building waits the Retry-After, then follows the job to its rows', async () => {
     const id = 'spec_0123456789abcdef0123456789abcdef';
-    let building = true;
+    let reads = 0;
     const sent = scriptFetch((request) => {
-        if (isVersionRequest(request) && building) {
-            building = false;
-            return json({ id: 'job_1', status: 'running' }, 202);
+        if (isVersionRequest(request)) return pending('1');
+        if (request.url.pathname === JOB) {
+            reads += 1;
+            return reads === 1
+                ? new Response(JSON.stringify({ id: 'job_1', status: 'running' }), {
+                      headers: { 'content-type': 'application/json', 'retry-after': '0' },
+                  })
+                : json({ id: 'job_1', status: 'succeeded', result: { version: VERSION } });
+        }
+        const response = versionPath(request);
+        assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
+        return response;
+    });
+    const hook = renderHook(() => useSearchRunV2());
+
+    mock.timers.enable({ apis: ['setTimeout'] });
+    hook.result().preview(id);
+    await hook.settle();
+    // Retry-After: 1 holds the first job read back.
+    mock.timers.tick(999);
+    await hook.settle();
+    assert.deepEqual(
+        sent.map((request) => request.method),
+        ['POST'],
+    );
+    mock.timers.tick(1);
+    await hook.settle();
+    mock.timers.reset();
+
+    assert.deepEqual(hook.result().previews[id], { phase: 'ready', version: VERSION, rows: ROWS });
+    assert.deepEqual(
+        sent.map((request) => `${request.method} ${request.url.pathname}`),
+        [
+            `POST /v2/datasets/${id}/versions`,
+            `GET ${JOB}`,
+            `GET ${JOB}`,
+            `GET /v2/datasets/${id}/versions/${VERSION}/data`,
+        ],
+    );
+    hook.unmount();
+});
+
+test('a preview asked again while its job is pending joins the job and posts no new version request', async () => {
+    const id = 'spec_0123456789abcdef0123456789abcdef';
+    let failJobRead = true;
+    const sent = scriptFetch((request) => {
+        if (isVersionRequest(request)) return pending('0');
+        if (request.url.pathname === JOB) {
+            if (failJobRead) {
+                failJobRead = false;
+                throw new TypeError('network down');
+            }
+            return json({ id: 'job_1', status: 'succeeded', result: { version: VERSION } });
+        }
+        const response = versionPath(request);
+        assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
+        return response;
+    });
+    const hook = renderHook(() => useSearchRunV2());
+
+    hook.result().preview(id);
+    hook.result().preview(id);
+    await hook.settle();
+    assert.equal(hook.result().previews[id]?.phase, 'failed');
+
+    hook.result().preview(id);
+    await hook.settle();
+    assert.equal(hook.result().previews[id]?.phase, 'ready');
+    assert.equal(sent.filter(isVersionRequest).length, 1);
+    hook.unmount();
+});
+
+test('a preview whose job failed is asked of route 8 again', async () => {
+    const id = 'spec_0123456789abcdef0123456789abcdef';
+    let jobFailed = false;
+    const sent = scriptFetch((request) => {
+        if (isVersionRequest(request) && !jobFailed) {
+            jobFailed = true;
+            return pending('0');
+        }
+        if (request.url.pathname === JOB) {
+            return json({
+                id: 'job_1',
+                status: 'failed',
+                problem: { code: 'build_failed', action: 'retry', status: 500 },
+            });
         }
         const response = versionPath(request);
         assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
@@ -331,22 +426,16 @@ test('a preview whose version is still building fails without reading the job', 
 
     hook.result().preview(id);
     await hook.settle();
+    assert.equal(hook.result().previews[id]?.phase, 'failed');
 
-    const failed = hook.result().previews[id];
-    assert.equal(failed?.phase === 'failed' && failed.failure.kind, 'transport');
-    assert.equal(
-        failed?.phase === 'failed' && failed.failure.kind === 'transport' && failed.failure.code,
-        'building',
-    );
-    assert.deepEqual(
-        sent.map((request) => request.url.pathname),
-        [`/v2/datasets/${id}/versions`],
-    );
-
-    // A failed preview can be asked again.
     hook.result().preview(id);
     await hook.settle();
     assert.equal(hook.result().previews[id]?.phase, 'ready');
+    // The failed job was read before the second version request.
+    assert.deepEqual(
+        sent.map((request) => `${request.method} ${request.url.pathname}`).slice(0, 3),
+        [`POST /v2/datasets/${id}/versions`, `GET ${JOB}`, `POST /v2/datasets/${id}/versions`],
+    );
     hook.unmount();
 });
 
@@ -569,6 +658,7 @@ test('an edit route 5 refuses fails that part with the problem', async () => {
 test('options reads route 7 once per dataset, role and page, and only when asked', async () => {
     const page: OptionPage = {
         items: [{ id: 'country/KEN', label: 'Kenya' }],
+        partial: false,
         next_page_token: 'p2',
     };
     let failNext = false;
@@ -608,14 +698,62 @@ test('options reads route 7 once per dataset, role and page, and only when asked
     hook.unmount();
 });
 
+/** Fetch that answers nothing until its request is aborted, recording each. */
+const hangingFetch = () => {
+    const signals: AbortSignal[] = [];
+
+    globalThis.fetch = ((_input: string | URL | Request, init?: RequestInit) => {
+        signals.push(init!.signal!);
+
+        return new Promise<Response>((_resolve, reject) => {
+            init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+        });
+    }) as typeof fetch;
+
+    return signals;
+};
+
+test('an options read is cancelled by a new run, a reset, a read of another page of its list, and leaving the page', async () => {
+    const signals = hangingFetch();
+    const hook = renderHook(() => useSearchRunV2());
+    const quiet = (read: Promise<unknown>) => read.catch(() => {});
+
+    // Another page of the same list takes the place of the read open on it;
+    // another list is left alone.
+    quiet(hook.result().options('spec_a', 'recipient'));
+    quiet(hook.result().options('spec_a', 'provider'));
+    quiet(hook.result().options('spec_a', 'recipient', 'p2'));
+    assert.deepEqual(
+        signals.map((signal) => signal.aborted),
+        [true, false, false],
+    );
+
+    // A reset ends the rest.
+    hook.result().reset();
+    await hook.settle();
+    assert.deepEqual(
+        signals.map((signal) => signal.aborted),
+        [true, true, true],
+    );
+
+    // So does a new run, and so does leaving the page.
+    quiet(hook.result().options('spec_a', 'recipient'));
+    hook.result().run('question');
+    assert.equal(signals[3]!.aborted, true);
+    // The run's own stream is signals[4].
+    quiet(hook.result().options('spec_b', 'recipient'));
+    hook.unmount();
+    assert.equal(signals[5]!.aborted, true);
+});
+
 test('options and its picker keep a page only while it is whole, and only for the run that read it', async () => {
     let cut = true;
     const sent = scriptFetch(() =>
-        cut
-            ? new Response(JSON.stringify({ items: [] }), {
-                  headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
-              })
-            : json({ items: [{ id: 'country/KEN', label: 'Kenya' }] }),
+        json(
+            cut
+                ? { items: [], partial: true }
+                : { items: [{ id: 'country/KEN', label: 'Kenya' }], partial: false },
+        ),
     );
     const hook = renderHook(() => {
         const run = useSearchRunV2();
@@ -691,13 +829,14 @@ const scriptOptions = (extra: (request: Sent) => Response | null = () => null) =
             }
             const page: OptionPage =
                 request.url.searchParams.get('page_token') === 'p2'
-                    ? { items: [UGANDA] }
+                    ? { items: [UGANDA], partial: false }
                     : request.url.searchParams.get('role') === 'recipient'
                       ? {
                             items: [{ id: 'country/GTM', label: 'Guatemala' }, KENYA],
+                            partial: false,
                             next_page_token: 'p2',
                         }
-                      : { items: [KENYA] };
+                      : { items: [KENYA], partial: false };
             assertSchema('OptionPage', page);
             return json(page);
         }
@@ -1013,6 +1152,7 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     // Route 7 role=currency: US dollars at current prices is the unit in
     // force, so it carries no edit; the quetzal is the recipient's currency.
     const currencies: OptionPage = {
+        partial: false,
         items: [
             {
                 id: 'USD',
@@ -1046,6 +1186,7 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
         ],
     };
     const years: OptionPage = {
+        partial: false,
         items: [2015, 2016].map((year) => ({
             id: String(year),
             label: String(year),

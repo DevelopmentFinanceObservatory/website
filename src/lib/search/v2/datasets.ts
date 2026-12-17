@@ -74,6 +74,7 @@ const isConversionPrices = (value: unknown): value is ConversionPrices =>
 
 const isOptionPage = (value: unknown): value is OptionPage =>
     isRecord(value) &&
+    typeof value.partial === 'boolean' &&
     Array.isArray(value.items) &&
     value.items.every(
         (item) =>
@@ -188,9 +189,9 @@ export const readOptions = async (
     options: OptionsReadOptions = {},
 ): Promise<OptionPage> => (await readOptionsPage(dataset, role, pageToken, options)).page;
 
-/** Route 7's page and whether it is `complete`: false for a page route 7
- *  answers `Cache-Control: no-store`, one cut short by a read that did not
- *  finish, which a later read may answer in full, so the page is not kept. */
+/** Route 7's page and whether it is `complete`: false for a page whose body
+ *  says `partial: true`, one cut short by a read that did not finish, which
+ *  a later read may answer in full, so the page is not kept. */
 export type OptionsRead = { page: OptionPage; complete: boolean };
 
 /** Route 7's page, as readOptions reads it, and whether it is complete. */
@@ -206,7 +207,7 @@ export const readOptionsPage = async (
     );
     const page = await readJson(response, 'The options read', isOptionPage, signal);
 
-    return { page, complete: !/no-store/i.test(response.headers.get('cache-control') ?? '') };
+    return { page, complete: !page.partial };
 };
 
 /** The rows a preview shows, and so the rows it reads: route 11's first
@@ -233,19 +234,53 @@ export const readRows = async (
  *  version, in seconds. */
 export const PREVIEW_WAIT_SECONDS = 5;
 
-/** Route 8 answered 202: the version is still building, and a preview does
- *  not follow the build's job. */
+/** The wait before a pending preview's job is read again when route 8
+ *  or the job read names none, in ms. */
+export const PREVIEW_RETRY_MS = 1000;
+
+/** The longest wait a `Retry-After` can ask of a preview, in ms. */
+const PREVIEW_RETRY_CAP_MS = 30_000;
+
+/** The wait a `Retry-After` value of whole seconds names, in ms, within
+ *  the cap; PREVIEW_RETRY_MS where it names none. */
+export const retryWaitMs = (header: string | null): number =>
+    header !== null && /^\d+$/.test(header.trim())
+        ? Math.min(Number(header) * 1000, PREVIEW_RETRY_CAP_MS)
+        : PREVIEW_RETRY_MS;
+
+/** Route 8 answered 202: the version is still building under `job`, the path
+ *  of its job (route 12), which is read again after `retryAfterMs`. */
 export class PreviewPendingError extends Error {
-    constructor(dataset: SpecId) {
+    readonly job: string | null;
+    readonly retryAfterMs: number;
+
+    constructor(dataset: SpecId, job: string | null, retryAfterMs: number) {
         super(`The rows of ${dataset} are still being built. Try again shortly.`);
         this.name = 'PreviewPendingError';
+        this.job = job;
+        this.retryAfterMs = retryAfterMs;
     }
 }
+
+const JOB_PATH = /^\/v2\/jobs\/[^/?#]+$/;
+
+/** The path of the job a 202 names: its `Location`, else the body's id. */
+const jobPathOf = (response: Response, body: unknown): string | null => {
+    const location = response.headers.get('location');
+
+    if (location !== null && JOB_PATH.test(location)) {
+        return location;
+    }
+
+    return isRecord(body) && typeof body.id === 'string' && body.id !== ''
+        ? `/v2/jobs/${encodeURIComponent(body.id)}`
+        : null;
+};
 
 /**
  * Route 8 for a preview: the stored version of `dataset`, when route 8 has
  * one within PREVIEW_WAIT_SECONDS. A 202 rejects with a PreviewPendingError
- * and leaves the build's job unread.
+ * naming the build's job and the wait its `Retry-After` asks.
  */
 export const requestPreviewVersion = async (
     dataset: SpecId,
@@ -266,9 +301,61 @@ export const requestPreviewVersion = async (
     );
 
     if (response.status === 202) {
-        await response.body?.cancel().catch(() => {});
-        throw new PreviewPendingError(dataset);
+        const body: unknown = await response.json().catch(() => null);
+
+        throw new PreviewPendingError(
+            dataset,
+            jobPathOf(response, body),
+            retryWaitMs(response.headers.get('retry-after')),
+        );
     }
 
     return readJson(response, 'The version request', isPreviewVersion, signal);
+};
+
+/** A job read: `succeeded` with the version it made, `failed`, or still
+ *  running, to be read again after `retryAfterMs`. */
+export type PreviewJob =
+    { state: 'succeeded'; version: string } | { state: 'running'; retryAfterMs: number };
+
+/** Route 12: one read of the job at `path`, a preview's pending version.
+ *  A failed job rejects with a DatasetsRequestError carrying its problem. */
+export const readPreviewJob = async (
+    path: string,
+    { signal, fetchImpl = defaultFetch }: DatasetsRequestOptions = {},
+): Promise<PreviewJob> => {
+    const response = await fetchImpl(`${SEARCH_BASE}${path}`, { cache: 'no-store', signal });
+    const job = await readJson(
+        response,
+        'The job read',
+        (value): value is Record<string, unknown> =>
+            isRecord(value) && typeof value.status === 'string',
+        signal,
+    );
+
+    if (job.status === 'succeeded') {
+        const version = isRecord(job.result) ? job.result.version : undefined;
+
+        if (typeof version !== 'string' || version === '') {
+            throw new DatasetsRequestError(
+                'The job read answered a version the page cannot read.',
+                response.status,
+                null,
+            );
+        }
+
+        return { state: 'succeeded', version };
+    }
+
+    if (job.status === 'failed') {
+        const problem = isProblem(job.problem) ? job.problem : null;
+
+        throw new DatasetsRequestError(
+            problem?.detail ?? 'The version could not be built.',
+            problem?.status ?? 500,
+            problem,
+        );
+    }
+
+    return { state: 'running', retryAfterMs: retryWaitMs(response.headers.get('retry-after')) };
 };

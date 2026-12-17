@@ -454,6 +454,7 @@
             },
             "status": 200,
             "response": {
+                "partial": false,
                 "items": [
                     {
                         "id": "CRSPurposeCode100",
@@ -975,6 +976,7 @@
             },
             "status": 200,
             "response": {
+                "partial": false,
                 "items": [
                     {
                         "id": "CRSPurposeCode121",
@@ -1385,6 +1387,7 @@
             },
             "status": 200,
             "response": {
+                "partial": false,
                 "items": [
                     {
                         "id": "country/USA",

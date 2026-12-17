@@ -325,7 +325,7 @@ for (const [name, body] of [
     ['null', null],
     ['an array', []],
     ['items that are not objects', { items: [1, 'two'] }],
-    ['no items', { next_page_token: 'p2' }],
+    ['no items', { partial: false, next_page_token: 'p2' }],
 ] as const) {
     test(`datasets: a 2xx body of ${name} is unreadable to every read that expects a page`, async () => {
         await rejectsUnreadable(readRows('spec_a', 'cv_b', { fetchImpl: answering(body) }));
@@ -335,16 +335,23 @@ for (const [name, body] of [
     });
 }
 
+test('datasets: an options page with no partial member is unreadable', async () => {
+    await rejectsUnreadable(
+        readOptions('spec_a', 'recipient', undefined, { fetchImpl: answering({ items: [] }) }),
+    );
+});
+
 test('datasets: an option without an id or label is unreadable', async () => {
     await rejectsUnreadable(
         readOptions('spec_a', 'recipient', undefined, {
-            fetchImpl: answering({ items: [{ label: 'Kenya' }] }),
+            fetchImpl: answering({ partial: false, items: [{ label: 'Kenya' }] }),
         }),
     );
 });
 
 test('datasets: a currency whose price basis has no coverage years or no active flag is unreadable', async () => {
     const currency = (current: unknown) => ({
+        partial: false,
         items: [{ id: 'EUR', label: 'euros', current }],
     });
 
