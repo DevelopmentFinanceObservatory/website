@@ -858,7 +858,15 @@ export const answerCallout = (answer: Pick<Answer, 'refusal'>): Callout | null =
 // ---------------------------------------------------------------------------
 
 export type WhyRowKind =
-    'name' | 'scope' | 'assumption' | 'departure' | 'held_back' | 'warning' | 'code';
+    | 'name'
+    | 'scope'
+    | 'open_axis'
+    | 'assumption'
+    | 'departure'
+    | 'held_back'
+    | 'warning'
+    | 'code'
+    | 'licence';
 
 /** One line of the Why panel. `code` is the name role of a `name` line,
  *  the publisher code of a `code` line, and the assumption, departure or
@@ -1044,9 +1052,50 @@ const uniqueKeys = (lines: WhyLine[]): WhyLine[] => {
     });
 };
 
+/** An axis property in words: camel case split, a leading `crs` dropped
+ *  (crsTypeOfFinance reads "type of finance"). */
+const axisWords = (axis: string): string =>
+    (axis.startsWith('crs') ? axis.slice(3) : axis)
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .toLowerCase();
+
+/** One line per axis a definite part leaves open: how many values its data
+ *  holds there, and how many of its series state none. */
+const openAxisLines = (part: Part): WhyLine[] =>
+    part.status === 'definite'
+        ? (part.open_axes ?? []).map((open) => ({
+              kind: 'open_axis',
+              key: `open_axis:${open.axis}`,
+              code: open.axis,
+              about: open.axis,
+              text: `Left open: ${axisWords(open.axis)}, ${open.distinct} ${
+                  open.distinct === 1 ? 'value' : 'values'
+              }${open.unstated > 0 ? `, ${open.unstated} unstated` : ''}`,
+              nodes: [],
+              action: null,
+          }))
+        : [];
+
+/** A definite part's licence, when the answer names one. */
+const licenceLines = (part: Part): WhyLine[] =>
+    part.status === 'definite' && part.licence
+        ? [
+              {
+                  kind: 'licence',
+                  key: 'licence',
+                  code: 'licence',
+                  about: null,
+                  text: `Licence: ${part.licence.label}`,
+                  nodes: [],
+                  action: null,
+              },
+          ]
+        : [];
+
 const whyLines = (part: Part): WhyLine[] => [
     ...nameLines(part.names ?? []),
     ...scopeLines(part),
+    ...openAxisLines(part),
     ...(part.assumptions ?? []).map((assumption) =>
         editLine(
             'assumption',
@@ -1090,14 +1139,16 @@ const whyLines = (part: Part): WhyLine[] => [
               ],
     ),
     ...codeLines(part.names ?? []),
+    ...licenceLines(part),
 ];
 
 /** The Why panel's lines for one part, in reading order: what the part
  *  names, by role (asked, served, provider_reported, assumed, excluded),
- *  what settled each rule axis's active scope option,
- *  what the answer assumed, where it departs from the question, the runs it
+ *  what settled each rule axis's active scope option, the axes it leaves
+ *  open, what the answer assumed, where it departs from the question, the runs it
  *  held back, its warnings, but for loose_match, which the Closest match
- *  notice states (looseMatch), then the publisher codes of its data. */
+ *  notice states (looseMatch), the publisher codes of its data, then its
+ *  licence. */
 export const whyRows = (part: Part): WhyLine[] => uniqueKeys(whyLines(part));
 
 // ---------------------------------------------------------------------------

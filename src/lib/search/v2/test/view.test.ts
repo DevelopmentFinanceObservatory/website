@@ -408,6 +408,24 @@ test('Why rows: unique keys, no loose_match, and words for a warning with no det
     assert.equal(rows[2]?.text, 'Some new code');
 });
 
+test('Why rows list the axes a definite part leaves open, then its licence', () => {
+    const part = answers['served-options.servedAidSector.json']?.parts[0] as Part;
+    const rows = whyRows(part).filter((row) => row.kind === 'open_axis' || row.kind === 'licence');
+
+    assert.deepEqual(
+        rows.map((row) => [row.key, row.text]),
+        [
+            [
+                'open_axis:crsCooperationModality',
+                'Left open: cooperation modality, 15 values, 69 unstated',
+            ],
+            ['open_axis:crsTypeOfFinance', 'Left open: type of finance, 7 values'],
+            ['licence', 'Licence: OECD Terms and Conditions'],
+        ],
+    );
+    assert.equal(whyRows(part).at(-1)?.kind, 'licence');
+});
+
 test("a declined answer's callout offers only asks: a dataset as its base", () => {
     const callout = answerCallout({
         refusal: refusal({
