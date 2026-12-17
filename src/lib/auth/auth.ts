@@ -9,12 +9,20 @@ import { API_KEY_PATHS, apiKeyPlugin } from '@/lib/auth/apiKeyOptions';
 import { CLIENT_IP_HEADER } from '@/lib/auth/clientIp';
 import { TOKEN_PATHS } from '@/lib/auth/closedPaths';
 import { takeCodeAllowance } from '@/lib/auth/codeLimit';
+import {
+    ComponentAccountError,
+    PENDING_GUEST_MOVE_COOKIE,
+    componentAccountsEnabled,
+    pendingGuestMove,
+    syncComponentAccount,
+} from '@/lib/auth/componentAccounts';
 import { emailSignInConfig } from '@/lib/auth/emailSignIn';
 import { SharesError } from '@/lib/chat/apisShares';
 import { takeDownSharesOf } from '@/lib/chat/shareStore';
 import { CODE_SIGN_IN_PATH, emailSignInOptions } from '@/lib/auth/emailSignInOptions';
 import { track, userWho } from '@/lib/events/track';
 import { sendMail } from '@/lib/mail/send';
+import { GUEST_COOKIE, GUEST_MAX_AGE, guestSubject } from '@/lib/tokens/guest';
 
 /** The sign-in providers, in the order the login page lists them. */
 export type Provider = 'google' | 'github' | 'microsoft';
@@ -156,18 +164,63 @@ export const auth = betterAuth({
         // A provider callback or an email code that ended in a session is a
         // sign-in. The usage event carries the provider only.
         after: createAuthMiddleware(async (ctx) => {
-            const session = ctx.context.newSession;
+            const provider = ctx.path.startsWith('/callback/')
+                ? (ctx.params?.id ?? null)
+                : ctx.path === CODE_SIGN_IN_PATH
+                  ? 'email'
+                  : undefined;
+            const signIn = provider !== undefined ? ctx.context.newSession : null;
+            const user =
+                signIn?.user ?? (ctx.path === '/get-session' ? ctx.context.session?.user : null);
 
-            if (!session) {
-                return;
+            if (user && ctx.request && ctx.headers && componentAccountsEnabled()) {
+                const pending = pendingGuestMove(
+                    await ctx.getSignedCookie(PENDING_GUEST_MOVE_COOKIE, ctx.context.secret),
+                    user.id,
+                );
+                const guest = pending?.guest ?? (signIn ? guestSubject(ctx.headers) : undefined);
+
+                if (guest) {
+                    const options = {
+                        httpOnly: true,
+                        sameSite: 'lax' as const,
+                        secure:
+                            new URL(ctx.request.url).protocol === 'https:' ||
+                            process.env.NODE_ENV === 'production',
+                        path: '/',
+                    };
+
+                    try {
+                        await syncComponentAccount({ kind: 'move-guest', userId: user.id, guest });
+                        ctx.setCookie(PENDING_GUEST_MOVE_COOKIE, '', { ...options, maxAge: 0 });
+                    } catch (error) {
+                        console.warn('auth: guest component move will retry on session read', {
+                            status:
+                                error instanceof ComponentAccountError ? error.status : undefined,
+                        });
+
+                        if (!pending) {
+                            await ctx.setSignedCookie(
+                                PENDING_GUEST_MOVE_COOKIE,
+                                JSON.stringify([user.id, guest, Date.now() + GUEST_MAX_AGE * 1000]),
+                                ctx.context.secret,
+                                { ...options, maxAge: GUEST_MAX_AGE },
+                            );
+                        }
+                    }
+
+                    if (signIn && !pending) {
+                        ctx.setCookie(GUEST_COOKIE, '', { ...options, maxAge: 0 });
+                    }
+                }
             }
 
-            const who = { ...userWho(session.user), headers: ctx.headers ?? null };
-
-            if (ctx.path.startsWith('/callback/')) {
-                await track('auth.signin', { provider: ctx.params?.id ?? null }, who);
-            } else if (ctx.path === CODE_SIGN_IN_PATH) {
-                await track('auth.signin', { provider: 'email' }, who);
+            if (signIn && provider !== undefined) {
+                await track(
+                    'auth.signin',
+                    { provider },
+                    { ...userWho(signIn.user), headers: ctx.headers ?? null },
+                );
             }
         }),
     },

@@ -16,6 +16,7 @@ import type { ShareKind } from './sharePrune';
 import { ownsShare } from './shareTokens';
 
 import { apisFetch } from '@/lib/apisAuth';
+import { componentAccountsEnabled, syncComponentAccount } from '@/lib/auth/componentAccounts';
 import { db } from '@/lib/db';
 import { setApisCaller } from '@/lib/proxy/caller';
 import { shareCacheTag } from '@/lib/share/cardLoad';
@@ -97,7 +98,16 @@ export const writeOwnShare = (
 /** Take down every share `userId` keeps a token for, before their account
  *  is deleted. Throws when one cannot be taken down. */
 export const takeDownSharesOf = (incoming: Headers, userId: string): Promise<void> =>
-    takeDownUserShares({ db, backend: sharesBackendFor(incoming) }, userId);
+    takeDownUserShares(
+        {
+            db,
+            backend: sharesBackendFor(incoming),
+            finish: componentAccountsEnabled()
+                ? () => syncComponentAccount({ kind: 'delete-account', userId })
+                : undefined,
+        },
+        userId,
+    );
 
 /** What the share pages, the live card routes, and a live share's check
  *  draw with: dfo-apis' share routes and public component reads. */

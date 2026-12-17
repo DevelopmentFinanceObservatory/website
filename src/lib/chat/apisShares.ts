@@ -736,7 +736,11 @@ export const ownerShareWrite = async (
  * account can be deleted again later and no share is left without one.
  */
 export const takeDownUserShares = async (
-    { db, backend }: { db: ShareTokenDb; backend: SharesBackend },
+    {
+        db,
+        backend,
+        finish,
+    }: { db: ShareTokenDb; backend: SharesBackend; finish?: () => Promise<void> },
     userId: string,
 ): Promise<void> => {
     let fence = await fenceShareTokens(db, userId);
@@ -771,6 +775,8 @@ export const takeDownUserShares = async (
                 await deleteShareToken(db, { shareId, userId });
             }
         }
+
+        await finish?.();
     } catch (error) {
         await unfenceShareTokens(db, { userId, fence }).catch((cause: unknown) => {
             console.error('share: the account stays fenced after its deletion stopped', {
