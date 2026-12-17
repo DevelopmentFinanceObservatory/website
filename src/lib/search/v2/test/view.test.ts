@@ -672,16 +672,9 @@ test('every key a surface offers on one side only is one equality.json licenses 
     assert.deepEqual(unlicensed, []);
 });
 
-// The other direction of the check above. equality.json is dfo-apis's model
-// of this site's surfaces, and it licenses 29 why_panel keys as v2_only that
-// this site shows on both sides (the served provenance node, a bound slot's
-// node) or on neither (warning:loose_match, which whyRows leaves out). The
-// test stays a todo, listing them, until dfo-apis regenerates the register
-// (scripts/project_consumer_fixtures.py --consumer website) against the keys
-// this site renders; it then holds every license to a difference.
-const STALE_LICENSES = 29;
-
-test('every key equality.json licenses is a difference the surfaces show', (t) => {
+// The other direction of the check above: equality.json licenses only keys
+// the surfaces differ on.
+test('every key equality.json licenses is a difference the surfaces show', () => {
     const stale: string[] = [];
 
     for (const [fixture, parts] of Object.entries(equality.may_differ)) {
@@ -701,12 +694,6 @@ test('every key equality.json licenses is a difference the surfaces show', (t) =
                 }
             }
         });
-    }
-
-    if (stale.length === STALE_LICENSES) {
-        t.todo(`equality.json licenses keys no surface differs on:\n${stale.join('\n')}`);
-
-        return;
     }
 
     assert.deepEqual(stale, []);
