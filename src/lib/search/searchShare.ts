@@ -68,8 +68,8 @@ export type SearchShare = {
     // 2 for a v2 answer's share (versionShare.ts), whose refs name identity
     // version 2 datasets; absent for a share the v1 page made.
     identityVersion?: 2;
-    // A v2 answer's share only: the v1 answer to its question, which the
-    // v1 page replays when V2_VERSIONS_ENABLED is off.
+    // The parts for earlier readers, captured for a snapshot and resolved
+    // through v1 for a live share.
     v1Refs?: SearchShareRef[];
 };
 

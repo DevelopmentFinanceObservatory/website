@@ -13,8 +13,8 @@
  *   it off;
  * - a v2 answer's share (`identityVersion: 2`) opens on the v2 page, which
  *   reads it on the `/v2` version path. With V2_VERSIONS_ENABLED off that
- *   path is closed, and the v1 page replays the v1 answer to the share's
- *   question that it holds (fetchSearchShare, versionShare.ts).
+ *   path is closed, and the v1 page uses the parts stored for earlier
+ *   readers (fetchSearchShare, versionShare.ts).
  *
  * Anything else follows the switch.
  *

@@ -9,7 +9,7 @@ import test from 'node:test';
 
 import type { ShareRecord } from '../../chat/apisShares.ts';
 import { normalizeResponse } from '../searchClient.ts';
-import { selectShareDownload } from '../shareDownload.ts';
+import { selectShareDownload, versionSnapshot } from '../shareDownload.ts';
 import { searchSharePayload, searchShareOf } from '../searchSharePayload.ts';
 import { resolutionShareParts } from '../searchShareRequest.ts';
 import {
@@ -95,6 +95,9 @@ test('a share request names each part by its dataset id, and a bad one reads as 
     for (const bad of [
         { ...body, mode: 'forever' },
         { ...body, parts: [] },
+        { ...body, parts: [...body.parts, ...body.parts] },
+        { ...body, parts: [{ partIndex: -1, dataset: SPEC }] },
+        { ...body, parts: [{ partIndex: Number.MAX_SAFE_INTEGER + 1, dataset: SPEC }] },
         { ...body, parts: [{ partIndex: 0, dataset: 'ops_1' }] },
         { ...body, query: '' },
     ]) {
@@ -161,7 +164,7 @@ test('a snapshot share keeps the version, and its download reads that version', 
         made,
     );
 
-    assert.deepEqual(calls.toSorted(), [`define ${NEW_SPEC}`, `keep ${SPEC}`, 'v1 aid']);
+    assert.deepEqual(calls.toSorted(), [`define ${NEW_SPEC}`, `keep ${SPEC}`]);
 
     const share = searchShareOf(record(stored()!))!;
     const target = selectShareDownload({ share, query: new URLSearchParams() });
@@ -188,39 +191,107 @@ test('a dataset with no stored definition stores no share, so no part has a null
     assert.equal(stored(), null);
 });
 
-// A site rolled back to the step 4 release reads a v2 answer's share with
-// that release's reader, which knows only `parts`: it opens the v1 answer
-// to the question, exactly as it opens a live share the v1 page made of
-// that answer. The reader since opens the v2 parts, and holds the v1 ones
-// for the v1 page.
-for (const mode of ['live', 'snapshot'] as const) {
-    test(`the step 4 release opens a ${mode} v2 share as the v1 page's live share of its question`, async () => {
+test('the step 4 release opens a live v2 share as a live share of the v1 answer', async () => {
+    const { made, stored } = deps();
+
+    await createVersionShare(
+        { mode: 'live', query: 'aid', parts: [{ partIndex: 0, dataset: SPEC, question: 'aid' }] },
+        made,
+    );
+
+    const written = record(stored()!);
+    const v1Share = record({
+        latest: true,
+        payload: searchSharePayload(
+            'aid',
+            V1_PARTS.map((part) => ({ part, captured: null })),
+        ),
+    });
+    const opened = step4.searchShareOf(written);
+
+    assert.ok(V1_PARTS.length > 0);
+    assert.deepEqual(opened?.refs, step4.searchShareOf(v1Share)?.refs);
+    assert.equal(opened?.refs[0]?.specId, V1_PARTS[0]!.specId);
+    assert.notEqual(opened?.refs[0]?.identity, DEFINITION);
+
+    const share = searchShareOf(written)!;
+
+    assert.equal(share.refs[0]?.specId, NEW_SPEC);
+    assert.deepEqual(share.v1Refs, searchShareOf(v1Share)?.refs);
+});
+
+for (const answer of ['different', 'empty', 'failed'] as const) {
+    test(`a snapshot keeps edited parts on rollback even when the v1 answer would be ${answer}`, async (t) => {
         const { made, stored } = deps();
+        const resolve = t.mock.fn(async () => {
+            if (answer === 'failed') throw new Error('the v1 resolve answered 503');
+
+            return answer === 'empty' ? [] : V1_PARTS;
+        });
+        const edited = { identity_version: 2, family: 'debt', shape: { measure: 'Stock' } };
+        const digest = `sha256:${'ab'.repeat(32)}`;
+        const version = 'cv_1234';
 
         await createVersionShare(
-            { mode, query: 'aid', parts: [{ partIndex: 0, dataset: SPEC, question: 'aid' }] },
-            made,
+            {
+                mode: 'snapshot',
+                query: 'aid',
+                parts: [
+                    { partIndex: 7, dataset: NEW_SPEC, question: null },
+                    { partIndex: 2, dataset: SPEC, question: 'aid' },
+                ],
+            },
+            {
+                ...made,
+                resolveV1: resolve,
+                keepVersion: async (dataset) =>
+                    dataset === NEW_SPEC
+                        ? {
+                              specId: NEW_SPEC,
+                              contentVersion: version,
+                              version,
+                              artifactDigest: digest,
+                          }
+                        : {
+                              specId: SPEC,
+                              contentVersion: CV,
+                              version: CV,
+                              artifactDigest: `sha256:${'cd'.repeat(32)}`,
+                          },
+                readDefinition: async (dataset) => (dataset === NEW_SPEC ? edited : DEFINITION),
+            },
         );
 
-        const written = record(stored()!);
-        const v1Share = record({
-            latest: true,
-            payload: searchSharePayload(
-                'aid',
-                V1_PARTS.map((part) => ({ part, captured: null })),
-            ),
-        });
-        const opened = step4.searchShareOf(written);
+        const written = record(JSON.parse(JSON.stringify(stored())));
+        const current = searchShareOf(written)!;
+        const previous = step4.searchShareOf(written)!;
 
-        assert.ok(V1_PARTS.length > 0);
-        assert.deepEqual(opened?.refs, step4.searchShareOf(v1Share)?.refs);
-        assert.equal(opened?.refs[0]?.specId, V1_PARTS[0]!.specId);
-        assert.notEqual(opened?.refs[0]?.identity, DEFINITION);
+        assert.equal(current.refs[1]?.variableText, null);
+        assert.deepEqual(previous.refs, [
+            current.refs[0],
+            { ...current.refs[1], variableText: 'aid' },
+        ]);
+        assert.deepEqual(current.v1Refs, previous.refs);
+        assert.deepEqual(
+            previous.refs.map((ref) => ref.partIndex),
+            [2, 7],
+        );
+        assert.deepEqual(previous.refs[1]?.identity, edited);
+        assert.equal(previous.refs[1]?.variableText, 'aid');
+        for (const share of [previous, current]) {
+            const target = selectShareDownload({ share, query: new URLSearchParams('part=7') });
 
-        const share = searchShareOf(written)!;
-
-        assert.equal(share.refs[0]?.specId, NEW_SPEC);
-        assert.deepEqual(share.v1Refs, searchShareOf(v1Share)?.refs);
+            assert.deepEqual(versionSnapshot(target, true), {
+                specId: NEW_SPEC,
+                version,
+                artifactDigest: digest,
+            });
+            assert.equal(
+                selectShareDownload({ share, query: new URLSearchParams() }).kind,
+                'refused',
+            );
+        }
+        assert.equal(resolve.mock.callCount(), 0);
     });
 }
 

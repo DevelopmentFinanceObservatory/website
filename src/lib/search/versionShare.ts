@@ -13,16 +13,9 @@ import type { CapturedSnapshot } from './snapshot.ts';
  * the `cv_` read, under the column names every search share uses
  * (searchSharePayload.ts).
  *
- * The payload's `parts` hold the v1 answer to the same question (resolveV1),
- * empty when that answer fails, written as the v1 page writes a live share, so a reader that knows only
- * v1 shares, the v1 page with V2_VERSIONS_ENABLED off or a release from
- * before v2 shares, replays them. The payload carries `identity_version: 2`,
- * which such a release does not read; every reader since takes it by its
- * format: the share download reads the `/v2` version path
- * (shareDownloadReader), the search page opens it on the v2 page with
- * versions on and on the v1 page, over `parts`, with versions off
- * (searchPageFor). The v2 page opens a snapshot part at its `cv_` (route 10)
- * and a live part at its dataset's latest version (route 8).
+ * Earlier readers only know `parts`. A snapshot stores the same captured
+ * parts there so an older download link still selects the original file.
+ * A live share stores the v1 answer there for replay on the v1 page.
  *
  * No database or path-alias dependency, so `node --test` imports it.
  */
@@ -46,7 +39,9 @@ const readPart = (value: unknown): VersionSharePart | null => {
 
     if (
         !part ||
-        !Number.isInteger(part['partIndex']) ||
+        typeof part['partIndex'] !== 'number' ||
+        !Number.isSafeInteger(part['partIndex']) ||
+        part['partIndex'] < 0 ||
         typeof part['dataset'] !== 'string' ||
         !DATASET_SHAPE.test(part['dataset']) ||
         (part['question'] != null && typeof part['question'] !== 'string')
@@ -55,7 +50,7 @@ const readPart = (value: unknown): VersionSharePart | null => {
     }
 
     return {
-        partIndex: part['partIndex'] as number,
+        partIndex: part['partIndex'],
         dataset: part['dataset'],
         question:
             typeof part['question'] === 'string'
@@ -81,7 +76,8 @@ export const readVersionShareRequest = (body: unknown): VersionShareRequest | nu
         !query ||
         parts.length === 0 ||
         parts.length > SEARCH_SHARE_MAX_PARTS ||
-        parts.some((part) => part === null)
+        parts.some((part) => part === null) ||
+        new Set(parts.map((part) => part?.partIndex)).size !== parts.length
     ) {
         return null;
     }
@@ -155,20 +151,14 @@ const sharedVersion = async (
     return { ...read, identity };
 };
 
-/** A v2 answer's share payload, marked `identity_version: 2`: in
- *  `version_parts`, each part's dataset, its definition and version, and in
- *  `parts`, the v1 answer's parts `v1`, live, as the v1 page stores them. */
+// A null v1 answer denotes a snapshot. An empty array is a live share
+// whose question had no definite v1 answer.
 export const versionSharePayload = (
     query: string,
     parts: { part: VersionSharePart; shared: SharedVersion }[],
-    v1: SearchSharePart[],
-) => ({
-    identity_version: VERSION_SHARE,
-    ...searchSharePayload(
-        query,
-        v1.map((part) => ({ part, captured: null })),
-    ),
-    version_parts: parts.map(({ part, shared }) => ({
+    v1: SearchSharePart[] | null,
+) => {
+    const versionParts = parts.map(({ part, shared }) => ({
         part_index: part.partIndex,
         spec_id: shared.dataset,
         identity: shared.identity,
@@ -180,17 +170,30 @@ export const versionSharePayload = (
         assumptions: null,
         entry: null,
         version: shared.version,
-    })),
-});
+    }));
 
-/**
- * Stores a share of a v2 answer: one version read (or keep) per distinct
- * dataset and the v1 answer to the question, then the share. A refused
- * read or keep rejects, and no share is stored. A v1 answer that fails is
- * logged and the share stores no v1 parts, as when the v1 answer has no
- * definite part: the v2 reader opens it, and the v1 page opens it as no
- * share (fetchSearchShare).
- */
+    // The earlier page resubmits each identity with non-empty variable text.
+    const earlierParts =
+        v1 === null
+            ? versionParts.map((part) => ({
+                  ...part,
+                  variable_text: part.variable_text?.trim() || query,
+              }))
+            : searchSharePayload(
+                  query,
+                  v1.map((part) => ({ part, captured: null })),
+              ).parts;
+
+    return {
+        identity_version: VERSION_SHARE,
+        query,
+        parts: earlierParts,
+        version_parts: versionParts,
+    };
+};
+
+/** Read or keep each distinct dataset once. Only live shares ask the
+ *  question again, because a new answer can lose edits and part indices. */
 export const createVersionShare = async (
     { mode, query, parts }: VersionShareRequest,
     deps: VersionShareDeps,
@@ -199,11 +202,13 @@ export const createVersionShare = async (
     const datasets = [...new Set(ordered.map((part) => part.dataset))];
     const [read, v1] = await Promise.all([
         Promise.all(datasets.map((dataset) => sharedVersion(mode, dataset, deps))),
-        deps.resolveV1(query).catch((error: unknown) => {
-            console.error('A v2 share stores no v1 answer: the v1 resolve failed.', error);
+        mode === 'snapshot'
+            ? null
+            : deps.resolveV1(query).catch((error: unknown) => {
+                  console.error('A v2 share stores no v1 answer: the v1 resolve failed.', error);
 
-            return [];
-        }),
+                  return [];
+              }),
     ]);
     const byDataset = new Map(datasets.map((dataset, index) => [dataset, read[index]!]));
 

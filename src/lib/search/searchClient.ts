@@ -1290,10 +1290,8 @@ export async function fetchSearchShare(
             return shared;
         }
 
-        // A v2 answer's share names identity version 2 datasets, which no v1
-        // replay takes. The v1 page replays the v1 answer to its question
-        // that the share holds beside them (versionShare.ts), and a share
-        // that holds none opens as no share.
+        // The v1 page reads the same parts as earlier releases. A live
+        // share without a v1 answer opens as no share.
         const { v1Refs } = shared;
 
         return v1Refs?.length
