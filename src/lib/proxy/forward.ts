@@ -256,8 +256,10 @@ export type ForwardOptions = {
     // stream (an event stream's reader holds its own stall timeout). Past
     // either, the upstream call is cancelled: before the first byte the
     // client gets the unreachable problem, after it the body errors. Unset,
-    // the relay waits as long as the client does.
-    timeouts?: { headersMs: number; bodyIdleMs: number };
+    // the relay waits as long as the client does. `streamMs`, when set, caps
+    // the whole of an event stream, from its headers: past it the upstream
+    // call is cancelled and the stream ends.
+    timeouts?: { headersMs: number; bodyIdleMs: number; streamMs?: number };
     // The request body to send in place of the client's, which the caller has
     // already read (the Studio proxy's canonical call body).
     body?: string;
@@ -666,6 +668,21 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     );
 
     let body: ReadableStream<Uint8Array> | null = upstream.body;
+
+    if (body && isEventStream(upstream.headers) && options.timeouts?.streamMs !== undefined) {
+        const streamTimer = setTimeout(
+            () => call.abort(new Error('the event stream ran past its total duration')),
+            options.timeouts.streamMs,
+        );
+
+        streamTimer.unref();
+        call.signal.addEventListener('abort', () => clearTimeout(streamTimer), { once: true });
+        body = body.pipeThrough(
+            new TransformStream<Uint8Array, Uint8Array>({
+                flush: () => clearTimeout(streamTimer),
+            }),
+        );
+    }
 
     if (body && !isEventStream(upstream.headers)) {
         try {

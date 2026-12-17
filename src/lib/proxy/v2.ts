@@ -73,12 +73,26 @@ export const V2_HEADERS: HeaderPass = {
 };
 
 /**
+ * The longest route 4's stream can run in dfo-apis: a `dataset_resubmit`
+ * reads until `resubmit_full_read_timeout_s` (90 s) and the answer then has
+ * `finalise_grace_s` (2 s) to land, which `request_budget`
+ * (src/dfo_apis/search/runtime/config.py, src/search/engine/core.py) adds up as
+ * the request's `hard` deadline. The gateway's cap sits 3 s above it.
+ */
+export const ROUTE_4_STREAM_MS = (90 + 2 + 3) * 1000;
+
+/**
  * How long the gateway waits on dfo-apis (forward's `timeouts`): its
  * headers for the longest `Prefer: wait` the contract takes (60 s) and a
  * margin, and each chunk of a buffered body. An event stream answers its
- * headers at once and its reader holds its own stall timeout.
+ * headers at once, its reader holds its own stall timeout, and `streamMs`
+ * caps its whole duration.
  */
-export const V2_TIMEOUTS = { headersMs: 75_000, bodyIdleMs: 20_000 };
+export const V2_TIMEOUTS = {
+    headersMs: 75_000,
+    bodyIdleMs: 20_000,
+    streamMs: ROUTE_4_STREAM_MS,
+};
 
 const DATASETS_GROUPS = new Set(['datasets', 'jobs']);
 

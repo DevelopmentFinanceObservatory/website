@@ -27,7 +27,7 @@ process.env.TRUSTED_PROXY_HOPS = '0';
 process.env.API_KEY_TAG_SECRETS = SECRET;
 
 const { accessDeps } = await import('../forward.ts');
-const { gatewayDeps } = await import('../v2.ts');
+const { gatewayDeps, V2_TIMEOUTS } = await import('../v2.ts');
 const { resolveStreamV2 } = await import('../../search/v2/stream.ts');
 const { assertSchema } = await import('../../search/v2/test/runFixtures.ts');
 const { NextRequest } = await import('next/server.js');
@@ -267,6 +267,35 @@ test(
     },
 );
 
+// The stream's total duration is capped, though events keep arriving.
+test('/v2: a resolve stream that outlasts the total cap is cut', { timeout: 5000 }, async () => {
+    fresh('true');
+    const cap = V2_TIMEOUTS.streamMs;
+
+    V2_TIMEOUTS.streamMs = 150;
+
+    try {
+        const response = await call('/search/resolve', {
+            'content-type': 'application/json',
+            accept: 'text/event-stream',
+        });
+        const reader = response.body!.getReader();
+
+        assert.ok(!(await reader.read()).done);
+
+        // The upstream holds the rest, so only the cap ends the read.
+        const ended = await reader.read().then(
+            ({ done }) => done,
+            () => true,
+        );
+
+        assert.equal(ended, true);
+    } finally {
+        V2_TIMEOUTS.streamMs = cap;
+        streamRest();
+    }
+});
+
 const ipDigest = (preimage: string) =>
     `ip:${createHmac('sha256', 'test-hmac-key').update(preimage).digest('hex').slice(0, 32)}`;
 
@@ -386,6 +415,8 @@ test('/v2: an unreachable API is a v2 upstream_error the client may retry', asyn
 
         assert.equal(response.status, 502);
         assert.deepEqual([body.code, body.action], ['upstream_error', 'retry']);
+        assert.equal(response.headers.get('retry-after'), String(body.retry_after));
+        assert.equal(response.headers.get('cache-control'), 'no-store');
     } finally {
         process.env.SEARCH_API_BASE = base;
     }

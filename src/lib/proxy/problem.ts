@@ -321,8 +321,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * code, the v2 code with its `action` in place of `retryable`, and, on a
  * `retry` problem, `retry_after` from Retry-After (1 without one).
  * `detail`, `pointer` and `trace_id` stay; `upstream_status` and any other
- * member the v2 Problem schema lacks go. Headers and status stay as they
- * are. A code the v2 registry has no entry for keeps its code and takes the
+ * member the v2 Problem schema lacks go. Status stays as it is, and so do
+ * the headers, except `Cache-Control: no-store` and, on a `retry` problem, a
+ * `Retry-After` the answer lacks. A code the v2 registry has no entry for keeps its code and takes the
  * action its status implies: `retry` for 429 and 5xx, else `stop`. An answer
  * that is not a problem document goes out unchanged.
  */
@@ -356,10 +357,20 @@ export const v2ProblemOf = async (answer: Response): Promise<Response> => {
         ...(typeof body.trace_id === 'string' && { trace_id: body.trace_id }),
     };
 
+    // The contract's problems are always no-store, and a retry problem names
+    // its wait in Retry-After as well as in `retry_after`.
+    const headers = new Headers(answer.headers);
+
+    headers.set('Cache-Control', 'no-store');
+
+    if (action === 'retry' && !headers.has('Retry-After')) {
+        headers.set('Retry-After', String(v2.retry_after));
+    }
+
     return new Response(JSON.stringify(v2), {
         status: answer.status,
         statusText: answer.statusText,
-        headers: answer.headers,
+        headers,
     });
 };
 
