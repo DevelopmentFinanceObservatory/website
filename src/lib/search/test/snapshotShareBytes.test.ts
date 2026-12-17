@@ -14,6 +14,7 @@ import type { ShareRecord } from '../../chat/apisShares.ts';
 import {
     selectShareDownload,
     serveVersionDownload,
+    shareDownloadReader,
     sharedSnapshotFile,
     versionSnapshot,
 } from '../shareDownload.ts';
@@ -294,5 +295,67 @@ test('a sparse v2 snapshot serves the same edited part through either reader', a
 
         assert.equal(bytes, BYTES.csv);
         assert.equal(digest, `sha256:${sha256(bytes)}`);
+    }
+});
+
+test('a derived snapshot downloads by its version when the v1 parts omit it', async () => {
+    const api = fakeApi();
+    const captured = (await save(api)).parts[0];
+    const base = {
+        ...captured,
+        part_index: 2,
+        spec_id: 'spec_fedcba9876543210fedcba9876543210',
+        content_version: 'cv_fedcba9876543210fedcba9876543210',
+        version: 'cv_fedcba9876543210fedcba9876543210',
+        identity: { identity_version: 'spec1', shape: { kind: 'statvar_schema' } },
+    };
+    const derived = {
+        ...captured,
+        part_index: 7,
+        identity: {
+            identity_version: 2,
+            inputs: { aid: base.spec_id },
+            steps: [{ as: 'top', op: 'rank', input: 'aid', by: 'value' }],
+        },
+    };
+    const query = new URLSearchParams('part=7');
+
+    // A derived dataset has no legacy query, so the writer lists it only in version_parts.
+    for (const parts of [[], [base]]) {
+        const stored = record({
+            identity_version: 2,
+            query: 'aid to Kenya',
+            parts,
+            version_parts: [
+                ...parts.map((part) => ({ ...part, identity: { identity_version: 2 } })),
+                derived,
+            ],
+        });
+        const previous = step4.searchShareOf(stored)!;
+        const missing = selectShareDownload({ share: previous, query });
+
+        assert.equal(missing.kind, 'refused');
+        assert.equal(missing.status, 404);
+
+        const share = searchShareOf(stored)!;
+        const target = selectShareDownload({ share, query });
+
+        assert.equal(target.kind, 'snapshot');
+        for (const versions of [true, false]) {
+            const reader = shareDownloadReader({ share, target, versions });
+
+            assert.equal(reader.kind, 'version');
+            assert.equal(reader.specId, SPEC);
+            assert.equal(reader.version, CV);
+            assert.equal(reader.artifactDigest, `sha256:${sha256(BYTES.csv!)}`);
+            const answer = await serveVersionDownload({
+                base: BASE,
+                ...reader,
+                fetchImpl: api.fetchImpl,
+            });
+
+            assert.equal(answer.kind, 'redirect');
+            assert.equal(api.served(answer.location), BYTES.csv);
+        }
     }
 });
