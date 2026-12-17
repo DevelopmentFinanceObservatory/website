@@ -117,8 +117,14 @@ const contract = readJson(path.join(HERE, 'fixtures', 'contract-openapi.json')) 
 const schemas = contract.components.schemas;
 const manifest = readJson(path.join(GENERATED, 'manifest.json')) as {
     consumer: string;
+    contract_sha256: string;
+    apis_commit?: string;
+    outputs?: Record<string, string>;
     rows: ManifestRow[];
 };
+
+const sha256Of = (file: string): string =>
+    createHash('sha256').update(readFileSync(file)).digest('hex');
 
 // Formats are checked, as the generator checks them; the contract's `x-*`
 // and `discriminator` keywords are annotations Ajv need not know.
@@ -148,6 +154,28 @@ test("v2 fixtures: the manifest is the website's, and every row projected to a v
     );
 
     assert.deepEqual(files.toSorted(), manifest.rows.map((row) => row.v2).toSorted());
+});
+
+test('v2 fixtures: every generated file has the bytes the manifest records for it', () => {
+    const files = readdirSync(GENERATED).filter((name) => name !== 'manifest.json');
+
+    assert.deepEqual(Object.keys(manifest.outputs ?? {}).toSorted(), files.toSorted());
+    for (const name of files) {
+        assert.equal(
+            sha256Of(path.join(GENERATED, name)),
+            manifest.outputs?.[name],
+            `${name} changed since it was generated; rerun the generator`,
+        );
+    }
+});
+
+test('v2 fixtures: the contract copy is the one the apis commit the manifest names generated them against', () => {
+    assert.match(manifest.apis_commit ?? '', /^[0-9a-f]{40}$/);
+    assert.equal(
+        sha256Of(path.join(HERE, 'fixtures', 'contract-openapi.json')),
+        manifest.contract_sha256,
+        "contract-openapi.json is not the contract the fixtures were generated against; copy it from the manifest's apis_commit",
+    );
 });
 
 test('v2 fixtures: fixtureTypes.ts types every generated answer', () => {
