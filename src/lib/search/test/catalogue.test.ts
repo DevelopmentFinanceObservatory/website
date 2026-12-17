@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
     aidLine,
+    calloutScopeLine,
     catalogueChips,
     catalogueTiles,
     declinedExamples,
@@ -149,6 +150,17 @@ test('scopeLine without counts still says what DFO holds', () => {
         placeScopeLine(null, 'Kenya'),
         'DFO holds aid, debt and development data on Kenya.',
     );
+});
+
+test("a catalogue callout counts the place's catalogue at a place, else the whole", () => {
+    assert.equal(
+        calloutScopeLine('country/KEN', whole, {
+            ...kenya,
+            counts: { ...kenya.counts, publishers: 9, variables: 1204 },
+        }),
+        'DFO holds aid, debt and development data there, with 1,204 variables from 9 publishers.',
+    );
+    assert.equal(calloutScopeLine(null, whole, null), scopeLine(whole.counts));
 });
 
 test('declinedExamples prefers the first three filled with the confirmed country', () => {

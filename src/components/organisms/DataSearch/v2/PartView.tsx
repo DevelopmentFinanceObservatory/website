@@ -18,7 +18,7 @@ import {
 
 import Button from '@/components/atoms/Button/Button';
 import { useIsPhone } from '@/hooks/useMediaQuery';
-import { scopeLine, type SearchCatalogue } from '@/lib/search/catalogue';
+import { calloutScopeLine, type SearchCatalogue } from '@/lib/search/catalogue';
 import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
 import type { EditKind } from '@/lib/search/searchEvents';
 import type { PartAction, PreviewRows, RowPage, RunFailure } from '@/lib/search/v2/run';
@@ -703,12 +703,13 @@ const CatalogueCallout = ({
                 {catalogue.place ? 'Here is what DFO holds there' : 'Here is what DFO holds'}
             </p>
             {detail && <p className={styles.calloutText}>{detail}</p>}
-            {!catalogue.place && (
-                <p className={styles.scopeLine}>{scopeLine(whole?.counts ?? null)}</p>
-            )}
-            {pending && (
+            {pending ? (
                 <p className={styles.stepsLine} aria-live="polite">
                     Reading the catalogue…
+                </p>
+            ) : (
+                <p className={styles.scopeLine}>
+                    {calloutScopeLine(catalogue.place, whole, placeCatalogue)}
                 </p>
             )}
             {asks.length > 0 && (
