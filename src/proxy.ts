@@ -1,5 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { apisFetch } from '@/lib/apisAuth';
+import { componentPagesEnabled } from '@/lib/components/paths';
+import { legacyShareRedirect } from '@/lib/components/shareRedirect';
+import { setApisCaller } from '@/lib/proxy/caller';
+import { searchApiBase } from '@/lib/searchApi';
 import { dataPageNoindex, NOINDEX_HEADER } from '@/lib/crawl';
 import { docsCorpusSetting, docsUnconfiguredResponse } from '@/lib/docs/source/setting';
 import { isGraphExplorerPath, withRequestPath } from '@/lib/graphExplorer/signIn';
@@ -114,7 +119,35 @@ const pageResponse = (request: NextRequest) => {
  * redirect, Graph Explorer, docs or /data handling, then a `dfo_v`
  * visitor cookie when one is due (issueVisitorCookie).
  */
-export const proxy = (request: NextRequest) => {
+export const proxy = async (request: NextRequest) => {
+    const embed = request.nextUrl.pathname.startsWith('/embed/');
+
+    if (
+        componentPagesEnabled() &&
+        process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED === 'true' &&
+        /^\/(?:s|embed)\/[A-Za-z0-9]{8}$/.test(request.nextUrl.pathname)
+    ) {
+        const location = await legacyShareRedirect(
+            {
+                base: searchApiBase(),
+                fetch: apisFetch,
+                nameCaller: (headers) => setApisCaller(headers, request.headers, 'website'),
+                signal: request.signal,
+            },
+            request.nextUrl,
+            request.method,
+        );
+
+        if (location) {
+            return new NextResponse(null, {
+                status: 308,
+                headers: { Location: location, 'Cache-Control': 'private, no-store' },
+            });
+        }
+    }
+
+    if (embed) return NextResponse.next();
+
     const response = pageResponse(request);
     const cookie = issueVisitorCookie(request);
 
@@ -139,5 +172,6 @@ export const config = {
         '/data',
         '/graph-explorer',
         '/graph-explorer/:path*',
+        '/embed/:id([A-Za-z0-9]{8})',
     ],
 };

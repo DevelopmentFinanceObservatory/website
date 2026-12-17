@@ -1,0 +1,148 @@
+import '../../../lib/test/serverModules.ts';
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { registerHooks } from 'node:module';
+
+const SHARE = 'Abcd1234';
+const PAGE = 'comp_00000000000000000000000001';
+const ITEM = 'comp_00000000000000000000000002';
+const OLD_CARD = 'cmp_00000000000000000000000002';
+const APIS = 'http://127.0.0.1:29996';
+
+process.env.SEARCH_API_BASE = APIS;
+
+registerHooks({
+    resolve(specifier, context, nextResolve) {
+        return nextResolve(specifier === 'next/server' ? 'next/server.js' : specifier, context);
+    },
+});
+
+const { proxy } = await import('../../../proxy.ts');
+const { NextRequest } = await import('next/server.js');
+
+test('issued share and embed URLs redirect only to readable equivalent component pages', async (t) => {
+    let kind = 'canvas';
+    let mode = 'snapshot';
+    let legacyVersion = 'cv_a';
+    let empty = false;
+    let mapped = true;
+    let payload: object | null = null;
+    const calls: string[] = [];
+    const call = (path: string, method = 'GET') =>
+        proxy(new NextRequest(`https://developmentfinance.org${path}`, { method }));
+
+    t.mock.method(globalThis, 'fetch', async (url: string | URL, init?: RequestInit) => {
+        const { origin, pathname } = new URL(url);
+
+        assert.equal(origin, APIS);
+        assert.equal(init?.redirect, 'manual');
+        calls.push(pathname);
+
+        if (pathname === `/v2/components/${SHARE}`) {
+            return mapped
+                ? new Response(null, {
+                      status: 308,
+                      headers: { Location: `/v2/components/${PAGE}` },
+                  })
+                : new Response(null, { status: 404 });
+        }
+
+        if (pathname === `/api/presentation/shares/${SHARE}`) {
+            return Response.json({
+                id: SHARE,
+                title: 'Pinned data',
+                kind,
+                mode,
+                created_at: '2026-12-17T00:00:00Z',
+                revision: 1,
+                payload,
+                slots: [
+                    {
+                        slot: 1,
+                        card: empty
+                            ? null
+                            : {
+                                  component_id: OLD_CARD,
+                                  revision: 1,
+                                  frame: { spec_id: 'spec_a', content_version: legacyVersion },
+                              },
+                    },
+                ],
+            });
+        }
+
+        if (pathname === `/v2/components/${PAGE}`) {
+            const stamped = { published: true, revision: 1, created_at: '2026-12-17T00:00:00Z' };
+
+            return Response.json({
+                ...stamped,
+                id: PAGE,
+                kind: 'page',
+                title: 'Pinned data',
+                items: [
+                    {
+                        ...stamped,
+                        id: ITEM,
+                        kind: 'table',
+                        source: {
+                            dataset: 'spec_a',
+                            ...(mode === 'snapshot' ? { version: 'cv_a' } : {}),
+                        },
+                        drawn_on: {
+                            version: 'cv_a',
+                            ...(mode === 'live' ? { since: stamped.created_at } : {}),
+                        },
+                        payload: { rows: [{ value: 1 }] },
+                    },
+                ],
+            });
+        }
+
+        assert.equal(pathname, '/v2/datasets/spec_a/versions/cv_b');
+
+        return new Response(null, { status: 404 });
+    });
+
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
+    assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
+    assert.deepEqual(calls, []);
+
+    process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
+    for (const [surface, method] of [
+        ['s', 'GET'],
+        ['embed', 'HEAD'],
+    ]) {
+        const response = await call(`/${surface}/${SHARE}`, method);
+        assert.equal(response.status, 308);
+        assert.equal(response.headers.get('location'), `/${surface}/${PAGE}`);
+        assert.equal(response.headers.has('set-cookie'), false);
+    }
+
+    calls.length = 0;
+    assert.equal(
+        (await call(`/embed/${SHARE}?pin=historic`)).headers.get('x-middleware-next'),
+        '1',
+    );
+    assert.equal((await call(`/s/${SHARE}`, 'POST')).headers.get('x-middleware-next'), '1');
+    assert.deepEqual(calls, []);
+
+    mode = 'live';
+    assert.equal((await call(`/embed/${SHARE}`)).status, 308);
+    legacyVersion = 'cv_b';
+    assert.equal((await call(`/embed/${SHARE}`)).headers.get('x-middleware-next'), '1');
+    legacyVersion = 'cv_a';
+    empty = true;
+    assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
+    empty = false;
+    payload = { textCards: [{ id: 'note', body: 'Keep this text' }] };
+    assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
+    payload = null;
+    for (kind of ['search', 'conversation']) {
+        assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
+    }
+
+    mapped = false;
+    assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
+});
