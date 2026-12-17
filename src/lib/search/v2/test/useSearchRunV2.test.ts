@@ -661,13 +661,13 @@ const aidPart = aid.parts[0]!;
 const AID_DATASET = aidPart.status === 'definite' ? aidPart.dataset.id : '';
 const recipientToken = (aidPart.tokens ?? []).find((token) => pickerRole(token) === 'recipient');
 
-// Route 7 gives each entity option its edit; the picker posts it as given.
+// Route 7 gives an unbound entity option its `add` edit; the picker posts it as given.
 const KENYA = {
     id: 'country/KEN',
     label: 'Kenya',
     coverage: { from: 1990, to: 2023 },
     rows: 34,
-    edit: { base: AID_DATASET, set: { roles: { recipient: ['country/KEN'] } } },
+    add: { base: AID_DATASET, set: { roles: { recipient: ['country/KEN'] } } },
 };
 const UGANDA = { id: 'country/UGA', label: 'Uganda' };
 
