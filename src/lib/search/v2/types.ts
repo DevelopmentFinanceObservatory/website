@@ -632,6 +632,14 @@ export type OptionItem = {
      *  the option has no edit form. A base_year item's edit states constant
      *  prices in its currency at that base year. */
     edit?: Edit;
+    /** On an entity item (provider, recipient or place) the role does not bind:
+     *  the edit that binds the role to its members and this entity, ready to
+     *  post to route 5. Absent where route 5 refuses it. */
+    add?: Edit;
+    /** On an entity item the role binds: the edit that binds the role to its
+     *  members less this entity, ready to post to route 5. Absent where route
+     *  5 refuses it, as for a role left with no member. */
+    remove?: Edit;
     /** On a base_year item: whether it is the base year of the unit in force,
      *  which carries no edit. Absent on the items of every other role. */
     active?: boolean;
@@ -672,4 +680,7 @@ export type ConversionPrices = {
 export type OptionPage = {
     items: OptionItem[];
     next_page_token?: string;
+    /** On a page of an entity role: the edit that leaves the role unstated,
+     *  ready to post to route 5. Absent where route 5 refuses it. */
+    clear?: Edit;
 };

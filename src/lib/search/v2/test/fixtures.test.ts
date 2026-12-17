@@ -814,6 +814,8 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             rows_exact: true,
             parent: true,
             edit: true,
+            add: true,
+            remove: true,
             active: true,
             roles: true,
             current: true,
@@ -845,6 +847,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         {
             items: true,
             next_page_token: true,
+            clear: true,
         } satisfies MemberSet<OptionPage>,
     ],
 ];

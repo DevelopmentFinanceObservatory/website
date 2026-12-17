@@ -45,6 +45,7 @@ import {
     measureMenu,
     noDataCallout,
     offersUnitScope,
+    pickerClearAction,
     pickerCurrent,
     pickerOptions,
     previewTable,
@@ -751,6 +752,32 @@ test("a picker's current options are the part's names of the role, else the toke
         }),
         ['country/FRA'],
     );
+});
+
+test("an entity picker row posts route 7's add or remove as given, a slot row its edit", () => {
+    const edit = (value: string): Edit => ({ options: [value] }) as unknown as Edit;
+    const entity = [
+        { id: 'country/KEN', label: 'Kenya', remove: edit('remove'), edit: edit('pick') },
+        { id: 'country/UGA', label: 'Uganda', add: edit('add'), edit: edit('pick') },
+        { id: 'country/TZA', label: 'Tanzania', edit: edit('pick') },
+    ];
+    const actions = (role: string, current: string[]) =>
+        Object.fromEntries(
+            pickerOptions(role, entity, current).map((row) => [row.label, row.action]),
+        );
+
+    assert.deepEqual(actions('recipient', ['country/KEN']), {
+        Kenya: { kind: 'edit', edit: edit('remove') },
+        Uganda: { kind: 'edit', edit: edit('add') },
+        Tanzania: null,
+    });
+    assert.deepEqual(actions('crsPurpose', ['country/KEN']), {
+        Kenya: null,
+        Uganda: { kind: 'edit', edit: edit('pick') },
+        Tanzania: { kind: 'edit', edit: edit('pick') },
+    });
+    assert.deepEqual(pickerClearAction(edit('clear')), { kind: 'edit', edit: edit('clear') });
+    assert.equal(pickerClearAction(undefined), null);
 });
 
 test('the sentence draws each run of one segment as a block, and only its tokens', () => {

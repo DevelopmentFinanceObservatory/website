@@ -45,6 +45,7 @@ import {
     offersUnitScope,
     partLabels,
     type PickerRole,
+    pickerClearAction,
     pickerCurrent,
     pickerOptions,
     pickerRole,
@@ -157,8 +158,10 @@ const pickerFailureText = (failure: RunFailure): string =>
  * filter over the loaded options past pickerState's threshold. The option
  * the part reads now is checked and listed first. While the first page is
  * read, the answer's own scope options on the token's axis show in its
- * place. A pick posts route 5's edit that binds the role to that option; an
- * option route 7 gives no edit shows disabled and muted.
+ * place. An entity role is a multi-select: a row posts the edit route 7 gives
+ * it, `add` on an entity the role does not bind and `remove` on one it binds,
+ * and Clear posts the page's `clear` edit. Any other role's pick posts its
+ * `edit`. A row or Clear route 7 gives no edit shows disabled and muted.
  */
 const RolePicker = ({
     part,
@@ -190,6 +193,7 @@ const RolePicker = ({
     );
     const showFilter = shouldShowOptionFilter(rows.length);
     const shown = showFilter ? filterOptionsByQuery(rows, filter, (row) => row.label) : rows;
+    const clearAction = pickerClearAction(picker.clear);
 
     return (
         <SlotMenu
@@ -218,6 +222,17 @@ const RolePicker = ({
             )}
             {picker.phase === 'ready' && rows.length === 0 && !picker.next && (
                 <p className={styles.slotNote}>No {plural} are available for this dataset.</p>
+            )}
+            {picker.phase === 'ready' && isEntityRole(role) && (
+                <DropdownMenu.Item
+                    asChild
+                    disabled={!clearAction}
+                    onSelect={() => {
+                        if (clearAction) onAct(clearAction, 'slot');
+                    }}
+                >
+                    <OptionRow muted={!clearAction}>Clear {plural}</OptionRow>
+                </DropdownMenu.Item>
             )}
             {picker.phase === 'ready' && rows.length > 0 && (
                 <>

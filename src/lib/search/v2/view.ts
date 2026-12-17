@@ -494,6 +494,25 @@ export const partLabels = (part: Part): Map<NodeId, string> =>
         ),
     );
 
+/** The edit a row posts, as route 7 gives it. An entity row toggles its
+ *  entity: route 7 offers `add` on an entity the role does not bind and
+ *  `remove` on one it binds. Any other row picks its option with `edit`,
+ *  null on the option the part reads now. */
+const optionAction = (
+    role: PickerRole,
+    item: OptionItem,
+    isCurrent: boolean,
+): ViewAction | null => {
+    const edit = isEntityRole(role) ? (item.add ?? item.remove) : isCurrent ? undefined : item.edit;
+
+    return edit ? { kind: 'edit', edit } : null;
+};
+
+/** The action that leaves an entity role unstated: the page's `clear` edit,
+ *  null where route 7 gives none. */
+export const pickerClearAction = (clear: Edit | null | undefined): ViewAction | null =>
+    clear ? { kind: 'edit', edit: clear } : null;
+
 /** Route 7's items for `role` as picker rows, the options the part reads now
  *  (`current`) first. A row's parent is named by the label route 7 gives it
  *  among `items`, else by `labels` (the part's own names). */
@@ -508,8 +527,7 @@ export const pickerOptions = (
     return items
         .map((item): PickerOption => {
             const isCurrent = current.includes(item.id);
-            const action: ViewAction | null =
-                isCurrent || !item.edit ? null : { kind: 'edit', edit: item.edit };
+            const action = optionAction(role, item, isCurrent);
             const parentLabel = item.parent ? known.get(item.parent) : undefined;
 
             return {

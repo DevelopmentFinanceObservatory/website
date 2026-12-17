@@ -80,11 +80,14 @@ const isOptionPage = (value: unknown): value is OptionPage =>
             isRecord(item) &&
             typeof item.id === 'string' &&
             typeof item.label === 'string' &&
+            (item.add === undefined || isRecord(item.add)) &&
+            (item.remove === undefined || isRecord(item.remove)) &&
             (item.active === undefined || typeof item.active === 'boolean') &&
             (item.roles === undefined || Array.isArray(item.roles)) &&
             (item.current === undefined || isConversionPrices(item.current)) &&
             (item.constant === undefined || isConversionPrices(item.constant)),
     ) &&
+    (value.clear === undefined || isRecord(value.clear)) &&
     (value.next_page_token === undefined || typeof value.next_page_token === 'string');
 
 const isRowPage = (value: unknown): value is RowPage =>

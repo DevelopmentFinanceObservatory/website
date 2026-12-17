@@ -21,7 +21,7 @@ import { useCallback, useRef, useState } from 'react';
 
 import type { OptionsRead } from './datasets.ts';
 import type { RunFailure } from './run.ts';
-import type { OptionItem, OptionPage, SpecId } from './types.ts';
+import type { Edit, OptionItem, OptionPage, SpecId } from './types.ts';
 import { failureOf } from './useSearchRunV2.ts';
 
 export type ReadOptions = (
@@ -34,6 +34,8 @@ export type ReadOptions = (
 export type OptionPickerState = {
     phase: 'idle' | 'loading' | 'ready' | 'failed';
     items: OptionItem[];
+    /** the first page's `clear` edit, which leaves an entity role unstated */
+    clear: Edit | null;
     /** the next page's token, null on the last page */
     next: string | null;
     loadingMore: boolean;
@@ -48,6 +50,7 @@ type Held = OptionPickerState & { key: string };
 const IDLE: OptionPickerState = {
     phase: 'idle',
     items: [],
+    clear: null,
     next: null,
     loadingMore: false,
     failure: null,
@@ -111,6 +114,7 @@ export const useOptionPicker = ({
                     ...prev,
                     phase: 'ready',
                     items: page.items,
+                    clear: page.clear ?? null,
                     next: page.next_page_token ?? null,
                     failure: null,
                     cut: !complete,
