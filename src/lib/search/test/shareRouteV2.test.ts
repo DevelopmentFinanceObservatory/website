@@ -40,6 +40,11 @@ const STUBS: Record<string, string> = {
     '@/lib/search/searchShare': `
         export const createSearchShare = async () => ({ id: 'v1' });
         export const createSearchVersionShare = async (_headers, _user, request) => {
+            if (request.query === 'refused on route 8') {
+                throw Object.assign(new Error('The version request answered 422'), {
+                    code: 'too_many_rows',
+                });
+            }
             globalThis.shareRouteCreated.push(request);
             return { id: 'v2' };
         };`,
@@ -103,18 +108,21 @@ afterEach(() => {
     set('V2_VERSIONS_ENABLED', saved.versions);
 });
 
+const shareBody = (query = 'aid to Chad') =>
+    JSON.stringify({
+        kind: 'search',
+        identity_version: 2,
+        mode: 'snapshot',
+        query,
+        parts: [{ partIndex: 0, dataset: 'spec_0123456789abcdef', question: 'aid' }],
+    });
+
 const share = () =>
     POST(
         new Request('https://site/api/share', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                kind: 'search',
-                identity_version: 2,
-                mode: 'snapshot',
-                query: 'aid to Chad',
-                parts: [{ partIndex: 0, dataset: 'spec_0123456789abcdef', question: 'aid' }],
-            }),
+            body: shareBody(),
         }),
     );
 
@@ -151,4 +159,17 @@ test('with both on, a v2 share is stored by its datasets', async () => {
             ],
         },
     ]);
+});
+
+test("a route 8 refusal in the share's retry reaches the share box as its upstream_code", async () => {
+    set('V2_VERSIONS_ENABLED', 'true');
+    set('V2_SEARCH_ENABLED', 'true');
+
+    const { postVersionShare } = await import('../v2/versionOpen.ts');
+    const result = await postVersionShare(
+        JSON.parse(shareBody('refused on route 8')),
+        (url, init) => POST(new Request(`https://site${url}`, init)),
+    );
+
+    assert.deepEqual(result, { refused: 'too_many_rows' });
 });
