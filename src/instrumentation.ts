@@ -77,7 +77,7 @@ export async function register(): Promise<void> {
         // load holds the event loop for seconds and a timer that fires
         // meanwhile would abort an answer that has arrived. A read that fails
         // or times out logs cms_copy_read_failed and leaves the instance on
-        // the copy it started from, and the first request a minute after the
+        // the copy it started from, and the first render a minute after the
         // read started reads again.
         cmsRead = startCmsCopy(DOCS_LOAD_WAIT_MS);
     } catch (error) {
