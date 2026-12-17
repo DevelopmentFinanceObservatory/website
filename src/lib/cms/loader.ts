@@ -5,7 +5,7 @@
  * starts from the copy file `CMS_COPY_FILE` names, else from the snapshot
  * `pnpm build` wrote, or under `next dev` from the copy file in the
  * repository (`startingFile` in setting.ts), and with
- * SANITY_PROJECT_ID set a request that finds it older than a minute starts
+ * SANITY_PROJECT_ID set a render that finds it older than a minute starts
  * one read of Sanity beside it. A page takes the copy as it stands and never
  * waits on Sanity. The root layout's revalidate period renders a prerendered
  * page again from the copy once a minute while the page is visited.

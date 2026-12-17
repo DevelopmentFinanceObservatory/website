@@ -19,8 +19,9 @@ import type { CmsConfig } from './setting.ts';
  * passed its reader (`readDocument` in content.ts). Pages take the copy as it
  * is and never wait on Sanity.
  *
- * A request that finds the last read older than the read interval starts one
- * read of Sanity beside it, and requests that arrive while it runs share it.
+ * A render that finds the last read older than the read interval (`current`),
+ * or a call to the status route (`refresh`), starts one read of Sanity beside
+ * it, and those that come while it runs share it.
  * The read runs inside a request because Cloud Run throttles the CPU between
  * requests, so a timer cannot be trusted to fire (the docs pointer,
  * src/lib/docs/source/pointer.ts, works the same way).

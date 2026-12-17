@@ -206,7 +206,7 @@ These are choices and risks Ode owns. Each states what is proposed and how it is
 - **How fresh the site is.** [How fresh the site is][] derives the bounds from the periods and gives the figures measured on a production build. The dev deployment measures them again ([Acceptance tests][]).
 - **Who pays for the 60-second period.** The running service does. An instance renders a page again at most once a minute while the page is visited, and reads Sanity at most once a minute. The build reads Sanity once.
 - **Long headlines.** The hero keeps its two-line limit. Its panel has a fixed height on desktop, and a third row of headline is cut off at the top. A hero whose panel grows is a design change outside this work.
-- **The link preview.** The tagline is also written in the link-preview image (`src/app/opengraph-image.tsx`) and its alternative text (`SITE_CARD` in `src/lib/site.ts`), and the root layout's default description restates the introduction, all three in code. In the full build they read the hero copy, so that a link preview cannot disagree with the page.
+- **The link preview.** The tagline is also written in the link-preview image (`src/app/opengraph-image.tsx`) and its alternative text (`SITE_CARD` in `src/lib/site.ts`), both in code, and the default description in the site settings restates the introduction. In the full build they read the hero copy, so that a link preview cannot disagree with the page.
 - **Typed paths.** In the spike an editor types the path of an internal link, and a path that names no page leads to the 404 page. The full build offers the site's routes as a list in the Studio.
 - **Interface microcopy.** On the Studio, Library, Data, Sources, and Roadmap pages, the headings, introductions, and explanatory text are in Sanity. Placeholders, empty states, the labels of the tools' controls, and error messages stay in code. They change with the behaviour they describe, so they are outside the CMS.
 - **History.** Growth keeps 90 days of a document's history, and the Studio restores a version from it. That is enough for copy. A policy page carries its own last-updated date.
@@ -250,7 +250,7 @@ Three documents exist once each in the dataset, and the site reads them by fixed
 The code:
 
 - `src/lib/cms/content.ts` holds the limits, the query, and one reader per document (`readDocument`), which returns the document's copy or refuses the whole document, naming the first field that fails and why. Each module has one reader (`hero`, `seo`). `src/lib/cms/test/fixtures/copy.ndjson` is the copy file: a version of each document that passes.
-- `src/lib/cms/copy.ts` holds the copy in memory (`createCmsCopy`): for each document, the last version that passed and its `_rev`. A request that finds the copy older than 60 seconds starts one read, with a 3 s timeout, which requests that arrive meanwhile share. The read goes through `node:https`, because it starts inside the render that finds the copy due, and Next's `fetch` turns a prerender or a background revalidation dynamic for a request it may not cache.
+- `src/lib/cms/copy.ts` holds the copy in memory (`createCmsCopy`): for each document, the last version that passed and its `_rev`. A render that finds the copy older than 60 seconds starts one read, with a 3 s timeout, which renders that start meanwhile share. The read goes through `node:https`, because it starts inside the render that finds the copy due, and Next's `fetch` turns a prerender or a background revalidation dynamic for a request it may not cache.
 - `src/lib/cms/setting.ts` says where the copy comes from: Sanity when `SANITY_PROJECT_ID` is set, else the copy file `CMS_COPY_FILE` names, else nowhere.
 - `pnpm build` runs `scripts/cms-snapshot.ts` before `next build`. It writes `.cms-snapshot/copy.ndjson` from Sanity or the copy file (`snapshotOf` in `src/lib/cms/snapshot.ts`), each document as read with its `_rev`, and fails with no setting, on a failed read, and on a document that is missing or refused. The image carries the snapshot beside `server.js`, and the deploy passes `SANITY_PROJECT_ID` and `SANITY_DATASET` as build args.
 - `src/lib/cms/loader.ts` keeps one copy per process on `globalThis`, started from the copy file `CMS_COPY_FILE` names, else from the snapshot, and hands pages a `SiteCopy` (`loadSiteCopy`). `next build` renders from the snapshot and asks Sanity nothing.
@@ -262,16 +262,16 @@ The code:
 
 ### What the full build changes
 
-| Part                       | Spike                                                          | Full build                                                                                        |
-| -------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Copy when a check fails    | The field's default from the code                              | The last version of the document that passed                                                      |
-| Copy before the first read | The built-in defaults                                          | The snapshot in the image, and a read in `register()` before traffic                              |
-| Refresh                    | Webhook, `unstable_cache` with the `cms` tag, and `expireTime` | A read at most once a minute, started by a request, and a revalidate period of 60 s on the layout |
-| Talking to Sanity          | `loader.ts` and `webhook.ts`                                   | `src/lib/cms/` alone, through `loader.ts`, which returns `SiteCopy`                               |
-| CI and local copy          | The defaults in `content.ts`                                   | `CMS_COPY_FILE`, the copy file in the repository                                                  |
-| Seeding a dataset          | `scripts/cms-seed.ts` prints the defaults                      | `sanity dataset import` of the copy file                                                          |
-| Status                     | None                                                           | `GET /api/cms/copy`                                                                               |
-| Preview                    | None                                                           | Draft mode and the Presentation tool                                                              |
+| Part                       | Spike                                                          | Full build                                                                                       |
+| -------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Copy when a check fails    | The field's default from the code                              | The last version of the document that passed                                                     |
+| Copy before the first read | The built-in defaults                                          | The snapshot in the image, and a read in `register()` before traffic                             |
+| Refresh                    | Webhook, `unstable_cache` with the `cms` tag, and `expireTime` | A read at most once a minute, started by a render, and a revalidate period of 60 s on the layout |
+| Talking to Sanity          | `loader.ts` and `webhook.ts`                                   | `src/lib/cms/` alone, through `loader.ts`, which returns `SiteCopy`                              |
+| CI and local copy          | The defaults in `content.ts`                                   | `CMS_COPY_FILE`, the copy file in the repository                                                 |
+| Seeding a dataset          | `scripts/cms-seed.ts` prints the defaults                      | `sanity dataset import` of the copy file                                                         |
+| Status                     | None                                                           | `GET /api/cms/copy`                                                                              |
+| Preview                    | None                                                           | Draft mode and the Presentation tool                                                             |
 
 `content.ts` keeps the limits, the address checks, and the readers, which refuse a document in place of falling back.
 
@@ -280,7 +280,7 @@ The code:
 [Who talks to what][] draws the parts.
 
 - **What.** One GROQ query returns every document the site reads, with `perspective=published`. Each document goes through its reader, and a document that passes replaces its earlier version in memory.
-- **When.** Once in `pnpm build`, once in `register()` at startup, and then when a request finds the copy older than 60 seconds. One read runs at a time on an instance, with a 3-second timeout, or 8 seconds at startup.
+- **When.** Once in `pnpm build`, once in `register()` at startup, and then when a render or a call to `GET /api/cms/copy` finds the copy older than 60 seconds. One read runs at a time on an instance, with a 3-second timeout, or 8 seconds at startup.
 - **Pages.** A page renders from the copy in memory with no request to Sanity. A prerendered page renders again once a minute while it is visited.
 - **Which host.** The read goes to the live API (`<project>.api.sanity.io`), which answers with the document as last published.
 
@@ -438,7 +438,7 @@ What can be checked on one machine:
 
 - `node --test src/lib/cms/test/*.test.ts` covers the readers' refusals, the copy file, and the copy in memory: the 60-second interval, one read shared by the requests that find it due, the timeout, a failed read, a refused document, and the status route's answers.
 - `node scripts/cms-copy.ts <id> development` writes the copy file from the dataset and stops on a document that fails its reader.
-- With the site running, `curl -i localhost:3000/api/cms/copy` answers 200 with `"source": "sanity"`, and 503 with the document, field, and reason while a published document is refused.
+- With the site running, `curl -i localhost:3000/api/cms/copy` answers 200 with `"source":"sanity"`, and 503 with the document, field, and reason while a published document is refused.
 - With the site running, the server logs `cms_copy_loaded` for the three documents at startup, since the copy file carries no revisions. An edit published in the Studio shows on the second request made more than a minute after the last read, since `next dev` renders every page on each request.
 - Without `SANITY_PROJECT_ID`, `just dev` serves the copy file and logs no `cms_copy_*` line, and a production build serves its snapshot.
 - The standalone server of a production build (`node .next/standalone/server.js`, set up as `AGENTS.md` describes, without `CMS_COPY_FILE`) started with `SANITY_DATASET` set to a dataset that does not exist logs `cms_copy_read_failed` at startup and serves its snapshot. With `.next/standalone/.cms-snapshot/copy.ndjson` removed, it answers every request with 500 and logs an error naming the missing file.
