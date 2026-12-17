@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { decodeSearchState } from '../permalink.ts';
 import { shareDownloadReader } from '../shareDownload.ts';
 import { fixtures } from './fixtures/index.ts';
 import { type Decide, GOLDEN_FIXTURES, produce } from './switchOffGoldens.ts';
@@ -53,7 +54,17 @@ for (const searchV2 of ['', 'true']) {
             const produced = await produce(fixtures, decide);
 
             for (const name of GOLDEN_FIXTURES) {
-                assert.deepEqual(produced[name], golden[name], name);
+                // A permalink is deflated, and zlib's bytes differ between
+                // Node releases, so it is compared by what it decodes to.
+                const { permalink: got, ...rest } = produced[name] as { permalink: string };
+                const { permalink: want, ...wanted } = golden[name];
+
+                assert.deepEqual(rest, wanted, name);
+                assert.deepEqual(
+                    await decodeSearchState(got),
+                    await decodeSearchState(want),
+                    `${name} permalink`,
+                );
             }
         } finally {
             delete process.env.V2_SEARCH_ENABLED;
