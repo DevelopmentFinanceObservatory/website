@@ -365,6 +365,15 @@ export type AlternativeAlternate = {
  *  has (`held`). */
 export type SettledBy = 'asked' | 'carried' | 'assumed' | 'held';
 
+/** The unit a unit scope option names, in its `params`: constant prices
+ *  carry their base year, current prices none. */
+export type ScopeUnitParams = {
+    currency: string;
+    prices: 'current' | 'constant';
+    base_year?: number;
+    noun: string;
+};
+
 export type AlternativeScope = {
     relation: 'scope';
     axis: string;
@@ -380,8 +389,8 @@ export type AlternativeScope = {
     concept?: string;
     available?: boolean;
     reason?: string;
-    /** The reason's parameters. */
-    params?: Record<string, string>;
+    /** The reason's parameters: words, and on a unit option its unit. */
+    params?: { unit?: ScopeUnitParams } & Record<string, string | ScopeUnitParams>;
     /** The years a partial option covers, as closed `[first, last]` spans;
      *  absent when it covers every year the part asks for, or none. */
     years?: [number, number][];
@@ -399,9 +408,7 @@ export type AlternativeEdit = {
     relation: 'edit';
     label: string;
     node?: NodeId;
-    edit?: Edit;
-    ask?: AnswerRequest;
-};
+} & ({ edit: Edit; ask?: AnswerRequest } | { edit?: Edit; ask: AnswerRequest });
 
 export type Alternative =
     | AlternativeMeasure
@@ -511,18 +518,14 @@ export type Answer = {
  *  up (not both). */
 export type AnswerEntityRequest = {
     text: string;
-    node?: NodeId;
-    name?: string;
     role?: 'provider' | 'recipient' | 'place' | 'creditor' | 'debtor';
     members?: boolean;
-};
+} & ({ node?: NodeId; name?: never } | { node?: never; name?: string });
 
-/** A source a parts body names, by text or node. */
+/** A source a parts body names, by text, node or both. */
 export type AnswerSourceRequest = {
-    text?: string;
-    node?: NodeId;
     exclude?: boolean;
-};
+} & ({ text: string; node?: NodeId } | { text?: string; node: NodeId });
 
 export type AnswerPartRequest = {
     text: string;
@@ -575,8 +578,15 @@ export type AnswerBaseRequest = {
     skip_cache?: boolean;
 };
 
-/** Route 4's request body. */
-export type AnswerRequest = AnswerQuestionRequest | AnswerPartsRequest | AnswerBaseRequest;
+/** `T` with each member of `Others` that `T` lacks typed as absent, so a
+ *  union of such bodies accepts no mix of them. */
+type Only<T, Others> = T & { [K in Exclude<keyof Others, keyof T>]?: never };
+
+/** Route 4's request body: exactly one of a question, parts and a base. */
+export type AnswerRequest =
+    | Only<AnswerQuestionRequest, AnswerPartsRequest & AnswerBaseRequest>
+    | Only<AnswerPartsRequest, AnswerQuestionRequest & AnswerBaseRequest>
+    | Only<AnswerBaseRequest, AnswerQuestionRequest & AnswerPartsRequest>;
 
 /** An RFC 9457 problem, as a non-2xx body or the stream's `error` event. */
 export type Problem = {

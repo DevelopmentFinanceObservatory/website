@@ -142,7 +142,7 @@ const DataSearchV2 = ({
 
     // An ask with a question of its own puts that question in the URL.
     const act = (index: number, action: ViewAction, editKind: EditKind) => {
-        if (action.kind === 'ask' && 'question' in action.request) {
+        if (action.kind === 'ask' && action.request.question !== undefined) {
             writeQuery(action.request.question);
         }
 

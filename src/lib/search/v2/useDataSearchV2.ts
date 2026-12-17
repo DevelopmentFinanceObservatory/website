@@ -256,7 +256,7 @@ export const useDataSearchV2 = ({
     const ask = useCallback(
         (request: AnswerRequest) => {
             setStayed(null);
-            startBase('question' in request ? request.question : query, 'refine');
+            startBase(request.question ?? query, 'refine');
             run.ask(request);
         },
         [run, startBase, query],

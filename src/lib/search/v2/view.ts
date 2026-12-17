@@ -80,8 +80,8 @@ export type ViewEntry = {
 /** The text an ask asks: the question, the base dataset, or each part's
  *  text with the nodes its entities name, sorted. */
 export const askKey = (request: AnswerRequest): string => {
-    if ('question' in request) return request.question;
-    if ('base' in request) return request.base;
+    if (request.question !== undefined) return request.question;
+    if (request.base !== undefined) return request.base;
 
     return request.parts
         .map((part) => {

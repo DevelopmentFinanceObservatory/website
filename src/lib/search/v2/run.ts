@@ -337,7 +337,7 @@ export const isEdited = (state: RunState): boolean => Object.keys(state.answered
  * parts, asks for a new answer.
  */
 export const askChangesPart = (request: AnswerRequest): boolean =>
-    'base' in request || ('parts' in request && request.parts.length === 1);
+    request.base !== undefined || request.parts?.length === 1;
 
 /** The datasets of the definite parts among `parts`, each once, in order. */
 export const definiteDatasets = (parts: readonly Part[]): SpecId[] => [

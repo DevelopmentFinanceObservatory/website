@@ -104,9 +104,9 @@ const isAbort = (error: unknown): boolean => error instanceof Error && error.nam
 
 /** What a request asks, for a message: its base dataset, or its words. */
 const askKeyOf = (request: AnswerRequest): string =>
-    'base' in request
+    request.base !== undefined
         ? request.base
-        : 'question' in request
+        : request.question !== undefined
           ? request.question
           : request.parts.map((part) => part.text).join('; ');
 

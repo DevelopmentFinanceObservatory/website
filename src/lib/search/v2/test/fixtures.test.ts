@@ -25,6 +25,7 @@ import type {
     AnswerPartRequest,
     AnswerPartsRequest,
     AnswerQuestionRequest,
+    AnswerRequest,
     AnswerSourceRequest,
     AnswerStatus,
     AnswerStep,
@@ -1151,5 +1152,58 @@ test('recorded slot journey: every request and response passes its contract sche
         }
         const validate = validator(response);
         assert.ok(validate(exchange.response), `${name} response: ${errorsOf(validate)}`);
+    }
+});
+
+// `pnpm typecheck` checks this test: each @ts-expect-error fails the build if
+// the hand-written types stop refusing a body the contract refuses.
+test('the request and alternative types refuse the bodies the contract refuses', () => {
+    const SPEC = 'spec_c1dec554843efb3e7b51d23ed9edd644';
+    // @ts-expect-error -- a body is a question, parts or a base, never two
+    const questionWithParts: AnswerRequest = { question: 'q', parts: [{ text: 'aid' }] };
+    // @ts-expect-error -- only a question takes route
+    const baseWithRoute: AnswerRequest = { base: SPEC, route: true };
+    // @ts-expect-error -- an entity names a node or a name to look up, not both
+    const both: AnswerEntityRequest = { text: 'Kenya', node: 'country/KEN', name: 'Kenya' };
+    // @ts-expect-error -- a source needs its text or its node
+    const neither: AnswerSourceRequest = { exclude: true };
+    // @ts-expect-error -- an edit alternative carries an edit, an ask or both
+    const bare: AlternativeEdit = { relation: 'edit', label: 'Euros' };
+    const parts = (entity: object, source: object) => ({
+        parts: [{ text: 'aid', entities: [entity], sources: [source] }],
+    });
+    const refused: [string, string, unknown][] = [
+        ['AnswerRequest', 'question with parts', questionWithParts],
+        ['AnswerRequest', 'base with route', baseWithRoute],
+        ['AnswerRequest', 'entity with node and name', parts(both, { text: 'OECD' })],
+        ['AnswerRequest', 'source with neither', parts({ text: 'Kenya' }, neither)],
+        ['AlternativeEdit', 'edit with neither', bare],
+    ];
+
+    const accepted: [string, string, unknown][] = [
+        ['AnswerRequest', 'question', { question: 'q' }],
+        ['AnswerRequest', 'base', { base: SPEC }],
+        [
+            'AnswerRequest',
+            'entity by node',
+            parts({ text: 'Kenya', node: 'country/KEN' }, { text: 'OECD' }),
+        ],
+        [
+            'AnswerRequest',
+            'source by node',
+            parts({ text: 'Kenya' }, { node: 'dc/s/OECD', exclude: true }),
+        ],
+        [
+            'AlternativeEdit',
+            'edit with an ask',
+            { relation: 'edit', label: 'Euros', ask: { question: 'q' } },
+        ],
+    ];
+
+    for (const [schema, name, body] of accepted) {
+        assert.equal(validator(schema)(body), true, name);
+    }
+    for (const [schema, name, body] of refused) {
+        assert.equal(validator(schema)(body), false, name);
     }
 });
