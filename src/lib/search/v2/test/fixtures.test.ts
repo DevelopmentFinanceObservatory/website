@@ -846,6 +846,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         schemas.OptionPage,
         {
             items: true,
+            partial: true,
             next_page_token: true,
             clear: true,
         } satisfies MemberSet<OptionPage>,

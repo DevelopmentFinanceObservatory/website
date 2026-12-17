@@ -679,6 +679,11 @@ export type ConversionPrices = {
 /** A page of route 7's options; `next_page_token` names the next page. */
 export type OptionPage = {
     items: OptionItem[];
+    /** True when a read behind the listing was cut, on every page of that
+     *  listing, or when the edit check of an item on this page went
+     *  unanswered. The page answers `no-store`, a reread can list other
+     *  items, and an item without an `edit` has none to offer. */
+    partial: boolean;
     next_page_token?: string;
     /** On a page of an entity role: the edit that leaves the role unstated,
      *  ready to post to route 5. Absent where route 5 refuses it. */
