@@ -374,8 +374,10 @@ export type VersionSharePart = {
 };
 
 /** The parts a v2 answer's share names: each definite part on screen, by
- *  its dataset id and the version its preview was drawn from, which a
- *  snapshot keeps. A part whose preview is not ready names no version. */
+ *  the version its preview was drawn from, which a snapshot keeps, and the
+ *  dataset that version's facts name, which for a mapped id is the id it
+ *  maps to. A part whose preview is not ready names its own dataset and no
+ *  version. */
 export const sharedVersionParts = (
     parts: readonly ShownPart[],
     previews: Readonly<Record<string, PreviewRows>>,
@@ -384,13 +386,14 @@ export const sharedVersionParts = (
         if (part.status !== 'definite') return [];
 
         const preview = previews[part.dataset.id];
+        const ready = preview?.phase === 'ready' ? preview : null;
 
         return [
             {
                 partIndex: index,
-                dataset: part.dataset.id,
+                dataset: ready?.dataset ?? part.dataset.id,
                 question: part.question ?? null,
-                version: preview?.phase === 'ready' ? preview.version : null,
+                version: ready?.version ?? null,
             },
         ];
     });

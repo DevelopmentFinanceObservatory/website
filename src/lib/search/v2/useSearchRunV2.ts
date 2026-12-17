@@ -447,6 +447,7 @@ export const useSearchRunV2 = ({
 
                         if (read.state === 'succeeded') {
                             version = read.version;
+                            rowsOf = read.dataset ?? rowsOf;
                         } else {
                             wait = read.retryAfterMs;
                         }
@@ -459,7 +460,13 @@ export const useSearchRunV2 = ({
                     signal: within(PREVIEW_DEADLINE_MS),
                 });
 
-                send({ type: 'previewReady', dataset, version: version!, rows });
+                send({
+                    type: 'previewReady',
+                    dataset,
+                    version: version!,
+                    versionDataset: rowsOf,
+                    rows,
+                });
             })().catch((error: unknown) => {
                 // A read from a run already replaced leaves the current
                 // run's previews alone.

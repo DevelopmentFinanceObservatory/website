@@ -45,6 +45,7 @@ let useSearchRunV2: typeof UseSearchRunV2;
 let useOptionPicker: typeof UseOptionPicker;
 let failureOf: typeof FailureOf;
 let DatasetsRequestError: typeof DatasetsRequestErrorClass;
+let PREVIEW_RETRY_MS: number;
 let renderHook: typeof RenderHook;
 
 before(async () => {
@@ -57,7 +58,7 @@ before(async () => {
             contents: [
                 "export { failureOf, useSearchRunV2 } from './src/lib/search/v2/useSearchRunV2.ts';",
                 "export { useOptionPicker } from './src/lib/search/v2/useOptionPicker.ts';",
-                "export { DatasetsRequestError } from './src/lib/search/v2/datasets.ts';",
+                "export { DatasetsRequestError, PREVIEW_RETRY_MS } from './src/lib/search/v2/datasets.ts';",
                 "export { renderHook } from './src/lib/studio/test/hookRuntime.ts';",
             ].join('\n'),
             resolveDir: REPO,
@@ -72,8 +73,14 @@ before(async () => {
         logLevel: 'error',
     });
 
-    ({ useSearchRunV2, useOptionPicker, failureOf, DatasetsRequestError, renderHook } =
-        await import(pathToFileURL(file).href));
+    ({
+        useSearchRunV2,
+        useOptionPicker,
+        failureOf,
+        DatasetsRequestError,
+        PREVIEW_RETRY_MS,
+        renderHook,
+    } = await import(pathToFileURL(file).href));
 });
 
 after(async () => {
@@ -297,7 +304,7 @@ test("an answer reads no rows; preview reads a dataset's rows once, when asked",
     await hook.settle();
 
     const preview = hook.result().previews[id];
-    assert.deepEqual(preview, { phase: 'ready', version: VERSION, rows: ROWS });
+    assert.deepEqual(preview, { phase: 'ready', version: VERSION, dataset: id, rows: ROWS });
     // The table PartView shows under the preview value.
     assert.ok(preview?.phase === 'ready');
     assert.deepEqual(previewTable(preview.rows), {
@@ -327,8 +334,10 @@ const pending = (retryAfter: string) =>
         },
     });
 
-test('a preview whose version is building waits the Retry-After, then follows the job to its rows', async () => {
+test('a preview whose version is building waits the Retry-After, then follows the job to the rows of the dataset its result names', async () => {
     const id = 'spec_0123456789abcdef0123456789abcdef';
+    // Route 8 maps the id: the job's result names the version under another dataset.
+    const mapped = 'spec_fedcba9876543210fedcba9876543210';
     let reads = 0;
     const sent = scriptFetch((request) => {
         if (isVersionRequest(request)) return pending('1');
@@ -338,13 +347,21 @@ test('a preview whose version is building waits the Retry-After, then follows th
                 ? new Response(JSON.stringify({ id: 'job_1', status: 'running' }), {
                       headers: { 'content-type': 'application/json', 'retry-after': '0' },
                   })
-                : json({ id: 'job_1', status: 'succeeded', result: { version: VERSION } });
+                : json({
+                      id: 'job_1',
+                      status: 'succeeded',
+                      result: {
+                          version: VERSION,
+                          href: `/v2/datasets/${mapped}/versions/${VERSION}`,
+                      },
+                  });
         }
         const response = versionPath(request);
         assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
         return response;
     });
     const hook = renderHook(() => useSearchRunV2());
+    const methods = () => sent.map((request) => request.method);
 
     mock.timers.enable({ apis: ['setTimeout'] });
     hook.result().preview(id);
@@ -352,22 +369,31 @@ test('a preview whose version is building waits the Retry-After, then follows th
     // Retry-After: 1 holds the first job read back.
     mock.timers.tick(999);
     await hook.settle();
-    assert.deepEqual(
-        sent.map((request) => request.method),
-        ['POST'],
-    );
+    assert.deepEqual(methods(), ['POST']);
+    mock.timers.tick(1);
+    await hook.settle();
+    assert.deepEqual(methods(), ['POST', 'GET']);
+    // Retry-After: 0 still waits PREVIEW_RETRY_MS before the next job read.
+    mock.timers.tick(PREVIEW_RETRY_MS - 1);
+    await hook.settle();
+    assert.deepEqual(methods(), ['POST', 'GET']);
     mock.timers.tick(1);
     await hook.settle();
     mock.timers.reset();
 
-    assert.deepEqual(hook.result().previews[id], { phase: 'ready', version: VERSION, rows: ROWS });
+    assert.deepEqual(hook.result().previews[id], {
+        phase: 'ready',
+        version: VERSION,
+        dataset: mapped,
+        rows: ROWS,
+    });
     assert.deepEqual(
         sent.map((request) => `${request.method} ${request.url.pathname}`),
         [
             `POST /v2/datasets/${id}/versions`,
             `GET ${JOB}`,
             `GET ${JOB}`,
-            `GET /v2/datasets/${id}/versions/${VERSION}/data`,
+            `GET /v2/datasets/${mapped}/versions/${VERSION}/data`,
         ],
     );
     hook.unmount();
@@ -391,9 +417,13 @@ test('a preview asked again while its job is pending joins the job and posts no 
     });
     const hook = renderHook(() => useSearchRunV2());
 
+    mock.timers.enable({ apis: ['setTimeout'] });
     hook.result().preview(id);
     hook.result().preview(id);
     await hook.settle();
+    mock.timers.tick(PREVIEW_RETRY_MS);
+    await hook.settle();
+    mock.timers.reset();
     assert.equal(hook.result().previews[id]?.phase, 'failed');
 
     hook.result().preview(id);
@@ -424,8 +454,12 @@ test('a preview whose job failed is asked of route 8 again', async () => {
     });
     const hook = renderHook(() => useSearchRunV2());
 
+    mock.timers.enable({ apis: ['setTimeout'] });
     hook.result().preview(id);
     await hook.settle();
+    mock.timers.tick(PREVIEW_RETRY_MS);
+    await hook.settle();
+    mock.timers.reset();
     assert.equal(hook.result().previews[id]?.phase, 'failed');
 
     hook.result().preview(id);
@@ -481,7 +515,12 @@ test('a part action at an index leaves a preview in flight to finish', async () 
 
     version.release(json({ id: VERSION, dataset: id, files: {} }));
     await hook.settle();
-    assert.deepEqual(hook.result().previews[id], { phase: 'ready', version: VERSION, rows: ROWS });
+    assert.deepEqual(hook.result().previews[id], {
+        phase: 'ready',
+        version: VERSION,
+        dataset: id,
+        rows: ROWS,
+    });
     hook.unmount();
 });
 

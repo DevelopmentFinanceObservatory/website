@@ -241,11 +241,12 @@ export const PREVIEW_RETRY_MS = 1000;
 /** The longest wait a `Retry-After` can ask of a preview, in ms. */
 const PREVIEW_RETRY_CAP_MS = 30_000;
 
-/** The wait a `Retry-After` value of whole seconds names, in ms, within
- *  the cap; PREVIEW_RETRY_MS where it names none. */
+/** The wait a `Retry-After` value of whole seconds names, in ms, between
+ *  PREVIEW_RETRY_MS and the cap; PREVIEW_RETRY_MS where it names none, so
+ *  `Retry-After: 0` cannot read a job back to back. */
 export const retryWaitMs = (header: string | null): number =>
     header !== null && /^\d+$/.test(header.trim())
-        ? Math.min(Number(header) * 1000, PREVIEW_RETRY_CAP_MS)
+        ? Math.min(Math.max(Number(header) * 1000, PREVIEW_RETRY_MS), PREVIEW_RETRY_CAP_MS)
         : PREVIEW_RETRY_MS;
 
 /** Route 8 answered 202: the version is still building under `job`, the path
@@ -313,10 +314,14 @@ export const requestPreviewVersion = async (
     return readJson(response, 'The version request', isPreviewVersion, signal);
 };
 
-/** A job read: `succeeded` with the version it made, `failed`, or still
+/** A job read: `succeeded` with the version it made and the dataset its
+ *  result's `href` names (null when it names none), `failed`, or still
  *  running, to be read again after `retryAfterMs`. */
 export type PreviewJob =
-    { state: 'succeeded'; version: string } | { state: 'running'; retryAfterMs: number };
+    | { state: 'succeeded'; version: string; dataset: SpecId | null }
+    | { state: 'running'; retryAfterMs: number };
+
+const VERSION_HREF = /^\/v2\/datasets\/([A-Za-z0-9_]+)\/versions\/[^/?#]+$/;
 
 /** Route 12: one read of the job at `path`, a preview's pending version.
  *  A failed job rejects with a DatasetsRequestError carrying its problem. */
@@ -335,6 +340,8 @@ export const readPreviewJob = async (
 
     if (job.status === 'succeeded') {
         const version = isRecord(job.result) ? job.result.version : undefined;
+        const href = isRecord(job.result) ? job.result.href : undefined;
+        const named = typeof href === 'string' ? VERSION_HREF.exec(href)?.[1] : undefined;
 
         if (typeof version !== 'string' || version === '') {
             throw new DatasetsRequestError(
@@ -344,7 +351,11 @@ export const readPreviewJob = async (
             );
         }
 
-        return { state: 'succeeded', version };
+        return {
+            state: 'succeeded',
+            version,
+            dataset: named ?? null,
+        };
     }
 
     if (job.status === 'failed') {

@@ -235,8 +235,10 @@ test('the facts give the series rows and the preview table', () => {
     });
 });
 
-test("a v2 answer's share body names each part's drawn version, and is the request the share route reads", () => {
+test("a v2 answer's share body names each part's drawn version under the dataset that version belongs to, and is the request the share route reads", () => {
     const OTHER = 'spec_00000000000000000000000000000001';
+    // Route 8 mapped SPEC: the drawn version's facts name this dataset.
+    const MAPPED = 'spec_00000000000000000000000000000002';
     const parts = sharedVersionParts(
         [
             {
@@ -260,7 +262,7 @@ test("a v2 answer's share body names each part's drawn version, and is the reque
             },
         ],
         {
-            [SPEC]: { phase: 'ready', version: CV, rows: { items: [] } },
+            [SPEC]: { phase: 'ready', version: CV, dataset: MAPPED, rows: { items: [] } },
             [OTHER]: { phase: 'loading' },
         },
     );
@@ -270,7 +272,7 @@ test("a v2 answer's share body names each part's drawn version, and is the reque
         mode: 'snapshot',
         query: 'aid to Chad',
         parts: [
-            { partIndex: 0, dataset: SPEC, question: 'aid', version: CV },
+            { partIndex: 0, dataset: MAPPED, question: 'aid', version: CV },
             { partIndex: 1, dataset: OTHER, question: null, version: null },
         ],
     });
