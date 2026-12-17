@@ -7,7 +7,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { APIS_AUTH_HEADER, createApisFetch, REFRESH_EARLY_MS } from '../apisAuth.ts';
+import {
+    APIS_AUTH_HEADER,
+    createApisFetch,
+    REFRESH_EARLY_MS,
+    SERVICE_TOKEN_HEADER,
+} from '../apisAuth.ts';
 import { METADATA_IDENTITY_URL } from '../googleIdToken.ts';
 
 const APIS = 'https://apis.example.org';
@@ -116,6 +121,7 @@ for (const [label, env] of [
         assert.equal(claimN(sent[0]!.headers), 1);
         assert.equal(sent[0]!.headers.get('authorization'), 'Bearer caller');
         assert.equal(sent[0]!.headers.get('x-dfo-principal'), 'p');
+        assert.equal(sent[0]!.headers.get(SERVICE_TOKEN_HEADER), null);
     });
 }
 
@@ -175,6 +181,57 @@ test('a redirect off the apis origin is followed without the token or authorizat
         assert.equal(headers.get(APIS_AUTH_HEADER), null);
         assert.equal(headers.get('authorization'), null);
     }
+});
+
+for (const path of ['/api/datasets/spec/hash/pin', '/api/datasets/frames/refresh']) {
+    test(`a legacy POST to ${path} shadows its secret with the same raw service token`, async () => {
+        const { apisFetch, mints, sent } = stubbed();
+
+        await apisFetch(`${APIS}${path}`, {
+            method: 'POST',
+            headers: { 'x-dfo-principal': 'legacy', [SERVICE_TOKEN_HEADER]: 'caller-supplied' },
+        });
+
+        const { headers } = sent[0]!;
+        assert.equal(mints.length, 1);
+        assert.equal(headers.get('x-dfo-principal'), 'legacy');
+        assert.equal(headers.get(SERVICE_TOKEN_HEADER), headers.get(APIS_AUTH_HEADER)?.slice(7));
+    });
+}
+
+test('a legacy write redirected off-origin drops its ID token and secret', async () => {
+    const { apisFetch, sent } = stubbed({
+        respond: (url) =>
+            url.startsWith(APIS) ? redirectTo(`${STUDIO}/elsewhere`, 307) : new Response(),
+    });
+
+    await apisFetch(`${APIS}/api/datasets/spec/hash/pin`, {
+        method: 'POST',
+        headers: { 'x-dfo-principal': 'legacy' },
+    });
+
+    assert.ok(sent[0]!.headers.has(SERVICE_TOKEN_HEADER));
+    assert.equal(sent[1]!.headers.get(SERVICE_TOKEN_HEADER), null);
+    assert.equal(sent[1]!.headers.get('x-dfo-principal'), null);
+});
+
+test('direct workload calls send service identity without legacy credentials and refuse redirects', async () => {
+    const { apisFetch, mints, sent } = stubbed();
+
+    await apisFetch(`${APIS}/internal/components/delete-account`, { method: 'POST' }, true);
+
+    assert.equal(mints.length, 1);
+    assert.equal(sent[0]!.redirect, 'error');
+    assert.equal(sent[0]!.headers.get('x-dfo-principal'), null);
+    assert.equal(
+        sent[0]!.headers.get(SERVICE_TOKEN_HEADER),
+        sent[0]!.headers.get(APIS_AUTH_HEADER)?.slice(7),
+    );
+    await assert.rejects(
+        apisFetch(`${STUDIO}/internal/components/delete-account`, {}, true),
+        /apis origin/,
+    );
+    assert.equal(sent.length, 1);
 });
 
 test('a same-origin 307 keeps the token, method and body', async () => {
