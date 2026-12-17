@@ -129,12 +129,21 @@ export type SlotCard = {
     cacheControl: string | null;
 };
 
+/** A v2 answer a search share names in place of its payload: dfo-apis
+ *  reads each part's dataset and version and writes the payload itself. */
+export type ShareAnswer = {
+    query: string;
+    parts: { part_index: number; dataset: string; question: string | null; version?: string }[];
+};
+
 export type CreateShareBody = {
     kind: ShareKind;
     latest: boolean;
     title: string;
     cards: CardRef[];
-    payload: unknown;
+    // A search share of a v2 answer names `answer` and no payload.
+    payload?: unknown;
+    answer?: ShareAnswer;
 };
 
 export const SHARE_ID = /^[A-Za-z0-9]{8}$/;
@@ -369,7 +378,7 @@ const isRetryableCreate = (error: unknown): boolean =>
  *  made one. Returns the share's id and the write token dfo-apis answers. */
 export const createShare = async (
     backend: SharesBackend,
-    { kind, latest, title, cards, payload }: CreateShareBody,
+    { kind, latest, title, cards, payload, answer }: CreateShareBody,
 ): Promise<{ id: string; writeToken: string }> => {
     const writeToken = mintWriteToken();
     const request = {
@@ -380,7 +389,8 @@ export const createShare = async (
             // Cut by code point, as dfo-apis counts, so no surrogate pair is split.
             title: Array.from(title.trim()).slice(0, MAX_TITLE).join('') || null,
             cards,
-            payload,
+            // A body with `answer` sends no `payload`.
+            ...(answer ? { answer } : { payload }),
             write_token: writeToken,
         },
     };
