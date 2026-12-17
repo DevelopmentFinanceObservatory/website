@@ -6,6 +6,7 @@ import { getSession } from '@/lib/auth/session';
 import { dataPageMetadata } from '@/lib/crawl';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
+import { studioSeedEnabled } from '@/lib/search/studioSeedSetting';
 import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { visitorIsGuest } from '@/lib/search/studioRoute';
@@ -48,6 +49,7 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
                 catalogue={catalogue}
                 guest={guest}
                 studioRouting={studioRoutingEnabled()}
+                studioSeed={studioSeedEnabled()}
                 versions={versionsEnabled()}
             />
         </main>
