@@ -761,7 +761,7 @@ export const serveVersionDownload = async ({
     base: string;
     specId: string;
     version: string;
-    artifactDigest: string;
+    artifactDigest?: string;
     signal?: AbortSignal;
     cite?: CiteBundle;
     fetchImpl?: typeof fetch;
@@ -790,10 +790,18 @@ export const serveVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    const found = fileFor({ digest: artifactDigest }, facts);
+    const found = fileFor(
+        artifactDigest ? { digest: artifactDigest } : { format: 'csv', bundle: true },
+        facts,
+    );
 
     if (found.kind === 'absent') {
-        log('the version facts list no file under the stored digest', { digest: artifactDigest });
+        log(
+            artifactDigest
+                ? 'the version facts list no file under the stored digest'
+                : 'the version facts list no bundle',
+            { digest: artifactDigest },
+        );
 
         return reply(502, NOT_PREPARED);
     }

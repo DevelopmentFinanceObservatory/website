@@ -46,7 +46,11 @@ const Rows = ({ rows }: { rows: Component['rows'] }) => {
 
 const Card = ({ component, expanded }: { component: Component; expanded: boolean }) => {
     const { imageHref, revision, rowsHref, since, history, versionDataHref } = component;
-    const bundle = versionDataHref ? `${versionDataHref}&bundle=true` : null;
+    const version = component.drawnVersion ?? component.sourceVersion;
+    const bundle =
+        versionDataHref && version
+            ? `/s/${component.id}/download?${new URLSearchParams({ revision: String(revision), version })}`
+            : null;
     const csv =
         rowsHref ??
         (expanded && since && component.rows.length
