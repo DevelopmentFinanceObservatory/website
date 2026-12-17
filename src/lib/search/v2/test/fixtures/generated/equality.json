@@ -1,7 +1,7 @@
 {
-  "approved_list_sha256": "c6b72b92a98714c294b0967750dc73a14a50ad849e5bcc26dc78b674d6618f93",
+  "approved_list_sha256": "14c66f91102ae1616e5baf73eaf3e8ba5eebc14578cf3e67dc41ab6b3fb9e4bf",
   "consumer": "website",
-  "contract_sha256": "c7b033f83b5885f67019d1c7a499f0c2d00df2c44e49ebc0d1fd3f6c4f376667",
+  "contract_sha256": "d1d859b918fbe209f3b1b90a6e9131bae1f6ced11a6b33426237eb4f082ae8d5",
   "differences": {
     "broad-truncated.broadTruncated.json": [
       {
@@ -560,150 +560,22 @@
   "entries": {
     "catalogue_place_in_next": "A declined catalogue answer drops scope.place and names the place's read in next.",
     "coverage_dates_are_years": "Coverage from and to are calendar years: the years of a monthly or quarterly series' first and last periods.",
-    "flags_only_v2_states": "loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.",
+    "expanded_children_in_panel": "expanded_to_children appears only in v2, since v1 dropped it from its part; the Why panel leaves out loose_match.",
     "gap_departures": "An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2.",
     "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions.",
     "places_is_the_largest_role_count": "coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's.",
     "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
-    "slot_node_in_panel": "A slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none.",
     "source_basis_is_asked": "A bound source facet is an asked source name holding the served provenance; a unit or method basis is the role of its name.",
-    "source_token_is_served_provenance_panel": "The Why panel's source node is the served facet's provenance.",
     "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence."
   },
   "format": 3,
   "may_differ": {
-    "broad-truncated.broadTruncated.json": [
-      {
-        "why_panel": {
-          "v1_only": {},
-          "v2_only": {
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
-            "warning:loose_match": "flags_only_v2_states"
-          }
-        }
-      }
-    ],
-    "crs-hierarchical-purpose.crsHierarchicalPurpose.json": [
-      {
-        "why_panel": {
-          "v1_only": {},
-          "v2_only": {
-            "node:CRSPurposeCode12262": "slot_node_in_panel",
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
-            "warning:loose_match": "flags_only_v2_states"
-          }
-        }
-      }
-    ],
-    "definite-rank-operation.definiteRankOperation.json": [
-      {
-        "why_panel": {
-          "v1_only": {},
-          "v2_only": {
-            "node:CRSPurposeCode12262": "slot_node_in_panel",
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
-            "warning:loose_match": "flags_only_v2_states"
-          }
-        }
-      }
-    ],
-    "index.broadTruncated.json": [
-      {
-        "why_panel": {
-          "v1_only": {},
-          "v2_only": {
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
-            "warning:loose_match": "flags_only_v2_states"
-          }
-        }
-      }
-    ],
-    "index.crsHierarchicalPurpose.json": [
-      {
-        "why_panel": {
-          "v1_only": {},
-          "v2_only": {
-            "node:CRSPurposeCode12262": "slot_node_in_panel",
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
-            "warning:loose_match": "flags_only_v2_states"
-          }
-        }
-      }
-    ],
-    "index.definiteRankOperation.json": [
-      {
-        "why_panel": {
-          "v1_only": {},
-          "v2_only": {
-            "node:CRSPurposeCode12262": "slot_node_in_panel",
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
-            "warning:loose_match": "flags_only_v2_states"
-          }
-        }
-      }
-    ],
-    "served-options.servedAid.json": [
-      {
-        "why_panel": {
-          "v1_only": {},
-          "v2_only": {
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
-            "warning:loose_match": "flags_only_v2_states"
-          }
-        }
-      }
-    ],
     "served-options.servedAidSector.json": [
       {
         "why_panel": {
           "v1_only": {},
           "v2_only": {
-            "assumption:expanded_to_children": "flags_only_v2_states",
-            "node:CRSPurposeCode310": "slot_node_in_panel",
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
-          }
-        }
-      }
-    ],
-    "served-options.servedDebt.json": [
-      {
-        "why_panel": {
-          "v1_only": {},
-          "v2_only": {
-            "node:provenance/WorldBankInternationalDebtStatistics": "source_token_is_served_provenance_panel"
-          }
-        }
-      }
-    ],
-    "served-options.servedMulti.json": [
-      {
-        "why_panel": {
-          "v1_only": {},
-          "v2_only": {
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
-            "warning:loose_match": "flags_only_v2_states"
-          }
-        }
-      },
-      {}
-    ],
-    "unit-conversion.unitAid.json": [
-      {
-        "why_panel": {
-          "v1_only": {},
-          "v2_only": {
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel",
-            "warning:loose_match": "flags_only_v2_states"
-          }
-        }
-      }
-    ],
-    "unit-conversion.unitAidEuroConstant.json": [
-      {
-        "why_panel": {
-          "v1_only": {},
-          "v2_only": {
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
+            "assumption:expanded_to_children": "expanded_children_in_panel"
           }
         }
       }
@@ -713,9 +585,8 @@
         "why_panel": {
           "v1_only": {},
           "v2_only": {
-            "assumption:expanded_to_children": "flags_only_v2_states",
-            "departure:stated_choice_not_applied": "gap_departures",
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
+            "assumption:expanded_to_children": "expanded_children_in_panel",
+            "departure:stated_choice_not_applied": "gap_departures"
           }
         }
       },
@@ -723,23 +594,12 @@
         "why_panel": {
           "v1_only": {},
           "v2_only": {
-            "assumption:expanded_to_children": "flags_only_v2_states",
-            "departure:stated_choice_not_applied": "gap_departures",
-            "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
+            "assumption:expanded_to_children": "expanded_children_in_panel",
+            "departure:stated_choice_not_applied": "gap_departures"
           }
         }
       },
       {}
-    ],
-    "unit-conversion.unitDebt.json": [
-      {
-        "why_panel": {
-          "v1_only": {},
-          "v2_only": {
-            "node:provenance/WorldBankInternationalDebtStatistics": "source_token_is_served_provenance_panel"
-          }
-        }
-      }
     ]
   },
   "rows": [

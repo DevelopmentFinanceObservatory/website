@@ -80,8 +80,8 @@ export type ViewEntry = {
 /** The text an ask asks: the question, the base dataset, or each part's
  *  text with the nodes its entities name, sorted. */
 export const askKey = (request: AnswerRequest): string => {
-    if ('question' in request) return request.question;
-    if ('base' in request) return request.base;
+    if (request.question !== undefined) return request.question;
+    if (request.base !== undefined) return request.base;
 
     return request.parts
         .map((part) => {
@@ -486,24 +486,28 @@ export const pickerCurrent = (part: Part, role: PickerRole, token: Token): NodeI
     return token.node ? [token.node] : [];
 };
 
-/** The label of each node the part names. */
-export const partLabels = (part: Part): Map<NodeId, string> =>
-    new Map(
-        (part.names ?? []).flatMap((name) =>
+/** The label of each node the part names, and of the node its `token` binds
+ *  (the token's words are that node's label). */
+export const partLabels = (part: Part, token?: Token): Map<NodeId, string> =>
+    new Map([
+        ...(token?.node ? [[token.node, token.text] as const] : []),
+        ...(part.names ?? []).flatMap((name) =>
             'node' in name && name.node ? [[name.node, name.label] as const] : [],
         ),
-    );
+    ]);
 
 /** The edit a row posts, as route 7 gives it. An entity row toggles its
  *  entity: route 7 offers `add` on an entity the role does not bind and
- *  `remove` on one it binds. Any other row picks its option with `edit`,
- *  null on the option the part reads now. */
+ *  `remove` on one it binds, and, where it offers neither (a role at its
+ *  member cap), the replacement on `edit`. Any other row picks its option
+ *  with `edit`, null on the option the part reads now. */
 const optionAction = (
     role: PickerRole,
     item: OptionItem,
     isCurrent: boolean,
 ): ViewAction | null => {
-    const edit = isEntityRole(role) ? (item.add ?? item.remove) : isCurrent ? undefined : item.edit;
+    const picked = isCurrent ? undefined : item.edit;
+    const edit = isEntityRole(role) ? (item.add ?? item.remove ?? picked) : picked;
 
     return edit ? { kind: 'edit', edit } : null;
 };
@@ -854,7 +858,15 @@ export const answerCallout = (answer: Pick<Answer, 'refusal'>): Callout | null =
 // ---------------------------------------------------------------------------
 
 export type WhyRowKind =
-    'name' | 'scope' | 'assumption' | 'departure' | 'held_back' | 'warning' | 'code';
+    | 'name'
+    | 'scope'
+    | 'open_axis'
+    | 'assumption'
+    | 'departure'
+    | 'held_back'
+    | 'warning'
+    | 'code'
+    | 'licence';
 
 /** One line of the Why panel. `code` is the name role of a `name` line,
  *  the publisher code of a `code` line, and the assumption, departure or
@@ -1040,9 +1052,50 @@ const uniqueKeys = (lines: WhyLine[]): WhyLine[] => {
     });
 };
 
+/** An axis property in words: camel case split, a leading `crs` dropped
+ *  (crsTypeOfFinance reads "type of finance"). */
+const axisWords = (axis: string): string =>
+    (axis.startsWith('crs') ? axis.slice(3) : axis)
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .toLowerCase();
+
+/** One line per axis a definite part leaves open: how many values its data
+ *  holds there, and how many of its series state none. */
+const openAxisLines = (part: Part): WhyLine[] =>
+    part.status === 'definite'
+        ? (part.open_axes ?? []).map((open) => ({
+              kind: 'open_axis',
+              key: `open_axis:${open.axis}`,
+              code: open.axis,
+              about: open.axis,
+              text: `Left open: ${axisWords(open.axis)}, ${open.distinct} ${
+                  open.distinct === 1 ? 'value' : 'values'
+              }${open.unstated > 0 ? `, ${open.unstated} unstated` : ''}`,
+              nodes: [],
+              action: null,
+          }))
+        : [];
+
+/** A definite part's licence, when the answer names one. */
+const licenceLines = (part: Part): WhyLine[] =>
+    part.status === 'definite' && part.licence
+        ? [
+              {
+                  kind: 'licence',
+                  key: 'licence',
+                  code: 'licence',
+                  about: null,
+                  text: `Licence: ${part.licence.label}`,
+                  nodes: [],
+                  action: null,
+              },
+          ]
+        : [];
+
 const whyLines = (part: Part): WhyLine[] => [
     ...nameLines(part.names ?? []),
     ...scopeLines(part),
+    ...openAxisLines(part),
     ...(part.assumptions ?? []).map((assumption) =>
         editLine(
             'assumption',
@@ -1086,14 +1139,16 @@ const whyLines = (part: Part): WhyLine[] => [
               ],
     ),
     ...codeLines(part.names ?? []),
+    ...licenceLines(part),
 ];
 
 /** The Why panel's lines for one part, in reading order: what the part
  *  names, by role (asked, served, provider_reported, assumed, excluded),
- *  what settled each rule axis's active scope option,
- *  what the answer assumed, where it departs from the question, the runs it
+ *  what settled each rule axis's active scope option, the axes it leaves
+ *  open, what the answer assumed, where it departs from the question, the runs it
  *  held back, its warnings, but for loose_match, which the Closest match
- *  notice states (looseMatch), then the publisher codes of its data. */
+ *  notice states (looseMatch), the publisher codes of its data, then its
+ *  licence. */
 export const whyRows = (part: Part): WhyLine[] => uniqueKeys(whyLines(part));
 
 // ---------------------------------------------------------------------------

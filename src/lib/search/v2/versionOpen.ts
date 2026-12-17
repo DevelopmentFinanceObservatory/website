@@ -33,6 +33,7 @@ import {
 } from '../versionRequest.ts';
 
 import { DatasetsRequestError } from './datasets.ts';
+import type { PreviewRows, ShownPart } from './run.ts';
 import type { NextRequest, Problem } from './types.ts';
 
 /** A dataset id the version routes take: an identity version 2 `spec_`, or
@@ -363,8 +364,39 @@ export const latestFileHref = async (
 ): Promise<string> =>
     (await requestVersionFile(dataset, fileChoice(format), { base: SEARCH_BASE, ...options })).open;
 
-/** One definite part of a v2 answer a share names. */
-export type VersionSharePart = { partIndex: number; dataset: string; question: string | null };
+/** One definite part of a v2 answer a share names, with the `cv_` its
+ *  chart was drawn from, null when none was drawn. */
+export type VersionSharePart = {
+    partIndex: number;
+    dataset: string;
+    question: string | null;
+    version: string | null;
+};
+
+/** The parts a v2 answer's share names: each definite part on screen, by
+ *  the version its preview was drawn from, which a snapshot keeps, and the
+ *  dataset that version's facts name, which for a mapped id is the id it
+ *  maps to. A part whose preview is not ready names its own dataset and no
+ *  version. */
+export const sharedVersionParts = (
+    parts: readonly ShownPart[],
+    previews: Readonly<Record<string, PreviewRows>>,
+): VersionSharePart[] =>
+    parts.flatMap(({ index, part }) => {
+        if (part.status !== 'definite') return [];
+
+        const preview = previews[part.dataset.id];
+        const ready = preview?.phase === 'ready' ? preview : null;
+
+        return [
+            {
+                partIndex: index,
+                dataset: ready?.dataset ?? part.dataset.id,
+                question: part.question ?? null,
+                version: ready?.version ?? null,
+            },
+        ];
+    });
 
 /** The body of a v2 answer's share (`POST /api/share`, read by
  *  src/lib/search/versionShare). */
@@ -374,7 +406,9 @@ export const versionShareBody = (
     parts: readonly VersionSharePart[],
 ) => ({ kind: 'search', identity_version: 2, mode, query, parts });
 
-/** Posts a v2 answer's share: its id, or the platform's refusal code. */
+/** Posts a v2 answer's share: its id, or dfo-apis' refusal code from the
+ *  route's `upstream_code`, as `code:cause` when the refusal names a cause
+ *  (`frame_unavailable:expired`), which shareFailureText words. */
 export const postVersionShare = async (
     body: ReturnType<typeof versionShareBody>,
     fetchImpl: Fetch = (url, init) => fetch(url, init),
@@ -387,20 +421,18 @@ export const postVersionShare = async (
         });
         const answer = (await res.json().catch(() => null)) as {
             id?: unknown;
-            code?: unknown;
-            platform_code?: unknown;
+            upstream_code?: unknown;
+            cause?: unknown;
         } | null;
 
         if (res.ok && typeof answer?.id === 'string') {
             return { id: answer.id };
         }
 
-        return {
-            refused:
-                answer?.code === 'platform_refused' && typeof answer.platform_code === 'string'
-                    ? answer.platform_code
-                    : null,
-        };
+        const code = typeof answer?.upstream_code === 'string' ? answer.upstream_code : null;
+        const cause = typeof answer?.cause === 'string' ? answer.cause : null;
+
+        return { refused: code && cause ? `${code}:${cause}` : code };
     } catch {
         return { refused: null };
     }

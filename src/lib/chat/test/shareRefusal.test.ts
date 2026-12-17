@@ -33,8 +33,29 @@ test("refusals of a create become the site's own codes", async () => {
         assert.equal(response.status, status, error.code);
         assert.equal(body.code, code, error.code);
         assert.equal(body.retryable, retryable, error.code);
-        assert.equal(body.upstream_code, code === 'share_refused' ? error.code : undefined);
+        assert.equal(
+            body.upstream_code,
+            code === 'share_refused' || code === 'transient_unavailable' ? error.code : undefined,
+        );
     }
+});
+
+test("a create refusal carries dfo-apis' cause, and a busy door's Retry-After", async () => {
+    const expired = sharesRefusal(
+        new SharesError('frame_unavailable', { status: 404, causeCode: 'expired' }),
+    );
+    const busy = sharesRefusal(
+        new SharesError('service_unavailable', { status: 503, retryable: true, retryAfterS: 30 }),
+    );
+
+    const body = await expired.json();
+
+    assert.equal(body.code, 'share_refused');
+    assert.equal(body.upstream_code, 'frame_unavailable');
+    assert.equal(body.cause, 'expired');
+    assert.equal(busy.status, 502);
+    assert.equal(busy.headers.get('retry-after'), '30');
+    assert.equal((await busy.json()).upstream_code, 'service_unavailable');
 });
 
 test("a failed share read answers dfo-apis' code and whether to ask again", async () => {

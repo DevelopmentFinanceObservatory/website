@@ -37,9 +37,16 @@ for (const [name, link, page] of [
     });
 }
 
+test('a v2 snapshot uses the v1 page with search on and versions off', () => {
+    assert.equal(
+        searchPageFor({ searchV2: true, versions: false, permalink: false, shareFormat: 2 }),
+        'v1',
+    );
+});
+
 test("the v1 page replays a v2 answer's share by the v1 answer it holds, and never its v2 parts", async (t) => {
     const ref = { partIndex: 0, variableText: null, specId: 'spec_a', contentVersion: null };
-    const v1Ref = { ...ref, specId: 'spec_v1', identity: { shape: {} } };
+    const v1Ref = { ...ref, variableText: 'aid', specId: 'spec_v1', identity: { shape: {} } };
     const v2 = {
         mode: 'snapshot',
         query: 'aid',

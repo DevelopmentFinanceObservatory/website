@@ -13,8 +13,10 @@ import {
     latestFileHref,
     openLinkOf,
     openVersion,
+    postVersionShare,
     seriesRows,
     shareTargets,
+    sharedVersionParts,
     versionDownloads,
     versionShareBody,
     type OpenedShare,
@@ -234,14 +236,82 @@ test('the facts give the series rows and the preview table', () => {
     });
 });
 
-test("a v2 answer's share body is the request the share route reads", () => {
-    const body = versionShareBody('snapshot', 'aid to Chad', [
-        { partIndex: 0, dataset: SPEC, question: 'aid' },
-    ]);
+test("a v2 answer's share body names each part's drawn version under the dataset that version belongs to, and is the request the share route reads", () => {
+    const OTHER = 'spec_00000000000000000000000000000001';
+    // Route 8 mapped SPEC: the drawn version's facts name this dataset.
+    const MAPPED = 'spec_00000000000000000000000000000002';
+    const parts = sharedVersionParts(
+        [
+            {
+                index: 0,
+                part: {
+                    index: 0,
+                    status: 'definite',
+                    dataset: { id: SPEC },
+                    sentence: 's',
+                    question: 'aid',
+                },
+            },
+            // A chart that never loaded: no version drawn.
+            {
+                index: 1,
+                part: { index: 1, status: 'definite', dataset: { id: OTHER }, sentence: 's' },
+            },
+            {
+                index: 2,
+                part: { index: 2, status: 'candidates', candidates: [], question: 'debt' },
+            },
+        ],
+        {
+            [SPEC]: { phase: 'ready', version: CV, dataset: MAPPED, rows: { items: [] } },
+            [OTHER]: { phase: 'loading' },
+        },
+    );
+    const body = versionShareBody('snapshot', 'aid to Chad', parts);
 
     assert.deepEqual(readVersionShareRequest(body), {
         mode: 'snapshot',
         query: 'aid to Chad',
-        parts: [{ partIndex: 0, dataset: SPEC, question: 'aid' }],
+        parts: [
+            { partIndex: 0, dataset: MAPPED, question: 'aid', version: CV },
+            { partIndex: 1, dataset: OTHER, question: null, version: null },
+        ],
     });
+});
+
+test("postVersionShare names dfo-apis' refusal code and cause from every share refusal", async () => {
+    const answering = (status: number, body: unknown) => async () =>
+        new Response(JSON.stringify(body), { status });
+    const body = versionShareBody('snapshot', 'aid', []);
+
+    assert.deepEqual(
+        await postVersionShare(
+            body,
+            answering(422, {
+                code: 'share_refused',
+                upstream_code: 'frame_unavailable',
+                cause: 'expired',
+            }),
+        ),
+        { refused: 'frame_unavailable:expired' },
+    );
+    assert.deepEqual(
+        await postVersionShare(
+            body,
+            answering(502, { code: 'transient_unavailable', upstream_code: 'service_unavailable' }),
+        ),
+        { refused: 'service_unavailable' },
+    );
+    assert.deepEqual(
+        await postVersionShare(
+            body,
+            answering(502, {
+                code: 'platform_refused',
+                platform_code: 'too_many_rows',
+                upstream_code: 'too_many_rows',
+            }),
+        ),
+        { refused: 'too_many_rows' },
+    );
+    assert.deepEqual(await postVersionShare(body, answering(200, { id: 'abc' })), { id: 'abc' });
 });

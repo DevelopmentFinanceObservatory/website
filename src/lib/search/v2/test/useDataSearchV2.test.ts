@@ -113,7 +113,7 @@ const transcript = (events: AnswerEvent[]) => events.map(sseFrame).join('');
 
 type Event = { name: string; props: Record<string, unknown> };
 
-const mount = ({ studioRouting = false, storage = true } = {}) => {
+const mount = ({ studioRouting = false, studioSeed = true, storage = true } = {}) => {
     const events: Event[] = [];
     const navigated: string[] = [];
     const stored: Seed[][] = [];
@@ -121,6 +121,7 @@ const mount = ({ studioRouting = false, storage = true } = {}) => {
     const hook = renderHook(() =>
         useDataSearchV2({
             studioRouting,
+            studioSeed,
             guestOutOfPrompts: false,
             navigate: (href) => navigated.push(href),
             track: (name, props) => events.push({ name, props }),
@@ -304,6 +305,27 @@ test('a Studio handoff whose seeds cannot be stored opens Studio on the question
     const href = new URL(navigated[0]!, 'https://site.test');
     assert.equal(href.searchParams.get('seed'), null);
     assert.equal(named(events, 'search.studio_handoff')[0]?.props.seeds, 0);
+    hook.unmount();
+});
+
+test('with the Studio seed off the question asks without the route and no handoff opens', async () => {
+    const bodies = scriptFetch(() =>
+        transcript(answerEvents(generatedAnswer('served-options.servedMulti.json'))),
+    );
+    const { hook, events, navigated } = mount({ studioRouting: true, studioSeed: false });
+
+    hook.result().submit('Explain ODA trends to Kenya', 'typed', { routingOff: false });
+    await hook.settle();
+
+    assert.equal('route' in bodies[0]!, false);
+    assert.equal(hook.result().move, null);
+    assert.equal(hook.result().offerRoute, null);
+
+    hook.result().studioClick();
+    hook.result().moveToStudio();
+
+    assert.deepEqual(navigated, []);
+    assert.deepEqual(named(events, 'search.studio_handoff'), []);
     hook.unmount();
 });
 

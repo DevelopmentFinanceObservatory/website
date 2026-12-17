@@ -8,7 +8,7 @@
  * - `load()` reads the first page. The picker calls it when its menu opens,
  *   so nothing is read before. It does nothing while that page is loading or
  *   once every page read is in whole, and reads again after a failure or
- *   when a page read was cut short (route 7's `no-store`).
+ *   when a page read was cut short (route 7's `partial: true`).
  * - `more()` reads the next page and appends its items.
  *
  * A new dataset, role or currency, or a new `options` (useSearchRunV2 makes

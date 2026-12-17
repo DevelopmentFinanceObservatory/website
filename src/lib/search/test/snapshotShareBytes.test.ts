@@ -19,8 +19,7 @@ import {
 } from '../shareDownload.ts';
 import { searchShareOf, searchSharePayload } from '../searchSharePayload.ts';
 import type { SearchSharePart } from '../searchShareRequest.ts';
-import { captureShareSnapshot, captureVersion } from '../snapshot.ts';
-import { createVersionShare } from '../versionShare.ts';
+import { captureShareSnapshot } from '../snapshot.ts';
 import * as step4 from './fixtures/step4SharePayload.ts';
 
 const BASE = 'https://api.test';
@@ -185,12 +184,13 @@ const download = async (
     payload: unknown,
     versions: boolean,
     read = searchShareOf,
+    query = new URLSearchParams(),
 ): Promise<{ bytes: string; digest: string | null }> => {
     const share = read(record(payload));
 
     assert.ok(share);
 
-    const target = selectShareDownload({ share, query: new URLSearchParams() });
+    const target = selectShareDownload({ share, query });
 
     assert.equal(target.kind, 'snapshot');
 
@@ -269,40 +269,28 @@ test('a row saved on the v1 path reads the v1 door by its digest with the settin
     assert.equal(`sha256:${sha256(bytes)}`, bundleDigest);
 });
 
-test('a v2 answer keeps its original snapshot bytes when a step 4 reader opens the link', async () => {
+test('a sparse v2 snapshot serves the same edited part through either reader', async () => {
     const api = fakeApi();
-    let stored: unknown;
-
-    await createVersionShare(
-        {
-            mode: 'snapshot',
-            query: 'aid to Kenya',
-            parts: [{ partIndex: 5, dataset: SPEC, question: null }],
-        },
-        {
-            keepVersion: (specId) =>
-                captureVersion({
-                    base: BASE,
-                    specId,
-                    principal: 'test-principal',
-                    pollDeadlineMs: 1000,
-                    fetchImpl: api.fetchImpl,
-                }),
-            readDefinition: async () => ({ identity_version: 2, family: 'oda' }),
-            requestVersion: async () => assert.fail('requested a live version'),
-            resolveV1: async () => assert.fail('asked the question again'),
-            makeShare: async ({ payload }) => {
-                stored = JSON.parse(JSON.stringify(payload));
-
-                return { id: 'abc' };
-            },
-        },
-    );
+    const captured = (await save(api)).parts[0];
+    const edited = { ...captured, part_index: 7 };
+    const other = { ...captured, part_index: 2, spec_id: 'spec_fedcba9876543210fedcba9876543210' };
+    const stored = {
+        identity_version: 2,
+        query: 'aid to Kenya',
+        parts: [other, edited],
+        version_parts: [other, { ...edited, identity: { identity_version: 2 } }],
+    };
 
     api.setBundle('stored');
 
     for (const read of [step4.searchShareOf, searchShareOf]) {
-        const { bytes, digest } = await download(api, stored, true, read);
+        const { bytes, digest } = await download(
+            api,
+            stored,
+            true,
+            read,
+            new URLSearchParams('part=7'),
+        );
 
         assert.equal(bytes, BYTES.csv);
         assert.equal(digest, `sha256:${sha256(bytes)}`);

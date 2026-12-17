@@ -1,325 +1,393 @@
 /**
- * A v2 answer's search share (versionShare.ts): the request it reads, and
- * the payload it stores, each part naming the dataset id the version's facts
- * name and the `cv_` read, which the share download and the search page read
- * back (searchShareOf, selectShareDownload).
+ * A v2 answer's search share (versionShare.ts): the request it reads, the
+ * one create it sends the shares door as the end caller, the route 8 read
+ * and second create a `version_required` refusal asks for, and the payload
+ * dfo-apis writes, which the search page, the v1 page and the step 4
+ * release read back (searchShareOf, fetchSearchShare).
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { ShareRecord } from '../../chat/apisShares.ts';
-import { normalizeResponse } from '../searchClient.ts';
-import { selectShareDownload, versionSnapshot } from '../shareDownload.ts';
-import { searchSharePayload, searchShareOf } from '../searchSharePayload.ts';
-import { resolutionShareParts } from '../searchShareRequest.ts';
-import {
-    createVersionShare,
-    readVersionShareRequest,
-    type VersionShareDeps,
-} from '../versionShare.ts';
-import { fixtures } from './fixtures/index.ts';
+import { createShare, type ShareRecord } from '../../chat/apisShares.ts';
+import { sharedRefEntry } from '../datasetEntries.ts';
+import { selectShareDownload } from '../shareDownload.ts';
+import { searchShareOf } from '../searchSharePayload.ts';
 import * as step4 from './fixtures/step4SharePayload.ts';
 
+// The caller settings caller.ts reads at import, which versionShare.ts imports.
+process.env.DFO_CALLER_PRINCIPAL = 'principal-secret';
+process.env.CALLER_HMAC_KEY = 'caller-key';
+
+const { accountCaller, CALLER_HEADER, CALLER_PRINCIPAL_HEADER } =
+    await import('../../proxy/caller.ts');
+const { createVersionShare, endCallerOf, readVersionShareRequest, versionShareDeps } =
+    await import('../versionShare.ts');
+const { fetchSearchShare, fetchSnapshotObservations } = await import('../searchClient.ts');
+
+const BASE = 'https://apis.test';
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
-const NEW_SPEC = 'spec_fedcba9876543210fedcba9876543210';
+const OTHER_SPEC = 'spec_fedcba9876543210fedcba9876543210';
 const CV = 'cv_0123456789abcdef0123456789abcdef';
-const DEFINITION = { identity_version: 2, family: 'oda', shape: { measure: 'Amount' } };
-// The v1 answer to the shared question: a recorded resolve body's definite
-// parts, as the v1 page shares them.
-const V1_PARTS = resolutionShareParts(normalizeResponse(fixtures['definite-rank-operation']));
+const LATEST_CV = 'cv_ffffffffffffffffffffffffffffffff';
+const DIGEST = `sha256:${'c5'.repeat(32)}`;
+const SHARE_ID = 'Ab12Cd34';
 
-const deps = () => {
-    const calls: string[] = [];
-    let stored: Parameters<VersionShareDeps['makeShare']>[0] | null = null;
-    const made: VersionShareDeps = {
-        requestVersion: async (dataset) => {
-            calls.push(`request ${dataset}`);
+type Sent = { url: string; method: string; headers: Headers; body: unknown };
 
-            // A mapped id: the facts name the identity version 2 dataset.
-            return { id: CV, dataset: NEW_SPEC };
-        },
-        keepVersion: async (dataset) => {
-            calls.push(`keep ${dataset}`);
+/** A counting fetch: each request recorded, each answered by `answer`. */
+const countingFetch = (answer: (sent: Sent, index: number) => Response) => {
+    const sent: Sent[] = [];
+    const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
+        const call = {
+            url: String(input),
+            method: init?.method ?? 'GET',
+            headers: new Headers(init?.headers),
+            body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
+        };
 
-            return {
-                specId: NEW_SPEC,
-                contentVersion: CV,
-                artifactDigest: `sha256:${'c5'.repeat(32)}`,
-                version: CV,
-            };
-        },
-        readDefinition: async (dataset) => {
-            calls.push(`define ${dataset}`);
+        sent.push(call);
 
-            return dataset === NEW_SPEC ? DEFINITION : null;
-        },
-        resolveV1: async (query) => {
-            calls.push(`v1 ${query}`);
-
-            return V1_PARTS;
-        },
-        makeShare: async (body) => {
-            stored = body;
-
-            return { id: 'abc' };
-        },
+        return answer(call, sent.length - 1);
     };
 
-    return { calls, made, stored: () => stored };
+    return { sent, fetchImpl };
 };
 
-const record = (body: { latest: boolean; payload: unknown }): ShareRecord =>
-    ({
-        id: 'abc',
-        kind: 'search',
-        mode: body.latest ? 'live' : 'snapshot',
-        title: 'aid',
-        createdAt: '2026-12-15T00:00:00Z',
-        payload: body.payload,
-    }) as ShareRecord;
+const created = (sent: Sent) =>
+    Response.json(
+        { id: SHARE_ID, write_token: (sent.body as { write_token: string }).write_token },
+        { status: 201 },
+    );
+const versionRequired = () =>
+    Response.json(
+        { code: 'version_required', pointer: '/answer/parts/0/version', retryable: false },
+        { status: 409 },
+    );
 
-test('a share request names each part by its dataset id, and a bad one reads as null', () => {
+/** createVersionShare's deps over `fetchImpl`, naming the caller of
+ *  `incoming` for `userId`, as createSearchVersionShare builds them. */
+const depsOver = (
+    fetchImpl: typeof fetch,
+    {
+        incoming = new Headers({ 'x-forwarded-for': '203.0.113.7' }),
+        userId = null as string | null,
+    } = {},
+) => {
+    const nameCaller = endCallerOf(incoming, userId);
+
+    return versionShareDeps({
+        base: BASE,
+        fetchImpl,
+        nameCaller,
+        deadlineMs: 1_000,
+        makeShare: (body) => createShare({ base: BASE, fetch: fetchImpl, nameCaller }, body),
+    });
+};
+
+test('a share request names each part by its dataset id and drawn version, and a bad one reads as null', () => {
     const body = {
         identity_version: 2,
-        mode: 'live',
+        mode: 'snapshot',
         query: ' aid ',
-        parts: [{ partIndex: 0, dataset: SPEC, question: 'aid' }],
+        parts: [
+            { partIndex: 0, dataset: SPEC, question: 'aid', version: CV },
+            { partIndex: 1, dataset: SPEC, question: null },
+        ],
     };
 
     assert.deepEqual(readVersionShareRequest(body), {
-        mode: 'live',
+        mode: 'snapshot',
         query: 'aid',
-        parts: [{ partIndex: 0, dataset: SPEC, question: 'aid' }],
+        parts: [
+            { partIndex: 0, dataset: SPEC, question: 'aid', version: CV },
+            { partIndex: 1, dataset: SPEC, question: null, version: null },
+        ],
     });
 
     for (const bad of [
         { ...body, mode: 'forever' },
         { ...body, parts: [] },
-        { ...body, parts: [...body.parts, ...body.parts] },
+        { ...body, parts: [body.parts[0], body.parts[0]] },
         { ...body, parts: [{ partIndex: -1, dataset: SPEC }] },
         { ...body, parts: [{ partIndex: Number.MAX_SAFE_INTEGER + 1, dataset: SPEC }] },
         { ...body, parts: [{ partIndex: 0, dataset: 'ops_1' }] },
+        { ...body, parts: [{ partIndex: 0, dataset: SPEC, version: 'ocv_1' }] },
         { ...body, query: '' },
     ]) {
         assert.equal(readVersionShareRequest(bad), null, JSON.stringify(bad));
     }
 });
 
-test('a live share stores the dataset id and cv_ route 8 answers, read once per dataset', async () => {
-    const { calls, made, stored } = deps();
+for (const mode of ['live', 'snapshot'] as const) {
+    test(`a ${mode} share is one create naming the answer, with no v1 resolve and no payload`, async () => {
+        const { sent, fetchImpl } = countingFetch(created);
 
-    await createVersionShare(
-        {
-            mode: 'live',
-            query: 'aid',
-            parts: [
-                { partIndex: 1, dataset: SPEC, question: 'debt' },
-                { partIndex: 0, dataset: SPEC, question: 'aid' },
-            ],
-        },
-        made,
-    );
-
-    assert.deepEqual(calls.toSorted(), [`define ${NEW_SPEC}`, `request ${SPEC}`, 'v1 aid']);
-
-    const share = searchShareOf(record(stored()!));
-
-    assert.equal(share?.identityVersion, 2);
-    assert.deepEqual(
-        share?.refs.map(({ partIndex, specId, version, contentVersion, identity }) => ({
-            partIndex,
-            specId,
-            version,
-            contentVersion,
-            identity,
-        })),
-        [
+        const made = await createVersionShare(
             {
-                partIndex: 0,
-                specId: NEW_SPEC,
-                version: CV,
-                contentVersion: CV,
-                identity: DEFINITION,
+                mode,
+                query: 'aid',
+                parts: [
+                    { partIndex: 1, dataset: OTHER_SPEC, question: 'debt', version: CV },
+                    { partIndex: 0, dataset: SPEC, question: null, version: CV },
+                ],
             },
-            {
-                partIndex: 1,
-                specId: NEW_SPEC,
-                version: CV,
-                contentVersion: CV,
-                identity: DEFINITION,
-            },
-        ],
-    );
-});
+            depsOver(fetchImpl),
+        );
 
-test('a snapshot share keeps the version, and its download reads that version', async () => {
-    const { calls, made, stored } = deps();
+        assert.equal(made.id, SHARE_ID);
+
+        assert.equal(sent.filter(({ url }) => url.includes('/api/search/resolve')).length, 0);
+        assert.deepEqual(
+            sent.map(({ method, url }) => `${method} ${url}`),
+            [`POST ${BASE}/api/presentation/shares`],
+        );
+
+        const body = { ...(sent[0]!.body as Record<string, unknown>) };
+
+        assert.match(String(body['write_token']), /^shw_/);
+        delete body['write_token'];
+
+        assert.deepEqual(body, {
+            kind: 'search',
+            latest: mode === 'live',
+            title: 'aid',
+            cards: [],
+            answer: {
+                query: 'aid',
+                parts: [
+                    { part_index: 0, dataset: SPEC, question: null, version: CV },
+                    { part_index: 1, dataset: OTHER_SPEC, question: 'debt', version: CV },
+                ],
+            },
+        });
+    });
+}
+
+test('a snapshot refused version_required reads route 8 once per dataset and creates once more', async () => {
+    const { sent, fetchImpl } = countingFetch((call, index) => {
+        if (call.url.endsWith('/versions')) {
+            return Response.json({ id: LATEST_CV, dataset: SPEC }, { status: 200 });
+        }
+
+        return index === 0 ? versionRequired() : created(call);
+    });
 
     await createVersionShare(
         {
             mode: 'snapshot',
             query: 'aid',
-            parts: [{ partIndex: 0, dataset: SPEC, question: null }],
+            parts: [
+                { partIndex: 0, dataset: SPEC, question: 'aid', version: null },
+                { partIndex: 1, dataset: SPEC, question: 'debt', version: null },
+                { partIndex: 2, dataset: OTHER_SPEC, question: null, version: CV },
+            ],
         },
-        made,
+        depsOver(fetchImpl),
     );
 
-    assert.deepEqual(calls.toSorted(), [`define ${NEW_SPEC}`, `keep ${SPEC}`]);
-
-    const share = searchShareOf(record(stored()!))!;
-    const target = selectShareDownload({ share, query: new URLSearchParams() });
-
-    assert.equal(target.kind, 'snapshot');
-    assert.equal(target.kind === 'snapshot' && target.specId, NEW_SPEC);
-    assert.equal(target.kind === 'snapshot' && target.version, CV);
+    assert.deepEqual(
+        sent.map(({ method, url }) => `${method} ${url}`),
+        [
+            `POST ${BASE}/api/presentation/shares`,
+            `POST ${BASE}/v2/datasets/${SPEC}/versions`,
+            `POST ${BASE}/api/presentation/shares`,
+        ],
+    );
+    assert.deepEqual(
+        (sent[2]!.body as { answer: { parts: { version?: string }[] } }).answer.parts.map(
+            (part) => part.version,
+        ),
+        [LATEST_CV, LATEST_CV, CV],
+    );
 });
 
-test('a dataset with no stored definition stores no share, so no part has a null identity', async () => {
-    const { made, stored } = deps();
+test('a second version_required rejects with its code, so the create is retried once only', async () => {
+    const { sent, fetchImpl } = countingFetch((call) =>
+        call.url.endsWith('/versions')
+            ? Response.json({ id: LATEST_CV }, { status: 200 })
+            : versionRequired(),
+    );
 
     await assert.rejects(
         createVersionShare(
             {
-                mode: 'live',
+                mode: 'snapshot',
                 query: 'aid',
-                parts: [{ partIndex: 0, dataset: SPEC, question: null }],
+                parts: [{ partIndex: 0, dataset: SPEC, question: null, version: null }],
             },
-            { ...made, requestVersion: async () => ({ id: CV, dataset: SPEC }) },
+            depsOver(fetchImpl),
         ),
-        /no stored definition/,
+        { code: 'version_required' },
     );
-    assert.equal(stored(), null);
+    assert.equal(sent.length, 3);
 });
 
-test('the step 4 release opens a live v2 share as a live share of the v1 answer', async () => {
-    const { made, stored } = deps();
+for (const [who, userId] of [
+    ['a signed-in', 'user-1'],
+    ['a guest', null],
+] as const) {
+    test(`every server-side call of ${who} share names the end caller`, async () => {
+        const { sent, fetchImpl } = countingFetch((call, index) => {
+            if (call.url.endsWith('/versions')) {
+                return Response.json({ id: LATEST_CV }, { status: 200 });
+            }
 
-    await createVersionShare(
-        { mode: 'live', query: 'aid', parts: [{ partIndex: 0, dataset: SPEC, question: 'aid' }] },
-        made,
-    );
-
-    const written = record(stored()!);
-    const v1Share = record({
-        latest: true,
-        payload: searchSharePayload(
-            'aid',
-            V1_PARTS.map((part) => ({ part, captured: null })),
-        ),
-    });
-    const opened = step4.searchShareOf(written);
-
-    assert.ok(V1_PARTS.length > 0);
-    assert.deepEqual(opened?.refs, step4.searchShareOf(v1Share)?.refs);
-    assert.equal(opened?.refs[0]?.specId, V1_PARTS[0]!.specId);
-    assert.notEqual(opened?.refs[0]?.identity, DEFINITION);
-
-    const share = searchShareOf(written)!;
-
-    assert.equal(share.refs[0]?.specId, NEW_SPEC);
-    assert.deepEqual(share.v1Refs, searchShareOf(v1Share)?.refs);
-});
-
-for (const answer of ['different', 'empty', 'failed'] as const) {
-    test(`a snapshot keeps edited parts on rollback even when the v1 answer would be ${answer}`, async (t) => {
-        const { made, stored } = deps();
-        const resolve = t.mock.fn(async () => {
-            if (answer === 'failed') throw new Error('the v1 resolve answered 503');
-
-            return answer === 'empty' ? [] : V1_PARTS;
+            return index === 0 ? versionRequired() : created(call);
         });
-        const edited = { identity_version: 2, family: 'debt', shape: { measure: 'Stock' } };
-        const digest = `sha256:${'ab'.repeat(32)}`;
-        const version = 'cv_1234';
 
         await createVersionShare(
             {
                 mode: 'snapshot',
                 query: 'aid',
-                parts: [
-                    { partIndex: 7, dataset: NEW_SPEC, question: null },
-                    { partIndex: 2, dataset: SPEC, question: 'aid' },
-                ],
+                parts: [{ partIndex: 0, dataset: SPEC, question: null, version: null }],
             },
-            {
-                ...made,
-                resolveV1: resolve,
-                keepVersion: async (dataset) =>
-                    dataset === NEW_SPEC
-                        ? {
-                              specId: NEW_SPEC,
-                              contentVersion: version,
-                              version,
-                              artifactDigest: digest,
-                          }
-                        : {
-                              specId: SPEC,
-                              contentVersion: CV,
-                              version: CV,
-                              artifactDigest: `sha256:${'cd'.repeat(32)}`,
-                          },
-                readDefinition: async (dataset) => (dataset === NEW_SPEC ? edited : DEFINITION),
-            },
+            depsOver(fetchImpl, { userId }),
         );
 
-        const written = record(JSON.parse(JSON.stringify(stored())));
-        const current = searchShareOf(written)!;
-        const previous = step4.searchShareOf(written)!;
+        assert.equal(sent.length, 3);
 
-        assert.equal(current.refs[1]?.variableText, null);
-        assert.deepEqual(previous.refs, [
-            current.refs[0],
-            { ...current.refs[1], variableText: 'aid' },
-        ]);
-        assert.deepEqual(current.v1Refs, previous.refs);
-        assert.deepEqual(
-            previous.refs.map((ref) => ref.partIndex),
-            [2, 7],
-        );
-        assert.deepEqual(previous.refs[1]?.identity, edited);
-        assert.equal(previous.refs[1]?.variableText, 'aid');
-        for (const share of [previous, current]) {
-            const target = selectShareDownload({ share, query: new URLSearchParams('part=7') });
+        for (const call of sent) {
+            assert.equal(call.headers.get(CALLER_PRINCIPAL_HEADER), 'principal-secret', call.url);
+            assert.equal(call.headers.get('x-dfo-surface'), 'website', call.url);
 
-            assert.deepEqual(versionSnapshot(target, true), {
-                specId: NEW_SPEC,
-                version,
-                artifactDigest: digest,
-            });
-            assert.equal(
-                selectShareDownload({ share, query: new URLSearchParams() }).kind,
-                'refused',
-            );
+            const caller = call.headers.get(CALLER_HEADER);
+
+            if (userId) {
+                assert.equal(caller, accountCaller(userId), call.url);
+            } else {
+                assert.match(caller ?? '', /^ip:[0-9a-f]{32}$/, call.url);
+            }
         }
-        assert.equal(resolve.mock.callCount(), 0);
     });
 }
 
-test('a v1 resolve that fails still stores the share, with no v1 parts, and logs why', async (t) => {
-    const { made, stored } = deps();
-    const logged = t.mock.method(console, 'error', () => {});
-
-    made.resolveV1 = async () => {
-        throw new Error('the v1 resolve answered 503');
+/** The payload dfo-apis stores for a share of one part on `SPEC` at `CV`. */
+const storedPayload = (mode: 'live' | 'snapshot') => {
+    const snapshot = mode === 'snapshot';
+    const part = {
+        part_index: 0,
+        spec_id: SPEC,
+        entity_groups: null,
+        variable_text: 'aid',
+        operations: [],
+        assumptions: null,
+        entry: null,
     };
 
-    assert.deepEqual(
-        await createVersionShare(
+    return {
+        identity_version: 2,
+        query: 'aid to Kenya',
+        version_parts: [
             {
-                mode: 'live',
-                query: 'aid',
-                parts: [{ partIndex: 0, dataset: SPEC, question: 'aid' }],
+                ...part,
+                identity: { identity_version: 2, family: 'oda' },
+                content_version: snapshot ? CV : null,
+                artifact_digest: snapshot ? DIGEST : null,
+                ...(snapshot ? { version: CV } : {}),
             },
-            made,
-        ),
-        { id: 'abc' },
+        ],
+        parts: [
+            {
+                ...part,
+                identity: {
+                    identity_version: 'spec1',
+                    shape: { kind: 'statvar_schema' },
+                    slots: [],
+                    requested_window: { kind: 'all' },
+                },
+                content_version: CV,
+                artifact_digest: DIGEST,
+                version: CV,
+            },
+        ],
+    };
+};
+
+const record = (mode: 'live' | 'snapshot'): ShareRecord =>
+    ({
+        id: SHARE_ID,
+        kind: 'search',
+        mode,
+        title: 'aid to Kenya',
+        createdAt: '2026-12-17T00:00:00Z',
+        payload: storedPayload(mode),
+    }) as ShareRecord;
+
+for (const mode of ['live', 'snapshot'] as const) {
+    test(`the ${mode} payload dfo-apis writes opens on the v2 page, the v1 page and the step 4 release`, () => {
+        const share = searchShareOf(record(mode))!;
+        const v1Form = { specId: SPEC, contentVersion: CV, version: CV, artifactDigest: DIGEST };
+
+        assert.equal(share.identityVersion, 2);
+        assert.equal(share.refs[0]?.specId, SPEC);
+        assert.equal(share.refs[0]?.version, mode === 'snapshot' ? CV : undefined);
+        assert.partialDeepStrictEqual(share.v1Refs?.[0], v1Form);
+        // The step 4 reader knows only `parts`: the same version, in v1 form.
+        assert.partialDeepStrictEqual(step4.searchShareOf(record(mode))?.refs[0], v1Form);
+        assert.equal(selectShareDownload({ share, query: new URLSearchParams() }).kind, mode);
+    });
+}
+
+test("an edited v2 snapshot reopens the captured version's rows with the versions switch off", async (t) => {
+    // The edit drew the part on another dataset, at a version older than its latest.
+    const edited = record('snapshot');
+    const payload = edited.payload as ReturnType<typeof storedPayload>;
+
+    for (const part of [...payload.version_parts, ...payload.parts]) {
+        part.spec_id = OTHER_SPEC;
+    }
+
+    const rows = { observations: [{ entity: 'KEN', date: '2024', value: 1 }] };
+    const { sent, fetchImpl } = countingFetch(({ url }) =>
+        url.startsWith('/api/share/')
+            ? Response.json(searchShareOf(edited))
+            : url === `/api/datasets/${OTHER_SPEC}/${CV}/observations`
+              ? Response.json(rows)
+              : new Response(null, { status: 404 }),
     );
 
-    const share = searchShareOf(record(stored()!))!;
+    t.mock.method(globalThis, 'fetch', fetchImpl);
 
-    assert.equal(share.identityVersion, 2);
-    assert.equal(share.refs[0]?.specId, NEW_SPEC);
-    assert.equal(share.refs[0]?.contentVersion, CV);
-    assert.deepEqual(share.v1Refs, []);
-    assert.equal(logged.mock.callCount(), 1);
+    // V2_VERSIONS_ENABLED off: the v1 page opens the share (fetchSearchShare).
+    const opened = (await fetchSearchShare(SHARE_ID))!;
+
+    assert.equal(opened.mode, 'snapshot');
+    assert.deepEqual(
+        opened.refs.map(({ specId, contentVersion }) => [specId, contentVersion]),
+        [[OTHER_SPEC, CV]],
+    );
+    assert.deepEqual(
+        await fetchSnapshotObservations(opened.refs[0]!.specId, opened.refs[0]!.contentVersion!),
+        rows,
+    );
+    assert.equal(sent.length, 2);
+});
+
+test('the v1 page replays only the compatible parts of a mixed snapshot', async (t) => {
+    const share = searchShareOf(record('snapshot'))!;
+    const base = { ...share.v1Refs![0]!, partIndex: 7, variableText: null };
+    const derived = { ...base, partIndex: 2, identity: { inputs: {}, steps: [] } };
+    const versioned = { ...base, partIndex: 5, identity: { identity_version: 2, shape: {} } };
+    const storedEntry = {
+        ...base,
+        partIndex: 6,
+        entry: { ...sharedRefEntry(base), variable_text: 'aid', identity: derived.identity },
+    };
+    const incompatible = [derived, versioned, storedEntry];
+    const replies = [
+        { ...share, v1Refs: [...incompatible, base] },
+        { ...share, v1Refs: incompatible },
+    ];
+    t.mock.method(globalThis, 'fetch', async () => Response.json(replies.shift()));
+
+    const opened = await fetchSearchShare(SHARE_ID);
+
+    assert.deepEqual(
+        opened?.refs.map((ref) => ref.partIndex),
+        [7],
+    );
+    assert.deepEqual(opened?.refs.map(sharedRefEntry), [
+        { entry_kind: 'identity', identity: base.identity, variable_text: share.query },
+    ]);
+    assert.equal(await fetchSearchShare(SHARE_ID), null);
 });

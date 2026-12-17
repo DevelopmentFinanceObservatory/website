@@ -61,15 +61,26 @@ export type FileState =
     | { kind: 'absent'; name: string };
 
 /** The download a version request ends in: the version, the file served
- *  under its `name` in the facts' `files` (`bundle`, or a format), and
- *  `open`, the address the browser opens for it: the file's link on the
- *  site, or after a job the storage URL that link answered. */
+ *  under its `name` in the facts' `files` (`bundle`, or a format), `open`,
+ *  the address the browser opens for it: the file's link on the site, or
+ *  after a job the storage URL that link answered, and `keep`, the digest
+ *  the pin door keeps the version by (keepDigest). */
 export type VersionDownload = {
     version: string;
     dataset: string | null;
     name: string;
     file: VersionFile;
     open: string;
+    keep: string | null;
+};
+
+/** The digest the pin door keeps a `/v2` version by: `sha256:` and the
+ *  SHA-256 of its CSV file, which a snapshot capture keeps it by too
+ *  (captureVersion in snapshot.ts). Null when the facts list no CSV digest. */
+export const keepDigest = (facts: { files?: Record<string, VersionFile> }): string | null => {
+    const sha256 = facts.files?.[BUNDLE_FORMAT]?.sha256;
+
+    return sha256 ? `sha256:${sha256}` : null;
 };
 
 /** The site's route that reads a file link (route 11) for the browser and
@@ -197,6 +208,7 @@ const download = (
         name: found.name,
         file: found.file,
         open: `${base}${found.file.href}`,
+        keep: keepDigest(facts),
     };
 };
 

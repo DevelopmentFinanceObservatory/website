@@ -214,6 +214,8 @@ test('a download requests the version, follows its job to the facts, and opens t
         // The storage URL route 11 answered, so the browser opens it and the
         // link is read once.
         open: STORAGE,
+        // The facts list no CSV digest, so the version has nothing to keep it by.
+        keep: null,
     });
     assert.deepEqual(
         seen.map(({ method, url }) => [method, url]),
@@ -268,6 +270,25 @@ test('a stored version answers its facts at once, with no job read', async () =>
         seen.map(({ url }) => url),
         [`/v2/datasets/${SPEC}/versions`],
     );
+});
+
+test('a bundle download names the CSV digest the pin door keeps its version by', async () => {
+    fresh();
+    mode = 'stored';
+    storedFiles = {
+        ...files('stored'),
+        csv: { ...files('stored').csv, sha256: 'c5'.repeat(32) },
+        bundle: { href: `${VERSION}/data?format=csv&bundle=true`, sha256: 'b0'.repeat(32) },
+    };
+
+    const download = await requestVersionFile(
+        SPEC,
+        { format: 'csv', bundle: true },
+        { fetchImpl: throughGateway, sleep: noSleep },
+    );
+
+    assert.equal(download.name, 'bundle');
+    assert.equal(download.keep, `sha256:${'c5'.repeat(32)}`);
 });
 
 test('a refused version request and a failed job throw the problem code', async () => {

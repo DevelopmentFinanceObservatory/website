@@ -45,7 +45,12 @@ import { guestPromptsSeen, type RouteStayTrigger } from '@/lib/search/studioRout
 import { useDataSearchV2 } from '@/lib/search/v2/useDataSearchV2';
 import { canRetry, type RunFailure } from '@/lib/search/v2/run';
 import type { ViewAction } from '@/lib/search/v2/view';
-import { openLinkOf, postVersionShare, versionShareBody } from '@/lib/search/v2/versionOpen';
+import {
+    openLinkOf,
+    postVersionShare,
+    sharedVersionParts,
+    versionShareBody,
+} from '@/lib/search/v2/versionOpen';
 import { guestOutOfPrompts } from '@/lib/studio/promptAllowance';
 import { writeSeeds } from '@/lib/studio/seedStore';
 import { uuid } from '@/lib/uuid';
@@ -82,10 +87,12 @@ const DataSearchV2 = ({
     catalogue,
     guest,
     studioRouting,
+    studioSeed,
 }: {
     catalogue: SearchCatalogue | null;
     guest: boolean;
     studioRouting: boolean;
+    studioSeed: boolean;
     versions?: boolean;
 }) => {
     const router = useRouter();
@@ -97,6 +104,7 @@ const DataSearchV2 = ({
     );
     const search = useDataSearchV2({
         studioRouting,
+        studioSeed,
         guestOutOfPrompts: guestOutOfPrompts({ guest, used: guestUsed }),
         navigate: (href) => router.push(href, { transitionTypes: [ROUTE_TO_STUDIO] }),
         track: (name, props, page) => track(name as BrowserEventName, props, page),
@@ -134,7 +142,7 @@ const DataSearchV2 = ({
 
     // An ask with a question of its own puts that question in the URL.
     const act = (index: number, action: ViewAction, editKind: EditKind) => {
-        if (action.kind === 'ask' && 'question' in action.request) {
+        if (action.kind === 'ask' && action.request.question !== undefined) {
             writeQuery(action.request.question);
         }
 
@@ -233,16 +241,12 @@ const DataSearchV2 = ({
     const interpreted = search.stream.interpretation?.parts ?? [];
     const declined = search.declined;
     const studioOffered = offerRoute !== null;
-    const onStudio = studioOffered ? undefined : search.studioClick;
+    const onStudio = studioOffered || !studioSeed ? undefined : search.studioClick;
     const severalParts = search.parts.length > 1;
 
-    // Share: the definite parts on screen, each by its dataset id. The server
-    // stores each dataset's version (src/lib/search/versionShare).
-    const sharedParts = search.parts.flatMap(({ index, part }) =>
-        part.status === 'definite'
-            ? [{ partIndex: index, dataset: part.dataset.id, question: part.question ?? null }]
-            : [],
-    );
+    // Share: the definite parts on screen and the versions their previews
+    // were drawn from (src/lib/search/versionShare).
+    const sharedParts = sharedVersionParts(search.parts, search.previews);
     const createShare: CreateSearchShare = async (mode) => {
         const result = await postVersionShare(versionShareBody(mode, query, sharedParts));
 
@@ -327,7 +331,7 @@ const DataSearchV2 = ({
                                     onShowCatalogue={() =>
                                         submit(STARTING_POINT_QUERY, 'catalogue')
                                     }
-                                    onStudio={search.studioClick}
+                                    onStudio={studioSeed ? search.studioClick : undefined}
                                 />
                             </div>
                         </div>

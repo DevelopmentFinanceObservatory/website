@@ -25,6 +25,7 @@ import type {
     AnswerPartRequest,
     AnswerPartsRequest,
     AnswerQuestionRequest,
+    AnswerRequest,
     AnswerSourceRequest,
     AnswerStatus,
     AnswerStep,
@@ -117,8 +118,14 @@ const contract = readJson(path.join(HERE, 'fixtures', 'contract-openapi.json')) 
 const schemas = contract.components.schemas;
 const manifest = readJson(path.join(GENERATED, 'manifest.json')) as {
     consumer: string;
+    contract_sha256: string;
+    apis_commit?: string;
+    outputs?: Record<string, string>;
     rows: ManifestRow[];
 };
+
+const sha256Of = (file: string): string =>
+    createHash('sha256').update(readFileSync(file)).digest('hex');
 
 // Formats are checked, as the generator checks them; the contract's `x-*`
 // and `discriminator` keywords are annotations Ajv need not know.
@@ -148,6 +155,28 @@ test("v2 fixtures: the manifest is the website's, and every row projected to a v
     );
 
     assert.deepEqual(files.toSorted(), manifest.rows.map((row) => row.v2).toSorted());
+});
+
+test('v2 fixtures: every generated file has the bytes the manifest records for it', () => {
+    const files = readdirSync(GENERATED).filter((name) => name !== 'manifest.json');
+
+    assert.deepEqual(Object.keys(manifest.outputs ?? {}).toSorted(), files.toSorted());
+    for (const name of files) {
+        assert.equal(
+            sha256Of(path.join(GENERATED, name)),
+            manifest.outputs?.[name],
+            `${name} changed since it was generated; rerun the generator`,
+        );
+    }
+});
+
+test('v2 fixtures: the contract copy is the one the apis commit the manifest names generated them against', () => {
+    assert.match(manifest.apis_commit ?? '', /^[0-9a-f]{40}$/);
+    assert.equal(
+        sha256Of(path.join(HERE, 'fixtures', 'contract-openapi.json')),
+        manifest.contract_sha256,
+        "contract-openapi.json is not the contract the fixtures were generated against; copy it from the manifest's apis_commit",
+    );
 });
 
 test('v2 fixtures: fixtureTypes.ts types every generated answer', () => {
@@ -846,6 +875,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         schemas.OptionPage,
         {
             items: true,
+            partial: true,
             next_page_token: true,
             clear: true,
         } satisfies MemberSet<OptionPage>,
@@ -1101,6 +1131,18 @@ test('v2 types: the stream events are the five the contract names, each with its
     assert.deepEqual(Object.fromEntries(declared), names);
 });
 
+test('recorded slot journey: it was recorded against the contract the generated fixtures pin', () => {
+    const { source } = readJson(
+        path.join(HERE, 'fixtures', 'recorded', 'slot-edit-journey.json'),
+    ) as { source: { contract_sha256?: string } };
+
+    assert.equal(
+        source.contract_sha256,
+        manifest.contract_sha256,
+        'slot-edit-journey.json was recorded against another contract; rerecord it',
+    );
+});
+
 test('recorded slot journey: every request and response passes its contract schema', () => {
     const schemasOf = (exchange: RecordedExchange): [string | null, string] => {
         if (exchange.path === '/v2/search/resolve') return ['AnswerRequest', 'Answer'];
@@ -1122,5 +1164,58 @@ test('recorded slot journey: every request and response passes its contract sche
         }
         const validate = validator(response);
         assert.ok(validate(exchange.response), `${name} response: ${errorsOf(validate)}`);
+    }
+});
+
+// `pnpm typecheck` checks this test: each @ts-expect-error fails the build if
+// the hand-written types stop refusing a body the contract refuses.
+test('the request and alternative types refuse the bodies the contract refuses', () => {
+    const SPEC = 'spec_c1dec554843efb3e7b51d23ed9edd644';
+    // @ts-expect-error -- a body is a question, parts or a base, never two
+    const questionWithParts: AnswerRequest = { question: 'q', parts: [{ text: 'aid' }] };
+    // @ts-expect-error -- only a question takes route
+    const baseWithRoute: AnswerRequest = { base: SPEC, route: true };
+    // @ts-expect-error -- an entity names a node or a name to look up, not both
+    const both: AnswerEntityRequest = { text: 'Kenya', node: 'country/KEN', name: 'Kenya' };
+    // @ts-expect-error -- a source needs its text or its node
+    const neither: AnswerSourceRequest = { exclude: true };
+    // @ts-expect-error -- an edit alternative carries an edit, an ask or both
+    const bare: AlternativeEdit = { relation: 'edit', label: 'Euros' };
+    const parts = (entity: object, source: object) => ({
+        parts: [{ text: 'aid', entities: [entity], sources: [source] }],
+    });
+    const refused: [string, string, unknown][] = [
+        ['AnswerRequest', 'question with parts', questionWithParts],
+        ['AnswerRequest', 'base with route', baseWithRoute],
+        ['AnswerRequest', 'entity with node and name', parts(both, { text: 'OECD' })],
+        ['AnswerRequest', 'source with neither', parts({ text: 'Kenya' }, neither)],
+        ['AlternativeEdit', 'edit with neither', bare],
+    ];
+
+    const accepted: [string, string, unknown][] = [
+        ['AnswerRequest', 'question', { question: 'q' }],
+        ['AnswerRequest', 'base', { base: SPEC }],
+        [
+            'AnswerRequest',
+            'entity by node',
+            parts({ text: 'Kenya', node: 'country/KEN' }, { text: 'OECD' }),
+        ],
+        [
+            'AnswerRequest',
+            'source by node',
+            parts({ text: 'Kenya' }, { node: 'dc/s/OECD', exclude: true }),
+        ],
+        [
+            'AlternativeEdit',
+            'edit with an ask',
+            { relation: 'edit', label: 'Euros', ask: { question: 'q' } },
+        ],
+    ];
+
+    for (const [schema, name, body] of accepted) {
+        assert.equal(validator(schema)(body), true, name);
+    }
+    for (const [schema, name, body] of refused) {
+        assert.equal(validator(schema)(body), false, name);
     }
 });

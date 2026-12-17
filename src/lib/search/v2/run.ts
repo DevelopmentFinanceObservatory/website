@@ -93,10 +93,12 @@ export type PartAction =
 /** One page of a version's rows (route 11, `format=json`). */
 export type RowPage = { items: Record<string, unknown>[]; next_page_token?: string };
 
-/** A definite part's preview rows, by dataset id. */
+/** A definite part's preview rows, by dataset id. A ready preview names its
+ *  version and the dataset the version's facts name, which differs from the
+ *  key for a mapped id. */
 export type PreviewRows =
     | { phase: 'loading' }
-    | { phase: 'ready'; version: string; rows: RowPage }
+    | { phase: 'ready'; version: string; dataset: SpecId; rows: RowPage }
     | { phase: 'failed'; failure: RunFailure };
 
 export type RunState = {
@@ -143,7 +145,13 @@ export type RunEvent =
     | { type: 'partFailed'; index: number; failure: RunFailure }
     | { type: 'previewStart'; dataset: SpecId }
     | { type: 'previewCleared'; dataset: SpecId }
-    | { type: 'previewReady'; dataset: SpecId; version: string; rows: RowPage }
+    | {
+          type: 'previewReady';
+          dataset: SpecId;
+          version: string;
+          versionDataset: SpecId;
+          rows: RowPage;
+      }
     | { type: 'previewFailed'; dataset: SpecId; failure: RunFailure };
 
 const answered = (state: RunState, answer: Answer): RunState => ({
@@ -296,7 +304,12 @@ export const runReducer = (state: RunState, event: RunEvent): RunState => {
                 ...state,
                 previews: {
                     ...state.previews,
-                    [event.dataset]: { phase: 'ready', version: event.version, rows: event.rows },
+                    [event.dataset]: {
+                        phase: 'ready',
+                        version: event.version,
+                        dataset: event.versionDataset,
+                        rows: event.rows,
+                    },
                 },
             };
         case 'previewFailed':
@@ -337,7 +350,7 @@ export const isEdited = (state: RunState): boolean => Object.keys(state.answered
  * parts, asks for a new answer.
  */
 export const askChangesPart = (request: AnswerRequest): boolean =>
-    'base' in request || ('parts' in request && request.parts.length === 1);
+    request.base !== undefined || request.parts?.length === 1;
 
 /** The datasets of the definite parts among `parts`, each once, in order. */
 export const definiteDatasets = (parts: readonly Part[]): SpecId[] => [

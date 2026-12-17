@@ -20,8 +20,8 @@ import { isVersionShareBody, readVersionShareRequest } from '@/lib/search/versio
 // page is public, so an account is optional here. A signed-in sharer's
 // write token is kept. A guest's share stays as made.
 // A v2 answer's share (`identity_version: 2`, versionShare.ts) names each
-// part's dataset and is taken only while V2_SEARCH_ENABLED is on; it stores
-// the dataset id and `cv_` of each part.
+// part's dataset and the `cv_` its chart was drawn from, and is taken only
+// while V2_SEARCH_ENABLED is on. dfo-apis composes its payload from them.
 const shareSearch = async (body: unknown, headers: Headers) => {
     const versioned = isVersionShareBody(body);
 
@@ -56,9 +56,11 @@ const shareSearch = async (body: unknown, headers: Headers) => {
             return sharesRefusal(error);
         }
 
-        // The platform refused the register/mint — say which, don't store a
-        // link that can't open. The log names the datasets and the cause.
+        // The platform refused the register/mint, or a v2 share's route 8
+        // read — say which, don't store a link that can't open. The log
+        // names the datasets and the cause.
         const { message, cause } = error as Error;
+        const code = (error as { code?: unknown }).code;
 
         console.error('share: search share capture failed', {
             mode: request.mode,
@@ -74,8 +76,13 @@ const shareSearch = async (body: unknown, headers: Headers) => {
             code: 'platform_refused',
             detail: 'The data platform could not capture this result.',
             retryable: false,
-            // The platform's own code, which the share box words for the viewer.
-            extra: { platform_code: message },
+            // The platform's own code, which the share box words for the
+            // viewer: `platform_code` on the v1 page, `upstream_code` on the v2
+            // page, which reads it from every share refusal.
+            extra: {
+                platform_code: typeof code === 'string' ? code : message,
+                upstream_code: typeof code === 'string' ? code : message,
+            },
         });
     }
 
