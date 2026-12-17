@@ -9,6 +9,7 @@ import test from 'node:test';
 
 import { documentsOf } from '../content.ts';
 import { type CmsCopyOptions, createCmsCopy, getOutsideNext, READ_INTERVAL_MS } from '../copy.ts';
+import { copyStatus, createCmsCopyHandler } from '../copyStatus.ts';
 
 const FILE = documentsOf(readFileSync(new URL('fixtures/copy.ndjson', import.meta.url), 'utf8'));
 
@@ -36,6 +37,7 @@ const setup = (respond: () => Promise<Response>, options: Partial<CmsCopyOptions
     const calls: { url: string; init: RequestInit }[] = [];
     const copy = createCmsCopy({
         documents: FILE,
+        startedFrom: 'file',
         sanity: SANITY,
         now: () => clock,
         fetch: (url, init) => {
@@ -66,7 +68,12 @@ test('the copy starts from the documents it is given, and a refused one stops it
         'Data. Simplified.',
     ]);
     assert.throws(
-        () => createCmsCopy({ documents: published('r1', 'x'.repeat(100)), sanity: null }),
+        () =>
+            createCmsCopy({
+                documents: published('r1', 'x'.repeat(100)),
+                startedFrom: 'file',
+                sanity: null,
+            }),
         (error: Error) => {
             assert.deepEqual(error.cause, {
                 document: 'homePage',
@@ -304,4 +311,129 @@ test('getOutsideNext answers with the status and body, and gives up when its sig
     setTimeout(() => timer.abort(new Error('timed out')), 50);
     await assert.rejects(read);
     server.closeAllConnections();
+});
+
+/** GET /api/cms/copy over `copy`: its status code, cache header, and body. */
+const probe = async (copy: ReturnType<typeof setup>['copy']) => {
+    const response = await createCmsCopyHandler(() => copyStatus(copy))();
+
+    return {
+        status: response.status,
+        cache: response.headers.get('cache-control'),
+        body: (await response.json()) as Record<string, unknown>,
+    };
+};
+
+test('the status reports the starting copy, then each read of Sanity and its age', async () => {
+    let fail = false;
+    const { copy, calls, tick } = setup(async () => {
+        if (fail) {
+            throw new TypeError('fetch failed');
+        }
+
+        return answer(published('r2', 'Edited'));
+    });
+
+    assert.deepEqual(copy.status(), {
+        source: 'file',
+        read_at: null,
+        age_seconds: null,
+        last_read: null,
+        read_error: null,
+        refused: [],
+    });
+
+    // A probe runs the read that is due and answers after it.
+    assert.deepEqual(await probe(copy), {
+        status: 200,
+        cache: 'no-store',
+        body: {
+            source: 'sanity',
+            read_at: new Date(1_000_000).toISOString(),
+            age_seconds: 0,
+            last_read: 'ok',
+            read_error: null,
+            refused: [],
+        },
+    });
+
+    // A probe inside the interval reads nothing.
+    tick(READ_INTERVAL_MS - 1);
+    assert.equal((await probe(copy)).body.age_seconds, 59);
+    assert.equal(calls.length, 1);
+
+    fail = true;
+    tick(1);
+    assert.deepEqual(await probe(copy), {
+        status: 503,
+        cache: 'no-store',
+        body: {
+            source: 'sanity',
+            read_at: new Date(1_000_000).toISOString(),
+            age_seconds: 60,
+            last_read: 'failed',
+            read_error: 'fetch failed',
+            refused: [],
+        },
+    });
+    assert.equal(calls.length, 2);
+});
+
+test('the status lists the documents the last read refused, until one passes', async () => {
+    let documents = published('r2', 'x'.repeat(100));
+    const { copy, tick } = setup(async () => answer(documents));
+
+    assert.deepEqual(await probe(copy), {
+        status: 503,
+        cache: 'no-store',
+        body: {
+            source: 'sanity',
+            read_at: new Date(1_000_000).toISOString(),
+            age_seconds: 0,
+            last_read: 'ok',
+            read_error: null,
+            refused: [
+                { document: 'homePage', rev: 'r2', field: 'hero.lines[0]', reason: 'too-long' },
+            ],
+        },
+    });
+
+    documents = published('r3', 'Fixed');
+    tick(READ_INTERVAL_MS);
+    assert.deepEqual((await probe(copy)).body.refused, []);
+    assert.equal((await probe(copy)).status, 200);
+});
+
+test('with no project the status reports the starting copy and answers 200', async () => {
+    const { copy, calls, tick } = setup(async () => answer([]), {
+        startedFrom: 'snapshot',
+        sanity: null,
+    });
+
+    tick(READ_INTERVAL_MS);
+    assert.deepEqual(await probe(copy), {
+        status: 200,
+        cache: 'no-store',
+        body: {
+            source: 'snapshot',
+            read_at: null,
+            age_seconds: null,
+            last_read: null,
+            read_error: null,
+            refused: [],
+        },
+    });
+    assert.equal(calls.length, 0);
+});
+
+test('a read that puts no document live leaves the source as the copy started', async () => {
+    const { copy } = setup(async () => answer([]));
+    const { status, body } = await probe(copy);
+
+    assert.equal(status, 503);
+    assert.equal(body.source, 'file');
+    assert.deepEqual(
+        (body.refused as { document: string }[]).map(({ document }) => document),
+        ['homePage', 'navigation', 'siteSettings'],
+    );
 });

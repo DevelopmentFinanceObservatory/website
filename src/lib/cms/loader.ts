@@ -17,13 +17,15 @@
 import 'server-only';
 
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 import { PHASE_PRODUCTION_BUILD } from 'next/constants.js';
 import { cache } from 'react';
 
 import { documentsOf, type SiteCopy, siteCopyOf } from './content.ts';
-import { type CmsCopy, createCmsCopy } from './copy.ts';
-import { cmsConfig, COPY_FILE, startingFile } from './setting.ts';
+import { type CmsCopy, type CmsCopyStatus, createCmsCopy } from './copy.ts';
+import { copyStatus } from './copyStatus.ts';
+import { cmsConfig, COPY_FILE, SNAPSHOT_FILE, startingFile } from './setting.ts';
 
 // Next bundles each route apart, and each bundle loads its own copy of this
 // module, so the copy lives on globalThis: one per process, one read a
@@ -51,6 +53,7 @@ const startingDocuments = (): unknown[] => {
 const cmsCopy = (): CmsCopy =>
     ((globalThis as { [COPY]?: CmsCopy })[COPY] ??= createCmsCopy({
         documents: startingDocuments(),
+        startedFrom: startingFile() === path.resolve(SNAPSHOT_FILE) ? 'snapshot' : 'file',
         sanity: building() ? null : cmsConfig(),
     }));
 
@@ -60,6 +63,10 @@ const cmsCopy = (): CmsCopy =>
  * file the copy starts from is missing or refused. The promise never rejects.
  */
 export const startCmsCopy = (timeoutMs: number): Promise<void> => cmsCopy().read(timeoutMs);
+
+/** This process's copy for GET /api/cms/copy, after the read that is due or
+ *  running (copyStatus.ts). It throws as `startCmsCopy` does. */
+export const cmsCopyStatus = (): Promise<CmsCopyStatus> => copyStatus(cmsCopy());
 
 /**
  * The site's copy as this process holds it. It throws when the file it

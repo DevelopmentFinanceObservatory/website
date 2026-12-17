@@ -144,7 +144,7 @@ The webhook, its route, its secret, the second expiry, and `expireTime` go. An i
 
 ### 6. A status route reports each instance's copy
 
-`GET /api/cms/copy` answers, as `/api/docs/corpus` does for the docs, with where the instance's copy came from (`sanity`, `snapshot`, or `file`), when it was last read and how old it is, whether the last read of Sanity succeeded, and the documents it refuses with their reasons. It answers 200 when the last read succeeded and no document is refused, and 503 otherwise. A server with no project id reports its snapshot and answers 200. It is never cached, and a call inside the 60 seconds reads nothing from Sanity. Each call reports the instance that answers it.
+`GET /api/cms/copy` answers, as `/api/docs/corpus` does for the docs, with where the instance's copy came from (`source`: `sanity`, `snapshot`, or `file`), when it was last read and how old it is (`read_at`, `age_seconds`), whether the last read of Sanity succeeded (`last_read`, `read_error`), and the documents it refuses with their fields and reasons (`refused`). It answers 200 when the last read succeeded and no document is refused, and 503 otherwise. A server with no project id reports the copy it started from and answers 200. It is never cached. A call past the 60 seconds runs the read that is due and answers after it, and a call inside them reads nothing from Sanity. Each call reports the instance that answers it. `docs/development.md` lists the fields.
 
 ### 7. The Studio is a folder of this repository, hosted by Sanity
 
@@ -434,8 +434,9 @@ SANITY_PROJECT_ID=<id> SANITY_DATASET=development just dev
 
 What can be checked on one machine:
 
-- `node --test src/lib/cms/test/*.test.ts` covers the readers' refusals, the copy file, and the copy in memory: the 60-second interval, one read shared by the requests that find it due, the timeout, a failed read, and a refused document.
+- `node --test src/lib/cms/test/*.test.ts` covers the readers' refusals, the copy file, and the copy in memory: the 60-second interval, one read shared by the requests that find it due, the timeout, a failed read, a refused document, and the status route's answers.
 - `node scripts/cms-copy.ts <id> development` writes the copy file from the dataset and stops on a document that fails its reader.
+- With the site running, `curl -i localhost:3000/api/cms/copy` answers 200 with `"source": "sanity"`, and 503 with the document, field, and reason while a published document is refused.
 - With the site running, the server logs `cms_copy_loaded` for the three documents at startup, since the copy file carries no revisions. An edit published in the Studio shows on the second request made more than a minute after the last read, since `next dev` renders every page on each request.
 - Without `SANITY_PROJECT_ID`, `just dev` serves the copy file and logs no `cms_copy_*` line, and a production build serves its snapshot.
 - The standalone server of a production build (`node .next/standalone/server.js`, set up as `AGENTS.md` describes, without `CMS_COPY_FILE`) started with `SANITY_DATASET` set to a dataset that does not exist logs `cms_copy_read_failed` at startup and serves its snapshot. With `.next/standalone/.cms-snapshot/copy.ndjson` removed, it answers every request with 500 and logs an error naming the missing file.

@@ -9,6 +9,7 @@ import {
     documentOf,
     queryUrl,
     readDocument,
+    type Refusal,
     SITE_COPY_QUERY,
 } from './content.ts';
 import type { CmsConfig } from './setting.ts';
@@ -40,7 +41,7 @@ import type { CmsConfig } from './setting.ts';
  * `cms_copy_read_failed`, and the next read waits the interval.
  *
  * The copy starts from the documents it is given, and each of them must
- * pass.
+ * pass. `status` reports it for GET /api/cms/copy (copyStatus.ts).
  */
 
 export const READ_INTERVAL_MS = 60_000;
@@ -55,9 +56,29 @@ type Entry<Id extends DocumentId> = { copy: Copies[Id]; rev: string | null };
 
 type Live = { [Id in DocumentId]: Entry<Id> };
 
+/** What the copy holds and how its last read of Sanity went. */
+export type CmsCopyStatus = {
+    /** `sanity` once a read has put a document live, else what the copy
+     *  started from. */
+    source: 'sanity' | 'snapshot' | 'file';
+    /** When the last read that succeeded started, or null before one. */
+    read_at: string | null;
+    /** Whole seconds since `read_at`, or null before a read succeeded. */
+    age_seconds: number | null;
+    /** How the last read ended, or null before one (and with no project). */
+    last_read: 'ok' | 'failed' | null;
+    /** Why the last read failed, or null when it did not. */
+    read_error: string | null;
+    /** The documents the last read that succeeded refused or missed, each
+     *  kept at its last version that passed. */
+    refused: ({ document: DocumentId; rev: string | null } & Refusal)[];
+};
+
 export type CmsCopyOptions = {
     /** The documents the copy starts from. Each must pass its reader. */
     documents: unknown[];
+    /** What `documents` came from, for `status`. */
+    startedFrom: 'snapshot' | 'file';
     /** The project and dataset to read, or null to keep the copy as it
      *  started and ask nothing. */
     sanity: CmsConfig | null;
@@ -74,6 +95,10 @@ export type CmsCopy = {
     /** Reads Sanity now, giving up after `timeoutMs` (READ_TIMEOUT_MS when
      *  omitted), or joins the read running. Never rejects. */
     read: (timeoutMs?: number) => Promise<void>;
+    /** Joins the running read, or reads when the last one is older than the
+     *  read interval; otherwise does nothing. Never rejects. */
+    refresh: () => Promise<void>;
+    status: () => CmsCopyStatus;
 };
 
 const logLine = (line: Record<string, unknown>) => {
@@ -137,6 +162,7 @@ const revOf = (document: unknown): string | null => {
 
 export const createCmsCopy = ({
     documents,
+    startedFrom,
     sanity,
     intervalMs = READ_INTERVAL_MS,
     now = Date.now,
@@ -165,15 +191,27 @@ export const createCmsCopy = ({
     };
     let readAt = Number.NEGATIVE_INFINITY;
     let running: Promise<void> | undefined;
+    // For `status`: whether a read has put a document live, the start of the
+    // last read that succeeded, how the last read ended, and what it refused.
+    let fromSanity = false;
+    let okAt: number | null = null;
+    let lastRead: CmsCopyStatus['last_read'] = null;
+    let readError: string | null = null;
+    let refused: CmsCopyStatus['refused'] = [];
 
     /** Document `id` from a read's answer when it passes, and its live
      *  entry when it is refused or missing. */
-    const take = <Id extends DocumentId>(id: Id, answer: unknown[]): Entry<Id> => {
+    const take = <Id extends DocumentId>(
+        id: Id,
+        answer: unknown[],
+        refusals: CmsCopyStatus['refused'],
+    ): Entry<Id> => {
         const document = documentOf(answer, id);
         const rev = revOf(document);
         const read = readDocument(id, document);
 
         if (!read.ok) {
+            refusals.push({ document: id, rev, ...read.refusal });
             log({
                 severity: 'ERROR',
                 message: 'cms_copy_refused',
@@ -195,14 +233,20 @@ export const createCmsCopy = ({
 
         try {
             const answer = await readSanity(sanity, fetch, timeoutMs);
+            const refusals: CmsCopyStatus['refused'] = [];
             const next: Live = {
-                homePage: take('homePage', answer),
-                navigation: take('navigation', answer),
-                siteSettings: take('siteSettings', answer),
+                homePage: take('homePage', answer, refusals),
+                navigation: take('navigation', answer, refusals),
+                siteSettings: take('siteSettings', answer, refusals),
             };
             const changed = DOCUMENT_IDS.filter((id) => next[id].rev !== live[id].rev);
 
             live = next;
+            refused = refusals;
+            fromSanity ||= refusals.length < DOCUMENT_IDS.length;
+            okAt = readAt;
+            lastRead = 'ok';
+            readError = null;
 
             if (changed.length > 0) {
                 log({
@@ -213,10 +257,12 @@ export const createCmsCopy = ({
                 });
             }
         } catch (error) {
+            lastRead = 'failed';
+            readError = error instanceof Error ? error.message : String(error);
             log({
                 severity: 'WARNING',
                 message: 'cms_copy_read_failed',
-                reason: error instanceof Error ? error.message : String(error),
+                reason: readError,
                 read_ms: now() - readAt,
             });
         }
@@ -234,8 +280,21 @@ export const createCmsCopy = ({
         return running;
     };
 
+    const due = () => sanity !== null && now() - readAt >= intervalMs;
+
+    const refresh = (): Promise<void> => running ?? (due() ? read() : Promise.resolve());
+
+    const status = (): CmsCopyStatus => ({
+        source: fromSanity ? 'sanity' : startedFrom,
+        read_at: okAt === null ? null : new Date(okAt).toISOString(),
+        age_seconds: okAt === null ? null : Math.floor((now() - okAt) / 1000),
+        last_read: lastRead,
+        read_error: readError,
+        refused,
+    });
+
     const current = (): Copies => {
-        if (sanity && now() - readAt >= intervalMs) {
+        if (due()) {
             void read();
         }
 
@@ -246,5 +305,5 @@ export const createCmsCopy = ({
         };
     };
 
-    return { current, read };
+    return { current, read, refresh, status };
 };
