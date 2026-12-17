@@ -702,8 +702,13 @@ function withRoute(body: any) {
  * Incremental SSE frame parser. Feed it decoded text chunks (any split points);
  * it calls onFrame(eventName, data) per complete frame. Comment lines (": ping"
  * heartbeats) are skipped; multiple data: lines join with '\n' per the SSE spec.
+ * Text held for a frame not yet ended past `maxPending` characters throws a
+ * FrameTooLongError.
  */
-export function makeSseParser(onFrame: (event: string, data: string) => void) {
+export function makeSseParser(
+    onFrame: (event: string, data: string) => void,
+    maxPending: number = Infinity,
+) {
     let buf = '';
     return (chunk: string) => {
         buf += chunk;
@@ -725,7 +730,16 @@ export function makeSseParser(onFrame: (event: string, data: string) => void) {
             }
             if (data.length) onFrame(event, data.join('\n'));
         }
+        if (buf.length > maxPending) throw new FrameTooLongError(maxPending);
     };
+}
+
+/** A frame that ran past the parser's `maxPending` characters unended. */
+export class FrameTooLongError extends Error {
+    constructor(maxPending: number) {
+        super(`An event stream frame ran past ${maxPending} characters without ending.`);
+        this.name = 'FrameTooLongError';
+    }
 }
 
 /** Error `detail` as a display string. FastAPI validation failures send
