@@ -26,11 +26,22 @@ const isFileQuery = (query: URLSearchParams): boolean => {
     );
 };
 
+/** A moved version's path on the site: `/v2/datasets/{id}/versions/{cv}`, or
+ *  its `/data` below it, with at most one `format` query. */
+const VERSION_PATH = /^\/v2\/datasets\/[^/?#]+\/versions\/[^/?#]+(?:\/data(?:\?format=[a-z]+)?)?$/;
+
 /** A Location the browser may open: an absolute `https:` URL (signed
- *  storage), or a `/v2/` path on the site (a moved version). */
-const isOpenable = (location: string): boolean => {
-    if (location.startsWith('/v2/')) {
-        return true;
+ *  storage), or a version or data path below `/v2/` on the site (a moved
+ *  version). */
+export const isOpenable = (location: string): boolean => {
+    if (location.startsWith('/')) {
+        return (
+            VERSION_PATH.test(location) &&
+            !location
+                .split('?')[0]!
+                .split('/')
+                .some((segment) => /^(?:\.|%2e){1,2}$/i.test(segment))
+        );
     }
 
     try {
@@ -48,7 +59,7 @@ const isOpenable = (location: string): boolean => {
  * reading the link itself would get an opaque redirect with no Location,
  * and opening the link after reading it would count the download twice;
  * this way it opens `location` and the file counts once. A Location that is
- * neither an `https:` URL nor a `/v2/` path answers 502 and is logged. Any
+ * neither an `https:` URL nor a version or data path below `/v2/` answers 502 and is logged. Any
  * other answer (503 `file_pending` with its Retry-After, 404, 410) goes
  * back as the gateway gave it. A path that is not a file link answers 404,
  * and a query other than one file `format` 400.

@@ -27,6 +27,7 @@ process.env.TRUSTED_PROXY_HOPS = '0';
 process.env.API_KEY_TAG_SECRETS = SECRET;
 
 const { accessDeps } = await import('../forward.ts');
+const { isOpenable } = await import('../v2Link.ts');
 const { gatewayDeps, V2_TIMEOUTS } = await import('../v2.ts');
 const { resolveStreamV2 } = await import('../../search/v2/stream.ts');
 const { assertSchema } = await import('../../search/v2/test/runFixtures.ts');
@@ -575,5 +576,26 @@ test('/v2: a valid API key names its account over a signed-in session, which is 
         assert.deepEqual(counted, []);
     } finally {
         accessDeps.verifier = verifier;
+    }
+});
+
+test('v2-link: a Location opens only as signed storage or a version or data path', () => {
+    for (const [location, openable] of [
+        ['https://storage.googleapis.com/bucket/object?sig=1', true],
+        ['/v2/datasets/spec_a/versions/cv_b', true],
+        ['/v2/datasets/spec_a/versions/cv_b/data', true],
+        ['/v2/datasets/spec_a/versions/cv_b/data?format=csv', true],
+        ['/v2/jobs/job_1', false],
+        ['/v2/datasets/spec_a', false],
+        ['/v2/datasets/spec_a/versions/cv_b/data?format=csv&x=1', false],
+        ['/v2/datasets/spec_a/versions/cv_b/../../../x', false],
+        ['/v2/datasets/spec_a/versions/cv_b/data/extra', false],
+        ['/v2/datasets/../versions/cv_b', false],
+        ['/v2/datasets/%2e%2E/versions/cv_b', false],
+        ['/api/v1/anything', false],
+        ['//evil.example/v2/datasets/a/versions/b', false],
+        ['http://example.org/object', false],
+    ] as const) {
+        assert.equal(isOpenable(location), openable, location);
     }
 });
