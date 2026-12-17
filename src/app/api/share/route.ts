@@ -76,8 +76,13 @@ const shareSearch = async (body: unknown, headers: Headers) => {
             code: 'platform_refused',
             detail: 'The data platform could not capture this result.',
             retryable: false,
-            // The platform's own code, which the share box words for the viewer.
-            extra: { platform_code: typeof code === 'string' ? code : message },
+            // The platform's own code, which the share box words for the
+            // viewer: `platform_code` on the v1 page, `upstream_code` on the v2
+            // page, which reads it from every share refusal.
+            extra: {
+                platform_code: typeof code === 'string' ? code : message,
+                upstream_code: typeof code === 'string' ? code : message,
+            },
         });
     }
 

@@ -13,6 +13,7 @@ import {
     latestFileHref,
     openLinkOf,
     openVersion,
+    postVersionShare,
     seriesRows,
     shareTargets,
     sharedVersionParts,
@@ -276,4 +277,41 @@ test("a v2 answer's share body names each part's drawn version under the dataset
             { partIndex: 1, dataset: OTHER, question: null, version: null },
         ],
     });
+});
+
+test("postVersionShare names dfo-apis' refusal code and cause from every share refusal", async () => {
+    const answering = (status: number, body: unknown) => async () =>
+        new Response(JSON.stringify(body), { status });
+    const body = versionShareBody('snapshot', 'aid', []);
+
+    assert.deepEqual(
+        await postVersionShare(
+            body,
+            answering(422, {
+                code: 'share_refused',
+                upstream_code: 'frame_unavailable',
+                cause: 'expired',
+            }),
+        ),
+        { refused: 'frame_unavailable:expired' },
+    );
+    assert.deepEqual(
+        await postVersionShare(
+            body,
+            answering(502, { code: 'transient_unavailable', upstream_code: 'service_unavailable' }),
+        ),
+        { refused: 'service_unavailable' },
+    );
+    assert.deepEqual(
+        await postVersionShare(
+            body,
+            answering(502, {
+                code: 'platform_refused',
+                platform_code: 'too_many_rows',
+                upstream_code: 'too_many_rows',
+            }),
+        ),
+        { refused: 'too_many_rows' },
+    );
+    assert.deepEqual(await postVersionShare(body, answering(200, { id: 'abc' })), { id: 'abc' });
 });

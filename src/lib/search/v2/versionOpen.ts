@@ -406,7 +406,9 @@ export const versionShareBody = (
     parts: readonly VersionSharePart[],
 ) => ({ kind: 'search', identity_version: 2, mode, query, parts });
 
-/** Posts a v2 answer's share: its id, or the platform's refusal code. */
+/** Posts a v2 answer's share: its id, or dfo-apis' refusal code from the
+ *  route's `upstream_code`, as `code:cause` when the refusal names a cause
+ *  (`frame_unavailable:expired`), which shareFailureText words. */
 export const postVersionShare = async (
     body: ReturnType<typeof versionShareBody>,
     fetchImpl: Fetch = (url, init) => fetch(url, init),
@@ -419,20 +421,18 @@ export const postVersionShare = async (
         });
         const answer = (await res.json().catch(() => null)) as {
             id?: unknown;
-            code?: unknown;
-            platform_code?: unknown;
+            upstream_code?: unknown;
+            cause?: unknown;
         } | null;
 
         if (res.ok && typeof answer?.id === 'string') {
             return { id: answer.id };
         }
 
-        return {
-            refused:
-                answer?.code === 'platform_refused' && typeof answer.platform_code === 'string'
-                    ? answer.platform_code
-                    : null,
-        };
+        const code = typeof answer?.upstream_code === 'string' ? answer.upstream_code : null;
+        const cause = typeof answer?.cause === 'string' ? answer.cause : null;
+
+        return { refused: code && cause ? `${code}:${cause}` : code };
     } catch {
         return { refused: null };
     }
