@@ -6,8 +6,16 @@ import { clientIp } from '@/lib/proxy/forward';
 import { problem, rateLimitedProblem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { rateHeaders } from '@/lib/proxy/rateHeaders';
 import { hit } from '@/lib/proxy/rateLimit';
-import { MAX_DOWNLOAD_PIN_BODY, parseDownloadPin, pinVersionFrame } from '@/lib/search/snapshot';
+import { getUser } from '@/lib/auth/session';
+import {
+    keepDownloadedVersion,
+    MAX_DOWNLOAD_PIN_BODY,
+    parseDownloadPin,
+    pinVersionFrame,
+    VERSION_NOT_KEPT,
+} from '@/lib/search/snapshot';
 import { needsPin, pinVersionOnce } from '@/lib/search/versionPin';
+import { endCallerOf } from '@/lib/search/versionShare';
 import { searchApiBase } from '@/lib/searchApi';
 
 // Bounds the poll of an over-budget mint; each upstream call carries
@@ -28,7 +36,11 @@ const CAPTURE_POLL_DEADLINE_MS = 50_000;
 // 413 as soon as the count passes it, chunked or not, and a malformed one
 // fails parseDownloadPin. A pin the door refuses, or cannot take right now, is
 // logged with the door's detail and left unpinned for a later download to
-// retry. Every refusal is a problem document (src/lib/proxy/problem). Every
+// retry. A `/v2` bundle download posts `keep`, its version's CSV digest: the
+// route keeps that version on the pin door as a snapshot share does
+// (keepDownloadedVersion), naming the end caller as the `/v2` gateway would,
+// and answers 409 `version_not_kept` when dfo-apis keeps no v2 version
+// (DFO_V2_KEEPING off). Every refusal is a problem document (src/lib/proxy/problem). Every
 // answer names the address's count in x-dfo-limit-tier, which the request log
 // (src/lib/proxy/requestLog) reads and removes.
 export const POST = async (req: NextRequest) => {
@@ -80,16 +92,28 @@ const pin = async (req: NextRequest): Promise<Response> => {
     // Outside the try, so a missing SEARCH_API_BASE is a 500 rather than a 502.
     const base = searchApiBase();
 
+    const { keep } = body;
+    const userId = keep ? ((await getUser())?.id ?? null) : null;
+
     try {
         await pinVersionOnce(body, (principal) =>
-            pinVersionFrame({
-                base,
-                specId: body.specId,
-                contentVersion: body.contentVersion,
-                definition: body.definition,
-                principal,
-                pollDeadlineMs: CAPTURE_POLL_DEADLINE_MS,
-            }),
+            keep
+                ? keepDownloadedVersion({
+                      base,
+                      specId: body.specId,
+                      contentVersion: body.contentVersion,
+                      artifactDigest: keep,
+                      principal,
+                      nameCaller: endCallerOf(req.headers, userId),
+                  })
+                : pinVersionFrame({
+                      base,
+                      specId: body.specId,
+                      contentVersion: body.contentVersion,
+                      definition: body.definition,
+                      principal,
+                      pollDeadlineMs: CAPTURE_POLL_DEADLINE_MS,
+                  }),
         );
 
         return new Response(null, { status: 204 });
@@ -103,6 +127,15 @@ const pin = async (req: NextRequest): Promise<Response> => {
             error: message,
             cause: cause instanceof Error ? cause.message : undefined,
         });
+
+        if (message === VERSION_NOT_KEPT) {
+            return problem({
+                status: 409,
+                code: VERSION_NOT_KEPT,
+                detail: 'The API keeps no v2 version, so the version link in the file may expire.',
+                retryable: false,
+            });
+        }
 
         return problem({
             status: 502,

@@ -5,11 +5,13 @@ import { bindSnapshotParts, frozenRefSpecId, unreadableSpecIds } from '../frozen
 import {
     captureShareSnapshot,
     captureSnapshot,
+    keepDownloadedVersion,
     parseDownloadPin,
     PIN_REFUSED,
     PIN_UNAVAILABLE,
     pinVersionFrame,
     renderingArtifact,
+    VERSION_NOT_KEPT,
 } from '../snapshot.ts';
 import { artifact } from './fixtures/dataset-documents.ts';
 
@@ -414,11 +416,13 @@ test('parseDownloadPin reads a download-pin body', () => {
         specId: 'spec_crs',
         contentVersion: 'cv_abc',
         definition: { a: 1 },
+        keep: null,
     });
-    assert.deepEqual(parseDownloadPin(pinBody({})), {
+    assert.deepEqual(parseDownloadPin(pinBody({ keep: `sha256:${'c5'.repeat(32)}` })), {
         specId: 'spec_crs',
         contentVersion: 'cv_abc',
         definition: null,
+        keep: `sha256:${'c5'.repeat(32)}`,
     });
 });
 
@@ -430,6 +434,7 @@ for (const [name, text] of [
         [`a version holding "${mark}"`, pinBody({ contentVersion: `cv_a${mark}b` })],
     ]),
     ['a definition that is not an object', pinBody({ definition: 'x' })],
+    ['a keep that is not a sha256 digest', pinBody({ keep: 'sha256:csv' })],
 ] as const) {
     test(`parseDownloadPin refuses ${name}`, () => {
         assert.equal(parseDownloadPin(text), null);
@@ -445,7 +450,7 @@ const CSV_SHA = 'c5'.repeat(32);
 // `route8Status` with a problem), the job reads succeeded with the
 // version's href, route 10 answers the facts, and the v1 pin route answers
 // `pinStatus`. Records every request.
-const versionsApi = ({ route8Status = 202, pinStatus = 200 } = {}) => {
+const versionsApi = ({ route8Status = 202, pinStatus = 200, pinCode = 'refused' } = {}) => {
     const calls: { method: string; url: string; headers: Record<string, string>; body: unknown }[] =
         [];
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -489,7 +494,7 @@ const versionsApi = ({ route8Status = 202, pinStatus = 200 } = {}) => {
         }
 
         if (url.endsWith('/pin')) {
-            return json(pinStatus, pinStatus === 200 ? {} : { code: 'refused' });
+            return json(pinStatus, pinStatus === 200 ? {} : { code: pinCode });
         }
 
         return json(404, { code: 'not_found' });
@@ -560,4 +565,36 @@ test('a refused keep fails the version capture', async () => {
     const { fetchImpl } = versionsApi({ pinStatus: 403 });
 
     await assert.rejects(shareCapture(fetchImpl, true), { message: PIN_REFUSED });
+});
+
+const keep = (fetchImpl: typeof fetch) =>
+    keepDownloadedVersion({
+        base: 'https://api',
+        specId: V2_SPEC,
+        contentVersion: V2_CV,
+        artifactDigest: `sha256:${CSV_SHA}`,
+        principal: 'site',
+        nameCaller: (headers) => headers.set('x-dfo-caller', 'user:abc'),
+        fetchImpl,
+    });
+
+test('a downloaded v2 version is kept by its CSV digest on the pin door, as the end caller', async () => {
+    const { calls, fetchImpl } = versionsApi();
+
+    await keep(fetchImpl);
+
+    assert.deepEqual(
+        calls.map((call) => `${call.method} ${call.url}`),
+        [`POST https://api/api/datasets/${V2_SPEC}/${V2_CV}/pin`],
+    );
+    assert.equal(calls[0]!.headers['x-dfo-principal'], 'site');
+    assert.equal(calls[0]!.headers['x-dfo-caller'], 'user:abc');
+    assert.deepEqual(calls[0]!.body, { schema_version: 1, artifact_digest: `sha256:${CSV_SHA}` });
+});
+
+test("a pin door that keeps no v2 version refuses the download's keep as not kept", async () => {
+    const { fetchImpl } = versionsApi({ pinStatus: 404, pinCode: 'snapshot_not_found' });
+
+    await assert.rejects(keep(fetchImpl), { message: VERSION_NOT_KEPT });
+    await assert.rejects(keep(versionsApi({ pinStatus: 403 }).fetchImpl), { message: PIN_REFUSED });
 });

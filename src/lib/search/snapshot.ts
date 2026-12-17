@@ -121,6 +121,9 @@ type PinOptions = {
     /** `x-dfo-principal`; it must equal dfo-apis'
      *  DATASETS_PIN_FIRST_PARTY_PRINCIPAL. */
     principal: string;
+    /** Names the end caller on the pin's headers (endCallerOf in
+     *  versionShare.ts); without it the pin names none. */
+    nameCaller?: (headers: Headers) => void;
     fetchImpl?: typeof fetch;
 };
 
@@ -128,7 +131,8 @@ type PinOptions = {
  * Pins one artifact of a version, so it outlives the working tier's 30 days.
  * Throws `PIN_UNAVAILABLE` when the pin door is pinning nothing right now,
  * and `PIN_REFUSED` when it refuses otherwise or cannot be reached; either
- * carries the platform's `detail` (else its code) as the cause.
+ * carries the platform's `detail` (else its code) as the cause, and its
+ * code as `platformCode`.
  */
 export const pinArtifact = async ({
     base,
@@ -136,18 +140,56 @@ export const pinArtifact = async ({
     contentVersion,
     artifactDigest,
     principal,
+    nameCaller,
     fetchImpl = datasetsFetch,
 }: PinOptions): Promise<void> => {
+    const caller = new Headers();
+
+    nameCaller?.(caller);
+
     const pinned = await poster(base, fetchImpl)(
         `${versionPath(specId, contentVersion)}/pin`,
         { schema_version: 1, artifact_digest: artifactDigest } satisfies PinRequest,
-        { headers: { 'x-dfo-principal': principal }, timeoutMs: DOOR_TIMEOUT_MS },
+        {
+            headers: { ...Object.fromEntries(caller), 'x-dfo-principal': principal },
+            timeoutMs: DOOR_TIMEOUT_MS,
+        },
     ).catch((error: unknown) => ({ ok: false, status: 0, body: null, error }));
 
     if (!pinned.ok) {
-        throw new Error(UNAVAILABLE_STATUSES.has(pinned.status) ? PIN_UNAVAILABLE : PIN_REFUSED, {
-            cause: new Error(pinned.body?.detail ?? pinned.body?.code ?? `pin ${pinned.status}`),
-        });
+        throw Object.assign(
+            new Error(UNAVAILABLE_STATUSES.has(pinned.status) ? PIN_UNAVAILABLE : PIN_REFUSED, {
+                cause: new Error(
+                    pinned.body?.detail ?? pinned.body?.code ?? `pin ${pinned.status}`,
+                ),
+            }),
+            { platformCode: pinned.body?.code ?? null },
+        );
+    }
+};
+
+/** A downloaded `/v2` version the pin door did not keep because dfo-apis
+ *  keeps no v2 version (keepDownloadedVersion). */
+export const VERSION_NOT_KEPT = 'version_not_kept';
+
+/**
+ * Keeps a downloaded `/v2` version on the pin door as a snapshot capture
+ * keeps a share's (captureVersion): the `cv_` as the version and its CSV
+ * digest (keepDigest in versionRequest.ts) as the artifact, naming the end
+ * caller with `nameCaller`. With `DFO_V2_KEEPING` off dfo-apis takes every
+ * pin on its v1 path, which has no record of a `/v2` version and answers
+ * `snapshot_not_found`; that refusal throws `VERSION_NOT_KEPT`. Any other
+ * refusal throws as pinArtifact does.
+ */
+export const keepDownloadedVersion = async (options: PinOptions): Promise<void> => {
+    try {
+        await pinArtifact(options);
+    } catch (error) {
+        if ((error as { platformCode?: unknown }).platformCode === 'snapshot_not_found') {
+            throw new Error(VERSION_NOT_KEPT, { cause: error });
+        }
+
+        throw error;
     }
 };
 
@@ -410,13 +452,19 @@ export type DownloadPinRequest = {
     specId: string;
     contentVersion: string;
     definition: Record<string, unknown> | null;
+    /** A `/v2` download's `sha256:<csv sha256>` (keepDigest), which keeps the
+     *  version (keepDownloadedVersion) in place of the v1 pin; null on the v1
+     *  path. */
+    keep: string | null;
 };
+
+const KEEP_SHAPE = /^sha256:[0-9a-f]{64}$/;
 
 /**
  * A /api/download-pin body, read up to `MAX_DOWNLOAD_PIN_BODY`, or null
- * when it is malformed: a spec and version of the link's shape and a
- * definition object (or none). The route mints with the definition when the
- * version lists no artifact.
+ * when it is malformed: a spec and version of the link's shape, a
+ * definition object (or none), and a `keep` digest of its shape (or none).
+ * The route mints with the definition when the version lists no artifact.
  */
 export const parseDownloadPin = (text: string): DownloadPinRequest | null => {
     let body: unknown;
@@ -431,13 +479,14 @@ export const parseDownloadPin = (text: string): DownloadPinRequest | null => {
         return null;
     }
 
-    const { specId, contentVersion, definition } = body as Record<string, unknown>;
+    const { specId, contentVersion, definition, keep } = body as Record<string, unknown>;
 
     if (
         typeof specId !== 'string' ||
         !SPEC_SHAPE.test(specId) ||
         typeof contentVersion !== 'string' ||
-        !VERSION_SHAPE.test(contentVersion)
+        !VERSION_SHAPE.test(contentVersion) ||
+        (keep != null && (typeof keep !== 'string' || !KEEP_SHAPE.test(keep)))
     ) {
         return null;
     }
@@ -450,5 +499,6 @@ export const parseDownloadPin = (text: string): DownloadPinRequest | null => {
         specId,
         contentVersion,
         definition: (definition as Record<string, unknown> | null | undefined) ?? null,
+        keep: typeof keep === 'string' ? keep : null,
     };
 };

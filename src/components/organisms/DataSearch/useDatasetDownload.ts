@@ -20,6 +20,7 @@ import {
     type DatasetFormat,
     type DatasetOptionsDocument,
     fetchDatasetOptions,
+    KEEP_FAILED_NOTE,
     mintDataset,
     PIN_FAILED_NOTE,
     pinDownloadedVersion,
@@ -264,12 +265,14 @@ export const useDatasetDownload = ({
 
         try {
             // The /v2 path: the version request, its job when the build
-            // outlasts the wait, and the file the version's facts list. The
-            // version keeps by its own retention, so nothing is pinned here.
-            // The event records the file served (versionDownloaded).
+            // outlasts the wait, and the file the version's facts list. A
+            // bundle prints a link to its version, so the version is kept
+            // by its CSV digest, as a snapshot share keeps one; a version
+            // the API does not keep shows KEEP_FAILED_NOTE. The event
+            // records the file served (versionDownloaded).
             if (versions) {
                 const { format, bundle } = resolveChoices(choices, undefined, { versions });
-                const { name, file, open } = await requestVersionFile(
+                const { version, dataset, name, file, open, keep } = await requestVersionFile(
                     specId,
                     { format, bundle },
                     {
@@ -289,6 +292,28 @@ export const useDatasetDownload = ({
 
                 if (typeof file.bytes === 'number') {
                     setFileSize({ key: renderingKey, bytes: file.bytes });
+                }
+
+                if (name === 'bundle') {
+                    const outcome = keep
+                        ? await pinDownloadedVersion(
+                              {
+                                  specId: dataset ?? specId,
+                                  contentVersion: version,
+                                  definition: null,
+                                  keep,
+                              },
+                              { signal: controller.signal },
+                          )
+                        : 'failed';
+
+                    if (controller.signal.aborted) {
+                        return;
+                    }
+
+                    if (outcome === 'failed') {
+                        setPinNote(KEEP_FAILED_NOTE);
+                    }
                 }
 
                 window.location.assign(open);

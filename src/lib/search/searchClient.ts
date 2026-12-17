@@ -1380,7 +1380,8 @@ const sleep = (ms: number, signal: AbortSignal) =>
 /**
  * Asks the site to pin a version it just downloaded (POST /api/download-pin,
  * which holds the principal): the version, so the version link in the
- * bundle keeps opening. A network error or a 5xx answer is retried after
+ * bundle keeps opening. A `/v2` download sends `keep`, the digest its version
+ * is kept by (keepDigest in versionRequest.ts). A network error or a 5xx answer is retried after
  * each delay in `retryDelaysMs`; a 4xx answer is final. A timeout is final
  * too: the server remembers a version while its pin runs, so a retry would
  * get an instant 204 and report a pin that has not happened. Resolves to
@@ -1388,7 +1389,7 @@ const sleep = (ms: number, signal: AbortSignal) =>
  * never lost to it. A final failure is logged here, an abort by `signal` is not.
  */
 export async function pinDownloadedVersion(
-    req: { specId: string; contentVersion: string; definition: unknown },
+    req: { specId: string; contentVersion: string; definition: unknown; keep?: string },
     {
         signal,
         retryDelaysMs = PIN_RETRY_DELAYS_MS,
@@ -1461,6 +1462,11 @@ export async function pinDownloadedVersion(
 
 /** Shown beside a finished download whose version pin failed. */
 export const PIN_FAILED_NOTE = 'The dataset link in the file stays open for at least 30 days.';
+
+/** Shown beside a finished `/v2` bundle download whose version was not
+ *  kept, which then lasts only as long as the API holds an unkept version. */
+export const KEEP_FAILED_NOTE =
+    'The dataset link in the file may stop opening: this version was not kept.';
 
 /**
  * A snapshot share's frozen observations, as dfo-apis serves them from the
