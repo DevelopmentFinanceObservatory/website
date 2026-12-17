@@ -754,7 +754,7 @@ test("a picker's current options are the part's names of the role, else the toke
     );
 });
 
-test("an entity picker row posts route 7's add or remove as given, a slot row its edit", () => {
+test("an entity picker row posts route 7's add or remove as given, else its replacement edit, a slot row its edit", () => {
     const edit = (value: string): Edit => ({ options: [value] }) as unknown as Edit;
     const entity = [
         { id: 'country/KEN', label: 'Kenya', remove: edit('remove'), edit: edit('pick') },
@@ -769,8 +769,17 @@ test("an entity picker row posts route 7's add or remove as given, a slot row it
     assert.deepEqual(actions('recipient', ['country/KEN']), {
         Kenya: { kind: 'edit', edit: edit('remove') },
         Uganda: { kind: 'edit', edit: edit('add') },
-        Tanzania: null,
+        Tanzania: { kind: 'edit', edit: edit('pick') },
     });
+    // The current entity with no remove offers nothing, not its own pick.
+    assert.equal(
+        pickerOptions(
+            'recipient',
+            [{ id: 'country/KEN', label: 'Kenya', edit: edit('pick') }],
+            ['country/KEN'],
+        )[0]?.action,
+        null,
+    );
     assert.deepEqual(actions('crsPurpose', ['country/KEN']), {
         Kenya: null,
         Uganda: { kind: 'edit', edit: edit('pick') },

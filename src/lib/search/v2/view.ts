@@ -486,24 +486,28 @@ export const pickerCurrent = (part: Part, role: PickerRole, token: Token): NodeI
     return token.node ? [token.node] : [];
 };
 
-/** The label of each node the part names. */
-export const partLabels = (part: Part): Map<NodeId, string> =>
-    new Map(
-        (part.names ?? []).flatMap((name) =>
+/** The label of each node the part names, and of the node its `token` binds
+ *  (the token's words are that node's label). */
+export const partLabels = (part: Part, token?: Token): Map<NodeId, string> =>
+    new Map([
+        ...(token?.node ? [[token.node, token.text] as const] : []),
+        ...(part.names ?? []).flatMap((name) =>
             'node' in name && name.node ? [[name.node, name.label] as const] : [],
         ),
-    );
+    ]);
 
 /** The edit a row posts, as route 7 gives it. An entity row toggles its
  *  entity: route 7 offers `add` on an entity the role does not bind and
- *  `remove` on one it binds. Any other row picks its option with `edit`,
- *  null on the option the part reads now. */
+ *  `remove` on one it binds, and, where it offers neither (a role at its
+ *  member cap), the replacement on `edit`. Any other row picks its option
+ *  with `edit`, null on the option the part reads now. */
 const optionAction = (
     role: PickerRole,
     item: OptionItem,
     isCurrent: boolean,
 ): ViewAction | null => {
-    const edit = isEntityRole(role) ? (item.add ?? item.remove) : isCurrent ? undefined : item.edit;
+    const picked = isCurrent ? undefined : item.edit;
+    const edit = isEntityRole(role) ? (item.add ?? item.remove ?? picked) : picked;
 
     return edit ? { kind: 'edit', edit } : null;
 };

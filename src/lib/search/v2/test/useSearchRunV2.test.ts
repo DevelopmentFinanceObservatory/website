@@ -984,6 +984,24 @@ test("a slot code's parent outside route 7's page is named by the part's own nam
     );
 });
 
+test("a slot code's parent named only by the part's token is shown", () => {
+    const health = recordedAnswer('health');
+    const part = health.parts[0]!;
+    assert.ok(part.status === 'definite');
+    const slot = (part.tokens ?? []).find((token) => token.kind === 'slot');
+    assert.ok(slot?.node);
+    const unnamed = { ...part, names: (part.names ?? []).filter(({ kind }) => kind !== 'slot') };
+
+    const rows = pickerOptions(
+        'crsPurpose',
+        recordedOptions('healthPurpose').items,
+        pickerCurrent(unnamed, 'crsPurpose', slot),
+        partLabels(unnamed, slot),
+    );
+
+    assert.equal(rows.find((row) => row.label === 'general health')?.detail, 'Within health');
+});
+
 test("a unit token's picker lists route 7's currencies and base years and posts their edits as given", async () => {
     const unitAid = generatedAnswer('unit-conversion.unitAid.json');
     const part = unitAid.parts[0]!;

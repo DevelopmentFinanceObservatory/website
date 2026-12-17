@@ -189,7 +189,7 @@ const RolePicker = ({
         role,
         picker.items,
         pickerCurrent(part, role, token),
-        partLabels(part),
+        partLabels(part, token),
     );
     const showFilter = shouldShowOptionFilter(rows.length);
     const shown = showFilter ? filterOptionsByQuery(rows, filter, (row) => row.label) : rows;
