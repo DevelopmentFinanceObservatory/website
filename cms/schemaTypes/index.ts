@@ -8,6 +8,7 @@ import { partner } from './partner';
 import { publication } from './publication';
 import { publicationsPage } from './publicationsPage';
 import { siteSettings } from './siteSettings';
+import { studioPage } from './studioPage';
 
 // The modules are object types a page document names as the type of a
 // field, so two pages that show a hero share one definition of it.
@@ -16,6 +17,7 @@ export const schemaTypes = [
     aboutPage,
     aiPolicyPage,
     publicationsPage,
+    studioPage,
     navigation,
     siteSettings,
     partner,
@@ -30,6 +32,7 @@ export const SINGLETONS = [
     { type: 'aboutPage', title: 'About page' },
     { type: 'aiPolicyPage', title: 'AI policy page' },
     { type: 'publicationsPage', title: 'Publications page' },
+    { type: 'studioPage', title: 'Studio page' },
     { type: 'navigation', title: 'Navigation' },
     { type: 'siteSettings', title: 'Site settings' },
 ] as const;

@@ -1,4 +1,9 @@
-import { DATA_AVAILABILITY_PROMPT, EXAMPLE_PROMPTS } from '../src/lib/studio/examples.ts';
+import { readFileSync } from 'node:fs';
+
+import { documentOf, documentsOf, readDocument } from '../src/lib/cms/content.ts';
+import { readSanity } from '../src/lib/cms/copy.ts';
+import { cmsConfig, startingFile } from '../src/lib/cms/setting.ts';
+import { DATA_AVAILABILITY_PROMPT } from '../src/lib/studio/examples.ts';
 
 import type { ExportBigQuery, TableField } from './bounded.ts';
 
@@ -6,11 +11,12 @@ import type { ExportBigQuery, TableField } from './bounded.ts';
  * The Studio example export, which the export Job (db/export-events.ts) runs
  * as a phase of its own beside the event export. It keeps the BigQuery table `studio_examples`,
  * one row per question production offers or offered as a pick: each landing example
- * (EXAMPLE_PROMPTS) as `example` and the "What data is available?"
+ * (the Studio page's prompts, offeredPrompts) as `example` and the "What data is available?"
  * question (DATA_AVAILABILITY_PROMPT) as `availability`. Each run sets
- * `last_seen_at` on the rows the build offers and adds a row for a new
- * text, so a row's two times bound the hours some deployed build offered
- * it. A text the build drops keeps its row and its last time.
+ * `last_seen_at` on the rows production offers and adds a row for a new
+ * text, so a row's two times bound the hours production offered it, to
+ * within a run. A text dropped from the pool keeps its row and its last
+ * time.
  *
  * A text production offered before the export ran takes its first time,
  * and its last time when production dropped it, from OFFERED_BEFORE_EXPORT,
@@ -80,10 +86,38 @@ export const STUDIO_EXAMPLES_SCHEMA: TableField[] = [
     { name: 'last_seen_at', type: 'TIMESTAMP', mode: 'REQUIRED' },
 ];
 
-/** The questions this build offers, each (kind, text) once, since MERGE
+// The read of Sanity's published Studio page, as long as the build's snapshot
+// waits for one.
+const SANITY_TIMEOUT_MS = 30_000;
+
+/**
+ * The example prompts production offers: the pool of the published Studio
+ * page (`studioPage.prompts`), from Sanity when the Job has
+ * `SANITY_PROJECT_ID`, else from the copy the image carries (startingFile),
+ * the snapshot of the last deploy. Rejects on a failed read and on a Studio
+ * page its reader refuses.
+ */
+export const offeredPrompts = async (
+    env: Record<string, string | undefined> = process.env,
+    fetchImpl: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<string[]> => {
+    const sanity = cmsConfig(env);
+    const documents = sanity
+        ? await readSanity(sanity, fetchImpl, SANITY_TIMEOUT_MS)
+        : documentsOf(readFileSync(startingFile(env), 'utf8'));
+    const read = readDocument('studioPage', documentOf(documents, 'studioPage'));
+
+    if (!read.ok) {
+        throw new Error(`studioPage is refused at ${read.refusal.field} (${read.refusal.reason})`);
+    }
+
+    return read.copy.prompts;
+};
+
+/** The questions production offers, each (kind, text) once, since MERGE
  *  refuses two source rows that match one table row. */
 export const studioExamples = (
-    examples: readonly string[] = EXAMPLE_PROMPTS,
+    examples: readonly string[],
     availability: string = DATA_AVAILABILITY_PROMPT,
 ): StudioExample[] => [
     ...[...new Set(examples)].map((text): StudioExample => ({ kind: 'example', text })),
@@ -200,13 +234,13 @@ export const pgExportLock =
 export const runExampleExport = async ({
     bigquery,
     lock,
-    examples = studioExamples(),
+    examples,
     before = OFFERED_BEFORE_EXPORT,
     log,
 }: {
     bigquery: Pick<ExportBigQuery, 'tableExists' | 'createTable' | 'query'>;
     lock: ExportLock;
-    examples?: StudioExample[];
+    examples: StudioExample[];
     before?: readonly OfferedBefore[];
     log: (line: string) => void;
 }): Promise<void> => {

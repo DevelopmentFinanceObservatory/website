@@ -24,7 +24,7 @@ import {
     runExport,
     runExportJob,
 } from './event-export';
-import { pgExportLock, runExampleExport } from './example-export';
+import { offeredPrompts, pgExportLock, runExampleExport, studioExamples } from './example-export';
 
 // The export Job's command (`node dist/export-events.cjs`, see
 // deploy/Dockerfile). It reads the database as the runtime does, through
@@ -80,7 +80,13 @@ async function main(progress: JobProgress, deadlineAt: number): Promise<void> {
                 scratchFile: path.join(os.tmpdir(), `event-export-${process.pid}.ndjson`),
                 log,
             }),
-        exportExamples: () => runExampleExport({ bigquery, lock: pgExportLock(examples), log }),
+        exportExamples: async () =>
+            runExampleExport({
+                bigquery,
+                lock: pgExportLock(examples),
+                examples: studioExamples(await offeredPrompts()),
+                log,
+            }),
         progress,
     });
 }

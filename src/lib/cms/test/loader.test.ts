@@ -49,6 +49,7 @@ test('with no project id the site serves the copy file it starts from', () => {
             aboutPage: fileCopyOf('aboutPage'),
             aiPolicyPage: fileCopyOf('aiPolicyPage'),
             publicationsPage: fileCopyOf('publicationsPage'),
+            studioPage: fileCopyOf('studioPage'),
             navigation: fileCopyOf('navigation'),
             siteSettings: fileCopyOf('siteSettings'),
             partner: [],

@@ -121,6 +121,7 @@ test('the first request starts one read beside it, and requests meanwhile share 
                     'aboutPage',
                     'aiPolicyPage',
                     'publicationsPage',
+                    'studioPage',
                     'navigation',
                     'siteSettings',
                     'publication-great-reversal',
@@ -188,6 +189,7 @@ test('a refused document keeps its last version, the others go live, and each re
                     'aboutPage',
                     'aiPolicyPage',
                     'publicationsPage',
+                    'studioPage',
                     'navigation',
                     'siteSettings',
                     'publication-great-reversal',
@@ -460,7 +462,15 @@ test('a read that puts no document live leaves the source as the copy started', 
     assert.equal(body.source, 'file');
     assert.deepEqual(
         (body.refused as { document: string }[]).map(({ document }) => document),
-        ['homePage', 'aboutPage', 'aiPolicyPage', 'publicationsPage', 'navigation', 'siteSettings'],
+        [
+            'homePage',
+            'aboutPage',
+            'aiPolicyPage',
+            'publicationsPage',
+            'studioPage',
+            'navigation',
+            'siteSettings',
+        ],
     );
 });
 

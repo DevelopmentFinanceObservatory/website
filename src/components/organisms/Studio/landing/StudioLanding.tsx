@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 
 import DataAvailabilityPanel from './DataAvailabilityPanel';
+import { useStudioModel } from '../hooks/studioContext';
 import { useDataAvailability } from '../hooks/useDataAvailability';
 import styles from './StudioLanding.module.scss';
 import { usePanelsHeight } from './usePanelsHeight';
@@ -43,10 +44,14 @@ type StudioLandingProps = {
     wall?: React.ReactNode;
 };
 
+/** A heading whose last word never wraps alone onto a line of its own. */
+const unorphaned = (text: string): string => text.replace(/ (\S+)$/, '\u00a0$1');
+
 /**
  * The Studio landing: eyebrow, title, lead, the "What data is available?"
  * link and its drawer, the prompt, and the two panels under a segmented
- * switch, "Try one of these" and "My History".
+ * switch, "Try one of these" and "My History". The eyebrow, title, and lead
+ * come from the CMS (`studioPage`) through the Studio's model.
  */
 const StudioLanding = ({
     query,
@@ -60,6 +65,7 @@ const StudioLanding = ({
     leaving,
     wall,
 }: StudioLandingProps) => {
+    const { copy } = useStudioModel();
     const [tab, setTab] = useState<'try' | 'history'>('try');
     // The "What data is available?" drawer, whose two halves are read from
     // the site's routes when it opens.
@@ -76,18 +82,21 @@ const StudioLanding = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    // A share has no landing, and passes no copy for one.
+    if (!copy) {
+        return null;
+    }
+
     return (
         <div className={classNames(styles.stage, leaving && styles.stageOut)}>
             <p className={styles.eyebrow} data-reveal="text">
-                Start exploring
+                {copy.eyebrow}
             </p>
             <h1 className={styles.title} data-reveal="text" style={revealIndex(1)}>
-                From questions to&nbsp;insights
+                {unorphaned(copy.title)}
             </h1>
             <p className={styles.lead} data-reveal="text" style={revealIndex(2)}>
-                Describe it in your own words and Studio does the rest — querying live data, running
-                analysis across datasets, and building charts on your canvas for you to edit and
-                share.
+                {copy.lead}
             </p>
             <button
                 type="button"

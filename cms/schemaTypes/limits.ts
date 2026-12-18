@@ -6,6 +6,8 @@ import { link, LIMITS, outward } from '../../src/lib/cms/content.ts';
 // would replace with its default.
 export {
     assetOf,
+    COUNT_TOKEN,
+    countFault,
     email,
     HERO_PAGES,
     heroRuleOf,

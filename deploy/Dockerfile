@@ -112,8 +112,10 @@ COPY --from=builder --chown=app:app /app/public ./public
 COPY --from=builder --chown=app:app /app/dist/migrate.cjs ./dist/migrate.cjs
 COPY --from=builder --chown=app:app /app/db/migrations ./db/migrations
 
-# The event export Job's `command` override runs this bundle. It reads no
-# file at runtime, so the bundle travels alone.
+# The event export Job's `command` override runs this bundle. With no
+# SANITY_PROJECT_ID it reads the Studio page's example prompts from the
+# snapshot of the site's copy, `.cms-snapshot/copy.ndjson` in the working
+# directory, which the standalone output above places in /app.
 COPY --from=builder --chown=app:app /app/dist/export-events.cjs ./dist/export-events.cjs
 
 # The share migration Job's `command` override runs this bundle, which also

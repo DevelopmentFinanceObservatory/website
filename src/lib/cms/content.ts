@@ -1,6 +1,6 @@
 /**
  * The editable copy of the site and the checks a Sanity document passes
- * before the site shows it. The site reads six documents, each with one
+ * before the site shows it. The site reads seven documents, each with one
  * reader (`readDocument`), and every funder's and publication's document,
  * each through the reader of its collection (`readItem`). A reader returns the copy, or refuses
  * the whole document and names the first field that fails and why, so a
@@ -120,12 +120,24 @@ export type Publication = {
  *  and description. */
 export type PublicationsPageCopy = { title: string; lead: string; seo: Seo };
 
+/** The Studio landing's eyebrow, heading, and introduction, the pool of
+ *  example prompts it draws from, and what a guest reads once the free
+ *  prompts are spent, with `{count}` where the number goes. */
+export type StudioCopy = {
+    eyebrow: string;
+    title: string;
+    lead: string;
+    prompts: string[];
+    guestLimit: string;
+};
+
 export type SiteCopy = {
     /** The home page, by module. */
     home: { hero: HeroCopy; seo: Seo };
     about: AboutCopy;
     aiPolicy: AiPolicyCopy;
     publicationsPage: PublicationsPageCopy;
+    studio: StudioCopy;
     /** The publications, in their order. */
     publications: Publication[];
     /** The title of a page that sets none of its own, and the description
@@ -151,6 +163,7 @@ export const DOCUMENT_IDS = [
     'aboutPage',
     'aiPolicyPage',
     'publicationsPage',
+    'studioPage',
     'navigation',
     'siteSettings',
 ] as const;
@@ -180,6 +193,7 @@ export type Copies = {
     aboutPage: AboutCopy;
     aiPolicyPage: AiPolicyCopy;
     publicationsPage: PublicationsPageCopy;
+    studioPage: StudioCopy;
     navigation: Navigation;
     siteSettings: Pick<
         SiteCopy,
@@ -267,6 +281,17 @@ export const LIMITS = {
     policyBody: 10000,
     /** The sentence under a page's heading in the dark hero. */
     pageLead: 200,
+    /** The line above the Studio landing's heading. */
+    eyebrow: 40,
+    /** The example prompts the Studio landing shows at once, drawn from a
+     *  pool of at least as many, and the most the pool holds. */
+    promptsShown: 3,
+    prompts: 20,
+    prompt: 100,
+    /** The Studio landing's introduction under its heading. */
+    studioLead: 300,
+    /** What a guest reads past the free prompts. */
+    guestLimit: 200,
     publicationTitle: 160,
     authors: 8,
     author: 60,
@@ -652,6 +677,23 @@ const address = (
     }
 
     return check(value) ?? refuse(field, 'not-allowed');
+};
+
+/** The token the guest limit message holds where the number of free prompts
+ *  goes, which the Studio writes in from its own count. */
+export const COUNT_TOKEN = '{count}';
+
+/** Why a guest limit message fails: a digit, since the number of free
+ *  prompts has one home in the code (`not-allowed`), or a brace that is not
+ *  one `{count}` (`malformed`). Null for a message the Studio shows. */
+export const countFault = (message: string): 'not-allowed' | 'malformed' | null => {
+    if (/\p{N}/u.test(message)) {
+        return 'not-allowed';
+    }
+
+    const rest = message.replace(COUNT_TOKEN, '');
+
+    return /[{}]/.test(rest) ? 'malformed' : null;
 };
 
 /** Sanity keys every array item. An item written without a key is keyed by
@@ -1115,6 +1157,24 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
         audiences: exactly(document.audiences, 'audiences', LIMITS.aboutAudiences, audienceCard),
         seo: seo(document.seo, 'seo'),
     }),
+    studioPage: (document) => {
+        const eyebrow = string(document.eyebrow, 'eyebrow', LIMITS.eyebrow);
+        const title = string(document.title, 'title', LIMITS.pageTitle);
+        const lead = string(document.lead, 'lead', LIMITS.studioLead);
+        const prompts = list(document.prompts, 'prompts', LIMITS.promptsShown, LIMITS.prompts).map(
+            (prompt, index) => string(prompt, `prompts[${index}]`, LIMITS.prompt),
+        );
+        const repeat = prompts.findIndex((prompt, index) => prompts.indexOf(prompt) !== index);
+
+        if (repeat !== -1) {
+            refuse(`prompts[${repeat}]`, 'not-allowed');
+        }
+
+        const guestLimit = string(document.guestLimit, 'guestLimit', LIMITS.guestLimit);
+        const fault = countFault(guestLimit);
+
+        return fault ? refuse('guestLimit', fault) : { eyebrow, title, lead, prompts, guestLimit };
+    },
     publicationsPage: (document) => ({
         title: string(document.title, 'title', LIMITS.pageTitle),
         lead: string(document.lead, 'lead', LIMITS.pageLead),
@@ -1233,7 +1293,7 @@ export const itemsOf = (
             isRecord(document) && document._type === type && typeof document._id === 'string',
     );
 
-/** The site's copy from the six documents' copies and the collections, with
+/** The site's copy from the seven documents' copies and the collections, with
  *  every contact link and the AI policy's contact runs on the contact email
  *  of the settings, the first funders the footer has room for, in their
  *  order, then by name, and the publications in their order, then by title. */
@@ -1242,6 +1302,7 @@ export const siteCopyOf = ({
     aboutPage,
     aiPolicyPage,
     publicationsPage,
+    studioPage,
     navigation,
     siteSettings,
     partner,
@@ -1283,6 +1344,7 @@ export const siteCopyOf = ({
             .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
             .slice(0, LIMITS.partners),
         publicationsPage,
+        studio: studioPage,
         publications: [...publication].sort(
             (a, b) => a.order - b.order || a.title.localeCompare(b.title),
         ),
