@@ -6,15 +6,19 @@ import {
     createWaitGate,
     MAX_UPSTREAM_WAITS,
     selectShareDownload,
+    serveLatestVersionDownload,
     serveLiveDownload,
+    serveVersionDownload,
     shareDownloadText,
     sharedSnapshotFile,
     type DownloadAnswer,
     type PinServed,
+    shareDownloadReader,
 } from '@/lib/search/shareDownload';
 import { pinArtifact } from '@/lib/search/snapshot';
 import { downloadAllowance, readVersionFile } from '@/lib/search/storedFile';
 import { pinVersionOnce } from '@/lib/search/versionPin';
+import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { searchApiBase } from '@/lib/searchApi';
 
 const EVERY_RESPONSE = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
@@ -38,7 +42,12 @@ type Redirect = (status: 302 | 303, location: string) => Response;
 // from the search page (pinVersionOnce). serveLiveDownload decides the
 // answer, including the wait for a definition too large for the door's sync
 // budget. A snapshot share serves the file its capture pinned
-// (sharedSnapshotFile). 404 for a missing or non-search share or an unknown
+// (sharedSnapshotFile), or, for a part captured on the `/v2` version path
+// while V2_VERSIONS_ENABLED is on, the file stored under its digest through
+// routes 10 and 11 (serveVersionDownload). A v2 answer's share reads the
+// `/v2` version path whatever the switches say: a snapshot routes 10 and 11
+// by its digest, a live part routes 8 and 11 (serveLatestVersionDownload),
+// each read holding a slot of the waits gate (shareDownloadReader). 404 for a missing or non-search share or an unknown
 // part, 400 for a bad query, 429 past the `api` allowance, 503 with
 // `Retry-After` when busy, and the door's own 400 or 422 passed on; 502 when
 // the door, or the share store, fails otherwise. Every body is plain text
@@ -114,6 +123,32 @@ const serve = async ({
 
     if (target.kind === 'refused') {
         return { kind: 'reply', status: target.status, text: target.message };
+    }
+
+    const reader = shareDownloadReader({ share, target, versions: versionsEnabled() });
+
+    if (reader.kind === 'refused') {
+        return { kind: 'reply', status: reader.status, text: reader.message };
+    }
+
+    if (reader.kind === 'latest') {
+        return serveLatestVersionDownload({
+            base: searchApiBase(),
+            specId: reader.specId,
+            rendering: reader.rendering,
+            signal,
+            gate: upstreamWaits,
+        });
+    }
+
+    if (reader.kind === 'version') {
+        return serveVersionDownload({
+            base: searchApiBase(),
+            specId: reader.specId,
+            version: reader.version,
+            artifactDigest: reader.artifactDigest,
+            signal,
+        });
     }
 
     if (target.kind === 'snapshot') {

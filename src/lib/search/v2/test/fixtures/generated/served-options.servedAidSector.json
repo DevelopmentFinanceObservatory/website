@@ -1,0 +1,482 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_6be0f90f415e7b328a48a834a05c51b4",
+            "id": "spec_6be0f90f415e7b328a48a834a05c51b4"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 163,
+          "rows_exact": true
+        },
+        {
+          "about": "financial obligation, amount, nominal, commitment",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_8064b26d089e4b9877c56d17e4292847",
+            "id": "spec_8064b26d089e4b9877c56d17e4292847"
+          },
+          "label": "commitments",
+          "relation": "measure",
+          "rows": 145,
+          "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b6efd9fab357673dc619663be5adc509",
+            "set": {
+              "unit": {
+                "currency": "GTQ",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Guatemalan quetzales",
+          "params": {
+            "unit": {
+              "currency": "GTQ",
+              "noun": "Guatemalan quetzales",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b6efd9fab357673dc619663be5adc509",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "GTQ",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Guatemalan quetzales",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "GTQ",
+              "noun": "Guatemalan quetzales",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b6efd9fab357673dc619663be5adc509",
+            "set": {
+              "unit": {
+                "currency": "EUR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current euros",
+          "params": {
+            "unit": {
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b6efd9fab357673dc619663be5adc509",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "EUR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 euros",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "assumptions": [
+        {
+          "about": "how:crsPurpose",
+          "code": "expanded_to_children",
+          "value": [
+            {
+              "id": "CRSPurposeCode311",
+              "label": "agriculture"
+            },
+            {
+              "id": "CRSPurposeCode312",
+              "label": "forestry"
+            },
+            {
+              "id": "CRSPurposeCode313",
+              "label": "fishing"
+            },
+            {
+              "id": "CRSPurposeCode31110",
+              "label": "agricultural policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode31120",
+              "label": "agricultural development"
+            },
+            {
+              "id": "CRSPurposeCode31130",
+              "label": "agricultural land resource"
+            },
+            {
+              "id": "CRSPurposeCode31140",
+              "label": "agricultural water resource"
+            },
+            {
+              "id": "CRSPurposeCode31150",
+              "label": "agricultural input"
+            },
+            {
+              "id": "CRSPurposeCode31161",
+              "label": "food crop production"
+            },
+            {
+              "id": "CRSPurposeCode31162",
+              "label": "industrial and export crop production"
+            },
+            {
+              "id": "CRSPurposeCode31163",
+              "label": "livestock"
+            },
+            {
+              "id": "CRSPurposeCode31164",
+              "label": "agrarian reform"
+            },
+            {
+              "id": "CRSPurposeCode31165",
+              "label": "agricultural alternative development"
+            },
+            {
+              "id": "CRSPurposeCode31166",
+              "label": "agricultural extension"
+            },
+            {
+              "id": "CRSPurposeCode31181",
+              "label": "agricultural education and training"
+            },
+            {
+              "id": "CRSPurposeCode31182",
+              "label": "agricultural research"
+            },
+            {
+              "id": "CRSPurposeCode31191",
+              "label": "agricultural service"
+            },
+            {
+              "id": "CRSPurposeCode31192",
+              "label": "plant and post-harvest protection and pest control"
+            },
+            {
+              "id": "CRSPurposeCode31193",
+              "label": "agricultural financial service"
+            },
+            {
+              "id": "CRSPurposeCode31194",
+              "label": "agricultural co-operative"
+            },
+            {
+              "id": "CRSPurposeCode31195",
+              "label": "livestock and veterinary service"
+            },
+            {
+              "id": "CRSPurposeCode31210",
+              "label": "forestry policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode31220",
+              "label": "forestry development"
+            },
+            {
+              "id": "CRSPurposeCode31261",
+              "label": "fuelwood and charcoal"
+            },
+            {
+              "id": "CRSPurposeCode31281",
+              "label": "forestry education and training"
+            },
+            {
+              "id": "CRSPurposeCode31282",
+              "label": "forestry research"
+            },
+            {
+              "id": "CRSPurposeCode31291",
+              "label": "forestry service"
+            },
+            {
+              "id": "CRSPurposeCode31310",
+              "label": "fishing policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode31320",
+              "label": "fishery development"
+            },
+            {
+              "id": "CRSPurposeCode31381",
+              "label": "fishery education and training"
+            },
+            {
+              "id": "CRSPurposeCode31382",
+              "label": "fishery research"
+            },
+            {
+              "id": "CRSPurposeCode31391",
+              "label": "fishery service"
+            }
+          ]
+        }
+      ],
+      "coverage": {
+        "from": 1994,
+        "kind": "exact",
+        "places": 1,
+        "rows": 163,
+        "rows_exact": true,
+        "series": 45,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_b6efd9fab357673dc619663be5adc509",
+        "id": "spec_b6efd9fab357673dc619663be5adc509"
+      },
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 45,
+        "digest": "606dd38db3eb2d22f56d34f63a055a070d3f16e2ed5dccd344bc4f6a6cbda46f",
+        "exact": true,
+        "served": 45
+      },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Germany",
+          "node": "country/DEU",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Guatemala",
+          "node": "country/GTM",
+          "role": "asked"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "agriculture, forestry and fishing",
+          "node": "CRSPurposeCode310",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1994 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "served"
+        }
+      ],
+      "open_axes": [
+        {
+          "axis": "crsCooperationModality",
+          "distinct": 15,
+          "summable": true,
+          "unstated": 69,
+          "values": [
+            {
+              "count": 98,
+              "value": "CRSCooperationModalityC01"
+            },
+            {
+              "count": 50,
+              "value": "CRSCooperationModalityB03"
+            }
+          ]
+        },
+        {
+          "axis": "crsTypeOfFinance",
+          "distinct": 7,
+          "summable": true,
+          "unstated": 0,
+          "values": [
+            {
+              "count": 321,
+              "value": "CRSTypeOfFinance110"
+            },
+            {
+              "count": 87,
+              "value": "CRSTypeOfFinance421"
+            }
+          ]
+        }
+      ],
+      "question": "aid",
+      "sentence": "Germany's gross ODA disbursements to Guatemala for agriculture, forestry and fishing, 1994 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/DEU",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Germany"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "gross ODA disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/GTM",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Guatemala"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "node": "CRSPurposeCode310",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "agriculture, forestry and fishing"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1994 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "OECD Creditor Reporting System (CRS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ]
+    }
+  ],
+  "question": "aid",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Germany's gross ODA disbursements to Guatemala for agriculture, forestry and fishing, 1994 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+  "status": "definite"
+}

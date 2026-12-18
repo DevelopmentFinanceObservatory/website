@@ -343,9 +343,9 @@ test('forward: an anonymous answer a shared cache may keep varies on the credent
     assert.equal(res.headers.get('cache-control'), PUBLIC_CACHE);
     assert.equal(res.headers.get('vary'), 'Origin, Authorization, X-API-Key');
     assert.ok(res.headers.has('x-ratelimit-limit'));
-    // An answer no shared cache keeps carries no Vary.
+    // An answer only a browser may keep varies on the credential headers too.
     assert.equal(plain.headers.get('cache-control'), 'no-cache');
-    assert.equal(plain.headers.get('vary'), null);
+    assert.equal(plain.headers.get('vary'), 'Authorization, X-API-Key');
     assert.ok(plain.headers.has('x-ratelimit-limit'));
 });
 
@@ -428,7 +428,7 @@ test('forward: /mcp strips a key, names the address to dfo-ai, and the harness t
             surface: 'mcp',
             target: 'http://127.0.0.1:1/never',
             // As the /mcp route names the caller: by address (requestCaller).
-            caller: addressCaller,
+            caller: async () => addressCaller,
             ...options,
         });
 

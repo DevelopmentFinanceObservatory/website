@@ -12,8 +12,9 @@
  * envelope's sentence reads "in the 59 countries and territories in Africa".
  *
  * Trimmed for size; the body still validates against the API's models
- * (scripts/check-search-fixtures.mts). The spec's own `sentence_plan` is
- * dropped (the envelope's stays) and `trace.slot_filters` is empty.
+ * (scripts/check-search-fixtures.mts). `trace.slot_filters` is empty. The
+ * spec's `sentence_plan` holds the heading and byline tokens from the
+ * envelope's `sentence_plan`, without `part_index`.
  */
 
 export const regionGroup: unknown = {
@@ -1262,6 +1263,127 @@ export const regionGroup: unknown = {
             }
           ],
           "rendered_sentence": "Health expenditure per capita in international dollars in the 59 countries and territories in Africa, 2000 to 2023. World Development Indicators.",
+          "sentence_plan": [
+            {
+              "kind": "slot",
+              "text": "Health expenditure",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [
+                "how:activitySource",
+                "how:expenditureType",
+                "axis:populationType",
+                "axis:measuredProperty",
+                "axis:statType"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "per capita in international dollars",
+              "axis": "unit",
+              "segment": "heading",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "states": [
+                "unit:"
+              ]
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "activitySource",
+              "binding_ref": "how:activitySource",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "expenditureType",
+              "binding_ref": "how:expenditureType",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " in ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "the 59 countries and territories in Africa",
+              "axis": "where",
+              "segment": "heading",
+              "binding_ref": "where:",
+              "entity_refs": [],
+              "states": [
+                "where:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ", ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "2000 to 2023",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "World Development Indicators",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            }
+          ],
           "trace": {
             "resolved_entities": [
               {

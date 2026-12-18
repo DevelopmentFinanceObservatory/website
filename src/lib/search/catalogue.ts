@@ -200,13 +200,27 @@ export function scopeLine(counts: CatalogueCounts | null): string {
 }
 
 /** The starting point's scope line for one country, from its `?place=`
- *  counts: the variables with data there and the publishers behind them. With no counts, the line still says what DFO holds there. */
-export function placeScopeLine(counts: PlaceCounts | null, placeLabel: string): string {
-    const subject = `DFO holds aid, debt and development data on ${placeLabel}`;
+ *  counts: the variables with data there and the publishers behind them. With no counts, the line still says what DFO holds there. A null label
+ *  names the place as "there", for a reader that holds only its dcid. */
+export function placeScopeLine(counts: PlaceCounts | null, placeLabel: string | null): string {
+    const subject = `DFO holds aid, debt and development data ${placeLabel === null ? 'there' : `on ${placeLabel}`}`;
 
     return counts
         ? `${subject}, with ${variableCount(counts.variables)} from ${publisherCount(counts.publishers)}.`
         : `${subject}.`;
+}
+
+/** A catalogue callout's scope line: at a place, its counts from the place's
+ *  catalogue, which names the place by dcid alone; with none, the whole
+ *  catalogue's. */
+export function calloutScopeLine(
+    place: string | null,
+    whole: SearchCatalogue | null,
+    placeCatalogue: PlaceCatalogue | null,
+): string {
+    return place
+        ? placeScopeLine(placeCatalogue?.counts ?? null, null)
+        : scopeLine(whole?.counts ?? null);
 }
 
 /**

@@ -2,10 +2,10 @@
     "package": "developmentfinance-client-0.10.0.tgz",
     "sdk": {
         "repository": "https://github.com/DevelopmentFinanceObservatory/sdk",
-        "commit": "9824f604e9025d799203bbbe4486f1ccf908ca69"
+        "commit": "8be33a13e7ea1d57b8da86bfd2ffbc1ea07d42e2"
     },
-    "spec_kit": {
-        "repository": "https://github.com/DevelopmentFinanceObservatory/spec-kit",
-        "commit": "33e1a1d97702d6708afdd6d48475617d86805685"
+    "apis": {
+        "repository": "https://github.com/DevelopmentFinanceObservatory/apis",
+        "commit": "b77ea66bcaba6011aab7882caccd55083326669a"
     }
 }

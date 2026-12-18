@@ -1,0 +1,198 @@
+import '../../test/serverModules.ts';
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const { NextRequest } = await import('next/server.js');
+const { retiredRoute } = await import('../retiredRoutes.ts');
+const { legacyApi } = await import('../sunset.ts');
+const { proxyCodeEntry } = await import('../proxyCodes.ts');
+const catchAll = await import('../../../app/api/v1/[[...path]]/route.ts');
+const apiGraph = await import('../../../app/api/v1/graph/[...path]/route.ts');
+const presentationFallback = await import('../../../app/api/presentation/[...path]/route.ts');
+const apiCardRows =
+    await import('../../../app/api/presentation/components/[id]/revisions/[revision]/data/route.ts');
+
+const dataset = `spec_${'1'.repeat(32)}`;
+const version = `cv_${'2'.repeat(32)}`;
+const req = (path: string, method = 'GET', headers?: HeadersInit) =>
+    new NextRequest(`https://developmentfinance.org${path}`, { method, headers });
+
+test.afterEach(() => {
+    delete process.env.V1_ROUTE_RETIREMENTS;
+    delete process.env.V1_ROUTE_NOTICES;
+});
+
+test('default and invalid settings preserve the existing mirror', async () => {
+    let calls = 0;
+    const existing = legacyApi(() => {
+        calls++;
+        return new Response('existing response');
+    });
+    const path = `/api/v1/datasets/${dataset}/${version}`;
+
+    for (const setting of [undefined, '{', '{"datasets":true}', '["graph"]']) {
+        if (setting === undefined) delete process.env.V1_ROUTE_RETIREMENTS;
+        else process.env.V1_ROUTE_RETIREMENTS = setting;
+
+        const answer = await existing(req(path));
+
+        assert.equal(answer.status, 200);
+        assert.equal(await answer.text(), 'existing response');
+    }
+
+    assert.equal(calls, 4);
+    assert.equal((await catchAll.GET(req('/api/v1/missing'))).status, 404);
+});
+
+test('bare issued dataset ids and versions redirect on the site and SDK paths', async () => {
+    process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
+
+    for (const path of ['/api/datasets', '/api/v1/datasets']) {
+        for (const [suffix, expected] of [
+            ['', ''],
+            [`/${version}`, `/versions/${version}`],
+        ]) {
+            const answer = retiredRoute(req(`${path}/${dataset}${suffix}`));
+
+            assert.equal(answer?.status, 308);
+            assert.equal(answer?.headers.get('location'), `/v2/datasets/${dataset}${expected}`);
+        }
+    }
+
+    const read = await catchAll.GET(req(`/api/v1/datasets/${dataset}/${version}`));
+
+    assert.equal(read.status, 308);
+    assert.equal(read.headers.get('cache-control'), 'no-store');
+    assert.equal(proxyCodeEntry('route_removed')?.title, 'Gone');
+});
+
+test('a different dataset selector or any saved component row export needs recovery', async () => {
+    process.env.V1_ROUTE_RETIREMENTS = '["datasets","components"]';
+
+    for (const selectors of [
+        'group_by=recipient&format=csv',
+        'format=bundle&bundle=original',
+        'format=parquet',
+    ]) {
+        const refused = retiredRoute(req(`/api/v1/datasets/${dataset}/${version}?${selectors}`));
+        const body = await refused?.json();
+
+        assert.equal(refused?.status, 410);
+        assert.equal(refused?.headers.get('location'), null);
+        assert.equal(body.code, 'route_removed');
+        assert.equal(body.action, 'stop');
+        assert.equal(body.retryable, false);
+        assert.deepEqual(body.next, [
+            { method: 'GET', href: `/v2/datasets/${dataset}/versions/${version}` },
+        ]);
+    }
+
+    for (const revision of ['1', '3']) {
+        for (const selectors of ['', '?format=csv', '?format=xlsx&bundle=zip']) {
+            const refused = await apiCardRows.GET(
+                req(`/api/presentation/components/abc/revisions/${revision}/data${selectors}`),
+                { params: Promise.resolve({ id: 'abc', revision }) },
+            );
+            const body = await refused.json();
+
+            assert.equal(refused.status, 410);
+            assert.equal(refused.headers.get('location'), null);
+            assert.deepEqual(body.next, [
+                { method: 'GET', href: `/v2/components/abc?revision=${revision}` },
+            ]);
+        }
+    }
+});
+
+test('unversioned Presentation fallback answers retired paths without exposing an upstream', async () => {
+    const path = `/api/presentation/frames/${dataset}/${version}`;
+
+    const unknown = await presentationFallback.GET(req(path));
+
+    assert.equal(unknown.status, 404);
+    assert.equal((await unknown.json()).code, 'not_found');
+
+    process.env.V1_ROUTE_RETIREMENTS = '["components"]';
+    const refused = await presentationFallback.GET(req(path));
+
+    assert.equal(refused.status, 410);
+    assert.deepEqual((await refused.json()).next, [
+        { method: 'GET', href: `/v2/datasets/${dataset}/versions/${version}` },
+    ]);
+});
+
+test('fixed, live and cleared slots keep v1 replies until the slot retirement group is on', async () => {
+    const slots = [
+        { id: 'fixed', rows: 'country,value\nKenya,2\n', status: 200 },
+        { id: 'live', rows: 'country,value\nKenya,3\n', status: 200 },
+        { id: 'empty', rows: 'No data', status: 404 },
+    ];
+    let calls = 0;
+
+    for (const { id, rows, status } of slots) {
+        const handler = legacyApi(() => {
+            calls++;
+            return new Response(rows, { status });
+        });
+        const path = `/api/v1/presentation/shares/${id}/slots/0/data?format=csv`;
+
+        process.env.V1_ROUTE_RETIREMENTS = '["share-writes"]';
+
+        const legacy = await handler(req(path));
+        assert.equal(legacy.status, status);
+        assert.equal(await legacy.text(), rows);
+
+        process.env.V1_ROUTE_RETIREMENTS = '["share-slots"]';
+
+        const retired = await handler(req(path));
+        assert.equal(retired.status, 410);
+        assert.equal(retired.headers.get('location'), null);
+        assert.deepEqual((await retired.json()).next, [
+            { method: 'GET', href: `/v2/components/${id}?expand=items` },
+        ]);
+        assert.equal(retiredRoute(req(`/api/v1/presentation/shares/${id}`)), null);
+    }
+
+    assert.equal(calls, 3);
+});
+
+test('Graph retirement keeps the Explorer routes and encodes slash-delimited ids as one query value', async () => {
+    process.env.V1_ROUTE_RETIREMENTS = '["graph"]';
+
+    const documentation = await apiGraph.GET(req('/api/v1/graph/documentation/dc/base/WDI'), {
+        params: Promise.resolve({ path: ['documentation', 'dc', 'base', 'WDI'] }),
+    });
+
+    assert.equal(documentation.status, 410);
+    assert.equal(documentation.headers.get('location'), null);
+    assert.deepEqual((await documentation.json()).next, [
+        { method: 'GET', href: '/v2/graph/node/detail?id=dc%2Fbase%2FWDI' },
+    ]);
+    assert.equal(retiredRoute(req('/api/v1/graph/schema')), null);
+    assert.equal(retiredRoute(req('/api/v1/graph/schema/terms/un_system')), null);
+    assert.equal(retiredRoute(req('/api/v1/graph/schema/search')), null);
+    assert.equal(retiredRoute(req('/api/v1/graph/schema/check', 'POST')), null);
+    assert.equal(retiredRoute(req('/api/v1/graph/unknown'))?.status, 404);
+    assert.equal(retiredRoute(req('/api/v1/graph/documentation/dc%2Fbase%2FWDI'))?.status, 404);
+    const model = retiredRoute(req('/api/v1/graph/schema/node/dc/Foo'));
+
+    assert.equal(model?.status, 410);
+    assert.deepEqual((await model?.json()).next, [
+        { method: 'GET', href: '/v2/graph/node/detail?id=dc%2FFoo&view=model' },
+    ]);
+});
+
+test('retired public Graph listings still answer read preflight and expose their Location', () => {
+    process.env.V1_ROUTE_RETIREMENTS = '["graph"]';
+    const path = '/api/v1/graph/variables/table';
+    const headers = { origin: 'https://reader.test', 'access-control-request-method': 'GET' };
+    const preflight = retiredRoute(req(path, 'OPTIONS', headers));
+    const reply = retiredRoute(req(path, 'GET', { origin: headers.origin }));
+
+    assert.equal(preflight?.status, 204);
+    assert.equal(preflight?.headers.get('access-control-allow-origin'), '*');
+    assert.match(preflight?.headers.get('access-control-allow-headers') ?? '', /If-None-Match/);
+    assert.equal(reply?.status, 308);
+    assert.match(reply?.headers.get('access-control-expose-headers') ?? '', /Location/);
+});

@@ -208,6 +208,7 @@ const DataSearch = ({
     catalogue,
     guest,
     studioRouting,
+    versions = false,
 }: {
     catalogue: SearchCatalogue | null;
     // The server's STUDIO_ROUTING_ENABLED setting. Off, no run sends
@@ -216,6 +217,9 @@ const DataSearch = ({
     // True when signed out. Studio answers a guest only while a free prompt
     // is left.
     guest: boolean;
+    // The server's V2_VERSIONS_ENABLED setting. On, a download takes the
+    // /v2 version path (useDatasetDownload).
+    versions?: boolean;
 }) => {
     const router = useRouter();
     const searchParams = useSearchParams();
@@ -1660,6 +1664,7 @@ const DataSearch = ({
                                 <SearchPanel
                                     spec={definiteParts[0].hydratedSpec}
                                     note={downloadNote(definiteParts[0].part?.warnings)}
+                                    versions={versions}
                                     createShare={createShare}
                                     onStudio={
                                         studioDeparture || studioOffered ? undefined : studioClick

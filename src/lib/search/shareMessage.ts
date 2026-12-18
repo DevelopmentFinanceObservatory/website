@@ -8,13 +8,18 @@ import type { SearchShareMode } from './searchClient';
 // A snapshot captures the data first, and the platform can refuse that
 // capture for reasons an immediate retry won't fix. Each message says so and
 // offers the live link, which materialises nothing.
+const PIN_UNAVAILABLE =
+    "The data platform isn't keeping new permanent copies right now, so a snapshot link can't be made. Share it as live data instead, or try a snapshot later.";
+
 const REFUSALS: Record<string, string> = {
     // The capture could not be pinned, so the snapshot would expire.
     pin_refused:
         "The data platform couldn't keep a permanent copy of this result, so a snapshot link would stop working. Share it as live data instead.",
     // The pin door is pinning nothing right now.
-    pin_unavailable:
-        "The data platform isn't keeping new permanent copies right now, so a snapshot link can't be made. Share it as live data instead, or try a snapshot later.",
+    pin_unavailable: PIN_UNAVAILABLE,
+    // A v2 snapshot's keep, which dfo-apis' shares door makes, refused for
+    // now: the pin budget is spent or the keep did not finish.
+    service_unavailable: PIN_UNAVAILABLE,
     over_ceiling:
         'This result is too large to capture as a snapshot. Share it as live data instead, or narrow the search first.',
     spec_not_exportable:
@@ -23,7 +28,17 @@ const REFUSALS: Record<string, string> = {
         "The data platform can't capture this result right now. Share it as live data instead.",
 };
 
+// A version the share names that dfo-apis cannot serve, in either mode, by
+// the `frame_unavailable` cause (`code:cause`): an expired version is drawn
+// again on route 8; a withdrawn, unknown or quarantined one is unavailable.
+const UNAVAILABLE: Record<string, string> = {
+    'frame_unavailable:expired':
+        'The version of the data this result was drawn from has expired. Ask the question again to draw it on the latest version, then share.',
+    frame_unavailable: "This data isn't available to share any more.",
+};
+
 export const shareFailureText = (mode: SearchShareMode, refused: string | null): string =>
+    (refused && (UNAVAILABLE[refused] ?? UNAVAILABLE[refused.split(':')[0]!])) ||
     (mode === 'snapshot' && refused && REFUSALS[refused]) ||
     (mode === 'snapshot' && refused
         ? "The data platform couldn't capture this result. Share it as live data instead."

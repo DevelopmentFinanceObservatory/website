@@ -460,3 +460,58 @@ export const decideAccess = async (
         outcome: 'invalid',
     };
 };
+
+/**
+ * Who a call is, with nothing counted: the identity of a call whose upstream
+ * counts it (the `/v2` gateway, where dfo-apis counts every caller the site
+ * names). A key is checked as `decideAccess` checks it, on a surface that
+ * honours keys while `keys` is on: a forged or invalid key, a key past its
+ * length cap or two conflicting keys answer the same refusal, a valid key is
+ * the account's, and a store that cannot answer leaves the call anonymous
+ * (outcome `unavailable`). Any other call is anonymous. No allowance, rate
+ * header or tier is set, since none was counted.
+ */
+export const identifyCaller = async (
+    deps: Pick<AccessDeps, 'verifier' | 'tagValid'>,
+    { surface, keys, headers }: { surface: Surface | undefined; keys: boolean; headers: Headers },
+): Promise<Access> => {
+    const anonymous: Identity = { kind: 'anonymous' };
+
+    if (!surface || !keys || !honorsKeys(surface)) {
+        return { identity: anonymous };
+    }
+
+    const read = readApiKey(headers);
+
+    if (read.kind === 'none') {
+        return { identity: anonymous };
+    }
+
+    if (read.kind === 'conflict') {
+        return { refusal: conflictingKeysProblem(), identity: anonymous };
+    }
+
+    if (read.kind === 'too-long') {
+        return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'invalid' };
+    }
+
+    if (!deps.tagValid(read.key)) {
+        return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'forged' };
+    }
+
+    const found =
+        (await deps.verifier.cachedValid(read.key)) ?? (await deps.verifier.verify(read.key));
+
+    if (found.kind === 'valid') {
+        return {
+            identity: { kind: 'keyed', keyId: found.keyId, accountId: found.accountId },
+            outcome: 'allowed',
+        };
+    }
+
+    if (found.kind === 'unavailable') {
+        return { identity: anonymous, outcome: 'unavailable' };
+    }
+
+    return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'invalid' };
+};

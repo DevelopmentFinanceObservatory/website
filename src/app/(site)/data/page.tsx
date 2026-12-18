@@ -1,10 +1,16 @@
 import type { Metadata } from 'next';
 
 import DataSearch from '@/components/organisms/DataSearch/DataSearch';
+import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
 import { getSession } from '@/lib/auth/session';
 import { dataPageMetadata } from '@/lib/crawl';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
+import { getSearchShare } from '@/lib/search/searchShare';
+import { linkFormatOf, searchPageFor } from '@/lib/search/searchPage';
+import { searchV2Enabled } from '@/lib/search/searchV2Setting';
+import { studioSeedEnabled } from '@/lib/search/studioSeedSetting';
 import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
+import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { visitorIsGuest } from '@/lib/search/studioRoute';
 
 // Rendered per request, so `next build` does not depend on the API
@@ -23,19 +29,54 @@ export const generateMetadata = async ({ searchParams }: DataPageProps): Promise
 // boundary: the route is dynamic, so useSearchParams reads the URL during
 // the server render and the first HTML holds the whole view. The session
 // read tells DataSearch whether a move to Studio spends a guest prompt, and
-// a read that fails renders the page for a guest.
-const DataPage = async () => {
-    const [catalogue, guest] = await Promise.all([
+// a read that fails renders the page for a guest. V2_SEARCH_ENABLED
+// (searchV2Enabled) renders the v2 answer's container in DataSearch's place,
+// except for a stored link, which opens on the page for the format it was
+// stored in (searchPageFor): a share is read here for its format, and a read
+// that fails leaves the choice to the switch.
+const shareFormatOf = async (id: string | undefined): Promise<1 | 2 | null> => {
+    if (!id) {
+        return null;
+    }
+
+    const share = await getSearchShare(id).catch(() => null);
+
+    return share ? (share.identityVersion ?? 1) : null;
+};
+
+const DataPage = async ({ searchParams }: DataPageProps) => {
+    const params = await searchParams;
+    const shareId = typeof params['share'] === 'string' ? params['share'] : undefined;
+    const [catalogue, guest, shareFormat] = await Promise.all([
         loadSearchCatalogue(),
         visitorIsGuest(getSession),
+        shareFormatOf(shareId),
     ]);
+
+    const page = searchPageFor({
+        searchV2: searchV2Enabled(),
+        versions: versionsEnabled(),
+        permalink: typeof params['s'] === 'string' && params['s'] !== '',
+        shareFormat,
+        linkFormat: linkFormatOf({
+            get: (name) => {
+                const value = params[name];
+
+                return typeof value === 'string' ? value : (value?.[0] ?? null);
+            },
+            has: (name) => params[name] !== undefined,
+        }),
+    });
+    const Search = page === 'v2' ? DataSearchV2 : DataSearch;
 
     return (
         <main>
-            <DataSearch
+            <Search
                 catalogue={catalogue}
                 guest={guest}
                 studioRouting={studioRoutingEnabled()}
+                studioSeed={studioSeedEnabled()}
+                versions={versionsEnabled()}
             />
         </main>
     );

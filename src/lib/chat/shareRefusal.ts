@@ -15,10 +15,12 @@ const isRetryable = (error: SharesError): boolean => error.retryable || error.st
  * `share_limit`, with dfo-apis' Retry-After. A payload over dfo-apis' bound
  * (10 MiB) is 413 `payload_too_large`, the code the route gives a request
  * body over its own bound. A refusal dfo-apis marks retryable, and a call it
- * never answered, is 502 `transient_unavailable`. Any other refusal, such as
- * `frame_unavailable` or `binding_invalid`, would meet the same answer
- * again, so it is `share_refused` with dfo-apis' code in `upstream_code`:
- * 422 for a refusal of the request, 502 for a fault of dfo-apis' own.
+ * never answered, is 502 `transient_unavailable`, with dfo-apis' Retry-After.
+ * Any other refusal, such as `frame_unavailable` or `binding_invalid`, would
+ * meet the same answer again, so it is `share_refused`: 422 for a refusal of
+ * the request, 502 for a fault of dfo-apis' own. Both carry dfo-apis' code in
+ * `upstream_code`, and its cause (`expired` on a `frame_unavailable`) in
+ * `cause`, which the share box words (postVersionShare, shareFailureText).
  */
 export const sharesRefusal = (error: SharesError): Response => {
     if (error.code === 'payload_too_large') {
@@ -49,7 +51,16 @@ export const sharesRefusal = (error: SharesError): Response => {
         });
     }
 
-    console.error('share: dfo-apis refused the share', { code: error.code, status: error.status });
+    console.error('share: dfo-apis refused the share', {
+        code: error.code,
+        status: error.status,
+        cause: error.causeCode,
+    });
+
+    const extra = {
+        upstream_code: error.code,
+        ...(error.causeCode ? { cause: error.causeCode } : {}),
+    };
 
     if (isRetryable(error)) {
         return problem({
@@ -57,6 +68,8 @@ export const sharesRefusal = (error: SharesError): Response => {
             code: 'transient_unavailable',
             detail: 'The share could not be made right now. Try again in a minute.',
             retryable: true,
+            headers: error.retryAfterS ? { 'Retry-After': String(error.retryAfterS) } : undefined,
+            extra,
         });
     }
 
@@ -65,7 +78,7 @@ export const sharesRefusal = (error: SharesError): Response => {
         code: 'share_refused',
         detail: 'This share cannot be made as it stands.',
         retryable: false,
-        extra: { upstream_code: error.code },
+        extra,
     });
 };
 

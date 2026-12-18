@@ -66,10 +66,11 @@ const CLAIM_ROUTE = 'turn';
 // route other than `turn`.
 export const MAX_STUDIO_BODY_BYTES = 1_048_576;
 
-// The largest `turn` body. Its `seed_spec` carries up to six Spec blocks of
-// up to 1 MiB each beside the message. Equal to the harness's own cap,
-// `MAX_TURN_REQUEST_BYTES` in dfo-ai's services/harness/src/harness/wire.py.
-export const MAX_TURN_BODY_BYTES = 6 * 1_048_576 + 65_536;
+// The largest `turn` body: six seeds, each a dataset id and up to eight
+// operations of up to 200 characters, every character escaped at 12 bytes at
+// worst, beside the message. Equal to the harness's own cap,
+// `MAX_TURN_REQUEST_BYTES` in dfo-ai's services/harness/src/harness/wire/requests.py.
+export const MAX_TURN_BODY_BYTES = 6 * 8 * 200 * 12 + 65_536;
 
 /** The largest request body the proxy reads on `route`. */
 export const maxStudioBodyBytes = (route: string): number =>

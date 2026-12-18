@@ -481,7 +481,7 @@ A capture passes when no more than `--max-pixels <n>` pixels differ outside the 
 
 ## API client package
 
-The Search, Datasets and Graph types come from `@developmentfinance/client`, vendored as `vendor/developmentfinance-client-0.10.0.tgz`. The tarball is the `typescript/` package of the sdk repository, built and packed. It records only its package version, so `vendor/developmentfinance-client.provenance.json` beside it names the sdk commit it was packed from and the spec-kit revision that commit's `contract/SOURCE` pins. To refresh the tarball, pack that package into `vendor/`, update the provenance file, and re-lock:
+The Search, Datasets and Graph types come from `@developmentfinance/client`, vendored as `vendor/developmentfinance-client-0.10.0.tgz`. The tarball is the `typescript/` package of the sdk repository, built and packed. It includes the apis pin in `dist/contract-source`. The package version can match a published release while the vendored build differs, so `vendor/developmentfinance-client.provenance.json` beside it names the sdk commit it was packed from and the apis revision that commit's `contract/SOURCE` pins. To refresh the tarball, pack that package into `vendor/`, update the provenance file, and re-lock:
 
 ```sh
 cd <sdk checkout>/typescript
@@ -491,11 +491,11 @@ cd <website checkout>
 just relock-client
 ```
 
-Write the sdk checkout's `git rev-parse HEAD` as `sdk.commit` and its `contract/SOURCE` as `spec_kit.commit` in the provenance file, both as full hashes. Name the sdk commit in the subject of the commit that vendors the tarball, as the earlier ones do (`chore(deps): vendor the client at sdk 82701c8`), and keep it in the pull request title, since a squash merge takes its subject from there. CI's `pnpm check:client-provenance` (`scripts/check-client-provenance.mjs`) fails when the provenance file names a tarball other than the one `package.json` installs, when either hash is not a full commit hash, or when the last commit that touched the tarball names no sdk commit or a different one from the provenance file. It reads the git log, so run it after committing.
+Write the sdk checkout's `git rev-parse HEAD` as `sdk.commit` and its `contract/SOURCE` as `apis.commit` in the provenance file, both as full hashes. Name the sdk commit in the subject of the commit that vendors the tarball, as the earlier ones do (`chore(deps): vendor the client at sdk 82701c8`), and keep it in the pull request title, since a squash merge takes its subject from there. `pnpm check:client-provenance` checks the repository URLs, the pinned revisions, the package's contract source and the commit subject. Run it after committing. CI uses `--upstream v2` or `--upstream main` to check both revisions against their target branches, the sdk's `contract/SOURCE` and the proxy codes at that revision. After these checks pass, CI builds the pinned SDK commit in a fresh checkout with its frozen lockfile and compares the entire uncompressed tar archive with the vendored package. Merge the API and SDK changes with their history intact before merging the website change. If a squash changes a pin, rebuild and vendor the integrated SDK commit.
 
 A new package version packs under a new file name. Point the `@developmentfinance/client` entry in `package.json` and the provenance file's `package` at it, delete the old tarball, then re-lock. `just relock-client` deletes the client's stale directory under `node_modules/.pnpm` (pnpm keeps an installed `file:` package of the same name and version, so a rebuilt tarball is otherwise ignored), has pnpm re-resolve the client's lockfile entries from the tarball with `pnpm install --lockfile-only --fix-lockfile`, runs `pnpm install --frozen-lockfile`, and imports the client to prove it loads. The re-lock needs the registry. It changes the client's entries and those of any dependency the new tarball adds. pnpm 10.34.9 also fills in deprecation notices and writes `eslint-plugin-import`'s peer suffix in one of two equivalent forms, so a re-lock can touch those few lines too. Commit the tarball and the lockfile together.
 
-The tarball carries the statuses of the codes the proxy raises itself and not their descriptions. `src/lib/proxy/proxy-codes.json` holds the full file, copied from the spec-kit repository's `python/client-contract/src/dfo_client_contract/proxy-codes.json` and formatted with Prettier. Copy it again when the client contract changes it.
+The tarball carries the statuses of the codes the proxy raises itself. `src/lib/proxy/proxy-codes.json` holds the full file, copied from the apis repository's `contract/client/proxy-codes.json` and formatted with Prettier. Copy it again when the client contract changes it.
 
 ## Conventions
 
@@ -511,3 +511,22 @@ The tarball carries the statuses of the codes the proxy raises itself and not th
     - _Text fill on scroll_: `SectionHeading` (label + h2, one continuous progression, per-section colors via `--section-label-color` and `--section-heading-color`) or the `TextFill` atom for any other text (`--text-fill-color`). Both are driven by `useFillProgress`, which lerps the displayed progress toward the scroll target so the fill trails the scroll smoothly. The scrub window lives in `utils/scroll.ts#travelProgress`.
     - _Parallax and scroll work_: `useScrollFrame(callback)` (rAF-throttled scroll and resize, disabled by passing `null`), progress formulas in `utils/scroll.ts` (`centeredProgress`, `travelProgress`, `enterProgress`), `usePrefersReducedMotion()` for gating, and `useInView(ref)` for visibility flags. The header hides on scroll down and returns on scroll up (direction tracking in `Header.tsx`, same scroll frame as its theme probe).
 - Safe areas: the viewport is `viewport-fit: cover`. The page paints under the notch and home-indicator bands, and the fixed pieces (header, footer, Studio, drawers) pad by `env(safe-area-inset-*)` themselves.
+
+## Legacy API retirement
+
+`V1_ROUTE_NOTICES` maps each route group to an explicit UTC `deprecated_at`
+and an optional `sunset_at`. Review 30 days of website traffic for each group.
+Allow six months of notice when outside callers use the group and 30 days
+from production activation otherwise. Record a week of zero first-party
+calls and verify the replacement before adding the group to
+`V1_ROUTE_RETIREMENTS`. An empty list leaves the mirrors in service.
+
+The route table in `src/lib/proxy/route-tombstones.json` comes from the API
+client contract. The website answers an equivalent selector-free read with a
+`308`. For requests that name a file format, grouping, bundle or a saved
+card's row selection, follow the `410 route_removed` recovery request.
+
+An archived link with the old website Cloud Run origin can meet ingress
+restrictions at that host. For a link whose original website origin is
+verified, keep its path and query and use `https://developmentfinance.org`
+to reach the compatibility response.

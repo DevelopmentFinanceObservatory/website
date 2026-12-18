@@ -38,7 +38,7 @@ import {
 import {
     unitAid,
     unitAidEuroConstant,
-    unitAidLoans,
+    unitAidFolded,
     unitDebt,
     unitHealth,
 } from './unit-conversion.ts';
@@ -69,7 +69,7 @@ export type FixtureName =
     | 'unit-aid-euro-constant'
     | 'unit-debt'
     | 'unit-health'
-    | 'unit-aid-loans';
+    | 'unit-aid-folded';
 
 export const fixtures: Record<FixtureName, unknown> = {
     'definite-single': definiteSingle,
@@ -97,7 +97,7 @@ export const fixtures: Record<FixtureName, unknown> = {
     'unit-aid-euro-constant': unitAidEuroConstant,
     'unit-debt': unitDebt,
     'unit-health': unitHealth,
-    'unit-aid-loans': unitAidLoans,
+    'unit-aid-folded': unitAidFolded,
 };
 
 export const fixtureNames = Object.keys(fixtures) as FixtureName[];
@@ -125,7 +125,7 @@ export const specFixtureNames: FixtureName[] = [
     'unit-aid-euro-constant',
     'unit-debt',
     'unit-health',
-    'unit-aid-loans',
+    'unit-aid-folded',
 ];
 
 export {

@@ -198,6 +198,7 @@ import {
     isSessionGone,
     isSignInRequired,
     isStaleRevision,
+    isConversationUnconvertible,
     isStateRefusal,
     mutateComposition,
     runApplyChange,
@@ -411,6 +412,11 @@ const SIGN_IN_NOTE = '_Sign in to the account that owns this conversation to con
 // conversation (isSessionGone). The next turn starts afresh with a recap.
 const SESSION_GONE_NOTE =
     '_The server no longer holds this conversation. Send your message again to continue it._';
+
+// The reply of a turn the harness refused because it cannot convert the
+// conversation (isConversationUnconvertible). Asking again changes nothing.
+const UNCONVERTIBLE_NOTE =
+    '_This conversation can no longer be opened. Start a new conversation to continue._';
 
 const NO_LINE = { status: null, statusDetail: null, statusSince: null, stalled: false } as const;
 // How long the read after a stale resend of an owed removal may take before
@@ -1996,7 +2002,9 @@ export const useChat = (
                     ? SESSION_GONE_NOTE
                     : isSignInRequired(refusal)
                       ? SIGN_IN_NOTE
-                      : null;
+                      : isConversationUnconvertible(refusal)
+                        ? UNCONVERTIBLE_NOTE
+                        : null;
 
                 if (note === null || onEnd) {
                     return onRefusal?.(refusal) ?? false;
@@ -3916,6 +3924,25 @@ export const useChat = (
                         // A 401 keeps the conversation the page holds.
                         if (answer?.refusal === 'session_gone') {
                             leaveSession();
+                        }
+
+                        // The conversation cannot be opened; the page says
+                        // so once and the user starts a new one.
+                        if (answer?.refusal === 'unconvertible') {
+                            const noted = (messages: ChatMessage[]) =>
+                                messages.some(
+                                    (message) =>
+                                        message.role === 'bot' &&
+                                        message.text === UNCONVERTIBLE_NOTE,
+                                )
+                                    ? messages
+                                    : [
+                                          ...messages,
+                                          { role: 'bot' as const, text: UNCONVERTIBLE_NOTE },
+                                      ];
+
+                            messagesRef.current = noted(messagesRef.current);
+                            setState((prev) => ({ ...prev, messages: noted(prev.messages) }));
                         }
 
                         return;

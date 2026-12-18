@@ -6,9 +6,22 @@
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import test from 'node:test';
 
 import type { NextRequest } from 'next/server';
+
+// The route loads the session for version keeps. Node needs the file
+// extensions Next's bundler supplies for the session's imports.
+registerHooks({
+    resolve: (specifier, context, nextResolve) =>
+        nextResolve(
+            specifier === 'next/headers' || specifier === 'next/cache'
+                ? specifier + '.js'
+                : specifier,
+            context,
+        ),
+});
 
 process.env.RATE_LIMIT_PIN = '1';
 // A port nothing listens on, so each count fails at once and the instance

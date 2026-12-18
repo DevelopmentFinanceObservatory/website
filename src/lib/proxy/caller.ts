@@ -181,14 +181,24 @@ const ipv6Groups = (address: string): number[] => {
         : [...left, ...Array(8 - left.length - right.length).fill(0), ...right];
 };
 
+/** The IPv6 block, in bits, a caller digest folds an address to by default. */
+export const IPV6_BLOCK = 64;
+
 /**
- * The rate-limit bucket for a client address (see limiterKeyFor): an IPv6
- * address keys by its /64, the block one subscriber is routinely given, so
- * a client cannot take a fresh allowance per source address. An
- * IPv4-mapped IPv6 address keys as its IPv4 address. IPv4 and 'local' pass
- * through.
+ * The text a caller digest hashes for `address`, as dfo-apis's
+ * `fold_address` folds it: an IPv4 address as itself, an IPv4-mapped IPv6
+ * address as its IPv4 address, and any other IPv6 address as its block of
+ * `ipv6Prefix` bits (1 to 64): the first four groups with the bits past the
+ * prefix cleared, in lowercase hex, then `::/` and the prefix. At /64
+ * `2001:db8::1` folds to `2001:db8:0:0::/64`, and at /56
+ * `2001:db8:1:2ff::1` folds to `2001:db8:1:200::/56`. Anything that is not
+ * an IP address, 'local' included, passes through.
  */
-export const limiterBucket = (address: string): string => {
+export const foldAddress = (address: string, ipv6Prefix: number = IPV6_BLOCK): string => {
+    if (!Number.isInteger(ipv6Prefix) || ipv6Prefix < 1 || ipv6Prefix > 64) {
+        throw new RangeError(`ipv6Prefix ${ipv6Prefix} is outside 1 to 64`);
+    }
+
     if (isIP(address) !== 6) {
         return address;
     }
@@ -201,19 +211,53 @@ export const limiterBucket = (address: string): string => {
         return [high >> 8, high & 0xff, low >> 8, low & 0xff].join('.');
     }
 
-    return `${groups
-        .slice(0, 4)
-        .map((group) => group.toString(16))
-        .join(':')}::/64`;
+    const kept = groups.slice(0, 4).map((group, index) => {
+        const bits = Math.min(Math.max(ipv6Prefix - index * 16, 0), 16);
+
+        return group & ((0xffff << (16 - bits)) & 0xffff);
+    });
+
+    return `${kept.map((group) => group.toString(16)).join(':')}::/${ipv6Prefix}`;
 };
 
 /**
+ * The rate-limit bucket for a client address (see limiterKeyFor): an IPv6
+ * address keys by its /64, the block one subscriber is routinely given, so
+ * a client cannot take a fresh allowance per source address. An
+ * IPv4-mapped IPv6 address keys as its IPv4 address. IPv4 and 'local' pass
+ * through.
+ */
+export const limiterBucket = (address: string): string => foldAddress(address, IPV6_BLOCK);
+
+/** Folds a client address to the text a caller digest hashes: limiterBucket
+ *  for most callers, countedBucket for one dfo-apis counts. */
+export type CallerBucket = (address: string) => string;
+
+/**
+ * The IPv6 block, in bits, dfo-apis keys a caller it counts by address:
+ * V2_IPV6_BLOCK in src/dfo_apis/v2/callers.py.
+ */
+const COUNTED_IPV6_BLOCK = 56;
+
+/**
+ * The bucket a caller dfo-apis counts by address falls in: an IPv6 address
+ * by its /56 (COUNTED_IPV6_BLOCK), as dfo-apis keys it. The `/v2` gateway's
+ * anonymous caller, a Studio visitor's `ip:` key and a Studio guest's prompt
+ * allowance all fold by it, so one visitor holds one allowance however it
+ * reaches dfo-apis. /api/v1 calls, rate limits and request logs keep the
+ * /64 (limiterBucket).
+ */
+export const countedBucket: CallerBucket = (address) => foldAddress(address, COUNTED_IPV6_BLOCK);
+
+/**
  * The caller for an X-Forwarded-For value, or undefined when the client
- * address (see clientAddress) is missing.
+ * address (see clientAddress) is missing. The address is digested as
+ * `bucket` folds it.
  */
 export const resolveCaller = (
     forwardedFor: string | null,
     { key, hops }: CallerConfig,
+    bucket: CallerBucket = limiterBucket,
 ): string | undefined => {
     const ip = clientAddress(forwardedFor, hops);
 
@@ -222,7 +266,7 @@ export const resolveCaller = (
     }
 
     const digest = createHmac('sha256', key)
-        .update(limiterBucket(ip))
+        .update(bucket(ip))
         .digest('hex')
         .slice(0, DIGEST_LENGTH);
 
@@ -265,7 +309,7 @@ export type ApisCaller = { principal?: string; caller?: string };
 export const apisCallerFor = (
     env: Record<string, string | undefined>,
     log: (message: string) => void = console.warn,
-): ((forwardedFor: string | null, caller?: string) => ApisCaller) => {
+): ((forwardedFor: string | null, caller?: string, bucket?: CallerBucket) => ApisCaller) => {
     const principal = env.DFO_CALLER_PRINCIPAL?.trim();
     const config = callerConfig(env);
     let logged = false;
@@ -298,9 +342,9 @@ export const apisCallerFor = (
 
     // A call that has already named its caller (an account's, see
     // resolveAccountCaller) sends that name in place of the address's.
-    return (forwardedFor, caller) => ({
+    return (forwardedFor, caller, bucket) => ({
         principal,
-        caller: caller ?? resolveCaller(forwardedFor, config),
+        caller: caller ?? resolveCaller(forwardedFor, config, bucket),
     });
 };
 
@@ -333,14 +377,17 @@ export const applyApisCaller = (
  * defaults to the one `incoming` shows (requestSurface); a call the site's
  * server makes for a page it renders passes `website`. `named` is the caller
  * the proxy already resolved for an API key's account (accountCaller), which
- * goes in place of the address's.
+ * goes in place of the address's. `bucket` folds the address before it is
+ * digested, limiterBucket unless the route keys by another.
  */
 export const setApisCaller = (
     headers: Headers,
     incoming: Headers,
     surface: ApisSurface = requestSurface(incoming),
     named?: string,
-): void => applyApisCaller(headers, apisCaller(incoming.get('x-forwarded-for'), named), surface);
+    bucket?: CallerBucket,
+): void =>
+    applyApisCaller(headers, apisCaller(incoming.get('x-forwarded-for'), named, bucket), surface);
 
 const config = callerConfig(process.env);
 let warned = false;
@@ -349,8 +396,12 @@ let warned = false;
 export const accountCaller = (accountId: string): string | undefined =>
     'problem' in config ? undefined : resolveAccountCaller(accountId, config);
 
-/** The caller for an incoming request, from this process's env. */
-export const requestCaller = (incoming: Headers): string | undefined => {
+/** The caller for an incoming request, from this process's env, its
+ *  address folded by `bucket`. */
+export const requestCaller = (
+    incoming: Headers,
+    bucket: CallerBucket = limiterBucket,
+): string | undefined => {
     if ('problem' in config) {
         if (!warned) {
             warned = true;
@@ -362,5 +413,10 @@ export const requestCaller = (incoming: Headers): string | undefined => {
         return undefined;
     }
 
-    return resolveCaller(incoming.get('x-forwarded-for'), config);
+    return resolveCaller(incoming.get('x-forwarded-for'), config, bucket);
 };
+
+/** The `ip:` caller dfo-apis counts an anonymous `incoming` by: its address
+ *  folded by countedBucket, from this process's env. */
+export const countedCaller = (incoming: Headers): string | undefined =>
+    requestCaller(incoming, countedBucket);

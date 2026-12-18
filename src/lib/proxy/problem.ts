@@ -6,8 +6,10 @@
  * /docs/api/conventions, "Problem details"): `application/problem+json` with the registry `code`, a
  * `trace_id` repeated in the `x-dfo-trace-id` header, and `retryable`. A
  * client such as the SDK branches on `code`, so a bare status or a body
- * without one reads as a refusal with no cause. Kept apart from the route so
- * `node --test` can load it.
+ * without one reads as a refusal with no cause. The `/v2` gateway answers
+ * each in the v2 contract's shape instead (v2ProblemOf): `action` in place
+ * of `retryable`, and no member the v2 Problem schema lacks. Kept apart from
+ * the route so `node --test` can load it.
  */
 import { linkedDocsHref } from '../docs/nav.ts';
 
@@ -39,6 +41,7 @@ export const REGISTRY_CODES = [
     'request_invalid',
     'not_found',
     'rate_limited',
+    'route_removed',
     'transient_unavailable',
 ] as const;
 
@@ -284,3 +287,97 @@ export const unreachableProblem = (
         headers,
         extra: upstreamStatus === undefined ? undefined : { upstream_status: upstreamStatus },
     });
+
+/** What a `/v2` problem asks of the client (the contract's `Action`). */
+export type V2Action = 'retry' | 'fix' | 'stop';
+
+/**
+ * The `/v2` code and action of each code the proxy refuses with, as the v2
+ * contract's problem registry lists them. Two proxy codes take the v2 name
+ * of the same refusal: `transient_unavailable` is `upstream_error` and
+ * `unauthorized` is `unauthenticated`.
+ */
+const V2_CODES: Record<string, { code: string; action: V2Action }> = {
+    allowance_exhausted: { code: 'allowance_exhausted', action: 'retry' },
+    invalid_api_key: { code: 'invalid_api_key', action: 'fix' },
+    not_found: { code: 'not_found', action: 'stop' },
+    rate_limited: { code: 'rate_limited', action: 'retry' },
+    request_invalid: { code: 'request_invalid', action: 'fix' },
+    transient_unavailable: { code: 'upstream_error', action: 'retry' },
+    unauthorized: { code: 'unauthenticated', action: 'fix' },
+};
+
+/** Where a `/v2` problem's `type` points, as dfo-apis writes it. */
+export const V2_TYPE_BASE = 'https://docs.developmentfinance.org/codes/';
+
+// The wait a `retry` problem with no Retry-After names, as dfo-apis's.
+const V2_DEFAULT_RETRY_AFTER = 1;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * `answer`, a problem document the proxy made, in the shape dfo-apis gives
+ * its own `/v2` problems: `type` under V2_TYPE_BASE and a `title` from the
+ * code, the v2 code with its `action` in place of `retryable`, and, on a
+ * `retry` problem, `retry_after` from Retry-After (1 without one).
+ * `detail`, `pointer` and `trace_id` stay; `upstream_status` and any other
+ * member the v2 Problem schema lacks go. Status stays as it is, and so do
+ * the headers, except `Cache-Control: no-store` and, on a `retry` problem, a
+ * `Retry-After` the answer lacks. A code the v2 registry has no entry for keeps its code and takes the
+ * action its status implies: `retry` for 429 and 5xx, else `stop`. An answer
+ * that is not a problem document goes out unchanged.
+ */
+export const v2ProblemOf = async (answer: Response): Promise<Response> => {
+    if (!/^application\/problem\+json\b/i.test(answer.headers.get('content-type') ?? '')) {
+        return answer;
+    }
+
+    const body: unknown = await answer.json().catch(() => null);
+
+    if (!isRecord(body) || typeof body.code !== 'string') {
+        return answer;
+    }
+
+    const { code, action } = V2_CODES[body.code] ?? {
+        code: body.code,
+        action: answer.status === 429 || answer.status >= 500 ? 'retry' : 'stop',
+    };
+    const retryAfter = Number.parseInt(answer.headers.get('retry-after') ?? '', 10);
+    const v2 = {
+        type: `${V2_TYPE_BASE}${code}`,
+        title: code.replaceAll('_', ' ').replace(/^./, (first) => first.toUpperCase()),
+        status: answer.status,
+        ...(typeof body.detail === 'string' && { detail: body.detail }),
+        code,
+        action,
+        ...(action === 'retry' && {
+            retry_after: retryAfter >= 0 ? retryAfter : V2_DEFAULT_RETRY_AFTER,
+        }),
+        ...(typeof body.pointer === 'string' && { pointer: body.pointer }),
+        ...(typeof body.trace_id === 'string' && { trace_id: body.trace_id }),
+    };
+
+    // The contract's problems are always no-store, and a retry problem names
+    // its wait in Retry-After as well as in `retry_after`.
+    const headers = new Headers(answer.headers);
+
+    headers.set('Cache-Control', 'no-store');
+
+    if (action === 'retry' && !headers.has('Retry-After')) {
+        headers.set('Retry-After', String(v2.retry_after));
+    }
+
+    return new Response(JSON.stringify(v2), {
+        status: answer.status,
+        statusText: answer.statusText,
+        headers,
+    });
+};
+
+/** notFoundProblem in the `/v2` problem shape. */
+export const v2NotFoundProblem = (path: string): Promise<Response> =>
+    v2ProblemOf(notFoundProblem(path));
+
+/** dotSegmentProblem in the `/v2` problem shape. */
+export const v2DotSegmentProblem = (): Promise<Response> => v2ProblemOf(dotSegmentProblem());

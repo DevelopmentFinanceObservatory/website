@@ -126,7 +126,7 @@ export const proxy = (request: NextRequest) => {
 };
 
 /**
- * Pages only: the first entry skips /api, /mcp, /openapi.json, /codes,
+ * Pages only: the first entry skips /api, /v2, /mcp, /openapi.json, /codes,
  * /embed and /prototypes (served by the prototypes Worker), each as a whole
  * path segment, so /apiary or /codes-of-conduct would still match. It also
  * skips Next's own files and any path ending in a file extension of either
@@ -135,7 +135,7 @@ export const proxy = (request: NextRequest) => {
  */
 export const config = {
     matcher: [
-        '/((?!(?:api|mcp|openapi\\.json|codes|embed|prototypes)(?:/|$)|_next/|.*\\.[a-zA-Z0-9]+$).*)',
+        '/((?!(?:api|v2|mcp|openapi\\.json|codes|embed|prototypes)(?:/|$)|_next/|.*\\.[a-zA-Z0-9]+$).*)',
         '/data',
         '/graph-explorer',
         '/graph-explorer/:path*',

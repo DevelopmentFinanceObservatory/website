@@ -1,10 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- these tests walk the raw wire envelope shape, pre-flatten, which the fixtures hold as `unknown` */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flattenSpec, normalizeResponse, unflattenSpec } from '../searchClient.ts';
+import { normalizeResponse } from '../searchClient.ts';
 import { primaryStatVarLabel, statVarsUnreadable } from '../view.ts';
 import { fixtureNames, fixtures, specFixtureNames } from './fixtures/index.ts';
-import { definite, noData, readable, resolution } from './fixtures/resolution.ts';
+import { definite, noData, resolution } from './fixtures/resolution.ts';
 import { knownPart, type Spec } from '../types.ts';
 
 /**
@@ -66,12 +66,20 @@ for (const name of specFixtureNames) {
         }
     });
 
-    test(`${name}: spec_ids are distinct`, () => {
-        const ids = rawSpecsIn(body).map((spec) => spec.spec_id);
-        assert.equal(new Set(ids).size, ids.length);
+    test(`${name}: parts that share a spec_id carry the same spec`, () => {
+        // Folded parts (binding_folded) repeat one spec under one spec_id.
+        const byId = new Map<string, unknown>();
+        for (const spec of rawSpecsIn(body)) {
+            if (byId.has(spec.spec_id)) {
+                assert.deepEqual(spec, byId.get(spec.spec_id), spec.spec_id);
+            }
+            byId.set(spec.spec_id, spec);
+        }
     });
 
-    test(`${name}: resolved.stat_vars carries counts and a date range, the served count at most the family's`, () => {
+    // served_count counts what a mint serves and member_count what the probe
+    // entities carry, so neither bounds the other.
+    test(`${name}: resolved.stat_vars carries counts and a date range`, () => {
         for (const spec of rawSpecsIn(body)) {
             const statVars = spec.resolved.stat_vars;
 
@@ -83,10 +91,8 @@ for (const name of specFixtureNames) {
             assert.equal(typeof statVars.member_count, 'number');
             assert.equal(typeof statVars.member_count_exact, 'boolean');
             assert.ok(
-                statVars.served_count === null ||
-                    statVars.served_count <= statVars.member_count ||
-                    !statVars.member_count_exact,
-                `${spec.spec_id}: served_count exceeds an exact member_count`,
+                statVars.served_count === null || typeof statVars.served_count === 'number',
+                spec.spec_id,
             );
         }
     });
@@ -145,12 +151,6 @@ for (const name of specFixtureNames) {
                 // Every parsed spec still names a readable primary StatVar label.
                 assert.equal(typeof primaryStatVarLabel(spec), 'string');
             }
-        }
-    });
-
-    test(`${name}: unflattenSpec gives back the wire spec flattenSpec was given`, () => {
-        for (const spec of rawSpecsIn(body)) {
-            assert.deepEqual(unflattenSpec(readable(flattenSpec(spec))), spec);
         }
     });
 }

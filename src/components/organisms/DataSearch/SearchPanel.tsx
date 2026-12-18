@@ -20,6 +20,7 @@ import { SourceName } from './WhyPanel';
 const SearchPanel = ({
     spec,
     note,
+    versions = false,
     createShare,
     onStudio,
     onDownloadStart,
@@ -27,6 +28,8 @@ const SearchPanel = ({
     spec: PartSpec;
     // Says a download may differ from the preview (resultNotes downloadNote).
     note?: string | null;
+    // The server's V2_VERSIONS_ENABLED setting (useDatasetDownload).
+    versions?: boolean;
     // Mints this result's share links; the Share button is hidden without it.
     createShare?: CreateSearchShare;
     // Hands the question and its datasets to Studio; the Studio button is
@@ -74,6 +77,7 @@ const SearchPanel = ({
         specId: spec?.spec_id,
         definition: spec?.definition,
         entities: spec?.entities,
+        versions,
         onDownloadStart,
     });
 

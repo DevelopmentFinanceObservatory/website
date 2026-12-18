@@ -1,0 +1,1171 @@
+'use client';
+
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import classNames from 'classnames';
+import { createContext, use, useEffect, useEffectEvent, useRef, useState } from 'react';
+
+import styles from '../DataSearch.module.scss';
+import DepartureList, { type DepartureItem } from '../DepartureList';
+import { usePlaceCatalogue } from '../SearchAnswer';
+import {
+    NoFilterMatch,
+    OptionFilterBar,
+    OptionFilterInput,
+    OptionRow,
+    SlotMenu,
+    stopMenuFieldTypeahead,
+} from '../SlotMenu';
+
+import Button from '@/components/atoms/Button/Button';
+import { useIsPhone } from '@/hooks/useMediaQuery';
+import { calloutScopeLine, type SearchCatalogue } from '@/lib/search/catalogue';
+import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
+import type { EditKind } from '@/lib/search/searchEvents';
+import type { PartAction, PreviewRows, RowPage, RunFailure } from '@/lib/search/v2/run';
+import type { Part, SpecId, Token, TokenSegment } from '@/lib/search/v2/types';
+import { type ReadOptions, useOptionPicker } from '@/lib/search/v2/useOptionPicker';
+import {
+    alsoAvailable,
+    BASE_YEAR_ROLE,
+    type Callout,
+    type CalloutCatalogue,
+    calloutChoices,
+    candidateCards,
+    type CandidateCard,
+    CURRENCY_ROLE,
+    type CurrencyRow,
+    activePrices,
+    currencyRows,
+    editKindOf,
+    type EntityRole,
+    isEntityRole,
+    looseMatch,
+    measureMenu,
+    noDataCallout,
+    offersUnitScope,
+    partLabels,
+    type PickerRole,
+    pickerClearAction,
+    pickerCurrent,
+    pickerOptions,
+    pickerRole,
+    previewTable,
+    previewView,
+    type ScopeAxis,
+    scopeOptions,
+    sentenceBlocks,
+    type UnitPrices,
+    type ViewAction,
+    type ViewEntry,
+    whyRows,
+} from '@/lib/search/v2/view';
+
+/** Runs a view entry's action on the part, as the kind of edit it is. */
+export type ActV2 = (action: ViewAction, editKind: EditKind) => void;
+
+const EntryRows = ({
+    entries,
+    editKind,
+    onAct,
+}: {
+    entries: ViewEntry[];
+    editKind: EditKind;
+    onAct: ActV2;
+}) =>
+    entries.map((entry) => (
+        <DropdownMenu.Item key={entry.key} asChild onSelect={() => onAct(entry.action, editKind)}>
+            <OptionRow meta={entry.meta} detail={entry.detail}>
+                {entry.label}
+            </OptionRow>
+        </DropdownMenu.Item>
+    ));
+
+const MenuHeading = ({ children }: { children: string }) => (
+    <p className={styles.slotMenuTitle}>{children}</p>
+);
+
+/** The measure token's menu: the other measures and the nearest readings
+ *  with data. The related measures are under "Also available". */
+const MeasureMenu = ({ part, label, onAct }: { part: Part; label: string; onAct: ActV2 }) => {
+    const menu = measureMenu(part);
+    const empty = menu.measures.length === 0 && menu.nearest.length === 0;
+
+    if (empty) return <span>{label}</span>;
+
+    return (
+        <SlotMenu label={label} title="Measure" ariaLabel={`Measure: ${label}`}>
+            <EntryRows entries={menu.measures} editKind="measure" onAct={onAct} />
+            {menu.nearest.length > 0 && <MenuHeading>Nearest with data</MenuHeading>}
+            <EntryRows entries={menu.nearest} editKind="dataset" onAct={onAct} />
+        </SlotMenu>
+    );
+};
+
+/** The answer's own scope options on one axis, as menu rows. */
+const ScopeRows = ({ axis, onAct }: { axis: ScopeAxis; onAct: ActV2 }) =>
+    axis.options.map((option) => (
+        <DropdownMenu.Item
+            key={option.key}
+            asChild
+            disabled={!option.action}
+            onSelect={() => {
+                if (option.action) onAct(option.action, 'slot');
+            }}
+        >
+            <OptionRow
+                checked={option.active}
+                muted={!option.available}
+                meta={option.years}
+                detail={option.about}
+            >
+                {option.label}
+            </OptionRow>
+        </DropdownMenu.Item>
+    ));
+
+/** A scope token's menu: the answer's own scope options on the token's
+ *  axis. */
+const ScopeMenu = ({ axis, label, onAct }: { axis: ScopeAxis; label: string; onAct: ActV2 }) => (
+    <SlotMenu label={label} title={axis.axis} ariaLabel={`${axis.axis}: ${label}`}>
+        <ScopeRows axis={axis} onAct={onAct} />
+    </SlotMenu>
+);
+
+const ROLE_TITLES: Record<EntityRole, string> = {
+    provider: 'Provider',
+    recipient: 'Recipient',
+    place: 'Place',
+};
+
+const ROLE_PLURALS: Record<EntityRole, string> = {
+    provider: 'providers',
+    recipient: 'recipients',
+    place: 'places',
+};
+
+// A constraint slot's picker, whose role is the slot's property id.
+const SLOT_TITLE = 'Options';
+const SLOT_PLURAL = 'options';
+
+const pickerFailureText = (failure: RunFailure): string =>
+    failure.kind === 'problem'
+        ? (failure.problem.detail ?? failure.problem.title ?? 'The options could not be read.')
+        : 'The options could not be read.';
+
+/**
+ * A role token's picker: the role's options for the part's dataset, read
+ * from route 7 when the menu opens, with More for the next page and a
+ * filter over the loaded options past pickerState's threshold. The option
+ * the part reads now is checked and listed first. While the first page is
+ * read, the answer's own scope options on the token's axis show in its
+ * place. An entity role is a multi-select: a row posts the edit route 7 gives
+ * it, `add` on an entity the role does not bind and `remove` on one it binds,
+ * and Clear posts the page's `clear` edit. Any other role's pick posts its
+ * `edit`. A row or Clear route 7 gives no edit shows disabled and muted.
+ */
+const RolePicker = ({
+    part,
+    dataset,
+    role,
+    token,
+    seed,
+    options,
+    onAct,
+}: {
+    part: Part;
+    dataset: SpecId;
+    role: PickerRole;
+    token: Token;
+    seed: ScopeAxis | null;
+    options: ReadOptions;
+    onAct: ActV2;
+}) => {
+    const picker = useOptionPicker({ options, dataset, role });
+    const [filter, setFilter] = useState('');
+    const label = token.text ?? '';
+    const title = isEntityRole(role) ? ROLE_TITLES[role] : SLOT_TITLE;
+    const plural = isEntityRole(role) ? ROLE_PLURALS[role] : SLOT_PLURAL;
+    const rows = pickerOptions(
+        role,
+        picker.items,
+        pickerCurrent(part, role, token),
+        partLabels(part, token),
+    );
+    const showFilter = shouldShowOptionFilter(rows.length);
+    const shown = showFilter ? filterOptionsByQuery(rows, filter, (row) => row.label) : rows;
+    const clearAction = pickerClearAction(picker.clear);
+
+    return (
+        <SlotMenu
+            label={label}
+            title={title}
+            ariaLabel={`${title}: ${label.trim()}`}
+            onOpenChange={(open) => {
+                if (open) picker.load();
+            }}
+        >
+            {picker.phase === 'loading' && (
+                <>
+                    {seed && <ScopeRows axis={seed} onAct={onAct} />}
+                    <p className={styles.slotNote}>Checking {plural} with data…</p>
+                </>
+            )}
+            {picker.phase === 'failed' && picker.failure && (
+                <div className={styles.slotFailed}>
+                    <p className={styles.slotNote} role="alert">
+                        {pickerFailureText(picker.failure)}
+                    </p>
+                    <Button variant="bordered" small onClick={picker.load}>
+                        Retry
+                    </Button>
+                </div>
+            )}
+            {picker.phase === 'ready' && rows.length === 0 && !picker.next && (
+                <p className={styles.slotNote}>No {plural} are available for this dataset.</p>
+            )}
+            {picker.phase === 'ready' && isEntityRole(role) && (
+                <DropdownMenu.Item
+                    asChild
+                    disabled={!clearAction}
+                    onSelect={() => {
+                        if (clearAction) onAct(clearAction, 'slot');
+                    }}
+                >
+                    <OptionRow muted={!clearAction}>Clear {plural}</OptionRow>
+                </DropdownMenu.Item>
+            )}
+            {picker.phase === 'ready' && rows.length > 0 && (
+                <>
+                    {showFilter && (
+                        <OptionFilterBar count={{ shown: shown.length, total: rows.length }}>
+                            <OptionFilterInput
+                                value={filter}
+                                onChange={setFilter}
+                                label={`Filter listed ${plural}`}
+                            />
+                        </OptionFilterBar>
+                    )}
+                    <div className={styles.placeList}>
+                        {shown.map((row) => (
+                            <DropdownMenu.Item
+                                key={row.key}
+                                asChild
+                                disabled={!row.action}
+                                onSelect={() => {
+                                    if (row.action) onAct(row.action, 'slot');
+                                }}
+                            >
+                                <OptionRow
+                                    checked={row.current || undefined}
+                                    pinned={row.current}
+                                    muted={!row.action && !row.current}
+                                    meta={row.meta}
+                                    detail={row.detail}
+                                >
+                                    {row.label}
+                                </OptionRow>
+                            </DropdownMenu.Item>
+                        ))}
+                        {shown.length === 0 && <NoFilterMatch />}
+                    </div>
+                </>
+            )}
+            {picker.phase === 'ready' && picker.failure && (
+                <p className={styles.slotNote} role="alert">
+                    {pickerFailureText(picker.failure)}
+                </p>
+            )}
+            {picker.phase === 'ready' && picker.next && (
+                <DropdownMenu.Item
+                    asChild
+                    disabled={picker.loadingMore}
+                    onSelect={(event) => {
+                        event.preventDefault();
+                        picker.more();
+                    }}
+                >
+                    <OptionRow>{picker.loadingMore ? 'Loading more…' : 'More'}</OptionRow>
+                </DropdownMenu.Item>
+            )}
+        </SlotMenu>
+    );
+};
+
+const PRICE_SWITCH: Record<UnitPrices, string> = { current: 'Current', constant: 'Constant' };
+
+/**
+ * One currency's base years at constant prices: route 7's `role=base_year`
+ * for the currency, read when the list opens, each row posting the edit
+ * route 7 gives for that year. Back returns to the currencies.
+ */
+const BaseYearList = ({
+    dataset,
+    currency,
+    options,
+    onBack,
+    onAct,
+}: {
+    dataset: SpecId;
+    currency: CurrencyRow;
+    options: ReadOptions;
+    onBack: () => void;
+    onAct: ActV2;
+}) => {
+    const years = useOptionPicker({
+        options,
+        dataset,
+        role: BASE_YEAR_ROLE,
+        currency: currency.code,
+    });
+    const loadYears = useEffectEvent(() => years.load());
+
+    useEffect(() => loadYears(), []);
+
+    const rows = pickerOptions(
+        BASE_YEAR_ROLE,
+        years.items,
+        years.items.filter((item) => item.active).map((item) => item.id),
+    );
+
+    return (
+        <>
+            <DropdownMenu.Item
+                asChild
+                onSelect={(event) => {
+                    event.preventDefault();
+                    onBack();
+                }}
+            >
+                <OptionRow>← {currency.label}</OptionRow>
+            </DropdownMenu.Item>
+            {years.phase === 'loading' && <p className={styles.slotNote}>Checking base years…</p>}
+            {years.failure && (
+                <p className={styles.slotNote} role="alert">
+                    {pickerFailureText(years.failure)}
+                </p>
+            )}
+            {rows.map((row) => (
+                <DropdownMenu.Item
+                    key={row.key}
+                    asChild
+                    disabled={!row.action}
+                    onSelect={() => {
+                        if (row.action) onAct(row.action, 'slot');
+                    }}
+                >
+                    <OptionRow
+                        checked={row.current || undefined}
+                        pinned={row.current}
+                        muted={!row.action && !row.current}
+                        meta={row.meta}
+                    >
+                        {row.label}
+                    </OptionRow>
+                </DropdownMenu.Item>
+            ))}
+            {years.phase === 'ready' && years.next && (
+                <DropdownMenu.Item
+                    asChild
+                    disabled={years.loadingMore}
+                    onSelect={(event) => {
+                        event.preventDefault();
+                        years.more();
+                    }}
+                >
+                    <OptionRow>{years.loadingMore ? 'Loading more…' : 'More'}</OptionRow>
+                </DropdownMenu.Item>
+            )}
+        </>
+    );
+};
+
+/**
+ * A unit token's picker: the currencies route 7 (`role=currency`) lists
+ * for the part's dataset, read when the menu opens, at the price basis the
+ * switch shows. A currency row posts the edit route 7 gives for it at that
+ * basis; the unit in force shows checked, and one route 7 gives no edit
+ * for shows muted. The picker opens on the unit in force's price basis. At
+ * constant prices a currency with more than one base year opens
+ * its base years (BaseYearList). While the first page is read, the
+ * answer's own unit scope options show in its place.
+ */
+const CurrencyPicker = ({
+    dataset,
+    token,
+    seed,
+    options,
+    onAct,
+}: {
+    dataset: SpecId;
+    token: Token;
+    seed: ScopeAxis | null;
+    options: ReadOptions;
+    onAct: ActV2;
+}) => {
+    const picker = useOptionPicker({ options, dataset, role: CURRENCY_ROLE });
+    const [picked, setPicked] = useState<UnitPrices | null>(null);
+    const [filter, setFilter] = useState('');
+    const [yearsOf, setYearsOf] = useState<CurrencyRow | null>(null);
+    const label = token.text ?? '';
+    const prices = picked ?? activePrices(picker.items);
+    const rows = currencyRows(picker.items, prices);
+    const shown = filterOptionsByQuery(rows, filter, (row) => `${row.label} ${row.code}`);
+
+    return (
+        <SlotMenu
+            label={label}
+            title="Unit"
+            ariaLabel={`Unit: ${label.trim()}`}
+            onOpenChange={(open) => {
+                if (open) picker.load();
+                else setYearsOf(null);
+            }}
+        >
+            {picker.phase === 'loading' && (
+                <>
+                    {seed && <ScopeRows axis={seed} onAct={onAct} />}
+                    <p className={styles.slotNote}>Checking currencies…</p>
+                </>
+            )}
+            {picker.phase === 'failed' && picker.failure && (
+                <div className={styles.slotFailed}>
+                    <p className={styles.slotNote} role="alert">
+                        {pickerFailureText(picker.failure)}
+                    </p>
+                    <Button variant="bordered" small onClick={picker.load}>
+                        Retry
+                    </Button>
+                </div>
+            )}
+            {picker.phase === 'ready' && yearsOf && (
+                <BaseYearList
+                    dataset={dataset}
+                    currency={yearsOf}
+                    options={options}
+                    onBack={() => setYearsOf(null)}
+                    onAct={onAct}
+                />
+            )}
+            {picker.phase === 'ready' && !yearsOf && (
+                <>
+                    <div className={styles.unitGroup}>
+                        <div className={styles.unitSwitch} role="group" aria-label="Prices">
+                            {(['current', 'constant'] as const).map((basis) => (
+                                <button
+                                    key={basis}
+                                    type="button"
+                                    className={classNames(
+                                        styles.unitSwitchOption,
+                                        prices === basis && styles.unitSwitchOptionOn,
+                                    )}
+                                    aria-pressed={prices === basis}
+                                    data-menu-field="field"
+                                    onClick={() => setPicked(basis)}
+                                    onKeyDown={stopMenuFieldTypeahead}
+                                >
+                                    {PRICE_SWITCH[basis]}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    <OptionFilterBar count={{ shown: shown.length, total: rows.length }}>
+                        <OptionFilterInput
+                            value={filter}
+                            onChange={setFilter}
+                            label="Filter currencies by name or code"
+                        />
+                    </OptionFilterBar>
+                    <div className={styles.placeList}>
+                        {shown.map((row) => (
+                            <DropdownMenu.Item
+                                key={row.key}
+                                asChild
+                                disabled={!row.action && !row.otherYears}
+                                onSelect={(event) => {
+                                    if (row.otherYears) {
+                                        event.preventDefault();
+                                        setYearsOf(row);
+                                    } else if (row.action) {
+                                        onAct(row.action, 'slot');
+                                    }
+                                }}
+                            >
+                                <OptionRow
+                                    checked={row.active || undefined}
+                                    pinned={row.active}
+                                    muted={!row.action && !row.active}
+                                    meta={row.meta}
+                                >
+                                    {row.label}
+                                </OptionRow>
+                            </DropdownMenu.Item>
+                        ))}
+                        {rows.length > 0 && shown.length === 0 && <NoFilterMatch />}
+                    </div>
+                    {rows.length === 0 && !picker.next && (
+                        <p className={styles.slotNote}>
+                            {picker.items.length === 0
+                                ? 'This dataset converts to no other currency.'
+                                : `No currency converts this dataset at ${prices} prices.`}
+                        </p>
+                    )}
+                    {picker.failure && (
+                        <p className={styles.slotNote} role="alert">
+                            {pickerFailureText(picker.failure)}
+                        </p>
+                    )}
+                    {picker.next && (
+                        <DropdownMenu.Item
+                            asChild
+                            disabled={picker.loadingMore}
+                            onSelect={(event) => {
+                                event.preventDefault();
+                                picker.more();
+                            }}
+                        >
+                            <OptionRow>{picker.loadingMore ? 'Loading more…' : 'More'}</OptionRow>
+                        </DropdownMenu.Item>
+                    )}
+                </>
+            )}
+        </SlotMenu>
+    );
+};
+
+/** The scope axis a token is about: `unit:` reads the `unit` axis. */
+const tokenAxis = (token: Token, axes: ScopeAxis[]): ScopeAxis | null => {
+    const about = token.about?.replace(/:$/, '');
+
+    return about ? (axes.find((axis) => axis.axis === about) ?? null) : null;
+};
+
+/** One run of the sentence's tokens: the measure token, the unit token,
+ *  role and slot tokens and scope tokens as menus, any other token as its
+ *  words (a unit token too when the answer states no unit scope alternative). A unit, role or slot token's picker needs the part's dataset, so
+ *  only a definite part has one. */
+const TokenRun = ({
+    part,
+    tokens,
+    axes,
+    options,
+    onAct,
+}: {
+    part: Part;
+    tokens: Token[];
+    axes: ScopeAxis[];
+    options: ReadOptions;
+    onAct: ActV2;
+}) =>
+    tokens.map((token, index) => {
+        const axis = tokenAxis(token, axes);
+        const role = pickerRole(token);
+
+        if (token.kind === 'measure' && part.status === 'definite') {
+            return <MeasureMenu key={index} part={part} label={token.text} onAct={onAct} />;
+        }
+
+        if (token.kind === 'unit' && part.status === 'definite' && offersUnitScope(part)) {
+            return (
+                <CurrencyPicker
+                    key={index}
+                    dataset={part.dataset.id}
+                    token={token}
+                    seed={axis}
+                    options={options}
+                    onAct={onAct}
+                />
+            );
+        }
+
+        if (role && part.status === 'definite') {
+            return (
+                <RolePicker
+                    key={index}
+                    part={part}
+                    dataset={part.dataset.id}
+                    role={role}
+                    token={token}
+                    seed={axis}
+                    options={options}
+                    onAct={onAct}
+                />
+            );
+        }
+
+        if (axis) {
+            return <ScopeMenu key={index} axis={axis} label={token.text} onAct={onAct} />;
+        }
+
+        return <span key={index}>{token.text}</span>;
+    });
+
+/** The class each segment's block takes: the heading is the part's <h2>. */
+const SEGMENT_CLASS: Record<Exclude<TokenSegment, 'heading'>, string | undefined> = {
+    coverage: styles.coverageLead,
+    byline: styles.byline,
+    departure: styles.byline,
+    assumption: styles.assumptions,
+};
+
+/**
+ * The part's sentence, drawn from its tokens alone: each run of one segment
+ * (sentenceBlocks) as a block, the heading as the part's <h2> after the
+ * part's question when the answer has several, the coverage, byline,
+ * departure and assumption runs each as a paragraph in sentence order. A
+ * part with no tokens shows its sentence, else its question, as the
+ * heading.
+ */
+const PartSentence = ({
+    part,
+    prefix,
+    options,
+    onAct,
+}: {
+    part: Part;
+    prefix: string | null;
+    options: ReadOptions;
+    onAct: ActV2;
+}) => {
+    const blocks = sentenceBlocks(part);
+    const axes = scopeOptions(part);
+    const lead = prefix && `${prefix}: `;
+
+    if (blocks.length === 0) {
+        return (
+            <h2 className={styles.sentence}>
+                {lead}
+                {part.sentence ?? part.question}
+            </h2>
+        );
+    }
+
+    const firstHeading = blocks.findIndex((block) => block.segment === 'heading');
+
+    return blocks.map((block, index) => {
+        const run = (
+            <TokenRun
+                part={part}
+                tokens={block.tokens}
+                axes={axes}
+                options={options}
+                onAct={onAct}
+            />
+        );
+
+        if (block.segment === 'heading') {
+            return (
+                <h2 key={index} className={styles.sentence} data-segment="heading">
+                    {index === firstHeading && lead}
+                    {run}
+                </h2>
+            );
+        }
+
+        return (
+            <p key={index} className={SEGMENT_CLASS[block.segment]} data-segment={block.segment}>
+                {run}
+            </p>
+        );
+    });
+};
+
+/** The whole catalogue the page was served with (DataSearchV2's
+ *  `catalogue`), which a catalogue callout with no place shows. */
+export const SearchCatalogueContext = createContext<SearchCatalogue | null>(null);
+
+/** A catalogue question's callout: what DFO holds, with each example as a
+ *  question to ask, and a link to every source. At the place the refusal
+ *  names, the place's catalogue read on the client, as the v1 starting point
+ *  reads `?place=`; with no place, the whole catalogue the page was served
+ *  with, its counts and examples, as the v1 starting point shows them. */
+const CatalogueCallout = ({
+    catalogue,
+    detail,
+    next,
+    onAct,
+}: {
+    catalogue: CalloutCatalogue;
+    detail: string | null;
+    next: React.ReactNode;
+    onAct: ActV2;
+}) => {
+    const { placeCatalogue, pending } = usePlaceCatalogue(catalogue.place);
+    const whole = use(SearchCatalogueContext);
+    const shown = catalogue.place ? placeCatalogue : whole;
+    const asks = (shown?.examples ?? []).map((example) => ({
+        text: example.text,
+        action: { kind: 'ask', request: { question: example.text } } satisfies ViewAction,
+    }));
+
+    return (
+        <div className={styles.callout} data-place={catalogue.place ?? undefined}>
+            <p className={styles.calloutTitle}>
+                {catalogue.place ? 'Here is what DFO holds there' : 'Here is what DFO holds'}
+            </p>
+            {detail && <p className={styles.calloutText}>{detail}</p>}
+            {pending ? (
+                <p className={styles.stepsLine} aria-live="polite">
+                    Reading the catalogue…
+                </p>
+            ) : (
+                <p className={styles.scopeLine}>
+                    {calloutScopeLine(catalogue.place, whole, placeCatalogue)}
+                </p>
+            )}
+            {asks.length > 0 && (
+                <div className={styles.cards}>
+                    {asks.map(({ text, action }, index) => (
+                        <button
+                            key={text}
+                            type="button"
+                            className={styles.card}
+                            style={{ '--i': index } as React.CSSProperties}
+                            onClick={() => onAct(action, editKindOf(action))}
+                        >
+                            <span className={styles.cardTitle}>{text}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
+            {next}
+            <Button
+                variant="plain"
+                icon="arrow"
+                className={styles.quietAction}
+                href="/data/sources"
+            >
+                See every source
+            </Button>
+        </div>
+    );
+};
+
+/** A no_data, unsupported or declined refusal's callout, with SearchCards'
+ *  markup. */
+export const RefusalCallout = ({
+    callout,
+    onAct,
+    onStudio,
+}: {
+    callout: Callout;
+    onAct: ActV2;
+    onStudio?: () => void;
+}) => {
+    const cards = (entries: ViewEntry[]) => (
+        <div className={styles.cards}>
+            {entries.map((entry, index) => (
+                <button
+                    key={entry.key}
+                    type="button"
+                    className={styles.card}
+                    style={{ '--i': index } as React.CSSProperties}
+                    onClick={() => onAct(entry.action, editKindOf(entry.action))}
+                >
+                    <span className={styles.cardTitle}>{entry.label}</span>
+                    {entry.detail && <span className={styles.cardMeta}>{entry.detail}</span>}
+                </button>
+            ))}
+        </div>
+    );
+
+    // Every group the refusal offers shows: its lead group under the
+    // callout's title, the others after it.
+    const { lead, more } = calloutChoices(callout);
+    const others = more.length > 0 && cards(more);
+
+    if (callout.kind === 'choose') {
+        return (
+            <div className={styles.cardsBlock}>
+                <p className={styles.cardsTitle}>Choose a Match</p>
+                {cards(lead)}
+                {others}
+            </div>
+        );
+    }
+
+    if (callout.kind === 'change') {
+        return (
+            <div className={styles.callout}>
+                <p className={styles.calloutTitle}>Close, but not quite…</p>
+                {callout.detail && <p className={styles.calloutText}>{callout.detail}</p>}
+                {cards(lead)}
+                {others}
+            </div>
+        );
+    }
+
+    if (callout.kind === 'alternate' || callout.kind === 'readings') {
+        return (
+            <div className={styles.callout}>
+                <p className={styles.calloutTitle}>
+                    {callout.kind === 'alternate'
+                        ? 'A different variable has data…'
+                        : 'Other datasets have data for this'}
+                </p>
+                {callout.detail && <p className={styles.calloutText}>{callout.detail}</p>}
+                {cards(lead)}
+                {others}
+            </div>
+        );
+    }
+
+    if (callout.kind === 'catalogue' && callout.catalogue) {
+        return (
+            <CatalogueCallout
+                catalogue={callout.catalogue}
+                detail={callout.detail}
+                next={
+                    lead.length > 0 || others ? (
+                        <>
+                            {lead.length > 0 && cards(lead)}
+                            {others}
+                        </>
+                    ) : null
+                }
+                onAct={onAct}
+            />
+        );
+    }
+
+    return (
+        <div className={styles.callout}>
+            <p className={styles.calloutTitle}>This needs more than a dataset query…</p>
+            {callout.detail && <p className={styles.calloutText}>{callout.detail}</p>}
+            {lead.length > 0 && cards(lead)}
+            {others}
+            {onStudio && (
+                <Button icon="arrow" wide onClick={onStudio}>
+                    Open Studio
+                </Button>
+            )}
+        </div>
+    );
+};
+
+/** A candidates part's readings, with ReadingCards' markup. */
+const CandidateList = ({
+    cards,
+    total,
+    onPick,
+}: {
+    cards: CandidateCard[];
+    total: number;
+    onPick: (card: CandidateCard) => void;
+}) => (
+    <div className={styles.cardsBlock}>
+        <p className={styles.cardsTitle}>Choose a Reading</p>
+        <p className={styles.readingsSummary}>
+            {total > cards.length ? `${cards.length} of ${total} readings` : `${total} readings`}
+        </p>
+        <ul className={styles.cards}>
+            {cards.map((card) => (
+                <li key={card.key} className={styles.readingCard}>
+                    <p className={styles.cardTitle}>{card.label}</p>
+                    {card.reason && <p className={styles.cardMeta}>{card.reason}</p>}
+                    <Button
+                        variant="outline"
+                        className={styles.cardRetry}
+                        onClick={() => onPick(card)}
+                    >
+                        Use this reading
+                    </Button>
+                </li>
+            ))}
+        </ul>
+    </div>
+);
+
+const previewFailureText = (failure: RunFailure): string => {
+    if (failure.kind === 'problem') {
+        return failure.problem.detail ?? failure.problem.title ?? 'The rows could not be read.';
+    }
+
+    if (failure.code === 'building') {
+        return 'This version is still being built. Try again in a minute.';
+    }
+
+    if (failure.code === 'timeout') return 'The rows took too long to read.';
+
+    return 'The rows could not be read.';
+};
+
+/** The first rows of the part's version (route 8, then route 11), with
+ *  SearchTable's markup: a control that asks for them, a loading line, the
+ *  failure with a control that asks again, or the table. */
+const PreviewRowsTable = ({
+    preview,
+    onPreview,
+}: {
+    preview: PreviewRows | undefined;
+    onPreview: () => void;
+}) => {
+    if (preview?.phase === 'ready') return <PreviewGrid rows={preview.rows} />;
+
+    return (
+        <div className={styles.results}>
+            <p className={styles.resultsTitle}>Results Preview</p>
+            {!preview && (
+                <Button variant="bordered" small onClick={onPreview}>
+                    Show the first rows
+                </Button>
+            )}
+            {preview?.phase === 'loading' && (
+                <p className={styles.resultsEmpty} role="status">
+                    Reading the rows…
+                </p>
+            )}
+            {preview?.phase === 'failed' && (
+                <>
+                    <p className={styles.resultsEmpty} role="alert">
+                        {previewFailureText(preview.failure)}
+                    </p>
+                    <Button variant="bordered" small onClick={onPreview}>
+                        Try again
+                    </Button>
+                </>
+            )}
+        </div>
+    );
+};
+
+// Phone: a little air past the widest cell of each column, as SearchTable.
+const PHONE_CELL_PAD = 12;
+
+/** A version's first rows in SearchTable's markup: the sticky head outside
+ *  the scroll box, which follows the rows' sideways scroll, and on a phone a
+ *  hidden copy of the head inside it, so the measured column template fits
+ *  the labels as well as the cells. */
+export const PreviewGrid = ({ rows }: { rows: RowPage }) => {
+    const table = previewTable(rows);
+    const phone = useIsPhone();
+    const bodyRef = useRef<HTMLDivElement>(null);
+    const headRef = useRef<HTMLDivElement>(null);
+    const [phoneTemplate, setPhoneTemplate] = useState<string | null>(null);
+
+    useEffect(() => {
+        const body = bodyRef.current;
+
+        if (!phone || !body) {
+            setPhoneTemplate(null);
+
+            return;
+        }
+
+        const measure = () => {
+            const widths: number[] = [];
+            const range = document.createRange();
+
+            body.querySelectorAll<HTMLElement>('[data-col]').forEach((cell) => {
+                const col = Number(cell.dataset.col);
+
+                range.selectNodeContents(cell);
+                widths[col] = Math.max(widths[col] ?? 0, range.getBoundingClientRect().width);
+            });
+
+            if (widths.length) {
+                setPhoneTemplate(
+                    widths.map((w) => `minmax(${Math.ceil(w) + PHONE_CELL_PAD}px, 1fr)`).join(' '),
+                );
+            }
+        };
+        const observer = new ResizeObserver(measure);
+
+        measure();
+        observer.observe(body);
+
+        return () => observer.disconnect();
+    }, [phone, rows]);
+
+    const syncHead = () => {
+        if (headRef.current && bodyRef.current) {
+            headRef.current.style.translate = `${-bodyRef.current.scrollLeft}px 0`;
+        }
+    };
+
+    if (table.rows.length === 0) {
+        return (
+            <div className={styles.results}>
+                <p className={styles.resultsTitle}>Results Preview</p>
+                <p className={styles.resultsEmpty}>This version holds no rows.</p>
+            </div>
+        );
+    }
+
+    const gridTemplate = {
+        gridTemplateColumns:
+            phone && phoneTemplate
+                ? phoneTemplate
+                : `repeat(${table.columns.length}, minmax(0, 1fr))`,
+    };
+    const valueClass = (key: string) => (key === 'value' ? styles.usd : undefined);
+
+    return (
+        <div className={styles.results}>
+            <p className={styles.resultsTitle}>
+                {table.more
+                    ? `Results Preview, first ${table.rows.length} rows`
+                    : `Results Preview, ${table.rows.length} ${table.rows.length === 1 ? 'row' : 'rows'}`}
+            </p>
+            <div className={styles.table}>
+                <div className={styles.tableHeadStick}>
+                    <div
+                        ref={headRef}
+                        className={classNames(styles.tableRow, styles.tableHead)}
+                        style={gridTemplate}
+                    >
+                        {table.columns.map((column) => (
+                            <span key={column.key} className={valueClass(column.key)}>
+                                {column.label}
+                            </span>
+                        ))}
+                    </div>
+                </div>
+                <div ref={bodyRef} className={styles.tableBody} onScroll={syncHead}>
+                    {phone && (
+                        <div
+                            className={classNames(styles.tableRow, styles.tableHeadGhost)}
+                            style={gridTemplate}
+                            aria-hidden="true"
+                        >
+                            {table.columns.map((column, col) => (
+                                <span key={column.key} data-col={col}>
+                                    {column.label}
+                                </span>
+                            ))}
+                        </div>
+                    )}
+                    {table.rows.map((cells, row) => (
+                        <div key={row} className={styles.tableRow} style={gridTemplate}>
+                            {cells.map((cell, col) => (
+                                <span
+                                    key={table.columns[col]?.key ?? col}
+                                    data-col={col}
+                                    className={valueClass(table.columns[col]?.key ?? '')}
+                                >
+                                    {cell}
+                                </span>
+                            ))}
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const actionNote = (action: PartAction | undefined): string | null => {
+    if (action?.phase === 'loading') return 'Updating this part…';
+    if (action?.phase === 'failed') {
+        return action.failure.kind === 'problem'
+            ? (action.failure.problem.detail ??
+                  action.failure.problem.title ??
+                  'This change failed.')
+            : 'This change failed.';
+    }
+
+    return null;
+};
+
+/**
+ * One part of a v2 answer: its sentence with the measure, role and scope
+ * menus, its own preview reading, the first rows of its version when
+ * asked, "Also
+ * available", the Why rows, and the part's callout or candidate cards.
+ */
+export const PartView = ({
+    part,
+    prefix,
+    action,
+    preview,
+    options,
+    onPreview,
+    onAct,
+    onPickReading,
+    onStudio,
+}: {
+    part: Part;
+    /** the part's question, when the answer has several parts */
+    prefix: string | null;
+    action: PartAction | undefined;
+    /** the rows read for the part's dataset; undefined until asked */
+    preview: PreviewRows | undefined;
+    /** route 7's read, for the role pickers */
+    options: ReadOptions;
+    /** asks for the first rows of the part's dataset */
+    onPreview: (dataset: SpecId) => void;
+    onAct: ActV2;
+    onPickReading: (card: CandidateCard) => void;
+    onStudio?: () => void;
+}) => {
+    const value = part.status === 'definite' ? previewView(part.preview) : null;
+    const also = alsoAvailable(part);
+    const { relatedTitle } = measureMenu(part);
+    const callout = noDataCallout(part);
+    const candidates = candidateCards(part);
+    const loose = looseMatch(part);
+    const note = actionNote(action);
+    const why: DepartureItem[] = whyRows(part).map((line) => {
+        const lineAction = line.action;
+
+        return {
+            key: line.key,
+            prefix,
+            text: line.text,
+            action: lineAction
+                ? {
+                      label: 'Change',
+                      run: () => onAct(lineAction, editKindOf(lineAction)),
+                      studio: false,
+                  }
+                : null,
+        };
+    });
+
+    return (
+        <article data-part={part.index} data-status={part.status}>
+            {loose && <p className={styles.closestLead}>Closest match</p>}
+            <PartSentence part={part} prefix={prefix} options={options} onAct={onAct} />
+            {note && (
+                <p className={styles.stepsLine} role="status">
+                    {note}
+                </p>
+            )}
+            {value && (
+                <p className={styles.stepsLine}>
+                    {[value.label, value.period].filter(Boolean).join(' · ')}
+                    {': '}
+                    {value.value}
+                    {value.unit && ` ${value.unit}`}
+                </p>
+            )}
+            {part.status === 'definite' && (
+                <PreviewRowsTable preview={preview} onPreview={() => onPreview(part.dataset.id)} />
+            )}
+            {also.length > 0 && (
+                <SlotMenu label="Also available" title="Also available" ariaLabel="Also available">
+                    {relatedTitle && <MenuHeading>{relatedTitle}</MenuHeading>}
+                    {also.map((entry) => (
+                        <DropdownMenu.Item
+                            key={entry.key}
+                            asChild
+                            onSelect={() => onAct(entry.action, editKindOf(entry.action))}
+                        >
+                            <OptionRow meta={entry.meta} detail={entry.detail}>
+                                {entry.label}
+                            </OptionRow>
+                        </DropdownMenu.Item>
+                    ))}
+                </SlotMenu>
+            )}
+            <DepartureList items={why} />
+            {callout && <RefusalCallout callout={callout} onAct={onAct} onStudio={onStudio} />}
+            {candidates && (
+                <CandidateList
+                    cards={candidates.cards}
+                    total={candidates.total}
+                    onPick={onPickReading}
+                />
+            )}
+        </article>
+    );
+};

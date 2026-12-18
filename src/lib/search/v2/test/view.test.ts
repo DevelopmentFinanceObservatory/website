@@ -1,0 +1,976 @@
+/**
+ * The v2 view over every generated v2 fixture, in two tiers.
+ *
+ * Tier 1: each surface builds for every part, and every action it offers
+ * fits the contract (a dataset id as `SpecId`, an edit as `Edit`, an ask as
+ * `AnswerRequest`).
+ *
+ * Tier 2: for each recorded fixture part, the keys each of the four
+ * surfaces apis's `equality.json` names for this site offers in v2, read
+ * from the functions that render it, against the keys the v1 view offers for
+ * the v1 envelope the manifest names:
+ *
+ * - measure_menu: `measure:<dataset id>` of measureMenu's other measures
+ * - also_available: `related:<dataset id>` of alsoAvailable's related
+ *   measures
+ * - no_data_callout: `refusal:<code>`, then `nearest:<id>` and
+ *   `alternate:<id>` of noDataCallout's readings
+ * - why_panel: `node:<dcid>` of whyRows' named nodes, `assumption:<code>`
+ *   and `departure:<code>` of its lines, and `source:<node>` of the source
+ *   options scopeOptions lists
+ *
+ * Every key one side offers and the other does not must be one
+ * `equality.json`'s `may_differ` licenses for that fixture, part, surface
+ * and side. Hand-written fixtures (`recorded: false` in the manifest) are
+ * not judged.
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any -- the v1 side reads the flat spec shape normalizeResponse returns, as v1 view.ts does */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+import { measureAlternatives, relatedMeasures } from '../../measureMenu.ts';
+import { normalizeResponse } from '../../searchClient.ts';
+import { partSourceRows } from '../../sources.ts';
+import type { Answer, AnswerRequest, Edit, Part, Refusal } from '../types.ts';
+import {
+    alsoAvailable,
+    answerCallout,
+    calloutChoices,
+    candidateCards,
+    editKindOf,
+    looseMatch,
+    measureMenu,
+    noDataCallout,
+    offersUnitScope,
+    pickerClearAction,
+    pickerCurrent,
+    pickerOptions,
+    previewTable,
+    previewView,
+    scopeOptions,
+    sentenceBlocks,
+    whyRows,
+    type Callout,
+    type ViewAction,
+    type ViewEntry,
+} from '../view.ts';
+import { datasetRequest } from '../run.ts';
+import { generatedAnswers } from './fixtureTypes.ts';
+import { assertSchema } from './runFixtures.ts';
+
+const HERE = path.dirname(new URL(import.meta.url).pathname);
+const REPO_ROOT = path.resolve(HERE, '../../../../..');
+
+const manifest = JSON.parse(
+    readFileSync(path.join(HERE, 'fixtures', 'generated', 'manifest.json'), 'utf8'),
+) as {
+    rows: { source: string; pointer: string; status: string; v2?: string; recorded?: boolean }[];
+};
+
+type Licence = { v1_only: Record<string, string>; v2_only: Record<string, string> };
+
+const equality = JSON.parse(
+    readFileSync(path.join(HERE, 'fixtures', 'generated', 'equality.json'), 'utf8'),
+) as {
+    format: number;
+    consumer: string;
+    entries: Record<string, string>;
+    may_differ: Record<string, Partial<Record<string, Licence>>[]>;
+};
+
+const answers = generatedAnswers as Record<string, Answer>;
+
+// ---------------------------------------------------------------------------
+// Tier 1
+// ---------------------------------------------------------------------------
+
+const assertAction = (action: ViewAction | null, where: string) => {
+    if (!action) return;
+
+    try {
+        if (action.kind === 'dataset') assertSchema('SpecId', action.dataset);
+        if (action.kind === 'edit') assertSchema('Edit', action.edit);
+        if (action.kind === 'ask') assertSchema('AnswerRequest', action.request);
+    } catch (error) {
+        throw new Error(`${where}: ${(error as Error).message}`, { cause: error });
+    }
+};
+
+const calloutActions = (callout: Callout | null): ViewAction[] =>
+    callout ? [...callout.changes, ...callout.readings, ...callout.next].map((e) => e.action) : [];
+
+const partActions = (part: Part): ViewAction[] => {
+    const menu = measureMenu(part);
+
+    return [
+        ...[...menu.measures, ...menu.related, ...menu.nearest].map((entry) => entry.action),
+        ...alsoAvailable(part).map((entry) => entry.action),
+        ...scopeOptions(part).flatMap(({ options }) => options.map((option) => option.action)),
+        ...calloutActions(noDataCallout(part)),
+        ...whyRows(part).map((line) => line.action),
+        ...(candidateCards(part)?.cards ?? []).map((card) => card.action),
+    ].filter((action): action is ViewAction => action !== null);
+};
+
+test('every generated fixture builds every surface, and every action fits the contract', () => {
+    let actions = 0;
+
+    for (const [name, answer] of Object.entries(answers)) {
+        calloutActions(answerCallout(answer)).forEach((action) => {
+            assertAction(action, `${name} answer`);
+            actions += 1;
+        });
+
+        for (const part of answer.parts) {
+            looseMatch(part);
+            previewView(part.preview);
+
+            for (const action of partActions(part)) {
+                assertAction(action, `${name} part ${part.index}`);
+                actions += 1;
+            }
+        }
+    }
+
+    assert.ok(Object.keys(answers).length > 0);
+    assert.ok(actions > 0, 'no fixture offers an action');
+});
+
+test('a part with no alternatives builds empty surfaces', () => {
+    const part: Part = { index: 0, status: 'definite', dataset: { id: 'spec_x' }, sentence: 's' };
+
+    assert.deepEqual(measureMenu(part), {
+        measures: [],
+        related: [],
+        relatedTitle: null,
+        nearest: [],
+        truncated: false,
+    });
+    assert.deepEqual(alsoAvailable(part), []);
+    assert.deepEqual(scopeOptions(part), []);
+    assert.equal(noDataCallout(part), null);
+    assert.equal(candidateCards(part), null);
+    assert.equal(looseMatch(part), null);
+});
+
+test('scope options group by axis, and only an inactive option with an edit is offered', () => {
+    const edit = { base: 'spec_a', set: { unit: { currency: 'EUR' } } };
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        dataset: { id: 'spec_a' },
+        sentence: 's',
+        alternatives: [
+            { relation: 'scope', axis: 'unit', label: 'US dollars', active: true },
+            { relation: 'scope', axis: 'unit', label: 'Euros', node: 'EUR', edit },
+            {
+                relation: 'scope',
+                axis: 'source',
+                label: 'IATI',
+                available: false,
+                reason: 'no_data_at_place',
+                edit,
+            },
+        ],
+    };
+    const [unit, source] = scopeOptions(part);
+
+    assert.equal(unit?.axis, 'unit');
+    assert.deepEqual(
+        unit?.options.map((option) => [option.label, option.active, option.action?.kind ?? null]),
+        [
+            ['US dollars', true, null],
+            ['Euros', false, 'edit'],
+        ],
+    );
+    assert.equal(source?.options[0]?.available, false);
+    assert.equal(source?.options[0]?.reason, 'no_data_at_place');
+    assert.deepEqual(
+        alsoAvailable(part).map((entry) => entry.key),
+        ['edit:unit:EUR'],
+    );
+});
+
+/** Part 0 of the generated folded-units fixture, which lists rule-axis and
+ *  source scope options. */
+const foldedPart = (): Part =>
+    structuredClone(answers['unit-conversion.unitAidFolded.json']?.parts[0]) as Part;
+
+test('a source that changes the family is picked as its dataset, asked as a base', () => {
+    const part = foldedPart();
+    const dataset = 'spec_0123456789abcdef0123456789abcdef';
+    const dac1 = part.alternatives?.find(
+        (alternative) => alternative.relation === 'scope' && alternative.label === 'OECD DAC1',
+    );
+
+    assert.ok(dac1?.relation === 'scope' && !dac1.edit);
+    delete dac1.reason;
+    dac1.available = true;
+    dac1.dataset = { id: dataset };
+
+    const source = scopeOptions(part).find(({ axis }) => axis === 'source');
+    const option = source?.options.find(({ label }) => label === 'OECD DAC1');
+
+    assert.deepEqual(option?.action, { kind: 'dataset', dataset });
+    assert.ok(alsoAvailable(part).some((entry) => entry.key === option?.key));
+    assert.deepEqual(datasetRequest(dataset), { base: dataset });
+});
+
+test('the Why panel says what settled each rule axis, as the name roles say it', () => {
+    const part = foldedPart();
+
+    assert.deepEqual(
+        whyRows(part)
+            .filter((line) => line.kind === 'scope')
+            .map((line) => [line.about, line.code, line.text]),
+        [
+            ['unit', 'assumed', 'Assumed: Current US dollars'],
+            [
+                'sector',
+                'assumed',
+                'Assumed: education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)',
+            ],
+            ['measure_basis', 'assumed', 'Assumed: gross disbursements, current USD'],
+            ['provider', 'assumed', 'Assumed: bilateral flows only'],
+        ],
+    );
+
+    const settled = ['asked', 'carried', 'held', 'assumed'] as const;
+    let next = 0;
+
+    for (const alternative of part.alternatives ?? []) {
+        if (alternative.relation === 'scope' && alternative.settled_by) {
+            alternative.settled_by = settled[next];
+            next += 1;
+        }
+    }
+
+    assert.deepEqual(
+        whyRows(part)
+            .filter((line) => line.kind === 'scope')
+            .map((line) => line.text.split(':')[0]),
+        ['Asked for', 'Carried from earlier', 'Kept from the dataset', 'Assumed'],
+    );
+});
+
+test('a refusal states its elected count and turns a dataset `next` into its action', () => {
+    const callout = noDataCallout({
+        index: 0,
+        status: 'no_data',
+        sentence: 's',
+        tokens: [],
+        refusal: {
+            code: 'no_member_has_data',
+            action: 'fix',
+            detail: 'DFO elected 2 readings.',
+            next: [{ tool: 'get_data', method: 'GET', href: '/v2/datasets/spec_b' }],
+            params: { elected_count: 2 },
+        },
+    });
+
+    assert.equal(callout?.electedCount, 2);
+    assert.equal(callout?.kind, 'studio');
+    assert.deepEqual(
+        callout?.next.map((entry) => entry.key),
+        ['dataset:spec_b'],
+    );
+});
+
+const SPEC_B = 'spec_0123456789abcdef0123456789abcdeb';
+const SPEC_C = 'spec_0123456789abcdef0123456789abcdec';
+const EDIT = { base: SPEC_B, set: { unit: { currency: 'EUR' } } };
+const ASK: AnswerRequest = { question: 'ODA to Kenya' };
+
+const refusal = (fields: Partial<Refusal>): Refusal => ({
+    code: 'no_member_has_data',
+    action: 'fix',
+    ...fields,
+});
+
+const noDataPart = (refused: Refusal): Part => ({
+    index: 0,
+    status: 'no_data',
+    sentence: 's',
+    tokens: [],
+    refusal: refused,
+});
+
+test('a callout leads with its edits when they are all it offers', () => {
+    const callout = noDataCallout(
+        noDataPart(refusal({ alternatives: [{ relation: 'edit', label: 'Euros', edit: EDIT }] })),
+    );
+
+    assert.equal(callout?.kind, 'change');
+    assert.deepEqual(
+        callout?.changes.map((entry) => entry.action),
+        [{ kind: 'edit', edit: EDIT }],
+    );
+});
+
+test('an edit alternative that also re-asks makes the callout a choice, acting by its edit', () => {
+    const callout = noDataCallout(
+        noDataPart(
+            refusal({
+                alternatives: [{ relation: 'edit', label: 'Kenya', edit: EDIT, ask: ASK }],
+            }),
+        ),
+    );
+
+    assert.equal(callout?.kind, 'choose');
+    assert.deepEqual(callout?.changes[0]?.action, { kind: 'edit', edit: EDIT });
+});
+
+test('a dataset `next` href may carry a query or an origin', () => {
+    const callout = noDataCallout(
+        noDataPart(
+            refusal({
+                next: [
+                    { method: 'GET', href: `/v2/datasets/${SPEC_B}?format=json` },
+                    { method: 'GET', href: `https://api.example.org/v2/datasets/${SPEC_C}` },
+                    { method: 'GET', href: `/v2/datasets/${SPEC_C}/versions` },
+                ],
+            }),
+        ),
+    );
+
+    assert.deepEqual(
+        callout?.next.map((entry) => entry.key),
+        [`dataset:${SPEC_B}`, `dataset:${SPEC_C}`],
+    );
+});
+
+test("a no-data callout reads the part's readings and the refusal's edits, under a gate code", () => {
+    const part: Part = {
+        ...noDataPart(
+            refusal({
+                code: 'only_alternate_has_data',
+                alternatives: [{ relation: 'edit', label: 'Euros', edit: EDIT }],
+            }),
+        ),
+        alternatives: [{ relation: 'alternate', label: 'B', dataset: { id: SPEC_B } }],
+    };
+    const callout = noDataCallout(part);
+
+    assert.equal(callout?.code, 'only_alternate_has_data');
+    assert.equal(callout?.kind, 'alternate');
+    assert.deepEqual(
+        callout?.readings.map((entry) => entry.key),
+        [`dataset:${SPEC_B}`],
+    );
+    assert.deepEqual(
+        callout?.changes.map((entry) => entry.key),
+        ['edit:Euros'],
+    );
+});
+
+test('a callout lists each dataset once across its readings and next', () => {
+    const dataset = { id: SPEC_B };
+    const callout = noDataCallout(
+        noDataPart(
+            refusal({
+                alternatives: [
+                    { relation: 'alternate', label: 'B', dataset },
+                    { relation: 'nearest', label: 'B again', dataset },
+                ],
+                next: [{ method: 'GET', href: `/v2/datasets/${SPEC_B}` }],
+            }),
+        ),
+    );
+    const keys = [...(callout?.readings ?? []), ...(callout?.next ?? [])].map((e) => e.key);
+
+    assert.deepEqual(keys, [`dataset:${SPEC_B}`]);
+});
+
+test('Why rows: unique keys, no loose_match, and words for a warning with no detail', () => {
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        dataset: { id: SPEC_B },
+        sentence: 's',
+        warnings: [
+            { code: 'loose_match', severity: 'info', params: { label: 'GDP' } },
+            { code: 'not_refreshed', severity: 'warn' },
+            { code: 'not_refreshed', severity: 'warn', detail: 'Last refreshed in 2021.' },
+            { code: 'some_new_code', severity: 'info' },
+        ],
+    };
+    const rows = whyRows(part);
+
+    assert.deepEqual(
+        rows.map((row) => row.key),
+        ['warning:not_refreshed', 'warning:not_refreshed#2', 'warning:some_new_code'],
+    );
+    assert.ok(rows.every((row) => !row.text.includes('_')));
+    assert.equal(rows[1]?.text, 'Last refreshed in 2021.');
+    assert.equal(rows[2]?.text, 'Some new code');
+});
+
+test('Why rows list the axes a definite part leaves open, then its licence', () => {
+    const part = answers['served-options.servedAidSector.json']?.parts[0] as Part;
+    const rows = whyRows(part).filter((row) => row.kind === 'open_axis' || row.kind === 'licence');
+
+    assert.deepEqual(
+        rows.map((row) => [row.key, row.text]),
+        [
+            [
+                'open_axis:crsCooperationModality',
+                'Left open: cooperation modality, 15 values, 69 unstated',
+            ],
+            ['open_axis:crsTypeOfFinance', 'Left open: type of finance, 7 values'],
+            ['licence', 'Licence: OECD Terms and Conditions'],
+        ],
+    );
+    assert.equal(whyRows(part).at(-1)?.kind, 'licence');
+});
+
+test("a declined answer's callout offers only asks: a dataset as its base", () => {
+    const callout = answerCallout({
+        refusal: refusal({
+            alternatives: [
+                { relation: 'edit', label: 'Euros', edit: EDIT },
+                { relation: 'edit', label: 'Kenya', edit: EDIT, ask: ASK },
+                { relation: 'nearest', label: 'C', dataset: { id: SPEC_C } },
+            ],
+            next: [{ method: 'GET', href: `/v2/datasets/${SPEC_B}` }],
+        }),
+    });
+    const actions = calloutActions(callout);
+
+    assert.deepEqual(actions, [
+        { kind: 'ask', request: ASK },
+        { kind: 'ask', request: { base: SPEC_C } },
+        { kind: 'ask', request: { base: SPEC_B } },
+    ]);
+    actions.forEach((action) => assertAction(action, 'declined answer'));
+});
+
+test('a callout with several kinds of choice shows every one: its lead group, then the rest', () => {
+    const callout = answerCallout({
+        refusal: refusal({
+            alternatives: [
+                { relation: 'edit', label: 'Kenya', edit: EDIT, ask: ASK },
+                { relation: 'nearest', label: 'C', dataset: { id: SPEC_C } },
+            ],
+            next: [{ method: 'GET', href: `/v2/datasets/${SPEC_B}` }],
+        }),
+    })!;
+    const { lead, more } = calloutChoices(callout);
+
+    assert.equal(callout.kind, 'choose');
+    assert.deepEqual(
+        lead.map((entry) => entry.action),
+        [{ kind: 'ask', request: ASK }],
+    );
+    assert.deepEqual(
+        more.map((entry) => entry.action),
+        [
+            { kind: 'ask', request: { base: SPEC_C } },
+            { kind: 'ask', request: { base: SPEC_B } },
+        ],
+    );
+    assert.equal(
+        lead.length + more.length,
+        callout.changes.length + callout.readings.length + callout.next.length,
+    );
+});
+
+// ---------------------------------------------------------------------------
+// Tier 2
+// ---------------------------------------------------------------------------
+
+const SURFACES = ['measure_menu', 'also_available', 'no_data_callout', 'why_panel'] as const;
+
+type Surface = (typeof SURFACES)[number];
+type Offered = Record<Surface, string[]>;
+
+const datasetKey = (kind: string, id: string | undefined) => (id ? [`${kind}:${id}`] : []);
+
+/** An entry's key as `<relation>:<dataset id>`, for an entry that picks a
+ *  dataset. */
+const entryKey = (entry: ViewEntry): string[] =>
+    entry.action.kind === 'dataset' && entry.relation
+        ? [`${entry.relation}:${entry.action.dataset}`]
+        : [];
+
+/** The keys each surface offers for a v2 part, read from what the page
+ *  renders: the measure menu's other measures (measureMenu), the related
+ *  measures under Also available (alsoAvailable), the no-data callout's
+ *  refusal and readings (noDataCallout), and the Why panel's named nodes and
+ *  assumption and departure codes (whyRows) with the source options the
+ *  source menu lists (scopeOptions). */
+const v2Offered = (part: Part): Offered => {
+    const callout = noDataCallout(part);
+    const sources = scopeOptions(part).find(({ axis }) => axis === 'source')?.options ?? [];
+    const rows = whyRows(part);
+
+    return {
+        measure_menu: measureMenu(part).measures.flatMap(entryKey),
+        also_available: alsoAvailable(part)
+            .filter((entry) => entry.relation === 'related')
+            .flatMap(entryKey),
+        no_data_callout: callout
+            ? [`refusal:${callout.code}`, ...callout.readings.flatMap(entryKey)]
+            : [],
+        why_panel: [
+            ...rows.flatMap((line) => line.nodes.map((node) => `node:${node}`)),
+            ...rows
+                .filter((line) => line.kind === 'assumption' || line.kind === 'departure')
+                .map((line) => `${line.kind}:${line.code}`),
+            ...sources.flatMap((option) => (option.node ? [`source:${option.node}`] : [])),
+        ],
+    };
+};
+
+/** The node of an entity-like member: a bare ref, or an object's `ref`. */
+const refOf = (value: any): string | undefined =>
+    typeof value === 'string' ? value : (value?.ref ?? undefined);
+
+/** The nodes apis's v1 panel names: sentence-plan refs, entities, groups,
+ *  facets, the measured property, and the slots the sentence names. */
+const v1Nodes = (raw: any): string[] => {
+    const spec = raw?.spec ?? raw?.no_data?.flagged_match ?? {};
+    const resolved = spec.resolved ?? {};
+    const plan: any[] = resolved.sentence_plan ?? [];
+    const nodes = new Set<string>();
+    const slotKey = (slot: any) => `${slot.key?.axis}:${refOf(slot.key?.property) ?? ''}`;
+    const named = new Set(plan.filter((token) => token.text).map((token) => token.binding_ref));
+
+    for (const token of plan) for (const ref of token.entity_refs ?? []) nodes.add(ref);
+    for (const entity of resolved.entities ?? []) if (entity.ref) nodes.add(entity.ref);
+    for (const group of Object.values<any>(resolved.entity_groups ?? {})) {
+        if (group?.ref) nodes.add(group.ref);
+    }
+    for (const facet of Object.values<any>(resolved.facets ?? {})) {
+        if (facet?.ref) nodes.add(facet.ref);
+    }
+    const measured = refOf(resolved.shape?.measured_property);
+    if (measured) nodes.add(measured);
+
+    for (const slot of resolved.slots ?? []) {
+        const binding = slot.binding ?? {};
+        const node = binding.value?.ref ? refOf(binding.value.ref) : refOf(binding.set_ref);
+        if (named.has(slotKey(slot)) && node) nodes.add(node);
+    }
+
+    return [...nodes].map((node) => `node:${node}`);
+};
+
+const v1Offered = (part: any, raw: any): Offered => {
+    const spec = part.spec ?? {};
+    const noData = part.no_data;
+    const specId = (entry: any) => entry?.definition?.spec_id ?? entry?.spec_id;
+    const sources = part.status === 'no_data' || part.status === 'definite' ? part : null;
+    const code = noData?.reason ?? noData?.category ?? part.unsupported?.code;
+
+    return {
+        measure_menu: measureAlternatives(spec)
+            .flatMap((a: any) => datasetKey('measure', specId(a)))
+            .slice(0, 3),
+        also_available: relatedMeasures(spec)
+            .measures.flatMap((m: any) => datasetKey('related', specId(m)))
+            .slice(0, 5),
+        no_data_callout: [
+            ...(code ? [`refusal:${code}`] : []),
+            ...(noData?.nearest_real ?? [])
+                .slice(0, 3)
+                .flatMap((s: any) => datasetKey('nearest', specId(s))),
+            ...datasetKey('alternate', specId(noData?.alternate_match)),
+        ],
+        why_panel: [
+            ...v1Nodes(raw),
+            ...(part.assumptions ?? []).map((a: any) => `assumption:${a.kind}`),
+            ...(part.departures ?? []).map((d: any) => `departure:${d.code}`),
+            ...(sources
+                ? partSourceRows(sources).flatMap((row) => (row.key ? [`source:${row.key}`] : []))
+                : []),
+        ],
+    };
+};
+
+const atPointer = (document: unknown, pointer: string): unknown =>
+    pointer
+        .split('/')
+        .slice(1)
+        .reduce<unknown>(
+            (value, segment) => (value as Record<string, unknown> | undefined)?.[segment],
+            document,
+        );
+
+/** The keys `surface` may offer on one side only for part `part` of
+ *  `fixture`, as apis licensed them. */
+const licensed = (fixture: string, part: number, surface: Surface) =>
+    equality.may_differ[fixture]?.[part]?.[surface] ?? { v1_only: {}, v2_only: {} };
+
+type Unlicensed = { fixture: string; part: number; surface: Surface; side: string; key: string };
+
+const unlicensed: Unlicensed[] = [];
+// Every one-side key seen, as `fixture|part|surface|side|key`, so each
+// license can be checked against a difference it covers.
+const seen = new Set<string>();
+const judged = new Set<string>();
+const modules = new Map<string, Record<string, unknown>>();
+let compared = 0;
+let differing = 0;
+
+for (const row of manifest.rows) {
+    if (row.status !== 'valid' || !row.v2 || row.recorded === false) continue;
+
+    if (!modules.has(row.source)) {
+        modules.set(row.source, {
+            ...(await import(pathToFileURL(path.join(REPO_ROOT, row.source)).href)),
+        });
+    }
+
+    const raw = atPointer(modules.get(row.source), row.pointer) as any;
+    const v1 = normalizeResponse(raw) as any;
+    const v2 = answers[row.v2];
+
+    assert.ok(v2, `${row.v2} is not in fixtureTypes.ts`);
+    compared += 1;
+
+    judged.add(row.v2);
+
+    const v1Parts: any[] = v1.parts ?? [];
+    const empty = Object.fromEntries(SURFACES.map((s) => [s, []])) as unknown as Offered;
+    const count = Math.max(v1Parts.length, v2.parts.length);
+
+    for (let index = 0; index < count; index += 1) {
+        const v2Part = v2.parts[index];
+        const theirs = v1Parts[index] ? v1Offered(v1Parts[index], raw.parts?.[index]) : empty;
+        const ours = v2Part ? v2Offered(v2Part) : empty;
+
+        for (const surface of SURFACES) {
+            const a = new Set(theirs[surface]);
+            const b = new Set(ours[surface]);
+            const allowed = licensed(row.v2, index, surface);
+            const sides = [
+                ['v1_only', [...a].filter((key) => !b.has(key)), allowed.v1_only],
+                ['v2_only', [...b].filter((key) => !a.has(key)), allowed.v2_only],
+            ] as const;
+
+            if (sides.some(([, keys]) => keys.length > 0)) differing += 1;
+
+            for (const [side, keys, entries] of sides) {
+                for (const key of keys) {
+                    seen.add([row.v2, index, surface, side, key].join('|'));
+
+                    if (!(key in entries)) {
+                        unlicensed.push({ fixture: row.v2, part: index, surface, side, key });
+                    }
+                }
+            }
+        }
+    }
+}
+
+test('every key a surface offers on one side only is one equality.json licenses there', (t) => {
+    t.diagnostic(`${compared} fixtures compared, ${differing} part surfaces differ`);
+    assert.ok(compared > 0);
+    assert.deepEqual(unlicensed, []);
+});
+
+// The other direction of the check above: equality.json licenses only keys
+// the surfaces differ on.
+test('every key equality.json licenses is a difference the surfaces show', () => {
+    const stale: string[] = [];
+
+    for (const [fixture, parts] of Object.entries(equality.may_differ)) {
+        if (!judged.has(fixture)) {
+            stale.push(`${fixture}: not a compared fixture`);
+            continue;
+        }
+
+        parts.forEach((surfaces, part) => {
+            for (const [surface, sides] of Object.entries(surfaces)) {
+                for (const side of ['v1_only', 'v2_only'] as const) {
+                    for (const key of Object.keys(sides?.[side] ?? {})) {
+                        const id = [fixture, part, surface, side, key].join('|');
+
+                        if (!seen.has(id)) stale.push(id);
+                    }
+                }
+            }
+        });
+    }
+
+    assert.deepEqual(stale, []);
+});
+
+test("equality.json is the website's, and an entry licenses every key it lists", () => {
+    assert.equal(equality.format, 3);
+    assert.equal(equality.consumer, 'website');
+
+    for (const [fixture, parts] of Object.entries(equality.may_differ)) {
+        for (const surfaces of parts) {
+            for (const [surface, sides] of Object.entries(surfaces)) {
+                assert.ok((SURFACES as readonly string[]).includes(surface), surface);
+                assert.ok(sides, `${fixture} ${surface}`);
+
+                for (const entry of [
+                    ...Object.values(sides.v1_only),
+                    ...Object.values(sides.v2_only),
+                ]) {
+                    assert.ok(
+                        entry in equality.entries,
+                        `${fixture} ${surface}: no entry ${entry}`,
+                    );
+                }
+            }
+        }
+    }
+});
+
+test("a picker's current options are the part's names of the role, else the token's node", () => {
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        sentence: 's',
+        dataset: { id: 'spec_a' },
+        names: [
+            { kind: 'recipient', node: 'country/KEN', label: 'Kenya', role: 'asked' },
+            { kind: 'recipient', node: 'country/UGA', label: 'Uganda', role: 'asked' },
+            { kind: 'source', node: 'country/GTM', label: 'G', role: 'served' },
+        ],
+    };
+    const groupless = { kind: 'recipient', text: 'Kenya and Uganda', segment: 'heading' as const };
+    const items = ['country/GTM', 'country/KEN', 'country/UGA'].map((id) => ({ id, label: id }));
+
+    assert.deepEqual(
+        pickerOptions('recipient', items, pickerCurrent(part, 'recipient', groupless)).map(
+            (row) => [row.key, row.current],
+        ),
+        [
+            ['recipient:country/KEN', true],
+            ['recipient:country/UGA', true],
+            ['recipient:country/GTM', false],
+        ],
+    );
+    assert.deepEqual(
+        pickerCurrent(part, 'provider', {
+            kind: 'provider',
+            text: 'France',
+            node: 'country/FRA',
+            segment: 'heading',
+        }),
+        ['country/FRA'],
+    );
+});
+
+test("an entity picker row posts route 7's add or remove as given, else its replacement edit, a slot row its edit", () => {
+    const edit = (value: string): Edit => ({ options: [value] }) as unknown as Edit;
+    const entity = [
+        { id: 'country/KEN', label: 'Kenya', remove: edit('remove'), edit: edit('pick') },
+        { id: 'country/UGA', label: 'Uganda', add: edit('add'), edit: edit('pick') },
+        { id: 'country/TZA', label: 'Tanzania', edit: edit('pick') },
+    ];
+    const actions = (role: string, current: string[]) =>
+        Object.fromEntries(
+            pickerOptions(role, entity, current).map((row) => [row.label, row.action]),
+        );
+
+    assert.deepEqual(actions('recipient', ['country/KEN']), {
+        Kenya: { kind: 'edit', edit: edit('remove') },
+        Uganda: { kind: 'edit', edit: edit('add') },
+        Tanzania: { kind: 'edit', edit: edit('pick') },
+    });
+    // The current entity with no remove offers nothing, not its own pick.
+    assert.equal(
+        pickerOptions(
+            'recipient',
+            [{ id: 'country/KEN', label: 'Kenya', edit: edit('pick') }],
+            ['country/KEN'],
+        )[0]?.action,
+        null,
+    );
+    assert.deepEqual(actions('crsPurpose', ['country/KEN']), {
+        Kenya: null,
+        Uganda: { kind: 'edit', edit: edit('pick') },
+        Tanzania: { kind: 'edit', edit: edit('pick') },
+    });
+    assert.deepEqual(pickerClearAction(edit('clear')), { kind: 'edit', edit: edit('clear') });
+    assert.equal(pickerClearAction(undefined), null);
+});
+
+test('the sentence draws each run of one segment as a block, and only its tokens', () => {
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        dataset: { id: SPEC_B },
+        sentence: '2 of 2 parts. ODA to Kenya. 2022, USD, CRS. Assumed: every provider.',
+        tokens: [
+            { kind: 'text', text: '2 of 2 parts.', segment: 'coverage' },
+            { kind: 'text', text: ' ', segment: 'coverage' },
+            { kind: 'measure', text: 'ODA', segment: 'heading' },
+            { kind: 'text', text: ' to ', segment: 'heading' },
+            { kind: 'recipient', text: 'Kenya', node: 'country/KEN', segment: 'heading' },
+            { kind: 'text', text: '.', segment: 'heading' },
+            { kind: 'text', text: ' ', segment: 'byline' },
+            { kind: 'text', text: '2022, USD, ', segment: 'byline' },
+            { kind: 'source', text: 'CRS', segment: 'byline' },
+            { kind: 'text', text: '.', segment: 'byline' },
+            { kind: 'text', text: ' Assumed: every provider.', segment: 'assumption' },
+        ],
+    };
+
+    assert.deepEqual(
+        sentenceBlocks(part).map((block) => [
+            block.segment,
+            block.tokens.map((token) => token.text).join(''),
+        ]),
+        [
+            ['coverage', '2 of 2 parts.'],
+            ['heading', 'ODA to Kenya.'],
+            ['byline', '2022, USD, CRS.'],
+            ['assumption', ' Assumed: every provider.'],
+        ],
+    );
+    assert.deepEqual(sentenceBlocks({ ...part, tokens: [] }), []);
+});
+
+test("every fixture part's sentence blocks draw every token's words, and nothing else", () => {
+    const words = (texts: string[]) => texts.join('').split(/\s+/).filter(Boolean);
+    const segments = new Set<string>();
+    let parts = 0;
+
+    for (const [name, answer] of Object.entries(answers)) {
+        for (const part of answer.parts) {
+            if (!part.tokens?.length) continue;
+
+            const blocks = sentenceBlocks(part);
+            const drawn = blocks.map((block) => block.tokens.map((token) => token.text).join(''));
+
+            blocks.forEach((block) => segments.add(block.segment));
+            assert.deepEqual(
+                words(drawn.map((text) => ` ${text} `)),
+                words(part.tokens.map((token) => token.text)),
+                name,
+            );
+            parts += 1;
+        }
+    }
+
+    assert.ok(parts > 0, 'no fixture part has tokens');
+    assert.deepEqual([...segments].toSorted(), ['assumption', 'byline', 'departure', 'heading']);
+});
+
+test('the Why panel lists the names by role, then the publisher codes', () => {
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        dataset: { id: SPEC_B },
+        sentence: 's',
+        names: [
+            { kind: 'code', text: 'DT.ODA.ALLD.CD', exact: true },
+            { kind: 'source', node: 'dc/s/IATI', label: 'IATI', role: 'excluded' },
+            { kind: 'recipient', node: 'country/KEN', label: 'Kenya', role: 'asked' },
+            { kind: 'source', node: 'dc/s/CRS', label: 'CRS', role: 'served' },
+            { kind: 'source', node: 'dc/s/CRS', label: 'CRS', role: 'asked' },
+            { kind: 'provider', label: 'every provider', role: 'assumed' },
+            { kind: 'source', node: 'dc/s/DAC1', label: 'DAC1', role: 'provider_reported' },
+            { kind: 'code', text: 'X1', exact: false },
+        ],
+        assumptions: [{ code: 'open_role', about: 'origin:' }],
+    };
+    const rows = whyRows(part);
+
+    assert.deepEqual(
+        rows.map((row) => [row.kind, row.code, row.nodes, row.exact]),
+        [
+            ['name', 'asked', ['country/KEN', 'dc/s/CRS'], undefined],
+            ['name', 'served', ['dc/s/CRS'], undefined],
+            ['name', 'provider_reported', ['dc/s/DAC1'], undefined],
+            ['name', 'assumed', [], undefined],
+            ['name', 'excluded', ['dc/s/IATI'], undefined],
+            ['assumption', 'open_role', [], undefined],
+            ['code', 'DT.ODA.ALLD.CD', [], true],
+            ['code', 'X1', [], false],
+        ],
+    );
+});
+
+test('an action names its edit kind from what it changes, never as parsed words', () => {
+    const edit = (fields: Omit<Edit, 'base'>): ViewAction => ({
+        kind: 'edit',
+        edit: { base: SPEC_B, ...fields },
+    });
+    const cases: [ViewAction, string][] = [
+        [{ kind: 'dataset', dataset: SPEC_B }, 'dataset'],
+        [{ kind: 'ask', request: ASK }, 'pick'],
+        [edit({ set: { shape: { variable: 'Count_Person' } } }), 'measure'],
+        [edit({ set: { roles: { recipient: ['country/KEN'] } } }), 'entity'],
+        [edit({ clear: ['open_roles.provider'] }), 'entity'],
+        [edit({ set: { window: { kind: 'latest' } } }), 'window'],
+        [edit({ clear: ['facets.provenance'] }), 'facet'],
+        [edit({ set: { unit: { currency: 'EUR' } } }), 'slot'],
+    ];
+
+    assert.deepEqual(
+        cases.map(([action]) => editKindOf(action)),
+        cases.map(([, kind]) => kind),
+    );
+});
+
+test("a catalogue question's callout keeps the place its next reads, in place of Studio", () => {
+    const callout = answerCallout(answers['catalogue-kenya.catalogueKenya.json'] as Answer);
+
+    assert.equal(callout?.kind, 'catalogue');
+    assert.deepEqual(callout?.catalogue, { place: 'country/KEN' });
+    assert.equal(answerCallout({ refusal: refusal({ next: [] }) })?.kind, 'studio');
+    assert.deepEqual(
+        answerCallout({ refusal: refusal({ next: [{ method: 'GET', href: '/v2' }] }) })?.catalogue,
+        { place: null },
+    );
+});
+
+test('Also available lists the related measures before the alternates and scope options', () => {
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        dataset: { id: 'spec_a' },
+        sentence: 's',
+        alternatives: [
+            { relation: 'alternate', label: 'C', dataset: { id: SPEC_C } },
+            { relation: 'related', label: 'B', reason: 'Demographics', dataset: { id: SPEC_B } },
+        ],
+    };
+
+    assert.deepEqual(
+        alsoAvailable(part).map((entry) => [entry.relation, entry.key]),
+        [
+            ['related', `dataset:${SPEC_B}`],
+            ['alternate', `dataset:${SPEC_C}`],
+        ],
+    );
+});
+
+test('a preview table groups thousands in the value column only', () => {
+    const table = previewTable({ items: [{ period: 2022, rows: 12345, value: 1234567.891 }] });
+
+    assert.deepEqual(table.rows, [['2022', '12345', '1,234,567.89']]);
+});
+
+test('the unit token opens a picker only when the answer states unit scope alternatives', () => {
+    const part = (alternatives: Part['alternatives']): Part => ({
+        index: 0,
+        status: 'definite',
+        dataset: { id: 'spec_a' },
+        sentence: 's',
+        alternatives,
+    });
+    const edit = { base: 'spec_a', set: { unit: { currency: 'EUR' } } };
+
+    assert.equal(offersUnitScope(part(undefined)), false);
+    assert.equal(
+        offersUnitScope(part([{ relation: 'scope', axis: 'source', label: 'IATI', edit }])),
+        false,
+    );
+    assert.equal(
+        offersUnitScope(
+            part([{ relation: 'scope', axis: 'unit', label: 'US dollars', active: true }]),
+        ),
+        true,
+    );
+});

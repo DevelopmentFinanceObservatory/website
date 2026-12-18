@@ -14,7 +14,8 @@ import type { SearchSharePart } from './searchShareRequest.ts';
 
 /** A stored part. `content_version` and `artifact_digest` are a snapshot's
  *  captured file, null for a live share and for a snapshot stored before
- *  digests were kept. */
+ *  digests were kept. `version` is the `/v2` version a snapshot captured,
+ *  equal to `content_version`; a part captured on the v1 path has none. */
 type StoredPart = {
     part_index: number;
     spec_id: string;
@@ -26,9 +27,15 @@ type StoredPart = {
     operations: SearchShareRef['operations'];
     assumptions: SearchShareRef['assumptions'];
     entry: SearchShareRef['entry'];
+    version?: string;
 };
 
-export type Captured = { specId: string; contentVersion: string; artifactDigest: string };
+export type Captured = {
+    specId: string;
+    contentVersion: string;
+    artifactDigest: string;
+    version?: string;
+};
 
 /** The payload of a search share of `parts` in part order, each with the
  *  file a snapshot captured for it, or null for a live share. */
@@ -48,6 +55,7 @@ export const searchSharePayload = (
         operations: part.operations,
         assumptions: part.assumptions ?? null,
         entry: part.entry ?? null,
+        ...(captured?.version ? { version: captured.version } : {}),
     })),
 });
 
@@ -81,21 +89,42 @@ const refOf = (raw: unknown): SearchShareRef | null => {
                 : null,
         contentVersion: textOrNull(part['content_version']),
         artifactDigest: textOrNull(part['artifact_digest']),
+        ...(typeof part['version'] === 'string' ? { version: part['version'] } : {}),
     };
 };
 
-/** A search share as the search page and its download read it, or null for
- *  a share of another kind or a payload that is not a search's. */
-export const searchShareOf = (record: ShareRecord): SearchShare | null => {
-    const payload = asRecord(record.payload);
-
-    if (record.kind !== 'search' || !payload || !Array.isArray(payload['parts'])) {
+/** The refs of stored `parts` in part order, or null when any part does
+ *  not read. */
+const refsOf = (parts: unknown): SearchShareRef[] | null => {
+    if (!Array.isArray(parts)) {
         return null;
     }
 
-    const refs = payload['parts'].map(refOf);
+    const refs = parts.map(refOf);
 
-    if (refs.some((ref) => ref === null)) {
+    return refs.some((ref) => ref === null)
+        ? null
+        : (refs as SearchShareRef[]).toSorted((a, b) => a.partIndex - b.partIndex);
+};
+
+/** A search share as the search page and its download read it, or null for
+ *  a share of another kind or a payload that is not a search's. A v2
+ *  answer's payload, marked `identity_version: 2` (versionShare.ts), reads
+ *  with `identityVersion: 2`, so each reader takes it by its format: its
+ *  `refs` are its `version_parts`, and its `parts`, the v1 snapshot form of
+ *  the same versions, are `v1Refs`. */
+export const searchShareOf = (record: ShareRecord): SearchShare | null => {
+    const payload = asRecord(record.payload);
+
+    if (record.kind !== 'search' || !payload) {
+        return null;
+    }
+
+    const v2 = payload['identity_version'] === 2;
+    const parts = refsOf(payload['parts']);
+    const refs = v2 ? refsOf(payload['version_parts']) : parts;
+
+    if (!refs || !parts) {
         return null;
     }
 
@@ -104,6 +133,7 @@ export const searchShareOf = (record: ShareRecord): SearchShare | null => {
         mode: record.mode,
         query: textOrNull(payload['query']) ?? record.title ?? '',
         createdAt: record.createdAt,
-        refs: (refs as SearchShareRef[]).toSorted((a, b) => a.partIndex - b.partIndex),
+        refs,
+        ...(v2 ? { identityVersion: 2 as const, v1Refs: parts } : {}),
     };
 };
