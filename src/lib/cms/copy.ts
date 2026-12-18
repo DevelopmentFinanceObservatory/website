@@ -3,6 +3,7 @@ import { get as httpsGet } from 'node:https';
 import { text } from 'node:stream/consumers';
 
 import {
+    COLLECTION_MINIMUM,
     COLLECTION_TYPES,
     type CollectionType,
     type Copies,
@@ -276,7 +277,9 @@ export const createCmsCopy = ({
     };
 
     /** Collection `type` as a read's answer holds it: each item that
-     *  passes, and the live entry of each that is refused. */
+     *  passes, and the live entry of each that is refused. Fewer passing
+     *  than a build needs keeps the live collection, refused, so the site
+     *  holds what the next build would. */
     const takeItems = <Type extends CollectionType>(
         type: Type,
         answer: unknown[],
@@ -294,6 +297,18 @@ export const createCmsCopy = ({
             }
         }
 
+        if (next.size < COLLECTION_MINIMUM[type]) {
+            taken(
+                type,
+                undefined,
+                { ok: false, refusal: { field: 'document', reason: 'missing' } },
+                undefined,
+                refusals,
+            );
+
+            return current;
+        }
+
         return next;
     };
 
@@ -302,6 +317,13 @@ export const createCmsCopy = ({
 
         try {
             const answer = await readSanity(sanity, fetch, timeoutMs);
+
+            // A dataset made private answers an anonymous read with an empty
+            // list, which would otherwise read as every item deleted.
+            if (!DOCUMENT_IDS.some((id) => documentOf(answer, id) !== undefined)) {
+                throw new Error("the answer holds none of the site's documents");
+            }
+
             const refusals: CmsCopyStatus['refused'] = [];
             const next: Live = {
                 homePage: take('homePage', answer, refusals),

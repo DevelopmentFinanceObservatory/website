@@ -110,13 +110,17 @@ export const aboutPage = defineType({
                             type: 'object',
                             // A warning, which leaves Publish open: the seed
                             // holds no sources, and the site shows a figure
-                            // without one.
+                            // without one. `required()`, even as a warning,
+                            // checks the empty source's own fields and holds
+                            // Publish back.
                             validation: (rule) =>
                                 rule
-                                    .required()
-                                    .warning(
-                                        'Add where the figure comes from before it goes live.',
-                                    ),
+                                    .custom((value) =>
+                                        value
+                                            ? true
+                                            : 'Add where the figure comes from before it goes live.',
+                                    )
+                                    .warning(),
                             fields: [
                                 defineField({
                                     name: 'label',

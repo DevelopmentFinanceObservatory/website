@@ -221,17 +221,26 @@ test('a refused document keeps its last version, the others go live, and each re
 });
 
 test('a document missing from the answer keeps its last version and is logged as refused', async () => {
+    // The publications go too, and a build needs one, so they stay.
     const { copy, headline, lines } = setup(async () =>
-        answer(published('r2', 'Edited').filter(({ _id }) => _id !== 'homePage')),
+        answer(
+            published('r2', 'Edited').filter(
+                ({ _id, _type }) => _id !== 'homePage' && _type !== 'publication',
+            ),
+        ),
     );
 
     await copy.read();
     assert.deepEqual(headline(), ['Development Finance', 'Data. Simplified.']);
+    assert.equal(copy.current().publication.length, 2);
     assert.deepEqual(
         lines
             .filter(({ message }) => message === 'cms_copy_refused')
             .map(({ document, field }) => [document, field]),
-        [['homePage', 'document']],
+        [
+            ['homePage', 'document'],
+            ['publication', 'document'],
+        ],
     );
 });
 
@@ -255,6 +264,8 @@ test('a failed read after a good one keeps the copy the good one read', async ()
 for (const [label, respond] of [
     ['a 503', async () => answer(null, 503)],
     ['a 200 that carries no list', async () => new Response('{"result":{}}', { status: 200 })],
+    // A private dataset's answer to an anonymous read.
+    ["a 200 with none of the site's documents", async () => answer([])],
     [
         'a failed request',
         async (): Promise<Response> => {
@@ -268,6 +279,7 @@ for (const [label, respond] of [
         headline();
         await copy.read();
         assert.deepEqual(headline(), ['Development Finance', 'Data. Simplified.']);
+        assert.equal(copy.current().publication.length, 2);
         assert.deepEqual(
             lines.map(({ message }) => message),
             ['cms_copy_read_failed'],
@@ -463,14 +475,16 @@ test('with no project the status reports the starting copy and answers 200', asy
 });
 
 test('a read that puts no document live leaves the source as the copy started', async () => {
-    const { copy } = setup(async () => answer([]));
+    const { copy } = setup(async () =>
+        answer((FILE as Doc[]).map(({ _id, _type }) => ({ _id, _type, _rev: 'r2' }))),
+    );
     const { status, body } = await probe(copy);
 
     assert.equal(status, 503);
     assert.equal(body.source, 'file');
     assert.deepEqual(
         (body.refused as { document: string }[]).map(({ document }) => document),
-        DOCUMENT_IDS,
+        [...DOCUMENT_IDS, 'publication-great-reversal', 'publication-priced-out'],
     );
 });
 
