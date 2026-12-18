@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
 
 import {
@@ -515,4 +516,69 @@ test('a live CSV link follows page replacements and refuses empty, hidden, and f
     const terminal = await read();
     assert.equal(terminal.status, 410);
     assert.equal((await terminal.json()).code, 'component_withdrawn');
+});
+
+test('validating a full canvas bounds concurrent reads and keeps the selected order', async () => {
+    const ids = Array.from(
+        { length: 24 },
+        (_, index) => `comp_${String(index + 10).padStart(26, '0')}`,
+    );
+    const cards = ids.map((id) => ({
+        ...PAYLOAD,
+        id,
+        kind: 'line',
+        source: { dataset: 'spec_a' },
+    }));
+    let inFlight = 0;
+    let peak = 0;
+    let reads = 0;
+    const backend = {
+        base: APIS,
+        fetch: async (target: string | URL | Request, init?: RequestInit) => {
+            const url = new URL(String(target));
+            if (init?.method === 'POST') {
+                assert.deepEqual(JSON.parse(String(init.body)).items, ids);
+                assert.equal(reads, ids.length);
+                return Response.json({ ...PAYLOAD, published: false, items: ids });
+            }
+            if (init?.method === 'PATCH') {
+                assert.deepEqual(JSON.parse(String(init.body)), { published: true });
+                return Response.json({ ...PAYLOAD, items: ids });
+            }
+            if (url.pathname.endsWith(ID)) {
+                return Response.json(
+                    {
+                        ...PAYLOAD,
+                        published: false,
+                        title: 'Share',
+                        items: url.searchParams.has('expand') ? cards : ids,
+                    },
+                    { headers: { etag: '"page"' } },
+                );
+            }
+            const card = cards.find(({ id }) => url.pathname.endsWith(id));
+            assert.ok(card);
+            inFlight++;
+            peak = Math.max(peak, inFlight);
+            await setImmediate();
+            inFlight--;
+            reads++;
+            return Response.json(card);
+        },
+    };
+
+    const result = await createComponentShare(
+        backend,
+        {
+            kind: 'canvas',
+            title: 'Share',
+            latest: true,
+            cards: ids.map((component_id) => ({ component_id, revision: 1 })),
+        },
+        'owner',
+    );
+
+    assert.equal(result.id, ID);
+    assert.equal(reads, 24);
+    assert.equal(peak, 3);
 });

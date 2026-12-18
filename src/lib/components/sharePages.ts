@@ -14,6 +14,8 @@ import {
 } from './client.ts';
 import { COMPONENT_ID, componentPagesEnabled } from './paths.ts';
 
+const SHARE_READ_CONCURRENCY = 3;
+
 export const componentShareWritesEnabled = (): boolean =>
     componentPagesEnabled() && process.env.V2_COMPONENT_SHARE_WRITES_ENABLED === 'true';
 
@@ -203,21 +205,26 @@ export const createComponentShare = async (
     };
 
     try {
-        const originals = await Promise.all(
-            body.cards.map(async (ref) => {
-                const found = await readComponent(bounded, ref.component_id, { token });
+        const originals: Component[] = [];
+        for (let start = 0; start < body.cards.length; start += SHARE_READ_CONCURRENCY) {
+            const group = body.cards.slice(start, start + SHARE_READ_CONCURRENCY);
+            const found = await Promise.all(
+                group.map(async (ref) => {
+                    const read = await readComponent(bounded, ref.component_id, { token });
 
-                if (
-                    !found?.component.published ||
-                    found.component.kind === 'page' ||
-                    found.component.revision !== ref.revision
-                ) {
-                    throw conflict();
-                }
+                    if (
+                        !read?.component.published ||
+                        read.component.kind === 'page' ||
+                        read.component.revision !== ref.revision
+                    ) {
+                        throw conflict();
+                    }
 
-                return found.component;
-            }),
-        );
+                    return read.component;
+                }),
+            );
+            originals.push(...found);
+        }
         const items: Component[] = [];
 
         const byId = new Map(originals.map((component) => [component.id, component]));
