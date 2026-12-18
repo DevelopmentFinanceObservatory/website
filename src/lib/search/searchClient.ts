@@ -38,6 +38,8 @@ import type {
     Spec as WireSpec,
 } from '@developmentfinance/client/wire';
 
+import { asRecord } from '../asRecord.ts';
+import type { SearchShareRef } from './searchShare.ts';
 import { datasetsFetch } from './datasetsFetch.ts';
 import { pollOperation } from './operationPoll.ts';
 import type { OperationProgress } from './operationPoll';
@@ -1296,7 +1298,7 @@ export async function fetchSearchShare(
         const shared = res.ok
             ? ((await res.json()) as OpenedSearchShare & {
                   identityVersion?: number;
-                  v1Refs?: OpenedSearchShare['refs'];
+                  v1Refs?: SearchShareRef[];
               })
             : null;
 
@@ -1304,20 +1306,34 @@ export async function fetchSearchShare(
             return shared;
         }
 
-        // A v2 answer's share names identity version 2 datasets in
-        // `version_parts`, which the v1 page does not read. It opens the v1
-        // snapshot form of the same versions that dfo-apis writes beside
-        // them (versionShare.ts), and a share that holds none opens as no
-        // share.
-        const { v1Refs } = shared;
+        // The v1 page resubmits all parts together. Older snapshots can
+        // include derived definitions and v2 identities in the fallback
+        // parts. Either can invalidate the entire request on a v1 API.
+        const refs = shared.v1Refs
+            ?.map((ref) =>
+                ref.variableText?.trim() ? ref : { ...ref, variableText: shared.query },
+            )
+            .filter((ref) => {
+                const { entry } = ref;
+                const identity = asRecord(entry ? entry.identity : ref.identity);
 
-        return v1Refs?.length
+                return (
+                    (entry ? entry.variable_text : ref.variableText)?.trim() &&
+                    identity &&
+                    identity['shape'] &&
+                    !('inputs' in identity || 'steps' in identity) &&
+                    (identity['identity_version'] === undefined ||
+                        identity['identity_version'] === 'spec1')
+                );
+            });
+
+        return refs?.length
             ? {
                   id: shared.id,
                   mode: shared.mode,
                   query: shared.query,
                   createdAt: shared.createdAt,
-                  refs: v1Refs,
+                  refs,
               }
             : null;
     } catch {

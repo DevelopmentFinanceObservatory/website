@@ -14,12 +14,14 @@ import type { ShareRecord } from '../../chat/apisShares.ts';
 import {
     selectShareDownload,
     serveVersionDownload,
+    shareDownloadReader,
     sharedSnapshotFile,
     versionSnapshot,
 } from '../shareDownload.ts';
 import { searchShareOf, searchSharePayload } from '../searchSharePayload.ts';
 import type { SearchSharePart } from '../searchShareRequest.ts';
 import { captureShareSnapshot } from '../snapshot.ts';
+import * as step4 from './fixtures/step4SharePayload.ts';
 
 const BASE = 'https://api.test';
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
@@ -182,12 +184,14 @@ const download = async (
     api: ReturnType<typeof fakeApi>,
     payload: unknown,
     versions: boolean,
+    read = searchShareOf,
+    query = new URLSearchParams(),
 ): Promise<{ bytes: string; digest: string | null }> => {
-    const share = searchShareOf(record(payload));
+    const share = read(record(payload));
 
     assert.ok(share);
 
-    const target = selectShareDownload({ share, query: new URLSearchParams() });
+    const target = selectShareDownload({ share, query });
 
     assert.equal(target.kind, 'snapshot');
 
@@ -264,4 +268,94 @@ test('a row saved on the v1 path reads the v1 door by its digest with the settin
 
     assert.equal(digest, bundleDigest);
     assert.equal(`sha256:${sha256(bytes)}`, bundleDigest);
+});
+
+test('a sparse v2 snapshot serves the same edited part through either reader', async () => {
+    const api = fakeApi();
+    const captured = (await save(api)).parts[0];
+    const edited = { ...captured, part_index: 7 };
+    const other = { ...captured, part_index: 2, spec_id: 'spec_fedcba9876543210fedcba9876543210' };
+    const stored = {
+        identity_version: 2,
+        query: 'aid to Kenya',
+        parts: [other, edited],
+        version_parts: [other, { ...edited, identity: { identity_version: 2 } }],
+    };
+
+    api.setBundle('stored');
+
+    for (const read of [step4.searchShareOf, searchShareOf]) {
+        const { bytes, digest } = await download(
+            api,
+            stored,
+            true,
+            read,
+            new URLSearchParams('part=7'),
+        );
+
+        assert.equal(bytes, BYTES.csv);
+        assert.equal(digest, `sha256:${sha256(bytes)}`);
+    }
+});
+
+test('a derived snapshot downloads by its version when the v1 parts omit it', async () => {
+    const api = fakeApi();
+    const captured = (await save(api)).parts[0];
+    const base = {
+        ...captured,
+        part_index: 2,
+        spec_id: 'spec_fedcba9876543210fedcba9876543210',
+        content_version: 'cv_fedcba9876543210fedcba9876543210',
+        version: 'cv_fedcba9876543210fedcba9876543210',
+        identity: { identity_version: 'spec1', shape: { kind: 'statvar_schema' } },
+    };
+    const derived = {
+        ...captured,
+        part_index: 7,
+        identity: {
+            identity_version: 2,
+            inputs: { aid: base.spec_id },
+            steps: [{ as: 'top', op: 'rank', input: 'aid', by: 'value' }],
+        },
+    };
+    const query = new URLSearchParams('part=7');
+
+    // A derived dataset has no legacy query, so the writer lists it only in version_parts.
+    for (const parts of [[], [base]]) {
+        const stored = record({
+            identity_version: 2,
+            query: 'aid to Kenya',
+            parts,
+            version_parts: [
+                ...parts.map((part) => ({ ...part, identity: { identity_version: 2 } })),
+                derived,
+            ],
+        });
+        const previous = step4.searchShareOf(stored)!;
+        const missing = selectShareDownload({ share: previous, query });
+
+        assert.equal(missing.kind, 'refused');
+        assert.equal(missing.status, 404);
+
+        const share = searchShareOf(stored)!;
+        const target = selectShareDownload({ share, query });
+
+        assert.equal(target.kind, 'snapshot');
+        for (const versions of [true, false]) {
+            const reader = shareDownloadReader({ share, target, versions });
+
+            assert.equal(reader.kind, 'version');
+            assert.equal(reader.specId, SPEC);
+            assert.equal(reader.version, CV);
+            assert.equal(reader.artifactDigest, `sha256:${sha256(BYTES.csv!)}`);
+            const answer = await serveVersionDownload({
+                base: BASE,
+                ...reader,
+                fetchImpl: api.fetchImpl,
+            });
+
+            assert.equal(answer.kind, 'redirect');
+            assert.equal(api.served(answer.location), BYTES.csv);
+        }
+    }
 });

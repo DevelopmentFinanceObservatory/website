@@ -54,7 +54,9 @@ const readPart = (value: unknown): VersionSharePart | null => {
 
     if (
         !part ||
-        !Number.isInteger(part['partIndex']) ||
+        typeof part['partIndex'] !== 'number' ||
+        !Number.isSafeInteger(part['partIndex']) ||
+        part['partIndex'] < 0 ||
         typeof part['dataset'] !== 'string' ||
         !DATASET_SHAPE.test(part['dataset']) ||
         (part['question'] != null && typeof part['question'] !== 'string') ||
@@ -64,7 +66,7 @@ const readPart = (value: unknown): VersionSharePart | null => {
     }
 
     return {
-        partIndex: part['partIndex'] as number,
+        partIndex: part['partIndex'],
         dataset: part['dataset'],
         question:
             typeof part['question'] === 'string'
@@ -91,7 +93,8 @@ export const readVersionShareRequest = (body: unknown): VersionShareRequest | nu
         !query ||
         parts.length === 0 ||
         parts.length > SEARCH_SHARE_MAX_PARTS ||
-        parts.some((part) => part === null)
+        parts.some((part) => part === null) ||
+        new Set(parts.map((part) => part?.partIndex)).size !== parts.length
     ) {
         return null;
     }

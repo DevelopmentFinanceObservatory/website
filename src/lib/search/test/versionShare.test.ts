@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createShare, type ShareRecord } from '../../chat/apisShares.ts';
+import { sharedRefEntry } from '../datasetEntries.ts';
 import { selectShareDownload } from '../shareDownload.ts';
 import { searchShareOf } from '../searchSharePayload.ts';
 import * as step4 from './fixtures/step4SharePayload.ts';
@@ -106,6 +107,9 @@ test('a share request names each part by its dataset id and drawn version, and a
     for (const bad of [
         { ...body, mode: 'forever' },
         { ...body, parts: [] },
+        { ...body, parts: [body.parts[0], body.parts[0]] },
+        { ...body, parts: [{ partIndex: -1, dataset: SPEC }] },
+        { ...body, parts: [{ partIndex: Number.MAX_SAFE_INTEGER + 1, dataset: SPEC }] },
         { ...body, parts: [{ partIndex: 0, dataset: 'ops_1' }] },
         { ...body, parts: [{ partIndex: 0, dataset: SPEC, version: 'ocv_1' }] },
         { ...body, query: '' },
@@ -285,7 +289,12 @@ const storedPayload = (mode: 'live' | 'snapshot') => {
         parts: [
             {
                 ...part,
-                identity: { members: ['ODA'] },
+                identity: {
+                    identity_version: 'spec1',
+                    shape: { kind: 'statvar_schema' },
+                    slots: [],
+                    requested_window: { kind: 'all' },
+                },
                 content_version: CV,
                 artifact_digest: DIGEST,
                 version: CV,
@@ -352,4 +361,33 @@ test("an edited v2 snapshot reopens the captured version's rows with the version
         rows,
     );
     assert.equal(sent.length, 2);
+});
+
+test('the v1 page replays only the compatible parts of a mixed snapshot', async (t) => {
+    const share = searchShareOf(record('snapshot'))!;
+    const base = { ...share.v1Refs![0]!, partIndex: 7, variableText: null };
+    const derived = { ...base, partIndex: 2, identity: { inputs: {}, steps: [] } };
+    const versioned = { ...base, partIndex: 5, identity: { identity_version: 2, shape: {} } };
+    const storedEntry = {
+        ...base,
+        partIndex: 6,
+        entry: { ...sharedRefEntry(base), variable_text: 'aid', identity: derived.identity },
+    };
+    const incompatible = [derived, versioned, storedEntry];
+    const replies = [
+        { ...share, v1Refs: [...incompatible, base] },
+        { ...share, v1Refs: incompatible },
+    ];
+    t.mock.method(globalThis, 'fetch', async () => Response.json(replies.shift()));
+
+    const opened = await fetchSearchShare(SHARE_ID);
+
+    assert.deepEqual(
+        opened?.refs.map((ref) => ref.partIndex),
+        [7],
+    );
+    assert.deepEqual(opened?.refs.map(sharedRefEntry), [
+        { entry_kind: 'identity', identity: base.identity, variable_text: share.query },
+    ]);
+    assert.equal(await fetchSearchShare(SHARE_ID), null);
 });
