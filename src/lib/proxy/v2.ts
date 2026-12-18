@@ -136,6 +136,7 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
         unreachable: 'The API is unreachable.',
         upstreamCounts: true,
         visitorToken: visitorTokensEnabled() ? visitorToken : undefined,
+        requireVisitor: req.method === 'POST' && segments[0] === 'components',
         identityEncoding:
             segments[0] === 'components' &&
             segments.length === 2 &&

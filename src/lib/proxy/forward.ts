@@ -236,6 +236,8 @@ export type ForwardOptions = {
     bearer?: string;
     // Mint a visitor token for the verified key owner, signed-in user or guest.
     visitorToken?: (headers: Headers, userId: string | null) => string | undefined;
+    // A public component create requires a verified visitor at this gateway.
+    requireVisitor?: boolean;
     // Carry a server-minted visitor token to the Studio harness.
     studioVisitorToken?: () => Promise<string | undefined>;
     studioAddress?: () => string | undefined;
@@ -596,6 +598,17 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
                 code: 'service_unavailable',
                 detail: 'Visitor credentials are unavailable.',
                 retryable: true,
+            }),
+        );
+    }
+
+    if (options.requireVisitor && !visitor) {
+        return own(
+            problem({
+                status: 401,
+                code: 'unauthorized',
+                detail: 'Sign in, verify a guest session or use an API key to create a component.',
+                retryable: false,
             }),
         );
     }

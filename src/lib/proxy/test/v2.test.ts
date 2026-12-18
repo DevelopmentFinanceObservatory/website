@@ -637,6 +637,19 @@ test('v2 relays the GET validator for PATCH and DELETE without content encoding 
     }
 });
 
+test('the public gateway refuses an unverified component create before forwarding', async () => {
+    fresh('true');
+    const response = await call(
+        '/components',
+        { 'x-dfo-visitor-token': 'caller supplied' },
+        'POST',
+    );
+
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).code, 'unauthenticated');
+    assert.equal(seen.length, 0);
+});
+
 test('v2 relays a visitor token to the API for a verified key and enforces the key policy', async (t) => {
     fresh('true');
     const signingKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey;
@@ -690,7 +703,7 @@ test('v2 relays a visitor token to the API for a verified key and enforces the k
     };
 
     const headers = { authorization: `Bearer ${key}`, 'x-dfo-visitor-token': 'caller supplied' };
-    const accepted = await call('/search/resolve', headers);
+    const accepted = await call('/components', headers, 'POST');
 
     assert.equal(accepted.status, 202);
     assert.equal(accepted.headers.get('x-ratelimit-limit'), null);
