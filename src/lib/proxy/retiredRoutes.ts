@@ -1,3 +1,4 @@
+import { datasetReadAllowOrigin, datasetReadPreflight } from './datasetReads.ts';
 import { PUBLIC_GRAPH_PATHS } from './headers.ts';
 import { legacyRoute } from './legacyRoutes.ts';
 import { notFoundProblem, problem } from './problem.ts';
@@ -63,28 +64,36 @@ export function retiredRoute(req: LegacyRequest): Response | null {
 
     const reads = method === 'GET' || method === 'HEAD';
     const graphPath = pathname.replace(/^\/api\/(?:v1\/)?graph/, '');
-    const publicRead =
-        reads &&
-        (row.group === 'datasets' || (row.group === 'graph' && PUBLIC_GRAPH_PATHS.has(graphPath)));
-    const cors = publicRead
-        ? {
-              'Access-Control-Allow-Origin': '*',
-              'Access-Control-Expose-Headers': 'Location, Retry-After, X-DFO-Trace-Id',
-          }
-        : undefined;
+    const datasetRead = reads && row.group === 'datasets';
+    const graphRead = reads && row.group === 'graph' && PUBLIC_GRAPH_PATHS.has(graphPath);
+    const origin = datasetRead ? datasetReadAllowOrigin(req.headers) : graphRead ? '*' : undefined;
+    const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
+
+    if (origin !== undefined) {
+        headers['Access-Control-Allow-Origin'] = origin;
+        headers['Access-Control-Expose-Headers'] = 'Location, Retry-After, X-DFO-Trace-Id';
+    }
+
+    if (datasetRead && origin !== '*') headers['Vary'] = 'Origin';
 
     if (preflight) {
-        if (!publicRead) return null;
+        if (datasetRead && method === 'GET') {
+            return (
+                datasetReadPreflight(req.headers) ??
+                new Response(null, {
+                    status: 204,
+                    headers: { 'Cache-Control': 'no-store', Vary: 'Origin' },
+                })
+            );
+        }
 
-        return new Response(null, {
-            status: 204,
-            headers: {
-                ...cors,
-                'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-                'Access-Control-Allow-Headers': 'Accept, Content-Type, If-None-Match, X-DFO-Client',
-                'Cache-Control': 'no-store',
-            },
-        });
+        if (!datasetRead && !graphRead) return null;
+
+        headers['Access-Control-Allow-Methods'] = 'GET, HEAD, OPTIONS';
+        headers['Access-Control-Allow-Headers'] =
+            'Accept, Content-Type, If-None-Match, X-DFO-Client';
+
+        return new Response(null, { status: 204, headers });
     }
 
     const next = row.next.map(({ method, href }) => ({
@@ -100,10 +109,8 @@ export function retiredRoute(req: LegacyRequest): Response | null {
     const destination = next[0];
 
     if (row.redirect && !search && destination) {
-        return new Response(null, {
-            status: 308,
-            headers: { ...cors, Location: destination.href, 'Cache-Control': 'no-store' },
-        });
+        headers['Location'] = destination.href;
+        return new Response(null, { status: 308, headers });
     }
 
     const refusal = problem({
@@ -111,7 +118,7 @@ export function retiredRoute(req: LegacyRequest): Response | null {
         code: 'route_removed',
         detail: row.detail,
         retryable: false,
-        headers: { ...cors, 'Cache-Control': 'no-store' },
+        headers,
         extra: { action: 'stop', next },
     });
 

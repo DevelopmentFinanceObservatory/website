@@ -8,6 +8,7 @@ const { retiredRoute } = await import('../retiredRoutes.ts');
 const { legacyApi } = await import('../sunset.ts');
 const { proxyCodeEntry } = await import('../proxyCodes.ts');
 const catchAll = await import('../../../app/api/v1/[[...path]]/route.ts');
+const apiDatasets = await import('../../../app/api/v1/datasets/[...path]/route.ts');
 const apiGraph = await import('../../../app/api/v1/graph/[...path]/route.ts');
 const presentationFallback = await import('../../../app/api/presentation/[...path]/route.ts');
 const apiCardRows =
@@ -71,6 +72,83 @@ test('issued dataset links explain how to request the new response shape', async
     assert.equal(read.status, 410);
     assert.equal(read.headers.get('cache-control'), 'no-store');
     assert.equal(proxyCodeEntry('route_removed')?.title, 'Gone');
+});
+
+test('retired dataset reads expose recovery to keyed browsers on an allowed origin', async () => {
+    process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
+    const origin = 'https://preview.developmentfinance.org';
+    const path = `/api/v1/datasets/${dataset}/${version}`;
+    const context = { params: Promise.resolve({ path: [dataset, version] }) };
+
+    for (const [credential, value] of [
+        ['authorization', 'Bearer dfo_browser_control'],
+        ['x-api-key', 'dfo_browser_control'],
+    ] as const) {
+        const preflight = await apiDatasets.OPTIONS(
+            req(path, 'OPTIONS', {
+                origin,
+                'access-control-request-method': 'GET',
+                'access-control-request-headers': `${credential}, x-dfo-client`,
+            }),
+            context,
+        );
+        assert.equal(preflight.status, 204);
+        assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
+        assert.equal(preflight.headers.get('access-control-allow-methods'), 'GET');
+        assert.equal(preflight.headers.get('access-control-allow-credentials'), null);
+        const headers = (preflight.headers.get('access-control-allow-headers') ?? '').toLowerCase();
+        assert.ok(headers.includes(credential));
+        assert.ok(headers.includes('x-dfo-client'));
+
+        const answer = await apiDatasets.GET(
+            req(path, 'GET', { origin, [credential]: value, 'x-dfo-client': 'browser' }),
+            context,
+        );
+        assert.equal(answer.status, 410);
+        assert.equal(answer.headers.get('access-control-allow-origin'), origin);
+        assert.match(answer.headers.get('vary') ?? '', /\bOrigin\b/i);
+        assert.match(answer.headers.get('access-control-expose-headers') ?? '', /X-DFO-Trace-Id/i);
+        assert.equal(answer.headers.get('cache-control'), 'no-store');
+        assert.equal((await answer.json()).code, 'route_removed');
+    }
+});
+
+test('retired dataset recovery keeps public reads and restricts credentialed CORS', async () => {
+    process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
+    const path = `/api/v1/datasets/${dataset}/${version}`;
+    const origin = 'https://preview.developmentfinance.org.example.test';
+    const context = { params: Promise.resolve({ path: [dataset, version] }) };
+
+    for (const [asked, credentials, allowOrigin] of [
+        ['x-dfo-client', {}, '*'],
+        ['x-api-key, x-dfo-client', { 'x-api-key': 'dfo_browser_control' }, null],
+    ] as const) {
+        const preflight = await apiDatasets.OPTIONS(
+            req(path, 'OPTIONS', {
+                origin,
+                'access-control-request-method': 'GET',
+                'access-control-request-headers': asked,
+            }),
+            context,
+        );
+        const answer = await apiDatasets.GET(req(path, 'GET', { origin, ...credentials }), context);
+
+        assert.equal(preflight.status, 204);
+        assert.equal(preflight.headers.get('access-control-allow-origin'), allowOrigin);
+        assert.equal(answer.headers.get('access-control-allow-origin'), allowOrigin);
+        assert.equal(answer.status, 410);
+        assert.equal((await answer.json()).code, 'route_removed');
+    }
+
+    const head = await apiDatasets.OPTIONS(
+        req(path, 'OPTIONS', {
+            origin: 'https://preview.developmentfinance.org',
+            'access-control-request-method': 'HEAD',
+            'access-control-request-headers': 'authorization',
+        }),
+        context,
+    );
+    assert.doesNotMatch(head.headers.get('access-control-allow-headers') ?? '', /authorization/i);
 });
 
 test('derived file recovery opens the mapped dataset without claiming to serve the old bytes', async () => {

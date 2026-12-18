@@ -304,14 +304,24 @@ const preflight = (origin: string, allowedHeaders: string): Response =>
         },
     });
 
-const isReadPreflight = (req: NextRequest): boolean =>
-    req.headers.get('access-control-request-method')?.toUpperCase() === 'GET';
+/** Answer an allowed dataset read preflight locally. */
+export const datasetReadPreflight = (headers: Headers): Response | null => {
+    const origin = headers.get('origin');
 
-// Whether a preflight asks to send a key header.
-const asksForCredential = (req: NextRequest): boolean =>
-    (req.headers.get('access-control-request-headers') ?? '')
+    if (origin === null || headers.get('access-control-request-method')?.toUpperCase() !== 'GET') {
+        return null;
+    }
+
+    if (isDfoOrigin(origin)) {
+        return preflight(origin, ALLOWED_HEADERS);
+    }
+
+    const asksForCredential = (headers.get('access-control-request-headers') ?? '')
         .split(',')
         .some((name) => CREDENTIAL_HEADERS.includes(name.trim().toLowerCase()));
+
+    return asksForCredential ? null : preflight('*', PUBLIC_ALLOWED_HEADERS);
+};
 
 /**
  * The reads a page makes that are forwarded as forward() does, with CORS, by
@@ -350,10 +360,12 @@ type CorsOnlyDoor = 'operations' | 'derived' | 'derived_file';
  * key, whatever its Origin; the Origin itself for a keyed call from a DFO
  * origin; none for any other keyed call.
  */
-const readAllowOrigin = (req: NextRequest, origin: string | null): string | undefined => {
-    if (!carriesCredential(req.headers)) {
+export const datasetReadAllowOrigin = (headers: Headers): string | undefined => {
+    if (!carriesCredential(headers)) {
         return '*';
     }
+
+    const origin = headers.get('origin');
 
     return isDfoOrigin(origin) ? origin : undefined;
 };
@@ -727,13 +739,9 @@ export const forwardDatasets = async (
     }
 
     if (req.method === 'OPTIONS' && origin !== null) {
-        if (isReadPreflight(req) && isDfoOrigin(origin)) {
-            return preflight(origin, ALLOWED_HEADERS);
-        }
+        const allowed = datasetReadPreflight(req.headers);
 
-        if (isReadPreflight(req) && !asksForCredential(req)) {
-            return preflight('*', PUBLIC_ALLOWED_HEADERS);
-        }
+        if (allowed) return allowed;
 
         if (!isDfoOrigin(origin)) {
             logCorsRefused(req, door, origin);
@@ -746,7 +754,7 @@ export const forwardDatasets = async (
         return forward(req, options);
     }
 
-    const allowOrigin = readAllowOrigin(req, origin);
+    const allowOrigin = datasetReadAllowOrigin(req.headers);
 
     if (origin !== null && allowOrigin === undefined) {
         logCorsRefused(req, door, origin);
