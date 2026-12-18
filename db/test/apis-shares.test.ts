@@ -1,3 +1,5 @@
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -10,6 +12,7 @@ import {
     type SharesBackend,
 } from '../../src/lib/chat/apisShares.ts';
 import { putShareToken, readShareToken } from '../../src/lib/chat/shareTokens.ts';
+import { exportComponentOwners } from '../component-owners.ts';
 import { applyMigrations } from '../apply-migrations.ts';
 import { user } from '../schema.ts';
 import { createTestDatabase } from './harness.ts';
@@ -110,6 +113,29 @@ test('owner writes to shares held in dfo-apis', async (t) => {
 
         throw new Error('no statement waited on a lock');
     };
+
+    await t.test('the mapper receives current share owners without write tokens', async () => {
+        const dir = await mkdtemp(path.join(tmpdir(), 'share-owners-'));
+        const out = path.join(dir, 'owners.json');
+        try {
+            await putShareToken(db, {
+                shareId: 'OwnTest1',
+                userId: 'owner',
+                writeToken: 'shw_test',
+            });
+            await exportComponentOwners(database.runtimePool(), out);
+            assert.deepEqual(JSON.parse(await readFile(out, 'utf8')), { OwnTest1: 'owner' });
+            assert.equal((await stat(out)).mode & 0o777, 0o600);
+            await assert.rejects(exportComponentOwners(database.runtimePool(), out), {
+                code: 'EEXIST',
+            });
+        } finally {
+            await database
+                .runtimePool()
+                .query("delete from share_token where share_id = 'OwnTest1'");
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
 
     await t.test("a signed-in maker's token is kept, and a guest's is not", async () => {
         const { backend } = backendOf(created);
