@@ -257,6 +257,7 @@ const DataSearchV2 = ({
                       partIndex: part.partIndex,
                       specId: part.dataset,
                       label: part.question ?? query,
+                      contentVersion: part.version,
                   })),
               }
             : result;

@@ -163,6 +163,33 @@ for (const mode of ['live', 'snapshot'] as const) {
     });
 }
 
+test('a long Unicode answer keeps the whole query and sends a title of 300 code points', async () => {
+    const prefix = `${'a'.repeat(299)}😀`;
+    const query = `${prefix}${'é'.repeat(198)}😀b`;
+    const request = readVersionShareRequest({
+        mode: 'snapshot',
+        query,
+        parts: [{ partIndex: 7, dataset: SPEC, question: query, version: CV }],
+    });
+    assert.ok(request);
+
+    const { sent, fetchImpl } = countingFetch(created);
+    await createVersionShare(request, depsOver(fetchImpl));
+
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0]!.body, {
+        kind: 'search',
+        latest: false,
+        title: prefix,
+        cards: [],
+        answer: {
+            query,
+            parts: [{ part_index: 7, dataset: SPEC, question: query, version: CV }],
+        },
+        write_token: (sent[0]!.body as Record<string, unknown>)['write_token'],
+    });
+});
+
 test('a snapshot refused version_required reads route 8 once per dataset and creates once more', async () => {
     const { sent, fetchImpl } = countingFetch((call, index) => {
         if (call.url.endsWith('/versions')) {
