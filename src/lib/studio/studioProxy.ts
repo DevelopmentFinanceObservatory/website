@@ -9,6 +9,7 @@ import { clientIp, countAnonymous, forward, STUDIO_API_BASE } from '@/lib/proxy/
 import { STUDIO_HEADERS } from '@/lib/proxy/headers';
 import { notFoundProblem, problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { studioIdentity } from '@/lib/proxy/studioIdentity';
+import { guestStudioEnabled, verifiedStudioGuest } from '@/lib/studio/guestAccess';
 import {
     checkStudioOwner,
     maxStudioBodyBytes,
@@ -239,6 +240,26 @@ export const studioProxy =
         };
 
         return meterTurn(spend, giveBack, (admitTurn) =>
-            forward(req, { ...options, admit: () => admitOwner(admitTurn) }),
+            forward(req, {
+                ...options,
+                admit: () =>
+                    admitOwner(async () => {
+                        if (
+                            guestStudioEnabled() &&
+                            !(await readUserId()) &&
+                            !verifiedStudioGuest(req.headers)
+                        ) {
+                            return problem({
+                                status: 403,
+                                code: 'guest_verification_required',
+                                detail: 'Verify your guest access before starting a Studio turn.',
+                                retryable: false,
+                                headers: limitHeaders,
+                            });
+                        }
+
+                        return admitTurn();
+                    }),
+            }),
         );
     };

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 
 import DataSearch from '@/components/organisms/DataSearch/DataSearch';
 import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
@@ -14,6 +15,7 @@ import { studioSeedEnabled } from '@/lib/search/studioSeedSetting';
 import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { visitorIsGuest } from '@/lib/search/studioRoute';
+import { studioGuestChallenge } from '@/lib/studio/guestAccess';
 
 // Rendered per request, so `next build` does not depend on the API
 // answering. The catalogue read revalidates every five minutes, so the API
@@ -69,17 +71,21 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
             has: (name) => params[name] !== undefined,
         }),
     });
-    const Search = page === 'v2' ? DataSearchV2 : DataSearch;
-
-    const search = (
-        <Search
-            catalogue={catalogue}
-            guest={guest}
-            studioRouting={studioRoutingEnabled()}
-            studioSeed={studioSeedEnabled()}
-            versions={versionsEnabled()}
-        />
-    );
+    const props = {
+        catalogue,
+        guest,
+        studioRouting: studioRoutingEnabled(),
+        versions: versionsEnabled(),
+    };
+    const search =
+        page === 'v2' ? (
+            <DataSearchV2 {...props} studioSeed={studioSeedEnabled()} />
+        ) : (
+            <DataSearch
+                {...props}
+                guestVerificationRequired={guest && Boolean(studioGuestChallenge(await headers()))}
+            />
+        );
 
     return (
         <main>
