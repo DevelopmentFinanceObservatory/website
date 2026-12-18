@@ -23,6 +23,7 @@ const { NextRequest } = await import('next/server.js');
 
 test('issued share and embed URLs redirect only to readable equivalent component pages', async (t) => {
     let kind = 'canvas';
+    let itemKind = 'table';
     let mode = 'snapshot';
     let legacyVersion = 'cv_a';
     let empty = false;
@@ -84,7 +85,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
                     {
                         ...stamped,
                         id: ITEM,
-                        kind: 'table',
+                        kind: itemKind,
                         source: {
                             dataset: 'spec_a',
                             ...(mode === 'snapshot' ? { version: 'cv_a' } : {}),
@@ -127,6 +128,10 @@ test('issued share and embed URLs redirect only to readable equivalent component
     );
     assert.equal((await call(`/s/${SHARE}`, 'POST')).headers.get('x-middleware-next'), '1');
     assert.deepEqual(calls, []);
+
+    itemKind = 'line';
+    assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
+    itemKind = 'table';
 
     mode = 'live';
     assert.equal((await call(`/embed/${SHARE}`)).status, 308);

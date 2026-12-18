@@ -3,6 +3,7 @@ import Image from 'next/image';
 import type { Component } from '@/lib/components/client';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 
+import { SharedChart } from './SharedChart';
 import styles from './ComponentShare.module.scss';
 
 const isChart = (component: Component): boolean =>
@@ -66,9 +67,10 @@ const Card = ({
 
     return (
         <section className={styles.card}>
-            {component.title && <h2>{component.title}</h2>}
+            {component.title && !component.chart && <h2>{component.title}</h2>}
             {component.text && <p className={styles.text}>{component.text}</p>}
-            {imageHref && isChart(component) && (
+            {component.chart && <SharedChart widget={component.chart} />}
+            {!component.chart && imageHref && isChart(component) && (
                 <Image
                     src={imageHref}
                     alt={component.title ?? 'Chart'}
@@ -82,7 +84,7 @@ const Card = ({
                     Served since <time dateTime={since}>{since.slice(0, 10)}</time>
                 </p>
             )}
-            {component.rows.length > 0 && <Rows rows={component.rows} />}
+            {!component.chart && component.rows.length > 0 && <Rows rows={component.rows} />}
             {(csv || bundle) && (
                 <ul className={styles.downloads}>
                     {csv && (

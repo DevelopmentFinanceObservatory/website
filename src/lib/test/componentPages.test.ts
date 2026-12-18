@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 
-import { componentOf, mutatePage, resolveComponentAlias } from '../components/client.ts';
+import {
+    componentOf,
+    mutatePage,
+    readComponent,
+    resolveComponentAlias,
+} from '../components/client.ts';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '../components/paths.ts';
 import { readSharedBundle } from '../components/shareDrawing.ts';
 import { componentShareCsv } from '../components/shareCsv.ts';
@@ -49,6 +55,39 @@ test('a component page reads ordered items, version history, and only its checke
     assert.deepEqual(item.rows, [{ value: 3 }]);
     assert.equal(item.imageHref, null);
     assert.equal(item.rowsHref, `/v2/components/${ITEM}?format=csv`);
+});
+
+test('an expanded native chart uses the series and units of its saved drawing', () => {
+    const drawing = JSON.parse(
+        readFileSync(
+            new URL(
+                '../studio/test/fixtures/descriptions/envelope-line-chart-described.json',
+                import.meta.url,
+            ),
+            'utf8',
+        ),
+    );
+    const child = {
+        ...PAYLOAD,
+        id: ITEM,
+        kind: 'line',
+        payload: {
+            rows: [{ value: 212.4 }],
+            chart: {
+                resolved_payload: { ...drawing, component_id: ITEM, revision: 1 },
+                fact_summary: { series: [], attribution: { label: 'OECD' } },
+            },
+        },
+    };
+    const page = componentOf({ ...PAYLOAD, items: [child] });
+    const card = page?.items[0];
+    assert.ok(card && typeof card !== 'string');
+    assert.equal(card.imageHref, null);
+    assert.equal(card.chart?.chartType, 'line');
+    assert.equal(card.chart?.series[0]?.values[0], 212.4);
+    assert.equal(card.chart?.source, 'OECD');
+    child.payload.chart.resolved_payload.revision = 2;
+    assert.equal(componentOf(child)?.chart, null);
 });
 
 test('make-fixed reads one strong validator before sending one merge patch', async () => {
@@ -298,4 +337,21 @@ test('a mapped snapshot bundle uses the frame saved in its page slot', async () 
     });
     chosen.searchParams.set('content_version', 'cv_a');
     assert.equal(await readSharedBundle(backend, ID, chosen.searchParams), null);
+});
+
+test('alias and component probes can preserve withdrawal as a terminal refusal', async () => {
+    const backend = {
+        base: APIS,
+        fetch: async () => Response.json({ code: 'component_withdrawn' }, { status: 410 }),
+    };
+    assert.equal(await readComponent(backend, ID), null);
+    assert.equal(await resolveComponentAlias(backend, LEGACY), null);
+    await assert.rejects(readComponent(backend, ID, { throwWithdrawn: true }), {
+        code: 'component_withdrawn',
+        status: 410,
+    });
+    await assert.rejects(resolveComponentAlias(backend, LEGACY, { throwWithdrawn: true }), {
+        code: 'component_withdrawn',
+        status: 410,
+    });
 });

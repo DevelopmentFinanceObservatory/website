@@ -1,4 +1,6 @@
 import { asRecord } from '../asRecord.ts';
+import type { ChartWidget } from '../chat/widgets.ts';
+import { shareChartOf } from './shareChart.ts';
 import { COMPONENT_ID, componentPath, legacyComponentId } from './paths.ts';
 
 export type ComponentBackend = {
@@ -24,6 +26,7 @@ export type Component = {
     history: { version: string; since: string }[];
     items: (string | Component)[];
     rows: Record<string, unknown>[];
+    chart: ChartWidget | null;
     rowsHref: string | null;
     versionDataHref: string | null;
     imageHref: string | null;
@@ -118,6 +121,7 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
         rows: Array.isArray(payload?.rows)
             ? payload.rows.map(asRecord).filter((row) => row !== undefined)
             : [],
+        chart: shareChartOf(body.id, body.revision, body.kind, payload?.chart),
         rowsHref: links?.rows === `${path}?format=csv` ? links.rows : null,
         versionDataHref:
             typeof links?.data === 'string' && VERSION_DATA.test(links.data) ? links.data : null,
@@ -183,7 +187,8 @@ export const readComponent = async (
         expand = false,
         revision,
         token,
-    }: { expand?: boolean; revision?: number; token?: string } = {},
+        throwWithdrawn = false,
+    }: { expand?: boolean; revision?: number; token?: string; throwWithdrawn?: boolean } = {},
 ): Promise<{ component: Component; etag: string | null } | null> => {
     if (!COMPONENT_ID.test(id)) return null;
 
@@ -198,6 +203,8 @@ export const readComponent = async (
         token,
     );
 
+    if (throwWithdrawn && res.status === 410) throw await refusal(res);
+
     if ([404, 410].includes(res.status)) {
         await res.body?.cancel();
 
@@ -211,12 +218,18 @@ export const readComponent = async (
 export const resolveComponentAlias = async (
     backend: ComponentBackend,
     oldId: string,
-    { revision, token }: { revision?: number; token?: string } = {},
+    {
+        revision,
+        token,
+        throwWithdrawn = false,
+    }: { revision?: number; token?: string; throwWithdrawn?: boolean } = {},
 ): Promise<{ id: string; revision?: number } | null> => {
     if (!legacyComponentId(oldId)) return null;
 
     const query = revision === undefined ? '' : `?revision=${revision}`;
     const res = await send(backend, `${componentPath(oldId)}${query}`, {}, token);
+
+    if (throwWithdrawn && res.status === 410) throw await refusal(res);
 
     await res.body?.cancel();
 

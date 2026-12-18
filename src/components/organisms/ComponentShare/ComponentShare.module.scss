@@ -37,3 +37,10 @@
     flex-wrap: wrap;
     gap: 1rem;
 }
+
+.chart {
+    --cell: 24px;
+
+    height: clamp(21rem, 55vw, 37rem);
+    min-width: 0;
+}

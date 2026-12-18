@@ -1,7 +1,7 @@
 import { asRecord } from '../asRecord.ts';
 import { SHARE_ID, readShare, type ShareRecord, type SharesBackend } from '../chat/apisShares.ts';
 import type { FrameRef } from '../chat/widgets.ts';
-import { readComponent, resolveComponentAlias, type Component } from './client.ts';
+import { ComponentError, readComponent, resolveComponentAlias, type Component } from './client.ts';
 
 const SHARE_PATH = /^\/(s|embed)\/([A-Za-z0-9]{8})$/;
 // These presentation choices have no equivalent in a component page yet.
@@ -50,7 +50,15 @@ const equivalent = (
     component.text === null &&
     component.items.length === slots.length &&
     component.items.every((item, index) => {
-        if (typeof item === 'string' || item.rows.length === 0) return false;
+        // An expanded legacy chart carries rows without its saved drawing.
+        if (
+            typeof item === 'string' ||
+            item.rows.length === 0 ||
+            item.kind === 'line' ||
+            item.kind === 'bar'
+        ) {
+            return false;
+        }
 
         return share.mode === 'live'
             ? item.since !== null
@@ -114,9 +122,13 @@ export const legacyShareRedirect = async (
     };
 
     try {
-        const alias = await resolveComponentAlias(probe, id);
+        const alias = await resolveComponentAlias(probe, id, { throwWithdrawn: true });
 
         if (!alias) return null;
+
+        const target = await readComponent(probe, alias.id, { expand: true, throwWithdrawn: true });
+
+        if (!target) return null;
 
         const share = await readShare(probe, id);
 
@@ -126,9 +138,7 @@ export const legacyShareRedirect = async (
 
         if (!slots) return null;
 
-        const target = await readComponent(probe, alias.id, { expand: true });
-
-        if (!target || !equivalent(share, slots, target.component)) return null;
+        if (!equivalent(share, slots, target.component)) return null;
 
         for (const [index, item] of target.component.items.entries()) {
             if (
@@ -140,7 +150,9 @@ export const legacyShareRedirect = async (
         }
 
         return `/${match?.[1]}/${alias.id}`;
-    } catch {
+    } catch (error) {
+        if (error instanceof ComponentError && error.status === 410) throw error;
+
         return null;
     }
 };
