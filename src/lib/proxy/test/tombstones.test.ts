@@ -160,8 +160,11 @@ test('Graph retirement keeps the Explorer routes and encodes slash-delimited ids
         params: Promise.resolve({ path: ['documentation', 'dc', 'base', 'WDI'] }),
     });
 
-    assert.equal(documentation.status, 308);
-    assert.equal(documentation.headers.get('location'), '/v2/graph/node/detail?id=dc%2Fbase%2FWDI');
+    assert.equal(documentation.status, 410);
+    assert.equal(documentation.headers.get('location'), null);
+    assert.deepEqual((await documentation.json()).next, [
+        { method: 'GET', href: '/v2/graph/node/detail?id=dc%2Fbase%2FWDI' },
+    ]);
     assert.equal(retiredRoute(req('/api/v1/graph/schema')), null);
     assert.equal(retiredRoute(req('/api/v1/graph/schema/terms/un_system')), null);
     assert.equal(retiredRoute(req('/api/v1/graph/schema/search')), null);
