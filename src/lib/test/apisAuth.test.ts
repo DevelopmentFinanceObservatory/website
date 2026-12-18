@@ -202,7 +202,9 @@ for (const path of ['/api/datasets/spec/hash/pin', '/api/datasets/frames/refresh
 test('a legacy write redirected off-origin drops its ID token and secret', async () => {
     const { apisFetch, sent } = stubbed({
         respond: (url) =>
-            url.startsWith(APIS) ? redirectTo(`${STUDIO}/elsewhere`, 307) : new Response(),
+            new URL(url).origin === new URL(APIS).origin
+                ? redirectTo(`${STUDIO}/elsewhere`, 307)
+                : new Response(),
     });
 
     await apisFetch(`${APIS}/api/datasets/spec/hash/pin`, {
