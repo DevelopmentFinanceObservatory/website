@@ -108,7 +108,11 @@ test('a different dataset selector or any saved component row export needs recov
 test('unversioned Presentation fallback answers retired paths without exposing an upstream', async () => {
     const path = `/api/presentation/frames/${dataset}/${version}`;
 
-    await assert.rejects(() => presentationFallback.GET(req(path)), /NEXT_HTTP_ERROR_FALLBACK;404/);
+    const unknown = await presentationFallback.GET(req(path));
+
+    assert.equal(unknown.status, 404);
+    assert.equal((await unknown.json()).code, 'not_found');
+
     process.env.V1_ROUTE_RETIREMENTS = '["components"]';
     const refused = await presentationFallback.GET(req(path));
 
