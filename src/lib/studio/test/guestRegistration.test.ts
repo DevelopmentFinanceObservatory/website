@@ -52,12 +52,18 @@ test('Studio registration sends one same-origin challenge and reuses the issued 
     };
     t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
         assert.equal(url, '/api/guest');
+        assert.equal(init.method, 'POST');
         assert.equal(init.redirect, 'error');
+        assert.ok(typeof init.body === 'string');
         assert.equal(init.credentials, 'same-origin');
         const headers = new Headers(incoming);
         headers.set('origin', 'https://site.test');
         const response = await registerGuest(
-            new NextRequest(`https://site.test${url}`, { ...init, headers }),
+            new NextRequest(`https://site.test${url}`, {
+                method: init.method,
+                body: init.body,
+                headers,
+            }),
         );
         const cookie = response.headers.get('set-cookie');
         if (cookie) incoming.set('cookie', cookie.split(';')[0]!);
