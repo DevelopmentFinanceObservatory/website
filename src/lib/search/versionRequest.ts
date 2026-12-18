@@ -39,7 +39,7 @@ export type VersionFile = {
 };
 
 /** The members of a version's facts this module reads. */
-type VersionFacts = { id: string; dataset?: string; files?: Record<string, VersionFile> };
+export type VersionFacts = { id: string; dataset?: string; files?: Record<string, VersionFile> };
 
 /** The format a version's one bundle is built from: the bundle zips this
  *  format's file with the README, sources and citation, so only a download
@@ -238,6 +238,27 @@ const reportProgress = (job: Job, onProgress: RequestVersionOptions['onProgress'
     }
 };
 
+/** A read under the poll's deadline: `url` is a path the API names, read on
+ *  `base`, or with `onSite` a path on the page's own origin. */
+type BoundedRead = (
+    url: string,
+    init?: RequestInit,
+    onSite?: boolean,
+) => Promise<{ res: Response; body: unknown }>;
+
+/**
+ * Requests the latest version of dataset `specId` and resolves to its facts,
+ * read from the job's result when the build ran past the wait. A refusal at
+ * any step throws a `VersionPathError`, and an abort of `signal` an
+ * `AbortError`.
+ */
+export async function requestVersionFacts(
+    specId: string,
+    options: RequestVersionOptions = {},
+): Promise<VersionFacts> {
+    return requestVersion(specId, options, async (facts) => facts);
+}
+
 /**
  * Requests the latest version of dataset `specId` and resolves to the file
  * the viewer chose of it (`fileFor`). A refusal at any step throws a
@@ -246,6 +267,64 @@ const reportProgress = (job: Job, onProgress: RequestVersionOptions['onProgress'
 export async function requestVersionFile(
     specId: string,
     choice: { format: string; bundle: boolean },
+    options: RequestVersionOptions = {},
+): Promise<VersionDownload> {
+    const { base = '', opensFile = true } = options;
+
+    return requestVersion(specId, options, async (facts, read) => {
+        const served = download(facts, choice, facts.id, base);
+
+        if (!read || !opensFile) {
+            return served;
+        }
+
+        // Route 10's facts carry no file state, so a file still being written
+        // after the build shows only on its link (route 11), as a 503
+        // `file_pending`. The site's V2_LINK_PATH, on the page's own origin
+        // whatever `base` names, reads the link once and answers its
+        // redirect as `{ location }`, which the browser then opens, so the
+        // download counts once. Only route 11's `file_pending` cause is a
+        // file still being written; any other refusal goes through as the
+        // API gave it.
+        if (!served.file.href.startsWith('/v2/')) {
+            throw refusal(null, 502);
+        }
+
+        const link = await read(
+            `${V2_LINK_PATH}${served.file.href.slice('/v2'.length)}`,
+            { cache: 'no-store' },
+            true,
+        );
+        const location = (link.body as { location?: unknown } | null)?.location;
+
+        if (link.res.ok && typeof location === 'string') {
+            return {
+                ...served,
+                open: location.startsWith('/v2/') ? `${base}${location}` : location,
+            };
+        }
+
+        const cause = (link.body as { cause?: unknown } | null)?.cause;
+
+        if (link.res.status === 503 && cause === 'file_pending') {
+            throw pendingRefusal(
+                served.name,
+                link.res.headers.get('retry-after') ?? String(FILE_PENDING_RETRY_AFTER_S),
+            );
+        }
+
+        throw refusal(link.body, link.res.status);
+    });
+}
+
+/**
+ * Requests the latest version of dataset `specId` and hands its facts to
+ * `then`, with `read`, the poll's deadline-bound reader, when the facts came
+ * from a job and null when the request answered them at once. `then` runs
+ * inside the deadline, so a read it makes is bounded as the poll's are.
+ */
+async function requestVersion<T>(
+    specId: string,
     {
         base = '',
         signal,
@@ -254,9 +333,9 @@ export async function requestVersionFile(
         sleep = defaultSleep,
         now = Date.now,
         deadlineMs = JOB_DEADLINE_MS,
-        opensFile = true,
-    }: RequestVersionOptions = {},
-): Promise<VersionDownload> {
+    }: RequestVersionOptions,
+    then: (facts: VersionFacts, read: BoundedRead | null) => Promise<T>,
+): Promise<T> {
     const requested = await fetchImpl(
         `${base}/v2/datasets/${encodeURIComponent(specId)}/versions`,
         {
@@ -274,9 +353,7 @@ export async function requestVersionFile(
             throw refusal(body, requested.status);
         }
 
-        const facts = body as VersionFacts;
-
-        return download(facts, choice, facts.id, base);
+        return then(body as VersionFacts, null);
     }
 
     let job = body as Job;
@@ -300,9 +377,7 @@ export async function requestVersionFile(
             status: 504,
             code: 'job_deadline',
         }) satisfies VersionPathError;
-    // `url` is a path the API names, read on `base`, or with `onSite` a path
-    // on the page's own origin.
-    const read = async (url: string, init: RequestInit = {}, onSite = false) => {
+    const read: BoundedRead = async (url, init = {}, onSite = false) => {
         if (now() > deadline) {
             throw pastDeadline();
         }
@@ -370,48 +445,7 @@ export async function requestVersionFile(
             throw refusal(facts, factsRead.res.status);
         }
 
-        const served = download(facts, choice, facts.id ?? job.result?.version ?? '', base);
-
-        if (!opensFile) {
-            return served;
-        }
-
-        // Route 10's facts carry no file state, so a file still being written
-        // after the build shows only on its link (route 11), as a 503
-        // `file_pending`. The site's V2_LINK_PATH, on the page's own origin
-        // whatever `base` names, reads the link once and answers its
-        // redirect as `{ location }`, which the browser then opens, so the
-        // download counts once. Only route 11's `file_pending` cause is a
-        // file still being written; any other refusal goes through as the
-        // API gave it.
-        if (!served.file.href.startsWith('/v2/')) {
-            throw refusal(null, 502);
-        }
-
-        const link = await read(
-            `${V2_LINK_PATH}${served.file.href.slice('/v2'.length)}`,
-            { cache: 'no-store' },
-            true,
-        );
-        const location = (link.body as { location?: unknown } | null)?.location;
-
-        if (link.res.ok && typeof location === 'string') {
-            return {
-                ...served,
-                open: location.startsWith('/v2/') ? `${base}${location}` : location,
-            };
-        }
-
-        const cause = (link.body as { cause?: unknown } | null)?.cause;
-
-        if (link.res.status === 503 && cause === 'file_pending') {
-            throw pendingRefusal(
-                served.name,
-                link.res.headers.get('retry-after') ?? String(FILE_PENDING_RETRY_AFTER_S),
-            );
-        }
-
-        throw refusal(link.body, link.res.status);
+        return await then({ ...facts, id: facts.id ?? job.result?.version ?? '' }, read);
     } finally {
         clearTimeout(timer);
     }
