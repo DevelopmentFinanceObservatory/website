@@ -46,13 +46,15 @@ const pageTextFits = (value: string, limit: number): boolean =>
     !/[\p{C}\p{Zl}\p{Zp}]|[^\S ]/u.test(value) &&
     !/[«»≪≫⟪⟫〈〉《》]/u.test(value.normalize('NFKC'));
 
+type Note = { kind: 'note'; text: string; title?: string };
+
 /** A canvas whose shown widgets are all resolved to page items. */
 export const componentPageDraft = ({
     title,
     kind,
     cards,
     payload,
-}: CreateShareBody): { title: string; items: string[]; text?: string } | null => {
+}: CreateShareBody): { title: string; items: (string | Note)[] } | null => {
     if (
         (kind !== 'canvas' && kind !== 'card') ||
         !nativeCards(cards) ||
@@ -69,46 +71,54 @@ export const componentPageDraft = ({
         !content ||
         !Array.isArray(content.widgets) ||
         COMPONENT_PAGE_OVERRIDES.some((key) => Object.keys(asRecord(content[key]) ?? {}).length) ||
-        (Array.isArray(content.textCards) && content.textCards.length > 0) ||
+        (content.textCards !== undefined && !Array.isArray(content.textCards)) ||
         (content.theme !== undefined && !isDeepStrictEqual(content.theme, DEFAULT_THEME))
     ) {
         return null;
     }
 
-    const displayed: string[] = [];
-    let text: string | undefined;
-    for (const raw of content.widgets) {
+    const widgets = [...content.widgets, ...(content.textCards ?? [])];
+    if (widgets.length > 24) return null;
+    const displayed = new Map<string, string | Note>();
+    let slot = 0;
+    for (const raw of widgets) {
         const widget = asRecord(raw);
-        if (typeof widget?.id !== 'string') return null;
+        if (typeof widget?.id !== 'string' || displayed.has(widget.id)) return null;
 
         if (widget.kind === 'text') {
-            // Page text is one plain block above its items.
             if (
-                text !== undefined ||
-                displayed.length ||
-                widget.title ||
                 typeof widget.body !== 'string' ||
-                !pageTextFits(widget.body, 1000)
+                !pageTextFits(widget.body, 1000) ||
+                (widget.title !== undefined &&
+                    (typeof widget.title !== 'string' || !pageTextFits(widget.title, 120)))
             )
                 return null;
-            text = widget.body;
+            displayed.set(widget.id, {
+                kind: 'note',
+                text: widget.body,
+                ...(widget.title ? { title: widget.title } : {}),
+            });
         } else {
+            const id = items[slot];
             if (
+                !id ||
                 !['chart', 'table', 'key_number'].includes(String(widget.kind)) ||
-                widget.slot !== displayed.length
-            ) {
+                widget.slot !== slot
+            )
                 return null;
-            }
-            displayed.push(widget.id);
+            displayed.set(widget.id, id);
+            slot++;
         }
     }
 
-    if (displayed.length !== items.length) return null;
+    if (slot !== items.length) return null;
     const order = Array.isArray(content.order) ? content.order.flat(2) : [];
-    const ordered = order.filter((id) => typeof id === 'string' && displayed.includes(id));
-    if (ordered.length && !ordered.every((id, index) => id === displayed[index])) return null;
-
-    return { title, items, ...(text === undefined ? {} : { text }) };
+    const ids = new Set([...order, ...displayed.keys()]);
+    const ordered = [...ids].flatMap((key) => {
+        const value = displayed.get(key);
+        return value === undefined ? [] : [value];
+    });
+    return { title, items: ordered };
 };
 
 const drawnVersion = (component: Component) => component.drawnVersion ?? component.sourceVersion;
@@ -210,8 +220,23 @@ export const createComponentShare = async (
         );
         const items: Component[] = [];
 
-        for (const original of originals) {
-            items.push(await shareItem(bounded, original, token, body.latest));
+        const byId = new Map(originals.map((component) => [component.id, component]));
+        for (const entry of draft.items) {
+            if (typeof entry === 'string') {
+                const original = byId.get(entry);
+                if (!original) throw conflict();
+                items.push(await shareItem(bounded, original, token, body.latest));
+            } else {
+                const note = await createComponent(bounded, entry, token);
+                if (
+                    !note.published ||
+                    note.kind !== 'note' ||
+                    note.text !== entry.text ||
+                    note.title !== (entry.title ?? null)
+                )
+                    throw conflict();
+                items.push(note);
+            }
         }
 
         const page = await createComponent(
@@ -233,7 +258,7 @@ export const createComponentShare = async (
         if (
             !saved ||
             saved.component.title !== draft.title ||
-            saved.component.text !== (draft.text ?? null) ||
+            saved.component.text !== null ||
             !matchesPage(saved.component, items, body.latest)
         ) {
             throw conflict();

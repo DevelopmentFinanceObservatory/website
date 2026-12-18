@@ -158,10 +158,48 @@ test('a native page carries its data items and notes, with conversations kept on
 
     assert.deepEqual(componentPageDraft({ ...input, kind: 'canvas' }), {
         title: 'A page',
-        items: [ITEM],
-        text: 'Notes',
+        items: [{ kind: 'note', text: 'Notes' }, ITEM],
     });
     assert.equal(componentPageDraft({ ...input, kind: 'conversation' }), null);
+});
+
+test('a titled text card stays in canvas order as a native note', async () => {
+    const noteId = 'comp_00000000000000000000000003';
+    const note = { kind: 'note', title: 'Context', text: 'Notes' };
+    const chart = { ...PAYLOAD, kind: 'line', id: ITEM, source: { dataset: 'spec_a' } };
+    const savedNote = { ...PAYLOAD, ...note, id: noteId };
+    const writes: unknown[] = [];
+    const backend = {
+        base: APIS,
+        fetch: async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+            if (init?.method === 'POST') {
+                const body = JSON.parse(String(init.body));
+                writes.push(body);
+                return Response.json(body.kind === 'note' ? savedNote : { ...PAYLOAD, ...body });
+            }
+            if (String(input).endsWith(ITEM)) return Response.json(chart);
+            return Response.json({ ...PAYLOAD, title: 'Share', items: [savedNote, chart] });
+        },
+    };
+    await createComponentShare(
+        backend,
+        {
+            kind: 'canvas',
+            title: 'Share',
+            latest: true,
+            cards: [{ component_id: ITEM, revision: 1 }],
+            payload: {
+                widgets: [{ id: 'chart', kind: 'chart', slot: 0 }],
+                textCards: [{ id: 'context', kind: 'text', title: 'Context', body: 'Notes' }],
+                order: [['context'], ['chart']],
+            },
+        },
+        'token',
+    );
+    assert.deepEqual(writes, [
+        { ...note, published: true },
+        { kind: 'page', published: false, title: 'Share', items: [noteId, ITEM] },
+    ]);
 });
 
 test('native shares reject omitted cards, overrides and unrepresentable page text before a write', async () => {
@@ -196,7 +234,12 @@ test('native shares reject omitted cards, overrides and unrepresentable page tex
         },
         {
             ...base,
-            payload: { widgets: [...widgets, { id: 'note', kind: 'text', body: 'Later' }] },
+            payload: {
+                widgets: [
+                    ...widgets,
+                    { id: 'note', kind: 'text', title: 'x'.repeat(121), body: 'Later' },
+                ],
+            },
         },
     ];
     const backend = {
