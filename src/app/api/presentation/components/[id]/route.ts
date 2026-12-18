@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import { forward } from '@/lib/proxy/forward';
 import { dotSegmentProblem } from '@/lib/proxy/problem';
 import { forwardablePath } from '@/lib/proxy/surfaces';
+import { legacyApi } from '@/lib/proxy/sunset';
 import { searchApiBase } from '@/lib/searchApi';
 
 // The Presentation API's component read (GET /api/presentation/components/
@@ -11,7 +12,7 @@ import { searchApiBase } from '@/lib/searchApi';
 // Studio reads a revision here when its `component.revised` frame carries
 // no payload. This route only reads: cards are created and revised through
 // /api/v1/presentation/components, and dfo-apis bounds them per caller.
-export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+const get = async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
     const rest = forwardablePath([(await params).id]);
 
     if (rest === undefined) {
@@ -24,3 +25,5 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
         unreachable: 'The Presentation API is unreachable.',
     });
 };
+
+export const GET = legacyApi(get);
