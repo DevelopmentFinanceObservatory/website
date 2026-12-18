@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import DataSearch from '@/components/organisms/DataSearch/DataSearch';
 import { getSession } from '@/lib/auth/session';
+import { loadSiteCopy } from '@/lib/cms/loader';
 import { dataPageMetadata } from '@/lib/crawl';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
 import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
@@ -16,7 +17,7 @@ type DataPageProps = { searchParams: Promise<Record<string, string | string[] | 
 
 // Version links and search shares are unlisted (dataPageMetadata).
 export const generateMetadata = async ({ searchParams }: DataPageProps): Promise<Metadata> =>
-    dataPageMetadata(await searchParams);
+    dataPageMetadata(await searchParams, loadSiteCopy().dataPage.seo);
 
 // The catalogue comes from the server, so the idle chips, the stat tiles and
 // the starting point render with no search call. DataSearch has no Suspense
@@ -29,10 +30,12 @@ const DataPage = async () => {
         loadSearchCatalogue(),
         visitorIsGuest(getSession),
     ]);
+    const { title, lead } = loadSiteCopy().dataPage;
 
     return (
         <main>
             <DataSearch
+                intro={{ title, lead }}
                 catalogue={catalogue}
                 guest={guest}
                 studioRouting={studioRoutingEnabled()}

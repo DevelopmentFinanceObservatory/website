@@ -10,6 +10,7 @@ import FilterMenu from '@/components/molecules/FilterMenu/FilterMenu';
 import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
+import type { LibraryCopy } from '@/lib/cms/content';
 import { useUrlParam } from '@/hooks/useUrlParam';
 import {
     artifactPath,
@@ -36,9 +37,10 @@ const PICKED = { history: 'push' } as const;
  * The Library: the dark hero (title, count, lead, the search field and the
  * four filters), then the artifacts as rows on the light ground, each opening
  * its page. Every filter lives in the URL (lib/library/artifact.ts), so a
- * view is shareable and survives a reload.
+ * view is shareable and survives a reload. The text comes from the CMS
+ * (`libraryPage`).
  */
-const Library = ({ artifacts }: { artifacts: LibraryArtifact[] }) => {
+const Library = ({ artifacts, copy }: { artifacts: LibraryArtifact[]; copy: LibraryCopy }) => {
     const sectionRef = useReveal<HTMLElement>();
     const [q, setQ] = useUrlParam('q', parseQuery, serializeQuery);
     const [types, setTypes] = useUrlParam('type', parseList, serializeList, PICKED);
@@ -53,12 +55,11 @@ const Library = ({ artifacts }: { artifacts: LibraryArtifact[] }) => {
         <section ref={sectionRef} className={styles.section}>
             <PageHero tone="dark" boxMinHeight={260}>
                 <h1 className={styles.title} data-reveal="text">
-                    Library
+                    {copy.title}
                     <span className={styles.count}>{artifacts.length.toLocaleString('en')}</span>
                 </h1>
                 <p className={styles.lead} data-reveal="text" style={revealIndex(1)}>
-                    A citable collection of DFO charts, datasets, and canvases using live data or
-                    point-in-time snapshots.
+                    {copy.lead}
                 </p>
                 <label className={styles.field} data-reveal style={revealIndex(2)}>
                     <Icon name="search" className={styles.fieldIcon} />
@@ -66,7 +67,7 @@ const Library = ({ artifacts }: { artifacts: LibraryArtifact[] }) => {
                         type="search"
                         className={styles.input}
                         aria-label="Search the Library"
-                        placeholder="Search by keyword, topic, or source..."
+                        placeholder={copy.searchPlaceholder}
                         autoComplete="off"
                         spellCheck={false}
                         value={q}
@@ -74,29 +75,29 @@ const Library = ({ artifacts }: { artifacts: LibraryArtifact[] }) => {
                     />
                 </label>
                 <p className={styles.filtersLabel} data-reveal="text" style={revealIndex(3)}>
-                    Filters
+                    {copy.filtersLabel}
                 </p>
                 <div className={styles.filters} data-reveal style={revealIndex(4)}>
                     <FilterMenu
-                        label="All Types"
+                        label={copy.filters.types}
                         options={options.types}
                         selected={types}
                         onChange={setTypes}
                     />
                     <FilterMenu
-                        label="All Topics"
+                        label={copy.filters.topics}
                         options={options.topics}
                         selected={topics}
                         onChange={setTopics}
                     />
                     <FilterMenu
-                        label="All Sources"
+                        label={copy.filters.sources}
                         options={options.sources}
                         selected={sources}
                         onChange={setSources}
                     />
                     <FilterMenu
-                        label="All Statuses"
+                        label={copy.filters.statuses}
                         options={options.statuses}
                         selected={statuses}
                         onChange={setStatuses}
@@ -106,16 +107,14 @@ const Library = ({ artifacts }: { artifacts: LibraryArtifact[] }) => {
 
             <div className={styles.list}>
                 <div className={styles.head} aria-hidden="true">
-                    <span>Title &amp; Description</span>
-                    <span>Topics</span>
-                    <span>Sources</span>
-                    <span className={styles.headStatus}>Status</span>
+                    <span>{copy.columns.title}</span>
+                    <span>{copy.columns.topics}</span>
+                    <span>{copy.columns.sources}</span>
+                    <span className={styles.headStatus}>{copy.columns.status}</span>
                 </div>
                 {visible.length === 0 ? (
                     <p className={styles.empty} aria-live="polite">
-                        {artifacts.length === 0
-                            ? 'Nothing is published yet.'
-                            : 'No artifacts match.'}
+                        {artifacts.length === 0 ? copy.empty.none : copy.empty.noMatch}
                     </p>
                 ) : (
                     <ul className={styles.rows}>

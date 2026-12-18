@@ -15,6 +15,7 @@ import Icon from '@/components/atoms/Icon/Icon';
 import CodeBox from '@/components/molecules/CodeBox/CodeBox';
 import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
+import { DATE_TOKEN, type LibraryCopy } from '@/lib/cms/content';
 import {
     artifactPath,
     KIND_LABELS,
@@ -125,7 +126,8 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
  * cards it cites, matched through `dataIds`, the share's data card ids in page
  * order. `replacements` gives an admin
  * the Edit button under the two actions, with the artifacts on show its
- * Delete can name as the replacement.
+ * Delete can name as the replacement. `copy` holds the section headings,
+ * the facts' labels, and the status lines (the CMS's `libraryPage`).
  */
 const LibraryArtifact = ({
     artifact,
@@ -136,7 +138,9 @@ const LibraryArtifact = ({
     dataIds,
     accessed,
     replacements,
+    copy,
 }: {
+    copy: LibraryCopy;
     artifact: Artifact;
     chartData: readonly ChartData[];
     embedText: EmbedFallback;
@@ -161,13 +165,12 @@ const LibraryArtifact = ({
             ? { data: first.download, href: first.csvHref, name: downloadName(first) }
             : null;
     const citations = cardCitations(artifact, citeAs, accessed, { dataIds, charts: chartData });
+    const findings = artifact.contentTitle ?? copy.sections.findings;
     const sections = [
-        { id: 'artifact', label: 'Artifact' },
-        ...(artifact.content
-            ? [{ id: 'findings', label: artifact.contentTitle ?? 'Key Findings' }]
-            : []),
-        { id: 'sources', label: 'Sources' },
-        ...(artifact.steps.length > 0 ? [{ id: 'method', label: 'Method' }] : []),
+        { id: 'artifact', label: copy.sections.artifact },
+        ...(artifact.content ? [{ id: 'findings', label: findings }] : []),
+        { id: 'sources', label: copy.sections.sources },
+        ...(artifact.steps.length > 0 ? [{ id: 'method', label: copy.sections.method }] : []),
     ];
 
     return (
@@ -234,7 +237,7 @@ const LibraryArtifact = ({
                     </div>
                     <dl className={styles.facts}>
                         <div className={styles.fact}>
-                            <dt>Type</dt>
+                            <dt>{copy.facts.type}</dt>
                             <dd className={styles.type}>
                                 <Icon name={KIND_ICONS[artifact.kind]} />
                                 {KIND_LABELS[artifact.kind]}
@@ -242,36 +245,39 @@ const LibraryArtifact = ({
                         </div>
                         <div className={styles.fact}>
                             <dt className={styles.statusRow}>
-                                Status
+                                {copy.facts.status}
                                 <StatusBadge mode={artifact.mode} />
                             </dt>
                             <dd>
                                 {artifact.mode === 'live'
-                                    ? 'Live: follows the source'
-                                    : `Pinned: shows the data as published on ${libraryDate(artifact.publishedAt)}`}
+                                    ? copy.status.live
+                                    : copy.status.pinned.replace(
+                                          DATE_TOKEN,
+                                          libraryDate(artifact.publishedAt),
+                                      )}
                             </dd>
                         </div>
                         {dataThrough && (
                             <div className={styles.fact}>
-                                <dt>Data through</dt>
+                                <dt>{copy.facts.dataThrough}</dt>
                                 <dd>{dataThrough}</dd>
                             </div>
                         )}
                         <div className={styles.fact}>
-                            <dt>Published</dt>
+                            <dt>{copy.facts.published}</dt>
                             <dd>
                                 {libraryDate(artifact.publishedAt)} by {LIBRARY_AUTHOR}
                             </dd>
                         </div>
                         {textUpdated(artifact) && (
                             <div className={styles.fact}>
-                                <dt>Text updated</dt>
+                                <dt>{copy.facts.textUpdated}</dt>
                                 <dd>{libraryDate(artifact.updatedAt)}</dd>
                             </div>
                         )}
                         {artifact.topics.length > 0 && (
                             <div className={styles.fact}>
-                                <dt>Topics</dt>
+                                <dt>{copy.facts.topics}</dt>
                                 <dd>
                                     <TopicTags topics={artifact.topics} />
                                 </dd>
@@ -283,15 +289,13 @@ const LibraryArtifact = ({
                 <div className={styles.rest}>
                     {artifact.content && (
                         <section id="findings" className={styles.block}>
-                            <h2 className={styles.heading}>
-                                {artifact.contentTitle ?? 'Key Findings'}
-                            </h2>
+                            <h2 className={styles.heading}>{findings}</h2>
                             <Prose text={artifact.content} />
                         </section>
                     )}
 
                     <section id="sources" className={styles.block}>
-                        <h2 className={styles.heading}>Sources</h2>
+                        <h2 className={styles.heading}>{copy.sections.sources}</h2>
                         {artifact.sources.length > 0 && (
                             <ul className={styles.sources}>
                                 {artifact.sources.map((source) => (
@@ -333,7 +337,7 @@ const LibraryArtifact = ({
 
                     {artifact.steps.length > 0 && (
                         <section id="method" className={styles.block}>
-                            <h2 className={styles.heading}>Method</h2>
+                            <h2 className={styles.heading}>{copy.sections.method}</h2>
                             <ol className={styles.steps}>
                                 {artifact.steps.map((step, index) => (
                                     <MethodStep key={index} step={step} index={index} />

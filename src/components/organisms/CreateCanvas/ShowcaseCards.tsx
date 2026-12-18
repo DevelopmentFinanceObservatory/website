@@ -263,6 +263,7 @@ const ShowcaseCards = ({ grid }: { grid: Grid }) => {
                     <div
                         key={key}
                         className={classNames(styles.slot, leaving && styles.slotOut)}
+                        data-visual-noise
                         style={{
                             left: col * cell,
                             top: row * cell,

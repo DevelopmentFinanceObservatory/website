@@ -1,20 +1,39 @@
 import { ImageResponse } from 'next/og';
 
 import { cardFonts } from '@/lib/cardFonts';
+import { loadShareImage } from '@/lib/cms/loader';
+import { REVALIDATE_SECONDS } from '@/lib/share/readBudgets';
 import { CARD_SIZE, CARD_TYPE, SITE_CARD } from '@/lib/site';
 
 export const alt = SITE_CARD.alt;
 export const size = CARD_SIZE;
 export const contentType = CARD_TYPE;
 
+// Read per request, so a share image published in the site settings shows
+// without a deploy, and `next build` asks Sanity's CDN nothing.
+export const dynamic = 'force-dynamic';
+
+// ImageResponse defaults to a one-year immutable cache, but the image changes
+// with the site settings and the og:image URL does not.
+const CACHE_CONTROL = `public, max-age=${REVALIDATE_SECONDS}, must-revalidate`;
+
 /**
- * The card every page without its own shows when its link is pasted: the
- * DFO mark over the full name and the hero's line, on the site's ground.
- * Slack shows the card as a thumbnail cropped to the centre 630px square,
- * so everything sits centred inside that square.
+ * The image every page without its own shows when its link is pasted: the
+ * share image of the site settings, or the card the site draws, the DFO mark
+ * over the full name and the hero's line, on the site's ground. Slack shows
+ * the card as a thumbnail cropped to the centre 630px square, so everything
+ * sits centred inside that square.
  */
-const OpenGraphImage = async () => {
-    return new ImageResponse(
+const OpenGraphImage = async (): Promise<Response> => {
+    const shared = await loadShareImage();
+
+    if (shared) {
+        return new Response(shared, {
+            headers: { 'Content-Type': CARD_TYPE, 'Cache-Control': CACHE_CONTROL },
+        });
+    }
+
+    const card = new ImageResponse(
         <div
             style={{
                 display: 'flex',
@@ -55,6 +74,10 @@ const OpenGraphImage = async () => {
         </div>,
         { ...size, fonts: await cardFonts() },
     );
+
+    card.headers.set('Cache-Control', CACHE_CONTROL);
+
+    return card;
 };
 
 export default OpenGraphImage;

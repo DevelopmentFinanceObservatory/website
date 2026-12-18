@@ -57,7 +57,14 @@ const serializeVia = (via: Provenance | null) => via;
  * reports how many sources are showing, from how many publishers when any
  * are picked, and the chosen provenance.
  */
-const Sources = ({ sources }: { sources: SourceCard[] }) => {
+const Sources = ({
+    sources,
+    intro,
+}: {
+    sources: SourceCard[];
+    // The heading and the sentence under it, from the CMS (`sourcesPage`).
+    intro: { title: string; lead: string };
+}) => {
     const sectionRef = useReveal<HTMLElement>();
 
     // The chips' colours are the page's own content colours, one per
@@ -150,12 +157,11 @@ const Sources = ({ sources }: { sources: SourceCard[] }) => {
         <section ref={sectionRef} className={styles.section}>
             <PageHero tone="dark" boxMinHeight={260}>
                 <h1 className={styles.title} data-reveal="text">
-                    Sources
+                    {intro.title}
                     <span className={styles.count}>{String(sources.length).padStart(2, '0')}</span>
                 </h1>
                 <p className={styles.lead} data-reveal="text" style={revealIndex(1)}>
-                    Where the data comes from, how it was processed, and what you should know before
-                    using it.
+                    {intro.lead}
                 </p>
                 <p className={styles.filtersLabel} data-reveal="text" style={revealIndex(2)}>
                     Filters

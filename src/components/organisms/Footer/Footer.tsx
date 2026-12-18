@@ -1,13 +1,15 @@
 'use client';
 
 import classNames from 'classnames';
+import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { Fragment, useCallback, useRef } from 'react';
+import { type CSSProperties, useCallback, useRef } from 'react';
 
 import styles from './Footer.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
 import CmsLink from '@/components/atoms/CmsLink/CmsLink';
+import CmsText from '@/components/atoms/CmsText/CmsText';
 import TextFill from '@/components/atoms/TextFill/TextFill';
 import { useLibraryEnabled } from '@/hooks/useLibraryEnabled';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
@@ -15,8 +17,8 @@ import { revealIndex, useReveal } from '@/hooks/useReveal';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 import { enterProgress } from '@/utils/scroll';
 import { showPrivacySettings } from '@/lib/consent';
-import { DEFAULTS, isLibraryHref, type SiteCopy } from '@/lib/cms/content';
-import { DOCS_MENU } from '@/lib/docs/nav';
+import { isLibraryHref, type SiteCopy } from '@/lib/cms/content';
+import { DOCS_LINKS } from '@/lib/docs/nav';
 import { IS_SITE } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
 import WorldMap from '@/components/atoms/WorldMap/WorldMap';
@@ -24,24 +26,24 @@ import WorldMap from '@/components/atoms/WorldMap/WorldMap';
 /** The footer's copy from the CMS. */
 export type FooterCopy = Pick<
     SiteCopy,
-    'nav' | 'attribution' | 'contactEmail' | 'contactHeading' | 'contactLabel'
+    'nav' | 'attribution' | 'contactEmail' | 'contactHeading' | 'contactLabel' | 'partners'
 >;
 
-const Footer = ({ copy = DEFAULTS }: { copy?: FooterCopy }) => {
+const Footer = ({ copy }: { copy: FooterCopy }) => {
     const pathname = usePathname();
     const footerRef = useReveal<HTMLElement>(0);
     const dfoRef = useRef<HTMLDivElement>(null);
     const reducedMotion = usePrefersReducedMotion();
     const libraryEnabled = useLibraryEnabled() === true;
-    // Each group of the navigation is a column. A `docs` group lists the
-    // corpus's own sections (Status is hidden for launch, see
-    // src/app/(site)/docs/status/page.tsx).
+    // Each group of the navigation is a column. A `docs` group lists the docs
+    // areas and the action row of src/lib/docs/nav (Status is hidden for
+    // launch, see src/app/(site)/docs/status/page.tsx).
     const columns = copy.nav.groups
         .map(({ key, label, docs, links }) => ({
             key,
             title: label,
             links: (docs
-                ? DOCS_MENU.map((entry) => ({ ...entry, key: entry.href }))
+                ? DOCS_LINKS.map((entry) => ({ ...entry, key: entry.href }))
                 : links
             ).filter(
                 // The Library shows only while LIBRARY_ENABLED is on.
@@ -105,21 +107,34 @@ const Footer = ({ copy = DEFAULTS }: { copy?: FooterCopy }) => {
                 </div>
                 <div className={styles.attribution} data-reveal-group="trigger">
                     <p className={styles.attributionText} data-reveal="text" style={revealIndex(0)}>
-                        {copy.attribution.map((span, index) =>
-                            span.href ? (
-                                <a
-                                    key={index}
-                                    href={span.href}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                >
-                                    {span.text}
-                                </a>
-                            ) : (
-                                <Fragment key={index}>{span.text}</Fragment>
-                            ),
-                        )}
+                        <CmsText spans={copy.attribution} />
                     </p>
+                    {copy.partners.length > 0 && (
+                        <ul className={styles.funders} data-reveal style={revealIndex(1)}>
+                            {copy.partners.map(({ key, href, logo }) => (
+                                <li key={key}>
+                                    <a href={href} target="_blank" rel="noopener noreferrer">
+                                        {/* unoptimized: /cms-images serves it cut and
+                                            scaled by Sanity, and the optimiser
+                                            refuses SVG. */}
+                                        <Image
+                                            src={logo.src}
+                                            alt={logo.alt}
+                                            width={logo.width}
+                                            height={logo.height}
+                                            style={
+                                                {
+                                                    '--logo-width': logo.width,
+                                                    '--logo-height': logo.height,
+                                                } as CSSProperties
+                                            }
+                                            unoptimized
+                                        />
+                                    </a>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
                 </div>
             </div>
             <div className={styles.right}>

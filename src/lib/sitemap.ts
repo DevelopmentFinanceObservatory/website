@@ -3,8 +3,6 @@
  * indexing on. The noindex routes (lib/crawl.ts) are left out. Paths follow
  * the app directory's routes.
  */
-import type { DocsPage } from './docs/corpus.ts';
-import { docsHref } from './docs/href.ts';
 import { sourcePath } from './sources/url.ts';
 
 const STATIC_PATHS = [
@@ -18,11 +16,12 @@ const STATIC_PATHS = [
 ];
 
 export const sitemapPaths = ({
-    docs,
+    docsUrls,
     sourceIds,
     librarySlugs,
 }: {
-    docs: readonly DocsPage[];
+    // The served corpus's page URLs, /docs included.
+    docsUrls: readonly string[];
     // Source dcids, slashes and all.
     sourceIds: readonly string[];
     // The artifacts' slugs, or null while LIBRARY_ENABLED is off, which
@@ -30,7 +29,7 @@ export const sitemapPaths = ({
     librarySlugs: readonly string[] | null;
 }): string[] => [
     ...STATIC_PATHS,
-    ...docs.map((page) => docsHref(page.path)),
+    ...docsUrls,
     ...sourceIds.map(sourcePath),
     ...(librarySlugs ? ['/library', ...librarySlugs.map((slug) => `/library/${slug}`)] : []),
 ];

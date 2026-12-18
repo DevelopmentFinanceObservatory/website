@@ -1,64 +1,20 @@
-import { defineArrayMember, defineField, defineType } from 'sanity';
+import { defineField, defineType } from 'sanity';
 
-import { attributionLength, email, filled, LIMITS, websiteNotLibrary } from './limits';
+import { imageField } from './image';
+import { email, filled, LIMITS, SHARE_IMAGE } from './limits';
+import { paragraphsField } from './paragraphs';
 
 export const siteSettings = defineType({
     name: 'siteSettings',
     title: 'Site settings',
     type: 'document',
     fields: [
-        defineField({
+        paragraphsField({
             name: 'attribution',
             title: 'Funder statement',
             description: 'The paragraph in the footer. Select words to link them.',
-            type: 'array',
-            // Plain paragraphs with links, since the footer sets no headings,
-            // lists, or emphasis.
-            of: [
-                defineArrayMember({
-                    type: 'block',
-                    styles: [{ title: 'Normal', value: 'normal' }],
-                    lists: [],
-                    marks: {
-                        decorators: [],
-                        annotations: [
-                            {
-                                name: 'link',
-                                title: 'Link',
-                                type: 'object',
-                                fields: [
-                                    defineField({
-                                        name: 'href',
-                                        title: 'Address',
-                                        type: 'url',
-                                        validation: (rule) =>
-                                            rule.required().custom(websiteNotLibrary),
-                                    }),
-                                ],
-                            },
-                        ],
-                    },
-                }),
-            ],
-            validation: (rule) =>
-                rule.required().custom((blocks: unknown[] | undefined) => {
-                    const length = attributionLength(blocks);
-
-                    const words = (blocks ?? [])
-                        .flatMap(
-                            (block) => (block as { children?: { text?: string }[] }).children ?? [],
-                        )
-                        .map((child) => child.text ?? '')
-                        .join('');
-
-                    if (words.trim() === '') {
-                        return 'Write the statement.';
-                    }
-
-                    return length > LIMITS.attribution
-                        ? `The statement is ${length} characters long. The footer holds ${LIMITS.attribution}.`
-                        : true;
-                }),
+            max: LIMITS.attribution,
+            place: 'The footer',
         }),
         defineField({
             name: 'contactEmail',
@@ -87,6 +43,22 @@ export const siteSettings = defineType({
             description: 'The button writes to the contact email above.',
             type: 'string',
             validation: (rule) => rule.required().max(LIMITS.navLabel).custom(filled),
+        }),
+        defineField({
+            name: 'seo',
+            title: 'Default search and link previews',
+            description:
+                'The title of every page that sets no title of its own, and the description of every page that sets no description of its own. The home page sets both.',
+            type: 'seo',
+            validation: (rule) => rule.required(),
+        }),
+        imageField({
+            name: 'shareImage',
+            title: 'Default share image',
+            description:
+                'The picture a link to the site shows in Slack, LinkedIn, X, and the like, on every page without its own. Without one, links show the card the site draws, with the DFO mark and its name. A service can keep an image it has fetched for days.',
+            rule: SHARE_IMAGE,
+            optional: true,
         }),
     ],
     preview: { prepare: () => ({ title: 'Site settings' }) },

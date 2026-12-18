@@ -8,47 +8,19 @@ import type { RoadmapArea } from './roadmapData';
 
 import Button from '@/components/atoms/Button/Button';
 import Modal from '@/components/molecules/Modal/Modal';
-
-type Copy = {
-    /** the dark bar's second line */
-    lead: string;
-    /** the dialog's own title */
-    title: string;
-    /** what the form asks for, above the field */
-    ask: string;
-    /** the field's placeholder, which is also its label */
-    placeholder: string;
-    /** what the message carries into Slack, the table and the mailbox */
-    label: string;
-};
+import type { RequestTrack, RoadmapCopy } from '@/lib/cms/content';
 
 /**
  * A request means something different on each track, so the bar and its form
- * say so (QA-17). The keys are the track ids from dfo-docs; a track this
- * does not know falls back to the data wording, which is the general case.
+ * say so (QA-17), in the words the CMS holds per track. The keys are the
+ * track ids from dfo-docs; a track this does not know takes the data
+ * wording, which is the general case. The label is what the message carries
+ * into Slack, the table and the mailbox.
  */
-const COPY: Record<string, Copy> = {
-    data: {
-        lead: 'Tell us what data you need. Requests are reviewed by the DFO data team and inform the roadmap.',
-        title: 'Request data',
-        ask: 'Which indicator, country or source are you missing, and what would you do with it? The more specific, the easier it is to place on the roadmap.',
-        placeholder: 'The data you need...',
-        label: '[Data request]',
-    },
-    platform: {
-        lead: 'Tell us what the platform is missing. Requests are reviewed by the DFO team and inform the roadmap.',
-        title: 'Request a platform change',
-        ask: 'What do you want to do with the data, and what stops you today? The API, downloads, embedding and accounts all live on this track.',
-        placeholder: 'What the platform should do...',
-        label: '[Platform request]',
-    },
-    'ai-tools': {
-        lead: 'Tell us what you want the AI tools to do. Requests are reviewed by the DFO team and inform the roadmap.',
-        title: 'Request an AI tool',
-        ask: 'What would you like to ask for, and where does the assistant fall short today? Studio, the MCP server and the skills all live on this track.',
-        placeholder: 'What the AI tools should do...',
-        label: '[AI tools request]',
-    },
+const TRACKS: Record<string, { track: RequestTrack; label: string }> = {
+    data: { track: 'data', label: '[Data request]' },
+    platform: { track: 'platform', label: '[Platform request]' },
+    'ai-tools': { track: 'aiTools', label: '[AI tools request]' },
 };
 
 /**
@@ -56,8 +28,9 @@ const COPY: Record<string, Copy> = {
  * button opens. It used to be a mailto, which handed the reader an empty
  * draft and lost every request that never got sent (QA-16).
  */
-const RequestBox = ({ area }: { area: RoadmapArea }) => {
-    const copy = COPY[area] ?? COPY.data!;
+const RequestBox = ({ area, words }: { area: RoadmapArea; words: RoadmapCopy['request'] }) => {
+    const { track, label } = Object.hasOwn(TRACKS, area) ? TRACKS[area]! : TRACKS.data!;
+    const copy = words[track];
     const [open, setOpen] = useState(false);
     const [message, setMessage] = useState('');
     const [email, setEmail] = useState('');
@@ -101,7 +74,7 @@ const RequestBox = ({ area }: { area: RoadmapArea }) => {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({
-                    message: `${copy.label} ${message.trim()}`,
+                    message: `${label} ${message.trim()}`,
                     email: email.trim() || undefined,
                     page: location.pathname + location.search,
                     website,
@@ -127,11 +100,11 @@ const RequestBox = ({ area }: { area: RoadmapArea }) => {
         <>
             <div className={styles.request}>
                 <div>
-                    <h2 className={styles.requestTitle}>Have a request?</h2>
+                    <h2 className={styles.requestTitle}>{words.heading}</h2>
                     <p className={styles.requestLead}>{copy.lead}</p>
                 </div>
                 <Button icon="arrow-up-right" onClick={() => setOpen(true)}>
-                    Submit Request
+                    {words.button}
                 </Button>
             </div>
 
@@ -144,10 +117,7 @@ const RequestBox = ({ area }: { area: RoadmapArea }) => {
                 autoFocus
             >
                 {sent ? (
-                    <p className={styles.requestDone}>
-                        Thanks — your request is with the data team. If you left an address, they
-                        will come back to you.
-                    </p>
+                    <p className={styles.requestDone}>{words.thanks}</p>
                 ) : (
                     <form className={styles.requestForm} onSubmit={submit}>
                         <p className={styles.requestFormLead}>{copy.ask}</p>
@@ -163,8 +133,8 @@ const RequestBox = ({ area }: { area: RoadmapArea }) => {
                             className={styles.requestEmail}
                             type="email"
                             value={email}
-                            placeholder="Your email (optional, so we can reply)"
-                            aria-label="Your email (optional, so we can reply)"
+                            placeholder={words.emailPlaceholder}
+                            aria-label={words.emailPlaceholder}
                             autoComplete="email"
                             onChange={(event) => setEmail(event.target.value)}
                         />
@@ -183,7 +153,7 @@ const RequestBox = ({ area }: { area: RoadmapArea }) => {
                             className={styles.requestSend}
                             disabled={!message.trim() || sending}
                         >
-                            {sending ? 'Sending…' : 'Send request'}
+                            {sending ? 'Sending…' : words.send}
                         </button>
                     </form>
                 )}

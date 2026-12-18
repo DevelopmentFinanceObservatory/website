@@ -7,10 +7,10 @@ import test from 'node:test';
 
 import { pageVariant, promptEnabled, variantOf, variantRedirect } from '../variant.ts';
 
-test('only `prompt` names the prompt variant', () => {
+test('only `classic` names the classic variant', () => {
     assert.deepEqual(
-        [undefined, '', 'classic', 'PROMPT', 'prompt ', 'other', 'prompt'].map(variantOf),
-        ['classic', 'classic', 'classic', 'classic', 'classic', 'classic', 'prompt'],
+        [undefined, '', 'CLASSIC', 'classic ', 'other', 'prompt', 'classic'].map(variantOf),
+        ['prompt', 'prompt', 'prompt', 'prompt', 'prompt', 'prompt', 'classic'],
     );
 });
 
@@ -25,8 +25,9 @@ test('STUDIO_PROMPT_ENABLED is off unless set to an on word, and off means class
             pageVariant('prompt', false),
             pageVariant('classic', true),
             pageVariant(undefined, true),
+            pageVariant(undefined, false),
         ],
-        ['prompt', 'classic', 'classic', 'classic'],
+        ['prompt', 'classic', 'classic', 'prompt', 'classic'],
     );
 });
 

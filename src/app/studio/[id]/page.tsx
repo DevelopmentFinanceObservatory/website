@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 
 import Studio from '@/components/organisms/Studio/Studio';
 import { getSession } from '@/lib/auth/session';
+import { loadSiteCopy } from '@/lib/cms/loader';
 import { pickExamples } from '@/lib/studio/examples';
 import { pageVariant, promptEnabled, VARIANT_COOKIE } from '@/lib/studio/variant';
 
@@ -21,7 +22,17 @@ const StudioConversationPage = async ({ params }: { params: Promise<{ id: string
         promptEnabled(process.env.STUDIO_PROMPT_ENABLED),
     );
 
-    return <Studio openId={id} guest={!session} examples={pickExamples()} variant={variant} />;
+    const { prompts, ...copy } = loadSiteCopy().studio;
+
+    return (
+        <Studio
+            openId={id}
+            guest={!session}
+            copy={copy}
+            examples={pickExamples(prompts)}
+            variant={variant}
+        />
+    );
 };
 
 export default StudioConversationPage;

@@ -1,15 +1,54 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-import { DATA_AVAILABILITY_PROMPT, EXAMPLE_PROMPTS } from '../../src/lib/studio/examples.ts';
+import { documentsOf } from '../../src/lib/cms/content.ts';
+import { DATA_AVAILABILITY_PROMPT } from '../../src/lib/studio/examples.ts';
 import {
     mergeEntries,
     OFFERED_BEFORE_EXPORT,
+    offeredPrompts,
     pgExportLock,
     runExampleExport,
     STUDIO_EXAMPLES_SCHEMA,
     studioExamples,
 } from '../example-export.ts';
+
+const COPY_FILE = fileURLToPath(
+    new URL('../../src/lib/cms/test/fixtures/copy.ndjson', import.meta.url),
+);
+
+// The prompts of the copy file, which production offered before the CMS
+// held them.
+const PROMPTS = await offeredPrompts({ CMS_COPY_FILE: COPY_FILE });
+
+test('the prompts offered are those of the Studio page, from Sanity with a project, else from the copy', async () => {
+    const documents = documentsOf(readFileSync(COPY_FILE, 'utf8')).map((document) =>
+        (document as { _id: string })._id === 'studioPage'
+            ? { ...(document as object), prompts: ['One', 'Two', 'Three'] }
+            : document,
+    );
+    const urls: string[] = [];
+    const answer = async (url: string) => {
+        urls.push(url);
+
+        return new Response(JSON.stringify({ result: documents }), { status: 200 });
+    };
+
+    assert.deepEqual(
+        await offeredPrompts({ SANITY_PROJECT_ID: 'abc123', SANITY_DATASET: 'production' }, answer),
+        ['One', 'Two', 'Three'],
+    );
+    assert.equal(new URL(urls[0]!).hostname, 'abc123.api.sanity.io');
+    assert.equal(PROMPTS.length, 10);
+    await assert.rejects(
+        offeredPrompts(
+            { SANITY_PROJECT_ID: 'abc123' },
+            async () => new Response(JSON.stringify({ result: [] }), { status: 200 }),
+        ),
+    );
+});
 
 // A dataset that holds `studio_examples` when `exists`, and records each call.
 const fakeDataset = (exists: boolean) => {
@@ -50,7 +89,7 @@ const recordingLock =
 
 test('runExampleExport merges every question the build offers under the lock, creating the table only when missing', async (t) => {
     const offered = [
-        ...EXAMPLE_PROMPTS.map((text) => ({ kind: 'example', text })),
+        ...PROMPTS.map((text) => ({ kind: 'example', text })),
         { kind: 'availability', text: DATA_AVAILABILITY_PROMPT },
     ];
 
@@ -58,7 +97,12 @@ test('runExampleExport merges every question the build offers under the lock, cr
         await t.test(exists ? 'an existing table' : 'a missing table', async () => {
             const { bigquery, calls } = fakeDataset(exists);
 
-            await runExampleExport({ bigquery, lock: recordingLock(calls), log: () => {} });
+            await runExampleExport({
+                bigquery,
+                lock: recordingLock(calls),
+                examples: studioExamples(PROMPTS),
+                log: () => {},
+            });
 
             assert.deepEqual(calls[0], ['lock']);
             assert.deepEqual(calls.at(-1), ['unlock']);
@@ -98,7 +142,7 @@ test('studioExamples lists a repeated example once', () => {
 });
 
 test('every question production offered before the export goes into the merge with its release times', () => {
-    const entries = mergeEntries(studioExamples());
+    const entries = mergeEntries(studioExamples(PROMPTS));
     const byText = new Map(entries.map((entry) => [entry.text, entry]));
 
     for (const before of OFFERED_BEFORE_EXPORT) {

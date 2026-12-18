@@ -7,10 +7,11 @@
  * at the end as many cards as the last canvas holds and the start of the
  * last reply. The card-change regressions (regressions.ts) play after
  * them. The signed-in ones need Postgres (account.ts). Run with
- * `pnpm test:studio-replay` after `pnpm build`.
+ * `pnpm test:studio-replay` after `pnpm build`. STUDIO_REPLAY_SHARD=i/n runs
+ * every n-th test from the i-th, so n runs together play each test once.
  */
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, test as register, type TestContext, type TestOptions } from 'node:test';
 
 import { type Browser, chromium } from 'playwright-core';
 
@@ -23,6 +24,37 @@ import { startSite } from './site.ts';
 
 const LAYOUTS: Layout[] = ['classic', 'prompt'];
 const SHOW_MS = 10_000;
+
+// STUDIO_REPLAY_SHARD as [index, count], 1 <= index <= count. Unset is 1/1.
+const shard = (value = process.env.STUDIO_REPLAY_SHARD): [number, number] => {
+    if (value === undefined || value === '') return [1, 1];
+
+    const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(value);
+    const [index, count] = match ? [Number(match[1]), Number(match[2])] : [0, 0];
+
+    if (!match || index > count) {
+        throw new Error(
+            `STUDIO_REPLAY_SHARD must be i/n with 1 <= i <= n, such as 1/2; got ${JSON.stringify(value)}.`,
+        );
+    }
+
+    return [index, count];
+};
+
+const [SHARD_INDEX, SHARD_COUNT] = shard();
+let declared = 0;
+
+type Body = (t: TestContext) => Promise<void>;
+
+// node:test's `test`, registering only this shard's tests (the i-th, then
+// every n-th after it, in the order they are declared).
+const test = (name: string, ...rest: [Body] | [TestOptions, Body]) => {
+    const [options, fn] = rest.length === 1 ? [{}, rest[0]] : rest;
+
+    if (declared++ % SHARD_COUNT === SHARD_INDEX - 1) {
+        register(name, options, fn);
+    }
+};
 
 let site: Awaited<ReturnType<typeof startSite>>;
 let browser: Browser;

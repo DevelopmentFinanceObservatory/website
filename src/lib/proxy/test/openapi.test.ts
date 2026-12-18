@@ -129,6 +129,71 @@ test('publicOpenApi: keeps every schema when a $ref names one the document lacks
     );
 });
 
+const MENTIONS: [name: string, prose: string, expected: string][] = [
+    [
+        'operation description',
+        'Call `POST /api/presentation/components` first.',
+        'Call `POST /api/v1/presentation/components` first.',
+    ],
+    ['end of a sentence', 'See GET /api/graph/node/{id}.', 'See GET /api/v1/graph/node/{id}.'],
+    [
+        'bare surface root',
+        'Lists /api/datasets, newest first.',
+        'Lists /api/v1/datasets, newest first.',
+    ],
+    ['unpublished surface', 'Use /api/skills/{id} instead.', 'Use /api/skills/{id} instead.'],
+    ['codes path', 'Codes live at /codes/{code}.', 'Codes live at /codes/{code}.'],
+];
+
+for (const [name, prose, expected] of MENTIONS) {
+    test(`publicOpenApi: path mentions, ${name}`, () => {
+        const document = structuredClone(DOCUMENT);
+        const get = document.paths['/api/datasets'].get as Record<string, unknown>;
+
+        get.description = prose;
+        get.summary = prose;
+        Object.assign(document.info, { description: prose });
+        Object.assign(document.components.schemas.Manifest, {
+            properties: {
+                nested: { type: 'object', properties: { deep: { description: prose } } },
+            },
+        });
+
+        const out = publicOpenApi(document);
+        const kept = out.paths['/api/v1/datasets'] as { get: Record<string, unknown> };
+        const manifest = out.components?.schemas?.Manifest as {
+            properties: { nested: { properties: { deep: { description: string } } } };
+        };
+
+        assert.equal(kept.get.description, expected);
+        assert.equal(kept.get.summary, expected);
+        assert.equal((out.info as { description: string }).description, expected);
+        assert.equal(manifest.properties.nested.properties.deep.description, expected);
+    });
+}
+
+test('publicOpenApi: path mentions in examples, defaults and property names stay as they are', () => {
+    const document = structuredClone(DOCUMENT);
+
+    Object.assign(document.components.schemas.Manifest, {
+        example: { description: 'GET /api/graph/node/{id}' },
+        properties: {
+            description: { type: 'string', default: '/api/graph/x', examples: ['/api/graph/x'] },
+            example: { type: 'string', description: 'Via /api/graph/x.' },
+        },
+    });
+
+    const manifest = publicOpenApi(document).components?.schemas?.Manifest as {
+        example: unknown;
+        properties: Record<string, Record<string, unknown>>;
+    };
+
+    assert.deepEqual(manifest.example, { description: 'GET /api/graph/node/{id}' });
+    assert.equal(manifest.properties.description.default, '/api/graph/x');
+    assert.deepEqual(manifest.properties.description.examples, ['/api/graph/x']);
+    assert.equal(manifest.properties.example.description, 'Via /api/v1/graph/x.');
+});
+
 const upstreamOf = (body: string, init: ResponseInit) => new Response(body, init);
 
 test('rewriteOpenApi: rewrites a 200 JSON document with a short public cache life', async () => {

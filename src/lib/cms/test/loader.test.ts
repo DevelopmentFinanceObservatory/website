@@ -1,193 +1,105 @@
 /**
- * `loader.ts`: one read of the site's copy, cached for a minute under the
- * `cms` tag whether the CMS is on, off or failing. A failed read serves the
- * last copy read, or the defaults before the first good read.
- *
- * The loader remembers its last good read for the life of the process, so the
- * tests before the first good read come first.
+ * `setting.ts` and `loader.ts`: where the copy comes from, the copy a process
+ * serves with the CMS off, and its start. The copy itself is tested in copy.test.ts.
  */
 import assert from 'node:assert/strict';
-import test, { beforeEach } from 'node:test';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
 
-// Before loader.ts, which loads next/cache and server-only.
+// Before loader.ts, which loads server-only.
 import '../../test/serverModules.ts';
-import { nextCache } from '../../test/nextCacheStub.ts';
-import { DEFAULTS } from '../content.ts';
 
-const { CMS_TAG, cmsConfig, loadSiteCopy, queryUrl } = await import('../loader.ts');
+import {
+    documentOf,
+    documentsOf,
+    itemsOf,
+    queryUrl,
+    readDocument,
+    readItem,
+    siteCopyOf,
+    type Copies,
+    type DocumentId,
+} from '../content.ts';
 
-const answer = (result: unknown, status = 200): Response =>
-    new Response(JSON.stringify(status === 200 ? { result } : { error: 'refused' }), {
-        status,
-        headers: { 'content-type': 'application/json' },
-    });
+import { cmsConfig, cmsSetting, startingFile } from '../setting.ts';
 
-const edited = { home: { hero: { lines: ['An edited headline'] } } };
+const { loadSiteCopy, startCmsCopy } = await import('../loader.ts');
 
-const periods = (): number[] => [...nextCache.stored.values()].map((entry) => entry.revalidate);
-
-beforeEach(() => {
-    nextCache.clear();
-    process.env.SANITY_PROJECT_ID = 'abc123';
-    process.env.SANITY_DATASET = 'development';
-});
-
-test('with no project id the site asks nothing, and the render is cached under the tag', async (t) => {
-    delete process.env.SANITY_PROJECT_ID;
-
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () => answer(edited));
-
-    assert.deepEqual(await loadSiteCopy(), DEFAULTS);
-    assert.equal(fetchMock.mock.callCount(), 0);
-    // The entry gives the page its period, so a server that has the project
-    // id renders a page again that a build without it prerendered.
-    assert.deepEqual(periods(), [60]);
-});
-
-for (const [label, respond] of [
-    ['a 503', async () => answer(null, 503)],
-    ['a 200 that carries no result', async () => new Response('{}', { status: 200 })],
-    [
-        'a failed request',
-        async (): Promise<Response> => {
-            throw new TypeError('fetch failed');
-        },
-    ],
-] as const) {
-    test(`before any good read, ${label} serves the defaults and is cached like a read`, async (t) => {
-        t.mock.method(console, 'warn', () => {});
-
-        const fetchMock = t.mock.method(globalThis, 'fetch', respond);
-
-        assert.deepEqual(await loadSiteCopy(), DEFAULTS);
-        assert.deepEqual(await loadSiteCopy(), DEFAULTS);
-        // One request per period while Sanity is down, and the page keeps
-        // its tag, so a publish after the outage reaches it.
-        assert.equal(fetchMock.mock.callCount(), 1);
-        assert.deepEqual(periods(), [60]);
-
-        nextCache.revalidateTag(CMS_TAG);
-        await loadSiteCopy();
-        assert.equal(fetchMock.mock.callCount(), 2);
-    });
-}
-
-// The timeout fails the test where a read with no signal would hang it.
-test(
-    'a read Sanity leaves unanswered is given up after three seconds and served as a failure',
-    {
-        timeout: 5_000,
-    },
-    async (t) => {
-        t.mock.method(console, 'warn', () => {});
-
-        // The loader's timeout, held open until the test lets it run out.
-        const timer = new AbortController();
-        const timeout = t.mock.method(AbortSignal, 'timeout', () => timer.signal);
-        // Answers only by failing when the caller's signal aborts.
-        const fetchMock = t.mock.method(
-            globalThis,
-            'fetch',
-            (_url: unknown, init?: RequestInit) =>
-                new Promise<Response>((_resolve, reject) => {
-                    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
-                }),
-        );
-        const copy = loadSiteCopy();
-
-        while (fetchMock.mock.callCount() === 0) {
-            await new Promise((resolve) => setImmediate(resolve));
-        }
-
-        // Three seconds is what the design gives Sanity before a render goes on.
-        assert.deepEqual(
-            timeout.mock.calls.map(({ arguments: [ms] }) => ms),
-            [3000],
-        );
-        timer.abort(new DOMException('The operation timed out', 'TimeoutError'));
-        assert.deepEqual(await copy, DEFAULTS);
-        assert.deepEqual(periods(), [60]);
-    },
+const fileDocuments = documentsOf(
+    readFileSync(new URL('fixtures/copy.ndjson', import.meta.url), 'utf8'),
 );
 
-test('a good read is made once, uncached by fetch, and kept a minute under the tag', async (t) => {
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () => answer(edited));
+const fileCopyOf = <Id extends DocumentId>(id: Id): Copies[Id] => {
+    const read = readDocument(id, documentOf(fileDocuments, id));
 
-    assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['An edited headline']);
-    assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['An edited headline']);
-    assert.equal(fetchMock.mock.callCount(), 1);
+    assert.ok(read.ok);
 
-    const [url, init] = fetchMock.mock.calls[0]!.arguments as [string, RequestInit];
+    return read.copy;
+};
 
-    assert.equal(new URL(url).hostname, 'abc123.api.sanity.io');
-    assert.equal(init.cache, 'no-store');
-    assert.deepEqual(periods(), [60]);
+test('with no project id the site serves the copy file it starts from', () => {
+    delete process.env.SANITY_PROJECT_ID;
+    delete process.env.CMS_COPY_FILE;
 
-    // A publish expires the tag, and the next read asks Sanity again.
-    nextCache.revalidateTag(CMS_TAG);
-    await loadSiteCopy();
-    assert.equal(fetchMock.mock.callCount(), 2);
-});
+    assert.deepEqual(
+        loadSiteCopy(),
+        siteCopyOf({
+            homePage: fileCopyOf('homePage'),
+            aboutPage: fileCopyOf('aboutPage'),
+            aiPolicyPage: fileCopyOf('aiPolicyPage'),
+            publicationsPage: fileCopyOf('publicationsPage'),
+            studioPage: fileCopyOf('studioPage'),
+            dataPage: fileCopyOf('dataPage'),
+            sourcesPage: fileCopyOf('sourcesPage'),
+            roadmapPage: fileCopyOf('roadmapPage'),
+            libraryPage: fileCopyOf('libraryPage'),
+            navigation: fileCopyOf('navigation'),
+            siteSettings: fileCopyOf('siteSettings'),
+            partner: [],
+            publication: itemsOf(fileDocuments, 'publication').map((document) => {
+                const read = readItem('publication', document);
 
-test('after a good read, a failed one serves the last copy read', async (t) => {
-    t.mock.method(console, 'warn', () => {});
+                assert.ok(read.ok);
 
-    let down = false;
-
-    t.mock.method(globalThis, 'fetch', async () =>
-        down ? answer(null, 503) : answer({ home: { hero: { lines: ['The last good one'] } } }),
+                return read.copy;
+            }),
+        }),
     );
-
-    assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['The last good one']);
-
-    down = true;
-    nextCache.revalidateTag(CMS_TAG);
-    assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['The last good one']);
 });
 
-test('a cached read older than two minutes is read again before a render uses it', async (t) => {
-    t.mock.timers.enable({ apis: ['Date'] });
+test('a process with no copy to start from throws at startup', () => {
+    const key = Symbol.for('dfo.cms.copy');
+    const held: unknown = Reflect.get(globalThis, key);
+    const copyFile = process.env.CMS_COPY_FILE;
 
-    let headline = 'Read first';
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
-        answer({ home: { hero: { lines: [headline] } } }),
-    );
+    Reflect.deleteProperty(globalThis, key);
+    process.env.CMS_COPY_FILE = 'missing/copy.ndjson';
 
-    assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['Read first']);
+    try {
+        assert.throws(
+            () => startCmsCopy(1),
+            (error: Error) => (error.cause as { code?: unknown }).code === 'ENOENT',
+        );
+    } finally {
+        if (copyFile === undefined) {
+            delete process.env.CMS_COPY_FILE;
+        } else {
+            process.env.CMS_COPY_FILE = copyFile;
+        }
 
-    // A dynamic page is handed the cached read whatever its age, which the
-    // stub does too until the entry is expired.
-    headline = 'Read again';
-    t.mock.timers.tick(121_000);
-    assert.deepEqual((await loadSiteCopy()).home.hero.lines, ['Read again']);
-    assert.equal(fetchMock.mock.callCount(), 2);
-});
-
-test('renders that find the same old read wait on one read again', async (t) => {
-    t.mock.timers.enable({ apis: ['Date'] });
-
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () => answer(edited));
-
-    await loadSiteCopy();
-    t.mock.timers.tick(121_000);
-    await Promise.all([loadSiteCopy(), loadSiteCopy(), loadSiteCopy()]);
-    assert.equal(fetchMock.mock.callCount(), 2);
-});
-
-test('a build uses the cached read whatever its age', async (t) => {
-    t.mock.timers.enable({ apis: ['Date'] });
-
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () => answer(edited));
-
-    await loadSiteCopy();
-    t.mock.timers.tick(121_000);
-    process.env.NEXT_PHASE = 'phase-production-build';
-    t.after(() => delete process.env.NEXT_PHASE);
-    await loadSiteCopy();
-    assert.equal(fetchMock.mock.callCount(), 1);
+        Reflect.set(globalThis, key, held);
+    }
 });
 
 test('the CMS is off unless the project id is one Sanity could have issued', () => {
+    assert.deepEqual(cmsSetting({ SANITY_PROJECT_ID: 'abc123', CMS_COPY_FILE: 'copy.ndjson' }), {
+        sanity: { projectId: 'abc123', dataset: 'production' },
+    });
+    assert.equal(cmsSetting({ SANITY_PROJECT_ID: 'x.y', CMS_COPY_FILE: 'copy.ndjson' }), null);
+    assert.deepEqual(cmsSetting({ CMS_COPY_FILE: 'copy.ndjson' }), { file: 'copy.ndjson' });
+    assert.equal(cmsSetting({ CMS_COPY_FILE: ' ' }), null);
+
     assert.equal(cmsConfig({}), null);
     assert.equal(cmsConfig({ SANITY_PROJECT_ID: ' ' }), null);
     assert.equal(cmsConfig({ SANITY_PROJECT_ID: 'evil.example/x' }), null);
@@ -203,4 +115,18 @@ test('the CMS is off unless the project id is one Sanity could have issued', () 
     assert.ok(url.pathname.endsWith('/data/query/development'));
     assert.equal(url.searchParams.get('query'), '*[0]{a}');
     assert.equal(url.searchParams.get('perspective'), 'published');
+});
+
+test('a build starts from the snapshot, and a server from CMS_COPY_FILE before it', () => {
+    const snapshot = path.resolve('.cms-snapshot/copy.ndjson');
+    const copyFile = path.resolve('src/lib/cms/test/fixtures/copy.ndjson');
+
+    assert.equal(
+        startingFile({ NEXT_PHASE: 'phase-production-build', CMS_COPY_FILE: '/a.ndjson' }),
+        snapshot,
+    );
+    assert.equal(startingFile({ NODE_ENV: 'production', CMS_COPY_FILE: '/a.ndjson' }), '/a.ndjson');
+    assert.equal(startingFile({ NODE_ENV: 'production' }), snapshot);
+    assert.equal(startingFile({ NODE_ENV: 'development' }), copyFile);
+    assert.equal(startingFile({ CMS_COPY_FILE: ' ' }), copyFile);
 });

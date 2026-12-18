@@ -5,13 +5,26 @@ import { link, LIMITS, outward } from '../../src/lib/cms/content.ts';
 // The site's own predicates, so the Studio refuses exactly what the site
 // would replace with its default.
 export {
-    attributionLength,
+    assetOf,
+    COUNT_TOKEN,
+    countFault,
+    DATE_TOKEN,
     email,
+    HERO_PAGES,
+    heroRuleOf,
+    type ImageRule,
     isLibraryHref,
     LIMITS,
     link,
+    PARTNER_LOGO,
     path,
+    PUBLICATION_COVER,
+    policyListFault,
+    readImage,
+    SHARE_IMAGE,
     target,
+    textLength,
+    tokenFault,
 } from '../../src/lib/cms/content.ts';
 
 /** A validation for a string that holds a letter or a digit. Sanity's own

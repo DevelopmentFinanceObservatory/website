@@ -156,6 +156,8 @@ const CreateCanvas = () => {
     }, [reducedMotion]);
 
     return (
+        // The home hero's button leads to this id (HERO_ANCHORS in
+        // src/lib/cms/content.ts).
         <section
             ref={sectionRef}
             id="content"
@@ -169,7 +171,13 @@ const CreateCanvas = () => {
                 title="Work with AI agents on an interactive canvas to go from questions to insights without weeks of data processing."
                 className={styles.headingBlock}
             />
-            <div ref={boxRef} className={styles.canvas} data-reveal style={revealIndex(3)}>
+            <div
+                ref={boxRef}
+                className={styles.canvas}
+                data-reveal
+                data-visual-noise
+                style={revealIndex(3)}
+            >
                 <div className={styles.patternClip} aria-hidden="true">
                     <div className={styles.patternLayer}>
                         <GridPattern variant="dark" cell={cell} />

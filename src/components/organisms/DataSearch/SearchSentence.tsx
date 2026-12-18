@@ -69,7 +69,6 @@ import {
     type IdentityFacetBinding,
     isKnownPart,
     knownPart,
-    type DatasetOption,
     type MeasureAxisValue,
     type NoDataOption,
     type ParsedPart,
@@ -100,11 +99,14 @@ import {
     resolveTypedEdit,
 } from '@/lib/search/parsedEdit';
 import {
-    datasetOptionDetail,
-    datasetOptionGroups,
-    partDatasetOptions,
+    isPickable,
+    partSourceRows,
+    partSources,
     sourceMenuHasChoice,
-} from '@/lib/search/datasetOptions';
+    listsSources,
+    sourceRowGroups,
+    type SourceRow,
+} from '@/lib/search/sources';
 import { collapsedCandidatesNote } from '@/lib/search/resultNotes';
 import { foldReadings } from '@/lib/search/readings';
 import {
@@ -190,7 +192,7 @@ const refineParts = (parts: HydratedPart[]): RefinePart[] =>
                       index: part.index,
                       variableText: part.variableText,
                       spec: part.hydratedSpec,
-                      datasetOptions: partDatasetOptions(part.part),
+                      sourceRows: partSourceRows(part.part),
                   },
               ]
             : [],
@@ -460,6 +462,12 @@ type SearchSentenceProps = {
     // own doc in editors.tsx for why a part-level phase read would stall
     // a click during an edit post for nothing.
     baseStreamOpen: boolean;
+    // An edit post is in flight (useSearchRun's `editPostInFlight`). A source row posts its
+    // request as sent, so its pick waits for that response.
+    editPostInFlight: boolean;
+    // The run can post an edit (useSearchRun's `editable`). While it cannot, every token reads
+    // as plain text.
+    editable: boolean;
     onEditSlot: (
         partIndex: number,
         spec: PartSpec,
@@ -478,7 +486,7 @@ type SearchSentenceProps = {
     // on each part a pick switches (several for a shared unit token).
     onEditMeasure: (picks: readonly MeasurePick[]) => void;
     // A dataset option picked on one part: posts the option's own input.
-    onPickDatasetOption: (partIndex: number, option: DatasetOption) => void;
+    onPickDatasetOption: (partIndex: number, row: SourceRow) => void;
     // A facet axis bound or dropped on one part (the unit's currency and
     // price basis).
     onEditFacet: <A extends IdentityFacetAxis>(
@@ -514,6 +522,8 @@ type SearchSentenceHeadingProps = Pick<
     | 'entityOptionsBySpec'
     | 'placeOptionsBySpec'
     | 'baseStreamOpen'
+    | 'editPostInFlight'
+    | 'editable'
     | 'onEditSlot'
     | 'onEditEntity'
     | 'onEditWindow'
@@ -556,6 +566,7 @@ type SearchSentenceBodyProps = Pick<
     SearchSentenceProps,
     | 'parts'
     | 'optionsBySpec'
+    | 'editPostInFlight'
     | 'onEditSlot'
     | 'onEditEntity'
     | 'onEditFacet'
@@ -777,6 +788,8 @@ export const SearchSentenceHeading = ({
     entityOptionsBySpec,
     placeOptionsBySpec,
     baseStreamOpen,
+    editPostInFlight,
+    editable,
     onEditSlot,
     onEditEntity,
     onEditWindow,
@@ -1100,15 +1113,39 @@ export const SearchSentenceHeading = ({
             const sourceOptions = sourceSlotOptions(spec);
             const sourceSlotIndex = slots.findIndex((slot) => slot.key.axis === 'source');
 
-            const datasetOptions = partDatasetOptions(parts[partIndex]?.part);
+            const partRow = parts[partIndex]?.part;
+            // Rows from `sources` replace the menu built from the provenance facet options;
+            // those options fill the sentence's source slot. A part with no list keeps the
+            // facet menu, and the `dataset_options` rows.
+            const usesSources = listsSources(partRow);
+            const sourceRows = partSourceRows(partRow);
+            const optionRows = partSources(partRow) ? [] : sourceRows;
 
             if (
                 !sourceMenuHasChoice(
-                    sourceSlotIndex === -1 ? 0 : sourceOptions.length,
-                    datasetOptions,
+                    sourceSlotIndex === -1 || usesSources ? 0 : sourceOptions.length,
+                    usesSources ? sourceRows : optionRows,
                 )
             ) {
                 return aboutPanel(index, token, spec, variable);
+            }
+
+            if (usesSources) {
+                return (
+                    <SlotMenu
+                        key={index}
+                        {...panel(sourceMenuRefs(spec))}
+                        label={token.text}
+                        title="Select Data Source"
+                        ariaLabel={slotAriaLabel('Data source', token.text, variable)}
+                    >
+                        <SourceRows
+                            rows={sourceRows}
+                            onPick={(row) => onPickDatasetOption(partIndex, row)}
+                            waiting={editPostInFlight}
+                        />
+                    </SlotMenu>
+                );
             }
 
             const sourceBinding = slots[sourceSlotIndex]?.binding;
@@ -1179,12 +1216,13 @@ export const SearchSentenceHeading = ({
                             {sourceRow(option)}
                         </DropdownMenu.Item>
                     ))}
-                    {datasetOptions.length > 0 && (
+                    {optionRows.length > 0 && (
                         <div className={styles.measureGroup}>
                             <p className={styles.slotGroupTitle}>Other datasets</p>
-                            <DatasetOptionRows
-                                options={datasetOptions}
-                                onPick={(option) => onPickDatasetOption(partIndex, option)}
+                            <SourceRows
+                                rows={optionRows}
+                                onPick={(row) => onPickDatasetOption(partIndex, row)}
+                                waiting={editPostInFlight}
                             />
                         </div>
                     )}
@@ -1649,9 +1687,19 @@ export const SearchSentenceHeading = ({
         }
 
         if (token.axis === 'source') {
-            const sourceOptions = sourceSlotOptions(representative);
-            // Every part's options, a group per part: a pick re-asks that part.
-            const datasetGroups = datasetOptionGroups(parts, partCount);
+            // Every part's rows, a group per part: a pick re-asks that part. Where a part lists
+            // a `sources` list, its rows replace the shared menu built from the provenance
+            // facet options, which fill the sentence's source slot.
+            const sourceGroups = sourceRowGroups(parts, partCount);
+            const sharedSources = parts.some((part) => listsSources(part.part));
+            const sourceOptions = sharedSources ? [] : sourceSlotOptions(representative);
+
+            if (
+                sourceOptions.length === 0 &&
+                !sourceGroups.some((g) => sourceMenuHasChoice(0, g.rows))
+            ) {
+                return aboutPanel(index, token, representative);
+            }
             const sourceSlot =
                 (representative?.slots ?? []).find((slot) => slot.key.axis === 'source') ?? null;
             const boundDcid =
@@ -1704,12 +1752,13 @@ export const SearchSentenceHeading = ({
                             </DropdownMenu.Item>
                         );
                     })}
-                    {datasetGroups.map(({ partIndex, title, options }) => (
+                    {sourceGroups.map(({ partIndex, title, rows }) => (
                         <div key={partIndex} className={styles.measureGroup}>
                             <p className={styles.slotGroupTitle}>{title}</p>
-                            <DatasetOptionRows
-                                options={options}
-                                onPick={(option) => onPickDatasetOption(partIndex, option)}
+                            <SourceRows
+                                rows={rows}
+                                onPick={(row) => onPickDatasetOption(partIndex, row)}
+                                waiting={editPostInFlight}
                             />
                         </div>
                     ))}
@@ -1895,6 +1944,10 @@ export const SearchSentenceHeading = ({
                 return null;
             }
 
+            if (!editable) {
+                return <span key={index}>{token.text}</span>;
+            }
+
             return renderSharedToken(token, index);
         }
 
@@ -1946,7 +1999,7 @@ export const SearchSentenceHeading = ({
             // plan carries as its own slot token opens a menu of the options
             // that settle it; a part whose plan carries none opens one menu
             // over every wording on its what-token.
-            if (wirePart.status === 'no_data' && offersAmbiguousPicker(wirePart)) {
+            if (wirePart.status === 'no_data' && editable && offersAmbiguousPicker(wirePart)) {
                 const groups = entityChoiceGroups(wirePart.no_data);
                 const pick = (option: NoDataOption) => {
                     const posted = entityChoicePart(option);
@@ -2027,7 +2080,7 @@ export const SearchSentenceHeading = ({
             return null;
         }
 
-        if (!hydratedPart.hydratedSpec) {
+        if (!hydratedPart.hydratedSpec || !editable) {
             return <span key={index}>{token.text}</span>;
         }
 
@@ -2249,19 +2302,36 @@ export const SearchSentenceHeading = ({
     );
 };
 
-// The "Other datasets" rows of a source menu, and the body of Refine's dataset
-// entry: one row per option, its dataset's name over the measure and years. A
-// pick posts the option's input as it stands.
-const DatasetOptionRows = ({
-    options,
+// The rows of a source menu, and the body of Refine's dataset entry: one row per source, its
+// name over the measure, years and caveats. An offered row posts its request as the API built it.
+// The answer's own row is checked, and a greyed row is disabled with its reason as the detail.
+const SourceRows = ({
+    rows,
     onPick,
+    waiting,
 }: {
-    options: readonly DatasetOption[];
-    onPick: (option: DatasetOption) => void;
+    rows: readonly SourceRow[];
+    onPick: (row: SourceRow) => void;
+    // A post is in flight: rows that post as sent wait for its response.
+    waiting: boolean;
 }) =>
-    options.map((option) => (
-        <DropdownMenu.Item key={option.dataset.ref} asChild onSelect={() => onPick(option)}>
-            <OptionRow detail={datasetOptionDetail(option)}>{option.dataset.label}</OptionRow>
+    rows.map((row) => (
+        <DropdownMenu.Item
+            key={row.key}
+            asChild
+            disabled={row.status === 'greyed' || (waiting && !row.foldsEdits)}
+            onSelect={() => {
+                if (isPickable(row)) onPick(row);
+            }}
+        >
+            <OptionRow
+                checked={row.current}
+                pinned={row.current}
+                muted={row.status === 'greyed'}
+                detail={row.detail}
+            >
+                {row.label}
+            </OptionRow>
         </DropdownMenu.Item>
     ));
 
@@ -2275,10 +2345,12 @@ const RefineEntry = ({
     onEditEntity,
     onEditFacet,
     onPickDatasetOption,
+    waiting,
     open,
     onOpenChange,
 }: {
     item: RefineItem;
+    waiting: boolean;
     // Several definite parts: each name carries its part's variable text.
     several: boolean;
     onEditSlot: SearchSentenceProps['onEditSlot'];
@@ -2349,9 +2421,10 @@ const RefineEntry = ({
     if (item.kind === 'dataset') {
         return (
             <OptionSubmenu label={label} open={open} onOpenChange={onOpenChange}>
-                <DatasetOptionRows
-                    options={item.options}
-                    onPick={(option) => onPickDatasetOption(part.index, option)}
+                <SourceRows
+                    rows={item.rows}
+                    onPick={(row) => onPickDatasetOption(part.index, row)}
+                    waiting={waiting}
                 />
             </OptionSubmenu>
         );
@@ -2421,8 +2494,11 @@ const RefineMenu = ({
     onEditEntity,
     onEditFacet,
     onPickDatasetOption,
+    waiting,
 }: {
     items: RefineItem[];
+    // An edit post is in flight (`SearchSentenceProps.editPostInFlight`).
+    waiting: boolean;
     // Options may still stream in (SearchSentenceBody's optionsPending).
     pending: boolean;
     several: boolean;
@@ -2488,6 +2564,7 @@ const RefineMenu = ({
                                 onEditEntity={onEditEntity}
                                 onEditFacet={onEditFacet}
                                 onPickDatasetOption={onPickDatasetOption}
+                                waiting={waiting}
                                 {...entry(item.key)}
                             />
                         ))}
@@ -2506,6 +2583,7 @@ const RefineMenu = ({
 export const SearchSentenceBody = ({
     parts,
     optionsBySpec,
+    editPostInFlight,
     onEditSlot,
     onEditEntity,
     onEditFacet,
@@ -2572,6 +2650,7 @@ export const SearchSentenceBody = ({
                     onEditEntity={onEditEntity}
                     onEditFacet={onEditFacet}
                     onPickDatasetOption={onPickDatasetOption}
+                    waiting={editPostInFlight}
                 />
                 <Button variant="outline" onClick={onStartNew}>
                     Start New

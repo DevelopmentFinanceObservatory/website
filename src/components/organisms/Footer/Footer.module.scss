@@ -98,6 +98,10 @@
     flex: 1;
     flex-direction: column;
     justify-content: space-between;
+
+    // Lets the columns shrink to the room beside the CTA in place of
+    // running past the footer's edge, which hides what overflows.
+    min-width: 0;
 }
 
 .cta {
@@ -133,6 +137,12 @@
 
 .column {
     min-width: rem(100);
+
+    // Four groups of links up to the CMS's length shrink their columns
+    // below a label's width, and a phone's two columns share its width
+    // evenly, so a word longer than its column breaks.
+    overflow-wrap: anywhere;
+    hyphens: auto;
 }
 
 .columnTitle {
@@ -202,6 +212,34 @@
         &:hover {
             opacity: 0.7;
         }
+    }
+}
+
+// The funders' logos, each whole and at most 160 by 40. The reader sizes
+// each to fit PARTNER_LOGO's box (src/lib/cms/content.ts), three times this
+// one, so an SVG is drawn at that size and not at its file's own.
+.funders {
+    display: flex;
+    flex-wrap: wrap;
+    gap: rem(16) rem(32);
+    align-items: center;
+    margin: rem(24) 0 0;
+    padding: 0;
+    list-style: none;
+
+    a {
+        display: block;
+        transition: opacity 0.25s ease;
+
+        &:hover {
+            opacity: 0.7;
+        }
+    }
+
+    img {
+        display: block;
+        width: calc(var(--logo-width) * #{rem(1)} / 3);
+        height: calc(var(--logo-height) * #{rem(1)} / 3);
     }
 }
 

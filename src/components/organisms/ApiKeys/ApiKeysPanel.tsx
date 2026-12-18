@@ -13,7 +13,7 @@ import type { ApiKeysData, KeyIssued } from './state';
 import Button from '@/components/atoms/Button/Button';
 import UsageMeter from '@/components/atoms/UsageMeter/UsageMeter';
 import Modal from '@/components/molecules/Modal/Modal';
-import { docsHref } from '@/lib/docs/href';
+import { linkedDocsHref } from '@/lib/docs/nav';
 
 type ApiKeysPanelProps = {
     open: boolean;
@@ -183,7 +183,12 @@ const ApiKeysPanel = ({ open, onOpenChange }: ApiKeysPanelProps) => {
                             calls a minute on each of the API and the Datasets API, and{' '}
                             {data.quota.dailyLimit.toLocaleString('en-GB')} calls a day shared by
                             all your keys. See{' '}
-                            <Link className={styles.link} href={docsHref('build/api-keys')}>
+                            <Link
+                                className={styles.link}
+                                href={linkedDocsHref('build/keys-and-limits')}
+                                // Docs pages render per request (isDocsHref).
+                                prefetch={false}
+                            >
                                 how to use an API key
                             </Link>
                             .

@@ -18,7 +18,6 @@ import {
     NOINDEX_ROUTES,
     noindexHeaders,
 } from '../crawl.ts';
-import type { DocsPage } from '../docs/corpus.ts';
 import { pageOpenGraph, SITE_CARD, SITE_NAME } from '../site.ts';
 import { sitemapPaths } from '../sitemap.ts';
 
@@ -45,13 +44,10 @@ const robotsHeader = (path: string): string | undefined =>
         .flatMap((rule) => rule.headers)
         .find((header) => header.key === 'X-Robots-Tag')?.value;
 
-const docs: DocsPage[] = [
-    { id: 'index', title: 'Docs', path: '', kind: 'page', corpus_path: 'index.md' },
-    { id: 'pydeflate', title: 'pydeflate', path: 'tools/pydeflate', kind: 'external' },
-];
+const docsUrls = ['/docs', '/docs/tools/pydeflate'];
 
 const paths = sitemapPaths({
-    docs,
+    docsUrls,
     sourceIds: ['dc/d/WorldBank_IDS'],
     librarySlugs: ['health-oda'],
 });
@@ -129,7 +125,6 @@ test('crawlers may fetch the noindex routes and not the routes for programs', ()
         '/mcp',
         '/api/v1/datasets',
         '/codes/not_found',
-        '/openapi.json',
         '/s/abc/download',
         '/s/abc/download?part=2',
         '/s/abc/download/preparing',
@@ -137,6 +132,8 @@ test('crawlers may fetch the noindex routes and not the routes for programs', ()
         assert.equal(blocked(path), true, path);
     }
 
+    assert.equal(blocked('/openapi.json'), false);
+    assert.ok([[robots().rules].flat()[0]?.allow].flat().includes('/openapi.json'));
     assert.equal(robots().sitemap, 'https://developmentfinance.org/sitemap.xml');
 });
 
@@ -151,15 +148,17 @@ test('version links and search shares are unlisted, and every other render is li
 
 test('every render of /data is the Data page, robots-marked per URL', () => {
     const unlisted = { index: false, follow: false };
-    const data = dataPageMetadata({});
+    const seo = { title: 'Data page', description: 'Find data.' };
+    const data = dataPageMetadata({}, seo);
 
-    assert.equal(data.title, 'Data — DFO');
-    assert.ok(data.description);
+    assert.equal(data.title, 'Data page');
+    assert.equal(data.description, 'Find data.');
     assert.equal(data.openGraph?.title, 'Data');
+    assert.equal(data.openGraph?.description, 'Find data.');
     assert.equal(data.robots, undefined);
 
     for (const query of [{ share: 'bbbbbbbb' }, { spec: 'x', share: 'bbbbbbbb' }]) {
-        assert.deepEqual(dataPageMetadata(query), { ...data, robots: unlisted });
+        assert.deepEqual(dataPageMetadata(query, seo), { ...data, robots: unlisted });
     }
 });
 
@@ -173,7 +172,7 @@ test('the sitemap lists docs, About and source pages', () => {
 });
 
 test('the sitemap leaves the Library out while it is off', () => {
-    const off = sitemapPaths({ docs, sourceIds: [], librarySlugs: null });
+    const off = sitemapPaths({ docsUrls, sourceIds: [], librarySlugs: null });
 
     assert.deepEqual(
         off.filter((path) => path.startsWith('/library')),

@@ -20,6 +20,7 @@ import {
     type DatasetOptionsDocument,
     fetchDatasetOptions,
     mintDataset,
+    PIN_FAILED_NOTE,
     pinDownloadedVersion,
 } from '@/lib/search/searchClient';
 import { downloadFailureMessage } from '@/lib/search/downloadMessage';
@@ -145,6 +146,8 @@ export const useDatasetDownload = ({
     // rendered from, so a Details row shows it only for the same choices.
     const [fileSize, setFileSize] = useState<{ key: string; bytes: number } | null>(null);
     const [error, setError] = useState<string | null>(null);
+    // Set when the finished download's version pin failed.
+    const [pinNote, setPinNote] = useState<string | null>(null);
     // Rows written against the estimate, updated on every poll of an
     // over-budget mint that runs as a background operation (202). Null for
     // an ordinary synchronous download, which never calls onProgress.
@@ -219,6 +222,7 @@ export const useDatasetDownload = ({
             setDownloading(false);
             setProgress(null);
             setError(null);
+            setPinNote(null);
             setOptionsDocument(null);
             setOptionsPending(false);
         };
@@ -246,6 +250,7 @@ export const useDatasetDownload = ({
         downloadAbortRef.current = controller;
         setDownloading(true);
         setError(null);
+        setPinNote(null);
         setProgress(null);
 
         try {
@@ -315,11 +320,22 @@ export const useDatasetDownload = ({
             // version keeps that link opening, and its rows readable, past
             // the working tier's 30 days.
             if (typeof manifest?.content_version === 'string') {
-                pinDownloadedVersion({
-                    specId: manifest.definition?.spec_id ?? specId,
-                    contentVersion: manifest.content_version,
-                    definition: definition ?? null,
-                });
+                const outcome = await pinDownloadedVersion(
+                    {
+                        specId: manifest.definition?.spec_id ?? specId,
+                        contentVersion: manifest.content_version,
+                        definition: definition ?? null,
+                    },
+                    { signal: controller.signal },
+                );
+
+                if (controller.signal.aborted) {
+                    return;
+                }
+
+                if (outcome === 'failed') {
+                    setPinNote(PIN_FAILED_NOTE);
+                }
             }
 
             window.location.assign(artifactHref(artifact.url));
@@ -377,6 +393,7 @@ export const useDatasetDownload = ({
         downloading,
         progress,
         error,
+        pinNote,
         download,
         // The size of the file the current choices last produced, if known.
         fileBytes: fileSize?.key === renderingKey ? fileSize.bytes : null,

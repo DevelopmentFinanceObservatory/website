@@ -23,6 +23,11 @@ MAIL_SMTP  := "1025"       # Mailpit's SMTP port, SMTP_PORT in the env file
 MAIL_UI    := "8025"       # Mailpit's inbox, http://localhost:<MAIL_UI>
 GCP_ADC    := env_var("HOME") / ".config/gcloud/application_default_credentials.json"
 
+# The copy file the site's copy comes from while SANITY_PROJECT_ID is unset
+# (docs/development.md, "Editable copy from Sanity"). `build` snapshots it and `dev` starts
+# from it.
+export CMS_COPY_FILE := env_var_or_default("CMS_COPY_FILE", justfile_directory() / "src/lib/cms/test/fixtures/copy.ndjson")
+
 # Show available commands (default)
 _default:
     @just --list --unsorted
@@ -398,6 +403,19 @@ build:
 studio-replay: build
     pnpm test:studio-replay
 
+# Builds the db/ bundles the Cloud Run Jobs run, then loads each with no
+# environment and checks it names its first required setting
+# (scripts/check-bundles.sh).
+#
+# Build and smoke-test the db/ bundles
+bundles:
+    pnpm build:migrate
+    pnpm build:export-events
+    pnpm build:migrate-shares
+    pnpm build:check-library-shares
+    pnpm build:backfill-card-cites
+    scripts/check-bundles.sh
+
 # Checks vendor/developmentfinance-client.provenance.json against the commit
 # that vendored the tarball (see "API client package" in docs/development.md).
 #
@@ -405,17 +423,31 @@ studio-replay: build
 check-client-provenance:
     pnpm check:client-provenance
 
-# Everything ci.yml runs, in CI's order. Green here means green there.
-check: check-client-provenance lint typecheck test build studio-replay
+# Runs actionlint and zizmor at the versions ci.yml pins, over .github.
+# Needs Docker and uv.
+#
+# Lint the GitHub workflows
+workflow-lint:
+    docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+    uvx zizmor==1.33.1 --offline .github
+
+# ci.yml runs these as parallel jobs, and `just check` runs them one after
+# another. CI also serves the built site and checks the docs URLs, which
+# `just check` skips.
+#
+# Run the CI checks one after another
+check: check-client-provenance lint typecheck test build studio-replay bundles workflow-lint
 
 # ── Container ──────────────────────────────────────────
 
 # Build from the repo root — the Dockerfile requires it. The linux/amd64
-# image runs under emulation locally, so this is slow.
+# image runs under emulation locally, so this is slow. The image's copy comes
+# from the copy file.
 #
 # Build the Cloud Run image
 docker-build:
-    docker buildx build --platform linux/amd64 --provenance=false --load --tag {{IMAGE}} -f {{DOCKERFILE}} .
+    docker buildx build --platform linux/amd64 --provenance=false --load --tag {{IMAGE}} -f {{DOCKERFILE}} \
+        --build-arg CMS_COPY_FILE=src/lib/cms/test/fixtures/copy.ndjson .
 
 # Cloud Run's filesystem is a writable in-memory overlay, and next/image
 # writes optimized variants under .next/cache/images at request time, which
@@ -492,7 +524,8 @@ doctor:
     echo ""
     # ci.yml's pnpm/action-setup and deploy/Dockerfile both pin to package.json's
     # packageManager field, so a local mismatch is worth flagging on its own.
-    want=$(node -p "require('./package.json').packageManager.split('@')[1]")
+    # The field may carry a +sha512 hash after the version.
+    want=$(node -p "require('./package.json').packageManager.split('@')[1].split('+')[0]")
     have=$(pnpm --version 2>/dev/null || true)
     if [ "$have" = "$want" ]; then
         echo "  ok    pnpm $have matches package.json"

@@ -30,7 +30,7 @@ const address = (
         return 'Write a path of the site, such as /data/sources.';
     }
 
-    return inGroup || !isLibraryHref(href)
+    return inGroup || !isLibraryHref(href.trim())
         ? true
         : 'A link to the Library belongs in a group, where it shows only while the Library is open.';
 };
@@ -131,9 +131,9 @@ export const navigation = defineType({
                         }),
                         defineField({
                             name: 'docs',
-                            title: "List the documentation's sections",
+                            title: 'List the documentation',
                             description:
-                                'The links of this group then come from the documentation itself.',
+                                'The links of this group are then the areas of the documentation and its Connect page, which the website sets.',
                             type: 'boolean',
                             initialValue: false,
                         }),
@@ -160,11 +160,18 @@ export const navigation = defineType({
 
                                     // The header skips Library links, so a
                                     // header group needs another one.
+                                    // As the site reads a link: a contact
+                                    // link has no address, and an address is
+                                    // read trimmed.
                                     return !group.header ||
                                         all.some(
                                             (entry) =>
                                                 entry.header &&
-                                                !(entry.href && isLibraryHref(entry.href)),
+                                                (entry.kind === 'contact' ||
+                                                    !(
+                                                        entry.href &&
+                                                        isLibraryHref(entry.href.trim())
+                                                    )),
                                         )
                                         ? true
                                         : 'Mark one link to show in the header menu, or take the group out of the header.';

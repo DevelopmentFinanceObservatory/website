@@ -1,14 +1,15 @@
 /**
  * The problem documents the proxy answers with when it refuses a call
  * itself: a route it does not have (404), a spent allowance (429), an
- * upstream it cannot reach (502, 503), a bad API key (401). They are in the shape dfo-apis uses
- * for its own refusals (the docs corpus's dfo-apis/conventions.md, "Problem
- * details"): `application/problem+json` with the registry `code`, a
+ * upstream it cannot reach (502, 503), a bad API key (401). They are in
+ * the shape dfo-apis uses for its own refusals (the docs page
+ * /docs/api/conventions, "Problem details"): `application/problem+json` with the registry `code`, a
  * `trace_id` repeated in the `x-dfo-trace-id` header, and `retryable`. A
  * client such as the SDK branches on `code`, so a bare status or a body
  * without one reads as a refusal with no cause. Kept apart from the route so
  * `node --test` can load it.
  */
+import { linkedDocsHref } from '../docs/nav.ts';
 
 export const TITLES = {
     400: 'Bad Request',
@@ -182,7 +183,7 @@ export const rateLimitedProblem = (
 ): Response => limitedProblem(verdict, headers, scope);
 
 /** The docs page on API keys, which a cookieless refusal links. */
-export const API_KEYS_DOCS_PATH = '/docs/build/api-keys';
+export const API_KEYS_DOCS_PATH = linkedDocsHref('build/keys-and-limits');
 
 const count = new Intl.NumberFormat('en-GB');
 

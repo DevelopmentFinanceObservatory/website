@@ -34,6 +34,7 @@ import { useGridCell } from '@/hooks/useGridCell';
 import { type GridFill, useGridFills } from '@/hooks/useGridFills';
 import { useIsPhone } from '@/hooks/useMediaQuery';
 import { useReveal } from '@/hooks/useReveal';
+import type { StudioCopy } from '@/lib/cms/content';
 import type { SlotPin } from '@/lib/chat/apisShares';
 import { isHarnessCard, withUnheldShownCards } from '@/lib/chat/canvas';
 import { openedSave } from '@/lib/chat/fork';
@@ -92,7 +93,14 @@ const ARRIVAL_STATUS = 'Resolving the question';
 /** The Studio's stage: the landing, its stage-out, the workspace. */
 export type StudioMode = 'start' | 'leaving' | 'workspace';
 
+/** The Studio landing's copy from the CMS, without the pool of prompts,
+ *  which the page draws the visit's examples from. */
+export type StudioLandingCopy = Pick<StudioCopy, 'eyebrow' | 'title' | 'lead' | 'guestLimit'>;
+
 export type StudioProps = {
+    // The landing's copy and the guest wall's message (StudioLanding,
+    // GuestWall). A share shows neither and passes none.
+    copy?: StudioLandingCopy;
     // A public share (/s/<id>): the Studio opens straight on the stored
     // conversation, read-only, with no input, card actions, saving, way
     // back or account: logo, title, filters and the sheet. A `live`
@@ -169,6 +177,8 @@ export type StudioModel = {
     /** The props the page passed through to the layout. */
     shared: StudioProps['shared'];
     examples: readonly string[];
+    /** The landing's copy, null for a share, which has no landing. */
+    copy: StudioLandingCopy | null;
 
     /** A share: no input, no card actions, no saving. */
     readOnly: boolean;
@@ -335,6 +345,7 @@ export const useStudio = ({
     openId,
     guest = false,
     examples = [],
+    copy,
     variant = 'classic',
 }: StudioProps): StudioModel => {
     // A share keeps the cards its page showed that its harness never held,
@@ -1121,6 +1132,7 @@ export const useStudio = ({
         variant,
         shared,
         examples,
+        copy: copy ?? null,
         readOnly,
         account,
         solo,

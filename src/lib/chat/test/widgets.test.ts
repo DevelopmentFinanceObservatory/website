@@ -170,6 +170,8 @@ test('formatAxis writes a percentage with its sign, two decimals at most and no 
         [0.762, 'percentage', '0.76%'],
         [1_250, 'Percent', '1,250%'],
         [-1.5, 'Percent', '-1.5%'],
+        [0.3158, 'RelativeChange', '31.58%'],
+        [-0.05, 'RelativeChange', '-5%'],
         [5.333, 'US Dollar', '5.33'],
         [37_000, 'Percent of GDP', '37.0K'],
         [37_000, undefined, '37.0K'],
