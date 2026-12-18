@@ -86,9 +86,11 @@ export type Copies = {
 };
 
 /** Why a field fails: it is absent or blank, of another type or shape, past
- *  its length, holds more items than its place has room for, or holds an
- *  address or a combination the site does not show. */
-export type RefusalReason = 'missing' | 'malformed' | 'too-long' | 'too-many' | 'not-allowed';
+ *  its length, holds more items than its place has room for, holds an
+ *  address, a combination, or a kind of file the site does not show, or is
+ *  an image smaller than its box. */
+export type RefusalReason =
+    'missing' | 'malformed' | 'too-long' | 'too-many' | 'not-allowed' | 'too-small';
 
 /** The first field of a document that fails, as a path into the document
  *  such as `hero.lines[1]` or `groups[0].links[2].href`. */
@@ -133,6 +135,8 @@ export const LIMITS = {
     seoDescription: 300,
     attribution: 600,
     email: 120,
+    /** An image's alternative text. */
+    alt: 150,
     href: 2048,
 } as const;
 
@@ -301,6 +305,98 @@ export const attributionLength = (blocks: unknown): number =>
             0,
         );
 
+/**
+ * What an image field takes: the box the site draws it in, in pixels at the
+ * largest size the site draws it, whether an SVG may stand in for a raster
+ * image, and whether it carries alternative text. The image of a field
+ * without alternative text only decorates.
+ */
+export type ImageRule = { width: number; height: number; svg: boolean; alt: boolean };
+
+/** An image as a page draws it: its address on this site, the size of its
+ *  box, and its alternative text, empty for an image that only decorates. A
+ *  raster image arrives cut to the box, and an SVG as uploaded, for the page
+ *  to fit into the box. */
+export type SiteImage = { src: string; width: number; height: number; alt: string };
+
+/** The path the site serves Sanity's images from (src/app/cms-images), so a
+ *  page makes no request to Sanity's CDN. */
+export const IMAGE_PATH = '/cms-images';
+
+/** The raster formats an image field takes, as Sanity names them. */
+export const RASTER_FORMATS: readonly string[] = ['jpg', 'png', 'webp'];
+
+/** An uploaded image: its file on Sanity's CDN, its size, and its format. */
+export type Asset = { file: string; width: number; height: number; format: string };
+
+// Sanity names an image's file by its hash, its size, and its format.
+const ASSET_FILE = /^([A-Za-z0-9]+)-([1-9]\d{0,4})x([1-9]\d{0,4})\.([a-z0-9]+)$/;
+
+const assetOfFile = (file: string): Asset | null => {
+    const match = ASSET_FILE.exec(file);
+
+    return match
+        ? { file, width: Number(match[2]), height: Number(match[3]), format: match[4] ?? '' }
+        : null;
+};
+
+/** An uploaded image by its asset's id, such as `image-<hash>-1200x800-jpg`,
+ *  which holds its size and format, or null. */
+export const assetOf = (ref: unknown): Asset | null => {
+    const match = typeof ref === 'string' ? /^image-(.+)-([a-z0-9]+)$/.exec(ref) : null;
+
+    return match ? assetOfFile(`${match[1]}.${match[2]}`) : null;
+};
+
+/** A part of an image, in pixels from its top left corner. */
+type Rect = { x: number; y: number; width: number; height: number };
+
+/** The query that asks Sanity's CDN for `rect` of an image, `width` pixels
+ *  wide. */
+const rectQuery = ({ x, y, width, height }: Rect, scaled: number): string =>
+    `?rect=${x},${y},${width},${height}&w=${scaled}`;
+
+/**
+ * The address on Sanity's CDN that a file under IMAGE_PATH and its query
+ * stand for, or null for a query the readers would not write. A raster image
+ * asks for a part inside it, no wider than that part, and an SVG for the file
+ * as uploaded. Next hands a route the query encoded again, each comma as
+ * `%2C`, and that query must be the one the readers write.
+ */
+export const cdnImageUrl = (
+    file: string,
+    search: string,
+    { projectId, dataset }: { projectId: string; dataset: string },
+): string | null => {
+    const asset = assetOfFile(file);
+    const address = `https://cdn.sanity.io/images/${projectId}/${dataset}/${file}`;
+
+    if (asset?.format === 'svg') {
+        return search === '' ? address : null;
+    }
+
+    const query = search.replaceAll('%2C', ',');
+    const match = /^\?rect=(\d+),(\d+),(\d+),(\d+)&w=(\d+)$/.exec(query);
+
+    if (!asset || !RASTER_FORMATS.includes(asset.format) || !match) {
+        return null;
+    }
+
+    const [x = 0, y = 0, width = 0, height = 0, scaled = 0] = match.slice(1).map(Number);
+    const inside =
+        width >= 1 &&
+        height >= 1 &&
+        x + width <= asset.width &&
+        y + height <= asset.height &&
+        scaled >= 1 &&
+        scaled <= width;
+
+    // A number with a leading zero is another spelling of the same query.
+    return inside && query === rectQuery({ x, y, width, height }, scaled)
+        ? `${address}${query}`
+        : null;
+};
+
 // What a reader throws to refuse its document. readDocument catches it.
 class Refused extends Error {
     readonly refusal: Refusal;
@@ -410,6 +506,81 @@ const seo = (raw: unknown, field: string): Seo => {
     return {
         title: string(seo.title, `${field}.title`, LIMITS.seoTitle),
         description: string(seo.description, `${field}.description`, LIMITS.seoDescription),
+    };
+};
+
+const fraction = (value: unknown, field: string): number =>
+    typeof value === 'number' && value >= 0 && value <= 1 ? value : refuse(field, 'malformed');
+
+/**
+ * An image field: an upload of a format `rule` takes, its crop and hotspot,
+ * and its alternative text. The box is cut from the crop at the box's ratio,
+ * as large as the crop allows, and centred on the hotspot as far as the crop
+ * allows. A crop smaller than the box is refused, so the site never shows an
+ * image enlarged. Without a hotspot the box is centred on the crop.
+ */
+const image = (raw: unknown, field: string, rule: ImageRule): SiteImage => {
+    const value = fields(raw, field);
+    const asset =
+        assetOf(isRecord(value.asset) ? value.asset._ref : undefined) ??
+        refuse(`${field}.asset`, absent(value.asset) ? 'missing' : 'malformed');
+    const svg = asset.format === 'svg';
+
+    if (svg ? !rule.svg : !RASTER_FORMATS.includes(asset.format)) {
+        refuse(`${field}.asset`, 'not-allowed');
+    }
+
+    const alt = (): string => (rule.alt ? string(value.alt, `${field}.alt`, LIMITS.alt) : '');
+    const box = { width: rule.width, height: rule.height };
+
+    // Sanity serves an SVG as uploaded, whatever the query.
+    if (svg) {
+        return { src: `${IMAGE_PATH}/${asset.file}`, ...box, alt: alt() };
+    }
+
+    const crop: Record<string, unknown> = absent(value.crop)
+        ? {}
+        : fields(value.crop, `${field}.crop`);
+    const side = (name: string): number =>
+        absent(crop[name]) ? 0 : fraction(crop[name], `${field}.crop`);
+    const left = Math.round(side('left') * asset.width);
+    const top = Math.round(side('top') * asset.height);
+    const cropWidth = asset.width - left - Math.round(side('right') * asset.width);
+    const cropHeight = asset.height - top - Math.round(side('bottom') * asset.height);
+
+    if (cropWidth < 1 || cropHeight < 1) {
+        refuse(`${field}.crop`, 'malformed');
+    }
+
+    const hotspot = absent(value.hotspot) ? null : fields(value.hotspot, `${field}.hotspot`);
+    const centreX = hotspot
+        ? fraction(hotspot.x, `${field}.hotspot`) * asset.width
+        : left + cropWidth / 2;
+    const centreY = hotspot
+        ? fraction(hotspot.y, `${field}.hotspot`) * asset.height
+        : top + cropHeight / 2;
+
+    if (cropWidth < rule.width || cropHeight < rule.height) {
+        const whole = asset.width >= rule.width && asset.height >= rule.height;
+
+        refuse(whole ? `${field}.crop` : `${field}.asset`, 'too-small');
+    }
+
+    const ratio = rule.width / rule.height;
+    const width = Math.min(cropWidth, Math.round(cropHeight * ratio));
+    const height = Math.min(cropHeight, Math.round(cropWidth / ratio));
+    const clamp = (at: number, from: number, to: number) => Math.min(Math.max(at, from), to);
+    const rect = {
+        x: clamp(Math.round(centreX - width / 2), left, left + cropWidth - width),
+        y: clamp(Math.round(centreY - height / 2), top, top + cropHeight - height),
+        width,
+        height,
+    };
+
+    return {
+        src: `${IMAGE_PATH}/${asset.file}${rectQuery(rect, rule.width)}`,
+        ...box,
+        alt: alt(),
     };
 };
 
@@ -556,10 +727,9 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
     }),
 };
 
-/** A document's copy, or the refusal of the whole document. */
-export const readDocument = <Id extends DocumentId>(id: Id, raw: unknown): Read<Copies[Id]> => {
+const attempt = <T>(read: () => T): Read<T> => {
     try {
-        return { ok: true, copy: READERS[id](fields(raw, 'document')) };
+        return { ok: true, copy: read() };
     } catch (error) {
         if (error instanceof Refused) {
             return { ok: false, refusal: error.refusal };
@@ -568,6 +738,16 @@ export const readDocument = <Id extends DocumentId>(id: Id, raw: unknown): Read<
         throw error;
     }
 };
+
+/** A document's copy, or the refusal of the whole document. */
+export const readDocument = <Id extends DocumentId>(id: Id, raw: unknown): Read<Copies[Id]> =>
+    attempt(() => READERS[id](fields(raw, 'document')));
+
+/** An image field's value as its reader reads it, for the Studio's
+ *  validation. A refusal names the part that fails under `image`, such as
+ *  `image.crop`. */
+export const readImage = (raw: unknown, rule: ImageRule): Read<SiteImage> =>
+    attempt(() => image(raw, 'image', rule));
 
 /** The documents of a copy file, one JSON document per line, as `sanity
  *  dataset import` reads them. */

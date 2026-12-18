@@ -5,12 +5,16 @@ import { link, LIMITS, outward } from '../../src/lib/cms/content.ts';
 // The site's own predicates, so the Studio refuses exactly what the site
 // would replace with its default.
 export {
+    assetOf,
     attributionLength,
     email,
+    type ImageRule,
     isLibraryHref,
     LIMITS,
     link,
     path,
+    RASTER_FORMATS,
+    readImage,
     target,
 } from '../../src/lib/cms/content.ts';
 

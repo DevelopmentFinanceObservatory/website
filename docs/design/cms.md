@@ -185,7 +185,7 @@ The spike has no image field, because the home page shows no image an editor wou
 
 The site's only editorial images are the two publication covers on `/about/publications`, which are files in `public/`, so the `publication` type in [Content model][] carries the first image field. The case images follow when their section returns.
 
-An image field is drawn in a box of a fixed ratio. The editor marks a hotspot in the Studio, and the site asks Sanity for the image cut to the box around that hotspot, so an upload of another ratio is cropped and the layout does not move. The Studio refuses an image smaller than the box. Sanity serves an SVG as uploaded, so the crop applies to raster uploads, and the site fits an SVG cover into its box itself. Where the image is served from is under [Settled by Ode][].
+An image field is drawn in a box of a fixed ratio. The editor crops the upload and marks a hotspot in the Studio, and the site asks Sanity for the largest part of the crop at the box's ratio, centred on the hotspot, so an upload of another ratio is cut to fit and the layout does not move. A field takes JPEG, PNG, and WebP, and SVG where it allows one. The Studio and the site refuse an image that is missing, of a format the field does not take, or smaller than the box before or after its crop, so the site never shows an image enlarged. Sanity serves an SVG as uploaded, so the crop applies to raster uploads, and the site fits an SVG cover into its box itself. Where the image is served from is under [Settled by Ode][].
 
 ## Requests to ONE Data
 
@@ -211,7 +211,7 @@ These are choices and risks Ode owns. Each states what is proposed and how it is
 - **Interface microcopy.** On the Studio, Library, Data, Sources, and Roadmap pages, the headings, introductions, and explanatory text are in Sanity. Placeholders, empty states, the labels of the tools' controls, and error messages stay in code. They change with the behaviour they describe, so they are outside the CMS.
 - **History.** Growth keeps 90 days of a document's history, and the Studio restores a version from it. That is enough for copy. A policy page carries its own last-updated date.
 - **Languages.** The site is English only, and so is the schema. A second language adds a language to each document's id, a filter to the query, and one document per language. A rough estimate is three to five days of CMS work, with no rework of what is built, so shaping the schema for it ahead of time saves little. The site's routes and layout for a second language are the larger job.
-- **Where images are served from.** Sanity serves images from `cdn.sanity.io`, and a domain of the customer's own is an Enterprise add-on. A page that links there makes the visitor's browser call a third party, which the copy never does. The proposal is that the site fetches each image on the server and serves it from its own address. The first image field settles the means, a route of the site or Next's image optimiser, and is checked by a page load that makes no request to `cdn.sanity.io`.
+- **Where images are served from.** Sanity serves images from `cdn.sanity.io`, and a domain of the customer's own is an Enterprise add-on. A page that links there makes the visitor's browser call a third party, which the copy never does. A route of the site, `/cms-images/<file>`, fetches each image from Sanity's CDN and serves it from the site's own address. Sanity's CDN cuts and scales the image, so the site's servers do no image work, and the route serves SVG covers as well, which Next's image optimiser refuses. It serves the project and dataset the site reads, and an image only as the readers ask for one, a part of a raster image no wider than that part or an SVG as uploaded. The datasets are public, so the same images are open on Sanity's CDN, and the route exposes nothing more. An address names its image's hash and its cut, so each answer may be kept for a year, by Cloudflare and by the browser. An SVG is served with a policy that runs no script. A page load that makes no request to `cdn.sanity.io` checks it ([Test plan][]).
 - **Legal links.** An editor can change and remove the links in the footer's bottom row, the link to the privacy policy included, down to one link. A link that must always show moves into the component, as "Privacy settings" is.
 - **The Sanity project's settings.** Sanity has no first-party Terraform provider. A checked-in script creates the CORS origins through Sanity's API, run by an Administrator ([Settings and secrets][]).
 
@@ -271,6 +271,7 @@ The code:
 | CI and local copy          | The defaults in `content.ts`                                   | `CMS_COPY_FILE`, the copy file in the repository                                                 |
 | Seeding a dataset          | `scripts/cms-seed.ts` prints the defaults                      | `sanity dataset import` of the copy file                                                         |
 | Status                     | None                                                           | `GET /api/cms/copy`                                                                              |
+| Images                     | None                                                           | Image fields cut to their box around the hotspot, served from the site's address (`/cms-images`) |
 | Preview                    | None                                                           | Draft mode and the Presentation tool                                                             |
 
 `content.ts` keeps the limits, the address checks, and the readers, which refuse a document in place of falling back.
@@ -300,16 +301,18 @@ The bounds follow from the two 60-second periods, one for the copy and one for t
 
 ### When a read fails or a check refuses
 
-| Situation                                                   | What the visitor sees                                                                                    |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| No project id, and an image built from the copy file        | The copy file's copy. No request is made.                                                                |
-| No project id, no copy file, and no snapshot                | Nothing. `next build` fails, and a server refuses to start.                                              |
-| Sanity does not answer, or answers an error, at startup     | The snapshot in the image, until a read succeeds. With no answer, the instance starts 8 seconds later.   |
-| Sanity does not answer, or answers an error, later          | The last copy the instance read. The next render after 60 seconds starts another read.                   |
-| A document is missing, or a field is missing or malformed   | That document's last version that passed. `cms_copy_refused` names the field.                            |
-| A field is past its limit, or an address is not allowed     | That document's last version that passed. `cms_copy_refused` names the field.                            |
-| More than two groups are marked for the header              | The first two that hold a link the header shows appear in the header, and the others in the footer only. |
-| Sanity does not answer, or refuses a document, in the build | The build fails.                                                                                         |
+| Situation                                                                         | What the visitor sees                                                                                                |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| No project id, and an image built from the copy file                              | The copy file's copy, without its images, since `/cms-images` has no project to fetch them from. No request is made. |
+| No project id, no copy file, and no snapshot                                      | Nothing. `next build` fails, and a server refuses to start.                                                          |
+| Sanity does not answer, or answers an error, at startup                           | The snapshot in the image, until a read succeeds. With no answer, the instance starts 8 seconds later.               |
+| Sanity does not answer, or answers an error, later                                | The last copy the instance read. The next render after 60 seconds starts another read.                               |
+| A document is missing, or a field is missing or malformed                         | That document's last version that passed. `cms_copy_refused` names the field.                                        |
+| A field is past its limit, or an address is not allowed                           | That document's last version that passed. `cms_copy_refused` names the field.                                        |
+| An image is missing, of a format its field does not take, or smaller than its box | That document's last version that passed. `cms_copy_refused` names the field.                                        |
+| Sanity's CDN does not answer for an image                                         | The page with the image's alternative text in its place. `/cms-images` answers 502.                                  |
+| More than two groups are marked for the header                                    | The first two that hold a link the header shows appear in the header, and the others in the footer only.             |
+| Sanity does not answer, or refuses a document, in the build                       | The build fails.                                                                                                     |
 
 A read that fails logs one `cms_copy_read_failed` line at WARNING. An address that is not allowed is one that is not an `https` address or a path of the site, a hero button that leads away from the site, or a link to the Library outside a menu group.
 
