@@ -437,3 +437,89 @@ test('a read that puts no document live leaves the source as the copy started', 
         ['homePage', 'navigation', 'siteSettings'],
     );
 });
+
+/** A funder's document at revision `rev`. */
+const funder = (id: string, rev: string, fields: Record<string, unknown> = {}): Doc => ({
+    _id: id,
+    _type: 'partner',
+    _rev: rev,
+    name: id,
+    logo: {
+        _type: 'image',
+        asset: { _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-960x240-png' },
+    },
+    href: 'https://funder.example.org/',
+    order: 1,
+    ...fields,
+});
+
+test('the funders come and go with the answer, each refused on its own', async () => {
+    let documents: Doc[] = [...published('r1', 'Headline'), funder('a', 'a1'), funder('b', 'b1')];
+    const { copy, tick, lines } = setup(async () => answer(documents));
+    const funders = () =>
+        copy
+            .current()
+            .partner.map(({ key, name }) => `${key}:${name}`)
+            .sort();
+
+    await copy.read();
+    assert.deepEqual(funders(), ['a:a', 'b:b']);
+
+    // `a` is refused and keeps its last version, the new `c` is refused and
+    // stays off, and `b`, deleted, leaves.
+    documents = [
+        ...published('r1', 'Headline'),
+        funder('a', 'a2', { name: 'A edited', href: 'http://funder.example.org/' }),
+        funder('c', 'c1', { order: undefined }),
+    ];
+    tick(READ_INTERVAL_MS);
+    await copy.read();
+
+    assert.deepEqual(funders(), ['a:a']);
+    assert.deepEqual(
+        copy.status().refused.map(({ document, rev, field }) => [document, rev, field]),
+        [
+            ['a', 'a2', 'href'],
+            ['c', 'c1', 'order'],
+        ],
+    );
+    assert.deepEqual(
+        lines
+            .filter(({ message }) => message === 'cms_copy_refused')
+            .map(({ document, live_rev }) => [document, live_rev]),
+        [
+            ['a', 'a1'],
+            ['c', null],
+        ],
+    );
+    assert.deepEqual(
+        lines.filter(({ message }) => message === 'cms_copy_loaded').at(-1)?.documents,
+        ['b'],
+    );
+
+    documents = [...published('r1', 'Headline'), funder('a', 'a3', { name: 'A fixed' })];
+    tick(READ_INTERVAL_MS);
+    await copy.read();
+    assert.deepEqual(funders(), ['a:A fixed']);
+    assert.deepEqual(copy.status().refused, []);
+});
+
+test('the copy starts with the funders it is given, and a refused one stops it', () => {
+    const start = (documents: unknown[]) =>
+        createCmsCopy({ documents, startedFrom: 'file', sanity: null });
+
+    assert.deepEqual(
+        start([...FILE, funder('a', 'a1')])
+            .current()
+            .partner.map(({ key }) => key),
+        ['a'],
+    );
+    assert.throws(
+        () => start([...FILE, funder('a', 'a1', { logo: undefined })]),
+        (error: Error) => {
+            assert.deepEqual(error.cause, { document: 'a', field: 'logo', reason: 'missing' });
+
+            return true;
+        },
+    );
+});

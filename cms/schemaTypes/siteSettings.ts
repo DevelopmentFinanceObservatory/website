@@ -1,6 +1,7 @@
 import { defineArrayMember, defineField, defineType } from 'sanity';
 
-import { attributionLength, email, filled, LIMITS, websiteNotLibrary } from './limits';
+import { imageField } from './image';
+import { attributionLength, email, filled, LIMITS, SHARE_IMAGE, websiteNotLibrary } from './limits';
 
 export const siteSettings = defineType({
     name: 'siteSettings',
@@ -95,6 +96,14 @@ export const siteSettings = defineType({
                 'The title of every page that sets no title of its own, and the description of every page that sets no description of its own. The home page sets both.',
             type: 'seo',
             validation: (rule) => rule.required(),
+        }),
+        imageField({
+            name: 'shareImage',
+            title: 'Default share image',
+            description:
+                'The picture a link to the site shows in Slack, LinkedIn, X, and the like, on every page without its own. Without one, links show the card the site draws, with the DFO mark and its name. A service can keep an image it has fetched for days.',
+            rule: SHARE_IMAGE,
+            optional: true,
         }),
     ],
     preview: { prepare: () => ({ title: 'Site settings' }) },

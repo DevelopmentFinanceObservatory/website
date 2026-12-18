@@ -1,17 +1,32 @@
 import { defineField } from 'sanity';
 
-import { assetOf, filled, type ImageRule, LIMITS, RASTER_FORMATS, readImage } from './limits';
+import { assetOf, filled, type ImageRule, LIMITS, readImage } from './limits';
 
-const MEDIA_TYPES: Record<string, string> = {
-    jpg: 'image/jpeg',
-    png: 'image/png',
-    webp: 'image/webp',
-    svg: 'image/svg+xml',
+const FORMATS: Record<string, { name: string; media: string }> = {
+    jpg: { name: 'JPEG', media: 'image/jpeg' },
+    png: { name: 'PNG', media: 'image/png' },
+    webp: { name: 'WebP', media: 'image/webp' },
+    svg: { name: 'SVG', media: 'image/svg+xml' },
 };
+
+/** The formats `rule` takes, by name, such as "JPEG, PNG, or WebP". */
+const named = (rule: ImageRule): string => {
+    const names = rule.formats.map((format) => FORMATS[format]?.name ?? format);
+
+    return names.length < 3
+        ? names.join(' or ')
+        : `${names.slice(0, -1).join(', ')}, or ${names.at(-1)}`;
+};
+
+/** The smallest raster upload `rule` takes, in words. */
+const smallest = (rule: ImageRule): string =>
+    rule.fit === 'cover'
+        ? `at least ${rule.width} × ${rule.height} pixels`
+        : `at least ${rule.width} pixels wide or ${rule.height} pixels high`;
 
 /** What the Studio says about an image the site's reader refuses. A missing
  *  alternative text is left to its own field. */
-const problem = (value: unknown, rule: ImageRule, formats: string): true | string => {
+const problem = (value: unknown, rule: ImageRule): true | string => {
     const read = readImage(value, rule);
 
     if (read.ok || read.refusal.field === 'image.alt') {
@@ -20,17 +35,16 @@ const problem = (value: unknown, rule: ImageRule, formats: string): true | strin
 
     const { field, reason } = read.refusal;
     const asset = assetOf((value as { asset?: { _ref?: unknown } } | undefined)?.asset?._ref);
-    const box = `${rule.width} × ${rule.height} pixels`;
 
     switch (reason) {
         case 'missing':
             return 'Upload an image.';
         case 'not-allowed':
-            return `This place takes ${formats}.`;
+            return `This place takes ${named(rule)}.`;
         case 'too-small':
             return field === 'image.crop'
-                ? `The crop leaves less than ${box}. Crop less, or upload a larger image.`
-                : `The image is ${asset?.width} × ${asset?.height} pixels, and this place needs at least ${box}.`;
+                ? `The crop leaves less than this place needs, ${smallest(rule)}. Crop less, or upload a larger image.`
+                : `The image is ${asset?.width} × ${asset?.height} pixels, and this place needs ${smallest(rule)}.`;
         default:
             return 'The image cannot be read. Upload it again.';
     }
@@ -39,38 +53,44 @@ const problem = (value: unknown, rule: ImageRule, formats: string): true | strin
 /**
  * An image field drawn in the box `rule` names. The editor crops the upload
  * and marks its hotspot, and the site cuts the box out of the crop around the
- * hotspot. The validation is the site's own reader (`readImage`), so the
- * Studio refuses what the site would.
+ * hotspot, or for a `contain` image shows the whole crop. The validation is the site's
+ * own reader (`readImage`), so the Studio refuses what the site would. A
+ * field the site may show without its image is `optional`.
  */
 export const imageField = ({
     name,
     title,
     description,
     rule,
+    optional = false,
 }: {
     name: string;
     title: string;
     description?: string;
     rule: ImageRule;
+    optional?: boolean;
 }) => {
-    const formats = [...RASTER_FORMATS, ...(rule.svg ? ['svg'] : [])];
-    const named = rule.svg ? 'JPEG, PNG, WebP, or SVG' : 'JPEG, PNG, or WebP';
+    const raster = rule.formats.some((format) => format !== 'svg');
+    const sizes = raster
+        ? `${named(rule)}, ${rule.formats.includes('svg') ? 'a raster image ' : ''}${smallest(rule)}.`
+        : `${named(rule)}.`;
+    const crop = [
+        rule.fit === 'cover'
+            ? 'Mark the hotspot on what must stay in view.'
+            : 'The image shows whole, so the hotspot does nothing. Crop away any margin.',
+        rule.formats.includes('svg') ? 'An SVG shows whole, without its crop.' : '',
+    ].join(' ');
 
     return defineField({
         name,
         title,
-        description: [
-            description,
-            rule.svg
-                ? `JPEG, PNG, or WebP of at least ${rule.width} × ${rule.height} pixels, or SVG. Mark the hotspot on what must stay in view. An SVG is shown whole, without its crop.`
-                : `${named}, at least ${rule.width} × ${rule.height} pixels. Mark the hotspot on what must stay in view.`,
-        ]
-            .filter(Boolean)
-            .join(' '),
+        description: [description, sizes, crop].filter(Boolean).join(' '),
         type: 'image',
         options: {
+            // Sanity's crop comes with the hotspot. A `contain` image uses
+            // the crop alone.
             hotspot: true,
-            accept: formats.map((format) => MEDIA_TYPES[format]).join(','),
+            accept: rule.formats.map((format) => FORMATS[format]?.media).join(','),
         },
         fields: rule.alt
             ? [
@@ -84,6 +104,8 @@ export const imageField = ({
               ]
             : [],
         validation: (image) =>
-            image.required().custom((value) => (value ? problem(value, rule, named) : true)),
+            (optional ? image : image.required()).custom((value) =>
+                value ? problem(value, rule) : true,
+            ),
     });
 };

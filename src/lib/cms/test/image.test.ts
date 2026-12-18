@@ -17,7 +17,21 @@ import {
 
 const HASH = 'f1d2d2f924e986ac86fdf7b36c94bcdf32beec15';
 const SANITY = { projectId: 'abc123', dataset: 'development' };
-const SQUARE: ImageRule = { width: 500, height: 500, svg: false, alt: false };
+const SQUARE: ImageRule = {
+    width: 500,
+    height: 500,
+    formats: ['jpg', 'png', 'webp'],
+    alt: false,
+    fit: 'cover',
+};
+const WIDE: ImageRule = { ...SQUARE, width: 1200, height: 630 };
+const LOGO: ImageRule = {
+    width: 480,
+    height: 120,
+    formats: ['png', 'svg'],
+    alt: false,
+    fit: 'contain',
+};
 
 const upload = (size: string, format = 'jpg', fields: Record<string, unknown> = {}) => ({
     _type: 'image',
@@ -72,7 +86,7 @@ test('a raster image is cut to the box, as large as the crop allows, around the 
         'rect=300,200,600,600&w=500',
     );
 
-    const wide: ImageRule = { width: 1200, height: 630, svg: false, alt: false };
+    const wide = WIDE;
 
     assert.equal(
         srcOf(upload('1500x1500'), wide),
@@ -90,7 +104,7 @@ test('a raster image is cut to the box, as large as the crop allows, around the 
 });
 
 test('an SVG is served as uploaded where the field takes one', () => {
-    const rule = { ...SQUARE, svg: true };
+    const rule = { ...SQUARE, formats: [...SQUARE.formats, 'svg'] };
 
     assert.equal(srcOf(upload('100x140', 'svg'), rule), `${IMAGE_PATH}/${HASH}-100x140.svg`);
     assert.deepEqual(refusalOf(upload('100x140', 'svg')), {
@@ -170,8 +184,9 @@ test('an image that is missing, of the wrong type, too small, or malformed is re
 test('the image route serves every address a reader writes, from the CDN', () => {
     for (const [size, format, fields, rule] of [
         ['2000x1000', 'jpg', { hotspot: { x: 0.95, y: 0.5 } }, SQUARE],
-        ['1500x1500', 'webp', {}, { width: 1200, height: 630, svg: false, alt: false }],
-        ['100x140', 'svg', {}, { ...SQUARE, svg: true }],
+        ['1500x1500', 'webp', {}, WIDE],
+        ['100x140', 'svg', {}, { ...SQUARE, formats: ['svg'] }],
+        ['2000x300', 'png', { crop: { left: 0.1, right: 0.1, top: 0, bottom: 0 } }, LOGO],
     ] as const) {
         const src = srcOf(upload(size, format, fields), rule);
         const [path = '', query = ''] = src.split('?');
@@ -226,4 +241,43 @@ test('the image route reads the query as Next hands it, with each comma encoded'
         cdnImageUrl(`${HASH}-1000x800.jpg`, '?rect=0%2C0%2C800%2C800%26w%3D500', SANITY),
         null,
     );
+});
+
+test('a logo shows whole, its crop scaled to fit the box, and is never enlarged', () => {
+    const read = (value: unknown) => readImage(value, LOGO);
+
+    assert.deepEqual(read(upload('2000x300', 'png', { crop: { left: 0.1, right: 0.1 } })), {
+        ok: true,
+        copy: {
+            src: `${IMAGE_PATH}/${HASH}-2000x300.png?rect=200,0,1600,300&w=480`,
+            width: 480,
+            height: 90,
+            alt: '',
+        },
+    });
+    // Wide enough fills the box's width, whatever its height.
+    assert.equal(
+        srcOf(upload('600x60', 'png'), LOGO),
+        `${IMAGE_PATH}/${HASH}-600x60.png?rect=0,0,600,60&w=480`,
+    );
+    // An SVG scales to the box, as uploaded.
+    assert.deepEqual(read(upload('100x140', 'svg')), {
+        ok: true,
+        copy: { src: `${IMAGE_PATH}/${HASH}-100x140.svg`, width: 86, height: 120, alt: '' },
+    });
+    assert.deepEqual(refusalOf(upload('300x100', 'png'), LOGO), {
+        field: 'image.asset',
+        reason: 'too-small',
+    });
+    assert.deepEqual(
+        refusalOf(
+            upload('600x200', 'png', { crop: { left: 0.3, right: 0.3, top: 0.3, bottom: 0.3 } }),
+            LOGO,
+        ),
+        { field: 'image.crop', reason: 'too-small' },
+    );
+    assert.deepEqual(refusalOf(upload('600x200', 'jpg'), LOGO), {
+        field: 'image.asset',
+        reason: 'not-allowed',
+    });
 });

@@ -22,7 +22,7 @@ import path from 'node:path';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants.js';
 import { cache } from 'react';
 
-import { documentsOf, type SiteCopy, siteCopyOf } from './content.ts';
+import { cdnImageUrl, documentsOf, IMAGE_PATH, type SiteCopy, siteCopyOf } from './content.ts';
 import { type CmsCopy, type CmsCopyStatus, createCmsCopy } from './copy.ts';
 import { copyStatus } from './copyStatus.ts';
 import { cmsConfig, COPY_FILE, SNAPSHOT_FILE, startingFile } from './setting.ts';
@@ -74,3 +74,48 @@ export const cmsCopyStatus = (): Promise<CmsCopyStatus> => copyStatus(cmsCopy())
  * and the page of one render share a single copy.
  */
 export const loadSiteCopy = cache((): SiteCopy => siteCopyOf(cmsCopy().current()));
+
+// How long Sanity's CDN has to answer with the whole share image.
+const SHARE_IMAGE_TIMEOUT_MS = 5_000;
+
+/**
+ * The site settings' share image as a PNG from Sanity's CDN, at the link
+ * preview's size, or null without one, without a project, or when the CDN
+ * does not answer with a PNG in time. A link preview is fetched by the
+ * service that shows it, not by a visitor's browser, so the server asks
+ * Sanity's CDN itself, for src/app/opengraph-image.tsx.
+ */
+export const loadShareImage = async (): Promise<ArrayBuffer | null> => {
+    const image = cmsCopy().current().siteSettings.shareImage;
+    const sanity = cmsConfig();
+    const [file = '', query = ''] = image?.src.slice(`${IMAGE_PATH}/`.length).split('?') ?? [];
+    const address = sanity && image && cdnImageUrl(file, query && `?${query}`, sanity);
+
+    if (!address) {
+        return null;
+    }
+
+    try {
+        const answer = await fetch(`${address}&fm=png`, {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(SHARE_IMAGE_TIMEOUT_MS),
+        });
+
+        if (answer.ok && answer.headers.get('content-type') === 'image/png') {
+            return await answer.arrayBuffer();
+        }
+
+        await answer.body?.cancel();
+        throw new Error(`Sanity's CDN answered HTTP ${answer.status}`);
+    } catch (error) {
+        console.warn(
+            JSON.stringify({
+                severity: 'WARNING',
+                message: 'cms_share_image_failed',
+                reason: error instanceof Error ? error.message : String(error),
+            }),
+        );
+
+        return null;
+    }
+};

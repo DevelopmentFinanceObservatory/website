@@ -39,3 +39,36 @@ test('no snapshot without a setting, a good answer, and every document passing',
     await assert.rejects(snapshotOf(SANITY, answering(200, { result: FILE.slice(1) })));
     await assert.rejects(snapshotOf(SANITY, answering(200, { result: refused })));
 });
+
+test('a snapshot holds every funder that passes, and leaves out and logs a refused one', async () => {
+    const funder = (fields: Record<string, unknown> = {}) => ({
+        _id: 'partner-a',
+        _type: 'partner',
+        name: 'A',
+        logo: {
+            _type: 'image',
+            asset: { _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-960x240-png' },
+        },
+        href: 'https://a.example.org/',
+        order: 1,
+        ...fields,
+    });
+
+    assert.deepEqual(
+        documentsOf(await snapshotOf(SANITY, answering(200, { result: [...FILE, funder()] }))),
+        [...FILE, funder()],
+    );
+    const warned: string[] = [];
+
+    assert.deepEqual(
+        documentsOf(
+            await snapshotOf(
+                SANITY,
+                answering(200, { result: [...FILE, funder({ name: '' })] }),
+                (line) => warned.push(line),
+            ),
+        ),
+        FILE,
+    );
+    assert.deepEqual(warned, ['cms: partner partner-a is refused at name (missing), left out']);
+});

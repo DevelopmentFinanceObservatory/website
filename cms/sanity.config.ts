@@ -33,14 +33,17 @@ export default defineConfig({
             structure: (S) =>
                 S.list()
                     .title('Content')
-                    .items(
-                        SINGLETONS.map(({ type, title }) =>
+                    .items([
+                        ...SINGLETONS.map(({ type, title }) =>
                             S.listItem()
                                 .title(title)
                                 .id(type)
                                 .child(S.document().schemaType(type).documentId(type)),
                         ),
-                    ),
+                        S.divider(),
+                        // A collection, which an editor adds to and deletes from.
+                        S.documentTypeListItem('partner').title('Funders'),
+                    ]),
         }),
     ],
     schema: {

@@ -3,12 +3,18 @@ import { get as httpsGet } from 'node:https';
 import { text } from 'node:stream/consumers';
 
 import {
+    COLLECTION_TYPES,
+    type CollectionType,
     type Copies,
     DOCUMENT_IDS,
     type DocumentId,
     documentOf,
+    type Items,
+    itemsOf,
     queryUrl,
+    type Read,
     readDocument,
+    readItem,
     type Refusal,
     SITE_COPY_QUERY,
 } from './content.ts';
@@ -34,7 +40,10 @@ import type { CmsConfig } from './setting.ts';
  * A read is one query for the published documents. A document that passes
  * replaces its copy, and the documents whose `_rev` changed are logged in one
  * `cms_copy_loaded` line. A document that is refused or missing keeps the
- * last version that passed and logs `cms_copy_refused` at ERROR, and every
+ * last version that passed and logs `cms_copy_refused` at ERROR. A
+ * collection's item that is refused keeps its last version that passed, or
+ * stays off the site until one passes, and an item the answer no longer
+ * holds, deleted or unpublished, leaves the site. Every
  * later read that finds the same version logs it again, so an alert on the
  * line stays open until an editor publishes a version that passes. A read
  * that fails or outlasts its timeout (READ_TIMEOUT_MS, or the longer one
@@ -53,9 +62,12 @@ export const READ_TIMEOUT_MS = 3_000;
 
 /** A document's copy and the revision it was read at (null for a copy that
  *  started from a file, which carries none). */
-type Entry<Id extends DocumentId> = { copy: Copies[Id]; rev: string | null };
+type Entry<Copy> = { copy: Copy; rev: string | null };
 
-type Live = { [Id in DocumentId]: Entry<Id> };
+type Singletons = { [Id in DocumentId]: Entry<Copies[Id]> };
+
+/** Each document's entry, and each collection's entries by document id. */
+type Live = Singletons & { [Type in CollectionType]: Map<string, Entry<Items[Type]>> };
 
 /** What the copy holds and how its last read of Sanity went. */
 export type CmsCopyStatus = {
@@ -70,9 +82,10 @@ export type CmsCopyStatus = {
     last_read: 'ok' | 'failed' | null;
     /** Why the last read failed, or null when it did not. */
     read_error: string | null;
-    /** The documents the last read that succeeded refused or missed, each
-     *  kept at its last version that passed. */
-    refused: ({ document: DocumentId; rev: string | null } & Refusal)[];
+    /** The documents the last read that succeeded refused or missed, by
+     *  id, each kept at its last version that passed or, for an item of a
+     *  collection without one, off the site. */
+    refused: ({ document: string; rev: string | null } & Refusal)[];
 };
 
 export type CmsCopyOptions = {
@@ -170,10 +183,7 @@ export const createCmsCopy = ({
     fetch = getOutsideNext,
     log = logLine,
 }: CmsCopyOptions): CmsCopy => {
-    const start = <Id extends DocumentId>(id: Id): Entry<Id> => {
-        const document = documentOf(documents, id);
-        const read = readDocument(id, document);
-
+    const started = <Copy>(id: string, read: Read<Copy>, document: unknown): Entry<Copy> => {
         if (!read.ok) {
             const { field, reason } = read.refusal;
 
@@ -184,11 +194,21 @@ export const createCmsCopy = ({
 
         return { copy: read.copy, rev: revOf(document) };
     };
+    const start = <Id extends DocumentId>(id: Id): Entry<Copies[Id]> =>
+        started(id, readDocument(id, documentOf(documents, id)), documentOf(documents, id));
+    const startItems = <Type extends CollectionType>(type: Type) =>
+        new Map(
+            itemsOf(documents, type).map((document) => [
+                document._id,
+                started(document._id, readItem(type, document), document),
+            ]),
+        );
 
     let live: Live = {
         homePage: start('homePage'),
         navigation: start('navigation'),
         siteSettings: start('siteSettings'),
+        partner: startItems('partner'),
     };
     let readAt = Number.NEGATIVE_INFINITY;
     let running: Promise<void> | undefined;
@@ -200,33 +220,69 @@ export const createCmsCopy = ({
     let readError: string | null = null;
     let refused: CmsCopyStatus['refused'] = [];
 
+    /** Document `id` of a read's answer when it passes, else `before`,
+     *  with the refusal pushed onto `refusals` and logged. */
+    const taken = <Copy>(
+        id: string,
+        document: unknown,
+        read: Read<Copy>,
+        before: Entry<Copy> | undefined,
+        refusals: CmsCopyStatus['refused'],
+    ): Entry<Copy> | undefined => {
+        const rev = revOf(document);
+
+        if (read.ok) {
+            return { copy: read.copy, rev };
+        }
+
+        refusals.push({ document: id, rev, ...read.refusal });
+        log({
+            severity: 'ERROR',
+            message: 'cms_copy_refused',
+            document: id,
+            rev,
+            live_rev: before?.rev ?? null,
+            field: read.refusal.field,
+            reason: read.refusal.reason,
+        });
+
+        return before;
+    };
+
     /** Document `id` from a read's answer when it passes, and its live
      *  entry when it is refused or missing. */
     const take = <Id extends DocumentId>(
         id: Id,
         answer: unknown[],
         refusals: CmsCopyStatus['refused'],
-    ): Entry<Id> => {
+    ): Entry<Copies[Id]> => {
         const document = documentOf(answer, id);
-        const rev = revOf(document);
-        const read = readDocument(id, document);
+        // Indexed as Singletons, which TypeScript narrows by `id`, and Live
+        // does not.
+        const before = (live as Singletons)[id];
 
-        if (!read.ok) {
-            refusals.push({ document: id, rev, ...read.refusal });
-            log({
-                severity: 'ERROR',
-                message: 'cms_copy_refused',
-                document: id,
-                rev,
-                live_rev: live[id].rev,
-                field: read.refusal.field,
-                reason: read.refusal.reason,
-            });
+        return taken(id, document, readDocument(id, document), before, refusals) ?? before;
+    };
 
-            return live[id];
+    /** Collection `type` as a read's answer holds it: each item that
+     *  passes, and the live entry of each that is refused. */
+    const takeItems = <Type extends CollectionType>(
+        type: Type,
+        answer: unknown[],
+        refusals: CmsCopyStatus['refused'],
+    ): Map<string, Entry<Items[Type]>> => {
+        const next = new Map<string, Entry<Items[Type]>>();
+
+        for (const document of itemsOf(answer, type)) {
+            const before = live[type].get(document._id);
+            const entry = taken(document._id, document, readItem(type, document), before, refusals);
+
+            if (entry) {
+                next.set(document._id, entry);
+            }
         }
 
-        return { copy: read.copy, rev };
+        return next;
     };
 
     const run = async (sanity: CmsConfig, timeoutMs: number) => {
@@ -239,12 +295,25 @@ export const createCmsCopy = ({
                 homePage: take('homePage', answer, refusals),
                 navigation: take('navigation', answer, refusals),
                 siteSettings: take('siteSettings', answer, refusals),
+                partner: takeItems('partner', answer, refusals),
             };
-            const changed = DOCUMENT_IDS.filter((id) => next[id].rev !== live[id].rev);
+            const changed = [
+                ...DOCUMENT_IDS.filter((id) => next[id].rev !== live[id].rev),
+                // An item added, changed, or gone.
+                ...COLLECTION_TYPES.flatMap((type) =>
+                    [...new Set([...live[type].keys(), ...next[type].keys()])].filter(
+                        (id) => next[type].get(id)?.rev !== live[type].get(id)?.rev,
+                    ),
+                ),
+            ];
+            // Each document the answer holds either passed or was refused.
+            const answered =
+                DOCUMENT_IDS.length +
+                COLLECTION_TYPES.reduce((sum, type) => sum + itemsOf(answer, type).length, 0);
 
             live = next;
             refused = refusals;
-            fromSanity ||= refusals.length < DOCUMENT_IDS.length;
+            fromSanity ||= refusals.length < answered;
             okAt = readAt;
             lastRead = 'ok';
             readError = null;
@@ -303,6 +372,7 @@ export const createCmsCopy = ({
             homePage: live.homePage.copy,
             navigation: live.navigation.copy,
             siteSettings: live.siteSettings.copy,
+            partner: [...live.partner.values()].map((entry) => entry.copy),
         };
     };
 

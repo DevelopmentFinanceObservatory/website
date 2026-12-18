@@ -1,7 +1,8 @@
 /**
  * The editable copy of the site and the checks a Sanity document passes
- * before the site shows it. The site reads three documents, and each has one
- * reader (`readDocument`). A reader returns the document's copy, or refuses
+ * before the site shows it. The site reads three documents, each with one
+ * reader (`readDocument`), and every funder's document, each through the
+ * reader of its collection (`readItem`). A reader returns the copy, or refuses
  * the whole document and names the first field that fails and why, so a
  * document shows as an editor published it or not at all. The copy file
  * (src/lib/cms/test/fixtures/copy.ndjson) holds a version of each that
@@ -55,6 +56,10 @@ export type Navigation = {
 /** A page's title and description for search engines and previews. */
 export type Seo = { title: string; description: string };
 
+/** A funder: its name, which is also its logo's alternative text, its
+ *  logo, and the address its logo leads to. `key` is its document's id. */
+export type Partner = { key: string; name: string; logo: SiteImage; href: string; order: number };
+
 export type SiteCopy = {
     /** The home page, by module. */
     home: { hero: HeroCopy; seo: Seo };
@@ -68,6 +73,11 @@ export type SiteCopy = {
     /** The footer's call to write in, and the label of its button. */
     contactHeading: string;
     contactLabel: string;
+    /** The image a link to a page without its own shows, or null for the
+     *  card the site draws (src/app/opengraph-image.tsx). */
+    shareImage: SiteImage | null;
+    /** The funders, in their order. */
+    partners: Partner[];
 };
 
 /** The ids of the documents the site reads, which are also their types. */
@@ -75,15 +85,25 @@ export const DOCUMENT_IDS = ['homePage', 'navigation', 'siteSettings'] as const;
 
 export type DocumentId = (typeof DOCUMENT_IDS)[number];
 
-/** Each document's copy as its reader returns it. */
+/** The types the site reads every published document of, each a
+ *  collection an editor adds to and deletes from. */
+export const COLLECTION_TYPES = ['partner'] as const;
+
+export type CollectionType = (typeof COLLECTION_TYPES)[number];
+
+/** A collection's item as its reader returns it. */
+export type Items = { partner: Partner };
+
+/** Each document's copy as its reader returns it, and each collection's
+ *  items in no order. */
 export type Copies = {
     homePage: SiteCopy['home'];
     navigation: Navigation;
     siteSettings: Pick<
         SiteCopy,
-        'attribution' | 'contactEmail' | 'contactHeading' | 'contactLabel' | 'seo'
+        'attribution' | 'contactEmail' | 'contactHeading' | 'contactLabel' | 'seo' | 'shareImage'
     >;
-};
+} & { [Type in CollectionType]: Items[Type][] };
 
 /** Why a field fails: it is absent or blank, of another type or shape, past
  *  its length, holds more items than its place has room for, holds an
@@ -135,13 +155,16 @@ export const LIMITS = {
     seoDescription: 300,
     attribution: 600,
     email: 120,
-    /** An image's alternative text. */
+    /** An image's alternative text, and a funder's name. */
     alt: 150,
+    /** The funders the footer shows. Its left column has a fixed height on
+     *  desktop, and two wide logos fill a row. */
+    partners: 6,
     href: 2048,
 } as const;
 
 /** One read for every page: the published documents the site reads, whole. */
-export const SITE_COPY_QUERY = `*[_id in ${JSON.stringify(DOCUMENT_IDS)}]`;
+export const SITE_COPY_QUERY = `*[_id in ${JSON.stringify(DOCUMENT_IDS)} || _type in ${JSON.stringify(COLLECTION_TYPES)}]`;
 
 // The API version is a date Sanity keeps answering as it did on that day.
 const API_VERSION = 'v2025-02-19';
@@ -307,24 +330,56 @@ export const attributionLength = (blocks: unknown): number =>
 
 /**
  * What an image field takes: the box the site draws it in, in pixels at the
- * largest size the site draws it, whether an SVG may stand in for a raster
- * image, and whether it carries alternative text. The image of a field
- * without alternative text only decorates.
+ * largest size the site draws it, the formats it takes as Sanity names them,
+ * whether it carries alternative text, and how the image meets the box. A
+ * `cover` image fills the box and is cut to its ratio, as a photograph is.
+ * A `contain` image shows whole, as large as fits in the box, as a logo
+ * does. The image of a field without alternative text only decorates.
  */
-export type ImageRule = { width: number; height: number; svg: boolean; alt: boolean };
+export type ImageRule = {
+    width: number;
+    height: number;
+    formats: readonly string[];
+    alt: boolean;
+    fit: 'cover' | 'contain';
+};
 
-/** An image as a page draws it: its address on this site, the size of its
- *  box, and its alternative text, empty for an image that only decorates. A
- *  raster image arrives cut to the box, and an SVG as uploaded, for the page
- *  to fit into the box. */
+/** An image as a page draws it: its address on this site, its size, and
+ *  its alternative text, empty for an image that only decorates. A `cover`
+ *  image has the box's size and a `contain` image its own, scaled to fit the
+ *  box. A raster image arrives cut and scaled, and an SVG as uploaded, for
+ *  the page to fit into that size. */
 export type SiteImage = { src: string; width: number; height: number; alt: string };
 
 /** The path the site serves Sanity's images from (src/app/cms-images), so a
  *  page makes no request to Sanity's CDN. */
 export const IMAGE_PATH = '/cms-images';
 
-/** The raster formats an image field takes, as Sanity names them. */
+/** The raster formats an image field may take, as Sanity names them. A
+ *  field may take `svg` as well. */
 export const RASTER_FORMATS: readonly string[] = ['jpg', 'png', 'webp'];
+
+/** A funder's logo, drawn whole on the footer's dark ground in a format
+ *  that keeps transparency, in a box of 160 by 40 at three times the
+ *  footer's scale. */
+export const PARTNER_LOGO: ImageRule = {
+    width: 480,
+    height: 120,
+    formats: ['png', 'webp', 'svg'],
+    alt: false,
+    fit: 'contain',
+};
+
+/** The image a link to the site shows where the page has none of its own,
+ *  at the size the link previews of Slack, LinkedIn, and X draw. Link
+ *  previews draw no SVG. */
+export const SHARE_IMAGE: ImageRule = {
+    width: 1200,
+    height: 630,
+    formats: RASTER_FORMATS,
+    alt: false,
+    fit: 'cover',
+};
 
 /** An uploaded image: its file on Sanity's CDN, its size, and its format. */
 export type Asset = { file: string; width: number; height: number; format: string };
@@ -514,28 +569,40 @@ const fraction = (value: unknown, field: string): number =>
 
 /**
  * An image field: an upload of a format `rule` takes, its crop and hotspot,
- * and its alternative text. The box is cut from the crop at the box's ratio,
- * as large as the crop allows, and centred on the hotspot as far as the crop
- * allows. A crop smaller than the box is refused, so the site never shows an
- * image enlarged. Without a hotspot the box is centred on the crop.
+ * and its alternative text. A `cover` image is cut from the crop at the
+ * box's ratio, as large as the crop allows, and centred on the hotspot as
+ * far as the crop allows, or on the crop without one. A `contain` image is
+ * the whole crop, scaled to fit the box. A crop that would have to be
+ * enlarged is refused, so the site never shows an image enlarged.
  */
 const image = (raw: unknown, field: string, rule: ImageRule): SiteImage => {
     const value = fields(raw, field);
     const asset =
         assetOf(isRecord(value.asset) ? value.asset._ref : undefined) ??
         refuse(`${field}.asset`, absent(value.asset) ? 'missing' : 'malformed');
-    const svg = asset.format === 'svg';
 
-    if (svg ? !rule.svg : !RASTER_FORMATS.includes(asset.format)) {
+    if (!rule.formats.includes(asset.format)) {
         refuse(`${field}.asset`, 'not-allowed');
     }
 
     const alt = (): string => (rule.alt ? string(value.alt, `${field}.alt`, LIMITS.alt) : '');
+    // How much an image `width` by `height` is scaled to fit the box.
+    const fit = (width: number, height: number): number =>
+        Math.min(rule.width / width, rule.height / height);
+    const fitted = (width: number, height: number) => ({
+        width: Math.max(1, Math.round(width * fit(width, height))),
+        height: Math.max(1, Math.round(height * fit(width, height))),
+    });
     const box = { width: rule.width, height: rule.height };
 
-    // Sanity serves an SVG as uploaded, whatever the query.
-    if (svg) {
-        return { src: `${IMAGE_PATH}/${asset.file}`, ...box, alt: alt() };
+    // Sanity serves an SVG as uploaded, whatever the query, and it scales
+    // to any size.
+    if (asset.format === 'svg') {
+        return {
+            src: `${IMAGE_PATH}/${asset.file}`,
+            ...(rule.fit === 'cover' ? box : fitted(asset.width, asset.height)),
+            alt: alt(),
+        };
     }
 
     const crop: Record<string, unknown> = absent(value.crop)
@@ -550,6 +617,23 @@ const image = (raw: unknown, field: string, rule: ImageRule): SiteImage => {
 
     if (cropWidth < 1 || cropHeight < 1) {
         refuse(`${field}.crop`, 'malformed');
+    }
+
+    if (rule.fit === 'contain') {
+        if (fit(cropWidth, cropHeight) > 1) {
+            const whole = fit(asset.width, asset.height) <= 1;
+
+            refuse(whole ? `${field}.crop` : `${field}.asset`, 'too-small');
+        }
+
+        const size = fitted(cropWidth, cropHeight);
+        const rect = { x: left, y: top, width: cropWidth, height: cropHeight };
+
+        return {
+            src: `${IMAGE_PATH}/${asset.file}${rectQuery(rect, size.width)}`,
+            ...size,
+            alt: alt(),
+        };
     }
 
     const hotspot = absent(value.hotspot) ? null : fields(value.hotspot, `${field}.hotspot`);
@@ -724,7 +808,31 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
         // Optional until both datasets hold it, so a settings document
         // published before the field existed still passes.
         seo: absent(document.seo) ? null : seo(document.seo, 'seo'),
+        // Optional, so a link preview falls back to the card the site draws.
+        shareImage: absent(document.shareImage)
+            ? null
+            : image(document.shareImage, 'shareImage', SHARE_IMAGE),
     }),
+};
+
+const ITEM_READERS: {
+    [Type in CollectionType]: (document: Record<string, unknown>) => Items[Type];
+} = {
+    partner: (document) => {
+        const key = typeof document._id === 'string' ? document._id : refuse('_id', 'missing');
+        const name = string(document.name, 'name', LIMITS.alt);
+
+        return {
+            key,
+            name,
+            logo: { ...image(document.logo, 'logo', PARTNER_LOGO), alt: name },
+            href: address(document.href, 'href', outward),
+            order:
+                typeof document.order === 'number' && Number.isFinite(document.order)
+                    ? document.order
+                    : refuse('order', absent(document.order) ? 'missing' : 'malformed'),
+        };
+    },
 };
 
 const attempt = <T>(read: () => T): Read<T> => {
@@ -742,6 +850,12 @@ const attempt = <T>(read: () => T): Read<T> => {
 /** A document's copy, or the refusal of the whole document. */
 export const readDocument = <Id extends DocumentId>(id: Id, raw: unknown): Read<Copies[Id]> =>
     attempt(() => READERS[id](fields(raw, 'document')));
+
+/** A collection's item, or the refusal of its whole document. */
+export const readItem = <Type extends CollectionType>(
+    type: Type,
+    raw: unknown,
+): Read<Items[Type]> => attempt(() => ITEM_READERS[type](fields(raw, 'document')));
 
 /** An image field's value as its reader reads it, for the Studio's
  *  validation. A refusal names the part that fails under `image`, such as
@@ -761,9 +875,20 @@ export const documentsOf = (ndjson: string): unknown[] =>
 export const documentOf = (documents: unknown[], id: DocumentId): unknown =>
     documents.find((document) => isRecord(document) && document._id === id);
 
-/** The site's copy from the three documents' copies, with every contact link
- *  on the contact email of the settings. */
-export const siteCopyOf = ({ homePage, navigation, siteSettings }: Copies): SiteCopy => {
+/** The documents of collection `type` among `documents`, each with its id. */
+export const itemsOf = (
+    documents: unknown[],
+    type: CollectionType,
+): (Record<string, unknown> & { _id: string })[] =>
+    documents.filter(
+        (document): document is Record<string, unknown> & { _id: string } =>
+            isRecord(document) && document._type === type && typeof document._id === 'string',
+    );
+
+/** The site's copy from the three documents' copies and the funders, with
+ *  every contact link on the contact email of the settings, and the first
+ *  funders the footer has room for, in their order, then by name. */
+export const siteCopyOf = ({ homePage, navigation, siteSettings, partner }: Copies): SiteCopy => {
     const contact = <Entry extends NavLink>(entry: Entry): Entry =>
         entry.href === CONTACT_HREF
             ? { ...entry, href: `mailto:${siteSettings.contactEmail}` }
@@ -780,5 +905,8 @@ export const siteCopyOf = ({ homePage, navigation, siteSettings }: Copies): Site
             legal: navigation.legal.map(contact),
         },
         ...siteSettings,
+        partners: [...partner]
+            .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
+            .slice(0, LIMITS.partners),
     };
 };

@@ -46,6 +46,7 @@ test('with no project id the site serves the copy file it starts from', () => {
             homePage: fileCopyOf('homePage'),
             navigation: fileCopyOf('navigation'),
             siteSettings: fileCopyOf('siteSettings'),
+            partner: [],
         }),
     );
 });
