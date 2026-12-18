@@ -4,6 +4,7 @@ import { getUser } from '@/lib/auth/session';
 import { sharesBackendFor } from '@/lib/chat/shareStore';
 import { readComponent } from '@/lib/components/client';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
+import { readSharedBundle } from '@/lib/components/shareDrawing';
 import { getSearchShare } from '@/lib/search/searchShare';
 import {
     acceptsHtml,
@@ -138,6 +139,30 @@ const serve = async ({
             : undefined;
 
     if (componentPagesEnabled() && COMPONENT_ID.test(id)) {
+        if (query.has('page_revision')) {
+            const drawing = await readSharedBundle(
+                { ...sharesBackendFor(headers), signal },
+                id,
+                query,
+            );
+
+            if (!drawing) {
+                return {
+                    kind: 'reply',
+                    status: 404,
+                    text: 'This share does not show the requested version.',
+                };
+            }
+
+            return serveVersionDownload({
+                base: searchApiBase(),
+                specId: drawing.dataset,
+                version: drawing.version,
+                cite,
+                signal,
+            });
+        }
+
         const revision = query.get('revision');
         const expected = query.get('version');
 

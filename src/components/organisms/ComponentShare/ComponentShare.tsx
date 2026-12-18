@@ -1,7 +1,7 @@
 import Image from 'next/image';
 
 import type { Component } from '@/lib/components/client';
-import { componentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
+import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 
 import styles from './ComponentShare.module.scss';
 
@@ -53,10 +53,12 @@ const Card = ({
     share: Component;
     slot?: number;
 }) => {
-    const { imageHref, revision, since, history, versionDataHref } = component;
+    const { imageHref, since, history, versionDataHref } = component;
     const version = component.drawnVersion ?? component.sourceVersion;
     const bundle =
-        versionDataHref && version ? componentBundleHref(component.id, revision, version) : null;
+        versionDataHref && version
+            ? sharedComponentBundleHref(share, component, version, slot)
+            : null;
     const csv =
         version && component.rows.length
             ? sharedComponentCsvHref(share, component, version, slot)

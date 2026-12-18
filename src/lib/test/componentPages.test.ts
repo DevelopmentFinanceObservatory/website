@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { componentOf, mutatePage, resolveComponentAlias } from '../components/client.ts';
-import { sharedComponentCsvHref } from '../components/paths.ts';
+import { sharedComponentBundleHref, sharedComponentCsvHref } from '../components/paths.ts';
+import { readSharedBundle } from '../components/shareDrawing.ts';
 import { componentShareCsv } from '../components/shareCsv.ts';
 import { componentPageDraft, createComponentShare } from '../components/sharePages.ts';
 
@@ -271,4 +272,30 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
     }
 
     assert.equal(calls, 1);
+});
+
+test('a mapped snapshot bundle uses the frame saved in its page slot', async () => {
+    const item = {
+        ...PAYLOAD,
+        id: ITEM,
+        kind: 'line',
+        source: { dataset: 'spec_a', version: 'cv_a' },
+        drawn_on: { version: 'cv_b' },
+        links: { data: '/v2/datasets/spec_b/versions/cv_b/data?format=csv' },
+    };
+    const backend = {
+        base: APIS,
+        fetch: async (target: string | URL | Request) => {
+            assert.equal(String(target), `${APIS}/v2/components/${ID}?expand=items&revision=1`);
+            return Response.json({ ...PAYLOAD, items: [item] });
+        },
+    };
+    const chosen = new URL(sharedComponentBundleHref(PAYLOAD, item, 'cv_b', 1), APIS);
+    assert.equal(chosen.pathname, `/s/${ID}/download`);
+    assert.deepEqual(await readSharedBundle(backend, ID, chosen.searchParams), {
+        dataset: 'spec_b',
+        version: 'cv_b',
+    });
+    chosen.searchParams.set('content_version', 'cv_a');
+    assert.equal(await readSharedBundle(backend, ID, chosen.searchParams), null);
 });

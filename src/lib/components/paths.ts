@@ -11,19 +11,30 @@ export const componentCsvHref = (id: string, revision?: number): string =>
         ...(revision === undefined ? {} : { revision: String(revision) }),
     })}`;
 
-export const sharedComponentCsvHref = (
+type SharedDrawingArgs = [
     page: { id: string; revision: number },
     item: { id: string; revision: number },
     version: string,
     slot?: number,
+];
+
+const sharedComponentHref = (
+    file: 'data.csv' | 'download',
+    ...[page, item, version, slot]: SharedDrawingArgs
 ): string =>
-    `/s/${encodeURIComponent(page.id)}/data.csv?${new URLSearchParams({
+    `/s/${encodeURIComponent(page.id)}/${file}?${new URLSearchParams({
         page_revision: String(page.revision),
         component_id: item.id,
         revision: String(item.revision),
         content_version: version,
         ...(slot === undefined ? {} : { slot: String(slot) }),
     })}`;
+
+export const sharedComponentCsvHref = (...args: SharedDrawingArgs): string =>
+    sharedComponentHref('data.csv', ...args);
+
+export const sharedComponentBundleHref = (...args: SharedDrawingArgs): string =>
+    sharedComponentHref('download', ...args);
 
 export const componentPagesEnabled = (): boolean => process.env.V2_COMPONENTS_ENABLED === 'true';
 
