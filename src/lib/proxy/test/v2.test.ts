@@ -523,7 +523,10 @@ test('/v2: the gateway passes exactly this header table', async () => {
         assert.equal(seen[0]!.headers[name], value, `up: ${name}`);
     }
 
-    for (const [name, value] of Object.entries(V2_HEADER_TABLE.down)) {
+    // The gateway adds the credential headers to the Vary of an answer a cache may keep.
+    const down = { ...V2_HEADER_TABLE.down, vary: 'Origin, Authorization, X-API-Key' };
+
+    for (const [name, value] of Object.entries(down)) {
         assert.equal(response.headers.get(name), value, `down: ${name}`);
     }
 });
