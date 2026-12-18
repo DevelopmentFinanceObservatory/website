@@ -1,7 +1,7 @@
 import { toCsv } from '../graphExplorer/sheet.ts';
 import { missingProblem, problem } from '../proxy/problem.ts';
 import { ComponentError, type ComponentBackend } from './client.ts';
-import { readSharedDrawing } from './shareDrawing.ts';
+import { readLiveSharedDrawing, readSharedDrawing } from './shareDrawing.ts';
 
 const cell = (value: unknown): string => {
     if (value === undefined || value === null) return '';
@@ -32,7 +32,10 @@ export const componentShareCsv = async (
 ): Promise<Response> => {
     const missing = () => missingProblem('This share does not show the requested drawing.');
     try {
-        const card = await readSharedDrawing(backend, id, query);
+        const card =
+            query.size === 1 && query.has('slot')
+                ? await readLiveSharedDrawing(backend, id, query)
+                : await readSharedDrawing(backend, id, query);
 
         if (!card || !card.rows.some((row) => Object.keys(row).length)) return missing();
 
@@ -46,6 +49,15 @@ export const componentShareCsv = async (
         });
     } catch (error) {
         if (!(error instanceof ComponentError)) throw error;
+        if (error.status === 410) {
+            return problem({
+                status: 410,
+                code: 'component_withdrawn',
+                detail: 'The component page was withdrawn.',
+                retryable: false,
+                headers: { 'Cache-Control': 'no-store' },
+            });
+        }
 
         return problem({
             status: 502,

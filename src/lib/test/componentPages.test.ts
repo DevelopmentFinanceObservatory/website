@@ -453,3 +453,66 @@ test('alias and component probes can preserve withdrawal as a terminal refusal',
         status: 410,
     });
 });
+
+test('a live CSV link follows page replacements and refuses empty, hidden, and frozen slots', async () => {
+    const other = 'comp_00000000000000000000000003';
+    const live = {
+        ...PAYLOAD,
+        id: ITEM,
+        kind: 'line',
+        drawn_on: { version: 'cv_a', since: '2026-12-17T00:00:00Z' },
+        payload: { rows: [{ value: 3 }] },
+        items: undefined,
+    };
+    const replaced = { ...live, id: other, payload: { rows: [{ value: 5 }] } };
+    let body: Record<string, unknown> = { ...PAYLOAD, items: [live] };
+    let withdrawn = false;
+    let reads = 0;
+    const backend = {
+        base: APIS,
+        fetch: async (target: string | URL | Request, init?: RequestInit) => {
+            assert.equal(String(target), `${APIS}/v2/components/${ID}?expand=items`);
+            assert.equal(new Headers(init?.headers).get('authorization'), null);
+            reads++;
+            return withdrawn
+                ? Response.json({ code: 'component_withdrawn' }, { status: 410 })
+                : Response.json(body);
+        },
+    };
+    const read = (query = 'slot=1') =>
+        componentShareCsv(
+            backend,
+            ID,
+            new URLSearchParams(query),
+            async () => `https://developmentfinance.org/s/${ID}`,
+        );
+    assert.equal(await (await read()).text(), 'value\r\n3\r\n');
+    body = { ...PAYLOAD, revision: 2, items: [replaced] };
+    const next = await read();
+    assert.equal(next.headers.get('cache-control'), 'no-store');
+    assert.equal(await next.text(), 'value\r\n5\r\n');
+
+    for (const hidden of [
+        { ...body, published: false },
+        { ...body, items: [] },
+        { ...body, items: [other] },
+        { ...body, items: [{ ...replaced, published: false }] },
+        { ...body, items: [{ ...replaced, drawn_on: { version: 'cv_a' } }] },
+    ]) {
+        body = hidden;
+        assert.equal((await read()).status, 404);
+    }
+
+    const before = reads;
+    for (const query of ['slot=1&slot=1', 'slot=1&page_revision=2', 'slot=01', 'slot=25']) {
+        assert.equal((await read(query)).status, 404);
+    }
+    assert.equal(reads, before);
+
+    body = { ...PAYLOAD, items: [{ wrong: true }, replaced] };
+    assert.equal((await read()).status, 502);
+    withdrawn = true;
+    const terminal = await read();
+    assert.equal(terminal.status, 410);
+    assert.equal((await terminal.json()).code, 'component_withdrawn');
+});

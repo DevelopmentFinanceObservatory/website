@@ -90,7 +90,10 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
             } else if (expanded) {
                 const item = componentOf(raw, false);
 
-                if (item) items.push(item);
+                if (!item) return null;
+                items.push(item);
+            } else {
+                return null;
             }
         }
     }

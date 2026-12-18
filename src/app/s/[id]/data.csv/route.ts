@@ -11,7 +11,9 @@ type Context = { params: Promise<{ id: string }> };
 export const dynamic = 'force-dynamic';
 
 // GET /s/<id>/data.csv?slot=<n>[&component_id=&revision=&spec_id=&content_version=]
-// (text/csv). The data file of the card in slot n of a share, on the card and
+// A native live page accepts slot alone and resolves its current visible item.
+// Native snapshot links include the exact page and drawing references.
+// The v1 data file of the card in slot n of a share, on the card and
 // frame the page's data section links to, or on the frame the slot serves
 // without them. `shareCsvAlias` (src/lib/studio/shareData) is an alias over
 // the share's data route (`slotDataResponse`). robots.txt leaves the route open while it closes

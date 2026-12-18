@@ -4,6 +4,26 @@ import { COMPONENT_ID } from './paths.ts';
 const positive = (value: string | null): number | undefined =>
     value && /^[1-9][0-9]{0,9}$/.test(value) ? Number(value) : undefined;
 
+export const readLiveSharedDrawing = async (
+    backend: ComponentBackend,
+    id: string,
+    query: URLSearchParams,
+): Promise<Component | null> => {
+    const slot = positive(query.get('slot'));
+    if (!COMPONENT_ID.test(id) || query.size !== 1 || slot === undefined || slot > 24) {
+        return null;
+    }
+
+    const read = await readComponent(backend, id, { expand: true, throwWithdrawn: true });
+    const page = read?.component;
+    if (!page?.published || page.kind !== 'page') return null;
+
+    const card = page.items[slot - 1];
+
+    // A frozen slot includes its drawing without a current served-since time.
+    return card && typeof card !== 'string' && card.published && card.since ? card : null;
+};
+
 export const readSharedDrawing = async (
     backend: ComponentBackend,
     id: string,
