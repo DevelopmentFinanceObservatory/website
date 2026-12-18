@@ -227,3 +227,71 @@ test('studioProxy with native components refuses an unverified guest before forw
     assert.equal((await response.json()).code, 'guest_verification_required');
     assert.equal(upstream.mock.callCount(), 0);
 });
+
+// A turn body holds the seeds of a hand-off. A full spec seed (`handoffSeeds`:
+// `{ spec, operations }`) runs to 420 KB, so one is read and forwarded; a body
+// past the turn cap is refused with a 413 before it reaches the harness.
+test('studioProxy: forwards a turn body holding a full spec seed and refuses one past the cap', async (t) => {
+    const { MAX_TURN_BODY_BYTES } = await import('../studioAccess.ts');
+    const original = { ...accessDeps };
+
+    t.after(() => Object.assign(accessDeps, original));
+    accessDeps.admit = async (plan) => ({
+        refusedBy: null,
+        verdicts: { minute: { allowed: true, limit: plan.minute.limit, remaining: 1, reset: 30 } },
+    });
+
+    // The turn spends one prompt of the guest allowance; the counter admits it.
+    const { counterDb } = await import('@/lib/db');
+
+    t.mock.method(counterDb, 'execute', async () => ({
+        rows: [{ count: 1, window_start: new Date(), reset: 60 }],
+    }));
+
+    const upstream = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+    const turnOf = (bytes: number) => {
+        const shell = (definition: string) =>
+            JSON.stringify({
+                kind: 'turn.request',
+                schema_version: 1,
+                conversation_id: 'conv-seed',
+                message: 'A question',
+                seeds: [{ spec: { spec_id: 's1', definition }, operations: [] }],
+            });
+        const fill = bytes - Buffer.byteLength(shell(''));
+
+        return shell('x'.repeat(fill));
+    };
+    const post = (body: string) => {
+        const url = 'http://site.test/api/v1/studio/turn';
+
+        return handler(
+            Object.assign(
+                new Request(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body,
+                }),
+                { nextUrl: new URL(url) },
+            ) as unknown as NextRequest,
+            { params: Promise.resolve({ path: ['turn'] }) },
+        );
+    };
+
+    const seeded = turnOf(420_000);
+    const accepted = await post(seeded);
+
+    assert.equal(accepted.status, 200);
+    assert.equal(upstream.mock.callCount(), 1);
+
+    const sent = (upstream.mock.calls[0]?.arguments[1] as RequestInit | undefined)?.body;
+    const sentText = typeof sent === 'string' ? sent : new TextDecoder().decode(sent as Uint8Array);
+
+    assert.equal(sentText, seeded);
+
+    const refused = await post(turnOf(MAX_TURN_BODY_BYTES + 1));
+
+    assert.equal(refused.status, 413);
+    assert.equal((await refused.json()).code, 'payload_too_large');
+    assert.equal(upstream.mock.callCount(), 1);
+});
