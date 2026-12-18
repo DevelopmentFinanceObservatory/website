@@ -113,7 +113,12 @@ test('the first request starts one read beside it, and requests meanwhile share 
     // Every document's revision is new to a copy that started from the file.
     assert.deepEqual(
         lines.map(({ message, documents }) => [message, documents]),
-        [['cms_copy_loaded', ['homePage', 'aboutPage', 'navigation', 'siteSettings']]],
+        [
+            [
+                'cms_copy_loaded',
+                ['homePage', 'aboutPage', 'aiPolicyPage', 'navigation', 'siteSettings'],
+            ],
+        ],
     );
 });
 
@@ -167,7 +172,10 @@ test('a refused document keeps its last version, the others go live, and each re
     assert.deepEqual(
         lines.map(({ message, documents }) => [message, documents]),
         [
-            ['cms_copy_loaded', ['homePage', 'aboutPage', 'navigation', 'siteSettings']],
+            [
+                'cms_copy_loaded',
+                ['homePage', 'aboutPage', 'aiPolicyPage', 'navigation', 'siteSettings'],
+            ],
             ['cms_copy_refused', undefined],
             ['cms_copy_loaded', ['siteSettings']],
             ['cms_copy_refused', undefined],
@@ -434,7 +442,7 @@ test('a read that puts no document live leaves the source as the copy started', 
     assert.equal(body.source, 'file');
     assert.deepEqual(
         (body.refused as { document: string }[]).map(({ document }) => document),
-        ['homePage', 'aboutPage', 'navigation', 'siteSettings'],
+        ['homePage', 'aboutPage', 'aiPolicyPage', 'navigation', 'siteSettings'],
     );
 });
 

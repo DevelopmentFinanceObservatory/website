@@ -90,6 +90,7 @@ test('every document of the copy file passes its reader', () => {
     const copy = siteCopyOf({
         homePage: copyOf('homePage', documentOf(documents, 'homePage')),
         aboutPage: copyOf('aboutPage', documentOf(documents, 'aboutPage')),
+        aiPolicyPage: copyOf('aiPolicyPage', documentOf(documents, 'aiPolicyPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
         partner: [],
@@ -191,6 +192,24 @@ const REFUSALS: [DocumentId, string, unknown, string, Refusal['reason']][] = [
     ['aboutPage', 'audiences[0].heading', ['a', 'b', 'c', 'd'], 'audiences[0].heading', 'too-many'],
     ['aboutPage', 'audiences[2].body', long(LIMITS.panelText), 'audiences[2].body', 'too-long'],
     ['aboutPage', 'seo', undefined, 'seo', 'missing'],
+    ['aiPolicyPage', 'title', long(LIMITS.pageTitle), 'title', 'too-long'],
+    ['aiPolicyPage', 'updated', '2026-11-31', 'updated', 'malformed'],
+    ['aiPolicyPage', 'body', [], 'body', 'missing'],
+    // The page sets one level of heading, and bulleted lists of paragraphs.
+    ['aiPolicyPage', 'body[0].style', 'h3', 'body[0]', 'not-allowed'],
+    ['aiPolicyPage', 'body[9].listItem', 'number', 'body[9].listItem', 'not-allowed'],
+    ['aiPolicyPage', 'body[0].listItem', 'bullet', 'body[0].listItem', 'not-allowed'],
+    ['aiPolicyPage', 'body[10].level', 2, 'body[10].level', 'not-allowed'],
+    ['aiPolicyPage', 'body[1]', { _key: 'i', _type: 'image' }, 'body[1]', 'not-allowed'],
+    [
+        'aiPolicyPage',
+        'body[15].markDefs[0].href',
+        'http://www.one.org/info/privacy-policy/',
+        'body[15].markDefs[0].href',
+        'not-allowed',
+    ],
+    ['aiPolicyPage', 'body[1].children[0].text', long(LIMITS.policyBody), 'body', 'too-long'],
+    ['aiPolicyPage', 'seo', undefined, 'seo', 'missing'],
 
     ['navigation', 'groups', [], 'groups', 'missing'],
     ['navigation', 'groups[0].label', '', 'groups[0].label', 'missing'],
@@ -394,6 +413,52 @@ test('a section reads its paragraphs as runs of text, without the empty ones', (
     );
 });
 
+test('the AI policy reads headings, bullets, and bold, and writes in the contact email', () => {
+    const body = [
+        { ...block([{ text: 'Privacy' }]), style: 'h2' },
+        {
+            ...block([
+                { text: 'No files.', marks: ['strong'] },
+                { text: ' None enter.', marks: ['em'] },
+            ]),
+            listItem: 'bullet',
+        },
+        block([
+            { text: 'Write to ' },
+            { _key: 'e', _type: 'contactEmail' },
+            { _key: 'i', _type: 'image' },
+            { text: '.' },
+        ]),
+        block([{ text: ' ' }]),
+        block([{ _key: 'f', _type: 'contactEmail' }]),
+    ];
+    const copy = siteCopyOf({
+        homePage: copyOf('homePage', documentOf(documents, 'homePage')),
+        aboutPage: copyOf('aboutPage', documentOf(documents, 'aboutPage')),
+        aiPolicyPage: copyOf('aiPolicyPage', withField('aiPolicyPage', 'body', body)),
+        navigation: copyOf('navigation', documentOf(documents, 'navigation')),
+        siteSettings: copyOf(
+            'siteSettings',
+            withField('siteSettings', 'contactEmail', 'press@one.org'),
+        ),
+        partner: [],
+    });
+
+    assert.deepEqual(copy.aiPolicy.body, [
+        { kind: 'heading', spans: [{ text: 'Privacy' }] },
+        { kind: 'bullet', spans: [{ text: 'No files.', strong: true }, { text: ' None enter.' }] },
+        {
+            kind: 'paragraph',
+            spans: [
+                { text: 'Write to ' },
+                { text: 'press@one.org', href: 'mailto:press@one.org' },
+                { text: '.' },
+            ],
+        },
+        { kind: 'paragraph', spans: [{ text: 'press@one.org', href: 'mailto:press@one.org' }] },
+    ]);
+});
+
 test('the hero button leads to an anchor its page holds or a path, and nothing else', () => {
     for (const kept of ['#content', '/data', '/data/sources?x=a%20b']) {
         assert.equal(
@@ -562,6 +627,7 @@ test('a contact link writes to the contact email of the settings', () => {
     const copy = siteCopyOf({
         homePage: copyOf('homePage', documentOf(documents, 'homePage')),
         aboutPage: copyOf('aboutPage', documentOf(documents, 'aboutPage')),
+        aiPolicyPage: copyOf('aiPolicyPage', documentOf(documents, 'aiPolicyPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf(
             'siteSettings',
@@ -687,6 +753,7 @@ test('the funders show in their order, then by name', () => {
     const copy = siteCopyOf({
         homePage: copyOf('homePage', documentOf(documents, 'homePage')),
         aboutPage: copyOf('aboutPage', documentOf(documents, 'aboutPage')),
+        aiPolicyPage: copyOf('aiPolicyPage', documentOf(documents, 'aiPolicyPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
         partner: [

@@ -207,6 +207,7 @@ export const createCmsCopy = ({
     let live: Live = {
         homePage: start('homePage'),
         aboutPage: start('aboutPage'),
+        aiPolicyPage: start('aiPolicyPage'),
         navigation: start('navigation'),
         siteSettings: start('siteSettings'),
         partner: startItems('partner'),
@@ -295,6 +296,7 @@ export const createCmsCopy = ({
             const next: Live = {
                 homePage: take('homePage', answer, refusals),
                 aboutPage: take('aboutPage', answer, refusals),
+                aiPolicyPage: take('aiPolicyPage', answer, refusals),
                 navigation: take('navigation', answer, refusals),
                 siteSettings: take('siteSettings', answer, refusals),
                 partner: takeItems('partner', answer, refusals),
@@ -373,6 +375,7 @@ export const createCmsCopy = ({
         return {
             homePage: live.homePage.copy,
             aboutPage: live.aboutPage.copy,
+            aiPolicyPage: live.aiPolicyPage.copy,
             navigation: live.navigation.copy,
             siteSettings: live.siteSettings.copy,
             partner: [...live.partner.values()].map((entry) => entry.copy),

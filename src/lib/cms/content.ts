@@ -1,6 +1,6 @@
 /**
  * The editable copy of the site and the checks a Sanity document passes
- * before the site shows it. The site reads four documents, each with one
+ * before the site shows it. The site reads five documents, each with one
  * reader (`readDocument`), and every funder's document, each through the
  * reader of its collection (`readItem`). A reader returns the copy, or refuses
  * the whole document and names the first field that fails and why, so a
@@ -12,8 +12,8 @@
  * and `node --test` can load it.
  */
 
-/** A run of text, linked when `href` is set. */
-export type Span = { text: string; href?: string };
+/** A run of text, linked when `href` is set, and bold when `strong` is. */
+export type Span = { text: string; href?: string; strong?: boolean };
 
 export type HeroCopy = {
     /** The headline as desktop and tablet break it. */
@@ -74,6 +74,19 @@ export type AboutStat = {
  *  its text. */
 export type AudienceCard = { heading: string[]; body: string };
 
+/** A block of the AI policy: a heading, a paragraph, or an item of a
+ *  bulleted list, which the page sets one list per run of items. */
+export type PolicyBlock = { kind: 'heading' | 'paragraph' | 'bullet'; spans: Span[] };
+
+export type AiPolicyCopy = {
+    /** The page's heading. */
+    title: string;
+    /** The day the policy last changed, YYYY-MM-DD. */
+    updated: string;
+    body: PolicyBlock[];
+    seo: Seo;
+};
+
 export type AboutCopy = {
     hero: HeroCopy;
     seo: Seo;
@@ -92,6 +105,7 @@ export type SiteCopy = {
     /** The home page, by module. */
     home: { hero: HeroCopy; seo: Seo };
     about: AboutCopy;
+    aiPolicy: AiPolicyCopy;
     /** The title of a page that sets none of its own, and the description
      *  of one that sets none, or null while the settings hold none. */
     seo: Seo | null;
@@ -110,7 +124,13 @@ export type SiteCopy = {
 };
 
 /** The ids of the documents the site reads, which are also their types. */
-export const DOCUMENT_IDS = ['homePage', 'aboutPage', 'navigation', 'siteSettings'] as const;
+export const DOCUMENT_IDS = [
+    'homePage',
+    'aboutPage',
+    'aiPolicyPage',
+    'navigation',
+    'siteSettings',
+] as const;
 
 export type DocumentId = (typeof DOCUMENT_IDS)[number];
 
@@ -128,6 +148,7 @@ export type Items = { partner: Partner };
 export type Copies = {
     homePage: SiteCopy['home'];
     aboutPage: AboutCopy;
+    aiPolicyPage: AiPolicyCopy;
     navigation: Navigation;
     siteSettings: Pick<
         SiteCopy,
@@ -209,6 +230,10 @@ export const LIMITS = {
     /** A card's heading, as lines that each fit the card's width or wrap. */
     cardLines: 3,
     cardLine: 40,
+    /** A page's heading in the light hero, which wraps a longer one. */
+    pageTitle: 60,
+    /** The characters of the AI policy's text together. */
+    policyBody: 10000,
     href: 2048,
 } as const;
 
@@ -608,43 +633,122 @@ const day = (value: unknown, field: string): string => {
 };
 
 /**
- * Portable Text blocks as paragraphs of runs of text, a run linked when one
- * of its marks names a link annotation. A mark that names no link, such as a
- * decorator, is left out, and so is a paragraph with no text. Refused when
- * no paragraph holds text, or when the blocks hold more than `max`
- * characters (textLength).
+ * A Portable Text block's runs of text, a run linked when one of its marks
+ * names a link annotation. With `rich`, a run marked `strong` is bold, and an
+ * inline `contactEmail` object is a run of the contact email, which
+ * siteCopyOf writes in. Any other mark or inline object, and an empty run,
+ * is left out.
+ */
+const spansOf = (block: Record<string, unknown>, at: string, rich: boolean): Span[] => {
+    const defs = Array.isArray(block.markDefs) ? block.markDefs : [];
+    const hrefs = new Map<unknown, string>();
+
+    defs.forEach((def, place) => {
+        if (isRecord(def) && def._type === 'link') {
+            hrefs.set(def._key, address(def.href, `${at}.markDefs[${place}].href`, outward));
+        }
+    });
+
+    return (Array.isArray(block.children) ? block.children : []).flatMap((child): Span[] => {
+        if (rich && isRecord(child) && child._type === 'contactEmail') {
+            return [{ text: '', href: CONTACT_HREF }];
+        }
+
+        if (!isRecord(child) || typeof child.text !== 'string' || child.text === '') {
+            return [];
+        }
+
+        const marks = Array.isArray(child.marks) ? child.marks : [];
+        const href = marks.map((mark) => hrefs.get(mark)).find(Boolean);
+
+        return [
+            {
+                text: child.text,
+                ...(href ? { href } : {}),
+                ...(rich && marks.includes('strong') ? { strong: true } : {}),
+            },
+        ];
+    });
+};
+
+/** Whether runs show anything: a letter or a mark, or the contact email. */
+const shows = (spans: Span[]): boolean =>
+    spans.some((span) => span.text.trim() !== '' || span.href === CONTACT_HREF);
+
+/**
+ * Portable Text blocks as paragraphs of runs of text (spansOf), without a
+ * paragraph that shows nothing. Refused when none shows anything, or when
+ * the blocks hold more than `max` characters (textLength).
  */
 const paragraphs = (raw: unknown, field: string, max: number): Span[][] => {
-    const read = list(raw, field, 1, Number.POSITIVE_INFINITY).map((value, index) => {
-        const at = `${field}[${index}]`;
-        const block = fields(value, at);
-        const defs = Array.isArray(block.markDefs) ? block.markDefs : [];
-        const hrefs = new Map<unknown, string>();
-
-        defs.forEach((def, place) => {
-            if (isRecord(def) && def._type === 'link') {
-                hrefs.set(def._key, address(def.href, `${at}.markDefs[${place}].href`, outward));
-            }
-        });
-
-        return (Array.isArray(block.children) ? block.children : []).flatMap((child): Span[] => {
-            if (!isRecord(child) || typeof child.text !== 'string' || child.text === '') {
-                return [];
-            }
-
-            const marks = Array.isArray(child.marks) ? child.marks : [];
-            const href = marks.map((mark) => hrefs.get(mark)).find(Boolean);
-
-            return [href ? { text: child.text, href } : { text: child.text }];
-        });
-    });
-    const shown = read.filter((spans) => spans.some((span) => span.text.trim() !== ''));
+    const shown = list(raw, field, 1, Number.POSITIVE_INFINITY)
+        .map((value, index) =>
+            spansOf(fields(value, `${field}[${index}]`), `${field}[${index}]`, false),
+        )
+        .filter(shows);
 
     if (shown.length === 0) {
         refuse(field, 'missing');
     }
 
     return textLength(raw) > max ? refuse(field, 'too-long') : shown;
+};
+
+/**
+ * The field of an AI policy block that sets a list the page does not draw: a
+ * list item of another kind or in a heading style (`listItem`), or one set in
+ * from another (`level`). Null for a block the page draws. The Studio's
+ * editor sets a block's style and list apart, so it can hold both.
+ */
+export const policyListFault = (block: Record<string, unknown>): 'listItem' | 'level' | null => {
+    if (absent(block.listItem)) {
+        return null;
+    }
+
+    if (block.listItem !== 'bullet' || (block.style ?? 'normal') !== 'normal') {
+        return 'listItem';
+    }
+
+    return absent(block.level) || block.level === 1 ? null : 'level';
+};
+
+/**
+ * The AI policy's Portable Text: headings (`h2`), paragraphs, and bulleted
+ * items, with bold runs, links, and the contact email (spansOf). A block of
+ * another type or style, or with a list the page does not draw
+ * (policyListFault), is refused, and one that shows
+ * nothing is left out.
+ */
+const policyBody = (raw: unknown, field: string): PolicyBlock[] => {
+    const blocks = list(raw, field, 1, Number.POSITIVE_INFINITY).flatMap(
+        (value, index): PolicyBlock[] => {
+            const at = `${field}[${index}]`;
+            const block = fields(value, at);
+            const style = block.style ?? 'normal';
+
+            if (block._type !== 'block' || (style !== 'normal' && style !== 'h2')) {
+                refuse(at, 'not-allowed');
+            }
+
+            const fault = policyListFault(block);
+
+            if (fault) {
+                refuse(`${at}.${fault}`, 'not-allowed');
+            }
+
+            const spans = spansOf(block, at, true);
+            const kind =
+                block.listItem === 'bullet' ? 'bullet' : style === 'h2' ? 'heading' : 'paragraph';
+
+            return shows(spans) ? [{ kind, spans }] : [];
+        },
+    );
+
+    if (blocks.length === 0) {
+        refuse(field, 'missing');
+    }
+
+    return textLength(raw) > LIMITS.policyBody ? refuse(field, 'too-long') : blocks;
 };
 
 /** The hero module of a page document, read by its page's rule. */
@@ -957,6 +1061,12 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
         audiences: exactly(document.audiences, 'audiences', LIMITS.aboutAudiences, audienceCard),
         seo: seo(document.seo, 'seo'),
     }),
+    aiPolicyPage: (document) => ({
+        title: string(document.title, 'title', LIMITS.pageTitle),
+        updated: day(document.updated, 'updated'),
+        body: policyBody(document.body, 'body'),
+        seo: seo(document.seo, 'seo'),
+    }),
     navigation,
     siteSettings: (document) => ({
         attribution: attribution(document.attribution),
@@ -1045,12 +1155,14 @@ export const itemsOf = (
             isRecord(document) && document._type === type && typeof document._id === 'string',
     );
 
-/** The site's copy from the four documents' copies and the funders, with
- *  every contact link on the contact email of the settings, and the first
- *  funders the footer has room for, in their order, then by name. */
+/** The site's copy from the five documents' copies and the funders, with
+ *  every contact link and the AI policy's contact runs on the contact email
+ *  of the settings, and the first funders the footer has room for, in their
+ *  order, then by name. */
 export const siteCopyOf = ({
     homePage,
     aboutPage,
+    aiPolicyPage,
     navigation,
     siteSettings,
     partner,
@@ -1063,6 +1175,21 @@ export const siteCopyOf = ({
     return {
         home: homePage,
         about: aboutPage,
+        aiPolicy: {
+            ...aiPolicyPage,
+            body: aiPolicyPage.body.map((block) => ({
+                ...block,
+                spans: block.spans.map((span) =>
+                    span.href === CONTACT_HREF
+                        ? {
+                              ...span,
+                              text: siteSettings.contactEmail,
+                              href: `mailto:${siteSettings.contactEmail}`,
+                          }
+                        : span,
+                ),
+            })),
+        },
         nav: {
             groups: navigation.groups.map((group) => ({
                 ...group,

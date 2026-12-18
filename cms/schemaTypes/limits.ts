@@ -15,6 +15,7 @@ export {
     link,
     PARTNER_LOGO,
     path,
+    policyListFault,
     readImage,
     SHARE_IMAGE,
     target,
