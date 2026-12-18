@@ -1,6 +1,6 @@
 # Editable site copy with Sanity
 
-Staff at ONE Data edit the site's text, links, and images in Sanity and see the change on the site without a developer and without a deploy. Developers own the pages and their layout, so an editor cannot add a page or add, remove, or reorder a section. A working spike covers the home page's hero and metadata, the About page, the AI policy, the Publications page, the Studio landing's introduction, example prompts, and guest limit message, the heading of `/data`, the sentence under it, and its title and description, the same for `/data/sources`, the Roadmap's heading, introduction, metadata, and request form, the Library's text, the header and footer menus, and the footer's statement and contact copy. It runs locally against the `development` dataset of ONE Data's Sanity project, and it is not deployed.
+Staff at ONE Data edit the site's text, links, and images in Sanity and see the change on the site without a developer and without a deploy. Developers own the pages and their layout, so an editor cannot add a page or add, remove, or reorder a section. The build covers the home page's hero and metadata, the About page, the AI policy, the Publications page, the Studio landing's introduction, example prompts, and guest limit message, the heading of `/data`, the sentence under it, and its title and description, the same for `/data/sources`, the Roadmap's heading, introduction, metadata, and request form, the Library's text, the header and footer menus, and the footer's statement and contact copy. It runs locally against the `development` dataset of ONE Data's Sanity project, and it is not deployed.
 
 This document opens with the design at a glance, the approach for the full build, and what ONE Data needs to provide. The choices and risks Ode settles itself follow them. The full build serves a copy held in memory, as the site serves the docs corpus, in place of the spike's webhook and Next's cache. [What the full build changes][] lists the difference.
 
@@ -12,7 +12,7 @@ This document opens with the design at a glance, the approach for the full build
 - [Settled by Ode][]
 - [Screenshots][]
 - [Reference][]
-    - [What the spike builds][]
+    - [What the build holds][]
     - [What the full build changes][]
     - [Request flow][]
     - [How fresh the site is][]
@@ -107,7 +107,7 @@ This rules out one `page` collection with a free list of modules on each page, w
 
 ### 3. The site serves the last copy that passed its checks
 
-The site's code holds no copy of its own. The copy comes from one of three places, each read through the same checks.
+The site's code holds no copy of its own, apart from the default title and description the root layout takes while the site settings hold none (`DEFAULT_SEO` in `src/app/layout.tsx`). The copy comes from one of three places, each read through the same checks.
 
 | Where                     | When                                                                                                                                                         |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -129,7 +129,7 @@ A field has a length limit where the design has a fixed box. The home hero's pan
 
 ### 5. One loader reads Sanity, and each instance holds the copy in memory
 
-Only the modules in `src/lib/cms/` talk to Sanity, and `src/lib/cms/loader.ts` hands the rest of the site a `SiteCopy`, a typed object with no Sanity types in it. Pages and components read `SiteCopy` and import nothing from Sanity, so another CMS would replace the loader alone. The loader follows the docs corpus's pointer (`src/lib/docs/source/pointer.ts`).
+Only the modules in `src/lib/cms/` read Sanity's API, and the image route `src/app/cms-images` fetches images from Sanity's CDN. `src/lib/cms/loader.ts` hands the rest of the site a `SiteCopy`, a typed object with no Sanity types in it. Pages and components read `SiteCopy` and import nothing from Sanity, so another CMS would replace the loader alone. The loader follows the docs corpus's pointer (`src/lib/docs/source/pointer.ts`).
 
 - **At startup.** `register()` in `src/instrumentation.ts` reads Sanity before the server takes requests, beside the docs corpus load and inside the same 8-second wait. Cloud Run's startup probe holds traffic until `register()` resolves, so every render on a new instance uses Sanity's copy. A prerendered page is the exception. Its visits on a new instance get the render from the build until that render is 60 seconds old by its file's time, and the first visit after that starts a render from the copy in memory, which the next visit gets. The read gives up at the end of the wait, not after 3 seconds, because the docs load holds the event loop for seconds and a shorter timer could abort an answer that has arrived. A read that fails or times out leaves the instance on its snapshot, and the first render 60 seconds after the read started reads again. A production server with no copy to start from refuses to start, and under `next dev` each page shows the error.
 - **After that.** A render that finds the copy older than 60 seconds starts one read and uses the copy it finds. Renders that start while a read runs share it. A page that renders on each request, as the docs pages do, renders on every visit. A prerendered page served from its last render reads nothing, so it starts a read only at its refresh, once a minute. The read runs inside a request because Cloud Run throttles the CPU of an instance between requests, so a timer cannot be trusted to fire, as `pointer.ts` states for the docs.
@@ -177,7 +177,7 @@ Preview is built after the loader and the pages, so the rest of the build does n
 
 ### 11. Images start with the publication covers
 
-The spike has no image field, because the home page shows no image an editor would replace.
+The home page shows no image an editor would replace.
 
 - **Drawn by code.** The hero's map and grid, the network behind Download a Dataset, the logo, and the wordmark are code and SVG components. They are brand and layout, and they stay in code.
 - **Generated from data.** The cards in Create a Canvas are charts the Studio's own card components draw from data (`src/content/home/cards.json`). They are generated, and they stay out of the CMS.
@@ -213,7 +213,7 @@ These are choices and risks Ode owns. Each states what is proposed and how it is
 - **Languages.** The site is English only, and so is the schema. A second language adds a language to each document's id, a filter to the query, and one document per language. A rough estimate is three to five days of CMS work, with no rework of what is built, so shaping the schema for it ahead of time saves little. The site's routes and layout for a second language are the larger job.
 - **Where images are served from.** Sanity serves images from `cdn.sanity.io`, and a domain of the customer's own is an Enterprise add-on. A page that links there makes the visitor's browser call a third party, which the copy never does. A route of the site, `/cms-images/<file>`, fetches each image from Sanity's CDN and serves it from the site's own address. Sanity's CDN cuts and scales the image, so the site's servers do no image work, and the route serves SVG covers as well, which Next's image optimiser refuses. It serves the project and dataset the site reads, and an image only as the readers ask for one, a part of a raster image no wider than that part or an SVG as uploaded. The datasets are public, so the same images are open on Sanity's CDN, and the route exposes nothing more. An address names its image's hash and its cut, so each answer may be kept for a year, by Cloudflare and by the browser. An SVG is served with a policy that runs no script. A page load that makes no request to `cdn.sanity.io` checks it ([Test plan][]).
 - **Legal links.** An editor can change and remove the links in the footer's bottom row, the link to the privacy policy included, down to one link. A link that must always show moves into the component, as "Privacy settings" is.
-- **The Sanity project's settings.** Sanity has no first-party Terraform provider. A checked-in script creates the CORS origins through Sanity's API, run by an Administrator ([Settings and secrets][]).
+- **The Sanity project's settings.** Sanity has no first-party Terraform provider. An Administrator adds the CORS origins in the project's settings, and the proposal is a checked-in script that creates them through Sanity's API ([Settings and secrets][]).
 
 ## Screenshots
 
@@ -237,7 +237,7 @@ Taken on a local build, signed in to the Studio as an Editor.
 
 ## Reference
 
-### What the spike builds
+### What the build holds
 
 Eleven documents exist once each in the dataset, and the site reads them by fixed id. Each funder is a `partner` document of its own, and each publication a `publication` document, which an editor adds and deletes.
 
@@ -267,7 +267,7 @@ The code:
 - `src/app/layout.tsx` sets a revalidate period of 60 seconds, so every prerendered page renders again from the copy in memory at most once a minute while it is visited.
 - `SiteHeader` and `SiteFooter` are server components that load the copy and pass it to `Header` and `Footer`. An editor adds, removes, reorders, and relabels links and sets where each leads: a path of the site, another website, or the contact email. A link to the Library, as a path or as a full address on the site's host, shows in a group only. A path is refused when it holds a `.` or `..` segment or a percent-encoded character, since the browser or the server would read it as another path, as `/data/../library` is. `CmsLink` draws every such link with router prefetch off, since `/data`, `/data/sources`, `/studio`, and the docs pages render on each request.
 - Three things stay in the components. A group marked as documentation lists the docs areas and the action row of `src/lib/docs/nav.ts`. A link to `/library` is read only inside a group, and shows only in the footer while `LIBRARY_ENABLED` is on. "Privacy settings" is a button of the consent banner.
-- `src/lib/cms/copy.ts` reads each funder and each publication on its own. One that is refused keeps its last version that passed, or stays off the site until one passes, and one deleted or unpublished leaves the site at the next read.
+- `src/lib/cms/copy.ts` reads each funder and each publication on its own. One that is refused keeps its last version that passed, or stays off the site until one passes, and one deleted or unpublished leaves the site at the next read. A read that leaves fewer publications passing than a build needs keeps them as they were, refused.
 - `cms/` is the Studio. `schemaTypes/` holds the eleven documents, the funders, the publications, the image field (`image.ts`), and the field of paragraphs with links (`paragraphs.ts`), and `schemaTypes/modules/` the modules. The structure lists the eleven documents, which it offers no way to create, duplicate, or delete, and the funders and the publications, which an editor adds and deletes.
 - `scripts/cms-copy.ts` writes the copy file from a dataset, and `sanity dataset import` seeds a dataset from it. The copy file holds no image, since an image's asset lives in its own dataset, so it leaves out the share image, the publications' covers, and the funders, whose logo is required. A publication without a cover keeps the cover's place, filled with a plain colour. The two covers of the copy file's publications are in `cms/seed/`, for an editor to upload after the copy file seeds a dataset.
 - `db/example-export.ts` records the example prompts production offers in BigQuery for analytics. It reads the pool from the Studio page as the site does, from Sanity when the Job has `SANITY_PROJECT_ID`, else from the snapshot in the image (`offeredPrompts`).
@@ -279,7 +279,7 @@ The code:
 | Copy when a check fails    | The field's default from the code                              | The last version of the document that passed                                                     |
 | Copy before the first read | The built-in defaults                                          | The snapshot in the image, and a read in `register()` before traffic                             |
 | Refresh                    | Webhook, `unstable_cache` with the `cms` tag, and `expireTime` | A read at most once a minute, started by a render, and a revalidate period of 60 s on the layout |
-| Talking to Sanity          | `loader.ts` and `webhook.ts`                                   | `src/lib/cms/` alone, through `loader.ts`, which returns `SiteCopy`                              |
+| Talking to Sanity          | `loader.ts` and `webhook.ts`                                   | `src/lib/cms/`, whose `loader.ts` gives the pages a `SiteCopy`, and `/cms-images` for images     |
 | CI and local copy          | The defaults in `content.ts`                                   | `CMS_COPY_FILE`, the copy file in the repository                                                 |
 | Seeding a dataset          | `scripts/cms-seed.ts` prints the defaults                      | `sanity dataset import` of the copy file                                                         |
 | Status                     | None                                                           | `GET /api/cms/copy`                                                                              |
@@ -313,19 +313,21 @@ The bounds follow from the two 60-second periods, one for the copy and one for t
 
 ### When a read fails or a check refuses
 
-| Situation                                                                         | What the visitor sees                                                                                                          |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| No project id, and an image built from the copy file                              | The copy file's copy, without its images, since `/cms-images` has no project to fetch them from. No request is made.           |
-| No project id, no copy file, and no snapshot                                      | Nothing. `next build` fails, and a server refuses to start.                                                                    |
-| Sanity does not answer, or answers an error, at startup                           | The snapshot in the image, until a read succeeds. With no answer, the instance starts 8 seconds later.                         |
-| Sanity does not answer, or answers an error, later                                | The last copy the instance read. The next render after 60 seconds starts another read.                                         |
-| A document is missing, or a field is missing or malformed                         | That document's last version that passed. `cms_copy_refused` names the field.                                                  |
-| A field is past its limit, or an address is not allowed                           | That document's last version that passed. `cms_copy_refused` names the field.                                                  |
-| An image is missing, of a format its field does not take, or smaller than its box | That document's last version that passed. `cms_copy_refused` names the field.                                                  |
-| A funder's document is refused                                                    | That funder's last version that passed, or no logo for a new funder. `cms_copy_refused` names the document's id and the field. |
-| Sanity's CDN does not answer for an image                                         | The page with the image's alternative text in its place. `/cms-images` answers 502.                                            |
-| More than two groups are marked for the header                                    | The first two that hold a link the header shows appear in the header, and the others in the footer only.                       |
-| Sanity does not answer, or refuses a document, in the build                       | The build fails.                                                                                                               |
+| Situation                                                                             | What the visitor sees                                                                                                          |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| No project id, and an image built from the copy file                                  | The copy file's copy, without its images, since `/cms-images` has no project to fetch them from. No request is made.           |
+| No project id, no copy file, and no snapshot                                          | Nothing. `next build` fails, and a server refuses to start.                                                                    |
+| Sanity does not answer, or answers an error, at startup                               | The snapshot in the image, until a read succeeds. With no answer, the instance starts 8 seconds later.                         |
+| Sanity does not answer, or answers an error, later                                    | The last copy the instance read. The next render after 60 seconds starts another read.                                         |
+| A document is missing, or a field is missing or malformed                             | That document's last version that passed. `cms_copy_refused` names the field.                                                  |
+| A field is past its limit, or an address is not allowed                               | That document's last version that passed. `cms_copy_refused` names the field.                                                  |
+| An image is missing, of a format its field does not take, or smaller than its box     | That document's last version that passed. `cms_copy_refused` names the field.                                                  |
+| A funder's document is refused                                                        | That funder's last version that passed, or no logo for a new funder. `cms_copy_refused` names the document's id and the field. |
+| Sanity's CDN does not answer for an image                                             | The page with the image's alternative text in its place. `/cms-images` answers 502.                                            |
+| More than two groups are marked for the header, or one holds no link the header shows | The navigation's last version that passed. The Studio holds the publish back, and `cms_copy_refused` names the field.          |
+| Fewer publications pass than a build needs, which is one                              | The publications as they were. `cms_copy_refused` names `publication`, and a build fails until one passes.                     |
+| Sanity answers with none of the site's documents, as a private dataset does           | The last copy the instance read, as for a read that fails.                                                                     |
+| Sanity does not answer, or refuses a document, in the build                           | The build fails.                                                                                                               |
 
 A read that fails logs one `cms_copy_read_failed` line at WARNING. An address that is not allowed is one that is not an `https` address or a path of the site; a hero button that leads away from the site, to a path with a fragment, or to an anchor its page does not hold; or a link to the Library outside a menu group.
 
@@ -379,20 +381,27 @@ Sanity itself holds the project id, two datasets, two Studio deployments, and a 
 
 ### Rollout and rollback
 
-1. Seed the `development` and `production` datasets from the copy file with `sanity dataset import --missing`, which writes the documents that do not exist.
-2. `infra` sets `SANITY_PROJECT_ID` and `SANITY_DATASET` on each Cloud Run service and in each GitHub environment, and adds the uptime check and the alert.
-3. Merge the loader into `dev`. The dev image builds from the `development` dataset. Run the [Acceptance tests][] on the dev site.
-4. Deploy the development Studio, built from `dev` with `SANITY_STUDIO_DATASET=development`.
-5. Release to `main`, and deploy the production Studio, built from `main` with `SANITY_STUDIO_DATASET=production`. Run the first two [Acceptance tests][] on the production site.
-6. Invite the editors and give them the production Studio's address.
+These steps run once for each environment, before the CMS merges into that environment's branch: the dev environment before `dev`, and production before the release to `main`. A step marked "to confirm" rests on a setting this repository cannot show.
+
+1. **Seed the dataset.** Dev reads the `development` dataset and production the `production` dataset, both public, since the site, the build, and the export Job read them without a token. From `cms/`, with `SANITY_STUDIO_PROJECT_ID` and `SANITY_STUDIO_DATASET` set for the dataset, run `pnpm exec sanity dataset import ../src/lib/cms/test/fixtures/copy.ndjson --dataset <dataset> --missing`, which writes each document the dataset lacks and leaves the others as they are. The `production` dataset holds the two publications under ids of its own, without authors, so there an editor fills their authors in the Studio, and the import takes the copy file without its publications (`grep -v '"_type":"publication"'`), which it would otherwise add beside them.
+2. **Check the dataset passes.** From the repository root, run `SANITY_PROJECT_ID=<id> SANITY_DATASET=<dataset> node scripts/cms-snapshot.ts`. It exits 1 and names the first page document that is missing or refused, warns of each publication or funder it leaves out as refused, and an editor fixes each in the Studio until the run passes with no warning. `--missing` leaves a document that exists unchanged, so this step catches one written before a field became required.
+3. **Fill the site settings and the covers.** In the Studio, fill the site settings' default title and description, which the layout otherwise takes from code, and upload the covers in `cms/seed/` to a publication that has none. Keep at least one publication published, since a build with none fails.
+4. **GitHub environments.** infra sets `SANITY_PROJECT_ID` and `SANITY_DATASET` as variables of the `dev` environment (`development`) and of the `production` environment (`production`). The deploy refuses to start without them, and the image build reads the copy with them. They are not secret.
+5. **Cloud Run.** infra sets the same two variables on the website service of each environment, and on the export Job `dfo-prod-website-export` in production. `SANITY_DATASET` is set explicitly, since unset it reads `production`. `CMS_COPY_FILE` stays unset, since the image holds no copy file.
+6. **Monitoring.** infra adds an uptime check on `GET /api/cms/copy` that expects 200 and alerts after several failures in a row, since one slow read answers 503 for up to a minute, and a log alert on `cms_copy_refused`.
+7. **Cloudflare.** Nothing to add. `/cms-images` answers `public, max-age=31536000, immutable` for each crop, so the zone keys its cache on the query string, as Cloudflare's Standard caching level does (to confirm for each zone). `/api/cms/copy` answers `no-store`.
+8. **The Studio.** An Administrator runs `pnpm exec sanity deploy` from `cms/` with `SANITY_STUDIO_DATASET` set to the environment's dataset, from `dev` for the development Studio and from `main` for the production Studio, and again after each schema change. The first deploy asks for a hostname and prints an app id, which later deploys take from `SANITY_STUDIO_APP_ID`. The Studio's address needs a CORS origin with credentials in the project's settings (to confirm whether the deploy adds it), and `http://localhost:3333` needs one for local work.
+9. **The prototypes app.** `prototypes/app/layout.tsx` on the `prototypes` branch renders `Header` and `Footer` without the copy they take, so its build fails once `dev` with the CMS merges into it. It passes them the copy before that merge.
+10. **Merge and check.** After the deploy, the build log shows `cms: wrote .cms-snapshot/copy.ndjson from the <dataset> dataset`, and `/api/cms/copy` answers 200 with `"source":"sanity"` and an empty `refused`. Run the [Acceptance tests][] on the dev site, and the first two on production.
+11. **Editors.** Invite the editors with the Editor role and give them the production Studio's address. The project moves to Growth before its trial ends ([Requests to ONE Data][] 1).
 
 A schema change merges on the site first, with the new field optional in the reader, and the Studio of that environment is deployed after it. A new document is imported into both datasets from the copy file with `sanity dataset import --missing` before the change that reads it merges, since a build fails on a missing document. The import brings the publications without their covers, which an editor uploads from `cms/seed/`, since the Studio holds back any other edit to a publication without one. `sanity deploy` asks for a hostname on a Studio's first deploy and prints an app id. `cms/sanity.cli.ts` reads it from `SANITY_STUDIO_APP_ID` as `deployment.appId`, so each Studio's later deploys name their own. CI needs a job that typechecks and builds `cms/`, which the site's lint and typecheck leave out.
 
-Rollback is removing `SANITY_PROJECT_ID` from the Cloud Run service. The next revision makes no request to Sanity and serves the snapshot in its image. A deploy builds its snapshot from Sanity, so while Sanity does not answer or refuses a document, a deploy fails and the running revision keeps serving. A bad edit is rolled back in the Studio, which keeps each document's versions for 90 days on Growth.
+Rolling back a release is redeploying the previous Cloud Run revision, which serves the snapshot in its image and reads Sanity as before. Removing `SANITY_PROJECT_ID` from the service stops every read of Sanity, and the next revision serves its snapshot with its images missing, since `/cms-images` fetches them from Sanity's CDN with that project. A deploy builds its snapshot from Sanity, so while Sanity does not answer or refuses a document, a deploy fails and the running revision keeps serving. A bad edit is rolled back in the Studio, which keeps each document's versions for 90 days on Growth.
 
 ### Test plan
 
-The spike passed `just check` and 31 unit tests in `src/lib/cms/test`, and was checked by hand in the Studio as an Editor and on a production build. The full build is checked as follows.
+The build passes `just check`, which runs the tests in `src/lib/cms/test`, and was checked by hand in the Studio as an Editor and on a production build. The full build is checked as follows.
 
 - **Unit tests.** Each reader refuses a document with a missing, malformed, or over-limit field and with an address that is not allowed, and passes a whole one. The copy in memory starts from the snapshot, takes a document that passes, keeps the last version of one that is refused, keeps the last copy after a failed or timed-out read, shares one read among the requests that find it due, and logs a refusal again at each read.
 - **The build.** `pnpm build` with the copy file, with a dataset, with a dataset that refuses a document (fails), and with no answer from Sanity (fails).
@@ -471,7 +480,7 @@ What can be checked on one machine:
 [Screenshots]: #screenshots
 [The home page, region by region]: #the-home-page-region-by-region
 [Reference]: #reference
-[What the spike builds]: #what-the-spike-builds
+[What the build holds]: #what-the-build-holds
 [What the full build changes]: #what-the-full-build-changes
 [Request flow]: #request-flow
 [How fresh the site is]: #how-fresh-the-site-is
