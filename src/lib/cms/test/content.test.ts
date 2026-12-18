@@ -108,6 +108,7 @@ test('every document of the copy file passes its reader', () => {
         publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
         dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
+        libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
         partner: [],
@@ -257,6 +258,36 @@ const REFUSALS: [DocumentId, string, unknown, string, Refusal['reason']][] = [
     ['studioPage', 'guestLimit', 'You have used 5 prompts.', 'guestLimit', 'not-allowed'],
     ['studioPage', 'guestLimit', 'Used {count} of {count}.', 'guestLimit', 'malformed'],
     ['studioPage', 'guestLimit', 'Used {cuont}.', 'guestLimit', 'malformed'],
+    [
+        'libraryPage',
+        'filters',
+        { types: 'Types', topics: 'Topics', sources: 'Sources' },
+        'filters.statuses',
+        'missing',
+    ],
+    [
+        'libraryPage',
+        'empty',
+        { none: 'None', noMatch: long(LIMITS.uiLine) },
+        'empty.noMatch',
+        'too-long',
+    ],
+    // A snapshot's line holds its publication day once, where {date} says,
+    // and a live artifact's has none to hold.
+    [
+        'libraryPage',
+        'status',
+        { live: 'Live since {date}', pinned: 'Pinned on {date}' },
+        'status.live',
+        'malformed',
+    ],
+    [
+        'libraryPage',
+        'status',
+        { live: 'Live', pinned: 'Pinned on {day}' },
+        'status.pinned',
+        'malformed',
+    ],
 
     ['navigation', 'groups', [], 'groups', 'missing'],
     ['navigation', 'groups[0].label', '', 'groups[0].label', 'missing'],
@@ -486,6 +517,7 @@ test('the AI policy reads headings, bullets, and bold, and writes in the contact
         publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
         dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
+        libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf(
             'siteSettings',
@@ -682,6 +714,7 @@ test('a contact link writes to the contact email of the settings', () => {
         publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
         dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
+        libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf(
             'siteSettings',
@@ -897,6 +930,7 @@ test('the funders and the publications show in their order, then by name or titl
         publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
         dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
+        libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
         partner: [

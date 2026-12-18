@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import Library from '@/components/organisms/Library/Library';
+import { loadSiteCopy } from '@/lib/cms/loader';
 import { libraryView } from '@/lib/library/server';
 import { listArtifacts } from '@/lib/library/store';
 import { NOT_FOUND_METADATA, pageOpenGraph } from '@/lib/site';
@@ -9,9 +10,6 @@ import { NOT_FOUND_METADATA, pageOpenGraph } from '@/lib/site';
 // Read per request, so a newly published artifact shows at once and
 // `next build` needs no database.
 export const dynamic = 'force-dynamic';
-
-const DESCRIPTION =
-    'A citable collection of DFO charts, datasets, and canvases using live data or point-in-time snapshots.';
 
 // While LIBRARY_ENABLED is off, admins see the page and search engines are
 // told to leave it out; everyone else gets the 404, which carries the
@@ -23,11 +21,13 @@ export const generateMetadata = async (): Promise<Metadata> => {
         return NOT_FOUND_METADATA;
     }
 
+    const { title, description } = loadSiteCopy().library.seo;
+
     return {
-        title: 'Library — DFO',
-        description: DESCRIPTION,
+        title,
+        description,
         alternates: { canonical: '/library' },
-        openGraph: pageOpenGraph({ title: 'Library', description: DESCRIPTION }),
+        openGraph: pageOpenGraph({ title: 'Library', description }),
         ...(view === 'preview' && { robots: { index: false, follow: false } }),
     };
 };
@@ -49,7 +49,7 @@ const LibraryPage = async () => {
 
     return (
         <main>
-            <Library artifacts={await listed()} />
+            <Library artifacts={await listed()} copy={loadSiteCopy().library} />
         </main>
     );
 };

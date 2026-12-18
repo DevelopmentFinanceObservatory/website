@@ -1,6 +1,6 @@
 /**
  * The editable copy of the site and the checks a Sanity document passes
- * before the site shows it. The site reads eight documents, each with one
+ * before the site shows it. The site reads nine documents, each with one
  * reader (`readDocument`), and every funder's and publication's document,
  * each through the reader of its collection (`readItem`). A reader returns the copy, or refuses
  * the whole document and names the first field that fails and why, so a
@@ -120,6 +120,34 @@ export type Publication = {
  *  as the Publications and Data pages hold them. */
 export type HeadedPageCopy = { title: string; lead: string; seo: Seo };
 
+/** The labels of each group of the Library's interface, by key. */
+export const LIBRARY_LABELS = {
+    filters: ['types', 'topics', 'sources', 'statuses'],
+    columns: ['title', 'topics', 'sources', 'status'],
+    sections: ['artifact', 'findings', 'sources', 'method'],
+    facts: ['type', 'status', 'dataThrough', 'published', 'textUpdated', 'topics'],
+} as const;
+
+type Labels<Group extends keyof typeof LIBRARY_LABELS> = Record<
+    (typeof LIBRARY_LABELS)[Group][number],
+    string
+>;
+
+/** The Library's heading, introduction, and metadata, the list's search
+ *  field, filters, column headings, and empty states, and an artifact
+ *  page's section headings, fact labels, and status lines, the snapshot's
+ *  with `{date}` where its publication day goes. */
+export type LibraryCopy = HeadedPageCopy & {
+    searchPlaceholder: string;
+    filtersLabel: string;
+    filters: Labels<'filters'>;
+    columns: Labels<'columns'>;
+    empty: { none: string; noMatch: string };
+    sections: Labels<'sections'>;
+    facts: Labels<'facts'>;
+    status: { live: string; pinned: string };
+};
+
 /** The Studio landing's eyebrow, heading, and introduction, the pool of
  *  example prompts it draws from, and what a guest reads once the free
  *  prompts are spent, with `{count}` where the number goes. */
@@ -139,6 +167,7 @@ export type SiteCopy = {
     publicationsPage: HeadedPageCopy;
     studio: StudioCopy;
     dataPage: HeadedPageCopy;
+    library: LibraryCopy;
     /** The publications, in their order. */
     publications: Publication[];
     /** The title of a page that sets none of its own, and the description
@@ -166,6 +195,7 @@ export const DOCUMENT_IDS = [
     'publicationsPage',
     'studioPage',
     'dataPage',
+    'libraryPage',
     'navigation',
     'siteSettings',
 ] as const;
@@ -197,6 +227,7 @@ export type Copies = {
     publicationsPage: HeadedPageCopy;
     studioPage: StudioCopy;
     dataPage: HeadedPageCopy;
+    libraryPage: LibraryCopy;
     navigation: Navigation;
     siteSettings: Pick<
         SiteCopy,
@@ -297,6 +328,14 @@ export const LIMITS = {
     studioLead: 300,
     /** What a guest reads past the free prompts. */
     guestLimit: 200,
+    /** A label of the Library's interface: a filter, a column, a section, a
+     *  fact. */
+    uiLabel: 24,
+    /** The Library's search field's placeholder. */
+    placeholder: 60,
+    /** A line of the Library's interface: an empty list, an artifact's
+     *  status. */
+    uiLine: 120,
     publicationTitle: 160,
     authors: 8,
     author: 60,
@@ -688,18 +727,19 @@ const address = (
  *  goes, which the Studio writes in from its own count. */
 export const COUNT_TOKEN = '{count}';
 
+/** The token a snapshot's status line holds where its publication day
+ *  goes. */
+export const DATE_TOKEN = '{date}';
+
+/** Whether a message holds a brace that is not one `token`. */
+export const tokenFault = (message: string, token: string): 'malformed' | null =>
+    /[{}]/.test(message.replace(token, '')) ? 'malformed' : null;
+
 /** Why a guest limit message fails: a digit, since the number of free
  *  prompts has one home in the code (`not-allowed`), or a brace that is not
  *  one `{count}` (`malformed`). Null for a message the Studio shows. */
-export const countFault = (message: string): 'not-allowed' | 'malformed' | null => {
-    if (/\p{N}/u.test(message)) {
-        return 'not-allowed';
-    }
-
-    const rest = message.replace(COUNT_TOKEN, '');
-
-    return /[{}]/.test(rest) ? 'malformed' : null;
-};
+export const countFault = (message: string): 'not-allowed' | 'malformed' | null =>
+    /\p{N}/u.test(message) ? 'not-allowed' : tokenFault(message, COUNT_TOKEN);
 
 /** Sanity keys every array item. An item written without a key is keyed by
  *  its place, under a prefix no Sanity key carries. */
@@ -901,6 +941,20 @@ const headedPage = (document: Record<string, unknown>): HeadedPageCopy => ({
     lead: string(document.lead, 'lead', LIMITS.pageLead),
     seo: seo(document.seo, 'seo'),
 });
+
+/** A group of labels, one string field of up to `max` characters per key. */
+const labels = <Key extends string>(
+    raw: unknown,
+    field: string,
+    keys: readonly Key[],
+    max: number,
+): Record<Key, string> => {
+    const group = fields(raw, field);
+
+    return Object.fromEntries(
+        keys.map((key) => [key, string(group[key], `${field}.${key}`, max)]),
+    ) as Record<Key, string>;
+};
 
 const fraction = (value: unknown, field: string): number =>
     typeof value === 'number' && value >= 0 && value <= 1 ? value : refuse(field, 'malformed');
@@ -1190,6 +1244,37 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
     },
     publicationsPage: headedPage,
     dataPage: headedPage,
+    libraryPage: (document) => {
+        const copy: Omit<LibraryCopy, 'status'> = {
+            ...headedPage(document),
+            searchPlaceholder: string(
+                document.searchPlaceholder,
+                'searchPlaceholder',
+                LIMITS.placeholder,
+            ),
+            filtersLabel: string(document.filtersLabel, 'filtersLabel', LIMITS.uiLabel),
+            filters: labels(document.filters, 'filters', LIBRARY_LABELS.filters, LIMITS.uiLabel),
+            columns: labels(document.columns, 'columns', LIBRARY_LABELS.columns, LIMITS.uiLabel),
+            empty: labels(document.empty, 'empty', ['none', 'noMatch'], LIMITS.uiLine),
+            sections: labels(
+                document.sections,
+                'sections',
+                LIBRARY_LABELS.sections,
+                LIMITS.uiLabel,
+            ),
+            facts: labels(document.facts, 'facts', LIBRARY_LABELS.facts, LIMITS.uiLabel),
+        };
+        const status = labels(document.status, 'status', ['live', 'pinned'], LIMITS.uiLine);
+
+        // The site writes the day into the snapshot's line alone.
+        if (tokenFault(status.live, '')) {
+            refuse('status.live', 'malformed');
+        }
+
+        return tokenFault(status.pinned, DATE_TOKEN)
+            ? refuse('status.pinned', 'malformed')
+            : { ...copy, status };
+    },
     aiPolicyPage: (document) => ({
         title: string(document.title, 'title', LIMITS.pageTitle),
         updated: day(document.updated, 'updated'),
@@ -1303,7 +1388,7 @@ export const itemsOf = (
             isRecord(document) && document._type === type && typeof document._id === 'string',
     );
 
-/** The site's copy from the eight documents' copies and the collections, with
+/** The site's copy from the nine documents' copies and the collections, with
  *  every contact link and the AI policy's contact runs on the contact email
  *  of the settings, the first funders the footer has room for, in their
  *  order, then by name, and the publications in their order, then by title. */
@@ -1314,6 +1399,7 @@ export const siteCopyOf = ({
     publicationsPage,
     studioPage,
     dataPage,
+    libraryPage,
     navigation,
     siteSettings,
     partner,
@@ -1357,6 +1443,7 @@ export const siteCopyOf = ({
         publicationsPage,
         studio: studioPage,
         dataPage,
+        library: libraryPage,
         publications: [...publication].sort(
             (a, b) => a.order - b.order || a.title.localeCompare(b.title),
         ),

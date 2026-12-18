@@ -8,6 +8,7 @@ export {
     assetOf,
     COUNT_TOKEN,
     countFault,
+    DATE_TOKEN,
     email,
     HERO_PAGES,
     heroRuleOf,
@@ -23,6 +24,7 @@ export {
     SHARE_IMAGE,
     target,
     textLength,
+    tokenFault,
 } from '../../src/lib/cms/content.ts';
 
 /** A validation for a string that holds a letter or a digit. Sanity's own

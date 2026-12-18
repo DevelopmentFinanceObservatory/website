@@ -1,10 +1,20 @@
-import { defineField, defineType } from 'sanity';
+import { defineField, defineType, type FieldDefinition } from 'sanity';
 
 import { filled, LIMITS } from './limits';
 
-/** A page whose editable copy is a heading, the sentence under it, and its
- *  title and description. */
-const headedPage = ({ name, title, place }: { name: string; title: string; place: string }) =>
+/** A page whose editable copy is a heading, the sentence under it, its
+ *  title and description, and the `more` fields after them. */
+export const headedPage = ({
+    name,
+    title,
+    place,
+    more = [],
+}: {
+    name: string;
+    title: string;
+    place: string;
+    more?: FieldDefinition[];
+}) =>
     defineType({
         name,
         title,
@@ -31,6 +41,7 @@ const headedPage = ({ name, title, place }: { name: string; title: string; place
                 type: 'seo',
                 validation: (rule) => rule.required(),
             }),
+            ...more,
         ],
         preview: { prepare: () => ({ title }) },
     });

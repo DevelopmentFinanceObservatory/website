@@ -5,6 +5,7 @@ import { after } from 'next/server';
 
 import LibraryArtifact from '@/components/organisms/Library/LibraryArtifact';
 import WithdrawnArtifact from '@/components/organisms/Library/WithdrawnArtifact';
+import { loadSiteCopy } from '@/lib/cms/loader';
 import { sharesBackendFor } from '@/lib/chat/shareStore';
 import { libraryAdmin, libraryView } from '@/lib/library/server';
 import { artifactPath } from '@/lib/library/artifact';
@@ -140,6 +141,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
                 dataIds={dataIds}
                 accessed={new Date()}
                 replacements={replacements}
+                copy={loadSiteCopy().library}
             />
         </main>
     );
