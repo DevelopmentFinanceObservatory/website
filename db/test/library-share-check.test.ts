@@ -1018,6 +1018,7 @@ test('a native Library page validates the expanded component rows and reports an
     let available = true;
     let live = true;
     let note = false;
+    let empty = false;
     const backend: SharesBackend = {
         base: APIS,
         nameCaller: () => {},
@@ -1029,19 +1030,21 @@ test('a native Library page validates the expanded component rows and reports an
                 id,
                 kind: 'page',
                 live,
-                items: [
-                    available
-                        ? note
-                            ? { ...stamped, id: item, kind: 'note', text: 'Context' }
-                            : {
-                                  ...stamped,
-                                  id: item,
-                                  kind: 'table',
-                                  drawn_on: { version: 'cv_a', since: stamped.created_at },
-                                  payload: { rows: [{ value: 1 }] },
-                              }
-                        : item,
-                ],
+                items: empty
+                    ? []
+                    : [
+                          available
+                              ? note
+                                  ? { ...stamped, id: item, kind: 'note', text: 'Context' }
+                                  : {
+                                        ...stamped,
+                                        id: item,
+                                        kind: 'table',
+                                        drawn_on: { version: 'cv_a', since: stamped.created_at },
+                                        payload: { rows: [{ value: 1 }] },
+                                    }
+                              : item,
+                      ],
             });
         },
     };
@@ -1062,17 +1065,39 @@ test('a native Library page validates the expanded component rows and reports an
         }
     }
 
-    // An unavailable item does not change, so this page reads as fixed.
+    // `live` counts an unavailable item, so its page's mode is checked too.
     available = false;
-    assert.deepEqual((await checkArtifact(backend, artifact)).failures, [
-        {
-            read: 'card',
-            slot: 1,
-            widget: null,
-            status: 200,
-            class: 'empty_slot',
-            code: 'item_unavailable',
-            retryable: false,
-        },
-    ]);
+    for (live of [true, false]) {
+        assert.deepEqual((await checkArtifact(backend, artifact)).failures, [
+            ...(live
+                ? []
+                : [
+                      {
+                          read: 'share',
+                          slot: null,
+                          widget: null,
+                          status: 200,
+                          class: 'refused',
+                          code: 'mode_mismatch',
+                          retryable: false,
+                      },
+                  ]),
+            {
+                read: 'card',
+                slot: 1,
+                widget: null,
+                status: 200,
+                class: 'empty_slot',
+                code: 'item_unavailable',
+                retryable: false,
+            },
+        ]);
+    }
+
+    // An empty page reads false whatever its mode.
+    empty = true;
+    assert.deepEqual(
+        (await checkArtifact(backend, artifact)).failures.map(({ code }) => code),
+        ['empty_page'],
+    );
 });

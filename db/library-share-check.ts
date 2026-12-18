@@ -332,11 +332,9 @@ const checkComponentPage = async (
         } else {
             const { items, live } = found.component;
 
-            // A page that shows nothing reads as fixed whatever its mode.
-            if (
-                live !== (artifact.mode === 'live') &&
-                items.some((item) => typeof item !== 'string')
-            ) {
+            // `live` counts withdrawn and unpublished items. An empty page
+            // reads false whatever its mode.
+            if (live !== (artifact.mode === 'live') && items.length > 0) {
                 failures.push(
                     loadFailure({ state: 'refused', status: 200, code: 'mode_mismatch' }, at),
                 );

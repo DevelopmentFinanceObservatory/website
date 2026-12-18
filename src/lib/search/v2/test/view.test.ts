@@ -266,7 +266,7 @@ test('a refusal states its elected count and turns a dataset `next` into its act
             code: 'no_member_has_data',
             action: 'fix',
             detail: 'DFO elected 2 readings.',
-            next: [{ tool: 'get_data', method: 'GET', href: '/v2/datasets/spec_b' }],
+            next: [{ method: 'GET', href: '/v2/datasets/spec_b' }],
             params: { elected_count: 2 },
         },
     });
