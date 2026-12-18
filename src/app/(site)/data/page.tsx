@@ -71,21 +71,19 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
             has: (name) => params[name] !== undefined,
         }),
     });
-    const props = {
-        catalogue,
-        guest,
-        studioRouting: studioRoutingEnabled(),
-        versions: versionsEnabled(),
-    };
-    const search =
-        page === 'v2' ? (
-            <DataSearchV2 {...props} studioSeed={studioSeedEnabled()} />
-        ) : (
-            <DataSearch
-                {...props}
-                guestVerificationRequired={guest && Boolean(studioGuestChallenge(await headers()))}
-            />
-        );
+    const Search = page === 'v2' ? DataSearchV2 : DataSearch;
+    const guestVerificationRequired =
+        page !== 'v2' && guest && Boolean(studioGuestChallenge(await headers()));
+    const search = (
+        <Search
+            catalogue={catalogue}
+            guest={guest}
+            studioRouting={studioRoutingEnabled()}
+            studioSeed={studioSeedEnabled()}
+            versions={versionsEnabled()}
+            {...(guestVerificationRequired && { guestVerificationRequired: true })}
+        />
+    );
 
     return (
         <main>

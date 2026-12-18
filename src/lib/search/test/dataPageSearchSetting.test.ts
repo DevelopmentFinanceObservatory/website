@@ -17,6 +17,8 @@ import { build } from 'esbuild';
 const REPO = join(import.meta.dirname, '../../../..');
 
 const STUBS: Record<string, string> = {
+    'server-only': '',
+    'next/headers': 'export const headers = async () => new Headers();',
     '@/components/organisms/DataSearch/DataSearch':
         'export default function DataSearch() { return null; }',
     '@/components/organisms/DataSearch/DataSearchV2':
@@ -60,8 +62,9 @@ before(async () => {
             {
                 name: 'stubs',
                 setup(stubBuild) {
-                    stubBuild.onResolve({ filter: /^@\// }, ({ path }) =>
-                        path in STUBS ? { path, namespace: 'stub' } : undefined,
+                    stubBuild.onResolve(
+                        { filter: /^(?:@\/|next\/headers$|server-only$)/ },
+                        ({ path }) => (path in STUBS ? { path, namespace: 'stub' } : undefined),
                     );
                     stubBuild.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({
                         contents: STUBS[path],
@@ -84,6 +87,8 @@ const saved = {
     search: process.env.V2_SEARCH_ENABLED,
     versions: process.env.V2_VERSIONS_ENABLED,
     graph: process.env.V2_GRAPH_ENABLED,
+    components: process.env.V2_COMPONENTS_ENABLED,
+    visitorTokens: process.env.V2_VISITOR_TOKENS_ENABLED,
 };
 
 const set = (name: string, value: string | undefined) => {
@@ -95,6 +100,8 @@ afterEach(() => {
     set('V2_SEARCH_ENABLED', saved.search);
     set('V2_VERSIONS_ENABLED', saved.versions);
     set('V2_GRAPH_ENABLED', saved.graph);
+    set('V2_COMPONENTS_ENABLED', saved.components);
+    set('V2_VISITOR_TOKENS_ENABLED', saved.visitorTokens);
 });
 
 const container = async (params: Record<string, string> = {}) => {
@@ -161,4 +168,15 @@ test('the Graph switch wraps the selected search page with the v2 picker reader'
     assert.equal(page.name, 'GraphInfoProvider');
     assert.equal(page.props.v2, true);
     assert.equal((page.props.children!.type as { name: string }).name, 'DataSearchV2');
+});
+
+test('only the Get Data page that prestarts a turn waits for guest verification', async () => {
+    set('V2_VERSIONS_ENABLED', 'true');
+    set('V2_COMPONENTS_ENABLED', 'true');
+    set('V2_VISITOR_TOKENS_ENABLED', 'true');
+    set('V2_SEARCH_ENABLED', undefined);
+    assert.equal((await container()).props.guestVerificationRequired, true);
+
+    set('V2_SEARCH_ENABLED', 'true');
+    assert.equal((await container()).props.guestVerificationRequired, undefined);
 });
