@@ -18,6 +18,7 @@ import SegmentedTabs from '@/components/molecules/SegmentedTabs/SegmentedTabs';
 import { usePendingScroll } from '@/hooks/usePendingScroll';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
 import { useUrlParam } from '@/hooks/useUrlParam';
+import type { RoadmapCopy } from '@/lib/cms/content';
 import type { RoadmapData } from '@/lib/roadmap/corpusRoadmap';
 import { releasedMarkdown, trackOf } from '@/lib/roadmap/released';
 
@@ -43,7 +44,15 @@ const parseView = (raw: string | null): View => (raw === 'released' ? 'released'
  * rendered. Content: the roadmap of the docs corpus version the site serves
  * (see roadmapData).
  */
-const Roadmap = ({ roadmap }: { roadmap: RoadmapData }) => {
+const Roadmap = ({
+    roadmap,
+    copy,
+}: {
+    roadmap: RoadmapData;
+    // The heading, the sentence under it, and the request form's words, from
+    // the CMS (`roadmapPage`).
+    copy: Pick<RoadmapCopy, 'title' | 'lead' | 'request'>;
+}) => {
     const content = useMemo(() => roadmapView(roadmap), [roadmap]);
     const { areas, groupsByArea, upcoming: allUpcoming, releases: allReleases } = content;
     const areaIds = areas.map((a) => a.id);
@@ -161,10 +170,10 @@ const Roadmap = ({ roadmap }: { roadmap: RoadmapData }) => {
         <section ref={sectionRef} className={styles.section}>
             <PageHero tone="dark" boxFlush boxMinHeight={225}>
                 <h1 className={styles.title} data-reveal="text">
-                    Roadmap
+                    {copy.title}
                 </h1>
                 <p className={styles.lead} data-reveal="text" style={revealIndex(1)}>
-                    What is available in the graph and what is currently on the horizon
+                    {copy.lead}
                 </p>
                 <div className={styles.tabs} data-reveal style={revealIndex(2)}>
                     {/* From the design: "Data" + rem(120) of air spans exactly the
@@ -200,7 +209,7 @@ const Roadmap = ({ roadmap }: { roadmap: RoadmapData }) => {
 
                 {view === 'upcoming' && (
                     <div key={listKey}>
-                        <RequestBox area={area} />
+                        <RequestBox area={area} words={copy.request} />
                         <UpcomingStages entries={upcoming} />
                     </div>
                 )}

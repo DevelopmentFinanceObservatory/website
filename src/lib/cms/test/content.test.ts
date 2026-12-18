@@ -109,6 +109,7 @@ test('every document of the copy file passes its reader', () => {
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
         dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
         sourcesPage: copyOf('sourcesPage', documentOf(documents, 'sourcesPage')),
+        roadmapPage: copyOf('roadmapPage', documentOf(documents, 'roadmapPage')),
         libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
@@ -288,6 +289,13 @@ const REFUSALS: [DocumentId, string, unknown, string, Refusal['reason']][] = [
         { live: 'Live', pinned: 'Pinned on {day}' },
         'status.pinned',
         'malformed',
+    ],
+    [
+        'roadmapPage',
+        'request.aiTools.ask',
+        long(LIMITS.requestAsk),
+        'request.aiTools.ask',
+        'too-long',
     ],
 
     ['navigation', 'groups', [], 'groups', 'missing'],
@@ -519,6 +527,7 @@ test('the AI policy reads headings, bullets, and bold, and writes in the contact
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
         dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
         sourcesPage: copyOf('sourcesPage', documentOf(documents, 'sourcesPage')),
+        roadmapPage: copyOf('roadmapPage', documentOf(documents, 'roadmapPage')),
         libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf(
@@ -717,6 +726,7 @@ test('a contact link writes to the contact email of the settings', () => {
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
         dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
         sourcesPage: copyOf('sourcesPage', documentOf(documents, 'sourcesPage')),
+        roadmapPage: copyOf('roadmapPage', documentOf(documents, 'roadmapPage')),
         libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf(
@@ -934,6 +944,7 @@ test('the funders and the publications show in their order, then by name or titl
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
         dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
         sourcesPage: copyOf('sourcesPage', documentOf(documents, 'sourcesPage')),
+        roadmapPage: copyOf('roadmapPage', documentOf(documents, 'roadmapPage')),
         libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),

@@ -8,6 +8,7 @@ import { seo } from './modules/seo';
 import { navigation } from './navigation';
 import { partner } from './partner';
 import { publication } from './publication';
+import { roadmapPage } from './roadmapPage';
 import { siteSettings } from './siteSettings';
 import { studioPage } from './studioPage';
 
@@ -21,6 +22,7 @@ export const schemaTypes = [
     studioPage,
     dataPage,
     sourcesPage,
+    roadmapPage,
     libraryPage,
     navigation,
     siteSettings,
@@ -39,6 +41,7 @@ export const SINGLETONS = [
     { type: 'studioPage', title: 'Studio page' },
     { type: 'dataPage', title: 'Data page' },
     { type: 'sourcesPage', title: 'Sources page' },
+    { type: 'roadmapPage', title: 'Roadmap page' },
     { type: 'libraryPage', title: 'Library page' },
     { type: 'navigation', title: 'Navigation' },
     { type: 'siteSettings', title: 'Site settings' },

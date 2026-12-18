@@ -1,6 +1,6 @@
 /**
  * The editable copy of the site and the checks a Sanity document passes
- * before the site shows it. The site reads ten documents, each with one
+ * before the site shows it. The site reads eleven documents, each with one
  * reader (`readDocument`), and every funder's and publication's document,
  * each through the reader of its collection (`readItem`). A reader returns the copy, or refuses
  * the whole document and names the first field that fails and why, so a
@@ -120,6 +120,28 @@ export type Publication = {
  *  as the Publications, Data, and Sources pages hold them. */
 export type HeadedPageCopy = { title: string; lead: string; seo: Seo };
 
+/** What the Roadmap's request form says on one track: the bar's second
+ *  line, the dialog's title, what it asks for, and the field's
+ *  placeholder. */
+export type RequestTrackCopy = { lead: string; title: string; ask: string; placeholder: string };
+
+/** The tracks of the roadmap the request form has words for, by field.
+ *  `TRACKS` in RequestBox maps the docs corpus's track ids to them. */
+export type RequestTrack = 'data' | 'platform' | 'aiTools';
+
+/** The Roadmap's heading, introduction, and metadata, and its request form:
+ *  the bar's heading and button, the email field's placeholder, the send
+ *  button, the thanks, and the words for each track. */
+export type RoadmapCopy = HeadedPageCopy & {
+    request: {
+        heading: string;
+        button: string;
+        emailPlaceholder: string;
+        send: string;
+        thanks: string;
+    } & Record<RequestTrack, RequestTrackCopy>;
+};
+
 /** The labels of each group of the Library's interface, by key. */
 export const LIBRARY_LABELS = {
     filters: ['types', 'topics', 'sources', 'statuses'],
@@ -168,6 +190,7 @@ export type SiteCopy = {
     studio: StudioCopy;
     dataPage: HeadedPageCopy;
     sourcesPage: HeadedPageCopy;
+    roadmapPage: RoadmapCopy;
     library: LibraryCopy;
     /** The publications, in their order. */
     publications: Publication[];
@@ -197,6 +220,7 @@ export const DOCUMENT_IDS = [
     'studioPage',
     'dataPage',
     'sourcesPage',
+    'roadmapPage',
     'libraryPage',
     'navigation',
     'siteSettings',
@@ -230,6 +254,7 @@ export type Copies = {
     studioPage: StudioCopy;
     dataPage: HeadedPageCopy;
     sourcesPage: HeadedPageCopy;
+    roadmapPage: RoadmapCopy;
     libraryPage: LibraryCopy;
     navigation: Navigation;
     siteSettings: Pick<
@@ -334,8 +359,10 @@ export const LIMITS = {
     /** A label of the Library's interface: a filter, a column, a section, a
      *  fact. */
     uiLabel: 24,
-    /** The Library's search field's placeholder. */
+    /** A field's placeholder. */
     placeholder: 60,
+    /** What the Roadmap's request form asks for, above its field. */
+    requestAsk: 300,
     /** A line of the Library's interface: an empty list, an artifact's
      *  status. */
     uiLine: 120,
@@ -1248,6 +1275,42 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
     publicationsPage: headedPage,
     dataPage: headedPage,
     sourcesPage: headedPage,
+    roadmapPage: (document) => {
+        const page = headedPage(document);
+        const request = fields(document.request, 'request');
+        const track = (key: RequestTrack): RequestTrackCopy => {
+            const words = fields(request[key], `request.${key}`);
+
+            return {
+                lead: string(words.lead, `request.${key}.lead`, LIMITS.pageLead),
+                title: string(words.title, `request.${key}.title`, LIMITS.pageTitle),
+                ask: string(words.ask, `request.${key}.ask`, LIMITS.requestAsk),
+                placeholder: string(
+                    words.placeholder,
+                    `request.${key}.placeholder`,
+                    LIMITS.placeholder,
+                ),
+            };
+        };
+
+        return {
+            ...page,
+            request: {
+                heading: string(request.heading, 'request.heading', LIMITS.label),
+                button: string(request.button, 'request.button', LIMITS.label),
+                emailPlaceholder: string(
+                    request.emailPlaceholder,
+                    'request.emailPlaceholder',
+                    LIMITS.placeholder,
+                ),
+                send: string(request.send, 'request.send', LIMITS.label),
+                thanks: string(request.thanks, 'request.thanks', LIMITS.pageLead),
+                data: track('data'),
+                platform: track('platform'),
+                aiTools: track('aiTools'),
+            },
+        };
+    },
     libraryPage: (document) => {
         const copy: Omit<LibraryCopy, 'status'> = {
             ...headedPage(document),
@@ -1392,7 +1455,7 @@ export const itemsOf = (
             isRecord(document) && document._type === type && typeof document._id === 'string',
     );
 
-/** The site's copy from the ten documents' copies and the collections, with
+/** The site's copy from the eleven documents' copies and the collections, with
  *  every contact link and the AI policy's contact runs on the contact email
  *  of the settings, the first funders the footer has room for, in their
  *  order, then by name, and the publications in their order, then by title. */
@@ -1404,6 +1467,7 @@ export const siteCopyOf = ({
     studioPage,
     dataPage,
     sourcesPage,
+    roadmapPage,
     libraryPage,
     navigation,
     siteSettings,
@@ -1449,6 +1513,7 @@ export const siteCopyOf = ({
         studio: studioPage,
         dataPage,
         sourcesPage,
+        roadmapPage,
         library: libraryPage,
         publications: [...publication].sort(
             (a, b) => a.order - b.order || a.title.localeCompare(b.title),

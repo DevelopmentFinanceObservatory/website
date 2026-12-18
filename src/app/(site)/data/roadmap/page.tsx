@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import Roadmap from '@/components/organisms/Roadmap/Roadmap';
 import RoadmapUnavailable from '@/components/organisms/Roadmap/RoadmapUnavailable';
+import { loadSiteCopy } from '@/lib/cms/loader';
 import {
     findRelease,
     RELEASED_MARKDOWN_PATH,
@@ -9,10 +10,7 @@ import {
     ROADMAP_PATH,
 } from '@/lib/roadmap/released';
 import { servedRoadmap } from '@/lib/roadmap/source';
-import { pageOpenGraph } from '@/lib/site';
-
-const TITLE = 'Roadmap — DFO';
-const DESCRIPTION = 'What is available in the graph and what is currently on the horizon.';
+import { pageOpenGraph, SITE_NAME } from '@/lib/site';
 
 type RoadmapPageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -20,13 +18,20 @@ type RoadmapPageProps = { searchParams: Promise<Record<string, string | string[]
 // the description and the link preview, with the permalink as canonical.
 // Every other view of the page, a track or a filter, is canonical to the page.
 // The unavailable state answers 200, so it asks search engines not to index it.
+// Next replaces a segment's `openGraph` whole, so pageOpenGraph restates the
+// site's name and card beside the page's description.
 export const generateMetadata = async ({ searchParams }: RoadmapPageProps): Promise<Metadata> => {
     const { release } = await searchParams;
     const types = { 'text/markdown': RELEASED_MARKDOWN_PATH };
+    const { seo } = loadSiteCopy().roadmapPage;
     const page: Metadata = {
-        title: TITLE,
-        description: DESCRIPTION,
+        title: seo.title,
+        description: seo.description,
         alternates: { canonical: ROADMAP_PATH, types },
+        openGraph: {
+            ...pageOpenGraph({ title: SITE_NAME, description: seo.description }),
+            type: 'website',
+        },
     };
     // The page itself fails, and logs why, while no corpus loads.
     const roadmap = await servedRoadmap().catch(() => undefined);
@@ -60,8 +65,17 @@ export const dynamic = 'force-dynamic';
 
 const RoadmapPage = async () => {
     const roadmap = await servedRoadmap();
+    const { title, lead, request } = loadSiteCopy().roadmapPage;
 
-    return <main>{roadmap ? <Roadmap roadmap={roadmap} /> : <RoadmapUnavailable />}</main>;
+    return (
+        <main>
+            {roadmap ? (
+                <Roadmap roadmap={roadmap} copy={{ title, lead, request }} />
+            ) : (
+                <RoadmapUnavailable title={title} lead={lead} />
+            )}
+        </main>
+    );
 };
 
 export default RoadmapPage;
