@@ -235,6 +235,9 @@ export type ForwardOptions = {
     account?: () => Promise<string | undefined>;
     // Headers carried beyond the defaults (src/lib/proxy/headers).
     pass?: HeaderPass;
+    // The IPv6 block, in bits, the x-dfo-caller digest sent to dfo-apis folds
+    // the client address to (foldAddress in src/lib/proxy/caller); unset, /64.
+    callerIpv6Prefix?: number;
     // What to answer when the upstream is unreachable.
     unreachable: string;
     // The request body to send in place of the client's, which the caller has
@@ -456,7 +459,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         access.identity.kind === 'keyed' ? accountCaller(access.identity.accountId) : undefined;
 
     if (apisTarget) {
-        setApisCaller(headers, req.headers, undefined, accountName);
+        setApisCaller(headers, req.headers, undefined, accountName, options.callerIpv6Prefix);
 
         if (isDocsPlaygroundCall(req)) {
             headers.set(SOURCE_HEADER, DOCS_PLAYGROUND_SOURCE);

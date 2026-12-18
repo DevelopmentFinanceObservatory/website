@@ -14,6 +14,7 @@ import {
     CALLER_HEADER,
     callerConfig,
     clientAddress,
+    foldAddress,
     limiterBucket,
     limiterKeyFor,
     requestSurface,
@@ -60,17 +61,45 @@ test('resolveCaller: the digest is 32 hex characters and keyed', () => {
 });
 
 // The digest's input is the cross-service contract: dfo-apis hashes the same
-// string for a caller that reaches it directly.
-for (const [address, preimage] of [
-    ['2001:db8:1:2:aaaa::1', '2001:db8:1:2::/64'],
-    ['2001:db8::1', '2001:db8:0:0::/64'],
-    ['::ffff:203.0.113.7', '203.0.113.7'],
-    ['203.0.113.7', '203.0.113.7'],
-]) {
-    test(`resolveCaller: ${address} is digested as ${preimage}`, () => {
-        assert.equal(resolveCaller(address, { key: KEY, hops: 0 }), digest(preimage));
+// string for a caller that reaches it directly: by /64 on v1 routes and by
+// /56 on v2 routes (dfo-apis's `fold_address`).
+for (const [address, prefix, preimage] of [
+    ['2001:db8:1:2:aaaa::1', 64, '2001:db8:1:2::/64'],
+    ['2001:db8::1', 64, '2001:db8:0:0::/64'],
+    ['::ffff:203.0.113.7', 64, '203.0.113.7'],
+    ['203.0.113.7', 64, '203.0.113.7'],
+    ['2001:db8:1:2ff::1', 56, '2001:db8:1:200::/56'],
+    ['2001:db8:1:2aa:ffff::1', 56, '2001:db8:1:200::/56'],
+    ['::ffff:203.0.113.7', 56, '203.0.113.7'],
+    ['203.0.113.7', 56, '203.0.113.7'],
+] as const) {
+    test(`resolveCaller: ${address} at /${prefix} is digested as ${preimage}`, () => {
+        assert.equal(resolveCaller(address, { key: KEY, hops: 0 }, prefix), digest(preimage));
     });
 }
+
+for (const [address, prefix, folded] of [
+    ['2001:db8:1:2ff::1', 56, '2001:db8:1:200::/56'],
+    ['2001:db8:abcd:12ff:1::', 56, '2001:db8:abcd:1200::/56'],
+    ['2001:db8:abcd:12ff:1::', 48, '2001:db8:abcd:0::/48'],
+    ['2001:db8:abcd:12ff:1::', 52, '2001:db8:abcd:1000::/52'],
+    ['fe80::1%eth0', 56, 'fe80:0:0:0::/56'],
+    ['203.0.113.7', 56, '203.0.113.7'],
+    ['::ffff:cb00:7107', 56, '203.0.113.7'],
+    ['local', 56, 'local'],
+    ['not-an-address', 56, 'not-an-address'],
+    ['2001:db8::zz', 56, '2001:db8::zz'],
+] as const) {
+    test(`foldAddress: ${address} at /${prefix} folds to ${folded}`, () => {
+        assert.equal(foldAddress(address, prefix), folded);
+    });
+}
+
+test('foldAddress: a prefix outside 1 to 64 is refused', () => {
+    for (const prefix of [0, 65, 128, 56.5]) {
+        assert.throws(() => foldAddress('2001:db8::1', prefix), RangeError, String(prefix));
+    }
+});
 
 test('resolveCaller: a chain shorter than the hops gives no caller', () => {
     assert.equal(resolveCaller('3.3.3.3', { key: KEY, hops: 1 }), undefined);

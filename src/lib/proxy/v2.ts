@@ -26,15 +26,23 @@ import { forwardablePath } from './surfaces';
  * CONDITIONAL_CORS_HEADERS each way (src/lib/proxy/headers), since dfo-apis
  * answers CORS on `/v2` itself, and the Origin it reads also decides a `/v2`
  * POST: one off dfo-apis's first-party list is refused 403
- * (src/dfo_apis/v2/checks.py in dfo-apis). It also carries up `Prefer` (the
- * wait a version request or job read takes) and `Content-Encoding`, which
- * that POST check refuses with a 400 unless it is `identity`, and back
- * `Preference-Applied`, `Content-Location`, `Link` and `Cache-Tag`, the
- * version a dataset or version read names, by which the edge purges a
- * withdrawn version. dfo-apis's own X-RateLimit-* stay behind: the gateway's
- * count is the one the caller is held to. A file's 302 to signed storage
- * goes back as dfo-apis sent it, `no-store`, so the browser fetches the
- * bytes itself.
+ * (src/dfo_apis/v2/checks.py in dfo-apis), so a cross-origin `/v2` POST stays
+ * refused. It also carries up `Prefer` (the wait a version request or job
+ * read takes) and `Content-Encoding`, which that POST check refuses with a
+ * 400 unless it is `identity`, and back `Preference-Applied`,
+ * `Content-Location`, `Link` and `Cache-Tag`, the version a dataset or
+ * version read names, by which the edge purges a withdrawn version.
+ * dfo-apis's own X-RateLimit-* stay behind: the gateway's count is the one
+ * the caller is held to. A file's 302 to signed storage goes back as dfo-apis
+ * sent it, `no-store`, so the browser fetches the bytes itself.
+ * `POST /v2/search/resolve` with `Accept: text/event-stream` answers an
+ * event stream, which forward() relays unread, each event as dfo-apis sends
+ * it.
+ *
+ * dfo-apis keys an anonymous `/v2` caller's IPv6 address by its /56
+ * (V2_IPV6_BLOCK). The x-dfo-caller digest every `/v2` call carries folds the
+ * address to the same block, so a client counts alike whether it calls
+ * dfo-apis directly or through the site. /api/v1 calls fold by /64.
  */
 export const V2_HEADERS: HeaderPass = {
     request: [...CONDITIONAL_CORS_HEADERS.request, 'prefer', 'content-encoding'],
@@ -46,6 +54,9 @@ export const V2_HEADERS: HeaderPass = {
         'cache-tag',
     ],
 };
+
+/** The IPv6 block, in bits, dfo-apis keys an anonymous `/v2` caller by. */
+export const V2_IPV6_BLOCK = 56;
 
 const DATASETS_GROUPS = new Set(['datasets', 'jobs']);
 
@@ -69,6 +80,7 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
         surface: v2Surface(segments),
         target: `${searchApiBase()}/v2${rest}${req.nextUrl.search}`,
         pass: V2_HEADERS,
+        callerIpv6Prefix: V2_IPV6_BLOCK,
         unreachable: 'The API is unreachable.',
     });
 };
