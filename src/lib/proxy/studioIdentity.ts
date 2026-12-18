@@ -27,7 +27,7 @@ const ACCOUNT_TIMEOUT_MS = 1_000;
 // Built once, so an unset EXPORT_ID_HMAC_KEY logs its warning once per process.
 const defaultAccountOf = accountFor(process.env);
 
-type Identity = Pick<ForwardOptions, 'caller' | 'account' | 'studioVisitorToken'>;
+type Identity = Pick<ForwardOptions, 'caller' | 'account' | 'studioVisitorToken' | 'studioAddress'>;
 
 /**
  * The caller and account options for a Studio `route`: both for an identified
@@ -90,6 +90,7 @@ export const studioIdentity = (
         account: async () => accountOf(await userId()),
         ...(visitorTokensEnabled() && {
             studioVisitorToken: async () => visitorToken(incoming, await userId()),
+            studioAddress: () => countedCaller(incoming),
         }),
     };
 };

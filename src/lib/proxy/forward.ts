@@ -238,6 +238,7 @@ export type ForwardOptions = {
     visitorToken?: (headers: Headers, userId: string | null) => string | undefined;
     // Carry a server-minted visitor token to the Studio harness.
     studioVisitorToken?: () => Promise<string | undefined>;
+    studioAddress?: () => string | undefined;
     // Keep an editable component JSON representation stable through the gateway.
     identityEncoding?: boolean;
     // The x-dfo-caller value to send to an upstream other than dfo-apis,
@@ -610,6 +611,9 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     headers.delete(API_KEY_HEADER);
 
     if (studioVisitor) headers.set('x-dfo-visitor-token', studioVisitor);
+
+    const studioAddress = !apisTarget && options.studioAddress?.();
+    if (studioAddress) headers.set('x-dfo-studio-address', studioAddress);
 
     if (apisTarget) {
         setApisCaller(headers, req.headers, undefined, accountName, options.callerBucket);

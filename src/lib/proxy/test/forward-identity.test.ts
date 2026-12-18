@@ -43,9 +43,15 @@ process.env.EXPORT_ID_HMAC_KEY = 'export-key';
 const { forward } = await import('../forward.ts');
 const { studioIdentity } = await import('../studioIdentity.ts');
 const { exportDigest } = await import('../account.ts');
-const { accountCaller, countedBucket } = await import('../caller.ts');
+const { accountCaller, countedBucket, countedCaller } = await import('../caller.ts');
 
-const IDENTITY = ['x-dfo-caller', 'x-dfo-caller-principal', 'x-dfo-surface', 'x-dfo-account'];
+const IDENTITY = [
+    'x-dfo-caller',
+    'x-dfo-caller-principal',
+    'x-dfo-surface',
+    'x-dfo-account',
+    'x-dfo-studio-address',
+];
 
 // A client that tries to name itself.
 const FORGED = {
@@ -54,12 +60,13 @@ const FORGED = {
     'x-dfo-caller-principal': 'forged',
     'x-dfo-surface': 'studio',
     'x-dfo-account': 'forged',
+    'x-dfo-studio-address': `ip:${'f'.repeat(32)}`,
 };
 
 const received = async (
     target: string,
     headers: Record<string, string>,
-    route: Pick<ForwardOptions, 'caller' | 'account'> = {},
+    route: Pick<ForwardOptions, 'caller' | 'account' | 'studioAddress' | 'studioVisitorToken'> = {},
 ): Promise<Record<string, string>> => {
     const res = await forward(
         new Request('http://site.test/api/v1/datasets', { headers }) as NextRequest,
@@ -281,4 +288,25 @@ test('the /v2 gateway waits on headers past the longest Prefer wait the contract
     const { V2_TIMEOUTS } = await import('../v2.ts');
 
     assert.ok(V2_TIMEOUTS.headersMs > 60_000);
+});
+
+test('Studio carries the account and a separate proxy-derived address', async (t) => {
+    const enabled = process.env.V2_VISITOR_TOKENS_ENABLED;
+    t.after(() => {
+        if (enabled === undefined) delete process.env.V2_VISITOR_TOKENS_ENABLED;
+        else process.env.V2_VISITOR_TOKENS_ENABLED = enabled;
+    });
+    process.env.V2_VISITOR_TOKENS_ENABLED = 'true';
+
+    const options = studioIdentity('turn', new Headers(FORGED), async () => 'user_1');
+    const sent = await received(`${otherBase}/api/studio/turn`, FORGED, {
+        ...options,
+        studioVisitorToken: async () => undefined,
+    });
+
+    assert.equal(sent['x-dfo-caller'], accountCaller('user_1'));
+    assert.equal(sent['x-dfo-studio-address'], countedCaller(new Headers(FORGED)));
+    assert.notEqual(sent['x-dfo-studio-address'], FORGED['x-dfo-studio-address']);
+    const apis = await received(`${apisBase}/api/datasets`, FORGED, options);
+    assert.equal(apis['x-dfo-studio-address'], undefined);
 });
