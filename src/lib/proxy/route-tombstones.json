@@ -551,7 +551,7 @@
             "group": "graph",
             "methods": ["GET"],
             "path": "/api/graph/documentation/{ref+}",
-            "redirect": true,
+            "redirect": false,
             "detail": "Read the documentation member of the node detail.",
             "next": [
                 {
