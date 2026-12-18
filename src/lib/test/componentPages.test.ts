@@ -146,17 +146,70 @@ test('a component alias accepts only its same-origin canonical 308', async () =>
 test('a native page carries its data items and notes, with conversations kept on their existing path', () => {
     const input = {
         latest: true,
-        title: '  A page  ',
+        title: 'A page',
         cards: [{ component_id: ITEM, revision: 1 }],
-        payload: { widgets: [{ kind: 'text', title: 'Context', body: 'Notes' }] },
+        payload: {
+            widgets: [
+                { id: 'notes', kind: 'text', body: 'Notes' },
+                { id: 'chart', kind: 'chart', slot: 0 },
+            ],
+        },
     };
 
     assert.deepEqual(componentPageDraft({ ...input, kind: 'canvas' }), {
         title: 'A page',
         items: [ITEM],
-        text: 'Context\nNotes',
+        text: 'Notes',
     });
     assert.equal(componentPageDraft({ ...input, kind: 'conversation' }), null);
+});
+
+test('native shares reject omitted cards, overrides and unrepresentable page text before a write', async () => {
+    const widgets = [{ id: 'chart', kind: 'chart', slot: 0 }];
+    const base = {
+        kind: 'canvas' as const,
+        title: 'Saved canvas',
+        cards: [{ component_id: ITEM, revision: 1 }],
+        latest: false,
+        payload: { widgets },
+    };
+    const invalid = [
+        { ...base, title: 'x'.repeat(121) },
+        { ...base, title: 'Header\ncontinued' },
+        { ...base, title: 'Header 《marked》' },
+        { ...base, payload: { widgets: [...widgets, { id: 'unslotted', kind: 'table' }] } },
+        { ...base, payload: { widgets, titles: { chart: 'Override' } } },
+        { ...base, payload: { widgets, views: { chart: 'chart-table' } } },
+        {
+            ...base,
+            payload: {
+                widgets: [{ id: 'note', kind: 'text', body: 'Context\nNotes' }, ...widgets],
+            },
+        },
+        {
+            ...base,
+            payload: {
+                widgets: [{ id: 'note', kind: 'text', body: 'x'.repeat(1001) }, ...widgets],
+            },
+        },
+        {
+            ...base,
+            payload: { widgets: [...widgets, { id: 'note', kind: 'text', body: 'Later' }] },
+        },
+    ];
+    const backend = {
+        base: APIS,
+        fetch: async () => assert.fail('invalid canvas reached the API'),
+    };
+    for (const body of invalid) {
+        await assert.rejects(createComponentShare(backend, body, 'token'), {
+            code: 'unsupported_kind',
+        });
+    }
+    assert.deepEqual(componentPageDraft({ ...base, title: 'é'.repeat(120) }), {
+        title: 'é'.repeat(120),
+        items: [ITEM],
+    });
 });
 
 for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as const) {

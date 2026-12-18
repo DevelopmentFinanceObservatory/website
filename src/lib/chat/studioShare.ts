@@ -1,11 +1,19 @@
 import 'server-only';
 
+import { savedCanvasWidgetsOf } from './canvas';
+import { pruneForShare } from './sharePrune';
 import { studioShareBody, type StudioShareBody } from './sharePayload';
 import type { StudioShareRequest } from './shareMode';
 
 import { readBoundedText } from '@/lib/proxy/boundedBody';
+import { asRecord } from '@/lib/asRecord';
 import { COMPONENT_ID } from '@/lib/components/paths';
-import { componentShareWritesEnabled, nativeCards } from '@/lib/components/sharePages';
+import {
+    COMPONENT_PAGE_OVERRIDES,
+    componentPageDraft,
+    componentShareWritesEnabled,
+    nativeCards,
+} from '@/lib/components/sharePages';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { liveCardsRefusal, type SlotDeps } from '@/lib/studio/slotCards';
 
@@ -82,6 +90,40 @@ export const buildStudioShare = async (
         const stored = studioShareBody({ ...request, maxSlots: 0 });
 
         if (!('unslotted' in stored)) return stored;
+    }
+
+    if (native && share.kind !== 'conversation') {
+        const saved = pruneForShare(request.saved, request.kind, request.cardId);
+        const ids = new Set(savedCanvasWidgetsOf(saved).map(({ id }) => id));
+        const shown = (values: unknown) =>
+            Array.isArray(values)
+                ? values.filter((raw) => {
+                      const id = asRecord(raw)?.id;
+                      return typeof id === 'string' && ids.has(id);
+                  })
+                : [];
+        const payload = {
+            ...share.payload,
+            ...Object.fromEntries(
+                COMPONENT_PAGE_OVERRIDES.map((key) => [
+                    key,
+                    Object.fromEntries(
+                        Object.entries(asRecord(share.payload[key]) ?? {}).filter(([id]) =>
+                            ids.has(id),
+                        ),
+                    ),
+                ]),
+            ),
+            widgets: shown(share.payload.widgets),
+            textCards: shown(share.payload.textCards),
+        };
+        const draft = { ...share, payload };
+
+        return componentPageDraft(draft)
+            ? draft
+            : requestInvalidProblem(
+                  'This component share cannot preserve every displayed card or its presentation.',
+              );
     }
 
     const refusal = share.latest && !native ? await liveCardsRefusal(deps, share) : null;

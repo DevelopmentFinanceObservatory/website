@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
+import { DEFAULT_THEME } from '../studio/theme.ts';
 import { asRecord } from '../asRecord.ts';
 import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
 import type { CardRef } from '../chat/widgets.ts';
@@ -30,6 +31,21 @@ export const asSharesError = (error: unknown): never => {
     throw error;
 };
 
+export const COMPONENT_PAGE_OVERRIDES = [
+    'notes',
+    'titles',
+    'views',
+    'pitches',
+    'ratios',
+    'shownRows',
+    'pads',
+] as const;
+
+const pageTextFits = (value: string, limit: number): boolean =>
+    Array.from(value).length <= limit &&
+    !/[\p{C}\p{Zl}\p{Zp}]|[^\S ]/u.test(value) &&
+    !/[«»≪≫⟪⟫〈〉《》]/u.test(value.normalize('NFKC'));
+
 /** A canvas whose shown widgets are all resolved to page items. */
 export const componentPageDraft = ({
     title,
@@ -37,32 +53,61 @@ export const componentPageDraft = ({
     cards,
     payload,
 }: CreateShareBody): { title: string; items: string[]; text?: string } | null => {
-    if ((kind !== 'canvas' && kind !== 'card') || !nativeCards(cards)) {
+    if (
+        (kind !== 'canvas' && kind !== 'card') ||
+        !nativeCards(cards) ||
+        !pageTextFits(title, 120)
+    ) {
         return null;
     }
 
-    const widgets = asRecord(payload)?.widgets;
-    const notes: string[] = [];
+    const content = asRecord(payload);
+    const items = cards.map(({ component_id: id }) => id);
+    if (payload === undefined || payload === null) return { title, items };
+    if (
+        !content ||
+        !Array.isArray(content.widgets) ||
+        COMPONENT_PAGE_OVERRIDES.some((key) => Object.keys(asRecord(content[key]) ?? {}).length) ||
+        (Array.isArray(content.textCards) && content.textCards.length > 0) ||
+        (content.theme !== undefined && !isDeepStrictEqual(content.theme, DEFAULT_THEME))
+    ) {
+        return null;
+    }
 
-    if (Array.isArray(widgets)) {
-        for (const widget of widgets) {
-            const item = asRecord(widget);
+    const displayed: string[] = [];
+    let text: string | undefined;
+    for (const raw of content.widgets) {
+        const widget = asRecord(raw);
+        if (typeof widget?.id !== 'string') return null;
 
-            if (item?.kind === 'text' && typeof item.body === 'string') {
-                notes.push(
-                    [typeof item.title === 'string' ? item.title : '', item.body]
-                        .filter(Boolean)
-                        .join('\n'),
-                );
+        if (widget.kind === 'text') {
+            // Page text is one plain block above its items.
+            if (
+                text !== undefined ||
+                displayed.length ||
+                widget.title ||
+                typeof widget.body !== 'string' ||
+                !pageTextFits(widget.body, 1000)
+            )
+                return null;
+            text = widget.body;
+        } else {
+            if (
+                !['chart', 'table', 'key_number'].includes(String(widget.kind)) ||
+                widget.slot !== displayed.length
+            ) {
+                return null;
             }
+            displayed.push(widget.id);
         }
     }
 
-    return {
-        title: Array.from(title.trim()).slice(0, 300).join(''),
-        items: cards.map(({ component_id: id }) => id),
-        ...(notes.length ? { text: notes.join('\n\n') } : {}),
-    };
+    if (displayed.length !== items.length) return null;
+    const order = Array.isArray(content.order) ? content.order.flat(2) : [];
+    const ordered = order.filter((id) => typeof id === 'string' && displayed.includes(id));
+    if (ordered.length && !ordered.every((id, index) => id === displayed[index])) return null;
+
+    return { title, items, ...(text === undefined ? {} : { text }) };
 };
 
 const drawnVersion = (component: Component) => component.drawnVersion ?? component.sourceVersion;
