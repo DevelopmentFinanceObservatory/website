@@ -239,9 +239,9 @@ export function aidLine(aid: AidCounts | null): string | null {
 
 /** The stat tiles: indicators, then publishers or source datasets, or none
  *  without a catalogue. /data and the homepage show publishers, because
- *  beside "Build a Dataset" a dataset count reads as the number of tables a
- *  reader can make. The Studio landing's data drawer shows datasets, which
- *  its publisher list breaks down. */
+ *  beside the box that offers to build a dataset a count of datasets reads
+ *  as the number of tables a reader can make. The Studio landing's data
+ *  drawer shows datasets, which its publisher list breaks down. */
 export function catalogueTiles(
     catalogue: Pick<SearchCatalogue, 'counts'> | null,
     second: 'publishers' | 'datasets',

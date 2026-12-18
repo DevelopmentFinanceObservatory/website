@@ -1,6 +1,6 @@
 /**
  * The editable copy of the site and the checks a Sanity document passes
- * before the site shows it. The site reads seven documents, each with one
+ * before the site shows it. The site reads eight documents, each with one
  * reader (`readDocument`), and every funder's and publication's document,
  * each through the reader of its collection (`readItem`). A reader returns the copy, or refuses
  * the whole document and names the first field that fails and why, so a
@@ -116,9 +116,9 @@ export type Publication = {
     order: number;
 };
 
-/** The Publications page's heading, the sentence under it, and its title
- *  and description. */
-export type PublicationsPageCopy = { title: string; lead: string; seo: Seo };
+/** A page's heading, the sentence under it, and its title and description,
+ *  as the Publications and Data pages hold them. */
+export type HeadedPageCopy = { title: string; lead: string; seo: Seo };
 
 /** The Studio landing's eyebrow, heading, and introduction, the pool of
  *  example prompts it draws from, and what a guest reads once the free
@@ -136,8 +136,9 @@ export type SiteCopy = {
     home: { hero: HeroCopy; seo: Seo };
     about: AboutCopy;
     aiPolicy: AiPolicyCopy;
-    publicationsPage: PublicationsPageCopy;
+    publicationsPage: HeadedPageCopy;
     studio: StudioCopy;
+    dataPage: HeadedPageCopy;
     /** The publications, in their order. */
     publications: Publication[];
     /** The title of a page that sets none of its own, and the description
@@ -164,6 +165,7 @@ export const DOCUMENT_IDS = [
     'aiPolicyPage',
     'publicationsPage',
     'studioPage',
+    'dataPage',
     'navigation',
     'siteSettings',
 ] as const;
@@ -192,8 +194,9 @@ export type Copies = {
     homePage: SiteCopy['home'];
     aboutPage: AboutCopy;
     aiPolicyPage: AiPolicyCopy;
-    publicationsPage: PublicationsPageCopy;
+    publicationsPage: HeadedPageCopy;
     studioPage: StudioCopy;
+    dataPage: HeadedPageCopy;
     navigation: Navigation;
     siteSettings: Pick<
         SiteCopy,
@@ -275,11 +278,13 @@ export const LIMITS = {
     /** A card's heading, as lines that each fit the card's width or wrap. */
     cardLines: 3,
     cardLine: 40,
-    /** A page's heading in the light hero, which wraps a longer one. */
+    /** A page's heading in the light hero or beside the Data page's
+     *  figures, which wraps a longer one. */
     pageTitle: 60,
     /** The characters of the AI policy's text together. */
     policyBody: 10000,
-    /** The sentence under a page's heading in the dark hero. */
+    /** The sentence under a page's heading in the dark hero or beside the
+     *  Data page's figures. */
     pageLead: 200,
     /** The line above the Studio landing's heading. */
     eyebrow: 40,
@@ -889,6 +894,14 @@ const seo = (raw: unknown, field: string): Seo => {
     };
 };
 
+/** A page that holds a heading, the sentence under it, and an `seo`
+ *  module. */
+const headedPage = (document: Record<string, unknown>): HeadedPageCopy => ({
+    title: string(document.title, 'title', LIMITS.pageTitle),
+    lead: string(document.lead, 'lead', LIMITS.pageLead),
+    seo: seo(document.seo, 'seo'),
+});
+
 const fraction = (value: unknown, field: string): number =>
     typeof value === 'number' && value >= 0 && value <= 1 ? value : refuse(field, 'malformed');
 
@@ -1175,11 +1188,8 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
 
         return fault ? refuse('guestLimit', fault) : { eyebrow, title, lead, prompts, guestLimit };
     },
-    publicationsPage: (document) => ({
-        title: string(document.title, 'title', LIMITS.pageTitle),
-        lead: string(document.lead, 'lead', LIMITS.pageLead),
-        seo: seo(document.seo, 'seo'),
-    }),
+    publicationsPage: headedPage,
+    dataPage: headedPage,
     aiPolicyPage: (document) => ({
         title: string(document.title, 'title', LIMITS.pageTitle),
         updated: day(document.updated, 'updated'),
@@ -1293,7 +1303,7 @@ export const itemsOf = (
             isRecord(document) && document._type === type && typeof document._id === 'string',
     );
 
-/** The site's copy from the seven documents' copies and the collections, with
+/** The site's copy from the eight documents' copies and the collections, with
  *  every contact link and the AI policy's contact runs on the contact email
  *  of the settings, the first funders the footer has room for, in their
  *  order, then by name, and the publications in their order, then by title. */
@@ -1303,6 +1313,7 @@ export const siteCopyOf = ({
     aiPolicyPage,
     publicationsPage,
     studioPage,
+    dataPage,
     navigation,
     siteSettings,
     partner,
@@ -1345,6 +1356,7 @@ export const siteCopyOf = ({
             .slice(0, LIMITS.partners),
         publicationsPage,
         studio: studioPage,
+        dataPage,
         publications: [...publication].sort(
             (a, b) => a.order - b.order || a.title.localeCompare(b.title),
         ),

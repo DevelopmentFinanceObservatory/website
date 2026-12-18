@@ -8,7 +8,7 @@ import Button from '@/components/atoms/Button/Button';
 import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
-import type { Publication, PublicationsPageCopy } from '@/lib/cms/content';
+import type { HeadedPageCopy, Publication } from '@/lib/cms/content';
 
 const DAY = new Intl.DateTimeFormat('en-US', {
     month: 'long',
@@ -29,7 +29,7 @@ const Publications = ({
     page,
     publications,
 }: {
-    page: PublicationsPageCopy;
+    page: HeadedPageCopy;
     publications: Publication[];
 }) => {
     const sectionRef = useReveal<HTMLElement>();

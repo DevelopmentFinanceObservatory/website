@@ -148,15 +148,17 @@ test('version links and search shares are unlisted, and every other render is li
 
 test('every render of /data is the Data page, robots-marked per URL', () => {
     const unlisted = { index: false, follow: false };
-    const data = dataPageMetadata({});
+    const seo = { title: 'Data page', description: 'Find data.' };
+    const data = dataPageMetadata({}, seo);
 
-    assert.equal(data.title, 'Data — DFO');
-    assert.ok(data.description);
+    assert.equal(data.title, 'Data page');
+    assert.equal(data.description, 'Find data.');
     assert.equal(data.openGraph?.title, 'Data');
+    assert.equal(data.openGraph?.description, 'Find data.');
     assert.equal(data.robots, undefined);
 
     for (const query of [{ share: 'bbbbbbbb' }, { spec: 'x', share: 'bbbbbbbb' }]) {
-        assert.deepEqual(dataPageMetadata(query), { ...data, robots: unlisted });
+        assert.deepEqual(dataPageMetadata(query, seo), { ...data, robots: unlisted });
     }
 });
 

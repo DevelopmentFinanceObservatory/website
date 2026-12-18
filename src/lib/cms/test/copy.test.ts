@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import test from 'node:test';
 
-import { documentsOf } from '../content.ts';
+import { DOCUMENT_IDS, documentsOf } from '../content.ts';
 import { type CmsCopyOptions, createCmsCopy, getOutsideNext, READ_INTERVAL_MS } from '../copy.ts';
 import { copyStatus, createCmsCopyHandler } from '../copyStatus.ts';
 
@@ -122,6 +122,7 @@ test('the first request starts one read beside it, and requests meanwhile share 
                     'aiPolicyPage',
                     'publicationsPage',
                     'studioPage',
+                    'dataPage',
                     'navigation',
                     'siteSettings',
                     'publication-great-reversal',
@@ -190,6 +191,7 @@ test('a refused document keeps its last version, the others go live, and each re
                     'aiPolicyPage',
                     'publicationsPage',
                     'studioPage',
+                    'dataPage',
                     'navigation',
                     'siteSettings',
                     'publication-great-reversal',
@@ -462,15 +464,7 @@ test('a read that puts no document live leaves the source as the copy started', 
     assert.equal(body.source, 'file');
     assert.deepEqual(
         (body.refused as { document: string }[]).map(({ document }) => document),
-        [
-            'homePage',
-            'aboutPage',
-            'aiPolicyPage',
-            'publicationsPage',
-            'studioPage',
-            'navigation',
-            'siteSettings',
-        ],
+        DOCUMENT_IDS,
     );
 });
 

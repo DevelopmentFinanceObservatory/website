@@ -205,10 +205,14 @@ const routingOffHere = (query: string): boolean =>
     routingOffFor(new URLSearchParams(window.location.search), query);
 
 const DataSearch = ({
+    intro,
     catalogue,
     guest,
     studioRouting,
 }: {
+    // The heading and the sentence under it, beside the figures under the
+    // idle prompt, from the CMS (`dataPage`).
+    intro: { title: string; lead: string };
     catalogue: SearchCatalogue | null;
     // The server's STUDIO_ROUTING_ENABLED setting. Off, no run sends
     // `studio_routing`, so the search API never routes.
@@ -1392,11 +1396,8 @@ const DataSearch = ({
                     {!typing && (
                         <div className={styles.idleBottom} data-reveal-group="trigger">
                             <div className={styles.buildBox} data-reveal style={revealIndex(0)}>
-                                <h2 className={styles.buildTitle}>Build a Dataset</h2>
-                                <p className={styles.buildText}>
-                                    Describe the data you need, tune the parameters, and export a
-                                    structured dataset from the DFO knowledge graph.
-                                </p>
+                                <h2 className={styles.buildTitle}>{intro.title}</h2>
+                                <p className={styles.buildText}>{intro.lead}</p>
                             </div>
                             {tiles.length > 0 && <StatTiles stats={tiles} />}
                         </div>

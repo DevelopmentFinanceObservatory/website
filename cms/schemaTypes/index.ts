@@ -1,12 +1,12 @@
 import { aboutPage } from './aboutPage';
 import { aiPolicyPage } from './aiPolicyPage';
+import { dataPage, publicationsPage } from './headedPage';
 import { homePage } from './homePage';
 import { hero } from './modules/hero';
 import { seo } from './modules/seo';
 import { navigation } from './navigation';
 import { partner } from './partner';
 import { publication } from './publication';
-import { publicationsPage } from './publicationsPage';
 import { siteSettings } from './siteSettings';
 import { studioPage } from './studioPage';
 
@@ -18,6 +18,7 @@ export const schemaTypes = [
     aiPolicyPage,
     publicationsPage,
     studioPage,
+    dataPage,
     navigation,
     siteSettings,
     partner,
@@ -33,6 +34,7 @@ export const SINGLETONS = [
     { type: 'aiPolicyPage', title: 'AI policy page' },
     { type: 'publicationsPage', title: 'Publications page' },
     { type: 'studioPage', title: 'Studio page' },
+    { type: 'dataPage', title: 'Data page' },
     { type: 'navigation', title: 'Navigation' },
     { type: 'siteSettings', title: 'Site settings' },
 ] as const;

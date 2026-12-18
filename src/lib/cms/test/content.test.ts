@@ -107,6 +107,7 @@ test('every document of the copy file passes its reader', () => {
         aiPolicyPage: copyOf('aiPolicyPage', documentOf(documents, 'aiPolicyPage')),
         publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
+        dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
         partner: [],
@@ -484,6 +485,7 @@ test('the AI policy reads headings, bullets, and bold, and writes in the contact
         aiPolicyPage: copyOf('aiPolicyPage', withField('aiPolicyPage', 'body', body)),
         publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
+        dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf(
             'siteSettings',
@@ -679,6 +681,7 @@ test('a contact link writes to the contact email of the settings', () => {
         aiPolicyPage: copyOf('aiPolicyPage', documentOf(documents, 'aiPolicyPage')),
         publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
+        dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf(
             'siteSettings',
@@ -893,6 +896,7 @@ test('the funders and the publications show in their order, then by name or titl
         aiPolicyPage: copyOf('aiPolicyPage', documentOf(documents, 'aiPolicyPage')),
         publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
+        dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
         partner: [
