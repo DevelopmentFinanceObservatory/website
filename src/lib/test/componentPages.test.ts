@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { componentOf, mutatePage, resolveComponentAlias } from '../components/client.ts';
-import { componentPageDraft } from '../components/sharePages.ts';
+import { componentPageDraft, createComponentShare } from '../components/sharePages.ts';
 
 const APIS = 'https://apis.example.org';
 const ID = 'comp_00000000000000000000000001';
@@ -116,3 +116,91 @@ test('a native page carries its data items and notes, with conversations kept on
     });
     assert.equal(componentPageDraft({ ...input, kind: 'conversation' }), null);
 });
+
+for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as const) {
+    test(`a ${mode} share publishes only a validated page of its selected items`, async () => {
+        const copyId = 'comp_00000000000000000000000003';
+        const source = { dataset: 'spec_a', version: 'cv_a' };
+        const select = { intent: { select: { country: 'KEN' }, window: { start: '2021' } } };
+        const original = { ...PAYLOAD, id: ITEM, kind: 'line', revision: 3, source, select };
+        const live = mode === 'live';
+        let copy: Record<string, unknown> | undefined;
+        let phase = 'draft';
+        const writes: unknown[] = [];
+        const fetchImpl: typeof fetch = async (input, init) => {
+            const url = new URL(String(input));
+            const method = init?.method ?? 'GET';
+            assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer owner');
+
+            if (method === 'POST') {
+                const body = JSON.parse(String(init?.body));
+                writes.push(body);
+                if (body.kind === 'line') {
+                    copy = { ...original, ...body, id: copyId, revision: 1 };
+                    return Response.json(copy);
+                }
+                return Response.json({ ...PAYLOAD, ...body });
+            }
+
+            if (url.pathname.endsWith(ITEM)) {
+                assert.equal(method, 'GET');
+                return Response.json(original);
+            }
+
+            assert.ok(url.pathname.endsWith(ID));
+            if (method === 'PATCH') {
+                const patch = JSON.parse(String(init?.body));
+                writes.push(patch);
+                assert.equal(new Headers(init?.headers).get('if-match'), `"${phase}"`);
+                phase = patch.fix ? 'frozen' : 'published';
+                return Response.json(PAYLOAD);
+            }
+
+            const frozen = phase === 'frozen';
+            const expanded = url.searchParams.get('expand') === 'items';
+            const pageRevision = frozen ? (mode === 'publish race' && !expanded ? 3 : 2) : 1;
+            const item = frozen && mode === 'same-frame edit' ? { ...copy, revision: 2 } : copy;
+            return Response.json(
+                {
+                    ...PAYLOAD,
+                    title: 'Share',
+                    published: false,
+                    revision: pageRevision,
+                    items: expanded ? [item] : [copyId],
+                },
+                { headers: { etag: `"${phase}"` } },
+            );
+        };
+        const result = createComponentShare(
+            { base: APIS, fetch: fetchImpl },
+            {
+                kind: 'canvas',
+                title: 'Share',
+                cards: [{ component_id: ITEM, revision: 3 }],
+                latest: live,
+            },
+            'owner',
+            true,
+        );
+
+        if (mode === 'same-frame edit' || mode === 'publish race') {
+            await assert.rejects(result, { code: 'edit_conflict' });
+        } else {
+            assert.deepEqual(await result, { id: ID });
+        }
+
+        assert.deepEqual(writes, [
+            {
+                kind: 'line',
+                published: true,
+                source: live ? { dataset: 'spec_a' } : source,
+                select,
+            },
+            { kind: 'page', published: false, title: 'Share', items: [copyId] },
+            ...(live ? [] : [{ fix: true }]),
+            ...(mode === 'same-frame edit' || mode === 'publish race'
+                ? []
+                : [{ published: true, listed: true }]),
+        ]);
+    });
+}

@@ -18,6 +18,7 @@ export type Component = {
     text: string | null;
     dataset: string | null;
     sourceVersion: string | null;
+    selection: Record<string, unknown> | null;
     drawnVersion: string | null;
     since: string | null;
     history: { version: string; since: string }[];
@@ -101,6 +102,7 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
         text: text(body.text),
         dataset: text(source?.dataset),
         sourceVersion: text(source?.version),
+        selection: asRecord(body.select) ?? null,
         drawnVersion: text(drawn?.version),
         since: text(drawn?.since),
         history: Array.isArray(body.history)
@@ -237,9 +239,17 @@ export const resolveComponentAlias = async (
     return { id: match[1], ...(match[2] ? { revision: Number(match[2]) } : {}) };
 };
 
-export const createPage = async (
+export const createComponent = async (
     backend: ComponentBackend,
-    draft: { title: string; items: string[]; listed?: boolean; text?: string; published?: boolean },
+    draft: {
+        kind: Component['kind'];
+        title?: string;
+        text?: string;
+        items?: string[];
+        source?: { dataset: string; version?: string };
+        select?: Record<string, unknown>;
+        published?: boolean;
+    },
     token: string,
 ): Promise<Component> => {
     const res = await send(
@@ -248,7 +258,7 @@ export const createPage = async (
         {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ published: true, ...draft, kind: 'page' }),
+            body: JSON.stringify({ published: true, ...draft }),
         },
         token,
     );
@@ -261,16 +271,22 @@ export const mutatePage = async (
     id: string,
     token: string,
     action: 'snapshot' | 'delete' | 'publish',
+    { revision, listed = false }: { revision?: number; listed?: boolean } = {},
 ): Promise<boolean> => {
     const current = await readComponent(backend, id, { token });
 
     if (current === null) return false;
+    if (revision !== undefined && current.component.revision !== revision) {
+        throw new ComponentError('edit_conflict', 409);
+    }
+
     if (current.component.kind !== 'page') throw new ComponentError('unsupported_kind');
     if (!current.etag || !STRONG_ETAG.test(current.etag)) {
         throw new ComponentError('backend_invalid');
     }
 
-    const patch = action === 'snapshot' ? { fix: true } : { published: true };
+    const patch =
+        action === 'snapshot' ? { fix: true } : { published: true, ...(listed ? { listed } : {}) };
     const res = await send(
         backend,
         componentPath(id),

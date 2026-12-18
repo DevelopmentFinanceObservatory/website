@@ -1,9 +1,12 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { asRecord } from '../asRecord.ts';
 import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
 import type { CardRef } from '../chat/widgets.ts';
 import {
     ComponentError,
-    createPage,
+    createComponent,
+    type Component,
     mutatePage,
     readComponent,
     type ComponentBackend,
@@ -62,6 +65,67 @@ export const componentPageDraft = ({
     };
 };
 
+const drawnVersion = (component: Component) => component.drawnVersion ?? component.sourceVersion;
+
+const conflict = () => new SharesError('edit_conflict', { status: 409 });
+
+const shareItem = async (
+    backend: ComponentBackend,
+    component: Component,
+    token: string,
+    latest: boolean,
+): Promise<Component> => {
+    if (latest && !component.sourceVersion) return component;
+
+    const version = latest ? null : drawnVersion(component);
+    if (!latest && component.dataset && !version) throw conflict();
+
+    const copy = await createComponent(
+        backend,
+        {
+            kind: component.kind,
+            ...(component.title === null ? {} : { title: component.title }),
+            ...(component.text === null ? {} : { text: component.text }),
+            ...(component.dataset
+                ? { source: { dataset: component.dataset, ...(version ? { version } : {}) } }
+                : {}),
+            ...(component.selection ? { select: component.selection } : {}),
+        },
+        token,
+    );
+
+    if (
+        !copy.published ||
+        copy.kind !== component.kind ||
+        copy.title !== component.title ||
+        copy.text !== component.text ||
+        copy.dataset !== component.dataset ||
+        copy.sourceVersion !== version ||
+        !isDeepStrictEqual(copy.selection, component.selection)
+    ) {
+        throw conflict();
+    }
+
+    return copy;
+};
+
+const matchesPage = (page: Component, expected: readonly Component[], latest: boolean): boolean =>
+    page.kind === 'page' &&
+    page.items.length === expected.length &&
+    page.items.every((item, index) => {
+        const saved = expected[index];
+
+        return (
+            typeof item !== 'string' &&
+            item.published &&
+            item.id === saved?.id &&
+            (latest ||
+                (item.revision === saved.revision &&
+                    item.since === null &&
+                    drawnVersion(item) === drawnVersion(saved)))
+        );
+    });
+
 export const createComponentShare = async (
     backend: ComponentBackend,
     body: CreateShareBody,
@@ -83,7 +147,7 @@ export const createComponentShare = async (
     };
 
     try {
-        const items = await Promise.all(
+        const originals = await Promise.all(
             body.cards.map(async (ref) => {
                 const found = await readComponent(bounded, ref.component_id, { token });
 
@@ -92,50 +156,54 @@ export const createComponentShare = async (
                     found.component.kind === 'page' ||
                     found.component.revision !== ref.revision
                 ) {
-                    throw new SharesError('edit_conflict', { status: 409 });
+                    throw conflict();
                 }
 
                 return found.component;
             }),
         );
-        const page = await createPage(
-            backend,
-            { ...draft, published: body.latest, ...(listed ? { listed } : {}) },
+        const items: Component[] = [];
+
+        for (const original of originals) {
+            items.push(await shareItem(bounded, original, token, body.latest));
+        }
+
+        const page = await createComponent(
+            bounded,
+            { ...draft, kind: 'page', published: false, items: items.map(({ id }) => id) },
             token,
         );
 
-        if (body.latest || page.published) {
-            return page;
+        if (!body.latest && !page.published && page.revision === 1) {
+            const fixed = await mutatePage(bounded, page.id, token, 'snapshot', {
+                revision: page.revision,
+            });
+
+            if (!fixed) throw conflict();
         }
 
-        // Make the holding page visible only after a single fix has taken.
-        const fixed = await mutatePage(backend, page.id, token, 'snapshot');
-        const read = fixed ? await readComponent(backend, page.id, { expand: true, token }) : null;
-        const frozen = read?.component.items;
+        const saved = await readComponent(bounded, page.id, { expand: true, token });
 
         if (
-            !frozen ||
-            frozen.length !== items.length ||
-            !frozen.every((item, index) => {
-                const expected = items[index];
-
-                return (
-                    typeof item !== 'string' &&
-                    item.id === expected?.id &&
-                    item.since === null &&
-                    (item.drawnVersion ?? item.sourceVersion) ===
-                        (expected.drawnVersion ?? expected.sourceVersion)
-                );
-            })
+            !saved ||
+            saved.component.title !== draft.title ||
+            saved.component.text !== (draft.text ?? null) ||
+            !matchesPage(saved.component, items, body.latest)
         ) {
-            throw new SharesError('edit_conflict', { status: 409 });
+            throw conflict();
         }
 
-        if (!(await mutatePage(backend, page.id, token, 'publish'))) {
-            throw new SharesError('not_found', { status: 404 });
+        if (
+            !saved.component.published &&
+            !(await mutatePage(bounded, page.id, token, 'publish', {
+                revision: saved.component.revision,
+                listed,
+            }))
+        ) {
+            throw conflict();
         }
 
-        return page;
+        return { id: page.id };
     } catch (error) {
         return asSharesError(error);
     }
