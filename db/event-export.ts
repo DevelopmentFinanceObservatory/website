@@ -8,6 +8,8 @@ import type { ShareMode } from '../src/lib/chat/shareMode.ts';
 import type { ShareKind } from '../src/lib/chat/sharePrune.ts';
 import type { Widget } from '../src/lib/chat/widgets.ts';
 import type { ShareCopied } from '../src/lib/events/shareCopy.ts';
+import type { DocsAction } from '../src/lib/events/docsAction.ts';
+import type { DocsAssistant } from '../src/lib/docs/layout/openIn.ts';
 import type { DataViewVia } from '../src/lib/events/dataView.ts';
 import type { ShareViewer } from '../src/lib/events/shareView.ts';
 import type { StudioDownloadSource } from '../src/lib/events/studioDownload.ts';
@@ -178,6 +180,14 @@ const DOWNLOAD_SOURCES = every<StudioDownloadSource>()([
 const STUDIO_VARIANTS = every<StudioVariant>()(['classic', 'prompt']);
 const HANDOFF_TRIGGERS = every<HandoffTrigger>()(['auto', 'offer', 'out_of_prompts', 'button']);
 const ROUTE_STAY_TRIGGERS = every<RouteStayTrigger>()(['button', 'escape', 'out_of_prompts']);
+const DOCS_ACTIONS = every<DocsAction['action']>()([
+    'copy_page',
+    'copy_address',
+    'open_assistant',
+    'view_markdown',
+    'rss',
+]);
+const DOCS_ASSISTANTS = every<DocsAssistant['name']>()(['Claude', 'ChatGPT', 'Gemini']);
 
 // The fields every search post's events carry (searchPostTracker in
 // src/lib/search/searchEvents.ts).
@@ -338,6 +348,15 @@ export const PROP_RULES = {
     },
     // A page shown (PageView in src/components/atoms/PageView), whose path is `page`.
     'page.view': { ...EVERY_EVENT },
+    // A docs search (DocsSearchBox). Its `query` and the `opened` result's URL are left out.
+    'docs.search': { ...EVERY_EVENT, results: 'count', failed: 'boolean', rank: 'count' },
+    // A docs page action (src/lib/events/docsAction.ts). An address's `label` is left out.
+    'docs.action': {
+        ...EVERY_EVENT,
+        action: DOCS_ACTIONS,
+        assistant: DOCS_ASSISTANTS,
+        ok: 'boolean',
+    },
     'studio.panel': layoutRules(STUDIO_LAYOUT_EVENTS['studio.panel']),
     'studio.panel_page': layoutRules(STUDIO_LAYOUT_EVENTS['studio.panel_page']),
     'studio.card_select': layoutRules(STUDIO_LAYOUT_EVENTS['studio.card_select']),

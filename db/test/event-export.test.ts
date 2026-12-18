@@ -307,7 +307,7 @@ test('exportRow exports a share id as its digest, so share events still join', (
     assert.deepEqual(refused.props, {});
 });
 
-test('exportRow keeps the props of a copied share and a share dialog download', async (t) => {
+test('exportRow keeps the props of copies, downloads and docs actions', async (t) => {
     const hashed = createHmac('sha256', KEY).update('aB3dE5fG7h').digest('hex');
     const cases: [string, string, Record<string, unknown>, Record<string, unknown>][] = [
         [
@@ -325,6 +325,30 @@ test('exportRow keeps the props of a copied share and a share dialog download', 
             'share.copy',
             shareCopyProps({ kind: 'search', copied: 'query_link', share: null }),
             { kind: 'search', copied: 'query_link' },
+        ],
+        [
+            'a docs page opened in an assistant',
+            'docs.action',
+            { action: 'open_assistant', assistant: 'Gemini', ok: true },
+            { action: 'open_assistant', assistant: 'Gemini', ok: true },
+        ],
+        [
+            'an address copied on a docs page, its label left out',
+            'docs.action',
+            { action: 'copy_address', label: 'MCP server', ok: false },
+            { action: 'copy_address', ok: false },
+        ],
+        [
+            'a docs search, its query and opened URL left out',
+            'docs.search',
+            {
+                query: 'oda grant equivalent',
+                results: 7,
+                failed: false,
+                opened: '/docs/data/oda#grant-equivalents',
+                rank: 2,
+            },
+            { results: 7, failed: false, rank: 2 },
         ],
         [
             'a file saved from the Share dialog',
