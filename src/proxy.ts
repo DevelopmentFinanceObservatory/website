@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { apisFetch } from '@/lib/apisAuth';
 import { componentPagesEnabled } from '@/lib/components/paths';
-import { legacyShareRedirect } from '@/lib/components/shareRedirect';
+import { legacyShareReadPolicy } from '@/lib/components/shareReadPolicy';
 import { setApisCaller } from '@/lib/proxy/caller';
 import { searchApiBase } from '@/lib/searchApi';
 import { dataPageNoindex, NOINDEX_HEADER } from '@/lib/crawl';
@@ -122,28 +122,20 @@ const pageResponse = (request: NextRequest) => {
 export const proxy = async (request: NextRequest) => {
     const embed = request.nextUrl.pathname.startsWith('/embed/');
 
-    if (
-        componentPagesEnabled() &&
-        process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED === 'true' &&
-        /^\/(?:s|embed)\/[A-Za-z0-9]{8}$/.test(request.nextUrl.pathname)
-    ) {
-        const location = await legacyShareRedirect(
+    if (componentPagesEnabled()) {
+        const legacy = await legacyShareReadPolicy(
             {
                 base: searchApiBase(),
                 fetch: apisFetch,
                 nameCaller: (headers) => setApisCaller(headers, request.headers, 'website'),
                 signal: request.signal,
             },
+            request,
             request.nextUrl,
-            request.method,
+            process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED === 'true',
         );
 
-        if (location) {
-            return new NextResponse(null, {
-                status: 308,
-                headers: { Location: location, 'Cache-Control': 'private, no-store' },
-            });
-        }
+        if (legacy) return legacy;
     }
 
     if (embed) return NextResponse.next();
@@ -172,6 +164,10 @@ export const config = {
         '/data',
         '/graph-explorer',
         '/graph-explorer/:path*',
-        '/embed/:id([A-Za-z0-9]{8})',
+        '/embed/:id',
+        '/s/:id/data.csv',
+        '/api/share/:id/embed-fallback',
+        '/api/share/:id/cards/:cardId/data',
+        '/api/share/:id/cards/:cardId/refresh',
     ],
 };

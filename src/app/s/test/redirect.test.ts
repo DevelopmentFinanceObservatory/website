@@ -108,7 +108,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
     process.env.V2_COMPONENTS_ENABLED = 'true';
     delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
     assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
-    assert.deepEqual(calls, []);
+    assert.deepEqual(calls, [`/v2/components/${SHARE}`]);
 
     process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
     for (const [surface, method] of [
@@ -127,7 +127,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
         '1',
     );
     assert.equal((await call(`/s/${SHARE}`, 'POST')).headers.get('x-middleware-next'), '1');
-    assert.deepEqual(calls, []);
+    assert.deepEqual(calls, [`/v2/components/${SHARE}`]);
 
     itemKind = 'line';
     assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');

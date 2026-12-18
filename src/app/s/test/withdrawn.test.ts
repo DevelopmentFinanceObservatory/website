@@ -1,0 +1,142 @@
+import '../../../lib/test/serverModules.ts';
+
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+
+const APIS = 'http://127.0.0.1:29996';
+const SHARE = 'Abcd1234';
+const ROOT = 'https://developmentfinance.org';
+const ALIAS = `/v2/components/${SHARE}`;
+const PAGE = '/v2/components/comp_00000000000000000000000001';
+process.env.SEARCH_API_BASE = APIS;
+
+registerHooks({
+    resolve(specifier, context, nextResolve) {
+        return nextResolve(specifier === 'next/server' ? 'next/server.js' : specifier, context);
+    },
+});
+
+const { config, proxy } = await import('../../../proxy.ts');
+const { NextRequest } = await import('next/server.js');
+const { unstable_doesMiddlewareMatch } = await import('next/dist/experimental/testing/server/index.js');
+
+const next = (response: Response) => response.headers.get('x-middleware-next') === '1';
+
+const matches = (url: string) => unstable_doesMiddlewareMatch({ config, nextConfig: {}, url });
+
+const request = (pathname: string, method = 'GET') =>
+    new NextRequest(`${ROOT}${pathname}`, {
+        method,
+        headers: {
+            'If-None-Match': '"stale"',
+            'If-Modified-Since': 'Thu, 17 Dec 2026 10:00:00 GMT',
+        },
+    });
+
+const gone = (code = 'component_withdrawn') => Response.json({ code }, { status: 410 });
+
+test('a withdrawn alias blocks cached page, embed and slot responses without redirects', async (t) => {
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
+    const seen: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (input: string | URL, init: RequestInit) => {
+        const url = new URL(input);
+        assert.equal(url.origin, APIS);
+        assert.equal(init?.cache, 'no-store');
+        assert.equal(init?.redirect, 'manual');
+        assert.equal(new Headers(init.headers).get('if-none-match'), null);
+        assert.equal(new Headers(init.headers).get('if-modified-since'), null);
+        seen.push(url.pathname);
+        return url.pathname === ALIAS ? gone() : new Response('Cached legacy data');
+    });
+    const reads = [
+        [`/s/${SHARE}`, 'GET', 'html'],
+        [`/s/%41${SHARE.slice(1)}?_rsc=held`, 'GET', 'html'],
+        [`/embed/${SHARE}?pin=historic`, 'GET', 'html'],
+        [`/embed/${SHARE}`, 'HEAD', 'html'],
+        [`/s/${SHARE}/data.csv?slot=1`, 'GET', 'problem+json'],
+        [`/s/${SHARE}/download?part=1`, 'GET', 'problem+json'],
+        [`/s/${SHARE}/download/preparing`, 'GET', 'problem+json'],
+        [`/api/share/${SHARE}/embed-fallback`, 'GET', 'problem+json'],
+        [`/api/share/${SHARE}/cards/1/data?slot=1`, 'GET', 'problem+json'],
+        [`/api/share/${SHARE}/cards/1/refresh?slot=1`, 'POST', 'problem+json'],
+    ] as const;
+
+    for (const [url, method, representation] of reads) {
+        assert.equal(matches(url), true, url);
+        const response = await proxy(request(url, method));
+        assert.equal(response.status, 410, url);
+        assert.equal(next(response), false, url);
+        assert.equal(response.headers.get('cache-control'), 'private, no-store');
+        assert.equal(response.headers.get('x-robots-tag'), 'noindex');
+        assert.equal(response.headers.has('etag'), false);
+        assert.ok(response.headers.get('content-type')?.includes(representation), url);
+        if (method === 'HEAD') assert.equal(await response.text(), '');
+        else if (representation === 'problem+json') {
+            assert.equal((await response.json()).code, 'component_withdrawn');
+        }
+    }
+
+    assert.deepEqual(
+        seen,
+        reads.map(() => ALIAS),
+    );
+    delete process.env.V2_COMPONENTS_ENABLED;
+    assert.equal(next(await proxy(request(`/embed/${SHARE}`))), true);
+    assert.equal(seen.length, reads.length);
+});
+
+test('withdrawal also wins over a redirect candidate and retains fallback on other responses', async (t) => {
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
+    let alias = () => gone();
+    let target = () => gone();
+    const calls: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (input: string | URL) => {
+        const path = new URL(input).pathname;
+        calls.push(path);
+        if (path === ALIAS) return alias();
+        if (path === PAGE) return target();
+        assert.equal(path, `/api/presentation/shares/${SHARE}`);
+        return Response.json({
+            id: SHARE,
+            title: 'Cached legacy share',
+            kind: 'canvas',
+            mode: 'snapshot',
+            revision: 1,
+            created_at: '2026-12-17T00:00:00Z',
+            slots: [
+                {
+                    slot: 1,
+                    card: {
+                        component_id: 'cmp_00000000000000000000000002',
+                        revision: 1,
+                        frame: { spec_id: 'spec_a', content_version: 'cv_a' },
+                    },
+                },
+            ],
+        });
+    });
+
+    assert.equal((await proxy(request(`/s/${SHARE}`))).status, 410);
+    assert.deepEqual(calls.splice(0), [ALIAS]);
+    alias = () => new Response(null, { status: 308, headers: { Location: PAGE } });
+    assert.equal((await proxy(request(`/s/${SHARE}`))).status, 410);
+    assert.deepEqual(calls.splice(0), [ALIAS, PAGE]);
+    target = () => gone('version_expired');
+    assert.equal(next(await proxy(request(`/s/${SHARE}`))), true);
+    assert.deepEqual(calls.splice(0), [ALIAS, PAGE]);
+    alias = () => new Response(null, { status: 404 });
+    assert.equal(next(await proxy(request(`/s/${SHARE}?held=1`))), true);
+    assert.deepEqual(calls.splice(0), [ALIAS]);
+    alias = () => {
+        throw new Error('Backend is unavailable');
+    };
+    assert.equal(next(await proxy(request(`/embed/${SHARE}?held=1`))), true);
+    assert.deepEqual(calls.splice(0), [ALIAS]);
+    assert.equal(next(await proxy(request(`/s/${SHARE}`, 'POST'))), true);
+    assert.equal(next(await proxy(request(`/api/share/${SHARE}`, 'DELETE'))), true);
+    assert.equal(next(await proxy(request(`/s/${PAGE.split('/').at(-1)}`))), true);
+    assert.deepEqual(calls, []);
+});
