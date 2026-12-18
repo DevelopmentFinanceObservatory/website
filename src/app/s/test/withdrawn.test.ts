@@ -19,7 +19,8 @@ registerHooks({
 
 const { config, proxy } = await import('../../../proxy.ts');
 const { NextRequest } = await import('next/server.js');
-const { unstable_doesMiddlewareMatch } = await import('next/dist/experimental/testing/server/index.js');
+const { unstable_doesMiddlewareMatch } =
+    await import('next/dist/experimental/testing/server/index.js');
 
 const next = (response: Response) => response.headers.get('x-middleware-next') === '1';
 
@@ -54,6 +55,7 @@ test('a withdrawn alias blocks cached page, embed and slot responses without red
         [`/s/${SHARE}`, 'GET', 'html'],
         [`/s/%41${SHARE.slice(1)}?_rsc=held`, 'GET', 'html'],
         [`/embed/${SHARE}?pin=historic`, 'GET', 'html'],
+        [`/embed/%41${SHARE.slice(1)}`, 'GET', 'html'],
         [`/embed/${SHARE}`, 'HEAD', 'html'],
         [`/s/${SHARE}/data.csv?slot=1`, 'GET', 'problem+json'],
         [`/s/${SHARE}/download?part=1`, 'GET', 'problem+json'],

@@ -156,7 +156,8 @@ export const proxy = async (request: NextRequest) => {
  * path segment, so /apiary or /codes-of-conduct would still match. It also
  * skips Next's own files and any path ending in a file extension of either
  * case. /data and /graph-explorer are listed on their own as well, so their
- * handling never rests on the first entry.
+ * handling never rests on the first entry. The share entries include legacy
+ * embeds, downloads and slot reads the first entry skips.
  */
 export const config = {
     matcher: [
@@ -164,10 +165,10 @@ export const config = {
         '/data',
         '/graph-explorer',
         '/graph-explorer/:path*',
-        '/embed/:id',
-        '/s/:id/data.csv',
-        '/api/share/:id/embed-fallback',
-        '/api/share/:id/cards/:cardId/data',
-        '/api/share/:id/cards/:cardId/refresh',
+        '/embed/:id((?:[A-Za-z0-9]|%[0-9A-Fa-f]{2}){8})',
+        '/s/:id((?:[A-Za-z0-9]|%[0-9A-Fa-f]{2}){8})/data.csv',
+        '/api/share/:id((?:[A-Za-z0-9]|%[0-9A-Fa-f]{2}){8})/embed-fallback',
+        '/api/share/:id((?:[A-Za-z0-9]|%[0-9A-Fa-f]{2}){8})/cards/:cardId/data',
+        '/api/share/:id((?:[A-Za-z0-9]|%[0-9A-Fa-f]{2}){8})/cards/:cardId/refresh',
     ],
 };
