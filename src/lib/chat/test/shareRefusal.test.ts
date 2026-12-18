@@ -20,6 +20,12 @@ test("refusals of a create become the site's own codes", async () => {
             true,
         ],
         [new SharesError('backend_unreachable'), 502, 'transient_unavailable', true],
+        [
+            new SharesError('idempotency_key_reused', { status: 422 }),
+            422,
+            'idempotency_key_reused',
+            false,
+        ],
         [new SharesError('request_invalid', { status: 400 }), 422, 'share_refused', false],
         [new SharesError('frame_unavailable', { status: 404 }), 422, 'share_refused', false],
         [new SharesError('internal_error', { status: 500 }), 502, 'share_refused', false],

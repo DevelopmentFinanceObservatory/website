@@ -21,6 +21,8 @@
  * This module has no DOM dependency, so `node --test` can import it directly.
  */
 
+import { asRecord } from '../asRecord.ts';
+import { GRAPH_NODES_PATH } from '../graph/v2Paths.ts';
 import type { GraphNode, NodeEntry, NodesRequest } from '../graph/wire.ts';
 
 export type GraphResponse = { ok: boolean; status: number; json: () => Promise<unknown> };
@@ -51,13 +53,15 @@ class GraphReadError extends Error {
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+type NodeForInfo = Pick<GraphNode, 'description'>;
+
 export type GraphReader = {
     /** The JSON at a graph URL, null for a 404 or a failed read. */
     read: <T>(url: string) => Promise<T | null>;
     /** A node's body from the batch door, null when the graph does not
      *  hold it or the read failed. Reads asked for in the same tick share
      *  one request. */
-    readNode: (dcid: string) => Promise<GraphNode | null>;
+    readNode: (dcid: string) => Promise<NodeForInfo | null>;
 };
 
 /** A batch entry as the node it holds: null for a `not_held` entry, the node
@@ -72,12 +76,24 @@ function nodeOf(entry: NodeEntry | undefined): GraphNode | null {
     throw new Error('graph batch answered an entry that is neither a node nor not_held');
 }
 
+const v2NodeOf = (entry: unknown, dcid: string): NodeForInfo | null => {
+    const node = asRecord(entry);
+
+    if (node?.id !== dcid) throw new Error('graph batch answered an unexpected id');
+    if (node.status === 'not_held') return null;
+    if (typeof node.kind !== 'string') throw new Error('graph batch answered an invalid node');
+
+    return { description: typeof node.description === 'string' ? node.description : null };
+};
+
 export function graphReader({
     fetchImpl,
+    v2 = false,
     sleep = wait,
     maxInFlight = MAX_IN_FLIGHT,
 }: {
     fetchImpl: GraphFetch;
+    v2?: boolean;
     sleep?: (ms: number) => Promise<void>;
     maxInFlight?: number;
 }): GraphReader {
@@ -153,32 +169,39 @@ export function graphReader({
     // Node reads asked for in the same tick wait here and go out together,
     // so the rows of a menu that mount in one render share one request.
     let queued: string[] = [];
-    const settle = new Map<string, (node: Promise<GraphNode | null>) => void>();
+    const settle = new Map<string, (node: Promise<NodeForInfo | null>) => void>();
 
     const askBatch = (chunk: string[]) => {
         const body = JSON.stringify({ dcids: chunk } satisfies NodesRequest);
+        const ids = new URLSearchParams(chunk.map((id) => ['id', id]));
         const nodes = load(() =>
-            fetchImpl(NODES_URL, {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body,
-            }),
-        ).then((answer): NodeEntry[] => {
-            const list = (answer as { nodes?: unknown } | null)?.nodes;
+            v2
+                ? fetchImpl(`${GRAPH_NODES_PATH}?${ids}`)
+                : fetchImpl(NODES_URL, {
+                      method: 'POST',
+                      headers: { 'content-type': 'application/json' },
+                      body,
+                  }),
+        ).then((answer): unknown[] => {
+            const list = asRecord(answer)?.[v2 ? 'items' : 'nodes'];
 
             // Index-aligned with the dcids asked for, or the whole batch fails.
             if (!Array.isArray(list) || list.length !== chunk.length) {
                 throw new Error('graph batch answered no node list for its dcids');
             }
 
-            return list as NodeEntry[];
+            return list;
         });
 
         chunk.forEach((dcid, index) => {
             const resolve = settle.get(dcid);
 
             settle.delete(dcid);
-            resolve?.(nodes.then((list) => nodeOf(list[index])));
+            resolve?.(
+                nodes.then((list) =>
+                    v2 ? v2NodeOf(list[index], dcid) : nodeOf(list[index] as NodeEntry | undefined),
+                ),
+            );
         });
     };
 
@@ -192,16 +215,19 @@ export function graphReader({
         }
     };
 
-    const readNode = (dcid: string): Promise<GraphNode | null> => {
+    const readNode = (dcid: string): Promise<NodeForInfo | null> => {
         const key = nodeKey(dcid);
-        const held = cache.get(key) as Promise<GraphNode | null> | undefined;
+        const held = cache.get(key) as Promise<NodeForInfo | null> | undefined;
 
         if (held) return held;
 
         if (queued.length === 0) queueMicrotask(flush);
         queued.push(dcid);
 
-        return remember(key, new Promise<GraphNode | null>((resolve) => settle.set(dcid, resolve)));
+        return remember(
+            key,
+            new Promise<NodeForInfo | null>((resolve) => settle.set(dcid, resolve)),
+        );
     };
 
     return { read, readNode };

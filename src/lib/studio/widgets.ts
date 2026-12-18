@@ -381,7 +381,7 @@ const sketchStatFields = (facts: FactSummary): StatFields => {
 
 // --- Widgets ----------------------------------------------------------------
 
-const refOf = (frame: ComponentCreated | ComponentRevised): CardRef => ({
+const refOf = (frame: CardRef): CardRef => ({
     component_id: frame.component_id,
     revision: frame.revision,
 });
@@ -400,7 +400,12 @@ const statWidget = (frame: ComponentCreated): KeyNumberWidget => {
     };
 };
 
-const chartWidget = (frame: ComponentCreated): ChartWidget | null => {
+export const chartWidget = (
+    frame: Pick<
+        ComponentCreated,
+        'component_id' | 'revision' | 'type' | 'payload' | 'fact_summary'
+    >,
+): ChartWidget | null => {
     const facts = frame.fact_summary;
     const chart = payloadChart(frame.payload);
     const plot = chart ? payloadPlot(chart) : sketchPlot(facts);

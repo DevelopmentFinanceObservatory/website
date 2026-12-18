@@ -254,6 +254,7 @@ export const useConversationSave = ({
             kind: StudioShareKind,
             cardId: string | undefined,
             mode: ShareMode,
+            idempotencyKey: string,
         ): Promise<ShareMint> => {
             const saved = buildSnapshot();
 
@@ -266,7 +267,10 @@ export const useConversationSave = ({
             try {
                 const res = await fetch('/api/share', {
                     method: 'POST',
-                    headers: { 'content-type': 'application/json' },
+                    headers: {
+                        'content-type': 'application/json',
+                        'idempotency-key': idempotencyKey,
+                    },
                     body: JSON.stringify({ kind, cardId, mode, conversation: saved }),
                 });
                 const answer = readShareAnswer(res.ok, await res.json().catch(() => null));

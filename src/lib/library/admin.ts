@@ -4,6 +4,14 @@ import { createShare, readShare, type SharesBackend, SharesError } from '@/lib/c
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
 import { sharesRefusal } from '@/lib/chat/shareRefusal';
 import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
+import { readComponent } from '@/lib/components/client';
+import { COMPONENT_ID } from '@/lib/components/paths';
+import {
+    componentShareWritesEnabled,
+    createComponentShare,
+    nativeCards,
+} from '@/lib/components/sharePages';
+import { mintLibraryToken } from '@/lib/tokens/sign';
 import { anonymousWho } from '@/lib/events/internalEng';
 import { track } from '@/lib/events/track';
 import { problem, requestInvalidProblem, unreachableProblem } from '@/lib/proxy/problem';
@@ -60,6 +68,7 @@ export type LibraryStore = Pick<
     | 'insertArtifact'
     | 'isArtifactPublished'
     | 'isArtifactWithdrawn'
+    | 'isShareHeld'
     | 'listTopics'
     | 'publishTarget'
     | 'setReplacement'
@@ -205,7 +214,7 @@ const artifactWithdrawn = (): Response =>
 // or CSV served after the take-down reads dfo-apis again.
 const settling = (deps: LibraryAdminDeps, headers: Headers): ShareSettling => ({
     takeDown: async (share) => {
-        const outcome = await takeDownShare(() => deps.shares(headers), share);
+        const outcome = await takeDownShare(() => deps.shares(headers), share, mintLibraryToken);
 
         // A cache that fails to expire must not stop `settleShare` recording
         // the outcome, so the failure is logged and the outcome returned.
@@ -222,6 +231,29 @@ const settling = (deps: LibraryAdminDeps, headers: Headers): ShareSettling => ({
     },
     keepForCleanup: deps.keepForCleanup,
 });
+
+// `settling` for a publish that stored no row. Two tries of one publish make
+// one component page, so a page an artifact on show holds is left up.
+const settlingUnheld = (deps: LibraryAdminDeps, headers: Headers): ShareSettling => {
+    const settle = settling(deps, headers);
+
+    return {
+        ...settle,
+        takeDown: async (share) => {
+            if (!COMPONENT_ID.test(share.shareId)) {
+                return settle.takeDown(share);
+            }
+
+            try {
+                return (await deps.store.isShareHeld(share.shareId))
+                    ? 'done'
+                    : await settle.takeDown(share);
+            } catch (error) {
+                return String(error);
+            }
+        },
+    };
+};
 
 /** What the steps of a publish after its share is made end with: the row
  *  they stored, or the answer to send when they stored none. */
@@ -409,9 +441,23 @@ export const publish = async (request: Request, deps: LibraryAdminDeps): Promise
     let created: { id: string; writeToken: string } | null;
 
     try {
-        created = await createIfCardsMatch(shownIds, cardIds, () =>
-            createShare(deps.shares(request.headers), share),
-        );
+        created = await createIfCardsMatch(shownIds, cardIds, async () => {
+            const backend = deps.shares(request.headers);
+
+            if (componentShareWritesEnabled() && nativeCards(share.cards)) {
+                const page = await createComponentShare(
+                    backend,
+                    share,
+                    mintLibraryToken(admin.id),
+                    { action: publishKey, listed: true },
+                );
+
+                // A component is managed with a fresh token for its original Library publisher.
+                return { id: page.id, writeToken: `component-owner:${admin.id}` };
+            }
+
+            return createShare(backend, share);
+        });
     } catch (error) {
         if (error instanceof SharesError) {
             return publishRefusal(sharesRefusal(error));
@@ -440,7 +486,7 @@ export const publish = async (request: Request, deps: LibraryAdminDeps): Promise
     const writeToken = created.writeToken;
 
     const stored = await withShareCleanup(
-        settling(deps, request.headers),
+        settlingUnheld(deps, request.headers),
         { shareId, writeToken },
         admin.id,
         async (): Promise<Stored<{ slug: string; title: string }>> => {
@@ -617,6 +663,20 @@ export const edit = async (
         {
             mode: stored.mode,
             periods: periodLookup(deps.shares(request.headers), async (signal) => {
+                const backend = { ...deps.shares(request.headers), signal };
+
+                if (COMPONENT_ID.test(stored.shareId)) {
+                    const page = await readComponent(backend, stored.shareId, { expand: true });
+
+                    return (
+                        page?.component.items.map((item) =>
+                            typeof item === 'string'
+                                ? null
+                                : { component_id: item.id, revision: item.revision },
+                        ) ?? []
+                    );
+                }
+
                 const share = await readShare(
                     { ...deps.shares(request.headers), signal },
                     stored.shareId,

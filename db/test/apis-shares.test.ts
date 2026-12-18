@@ -1,3 +1,5 @@
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -10,6 +12,7 @@ import {
     type SharesBackend,
 } from '../../src/lib/chat/apisShares.ts';
 import { putShareToken, readShareToken } from '../../src/lib/chat/shareTokens.ts';
+import { exportComponentOwners } from '../component-owners.ts';
 import { applyMigrations } from '../apply-migrations.ts';
 import { user } from '../schema.ts';
 import { createTestDatabase } from './harness.ts';
@@ -110,6 +113,29 @@ test('owner writes to shares held in dfo-apis', async (t) => {
 
         throw new Error('no statement waited on a lock');
     };
+
+    await t.test('the mapper receives current share owners without write tokens', async () => {
+        const dir = await mkdtemp(path.join(tmpdir(), 'share-owners-'));
+        const out = path.join(dir, 'owners.json');
+        try {
+            await putShareToken(db, {
+                shareId: 'OwnTest1',
+                userId: 'owner',
+                writeToken: 'shw_test',
+            });
+            await exportComponentOwners(database.runtimePool(), out);
+            assert.deepEqual(JSON.parse(await readFile(out, 'utf8')), { OwnTest1: 'owner' });
+            assert.equal((await stat(out)).mode & 0o777, 0o600);
+            await assert.rejects(exportComponentOwners(database.runtimePool(), out), {
+                code: 'EEXIST',
+            });
+        } finally {
+            await database
+                .runtimePool()
+                .query("delete from share_token where share_id = 'OwnTest1'");
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
 
     await t.test("a signed-in maker's token is kept, and a guest's is not", async () => {
         const { backend } = backendOf(created);
@@ -284,6 +310,51 @@ test('owner writes to shares held in dfo-apis', async (t) => {
         );
         assert.equal(await readShareToken(db, write), 'shw_made');
     });
+
+    await t.test(
+        'deleting a mapped share confirms the old link is down before dropping its token',
+        async () => {
+            const owner = { shareId: 'Mapped01', userId: 'owner' };
+            const steps: string[] = [];
+            let gone = false;
+            const { backend } = backendOf(() => {
+                steps.push('legacy');
+                return gone
+                    ? Response.json({ code: 'not_found' }, { status: 404 })
+                    : Response.json({ code: 'edit_conflict' }, { status: 409 });
+            });
+            await database.runtimePool().query('delete from share_token');
+            await putShareToken(db, { ...owner, writeToken: 'shw_mapped' });
+            await assert.rejects(takeDownUserShares({ db, backend }, 'owner'), {
+                code: 'edit_conflict',
+            });
+            const finish = async () => {
+                steps.push('components');
+            };
+            await assert.rejects(takeDownUserShares({ db, backend, finish }, 'owner'), {
+                code: 'edit_conflict',
+            });
+            assert.equal(await readShareToken(db, owner), 'shw_mapped');
+            assert.equal(await deletingAt('owner'), null);
+            steps.length = 0;
+            await takeDownUserShares(
+                {
+                    db,
+                    backend,
+                    finish: async () => {
+                        await finish();
+                        gone = true;
+                    },
+                },
+                'owner',
+            );
+            assert.deepEqual(steps, ['legacy', 'components', 'legacy']);
+            assert.equal(await readShareToken(db, owner), null);
+            await database
+                .runtimePool()
+                .query(`update "user" set deleting_at = null where id = 'owner'`);
+        },
+    );
 
     await t.test(
         'before an account goes, each of its shares is taken down with its token, a lost token counts as gone, and a failure stops there',

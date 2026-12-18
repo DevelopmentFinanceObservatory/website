@@ -3,10 +3,12 @@ import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { after } from 'next/server';
 
+import { ComponentShare } from '@/components/organisms/ComponentShare/ComponentShare';
 import { ShareData } from '@/components/organisms/ShareData/ShareData';
 import Studio from '@/components/organisms/Studio/Studio';
 import { auth } from '@/lib/auth/auth';
-import { getShare, slotDepsFor, viewerOwnsShare } from '@/lib/chat/shareStore';
+import { COMPONENT_ID } from '@/lib/components/paths';
+import { getComponentShare, getShare, slotDepsFor, viewerOwnsShare } from '@/lib/chat/shareStore';
 import { refererHost } from '@/lib/events/referer';
 import { shareViewEvent } from '@/lib/events/shareView';
 import { track } from '@/lib/events/track';
@@ -18,7 +20,7 @@ type SharePageProps = { params: Promise<{ id: string }> };
 
 export const generateMetadata = async ({ params }: SharePageProps): Promise<Metadata> => {
     const { id } = await params;
-    const row = await getShare(id);
+    const row = COMPONENT_ID.test(id) ? await getComponentShare(id) : await getShare(id);
 
     // A share link is unlisted: anyone holding it can read it, nobody
     // should find it in a search.
@@ -40,6 +42,14 @@ export const generateMetadata = async ({ params }: SharePageProps): Promise<Meta
 // of streamed into a hidden element.
 const SharePage = async ({ params }: SharePageProps) => {
     const { id } = await params;
+    if (COMPONENT_ID.test(id)) {
+        const component = await getComponentShare(id);
+
+        if (!component) notFound();
+
+        return <ComponentShare component={component} />;
+    }
+
     const row = await getShare(id);
 
     if (!row) {

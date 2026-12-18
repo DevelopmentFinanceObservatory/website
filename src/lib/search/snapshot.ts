@@ -13,6 +13,8 @@
  * `/api/download-pin` pins a downloaded version through it.
  */
 
+import { createHash } from 'node:crypto';
+
 import type {
     ArtifactEntryModel,
     Manifest,
@@ -24,6 +26,7 @@ import type {
 import { datasetsFetch } from './datasetsFetch.ts';
 import { operationPath, pollOperation } from './operationPoll.ts';
 import { SPEC_SHAPE, VERSION_SHAPE } from './versionLink.ts';
+import { keepDigest, type VersionFacts } from './versionRequest.ts';
 import { requestVersionFile, type VersionPathError } from './versionRequest.ts';
 
 /** The fields of a Datasets manifest this module reads. */
@@ -190,6 +193,82 @@ export const keepDownloadedVersion = async (options: PinOptions): Promise<void> 
         }
 
         throw error;
+    }
+};
+
+/**
+ * Cite the fixed version a ready v2 bundle was made from. Verify the digest
+ * against the version facts before using the website's citation credential.
+ * Every download cites as the website, so the create's idempotency key is
+ * made from the version: retries and downloads of one version that cross
+ * make one citation.
+ */
+export const citeDownloadedVersion = async ({
+    base,
+    specId,
+    contentVersion,
+    artifactDigest,
+    nameCaller,
+    mintToken,
+    fetchImpl = datasetsFetch,
+}: Omit<PinOptions, 'principal'> & { mintToken: () => string }): Promise<void> => {
+    const path = `/v2/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(contentVersion)}`;
+    const res = await fetchImpl(new URL(path, base), {
+        headers: { accept: 'application/json' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
+    });
+    const facts = res.ok
+        ? ((await res.json().catch(() => null)) as (VersionFacts & { permanent?: boolean }) | null)
+        : null;
+
+    if (!facts && res.status >= 500) {
+        throw new Error(PIN_UNAVAILABLE);
+    }
+
+    if (
+        !facts ||
+        typeof facts.dataset !== 'string' ||
+        !SPEC_SHAPE.test(facts.dataset) ||
+        typeof facts.id !== 'string' ||
+        !VERSION_SHAPE.test(facts.id) ||
+        keepDigest(facts) !== artifactDigest
+    ) {
+        throw new Error(VERSION_NOT_KEPT);
+    }
+
+    if (facts.permanent) {
+        return;
+    }
+
+    const headers = new Headers({
+        'content-type': 'application/json',
+        'idempotency-key': createHash('sha256')
+            .update(`${facts.dataset}/${facts.id}`)
+            .digest('base64url'),
+    });
+
+    nameCaller?.(headers);
+    headers.set('authorization', `Bearer ${mintToken()}`);
+
+    const citation = await fetchImpl(new URL('/v2/components', base), {
+        method: 'POST',
+        headers,
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
+        body: JSON.stringify({
+            kind: 'source',
+            source: { dataset: facts.dataset, version: facts.id },
+            cite: true,
+            published: true,
+        }),
+    });
+
+    await citation.body?.cancel();
+
+    if (citation.status !== 200 && citation.status !== 201) {
+        throw new Error([404, 410].includes(citation.status) ? VERSION_NOT_KEPT : PIN_REFUSED);
     }
 };
 

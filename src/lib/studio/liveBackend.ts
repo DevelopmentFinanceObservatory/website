@@ -19,6 +19,9 @@
 
 import { asRecord } from '../asRecord.ts';
 import type { CardRef, FrameRef } from '../chat/widgets.ts';
+import { readComponent as readV2Component } from '../components/client.ts';
+import { readLegacyDrawing } from '../components/legacyDrawing.ts';
+import { COMPONENT_ID as V2_COMPONENT_ID, componentPagesEnabled } from '../components/paths.ts';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -249,10 +252,21 @@ export const componentReadOf = (body: UnknownRecord): DrawnCard => ({
 });
 
 /** One stored revision, with the frame its stored intent names. */
+const storedDrawing = async (backend: LiveBackend, ref: CardRef): Promise<UnknownRecord> => {
+    const path = componentPath(ref);
+    const v2 = componentPagesEnabled()
+        ? await readLegacyDrawing(
+              { base: backend.apisBase, fetch: backend.fetch, signal: backend.signal },
+              ref.component_id,
+              ref.revision,
+          )
+        : null;
+
+    return v2 ?? json(backend, `${backend.apisBase}${path}?revision=${ref.revision}`);
+};
+
 export const readComponent = async (backend: LiveBackend, ref: CardRef): Promise<DrawnCard> =>
-    componentReadOf(
-        await json(backend, `${backend.apisBase}${componentPath(ref)}?revision=${ref.revision}`),
-    );
+    componentReadOf(await storedDrawing(backend, ref));
 
 /** The `period_mode` of one stored revision. `missing` when the read has no
  *  `period_mode`, and `unknown` when it names neither value. */
@@ -260,10 +274,19 @@ export const readPeriodMode = async (
     backend: LiveBackend,
     ref: CardRef,
 ): Promise<PeriodMode | 'missing' | 'unknown'> => {
-    const read = await json(
-        backend,
-        `${backend.apisBase}${componentPath(ref)}?revision=${ref.revision}`,
-    );
+    if (V2_COMPONENT_ID.test(ref.component_id)) {
+        const response = await readV2Component(
+            { base: backend.apisBase, fetch: backend.fetch, signal: backend.signal },
+            ref.component_id,
+            { revision: ref.revision },
+        );
+
+        if (!response?.component.dataset) return 'missing';
+
+        return response.component.sourceVersion ? 'fixed' : 'unknown';
+    }
+
+    const read = await storedDrawing(backend, ref);
     const mode = read['period_mode'];
 
     if (mode === undefined || mode === null) {

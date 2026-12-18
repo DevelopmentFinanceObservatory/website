@@ -669,7 +669,6 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         'NextRequest',
         schemas.NextRequest,
         {
-            tool: true,
             method: true,
             href: true,
             body: true,
@@ -1021,19 +1020,6 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
             auto: true,
             offer: true,
         } satisfies Values<Route['mode']>,
-    ],
-    [
-        'NextRequest tool',
-        schemaAt('NextRequest', 'properties', 'tool'),
-        {
-            search: true,
-            refine: true,
-            get_data: true,
-            run_steps: true,
-            chart: true,
-            describe: true,
-            get_skill: true,
-        } satisfies Values<NonNullable<NextRequest['tool']>>,
     ],
     [
         'NextRequest method',

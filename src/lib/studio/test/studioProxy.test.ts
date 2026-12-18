@@ -186,3 +186,44 @@ test('studioProxy: forwards a guest read of a card’s places to the harness wit
         `${STUDIO_API_BASE}/api/studio/places?${query}`,
     );
 });
+
+test('studioProxy with native components refuses an unverified guest before forwarding', async (t) => {
+    const oldComponents = process.env.V2_COMPONENTS_ENABLED;
+    const oldTokens = process.env.V2_VISITOR_TOKENS_ENABLED;
+    const original = { ...accessDeps };
+    t.after(() => {
+        Object.assign(accessDeps, original);
+        if (oldComponents === undefined) delete process.env.V2_COMPONENTS_ENABLED;
+        else process.env.V2_COMPONENTS_ENABLED = oldComponents;
+        if (oldTokens === undefined) delete process.env.V2_VISITOR_TOKENS_ENABLED;
+        else process.env.V2_VISITOR_TOKENS_ENABLED = oldTokens;
+    });
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    process.env.V2_VISITOR_TOKENS_ENABLED = 'true';
+    accessDeps.admit = async (plan) => ({
+        refusedBy: null,
+        verdicts: { minute: { allowed: true, limit: plan.minute.limit, remaining: 1, reset: 30 } },
+    });
+    const upstream = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+    const url = 'http://site.test/api/v1/studio/turn';
+    const response = await handler(
+        Object.assign(
+            new Request(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-dfo-visitor-token': 'forged' },
+                body: JSON.stringify({
+                    kind: 'turn.request',
+                    schema_version: 1,
+                    conversation_id: 'guest-1',
+                    message: 'A question',
+                }),
+            }),
+            { nextUrl: new URL(url) },
+        ) as unknown as NextRequest,
+        { params: Promise.resolve({ path: ['turn'] }) },
+    );
+
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, 'guest_verification_required');
+    assert.equal(upstream.mock.callCount(), 0);
+});

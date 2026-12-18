@@ -2,8 +2,11 @@ import 'server-only';
 
 import type { NextRequest } from 'next/server';
 
+import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { searchApiBase } from '@/lib/searchApi';
+import { visitorTokensEnabled } from '@/lib/tokens/sign';
+import { visitorToken } from '@/lib/tokens/visitor';
 
 import { countedBucket } from './caller';
 import { forward } from './forward';
@@ -31,9 +34,10 @@ import { forwardablePath } from './surfaces';
  * the Origin it reads also decides a `/v2` POST: one off dfo-apis's
  * first-party list is refused 403 (src/dfo_apis/v2/checks.py in dfo-apis), so
  * a cross-origin `/v2` POST stays refused. It also carries up `Prefer` (the
- * wait a version request or job read takes) and `Content-Encoding`, which
- * that POST check refuses with a 400 unless it is `identity`, and back
- * `Preference-Applied`, `Content-Location`, `Link`, `Cache-Tag` (the version a
+ * wait a version request or job read takes), `If-Match`, the
+ * `Idempotency-Key` without which dfo-apis answers a component create 400, and
+ * `Content-Encoding`, which that POST check refuses with a 400 unless it is
+ * `identity`, and back `Preference-Applied`, `Content-Location`, `Link`, `Cache-Tag` (the version a
  * dataset or version read names, by which the edge purges a withdrawn
  * version) and the `X-RateLimit-*` headers. A file's 302 to signed storage
  * goes back as dfo-apis sent it, `no-store`, so the browser fetches the bytes
@@ -59,7 +63,13 @@ import { forwardablePath } from './surfaces';
  * the site or through Studio. /api/v1 calls fold by /64.
  */
 export const V2_HEADERS: HeaderPass = {
-    request: [...CONDITIONAL_CORS_HEADERS.request, 'prefer', 'content-encoding'],
+    request: [
+        ...CONDITIONAL_CORS_HEADERS.request,
+        'if-match',
+        'idempotency-key',
+        'prefer',
+        'content-encoding',
+    ],
     response: [
         ...CONDITIONAL_CORS_HEADERS.response,
         'preference-applied',
@@ -114,7 +124,7 @@ export const gatewayDeps = {
 
 /** Forwards `req`, whose path below `/v2` is `segments`, to dfo-apis's `/v2`. */
 export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promise<Response> => {
-    if (!versionsEnabled()) {
+    if (!versionsEnabled() && !(segments[0] === 'graph' && graphV2Enabled())) {
         return v2NotFoundProblem(req.nextUrl.pathname);
     }
 
@@ -132,6 +142,12 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
         timeouts: V2_TIMEOUTS,
         unreachable: 'The API is unreachable.',
         upstreamCounts: true,
+        visitorToken: visitorTokensEnabled() ? visitorToken : undefined,
+        requireVisitor: req.method === 'POST' && segments[0] === 'components',
+        identityEncoding:
+            segments[0] === 'components' &&
+            segments.length === 2 &&
+            (req.method === 'GET' || req.method === 'HEAD'),
         // A call with no cookie is a guest, and reads no session.
         sessionUser: req.headers.has('cookie')
             ? () => gatewayDeps.sessionUser(req.headers)

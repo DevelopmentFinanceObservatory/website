@@ -46,7 +46,10 @@ export type VersionShareRequest = {
 
 const DATASET_SHAPE = /^spec_[a-z0-9]+$/;
 const VERSION_SHAPE = /^cv_[0-9a-f]{32}$/;
-const QUESTION_MAX_LENGTH = 500;
+// The shares door counts Unicode code points in the answer and its parts.
+const ANSWER_TEXT_MAX_LENGTH = 500;
+const boundedAnswerText = (text: string): string =>
+    Array.from(text).slice(0, ANSWER_TEXT_MAX_LENGTH).join('');
 
 const readPart = (value: unknown): VersionSharePart | null => {
     const part = asRecord(value);
@@ -68,10 +71,7 @@ const readPart = (value: unknown): VersionSharePart | null => {
     return {
         partIndex: part['partIndex'],
         dataset: part['dataset'],
-        question:
-            typeof part['question'] === 'string'
-                ? part['question'].slice(0, QUESTION_MAX_LENGTH)
-                : null,
+        question: typeof part['question'] === 'string' ? boundedAnswerText(part['question']) : null,
         version: typeof version === 'string' ? version : null,
     };
 };
@@ -84,7 +84,8 @@ export const isVersionShareBody = (body: unknown): boolean =>
 export const readVersionShareRequest = (body: unknown): VersionShareRequest | null => {
     const record = asRecord(body);
     const mode = record?.['mode'];
-    const query = typeof record?.['query'] === 'string' ? record['query'].trim().slice(0, 500) : '';
+    const query =
+        typeof record?.['query'] === 'string' ? boundedAnswerText(record['query'].trim()) : '';
     const raw = Array.isArray(record?.['parts']) ? (record['parts'] as unknown[]) : [];
     const parts = raw.map(readPart);
 

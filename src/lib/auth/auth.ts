@@ -10,6 +10,7 @@ import { CLIENT_IP_HEADER } from '@/lib/auth/clientIp';
 import { TOKEN_PATHS } from '@/lib/auth/closedPaths';
 import { takeCodeAllowance } from '@/lib/auth/codeLimit';
 import { emailSignInConfig } from '@/lib/auth/emailSignIn';
+import { settleGuestMoves } from '@/lib/auth/guestMoves';
 import { SharesError } from '@/lib/chat/apisShares';
 import { takeDownSharesOf } from '@/lib/chat/shareStore';
 import { CODE_SIGN_IN_PATH, emailSignInOptions } from '@/lib/auth/emailSignInOptions';
@@ -156,18 +157,25 @@ export const auth = betterAuth({
         // A provider callback or an email code that ended in a session is a
         // sign-in. The usage event carries the provider only.
         after: createAuthMiddleware(async (ctx) => {
-            const session = ctx.context.newSession;
+            const provider = ctx.path.startsWith('/callback/')
+                ? (ctx.params?.id ?? null)
+                : ctx.path === CODE_SIGN_IN_PATH
+                  ? 'email'
+                  : undefined;
+            const signIn = provider !== undefined ? ctx.context.newSession : null;
+            const user =
+                signIn?.user ?? (ctx.path === '/get-session' ? ctx.context.session?.user : null);
 
-            if (!session) {
-                return;
+            if (user) {
+                await settleGuestMoves(ctx, { user: user.id, signIn: signIn !== null });
             }
 
-            const who = { ...userWho(session.user), headers: ctx.headers ?? null };
-
-            if (ctx.path.startsWith('/callback/')) {
-                await track('auth.signin', { provider: ctx.params?.id ?? null }, who);
-            } else if (ctx.path === CODE_SIGN_IN_PATH) {
-                await track('auth.signin', { provider: 'email' }, who);
+            if (signIn && provider !== undefined) {
+                await track(
+                    'auth.signin',
+                    { provider },
+                    { ...userWho(signIn.user), headers: ctx.headers ?? null },
+                );
             }
         }),
     },

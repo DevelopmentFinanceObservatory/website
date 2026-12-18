@@ -1,0 +1,534 @@
+/**
+ * The addresses the browser and shared links use, asked of the production
+ * build over a stub dfo-apis: which handler answers each once next.config's
+ * rewrites and src/proxy.ts have run, and what a share read sends back. The
+ * conversations in studioReplay.test.ts answer `/api/studio/*` themselves, so
+ * they cannot show a path that reaches the wrong handler. With
+ * STUDIO_REPLAY_SHARD set, the first shard runs it.
+ */
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer, request, type IncomingHttpHeaders } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import test, { after, before } from 'node:test';
+
+import { componentRead, DATASET_FRAME } from '../../src/lib/studio/test/fixtures/component-read.ts';
+
+import { startSite } from './site.ts';
+
+const V1_CARD = 'cmp_00000000000000000000000001';
+const V2_CARD = 'comp_00000000000000000000000001';
+// The site caches a share's cards by id across runs of one build.
+const SHARE = randomBytes(4).toString('hex');
+// A legacy share whose component page shows the same drawing.
+const MOVED = randomBytes(4).toString('hex');
+const MOVED_PAGE = 'comp_00000000000000000000000002';
+// A component page its owner edits while its links are out.
+const PAGE = 'comp_00000000000000000000000003';
+const HOST = 'site.test';
+const ORIGIN = `https://${HOST}`;
+const SITEVERIFY = new URL('https://challenges.cloudflare.com/turnstile/v0/siteverify');
+const TURNSTILE_KEY = 'routes-test-turnstile';
+const FIRST_SHARD = /^(?:1\/\d+)?$/.test(process.env.STUDIO_REPLAY_SHARD ?? '');
+
+const card = { component_id: V1_CARD, revision: 3, frame: DATASET_FRAME };
+
+const stamped = { published: true, revision: 1, created_at: '2026-12-17T00:00:00Z' };
+/** A page slot showing `value`, live or saved by a freeze. */
+const slotItem = (id: string, value: number, live: boolean) => ({
+    ...stamped,
+    id,
+    kind: 'table',
+    source: { dataset: 'spec_a', ...(live ? {} : { version: 'cv_a' }) },
+    drawn_on: { version: 'cv_a', ...(live ? { since: stamped.created_at } : {}) },
+    payload: { rows: [{ value }] },
+});
+// What PAGE shows, or null once its owner withdrew it.
+let pageItems: object[] | null = [];
+let pageLive = false;
+const createKeys: (string | undefined)[] = [];
+const guestTokens: (string | null)[] = [];
+
+const seen: string[] = [];
+const apis = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://apis.test');
+    const json = (body: unknown, headers: Record<string, string> = {}) =>
+        res
+            .writeHead(200, { 'content-type': 'application/json', ...headers })
+            .end(JSON.stringify(body));
+
+    seen.push(`${req.method} ${url.pathname}${url.search}`);
+
+    if (url.pathname === SITEVERIFY.pathname) {
+        let form = '';
+
+        req.on('data', (chunk) => (form += chunk));
+        req.on('end', () => {
+            const sent = new URLSearchParams(form);
+
+            guestTokens.push(sent.get('response'));
+            json({
+                success: sent.get('response') === 'solved' && sent.get('secret') === TURNSTILE_KEY,
+            });
+        });
+
+        return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/v2/components') {
+        const key = req.headers['idempotency-key'];
+
+        req.resume();
+        createKeys.push(key as string | undefined);
+
+        return key
+            ? json({ ...stamped, id: V2_CARD, kind: 'note', text: 'A note' })
+            : res
+                  .writeHead(400, { 'content-type': 'application/problem+json' })
+                  .end(JSON.stringify({ code: 'request_invalid', status: 400 }));
+    }
+
+    if (req.method === 'OPTIONS' && url.pathname === '/v2/components') {
+        return res
+            .writeHead(200, {
+                'access-control-allow-origin': ORIGIN,
+                'access-control-allow-headers': req.headers['access-control-request-headers'],
+            })
+            .end();
+    }
+
+    switch (url.pathname) {
+        case `/api/presentation/components/${V1_CARD}`:
+            return json({ component_id: V1_CARD, revision: 3 }, { 'cache-control': 'no-cache' });
+        case `/v2/components/${V2_CARD}`:
+            return json({ id: V2_CARD, revision: 3 });
+        case `/api/presentation/components/${V1_CARD}/revisions/3/data`:
+        case `/api/presentation/shares/${SHARE}/slots/1/data`:
+            return res
+                .writeHead(200, {
+                    'content-type': 'text/csv',
+                    'content-disposition': 'attachment; filename="card.csv"',
+                })
+                .end('year,value\n2020,1\n');
+        case `/api/presentation/shares/${SHARE}`:
+            return json({
+                id: SHARE,
+                title: 'A share',
+                kind: 'canvas',
+                mode: 'snapshot',
+                revision: 1,
+                created_at: '2026-12-17T00:00:00Z',
+                payload: {
+                    widgets: [{ id: 'w1', kind: 'chart', turn: 1, chartType: 'line', slot: 0 }],
+                    messages: [],
+                },
+                slots: [{ slot: 1, card }],
+            });
+        case `/api/presentation/shares/${SHARE}/slots/1`:
+            return json(
+                {
+                    ...componentRead(V1_CARD, 3, DATASET_FRAME),
+                    frame: DATASET_FRAME,
+                    freshness: 'current',
+                    retention: null,
+                },
+                { 'cache-control': 'public, max-age=300', etag: '"slot"' },
+            );
+        case `/v2/components/${MOVED}`:
+            return res.writeHead(308, { location: `/v2/components/${MOVED_PAGE}` }).end();
+        case `/v2/components/${MOVED_PAGE}`:
+            return json({
+                ...stamped,
+                id: MOVED_PAGE,
+                kind: 'page',
+                title: 'A share',
+                live: false,
+                items: [slotItem(V2_CARD, 1, false)],
+            });
+        case `/api/presentation/shares/${MOVED}`:
+            return json({
+                id: MOVED,
+                title: 'A share',
+                kind: 'canvas',
+                mode: 'snapshot',
+                revision: 1,
+                created_at: stamped.created_at,
+                payload: { widgets: [], messages: [] },
+                slots: [
+                    {
+                        slot: 1,
+                        card: {
+                            component_id: V1_CARD,
+                            revision: 1,
+                            frame: { spec_id: 'spec_a', content_version: 'cv_a' },
+                        },
+                    },
+                ],
+            });
+        case `/v2/components/${PAGE}`:
+            return pageItems
+                ? json({
+                      ...stamped,
+                      id: PAGE,
+                      kind: 'page',
+                      title: 'A page',
+                      items: pageItems,
+                      live: pageLive,
+                  })
+                : res
+                      .writeHead(410, { 'content-type': 'application/problem+json' })
+                      .end(JSON.stringify({ code: 'component_withdrawn', status: 410 }));
+        default:
+            res.writeHead(404, { 'content-type': 'application/problem+json' }).end(
+                JSON.stringify({ code: 'not_found', status: 404 }),
+            );
+    }
+});
+
+type Answer = { status: number; headers: IncomingHttpHeaders; body: string };
+
+// fetch cannot name a Host of its own.
+const ask = (
+    site: string,
+    path: string,
+    { method = 'GET', headers = {}, body = '' } = {},
+): Promise<Answer> =>
+    new Promise((resolve, reject) => {
+        seen.length = 0;
+
+        const req = request(
+            new URL(path, site),
+            {
+                method,
+                headers: { host: HOST, 'x-forwarded-proto': 'https', ...headers },
+            },
+            (res) => {
+                let text = '';
+
+                res.setEncoding('utf8');
+                res.on('data', (chunk) => (text += chunk));
+                res.on('end', () =>
+                    resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text }),
+                );
+            },
+        );
+
+        req.on('error', reject);
+        req.end(body);
+    });
+
+const codeOf = ({ body }: Answer): unknown => JSON.parse(body).code;
+
+const routes = { skip: !FIRST_SHARD && 'the first shard runs it' };
+
+let off: Awaited<ReturnType<typeof startSite>>;
+let on: Awaited<ReturnType<typeof startSite>>;
+
+before(async () => {
+    if (!FIRST_SHARD) return;
+
+    apis.listen(0, '127.0.0.1');
+    await once(apis, 'listening');
+
+    const base = {
+        SEARCH_API_BASE: `http://127.0.0.1:${(apis.address() as AddressInfo).port}`,
+        CALLER_HMAC_KEY: 'routes-test-key',
+        VISITOR_LIMITS_ENABLED: 'true',
+        // The deployed container's bind address, which no answer may name.
+        HOSTNAME: '0.0.0.0',
+        TRUSTED_PROXY_HOPS: '0',
+        TURNSTILE_SECRET_KEY: TURNSTILE_KEY,
+    };
+    // Turnstile's own check is answered by the stub, whatever else is fetched.
+    const verify = `const send = globalThis.fetch;
+        globalThis.fetch = (url, init) =>
+            send(String(url) === '${SITEVERIFY}' ? '${base.SEARCH_API_BASE}${SITEVERIFY.pathname}' : url, init);`;
+    const signing = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey;
+
+    off = await startSite(undefined, base);
+    on = await startSite(undefined, {
+        ...base,
+        V2_VERSIONS_ENABLED: 'true',
+        V2_COMPONENTS_ENABLED: 'true',
+        V2_COMPONENT_SHARE_REDIRECTS_ENABLED: 'true',
+        V2_VISITOR_TOKENS_ENABLED: 'true',
+        DFO_TOKEN_ISSUER: ORIGIN,
+        DFO_TOKEN_SIGNING_KEY: JSON.stringify({
+            ...signing.export({ format: 'jwk' }),
+            kid: 'routes-test',
+        }),
+        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(verify)}`,
+    });
+});
+
+after(async () => {
+    await Promise.all([off?.stop(), on?.stop()]);
+    apis.closeAllConnections();
+    apis.close();
+});
+
+test(
+    'with the component switches off, a saved card and its file come from the v1 API',
+    routes,
+    async () => {
+        for (const [studio, proxied, upstream] of [
+            [
+                `/api/studio/components/${V1_CARD}?revision=3`,
+                `/api/presentation/components/${V1_CARD}?revision=3`,
+                `GET /api/presentation/components/${V1_CARD}?revision=3`,
+            ],
+            [
+                `/api/studio/components/${V1_CARD}/revisions/3/data?format=csv&bundle=false`,
+                `/api/presentation/components/${V1_CARD}/revisions/3/data?format=csv&bundle=false`,
+                `GET /api/presentation/components/${V1_CARD}/revisions/3/data?format=csv&bundle=false`,
+            ],
+        ] as const) {
+            const expected = await ask(off.url, proxied);
+            const answer = await ask(off.url, studio);
+
+            assert.deepEqual(seen, [upstream]);
+            assert.equal(answer.status, 200, studio);
+            assert.equal(answer.body, expected.body);
+
+            for (const name of [
+                'content-type',
+                'content-disposition',
+                'cache-control',
+                'set-cookie',
+            ]) {
+                assert.deepEqual(answer.headers[name], expected.headers[name], `${studio} ${name}`);
+            }
+        }
+
+        assert.equal(
+            (await ask(off.url, `/api/studio/components/${V2_CARD}?revision=3`)).status,
+            404,
+        );
+        assert.deepEqual(seen, []);
+    },
+);
+
+test(
+    'with the component switches on, a v2 card and its file come from the v2 API',
+    routes,
+    async () => {
+        const read = await ask(on.url, `/api/studio/components/${V2_CARD}?revision=3`);
+
+        assert.equal(read.status, 200);
+        assert.deepEqual(seen, [`GET /v2/components/${V2_CARD}?view=presentation&revision=3`]);
+        assert.equal(read.headers['cache-control'], 'private, no-store');
+
+        const rows = await ask(
+            on.url,
+            `/api/studio/components/${V2_CARD}/revisions/3/data?format=csv&bundle=false`,
+        );
+
+        assert.equal(rows.status, 200);
+        assert.equal(seen.length, 1);
+        assert.match(seen[0]!, new RegExp(`^GET /v2/components/${V2_CARD}\\?`));
+
+        const bundle = await ask(
+            on.url,
+            `/api/studio/components/${V2_CARD}/revisions/3/data?format=csv&bundle=true`,
+        );
+
+        assert.equal(bundle.status, 307);
+        assert.match(bundle.headers.location ?? '', new RegExp(`^/s/${V2_CARD}/download\\?`));
+    },
+);
+
+test('every other Studio path keeps the harness proxy', routes, async () => {
+    const turn = await ask(off.url, '/api/studio/turn', { method: 'OPTIONS' });
+
+    // The proxy names the methods a harness route takes, and reads nothing.
+    assert.equal(turn.status, 204);
+    assert.match(turn.headers.allow ?? '', /POST/);
+    assert.equal((await ask(off.url, '/api/studio/unknown')).status, 404);
+});
+
+test('a share read outside the pages keeps its caching and gets no cookie', routes, async () => {
+    for (const site of [off, on]) {
+        // What each answers, as it does with no proxy in front of it.
+        for (const [path, cacheControl] of [
+            [`/embed/${SHARE}`, 'private, no-cache, no-store, max-age=0, must-revalidate'],
+            [`/s/${SHARE}/data.csv?slot=1`, 'no-store'],
+            [`/api/share/${SHARE}/embed-fallback`, 'no-store'],
+            [`/api/share/${SHARE}/cards/w1/data?slot=1`, 'no-store'],
+            [`/api/share/${SHARE}/cards/w1/refresh?slot=1`, 'public, max-age=300'],
+        ] as const) {
+            const answer = await ask(site.url, path);
+
+            assert.equal(answer.status, 200, path);
+            assert.equal(answer.headers['set-cookie'], undefined, path);
+            assert.equal(answer.headers['cache-control'], cacheControl, path);
+        }
+
+        // A page on the same server is issued one, so the absence above
+        // is not a switch left off.
+        assert.match(String((await ask(site.url, '/studio')).headers['set-cookie']), /dfo_v=/);
+    }
+});
+
+test(
+    'an equivalent legacy share moves to its page on the host it was asked on',
+    routes,
+    async () => {
+        for (const surface of ['s', 'embed']) {
+            const path = `/${surface}/${MOVED}`;
+
+            for (const headers of [
+                {},
+                { host: 'other.test' },
+                { 'x-forwarded-host': 'other.test' },
+                { 'x-forwarded-host': 'other.test', 'x-forwarded-proto': 'http' },
+            ]) {
+                const moved = await ask(on.url, path, { headers });
+
+                assert.equal(moved.status, 308, path);
+                // A path alone, so the browser stays on the host it asked.
+                assert.equal(moved.headers.location, `/${surface}/${MOVED_PAGE}`);
+                assert.equal(moved.headers['cache-control'], 'private, no-store');
+                assert.equal(moved.headers['set-cookie'], undefined);
+            }
+
+            // A query can pin a drawing the page does not show, so the legacy
+            // share answers it, as it does every read with the switches off.
+            for (const [site, asked] of [
+                [on.url, `${path}?foot=host`],
+                [off.url, path],
+            ] as const) {
+                const kept = await ask(site, asked);
+
+                assert.equal(kept.status, 200, asked);
+                assert.equal(kept.headers.location, undefined);
+            }
+        }
+    },
+);
+
+test(
+    'a slot link and its embed follow a freeze, a replacement and a withdrawal',
+    routes,
+    async () => {
+        const other = 'comp_00000000000000000000000004';
+        const csv = () => ask(on.url, `/s/${PAGE}/data.csv?slot=1`);
+        const embed = () => ask(on.url, `/embed/${PAGE}?slot=1`);
+
+        for (const [item, value, live] of [
+            [slotItem(V2_CARD, 3011, true), 3011, true],
+            [slotItem(V2_CARD, 3011, false), 3011, false],
+            [slotItem(other, 5077, false), 5077, false],
+        ] as const) {
+            pageItems = [item];
+            pageLive = live;
+
+            const file = await csv();
+
+            assert.equal(file.status, 200);
+            assert.equal(file.body, `value\r\n${value}\r\n`);
+            assert.match((await embed()).body, new RegExp(`<td>${value}</td>`));
+        }
+
+        pageItems = null;
+
+        const gone = await csv();
+
+        assert.equal(gone.status, 410);
+        assert.equal(codeOf(gone), 'component_withdrawn');
+        assert.doesNotMatch((await embed()).body, /<td>/);
+    },
+);
+
+test(
+    'a guest registers once on the public host, and creates components under their own keys',
+    routes,
+    async () => {
+        const register = (site: string, origin: string, token?: string, cookie = '') =>
+            ask(site, '/api/guest', {
+                method: 'POST',
+                headers: {
+                    origin,
+                    'content-type': 'application/json',
+                    'x-forwarded-for': '203.0.113.7',
+                    ...(cookie && { cookie }),
+                },
+                body: JSON.stringify({ token }),
+            });
+
+        assert.equal((await register(off.url, ORIGIN)).status, 404);
+        assert.equal(codeOf(await register(on.url, ORIGIN)), 'request_invalid');
+        assert.equal(codeOf(await register(on.url, 'https://other.test')), 'cross_origin');
+        assert.deepEqual(guestTokens, []);
+
+        const failed = await register(on.url, ORIGIN, 'unsolved');
+
+        assert.equal(codeOf(failed), 'request_invalid');
+        assert.equal(failed.headers['set-cookie'], undefined);
+
+        const issued = await register(on.url, ORIGIN, 'solved');
+        const [cookie, ...others] = issued.headers['set-cookie'] ?? [];
+
+        assert.equal(issued.status, 204);
+        assert.equal(issued.headers['cache-control'], 'no-store');
+        assert.deepEqual(others, []);
+        assert.match(cookie ?? '', /^dfo_guest=guest_[a-z2-7]{26}\./);
+
+        for (const attribute of [
+            /; HttpOnly/i,
+            /; Secure/i,
+            /; SameSite=lax/i,
+            /; Path=\/(?:;|$)/i,
+        ]) {
+            assert.match(cookie!, attribute);
+        }
+
+        // The cookie names the guest, who is not registered twice.
+        const again = await register(on.url, ORIGIN, 'solved', cookie!.split(';', 1)[0]);
+
+        assert.equal(again.status, 204);
+        assert.equal(again.headers['set-cookie'], undefined);
+        assert.deepEqual(guestTokens, ['unsolved', 'solved']);
+
+        // A guest's create reaches the API with the key it was sent with, and
+        // one with no key gets the API's refusal.
+        const create = (site: string, key?: string) =>
+            ask(site, '/v2/components', {
+                method: 'POST',
+                headers: {
+                    origin: ORIGIN,
+                    'content-type': 'application/json',
+                    'x-forwarded-for': '203.0.113.7',
+                    cookie: cookie!.split(';', 1)[0]!,
+                    ...(key && { 'idempotency-key': key }),
+                },
+                body: JSON.stringify({ kind: 'note', text: 'A note' }),
+            });
+        const key = 'A-caller_key-0123456789';
+        const made = await create(on.url, key);
+
+        assert.equal(made.status, 200, made.body);
+        assert.equal(JSON.parse(made.body).id, V2_CARD);
+
+        const keyless = await create(on.url);
+
+        assert.equal(keyless.status, 400);
+        assert.equal(codeOf(keyless), 'request_invalid');
+        assert.deepEqual(createKeys, [key, undefined]);
+
+        const preflight = await ask(on.url, '/v2/components', {
+            method: 'OPTIONS',
+            headers: {
+                origin: ORIGIN,
+                'access-control-request-method': 'POST',
+                'access-control-request-headers': 'content-type,idempotency-key',
+            },
+        });
+
+        assert.equal(preflight.status, 200);
+        assert.match(String(preflight.headers['access-control-allow-headers']), /idempotency-key/);
+
+        assert.equal((await create(off.url, key)).status, 404);
+        assert.equal(createKeys.length, 2);
+    },
+);

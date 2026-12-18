@@ -58,7 +58,6 @@ export type Warning = {
 
 /** A follow-up request, ready to send as given. */
 export type NextRequest = {
-    tool?: 'search' | 'refine' | 'get_data' | 'run_steps' | 'chart' | 'describe' | 'get_skill';
     method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
     href: string;
     body?: Record<string, unknown>;

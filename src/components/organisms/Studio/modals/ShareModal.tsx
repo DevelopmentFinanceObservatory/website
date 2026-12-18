@@ -14,6 +14,7 @@ import Icon from '@/components/atoms/Icon/Icon';
 import Modal from '@/components/molecules/Modal/Modal';
 import SegmentedTabs from '@/components/molecules/SegmentedTabs/SegmentedTabs';
 import { useEmbedFallback } from '@/hooks/useEmbedFallback';
+import { actionKeys } from '@/lib/actionKeys';
 import type { SavedConversation } from '@/lib/chat/history';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
 import type { CardRef, Widget } from '@/lib/chat/widgets';
@@ -261,9 +262,7 @@ const ShareModal = ({
     // The links of this opening, by kind, card, and mode (`shareLinkKey`).
     // A key with no entry is being made.
     const [links, setLinks] = useState<Record<string, ShareLink>>({});
-    // A live link's switch to a snapshot, by key. The value is 'busy' while
-    // it runs and 'failed' when it fails.
-    const [switching, setSwitching] = useState<Record<string, 'busy' | 'failed'>>({});
+    const [switching, setSwitching] = useState<Record<string, 'busy' | 'blocked' | 'failed'>>({});
     // The Data tab's file choice, shared by every card's Download.
     const [format, setFormat] = useState<DatasetFormat>('csv');
     const [bundle, setBundle] = useState(true);
@@ -292,6 +291,9 @@ const ShareModal = ({
 
     // Keys whose link is being made (a ref: no render churn, no double POST).
     const requestedRef = useRef<Set<string>>(new Set());
+    // The idempotency key of each link of this opening, which "Try again"
+    // repeats.
+    const [keys] = useState(actionKeys);
 
     // Make the link for the active tab and mode once the dialog is open.
     useEffect(() => {
@@ -300,10 +302,10 @@ const ShareModal = ({
         }
 
         requestedRef.current.add(key);
-        void openShareLink({ createShare }, { kind, cardId, mode: linkMode }, (next) =>
+        void openShareLink({ createShare, keys }, { kind, cardId, mode: linkMode }, (next) =>
             setLinks((prev) => ({ ...prev, [key]: next })),
         ).finally(() => requestedRef.current.delete(key));
-    }, [open, key, kind, cardId, linkMode, links, createShare]);
+    }, [open, key, kind, cardId, linkMode, links, createShare, keys]);
 
     // A link that failed is made again on "Try again" and on coming back to
     // its tab or mode.
@@ -340,7 +342,9 @@ const ShareModal = ({
 
         setSwitching((prev) => ({ ...prev, [key]: 'busy' }));
 
-        if (await snapshotShare(browserLiveDeps.fetch, id)) {
+        const result = await snapshotShare(browserLiveDeps.fetch, id);
+
+        if (result === 'done') {
             // The snapshot's fallback is asked for afresh.
             forgetFallback(embedFallbackPath(id));
             setLinks((prev) => ({
@@ -348,7 +352,7 @@ const ShareModal = ({
                 [key]: { status: 'ready', id, mode: 'snapshot' },
             }));
         } else {
-            setSwitching((prev) => ({ ...prev, [key]: 'failed' }));
+            setSwitching((prev) => ({ ...prev, [key]: result }));
         }
     };
 
@@ -543,24 +547,33 @@ const ShareModal = ({
                         {canSwitch && (
                             <>
                                 <hr className={styles.rule} />
-                                <p className={styles.copyText}>{COPY.toSnapshot}</p>
-                                {switchState === 'failed' && (
+                                {switchState === 'blocked' ? (
                                     <p className={styles.error} role="alert">
-                                        Couldn&apos;t switch the link. Try again.
+                                        This link stays live because some cards could not be saved
+                                        in the snapshot.
                                     </p>
+                                ) : (
+                                    <>
+                                        <p className={styles.copyText}>{COPY.toSnapshot}</p>
+                                        {switchState === 'failed' && (
+                                            <p className={styles.error} role="alert">
+                                                Couldn&apos;t switch the link. Try again.
+                                            </p>
+                                        )}
+                                        <div className={styles.actions}>
+                                            <Button
+                                                variant="bordered"
+                                                small
+                                                onClick={makeSnapshot}
+                                                disabled={switchState === 'busy'}
+                                            >
+                                                {switchState === 'busy'
+                                                    ? 'Switching…'
+                                                    : 'Make this link a snapshot'}
+                                            </Button>
+                                        </div>
+                                    </>
                                 )}
-                                <div className={styles.actions}>
-                                    <Button
-                                        variant="bordered"
-                                        small
-                                        onClick={makeSnapshot}
-                                        disabled={switchState === 'busy'}
-                                    >
-                                        {switchState === 'busy'
-                                            ? 'Switching…'
-                                            : 'Make this link a snapshot'}
-                                    </Button>
-                                </div>
                             </>
                         )}
                     </>

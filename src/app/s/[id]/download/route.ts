@@ -1,5 +1,10 @@
 import type { NextRequest } from 'next/server';
 
+import { getUser } from '@/lib/auth/session';
+import { sharesBackendFor } from '@/lib/chat/shareStore';
+import { readComponent } from '@/lib/components/client';
+import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
+import { readSharedBundle } from '@/lib/components/shareDrawing';
 import { getSearchShare } from '@/lib/search/searchShare';
 import {
     acceptsHtml,
@@ -15,11 +20,15 @@ import {
     type PinServed,
     shareDownloadReader,
 } from '@/lib/search/shareDownload';
-import { pinArtifact } from '@/lib/search/snapshot';
+import { citeDownloadedVersion, pinArtifact } from '@/lib/search/snapshot';
 import { downloadAllowance, readVersionFile } from '@/lib/search/storedFile';
 import { pinVersionOnce } from '@/lib/search/versionPin';
+import { endCallerOf } from '@/lib/search/versionShare';
+import { SPEC_SHAPE, VERSION_SHAPE } from '@/lib/search/versionLink';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { searchApiBase } from '@/lib/searchApi';
+import { mintDownloadCitationToken } from '@/lib/tokens/sign';
+import { visitorToken } from '@/lib/tokens/visitor';
 
 const EVERY_RESPONSE = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
 const NOT_PREPARED = 'The dataset could not be prepared. Open the share to download it.';
@@ -82,6 +91,7 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
             id,
             query: req.nextUrl.searchParams,
             html: acceptsHtml(req.headers.get('accept')),
+            headers: req.headers,
             signal: req.signal,
         });
 
@@ -106,13 +116,99 @@ const serve = async ({
     id,
     query,
     html,
+    headers,
     signal,
 }: {
     id: string;
     query: URLSearchParams;
     html: boolean;
+    headers: Headers;
     signal: AbortSignal;
 }): Promise<DownloadAnswer> => {
+    const cite =
+        process.env.V2_DOWNLOAD_CITATIONS_ENABLED === 'true'
+            ? (specId: string, contentVersion: string, artifactDigest: string) =>
+                  citeDownloadedVersion({
+                      base: searchApiBase(),
+                      specId,
+                      contentVersion,
+                      artifactDigest,
+                      nameCaller: endCallerOf(headers, null),
+                      mintToken: mintDownloadCitationToken,
+                  })
+            : undefined;
+
+    if (componentPagesEnabled() && COMPONENT_ID.test(id)) {
+        if (query.has('page_revision')) {
+            const drawing = await readSharedBundle(
+                { ...sharesBackendFor(headers), signal },
+                id,
+                query,
+            );
+
+            if (!drawing) {
+                return {
+                    kind: 'reply',
+                    status: 404,
+                    text: 'This share does not show the requested version.',
+                };
+            }
+
+            return serveVersionDownload({
+                base: searchApiBase(),
+                specId: drawing.dataset,
+                version: drawing.version,
+                cite,
+                signal,
+            });
+        }
+
+        const revision = query.get('revision');
+        const expected = query.get('version');
+
+        if (
+            !revision ||
+            !/^[1-9][0-9]{0,9}$/.test(revision) ||
+            query.getAll('revision').length !== 1 ||
+            query.getAll('version').length > 1 ||
+            [...query.keys()].some((key) => key !== 'revision' && key !== 'version')
+        ) {
+            return {
+                kind: 'reply',
+                status: 400,
+                text: 'Choose the saved component revision to download.',
+            };
+        }
+
+        const read = await readComponent({ ...sharesBackendFor(headers), signal }, id, {
+            revision: Number(revision),
+            token: visitorToken(headers, (await getUser())?.id ?? null),
+        });
+        const component = read?.component;
+        const dataset = component?.dataset;
+        const version = component?.drawnVersion ?? component?.sourceVersion;
+
+        if (!dataset || !SPEC_SHAPE.test(dataset) || !version || !VERSION_SHAPE.test(version)) {
+            return { kind: 'reply', status: 404, text: 'This component has no version bundle.' };
+        }
+
+        if (expected !== null && expected !== version) {
+            return {
+                kind: 'reply',
+                status: 409,
+                text: 'The component now draws a different version. Open it again.',
+            };
+        }
+
+        return serveVersionDownload({
+            base: searchApiBase(),
+            specId: dataset,
+            version,
+            cite,
+            signal,
+        });
+    }
+
     const share = await getSearchShare(id);
 
     if (!share) {
@@ -137,6 +233,7 @@ const serve = async ({
             specId: reader.specId,
             rendering: reader.rendering,
             signal,
+            cite,
             gate: upstreamWaits,
         });
     }
@@ -148,6 +245,7 @@ const serve = async ({
             version: reader.version,
             artifactDigest: reader.artifactDigest,
             signal,
+            cite,
         });
     }
 

@@ -1,0 +1,127 @@
+import '../../../../lib/test/serverModules.ts';
+
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, verify } from 'node:crypto';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+
+const DATASET = 'spec_a111';
+const VERSION = 'cv_b111';
+const DIGEST = 'a4'.repeat(32);
+const BASE = 'http://127.0.0.1:29997';
+const FACTS = `/v2/datasets/${DATASET}/versions/${VERSION}`;
+const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+
+process.env.SEARCH_API_BASE = BASE;
+process.env.TRUSTED_PROXY_HOPS = '0';
+process.env.DFO_TOKEN_ISSUER = 'https://site.test';
+process.env.DFO_TOKEN_SIGNING_KEY = JSON.stringify({
+    ...privateKey.export({ format: 'jwk' }),
+    kid: 'website-test',
+});
+
+registerHooks({
+    resolve(specifier, context, nextResolve) {
+        if (specifier === '@/lib/auth/session') {
+            return {
+                url: "data:text/javascript,export const getUser = () => { throw Error('unexpected session read'); };",
+                shortCircuit: true,
+            };
+        }
+
+        return nextResolve(specifier, context);
+    },
+});
+
+const { NextRequest } = await import('next/server.js');
+const { POST } = await import('../route.ts');
+
+test('bundle pin cites with the website credential, after matching the stored digest', async (t) => {
+    delete process.env.DFO_PRINCIPAL;
+    const calls: string[] = [];
+    let createStatus = 201;
+    const keys: (string | null)[] = [];
+
+    t.mock.method(globalThis, 'fetch', async (url: string | URL, init?: RequestInit) => {
+        const { origin, pathname } = new URL(url);
+
+        assert.equal(origin, BASE);
+        calls.push(pathname);
+
+        if (pathname === FACTS) {
+            assert.equal(new Headers(init?.headers).get('authorization'), null);
+
+            return Response.json({
+                id: VERSION,
+                dataset: DATASET,
+                files: { csv: { sha256: DIGEST } },
+            });
+        }
+
+        assert.equal(pathname, '/v2/components');
+        assert.equal(init?.method, 'POST');
+        assert.deepEqual(JSON.parse(String(init?.body)), {
+            kind: 'source',
+            source: { dataset: DATASET, version: VERSION },
+            cite: true,
+            published: true,
+        });
+
+        const headers = new Headers(init?.headers);
+        const [header, claims, signature] = (headers.get('authorization') ?? '')
+            .slice(7)
+            .split('.');
+
+        assert.ok(header && claims && signature);
+        assert.equal(headers.has('x-dfo-principal'), false);
+        keys.push(headers.get('idempotency-key'));
+        assert.equal(
+            verify(
+                'sha256',
+                Buffer.from(`${header}.${claims}`),
+                { key: publicKey, dsaEncoding: 'ieee-p1363' },
+                Buffer.from(signature, 'base64url'),
+            ),
+            true,
+        );
+        const token = JSON.parse(Buffer.from(claims, 'base64url').toString());
+        assert.equal(token.sub, 'website');
+        assert.equal(token.tier, 'first-party');
+        assert.equal(token.scope, 'components');
+
+        return new Response(null, { status: createStatus });
+    });
+
+    const pin = (digest = DIGEST) =>
+        POST(
+            new NextRequest('https://site.test/api/download-pin', {
+                method: 'POST',
+                headers: { authorization: 'Bearer visitor', 'x-dfo-principal': 'untrusted' },
+                body: JSON.stringify({
+                    specId: DATASET,
+                    contentVersion: VERSION,
+                    keep: `sha256:${digest}`,
+                }),
+            }),
+        );
+
+    delete process.env.V2_DOWNLOAD_CITATIONS_ENABLED;
+    assert.equal((await pin()).status, 204);
+    assert.deepEqual(calls, []);
+
+    process.env.V2_DOWNLOAD_CITATIONS_ENABLED = 'true';
+    assert.equal((await pin('03'.repeat(32))).status, 409);
+    assert.deepEqual(calls.splice(0), [FACTS]);
+
+    createStatus = 503;
+    assert.equal((await pin()).status, 502);
+    assert.deepEqual(calls.splice(0), [FACTS, '/v2/components']);
+
+    createStatus = 201;
+    assert.equal((await pin()).status, 204);
+    assert.deepEqual(calls, [FACTS, '/v2/components']);
+    // The retry repeats the first try's create.
+    assert.equal(keys.length, 2);
+    assert.match(keys[0]!, /^[A-Za-z0-9_-]{16,128}$/);
+    assert.equal(keys[1], keys[0]);
+});

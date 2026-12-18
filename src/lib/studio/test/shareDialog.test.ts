@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { actionKeys } from '../../actionKeys.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import type { ShareMode, StudioShareKind } from '../../chat/shareMode.ts';
 import {
@@ -36,11 +37,12 @@ const site = (mint: ShareMint) => {
 
         await openShareLink(
             {
-                createShare: async (...args) => {
-                    created.push(args);
+                createShare: async (kind, cardId, mode) => {
+                    created.push([kind, cardId, mode]);
 
                     return mint;
                 },
+                keys: actionKeys(),
             },
             { kind, cardId, mode },
             (link) => reported.push(link),
@@ -114,6 +116,11 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
             { refusal: { code: 'live_too_many_cards', limit: 20, count: 23 } },
         ],
         [false, { code: 'share_limit' }, { refusal: { code: 'share_limit' } }],
+        [
+            false,
+            { code: 'idempotency_key_reused', retryable: false },
+            { refusal: { code: 'idempotency_key_reused' } },
+        ],
         // A refusal a second try would meet again, as its `retryable` says.
         [
             false,
@@ -223,6 +230,43 @@ test('a share the site refuses to make is withdrawn, failed, limited or refused'
     }
 });
 
+test('a link made again repeats its key, until the key is refused or the dialog opens anew', async () => {
+    const sent: string[] = [];
+    let mint: ShareMint = { refusal: { code: 'failed' } };
+    let keys = actionKeys();
+    const reported: ShareLink[] = [];
+    const open = (mode: ShareMode = 'live') =>
+        openShareLink(
+            {
+                createShare: async (_kind, _cardId, _mode, key) => {
+                    sent.push(key);
+
+                    return mint;
+                },
+                keys,
+            },
+            { kind: 'canvas', cardId: undefined, mode },
+            (link) => reported.push(link),
+        );
+
+    await open();
+    mint = { refusal: { code: 'idempotency_key_reused' } };
+    await open();
+    mint = { id: 'Link0001', cards: [] };
+    await open();
+    await open('snapshot');
+    keys = actionKeys();
+    await open();
+
+    const [first, retried, ...rest] = sent;
+
+    assert.equal(retried, first);
+    assert.equal(new Set([first, ...rest]).size, 4);
+    assert.ok(sent.every((key) => /^[A-Za-z0-9_-]{16,128}$/.test(key)));
+    // The refusal leaves "Try again" on offer.
+    assert.deepEqual(reported[1], { status: 'failed' });
+});
+
 test('the withdrawal sentence names every card in the way, and the limit with the count', () => {
     const text = withdrawalText({ reason: 'cards', cards: CARDS.slice(0, 2) }, false);
 
@@ -244,8 +288,11 @@ test("a live link is made a snapshot through the owner's PATCH", async () => {
         return Response.json({ id: 'Live0006', mode: 'snapshot' });
     };
 
-    assert.equal(await snapshotShare(fetcher, 'Live0006'), true);
+    assert.equal(await snapshotShare(fetcher, 'Live0006'), 'done');
     assert.deepEqual(requests, ['PATCH /api/share/Live0006']);
     assert.deepEqual(bodies, [{ mode: 'snapshot' }]);
-    assert.equal(await snapshotShare(async () => new Response(null, { status: 404 }), 'x'), false);
+    assert.equal(
+        await snapshotShare(async () => new Response(null, { status: 404 }), 'x'),
+        'failed',
+    );
 });

@@ -104,3 +104,9 @@ DFO_APIS_DIR=/path/to/dfo-apis node scripts/share-migration-round-trip.ts
 ```
 
 The dev server runs on port 3000 because the stack's share links name `http://127.0.0.1:3000`. `WEBSITE_URL` and `SEARCH_API_BASE` point the script at another website and dfo-apis. Each check prints one line, and the script exits 1 when any fails. Its shares, cards and rows stay in place under fresh ids, so it can run again on the same stack.
+
+## Reconcile owners during the v2 transition
+
+The original export covers the old `share` table. For shares created after the switch to API storage, the website keeps the current owner in `share_token`. Before enabling edits of mapped pages, run `node scripts/export-component-owners.ts OUTPUT.json` in the matching website environment. Choose a new file in a private directory. The script writes share ids and owner subjects with owner-only permissions. It never selects write tokens.
+
+Transfer the file privately to the matching API maintenance environment. Run `datasets-maintenance admin map-components --owner-export OUTPUT.json --drain`. Check a signed-in test owner's page and confirm a second account cannot edit it. Repeat for new shares during coexistence and once more after stopping legacy writes. The mapper leaves pages already managed by v2 alone. Keep the export out of logs and source control and dispose of it after reconciliation.

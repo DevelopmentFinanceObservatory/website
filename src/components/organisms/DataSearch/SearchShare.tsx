@@ -14,8 +14,13 @@ import type { SearchShareMode } from '@/lib/search/searchClient';
 import { shareDownloadLinks } from '@/lib/search/shareDownload';
 import { shareFailureText } from '@/lib/search/shareMessage';
 
-/** A dataset in a share: its part's position, the spec it resolved to, and its name. */
-export type SharedDataset = { partIndex: number; specId: string; label: string };
+/** A dataset's position, label, and the version drawn in its part when known. */
+export type SharedDataset = {
+    partIndex: number;
+    specId: string;
+    label: string;
+    contentVersion?: string | null;
+};
 
 /**
  * Mints a share and answers with the datasets it stored, so the download
@@ -129,7 +134,7 @@ const SearchShare = ({ createShare }: { createShare: CreateSearchShare }) => {
 
     const share = minted[mode];
     const origin = window.location.origin;
-    const downloads = share ? shareDownloadLinks(share.id, share.datasets) : [];
+    const downloads = share ? shareDownloadLinks(share.id, share.datasets, mode) : [];
     const trackCopy = (copied: 'link' | 'download_link') =>
         share &&
         track(

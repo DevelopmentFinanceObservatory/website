@@ -5,6 +5,7 @@ import type { SavedConversation } from '../src/lib/chat/history.ts';
 import type { ShareMode } from '../src/lib/chat/shareMode.ts';
 import { slotCanvas, viewerCopy, type ShareSlot } from '../src/lib/chat/sharePayload.ts';
 import type { ShareKind } from '../src/lib/chat/sharePrune.ts';
+import { userSubject } from '../src/lib/tokens/subject.ts';
 
 /**
  * The share export: every row of `share` as the lines docs/share-export.md
@@ -154,7 +155,7 @@ export const placeShare = (row: StoredShare): Placement => {
 
     const base: LineBase = {
         id: row.id,
-        owner: row.user_id,
+        owner: row.user_id === null ? null : userSubject(row.user_id),
         created_at: row.created_at,
         title: row.title,
     };

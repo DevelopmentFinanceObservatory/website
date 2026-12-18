@@ -34,6 +34,7 @@ import { useGridCell } from '@/hooks/useGridCell';
 import { type GridFill, useGridFills } from '@/hooks/useGridFills';
 import { useIsPhone } from '@/hooks/useMediaQuery';
 import { useReveal } from '@/hooks/useReveal';
+import { actionKeys } from '@/lib/actionKeys';
 import type { SlotPin } from '@/lib/chat/apisShares';
 import { isHarnessCard, withUnheldShownCards } from '@/lib/chat/canvas';
 import { openedSave } from '@/lib/chat/fork';
@@ -71,6 +72,7 @@ import {
     type PromptIntent,
 } from '@/lib/studio/promptAllowance';
 import { takeSeeds } from '@/lib/studio/seedStore';
+import { mintOnce } from '@/lib/studio/shareDialog';
 import { type HeldTurn, takeHeldTurn } from '@/lib/studio/studioClient';
 import { deriveTheme, type ThemeDerived } from '@/lib/studio/theme';
 import { isPrompt, isRefundedPrompt } from '@/lib/studio/transcript';
@@ -403,6 +405,8 @@ export const useStudio = ({
     // second public share.
     const [citeLinks, setCiteLinks] = useState<Record<string, CitedSnapshot | CiteAsk>>({});
     const citeLinksInFlight = useRef(new Map<string, Promise<CiteLink>>());
+    // Their idempotency keys, which asking again after a failure repeats.
+    const [citeKeys] = useState(actionKeys);
     // The card whose Download Data dialog is open (its download button opens it).
     const [downloadCardId, setDownloadCardId] = useState<string | null>(null);
     // The canvas hands up its fly-to-card function (Activity → "View on
@@ -1110,7 +1114,11 @@ export const useStudio = ({
 
                   setCiteLinks((now) => ({ ...now, [key]: 'minting' }));
                   void citeLinkOnce(citeLinksInFlight.current, key, async () =>
-                      citeLinkOf(await save.createShare('card', infoWidget.id, 'snapshot')),
+                      citeLinkOf(
+                          await mintOnce(citeKeys, key, (idempotencyKey) =>
+                              save.createShare('card', infoWidget.id, 'snapshot', idempotencyKey),
+                          ),
+                      ),
                   )
                       .then((link): CitedSnapshot | CiteAsk => ('id' in link ? link : link.refusal))
                       .then((settled) => setCiteLinks((now) => ({ ...now, [key]: settled })));

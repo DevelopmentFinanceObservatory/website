@@ -390,6 +390,24 @@ test('a node view waits out a 503 and then reads the view', async () => {
     assert.equal(urls.length, 2);
 });
 
+test('v2 model views preserve held value nodes and classify missing nodes', async () => {
+    const value = 'undata/who/country';
+    const { options, urls } = rig([
+        () => json({ id: value, kind: 'other', neighbours: nodeViewBody() }),
+        () => json({ code: 'not_found', action: 'stop', pointer: '/id' }, 404),
+    ]);
+
+    const view = await loadNodeView(value, { ...options, v2: true });
+
+    assert.ok(typeof view === 'object' && 'centre' in view);
+    assert.equal(view.generation, 'g');
+    assert.equal(await loadNodeView('unknown', { ...options, v2: true }), NOT_HELD);
+    assert.deepEqual(urls, [
+        '/v2/graph/node/detail?id=undata%2Fwho%2Fcountry&view=model',
+        '/v2/graph/node/detail?id=unknown&view=model',
+    ]);
+});
+
 test("a node view's path encodes each segment of the dcid and keeps its slashes", () => {
     assert.equal(
         nodeViewUrl('undata/eclac/SERIES-INSUF PENSION?#'),

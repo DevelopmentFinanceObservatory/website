@@ -1,0 +1,116 @@
+import 'server-only';
+
+import { createPrivateKey, randomBytes, sign, type KeyObject } from 'node:crypto';
+
+type Scope = 'builds' | 'components' | 'listed';
+type TokenContext =
+    | { tier: 'user'; sub: string }
+    | { tier: 'guest'; sub: string; adr: string }
+    | { tier: 'first-party'; sub: string; scopes: readonly Scope[] };
+type Signer = { key: KeyObject; kid: string; issuer: string; audience: string };
+
+export const visitorTokensEnabled = (): boolean => process.env.V2_VISITOR_TOKENS_ENABLED === 'true';
+
+const validKid = /^[!-~]{1,128}$/;
+const guestId = /^guest_[A-Za-z2-7]{26}$/;
+const addressId = /^ip:[0-9a-f]{32}$/;
+const INVALID_KEY = 'Visitor token signing requires a P-256 private JWK with a key id.';
+let signer: (Signer & { source: string }) | undefined;
+
+const parsedKey = (source: string): Pick<Signer, 'key' | 'kid'> => {
+    const jwk: unknown = JSON.parse(source);
+
+    if (
+        typeof jwk !== 'object' ||
+        jwk === null ||
+        !('kid' in jwk) ||
+        typeof jwk.kid !== 'string' ||
+        !validKid.test(jwk.kid) ||
+        !('kty' in jwk) ||
+        jwk.kty !== 'EC' ||
+        !('crv' in jwk) ||
+        jwk.crv !== 'P-256' ||
+        !('x' in jwk) ||
+        typeof jwk.x !== 'string' ||
+        !('y' in jwk) ||
+        typeof jwk.y !== 'string' ||
+        !('d' in jwk) ||
+        typeof jwk.d !== 'string'
+    ) {
+        throw new Error(INVALID_KEY);
+    }
+
+    const { kid, kty, crv, x, y, d } = jwk;
+
+    return { key: createPrivateKey({ key: { kty, crv, x, y, d }, format: 'jwk' }), kid };
+};
+
+/** The key read from `source`. A parse error quotes the text around the
+ *  fault, so every failure throws one fixed message and no `cause`. */
+const readKey = (source: string): Pick<Signer, 'key' | 'kid'> => {
+    try {
+        return parsedKey(source);
+    } catch {
+        throw new Error(INVALID_KEY);
+    }
+};
+
+const signingKey = (): Signer => {
+    const source = process.env.DFO_TOKEN_SIGNING_KEY;
+    const issuer = process.env.DFO_TOKEN_ISSUER?.trim();
+    const audience = process.env.DFO_TOKEN_AUDIENCE?.trim() || 'api.developmentfinance.org';
+
+    if (!source || !issuer) {
+        throw new Error('Visitor token signing is unavailable.');
+    }
+
+    if (signer?.source === source && signer.issuer === issuer && signer.audience === audience) {
+        return signer;
+    }
+
+    const { key, kid } = readKey(source);
+
+    signer = { source, key, kid, issuer, audience };
+
+    return signer;
+};
+
+const encode = (value: object): string => Buffer.from(JSON.stringify(value)).toString('base64url');
+
+export const mintToken = (context: TokenContext, now = Date.now()): string => {
+    const { key, kid, issuer, audience } = signingKey();
+    const { tier, sub } = context;
+
+    if (!sub || (tier === 'guest' && (!guestId.test(sub) || !addressId.test(context.adr)))) {
+        throw new Error('Invalid visitor token identity.');
+    }
+
+    const scopes =
+        tier === 'guest'
+            ? ['components']
+            : tier === 'user'
+              ? ['builds', 'components']
+              : context.scopes;
+    const iat = Math.floor(now / 1000);
+    const claims = {
+        iss: issuer,
+        aud: audience,
+        sub,
+        tier,
+        scope: [...new Set(scopes)].join(' '),
+        ...(tier === 'guest' ? { adr: context.adr } : {}),
+        iat,
+        exp: iat + 600,
+        jti: randomBytes(16).toString('base64url'),
+    };
+    const input = `${encode({ alg: 'ES256', typ: 'JWT', kid })}.${encode(claims)}`;
+    const signature = sign('sha256', Buffer.from(input), { key, dsaEncoding: 'ieee-p1363' });
+
+    return `${input}.${signature.toString('base64url')}`;
+};
+
+export const mintLibraryToken = (adminId: string): string =>
+    mintToken({ tier: 'first-party', sub: adminId, scopes: ['components', 'listed'] });
+
+export const mintDownloadCitationToken = (): string =>
+    mintToken({ tier: 'first-party', sub: 'website', scopes: ['components'] });

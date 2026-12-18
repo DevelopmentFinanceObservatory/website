@@ -3,9 +3,11 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { after } from 'next/server';
 
+import { ComponentShare } from '@/components/organisms/ComponentShare/ComponentShare';
 import EmbedView from '@/components/organisms/EmbedView/EmbedView';
 import { auth } from '@/lib/auth/auth';
-import { getShare, slotDepsFor, viewerOwnsShare } from '@/lib/chat/shareStore';
+import { COMPONENT_ID } from '@/lib/components/paths';
+import { getComponentShare, getShare, slotDepsFor, viewerOwnsShare } from '@/lib/chat/shareStore';
 import { embedDataView } from '@/lib/events/dataView';
 import { refererHost } from '@/lib/events/referer';
 import { shareViewEvent } from '@/lib/events/shareView';
@@ -27,7 +29,7 @@ type EmbedPageProps = {
 
 export const generateMetadata = async ({ params }: EmbedPageProps): Promise<Metadata> => {
     const { id } = await params;
-    const row = await getShare(id);
+    const row = COMPONENT_ID.test(id) ? await getComponentShare(id) : await getShare(id);
 
     // Embedded, so it rides someone else's page — never its own search hit.
     return {
@@ -52,6 +54,14 @@ export const generateMetadata = async ({ params }: EmbedPageProps): Promise<Meta
 // alone and a lost pin draws the card live (`follow`).
 const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const { id } = await params;
+    if (COMPONENT_ID.test(id)) {
+        const component = await getComponentShare(id);
+
+        if (!component) notFound();
+
+        return <ComponentShare component={component} />;
+    }
+
     const row = await getShare(id);
 
     if (!row || row.kind === 'search') {

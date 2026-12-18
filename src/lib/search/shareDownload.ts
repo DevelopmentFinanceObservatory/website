@@ -22,9 +22,10 @@
  *              (serveVersionDownload).
  *
  * `part` is a stored `partIndex`. It may be left out when every part of the
- * share resolves to one dataset. Otherwise its absence is refused with the
- * links that name each part (shareDownloadLinks, which the share panel
- * prints too).
+ * share resolves to one dataset, and the link then serves the first part.
+ * Otherwise its absence is refused with the links that name each part. The
+ * share panel prints one link per part as well when a snapshot's parts hold
+ * different files of one dataset (shareDownloadLinks).
  *
  * Every link here is a path on the site. A Cloud Run request carries the
  * container's bind address as its origin, so a host read from the request
@@ -45,7 +46,7 @@ import {
     pollOperation,
 } from './operationPoll.ts';
 import { artifactHref, DATASET_FORMATS } from './searchClient.ts';
-import type { SearchShare } from './searchShare';
+import type { SearchShare, SearchShareRef } from './searchShare';
 import { MINT_DEFAULT_RENDERING, renderingArtifact, type FileRendering } from './snapshot.ts';
 import {
     SPEC_SHAPE,
@@ -55,6 +56,7 @@ import {
 } from './versionLink.ts';
 import {
     fileFor,
+    keepDigest,
     requestVersionFacts,
     type VersionFacts,
     type VersionFile,
@@ -87,18 +89,28 @@ const refused = (status: 400 | 404, message: string): ShareDownload => ({
 
 const sharePath = (id: string): string => `/s/${encodeURIComponent(id)}`;
 
-/**
- * The download links of share `id`, each with the part it names: one bare
- * link, with a null part, when every part resolves to one dataset (parts that
- * fold onto one spec share a file), and one `?part=` link per part otherwise.
- */
-export const shareDownloadLinks = <TRef extends { partIndex: number; specId: string }>(
+type DownloadPart = Pick<SearchShareRef, 'partIndex' | 'specId'> &
+    Partial<Pick<SearchShareRef, 'contentVersion' | 'artifactDigest'>>;
+
+/** One link for a shared file, or explicit links to each part when files differ. */
+export const shareDownloadLinks = <TRef extends DownloadPart>(
     id: string,
     refs: readonly TRef[],
+    mode: SearchShare['mode'],
 ): { path: string; ref: TRef | null }[] => {
     const path = `${sharePath(id)}/download`;
+    const first = refs[0];
 
-    if (new Set(refs.map((ref) => ref.specId)).size <= 1) {
+    if (
+        !first ||
+        refs.every(
+            (ref) =>
+                ref.specId === first.specId &&
+                (mode === 'live' ||
+                    (ref.contentVersion === first.contentVersion &&
+                        ref.artifactDigest === first.artifactDigest)),
+        )
+    ) {
         return [{ path, ref: null }];
     }
 
@@ -163,15 +175,13 @@ export const selectShareDownload = ({
 }): ShareDownload => {
     const part = query.get('part');
 
-    const links = part === null ? shareDownloadLinks(share.id, share.refs) : [];
-
-    if (links.length > 1) {
+    if (part === null && new Set(share.refs.map((ref) => ref.specId)).size > 1) {
         return refused(
             400,
             [
                 'This share holds more than one dataset. Name one with ?part=:',
                 '',
-                ...links.flatMap(({ path, ref }) =>
+                ...shareDownloadLinks(share.id, share.refs, share.mode).flatMap(({ path, ref }) =>
                     ref ? [`${path}  ${ref.variableText ?? `Dataset ${ref.partIndex + 1}`}`] : [],
                 ),
             ].join('\n'),
@@ -709,6 +719,30 @@ const serveFileLink = async ({
     return reply(502, NOT_PREPARED);
 };
 
+/** Keeps the version link printed in a bundle before its file is delivered. */
+type CiteBundle = (specId: string, version: string, csvDigest: string) => Promise<void>;
+
+const citeBundleBeforeRedirect = async (
+    answer: DownloadAnswer,
+    cite: CiteBundle | undefined,
+    format: string,
+    facts: { files?: Record<string, VersionFile> },
+    specId: string,
+    version: string,
+): Promise<DownloadAnswer> => {
+    if (answer.kind === 'redirect' && format === 'bundle' && cite) {
+        const digest = keepDigest(facts);
+
+        if (!digest) {
+            return reply(502, NOT_PREPARED);
+        }
+
+        await cite(specId, version, digest);
+    }
+
+    return answer;
+};
+
 /**
  * Serves a snapshot part on the `/v2` version path: reads the version's
  * facts (route 10), takes the file whose `sha256:<sha256>` is the part's
@@ -730,13 +764,15 @@ export const serveVersionDownload = async ({
     version,
     artifactDigest,
     signal,
+    cite,
     fetchImpl = datasetsFetch,
 }: {
     base: string;
     specId: string;
     version: string;
-    artifactDigest: string;
+    artifactDigest?: string;
     signal?: AbortSignal;
+    cite?: CiteBundle;
     fetchImpl?: typeof fetch;
 }): Promise<DownloadAnswer> => {
     const log = (message: string, fields: Record<string, unknown>) =>
@@ -763,10 +799,18 @@ export const serveVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    const found = fileFor({ digest: artifactDigest }, facts);
+    const found = fileFor(
+        artifactDigest ? { digest: artifactDigest } : { format: 'csv', bundle: true },
+        facts,
+    );
 
     if (found.kind === 'absent') {
-        log('the version facts list no file under the stored digest', { digest: artifactDigest });
+        log(
+            artifactDigest
+                ? 'the version facts list no file under the stored digest'
+                : 'the version facts list no bundle',
+            { digest: artifactDigest },
+        );
 
         return reply(502, NOT_PREPARED);
     }
@@ -775,7 +819,9 @@ export const serveVersionDownload = async ({
         return reply(503, FILE_PENDING, found.retryAfter);
     }
 
-    return serveFileLink({ file: found.file, read, log });
+    const answer = await serveFileLink({ file: found.file, read, log });
+
+    return citeBundleBeforeRedirect(answer, cite, found.name, facts, specId, version);
 };
 
 /**
@@ -795,6 +841,7 @@ export const serveLatestVersionDownload = async ({
     rendering,
     signal,
     gate,
+    cite,
     fetchImpl = datasetsFetch,
     deadlineMs = LATEST_VERSION_DEADLINE_MS,
 }: {
@@ -803,6 +850,7 @@ export const serveLatestVersionDownload = async ({
     rendering: FileRendering;
     signal?: AbortSignal;
     gate: WaitGate;
+    cite?: CiteBundle;
     fetchImpl?: typeof fetch;
     deadlineMs?: number;
 }): Promise<DownloadAnswer> => {
@@ -813,7 +861,15 @@ export const serveLatestVersionDownload = async ({
     }
 
     try {
-        return await serveLatestVersion({ base, specId, rendering, signal, fetchImpl, deadlineMs });
+        return await serveLatestVersion({
+            base,
+            specId,
+            rendering,
+            signal,
+            cite,
+            fetchImpl,
+            deadlineMs,
+        });
     } finally {
         release();
     }
@@ -824,6 +880,7 @@ const serveLatestVersion = async ({
     specId,
     rendering,
     signal,
+    cite,
     fetchImpl,
     deadlineMs,
 }: {
@@ -831,6 +888,7 @@ const serveLatestVersion = async ({
     specId: string;
     rendering: FileRendering;
     signal: AbortSignal | undefined;
+    cite?: CiteBundle;
     fetchImpl: typeof fetch;
     deadlineMs: number;
 }): Promise<DownloadAnswer> => {
@@ -882,11 +940,20 @@ const serveLatestVersion = async ({
         return reply(503, FILE_PENDING, found.retryAfter);
     }
 
-    return serveFileLink({
+    const answer = await serveFileLink({
         file: found.file,
         read: versionReader(base, signal, fetchImpl, log),
         log,
     });
+
+    return citeBundleBeforeRedirect(
+        answer,
+        cite,
+        found.name,
+        facts,
+        facts.dataset ?? specId,
+        facts.id,
+    );
 };
 
 /** The answer to a definition door response that carried no file. */

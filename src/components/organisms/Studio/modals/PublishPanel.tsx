@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 
 import styles from './PublishPanel.module.scss';
 import type { ShareScope } from './ShareModal';
@@ -10,12 +10,14 @@ import Icon from '@/components/atoms/Icon/Icon';
 import { useLibraryEnabled } from '@/hooks/useLibraryEnabled';
 import EvergreenWarnings from '@/components/organisms/Library/EvergreenWarnings';
 import ArtifactFields from '@/components/organisms/Library/ArtifactFields';
+import { actionKeys } from '@/lib/actionKeys';
 import type { SavedConversation } from '@/lib/chat/history';
 import type { ShareMode } from '@/lib/chat/shareMode';
 import type { Widget } from '@/lib/chat/widgets';
 import { artifactPath, kindLabel } from '@/lib/library/artifact';
 import {
     type EvergreenWarning,
+    isKeyReusedRefusal,
     isSlugTakenRefusal,
     isWithdrawnRefusal,
     publishArtifact,
@@ -117,7 +119,7 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
     } | null>(null);
     // One key per slot (`publishKeySlot`: artifact, mode and chosen slug),
     // made on its first try and sent again on every retry.
-    const keysRef = useRef(new Map<string, string>());
+    const [keys] = useState(actionKeys);
     const ids = useId();
     const libraryEnabled = useLibraryEnabled();
 
@@ -126,20 +128,6 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
     const typedSlug = slug !== null && slug.trim() !== '' ? slug : null;
     const shownSlug = slug ?? (text.title.trim() ? slugOf(text.title) : '');
     const mode: ShareMode = canLive && live ? 'live' : 'snapshot';
-
-    const publishKey = (at: string): string => {
-        const known = keysRef.current.get(at);
-
-        if (known) {
-            return known;
-        }
-
-        const made = crypto.randomUUID();
-
-        keysRef.current.set(at, made);
-
-        return made;
-    };
 
     const publish = async (event: React.FormEvent) => {
         event.preventDefault();
@@ -181,7 +169,7 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
         const slot = publishKeySlot(picked, mode, chosen.value);
         const answer = await publishArtifact({
             ...checked.value,
-            publishKey: publishKey(slot),
+            publishKey: keys.of(slot),
             ...(chosen.value ? { slug: chosen.value } : {}),
             share: {
                 kind: single ? 'card' : 'canvas',
@@ -199,10 +187,12 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
             if (isWithdrawnRefusal(answer.problem)) {
                 // The withdrawn artifact owns this key, so the next try
                 // starts a new one.
-                keysRef.current.delete(slot);
+                keys.forget(slot);
                 // A new try follows the title, so the server numbers the
                 // slug the withdrawn artifact keeps.
                 setSlug(null);
+            } else if (isKeyReusedRefusal(answer.problem)) {
+                keys.forget(slot);
             }
 
             const refusal = publishRefusalText(

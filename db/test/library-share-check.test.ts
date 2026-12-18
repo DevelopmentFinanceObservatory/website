@@ -1010,3 +1010,94 @@ test('the runtime role lists every published artifact and no withdrawn one', asy
         { id: 'art_b', slug: 'second', shareId: 'Share002', mode: 'live' },
     ]);
 });
+
+test('a native Library page validates the expanded component rows and reports an unavailable item', async () => {
+    const id = 'comp_00000000000000000000000001';
+    const item = 'comp_00000000000000000000000002';
+    const stamped = { published: true, revision: 1, created_at: '2026-12-17T00:00:00Z' };
+    let available = true;
+    let live = true;
+    let note = false;
+    let empty = false;
+    const backend: SharesBackend = {
+        base: APIS,
+        nameCaller: () => {},
+        fetch: async (target) => {
+            assert.equal(String(target), `${APIS}/v2/components/${id}?expand=items`);
+
+            return Response.json({
+                ...stamped,
+                id,
+                kind: 'page',
+                live,
+                items: empty
+                    ? []
+                    : [
+                          available
+                              ? note
+                                  ? { ...stamped, id: item, kind: 'note', text: 'Context' }
+                                  : {
+                                        ...stamped,
+                                        id: item,
+                                        kind: 'table',
+                                        drawn_on: { version: 'cv_a', since: stamped.created_at },
+                                        payload: { rows: [{ value: 1 }] },
+                                    }
+                              : item,
+                      ],
+            });
+        },
+    };
+
+    const artifact = { ...ARTIFACT, shareId: id };
+
+    assert.deepEqual((await checkArtifact(backend, artifact)).failures, []);
+    // The page's own `live` is checked, so a page of notes is too.
+    for (note of [false, true]) {
+        for (live of [true, false]) {
+            assert.deepEqual(
+                (await checkArtifact(backend, artifact)).failures.map(({ read, code }) => [
+                    read,
+                    code,
+                ]),
+                live ? [] : [['share', 'mode_mismatch']],
+            );
+        }
+    }
+
+    // `live` counts an unavailable item, so its page's mode is checked too.
+    available = false;
+    for (live of [true, false]) {
+        assert.deepEqual((await checkArtifact(backend, artifact)).failures, [
+            ...(live
+                ? []
+                : [
+                      {
+                          read: 'share',
+                          slot: null,
+                          widget: null,
+                          status: 200,
+                          class: 'refused',
+                          code: 'mode_mismatch',
+                          retryable: false,
+                      },
+                  ]),
+            {
+                read: 'card',
+                slot: 1,
+                widget: null,
+                status: 200,
+                class: 'empty_slot',
+                code: 'item_unavailable',
+                retryable: false,
+            },
+        ]);
+    }
+
+    // An empty page reads false whatever its mode.
+    empty = true;
+    assert.deepEqual(
+        (await checkArtifact(backend, artifact)).failures.map(({ code }) => code),
+        ['empty_page'],
+    );
+});

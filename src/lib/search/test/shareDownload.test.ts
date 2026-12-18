@@ -114,17 +114,45 @@ test('a live link refuses a format or bundle value the door does not take', () =
 });
 
 test('one dataset gets the bare download link, several get one link per part', () => {
-    assert.deepEqual(shareDownloadLinks('abc', [ref(0, 'spec_a1'), ref(1, 'spec_a1')]), [
+    assert.deepEqual(shareDownloadLinks('abc', [ref(0, 'spec_a1'), ref(1, 'spec_a1')], 'live'), [
         { path: '/s/abc/download', ref: null },
     ]);
-    assert.deepEqual(shareDownloadLinks('abc', []), [{ path: '/s/abc/download', ref: null }]);
+    assert.deepEqual(shareDownloadLinks('abc', [], 'live'), [
+        { path: '/s/abc/download', ref: null },
+    ]);
 
     const refs = [ref(0, 'spec_a1'), ref(2, 'spec_b2')];
 
-    assert.deepEqual(shareDownloadLinks('abc', refs), [
+    assert.deepEqual(shareDownloadLinks('abc', refs, 'live'), [
         { path: '/s/abc/download?part=0', ref: refs[0] },
         { path: '/s/abc/download?part=2', ref: refs[1] },
     ]);
+});
+
+test('distinct snapshots of one dataset have explicit links to each saved file', () => {
+    const first = ref(2, 'spec_a1', 'cv_9f', 'sha256:first');
+    const later = ref(7, 'spec_a1', 'cv_aa', 'sha256:later');
+    const otherFile = ref(8, 'spec_a1', 'cv_9f', 'sha256:other');
+    const refs = [first, later, otherFile];
+
+    assert.deepEqual(
+        shareDownloadLinks('abc', refs, 'snapshot').map(({ path }) => path),
+        ['/s/abc/download?part=2', '/s/abc/download?part=7', '/s/abc/download?part=8'],
+    );
+
+    // A bare link names no part and serves the first.
+    for (const [saved, query] of [
+        [first, ''],
+        ...refs.map((one) => [one, `part=${one.partIndex}`] as const),
+    ] as const) {
+        const selected = select('snapshot', refs, query);
+        assert.equal(selected.kind, 'snapshot');
+        assert.equal(selected.contentVersion, saved.contentVersion);
+        assert.equal(selected.artifactDigest, saved.artifactDigest);
+    }
+
+    assert.equal(live(refs).kind, 'live');
+    assert.equal(select('snapshot', [first, { ...first, partIndex: 5 }]).kind, 'snapshot');
 });
 
 // On Cloud Run the request's origin is the container's bind address, so a

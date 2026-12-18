@@ -81,8 +81,8 @@ const request = (path: string, headers: Record<string, string> = {}) =>
 
 const setCookie = (response: Response) => response.headers.get('set-cookie') ?? '';
 
-test('a page load gets a dfo_v cookie that reads back as a visitor', () => {
-    const response = proxy(request('/about', { 'sec-fetch-dest': 'document' }));
+test('a page load gets a dfo_v cookie that reads back as a visitor', async () => {
+    const response = await proxy(request('/about', { 'sec-fetch-dest': 'document' }));
     const cookie = setCookie(response);
     const value = /dfo_v=([^;]+)/.exec(cookie)?.[1] ?? '';
 
@@ -94,14 +94,41 @@ test('a page load gets a dfo_v cookie that reads back as a visitor', () => {
     assert.notEqual(readVisitor(new Headers({ cookie: `dfo_v=${value}` })), null);
 });
 
-test('an RSC navigation or prefetch gets the cookie too', () => {
-    assert.match(setCookie(proxy(request('/about', { 'sec-fetch-dest': 'empty' }))), /dfo_v=/);
+test('an RSC navigation or prefetch gets the cookie too', async () => {
+    assert.match(
+        setCookie(await proxy(request('/about', { 'sec-fetch-dest': 'empty' }))),
+        /dfo_v=/,
+    );
 });
 
-test('/data and the Graph Explorer keep their handling and get the cookie', () => {
+test('a share read the matcher adds to the pages passes with no cookie', async () => {
+    for (const path of [
+        '/embed/Abcd1234',
+        '/s/Abcd1234/data.csv?slot=1',
+        '/s/%41bcd1234/data.csv?slot=1',
+        '/api/share/Abcd1234/embed-fallback',
+        '/api/share/Abcd1234/cards/w1/data?slot=1',
+        '/api/share/Abcd1234/cards/w1/refresh?slot=1',
+    ]) {
+        assert.equal(matches(path), true, path);
+
+        const response = await proxy(request(path, { 'sec-fetch-dest': 'document' }));
+
+        assert.equal(setCookie(response), '', path);
+        assert.equal(response.headers.get('cache-control'), null, path);
+        assert.equal(response.headers.get('x-middleware-next'), '1', path);
+    }
+
+    // The share page and its download link are pages to the matcher.
+    for (const path of ['/s/Abcd1234', '/s/Abcd1234/download']) {
+        assert.match(setCookie(await proxy(request(path))), /dfo_v=/, path);
+    }
+});
+
+test('/data and the Graph Explorer keep their handling and get the cookie', async () => {
     const page = { 'sec-fetch-dest': 'document' };
-    const data = proxy(request('/data?spec=abc', page));
-    const explorer = proxy(request('/graph-explorer/seed?x=1', page));
+    const data = await proxy(request('/data?spec=abc', page));
+    const explorer = await proxy(request('/graph-explorer/seed?x=1', page));
 
     assert.equal(data.headers.get('x-robots-tag'), 'noindex, nofollow');
     assert.match(setCookie(data), /dfo_v=/);
@@ -112,15 +139,15 @@ test('/data and the Graph Explorer keep their handling and get the cookie', () =
     assert.match(setCookie(explorer), /dfo_v=/);
 });
 
-test('other pages get neither the /data noindex nor the Graph Explorer path', () => {
-    const other = proxy(request('/about?spec=abc', { 'sec-fetch-dest': 'document' }));
+test('other pages get neither the /data noindex nor the Graph Explorer path', async () => {
+    const other = await proxy(request('/about?spec=abc', { 'sec-fetch-dest': 'document' }));
 
     assert.equal(other.headers.get('x-robots-tag'), null);
     assert.equal(other.headers.get('x-middleware-request-x-dfo-request-path'), null);
 });
 
-test('a flagged Studio page answers 307 without the flag and sets the variant cookie', () => {
-    const response = proxy(
+test('a flagged Studio page answers 307 without the flag and sets the variant cookie', async () => {
+    const response = await proxy(
         request('/studio/abc?studio=prompt&q=x', { 'sec-fetch-dest': 'document' }),
     );
     const cookie = setCookie(response);
@@ -134,7 +161,7 @@ test('a flagged Studio page answers 307 without the flag and sets the variant co
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
 
     // Plain http to localhost (`next start` on a laptop) keeps the cookie.
-    const local = proxy(
+    const local = await proxy(
         new NextRequest('http://localhost:3000/studio?studio=classic', {
             headers: { 'sec-fetch-dest': 'document' },
         }),
@@ -144,7 +171,7 @@ test('a flagged Studio page answers 307 without the flag and sets the variant co
     assert.doesNotMatch(setCookie(local), /studio_variant=[^,]*; Secure/i);
 });
 
-test('a docs page answers by Accept: Markdown is rewritten to the twin, every answer varies', () => {
+test('a docs page answers by Accept: Markdown is rewritten to the twin, every answer varies', async () => {
     const page = { 'sec-fetch-dest': 'document' };
     const rewrite = (response: Response) => response.headers.get('x-middleware-rewrite');
     const rows: [string, string | null, string | null, string[]][] = [
@@ -170,7 +197,7 @@ test('a docs page answers by Accept: Markdown is rewritten to the twin, every an
     for (const [path, accept, target, methods] of rows) {
         for (const method of methods) {
             const headers: Record<string, string> = accept ? { ...page, accept } : page;
-            const response = proxy(
+            const response = await proxy(
                 new NextRequest(`https://developmentfinance.org${path}`, { method, headers }),
             );
 
@@ -179,7 +206,7 @@ test('a docs page answers by Accept: Markdown is rewritten to the twin, every an
         }
     }
 
-    const post = proxy(
+    const post = await proxy(
         new NextRequest('https://developmentfinance.org/docs', {
             method: 'POST',
             headers: { accept: 'text/markdown' },
@@ -188,18 +215,18 @@ test('a docs page answers by Accept: Markdown is rewritten to the twin, every an
 
     assert.equal(rewrite(post), null);
 
-    const other = proxy(request('/about', { ...page, accept: 'text/markdown' }));
+    const other = await proxy(request('/about', { ...page, accept: 'text/markdown' }));
 
     assert.equal(rewrite(other), null);
     assert.equal(other.headers.get('vary'), null);
 });
 
-test('with no docs corpus set, a docs page answers 503 and other pages pass', (t) => {
+test('with no docs corpus set, a docs page answers 503 and other pages pass', async (t) => {
     const dir = process.env.DOCS_CORPUS_DIR;
 
     // Next's testing import patches console.error into a call that throws
     // outside a request, so the unconfigured line is caught here.
-    const logged = t.mock.method(console, 'error', () => {});
+    const logged = t.mock.method(console, 'error', async () => {});
 
     delete process.env.DOCS_CORPUS_DIR;
     t.after(() => {
@@ -207,14 +234,14 @@ test('with no docs corpus set, a docs page answers 503 and other pages pass', (t
     });
 
     for (const path of ['/docs', '/docs/build/keys-and-limits']) {
-        const response = proxy(request(path, { 'sec-fetch-dest': 'document' }));
+        const response = await proxy(request(path, { 'sec-fetch-dest': 'document' }));
 
         assert.equal(response.status, 503, path);
         assert.match(response.headers.get('cache-control') ?? '', /no-store/, path);
     }
 
     for (const path of ['/docs/status', '/about']) {
-        assert.equal(proxy(request(path)).headers.get('x-middleware-next'), '1', path);
+        assert.equal((await proxy(request(path))).headers.get('x-middleware-next'), '1', path);
     }
 
     const lines = logged.mock.calls.map((call) => JSON.parse(String(call.arguments[0])).message);

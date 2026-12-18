@@ -435,6 +435,112 @@ test('library admin handlers', async (t) => {
         },
     );
 
+    await t.test(
+        'a try that meets its own publish stored leaves the shared page up',
+        async (st) => {
+            const { generateKeyPairSync } = await import('node:crypto');
+            const settings = {
+                V2_COMPONENTS_ENABLED: 'true',
+                V2_COMPONENT_SHARE_WRITES_ENABLED: 'true',
+                DFO_TOKEN_ISSUER: SITE,
+                DFO_TOKEN_SIGNING_KEY: JSON.stringify({
+                    ...generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+                        format: 'jwk',
+                    }),
+                    kid: 'library-test',
+                }),
+            };
+
+            Object.assign(process.env, settings);
+            st.after(() => Object.keys(settings).forEach((name) => delete process.env[name]));
+
+            const stamped = { created_at: '2026-12-17T00:00:00Z', published: true, revision: 1 };
+            const card = {
+                ...stamped,
+                id: 'comp_0000000000000000000000000C',
+                kind: 'line',
+                title: 'Chart native',
+                source: { dataset: 'spec_a', version: 'cv_a' },
+            };
+            const copy = { ...card, id: 'comp_0000000000000000000000000D' };
+            const pages = new Map<string, string>();
+            const withdrawn: string[] = [];
+            // dfo-apis' components: a page for each idempotency key.
+            const fetcher: typeof fetch = async (input, init) => {
+                const { pathname } = new URL(String(input));
+                const id = pathname.split('/').at(-1)!;
+                const sent = init?.body ? JSON.parse(String(init.body)) : null;
+
+                if (init?.method === 'DELETE') {
+                    withdrawn.push(id);
+
+                    return new Response(null, { status: 204 });
+                }
+
+                if (id === card.id) return Response.json(card);
+                if (sent?.kind === 'line') return Response.json(copy);
+
+                const key = new Headers(init?.headers).get('idempotency-key');
+
+                if (key && !pages.has(key)) {
+                    pages.set(key, `comp_${String(pages.size + 1).padStart(26, '0')}`);
+                }
+
+                return Response.json(
+                    {
+                        ...stamped,
+                        id: key ? pages.get(key) : id,
+                        kind: 'page',
+                        title: 'Aid',
+                        live: false,
+                        items: [copy],
+                    },
+                    { headers: { etag: '"one"' } },
+                );
+            };
+            const publish = (key: string, patch: Partial<LibraryStore> = {}) => {
+                const { deps } = depsFor(patch);
+
+                deps.shares = () => ({ base: SITE, fetch: fetcher, nameCaller: () => {} });
+
+                const native = {
+                    ...chart('native', 1, 'IDS'),
+                    ref: { component_id: card.id, revision: 1 },
+                };
+
+                return admin.publish(
+                    call(
+                        'POST',
+                        '/api/library/artifacts',
+                        publishBody({ key, title: 'Native', widgets: [native] }),
+                    ),
+                    deps,
+                );
+            };
+            const unread = { publishTarget: async () => ({ earlier: null, slugHeld: false }) };
+            const key = nextKey();
+            const first = await answerOf(await publish(key));
+
+            assert.equal(first.status, 201, JSON.stringify(first.body));
+
+            // The other try read no earlier artifact, made the same page and lost
+            // the insert.
+            assert.equal((await publish(key, unread)).status, 200);
+            assert.equal(pages.size, 1);
+            assert.deepEqual(withdrawn, []);
+
+            // A page no artifact holds is still taken down.
+            await assert.rejects(
+                publish(nextKey(), {
+                    insertArtifact: async () => {
+                        throw new Error('connection refused');
+                    },
+                }),
+            );
+            assert.deepEqual(withdrawn, [[...pages.values()][1]]);
+        },
+    );
+
     await t.test('a publish whose insert fails takes its share down and fails', async () => {
         const before = await rowCount();
         const { deps, apis } = depsFor({
