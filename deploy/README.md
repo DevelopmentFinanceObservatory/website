@@ -6,9 +6,10 @@ It never creates or reconfigures a service. `deploy.yml` deploys dev
 on every push to `dev` that changes a file outside `prototypes/` and
 `deploy-prototypes.yml`, once `ci.yml` passes on that commit. `deploy-prod.yml`
 deploys production on every push to `main` (or a manual dispatch from
-`main`). Both call `build-migrate-deploy.yml`, so dev and production run
-the same build, migration and deploy steps against their own GitHub
-Environment. The sibling `infra` repo owns the Cloud Run
+`main`). `deploy-v2.yml` deploys the v2 environment on every push to `v2`
+(see "v2 environment"). All three call `build-migrate-deploy.yml`, so dev,
+production and v2 run the same build, migration and deploy steps against
+their own GitHub Environment. The sibling `infra` repo owns the Cloud Run
 service and migration Job definitions (service account, scaling, secrets,
 env vars) that these workflows target.
 
@@ -213,11 +214,37 @@ Then delete the row:
 delete from share_cleanup where share_id = '<share_id>';
 ```
 
+## v2 environment
+
+`deploy-v2.yml` runs on every push to `v2`. It calls `ci.yml`, then calls `build-migrate-deploy.yml` with `environment: v2`, which targets the `v2-fin-observatory` GCP project. It has no manual trigger. One deploy runs at a time, and a newer push replaces a deploy still waiting.
+
+The deploy job runs only when the repository variable `DEPLOY_V2` equals `true` and the ref is `refs/heads/v2`. A repository admin sets `DEPLOY_V2` once the `v2` GitHub Environment exists with its vars and secrets. Until then a push to `v2` runs `ci.yml` and skips the deploy with a green run.
+
+The `v2` environment holds the same names as the table under "GitHub vars and secrets", except `SHARE_MIGRATE_JOB_WEBSITE`, `LIBRARY_SHARE_CHECK_JOB_WEBSITE` and `EXPORT_JOB_WEBSITE`, which v2 leaves unset: v2 has no share migration Job, no Library share check Job and no event export Job. For `environment: v2` the workflow skips the share migration and Library share check steps and leaves those two names out of its configuration check. An empty name in dev or production still fails the check.
+
+| Name                  | Kind   | Who provides it                  |
+| --------------------- | ------ | -------------------------------- |
+| `WIF_PROVIDER`        | secret | infra (WIF pool/provider)        |
+| `WIF_SA`              | secret | infra (deployer service account) |
+| `REGION`              | var    | infra                            |
+| `PROJECT_ID`          | var    | infra                            |
+| `AR_REPO`             | var    | infra (Artifact Registry repo)   |
+| `SERVICE_WEBSITE`     | var    | infra                            |
+| `MIGRATE_JOB_WEBSITE` | var    | infra (migration Cloud Run Job)  |
+
+To go back, send the v2 Cloud Run service's traffic to its previous revision:
+
+```bash
+gcloud run services update-traffic "$SERVICE_WEBSITE" --region "$REGION" --project "$PROJECT_ID" --to-revisions <previous-revision>=100
+```
+
+Traffic stays on that revision: later deploys create new revisions that serve nothing. To serve the newest one again, run the same command with `--to-latest` in place of `--to-revisions`. The database keeps its newest migrations either way.
+
 ## GitHub vars and secrets
 
 `build-migrate-deploy.yml` reads these from a GitHub Environment matching the
 deploy
-target (`dev`, `production`). Configure the same variable and secret
+target (`dev`, `production`, `v2`). Configure the same variable and secret
 _names_ in each environment with per-environment values. The workflow YAML
 doesn't change between environments, only the environment it targets does.
 These are the same names `ai` uses, except the service and migration Job

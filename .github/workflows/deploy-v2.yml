@@ -1,0 +1,44 @@
+name: Deploy v2
+
+# Runs ci.yml on every push to v2, then deploys that commit to the `v2`
+# GitHub Environment, which targets the v2-fin-observatory GCP project. The
+# steps live in build-migrate-deploy.yml, which deploy.yml and
+# deploy-prod.yml also run.
+#
+# The repository variable DEPLOY_V2 switches the deploy on. A repository
+# admin sets it to `true` once the v2 environment, its vars and its secrets
+# exist (deploy/README.md, v2 environment). While it is unset or anything
+# else, a push to v2 runs ci.yml and skips the deploy with a green run.
+#
+# There is no workflow_dispatch: a manual run could start from another
+# branch.
+
+on:
+  push:
+    branches: [v2]
+
+permissions:
+  contents: read
+
+jobs:
+  # ci.yml runs with the contents: read grant above and needs no secrets.
+  ci:
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
+
+  deploy:
+    needs: [ci]
+    if: vars.DEPLOY_V2 == 'true' && github.ref == 'refs/heads/v2'
+    # One deploy runs at a time, and a newer push replaces a deploy still
+    # waiting. The concurrency sits on this job so CI runs for every push
+    # without waiting on a deploy.
+    concurrency:
+      group: deploy-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/build-migrate-deploy.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
+    # A called workflow sees no secrets, its environment's included, without this.
+    secrets: inherit  # zizmor: ignore[secrets-inherit] the environment's secrets reach the called workflow only this way
+    with:
+      environment: v2
