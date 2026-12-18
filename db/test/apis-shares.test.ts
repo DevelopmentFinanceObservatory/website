@@ -286,6 +286,51 @@ test('owner writes to shares held in dfo-apis', async (t) => {
     });
 
     await t.test(
+        'deleting a mapped share confirms the old link is down before dropping its token',
+        async () => {
+            const owner = { shareId: 'Mapped01', userId: 'owner' };
+            const steps: string[] = [];
+            let gone = false;
+            const { backend } = backendOf(() => {
+                steps.push('legacy');
+                return gone
+                    ? Response.json({ code: 'not_found' }, { status: 404 })
+                    : Response.json({ code: 'edit_conflict' }, { status: 409 });
+            });
+            await database.runtimePool().query('delete from share_token');
+            await putShareToken(db, { ...owner, writeToken: 'shw_mapped' });
+            await assert.rejects(takeDownUserShares({ db, backend }, 'owner'), {
+                code: 'edit_conflict',
+            });
+            const finish = async () => {
+                steps.push('components');
+            };
+            await assert.rejects(takeDownUserShares({ db, backend, finish }, 'owner'), {
+                code: 'edit_conflict',
+            });
+            assert.equal(await readShareToken(db, owner), 'shw_mapped');
+            assert.equal(await deletingAt('owner'), null);
+            steps.length = 0;
+            await takeDownUserShares(
+                {
+                    db,
+                    backend,
+                    finish: async () => {
+                        await finish();
+                        gone = true;
+                    },
+                },
+                'owner',
+            );
+            assert.deepEqual(steps, ['legacy', 'components', 'legacy']);
+            assert.equal(await readShareToken(db, owner), null);
+            await database
+                .runtimePool()
+                .query(`update "user" set deleting_at = null where id = 'owner'`);
+        },
+    );
+
+    await t.test(
         'before an account goes, each of its shares is taken down with its token, a lost token counts as gone, and a failure stops there',
         async () => {
             await database.runtimePool().query('delete from share_token');

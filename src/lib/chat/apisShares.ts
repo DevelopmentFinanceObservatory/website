@@ -745,6 +745,28 @@ export const takeDownUserShares = async (
 ): Promise<void> => {
     let fence = await fenceShareTokens(db, userId);
 
+    let componentsDeleted = false;
+    const remove = async (id: string, token: string) => {
+        try {
+            await takeDown(backend, id, token);
+        } catch (error) {
+            if (!(
+                error instanceof SharesError &&
+                error.code === 'edit_conflict' &&
+                finish &&
+                !componentsDeleted
+            )) {
+                throw error;
+            }
+
+            // A mapped page can already belong to v2. Withdraw it there, then
+            // require the original share to acknowledge deletion as well.
+            await finish();
+            componentsDeleted = true;
+            await takeDown(backend, id, token);
+        }
+    };
+
     try {
         for (
             let tokens = await listShareTokens(db, userId);
@@ -758,7 +780,7 @@ export const takeDownUserShares = async (
                     throw new Error('another deletion attempt holds the account fence');
                 }
 
-                await takeDown(backend, shareId, writeToken).catch(async (error: unknown) => {
+                await remove(shareId, writeToken).catch(async (error: unknown) => {
                     if (!(error instanceof SharesError && isLostShare(error))) {
                         throw error;
                     }
@@ -776,7 +798,7 @@ export const takeDownUserShares = async (
             }
         }
 
-        await finish?.();
+        if (!componentsDeleted) await finish?.();
     } catch (error) {
         await unfenceShareTokens(db, { userId, fence }).catch((cause: unknown) => {
             console.error('share: the account stays fenced after its deletion stopped', {
