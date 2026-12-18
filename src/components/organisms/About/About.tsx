@@ -1,26 +1,87 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { Fragment, useCallback, useEffect, useRef } from 'react';
 
 import styles from './About.module.scss';
 import { startTextNet } from './net';
 
+import CmsText from '@/components/atoms/CmsText/CmsText';
 import Hero from '@/components/organisms/Hero/Hero';
+import type { AboutCopy, AboutSection, AboutStat } from '@/lib/cms/content';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
+
+/** A numbered section. Section 03 introduces the figures, so it sets its
+ *  text as a lead in place of the column's prose. */
+const Section = ({ section, index }: { section: AboutSection; index: number }) => {
+    const first = section.standfirst ? 2 : 1;
+    const paragraphs = section.body.map((spans, at) => (
+        <p
+            key={at}
+            className={index === 2 ? styles.lead : undefined}
+            data-reveal="text"
+            style={revealIndex(first + at)}
+        >
+            <CmsText spans={spans} />
+        </p>
+    ));
+
+    return (
+        <article className={styles.col} data-reveal-group="trigger">
+            <span className={styles.step} data-reveal style={revealIndex(0)}>
+                {String(index + 1).padStart(2, '0')}
+            </span>
+            <h2 className={styles.title} data-reveal="text">
+                {section.heading}
+            </h2>
+            {section.standfirst && (
+                <h3 className={styles.subtitle} data-reveal="text" style={revealIndex(1)}>
+                    {section.standfirst}
+                </h3>
+            )}
+            {index === 2 ? paragraphs : <div className={styles.prose}>{paragraphs}</div>}
+        </article>
+    );
+};
+
+/** A card's heading, a line break between its lines. */
+const Lines = ({ lines }: { lines: string[] }) =>
+    lines.map((line, index) => (
+        <Fragment key={index}>
+            {index > 0 && <br />}
+            {line}
+        </Fragment>
+    ));
+
+const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** A figure's source under its text, while the CMS holds one. */
+const Source = ({ stat, reveal }: { stat: AboutStat; reveal?: number }) =>
+    stat.source && (
+        <p
+            className={styles.source}
+            {...(reveal === undefined ? {} : { 'data-reveal': 'text', style: revealIndex(reveal) })}
+        >
+            Source:{' '}
+            <a href={stat.source.href} target="_blank" rel="noopener noreferrer">
+                {stat.source.label}
+            </a>
+            , {MONTH.format(new Date(`${stat.source.asOf}T00:00:00Z`))}
+        </p>
+    );
 
 /**
  * About DFO — the project's own one-pager, rebuilt inside the app.
  *
- * The copy and the staircase layout come from the standalone landing at
- * developmentfinance.org: numbered steps, a narrow
+ * The copy comes from the CMS (`aboutPage`), and the staircase layout from
+ * the standalone landing at developmentfinance.org: numbered steps, a narrow
  * column that sits right of centre, and stat panels that step further left
  * the deeper they go. The page keeps that structure and the house
  * typography; the standalone site's own chrome (its rail, footer and
  * newsletter) is dropped, because this page renders inside the app's header
  * and footer, which already carry the same contact and attribution.
  */
-const About = () => {
+const About = ({ copy }: { copy: AboutCopy }) => {
     const sectionRef = useReveal<HTMLElement>();
     const textHostRef = useRef<HTMLDivElement>(null);
     const textCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -111,16 +172,19 @@ const About = () => {
         return () => cancelAnimationFrame(frame);
     }, [trackScroll]);
 
+    const [statA, statB, statC] = copy.stats;
+    const [cardA, cardB, cardC] = copy.audiences;
+
     return (
         <section ref={sectionRef} className={styles.section}>
             {/* The house hero, same as the homepage's — only the copy
                 differs. Structure, entrance and the particle mosaic all come
                 from that module rather than a second copy of them. */}
             <Hero
-                lines={['A shared platform', 'for development', 'finance data']}
-                phoneLines={['A shared', 'platform for', 'development', 'finance data']}
-                scrollLabel="The Development Finance Observatory"
-                scrollHref="#about-body"
+                lines={copy.hero.lines}
+                phoneLines={copy.hero.phoneLines}
+                scrollLabel={copy.hero.scrollLabel}
+                scrollHref={copy.hero.scrollHref}
                 signature={false}
                 titleId="about-title"
             />
@@ -134,83 +198,21 @@ const About = () => {
             {/* The rule that runs the height of the page, filling as it goes. */}
             <div className={styles.rule} aria-hidden="true" />
 
+            {/* The About hero's button leads to this id (HERO_PAGES in
+                src/lib/cms/content.ts). */}
             <div id="about-body" ref={bodyRef} className={styles.body}>
-                <article className={styles.col} data-reveal-group="trigger">
-                    <span className={styles.step} data-reveal style={revealIndex(0)}>
-                        01
-                    </span>
-                    <h2 className={styles.title} data-reveal="text">
-                        Built to close the gap between financial flows and real-world impact
-                    </h2>
-                    <div className={styles.prose}>
-                        <p data-reveal="text" style={revealIndex(1)}>
-                            Every year, billions of dollars move across borders as aid, loans,
-                            investment, and remittances. These financial flows shape whether
-                            countries can build infrastructure, respond to crises, deliver
-                            healthcare, and invest in long-term growth. But the data behind them
-                            remains fragmented, inconsistent, and difficult to access.
-                        </p>
-                        <p data-reveal="text" style={revealIndex(2)}>
-                            The Development Finance Observatory is a new platform bringing
-                            development finance data together in one place.
-                        </p>
-                    </div>
-                </article>
-
-                <article className={styles.col} data-reveal-group="trigger">
-                    <span className={styles.step} data-reveal style={revealIndex(0)}>
-                        02
-                    </span>
-                    <h2 className={styles.title} data-reveal="text">
-                        The cost of data fragmentation
-                    </h2>
-                    <div className={styles.prose}>
-                        <p data-reveal="text" style={revealIndex(1)}>
-                            Development finance data exists. The OECD, the World Bank, the IMF,
-                            national governments, and dozens of other institutions publish decades
-                            of reporting standards, methodologies, and carefully curated datasets.
-                        </p>
-                        <p data-reveal="text" style={revealIndex(2)}>
-                            Taken as a whole, this data can help us understand the critical
-                            financing flows that drive economic development and essential needs,
-                            discern trends over time, and identify gaps.
-                        </p>
-                        <p data-reveal="text" style={revealIndex(3)}>
-                            But the data lives in separate systems with incompatible formats and
-                            update cycles that can lag reality by 12 to 24 months. Everyone who
-                            needs to follow the money reconciles those sources manually.
-                        </p>
-                        <p data-reveal="text" style={revealIndex(4)}>
-                            When the stakes are high and the data is hard to use, evidence loses out
-                            to anecdotes.
-                        </p>
-                    </div>
-                </article>
-
-                <article className={styles.col} data-reveal-group="trigger">
-                    <span className={styles.step} data-reveal style={revealIndex(0)}>
-                        03
-                    </span>
-                    <h2 className={styles.title} data-reveal="text">
-                        Development finance is shifting fast
-                    </h2>
-                    <p className={styles.lead} data-reveal="text" style={revealIndex(1)}>
-                        The people who need to respond can&rsquo;t afford to work with data
-                        that&rsquo;s already out of date.
-                    </p>
-                </article>
+                {copy.sections.slice(0, 3).map((section, index) => (
+                    <Section key={index} section={section} index={index} />
+                ))}
 
                 {/* The staircase: each panel steps further left than the
                     column above it, so the numbers walk out into the margin. */}
                 <div className={styles.panelGroup} data-reveal-group="trigger">
                     <article className={styles.panel} data-reveal style={revealIndex(0)}>
                         <span className={styles.stepSmall}>03/A</span>
-                        <p className={styles.stat}>2x</p>
-                        <p className={styles.panelBody}>
-                            Debt service in low and lower-middle income countries is growing at more
-                            than twice the pace of their economies — 8.5% annually on average,
-                            compared to GDP growth of just 4% between 2020-2024.
-                        </p>
+                        <p className={styles.stat}>{statA.value}</p>
+                        <p className={styles.panelBody}>{statA.description}</p>
+                        <Source stat={statA} />
                     </article>
                     <article
                         className={`${styles.panel} ${styles.panelFar}`}
@@ -218,12 +220,9 @@ const About = () => {
                         style={revealIndex(1)}
                     >
                         <span className={styles.stepSmall}>03/B</span>
-                        <p className={styles.stat}>56%</p>
-                        <p className={styles.panelBody}>
-                            Multilateral institutions have become the bedrock of development
-                            finance. In 2024, they accounted for 56% of net financial flows to low-
-                            and lower-middle income countries, up from 28% a decade ago.
-                        </p>
+                        <p className={styles.stat}>{statB.value}</p>
+                        <p className={styles.panelBody}>{statB.description}</p>
+                        <Source stat={statB} />
                     </article>
                 </div>
 
@@ -235,90 +234,25 @@ const About = () => {
                         03/C
                     </span>
                     <p className={styles.stat} data-reveal style={revealIndex(1)}>
-                        -$19 billion
+                        {statC.value}
                     </p>
                     <p className={styles.panelBody} data-reveal="text" style={revealIndex(2)}>
-                        International funding to low-and lower-middle income countries is in
-                        decline. Bilateral aid and lending fell by $19 billion over the last five
-                        years compared to the previous decade. And recent aid cuts are accelerating
-                        the trend.
+                        {statC.description}
                     </p>
+                    <Source stat={statC} reveal={3} />
                 </article>
 
-                <article className={styles.col} data-reveal-group="trigger">
-                    <span className={styles.step} data-reveal style={revealIndex(0)}>
-                        04
-                    </span>
-                    <h2 className={styles.title} data-reveal="text">
-                        Better decisions start with connected data
-                    </h2>
-                    <h3 className={styles.subtitle} data-reveal="text" style={revealIndex(1)}>
-                        The Development Finance Observatory (DFO) is built to reduce fragmentation
-                        and friction. Not by replacing the institutions that produce data, but by
-                        connecting their data.
-                    </h3>
-                    <div className={styles.prose}>
-                        <p data-reveal="text" style={revealIndex(2)}>
-                            The DFO integrates data on aid, debt, climate and health finance,
-                            domestic budgets, and remittances into a single open platform – making
-                            it more interconnected and usable – with every number traceable to its
-                            source. It also supports a new generation of AI-assisted workflows,
-                            making trusted data easier to access and explore.
-                        </p>
-                        <p data-reveal="text" style={revealIndex(3)}>
-                            The DFO is an initiative by ONE Data, with support from{' '}
-                            <a
-                                href="https://www.rockefellerfoundation.org/"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                The Rockefeller Foundation
-                            </a>{' '}
-                            via its public charity, RF Catalytic Capital, and{' '}
-                            <a
-                                href="https://www.google.org/"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                Google.org
-                            </a>
-                            .
-                        </p>
-                    </div>
-                </article>
-
-                <article className={styles.col} data-reveal-group="trigger">
-                    <span className={styles.step} data-reveal style={revealIndex(0)}>
-                        05
-                    </span>
-                    <h2 className={styles.title} data-reveal="text">
-                        Built to be used, not read
-                    </h2>
-                    <h3 className={styles.subtitle} data-reveal="text" style={revealIndex(1)}>
-                        The development sector doesn&rsquo;t need another data repository, policy
-                        platform, or library of reports.
-                    </h3>
-                    <div className={styles.prose}>
-                        <p data-reveal="text" style={revealIndex(2)}>
-                            The DFO is designed to end up inside other people&rsquo;s work, not to
-                            sit on its own website.
-                        </p>
-                    </div>
-                </article>
+                {copy.sections.slice(3).map((section, index) => (
+                    <Section key={index} section={section} index={index + 3} />
+                ))}
 
                 <div className={styles.panelGroup} data-reveal-group="trigger">
                     <article className={styles.panel} data-reveal style={revealIndex(0)}>
                         <span className={styles.stepSmall}>05/A</span>
                         <h3 className={styles.panelTitle}>
-                            For researchers
-                            <br />
-                            and analysts
+                            <Lines lines={cardA.heading} />
                         </h3>
-                        <p className={styles.panelBody}>
-                            Start from data you can trust. The DFO gives you clean, sourced
-                            development finance data with clear methodology — so you can spend less
-                            time reconciling conflicting figures and more time on analysis.
-                        </p>
+                        <p className={styles.panelBody}>{cardA.body}</p>
                     </article>
                     <article
                         className={`${styles.panel} ${styles.panelFar}`}
@@ -327,17 +261,9 @@ const About = () => {
                     >
                         <span className={styles.stepSmall}>05/B</span>
                         <h3 className={styles.panelTitle}>
-                            For journalists
-                            <br />
-                            and policy advisors
+                            <Lines lines={cardB.heading} />
                         </h3>
-                        <p className={styles.panelBody}>
-                            Get to credible answers faster. In practice, this looks like a number
-                            with a clear source, a chart you can cite, and a response to a hard
-                            question that doesn&rsquo;t require a week of data work — whether
-                            you&rsquo;re writing a story, briefing a principal, or making the case
-                            for change.
-                        </p>
+                        <p className={styles.panelBody}>{cardB.body}</p>
                     </article>
                 </div>
 
@@ -349,11 +275,10 @@ const About = () => {
                         05/C
                     </span>
                     <h3 className={styles.panelTitle} data-reveal style={revealIndex(1)}>
-                        For government officials and planners
+                        <Lines lines={cardC.heading} />
                     </h3>
                     <p className={styles.panelBody} data-reveal="text" style={revealIndex(2)}>
-                        Track the financing flows that shape your country&rsquo;s fiscal position.
-                        Know what&rsquo;s been committed and where the gaps are.
+                        {cardC.body}
                     </p>
                 </article>
             </div>

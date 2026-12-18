@@ -1,65 +1,20 @@
-import { defineArrayMember, defineField, defineType } from 'sanity';
+import { defineField, defineType } from 'sanity';
 
 import { imageField } from './image';
-import { attributionLength, email, filled, LIMITS, SHARE_IMAGE, websiteNotLibrary } from './limits';
+import { email, filled, LIMITS, SHARE_IMAGE } from './limits';
+import { paragraphsField } from './paragraphs';
 
 export const siteSettings = defineType({
     name: 'siteSettings',
     title: 'Site settings',
     type: 'document',
     fields: [
-        defineField({
+        paragraphsField({
             name: 'attribution',
             title: 'Funder statement',
             description: 'The paragraph in the footer. Select words to link them.',
-            type: 'array',
-            // Plain paragraphs with links, since the footer sets no headings,
-            // lists, or emphasis.
-            of: [
-                defineArrayMember({
-                    type: 'block',
-                    styles: [{ title: 'Normal', value: 'normal' }],
-                    lists: [],
-                    marks: {
-                        decorators: [],
-                        annotations: [
-                            {
-                                name: 'link',
-                                title: 'Link',
-                                type: 'object',
-                                fields: [
-                                    defineField({
-                                        name: 'href',
-                                        title: 'Address',
-                                        type: 'url',
-                                        validation: (rule) =>
-                                            rule.required().custom(websiteNotLibrary),
-                                    }),
-                                ],
-                            },
-                        ],
-                    },
-                }),
-            ],
-            validation: (rule) =>
-                rule.required().custom((blocks: unknown[] | undefined) => {
-                    const length = attributionLength(blocks);
-
-                    const words = (blocks ?? [])
-                        .flatMap(
-                            (block) => (block as { children?: { text?: string }[] }).children ?? [],
-                        )
-                        .map((child) => child.text ?? '')
-                        .join('');
-
-                    if (words.trim() === '') {
-                        return 'Write the statement.';
-                    }
-
-                    return length > LIMITS.attribution
-                        ? `The statement is ${length} characters long. The footer holds ${LIMITS.attribution}.`
-                        : true;
-                }),
+            max: LIMITS.attribution,
+            place: 'The footer',
         }),
         defineField({
             name: 'contactEmail',

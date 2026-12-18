@@ -44,6 +44,7 @@ test('with no project id the site serves the copy file it starts from', () => {
         loadSiteCopy(),
         siteCopyOf({
             homePage: fileCopyOf('homePage'),
+            aboutPage: fileCopyOf('aboutPage'),
             navigation: fileCopyOf('navigation'),
             siteSettings: fileCopyOf('siteSettings'),
             partner: [],

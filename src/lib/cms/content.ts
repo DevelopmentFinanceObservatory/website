@@ -1,6 +1,6 @@
 /**
  * The editable copy of the site and the checks a Sanity document passes
- * before the site shows it. The site reads three documents, each with one
+ * before the site shows it. The site reads four documents, each with one
  * reader (`readDocument`), and every funder's document, each through the
  * reader of its collection (`readItem`). A reader returns the copy, or refuses
  * the whole document and names the first field that fails and why, so a
@@ -20,11 +20,13 @@ export type HeroCopy = {
     lines: string[];
     /** The headline as a phone breaks it. */
     phoneLines: string[];
-    description: string;
+    /** The introduction and the credit line under it, on a page whose hero
+     *  shows them (HERO_PAGES). */
+    description?: string;
     scrollLabel: string;
     /** Where the button leads: an anchor of the page or a path of the site. */
     scrollHref: string;
-    credit: { label: string; href: string };
+    credit?: { label: string; href: string };
 };
 
 /** A link of the menus. `href` is a path of the site, an https address, or a
@@ -56,6 +58,32 @@ export type Navigation = {
 /** A page's title and description for search engines and previews. */
 export type Seo = { title: string; description: string };
 
+/** A numbered section of the About page: its heading, the larger line under
+ *  the heading where the section has one, and its paragraphs. */
+export type AboutSection = { heading: string; standfirst: string | null; body: Span[][] };
+
+/** A figure of the About page, and the publisher and the day its source
+ *  names, or null while the dataset holds none. `asOf` is YYYY-MM-DD. */
+export type AboutStat = {
+    value: string;
+    description: string;
+    source: { label: string; href: string; asOf: string } | null;
+};
+
+/** A card of the About page, for one audience: its heading as lines, and
+ *  its text. */
+export type AudienceCard = { heading: string[]; body: string };
+
+export type AboutCopy = {
+    hero: HeroCopy;
+    seo: Seo;
+    /** The sections 01 to 05, in order. */
+    sections: AboutSection[];
+    /** The figures after section 03, and the cards after section 05. */
+    stats: AboutStat[];
+    audiences: AudienceCard[];
+};
+
 /** A funder: its name, which is also its logo's alternative text, its
  *  logo, and the address its logo leads to. `key` is its document's id. */
 export type Partner = { key: string; name: string; logo: SiteImage; href: string; order: number };
@@ -63,6 +91,7 @@ export type Partner = { key: string; name: string; logo: SiteImage; href: string
 export type SiteCopy = {
     /** The home page, by module. */
     home: { hero: HeroCopy; seo: Seo };
+    about: AboutCopy;
     /** The title of a page that sets none of its own, and the description
      *  of one that sets none, or null while the settings hold none. */
     seo: Seo | null;
@@ -81,7 +110,7 @@ export type SiteCopy = {
 };
 
 /** The ids of the documents the site reads, which are also their types. */
-export const DOCUMENT_IDS = ['homePage', 'navigation', 'siteSettings'] as const;
+export const DOCUMENT_IDS = ['homePage', 'aboutPage', 'navigation', 'siteSettings'] as const;
 
 export type DocumentId = (typeof DOCUMENT_IDS)[number];
 
@@ -98,6 +127,7 @@ export type Items = { partner: Partner };
  *  items in no order. */
 export type Copies = {
     homePage: SiteCopy['home'];
+    aboutPage: AboutCopy;
     navigation: Navigation;
     siteSettings: Pick<
         SiteCopy,
@@ -124,13 +154,13 @@ export type Read<T> = { ok: true; copy: T } | { ok: false; refusal: Refusal };
  *
  * The hero's panel has a fixed height on desktop, measured at 1440 by 900 and
  * 1280 by 720: two rows of headline fit above an introduction of five lines,
- * and a third row or a longer introduction is cut off at the top. A line of
- * `heroLine` average letters stays on one row there, and a line of wide ones
- * can wrap. On a tablet and a phone the panel grows with its text, so the
- * phone's own lines have looser bounds.
+ * and a third row or a longer introduction is cut off at the top. A hero
+ * without an introduction holds three rows (HERO_PAGES). A line of `heroLine`
+ * average letters stays on one row there, and a line of wide ones can wrap.
+ * On a tablet and a phone the panel grows with its text, so the phone's own
+ * lines have looser bounds.
  */
 export const LIMITS = {
-    heroLines: 2,
     heroLine: 20,
     heroPhoneLines: 4,
     heroPhoneLine: 16,
@@ -160,6 +190,25 @@ export const LIMITS = {
     /** The funders the footer shows. Its left column has a fixed height on
      *  desktop, and two wide logos fill a row. */
     partners: 6,
+    /** The About page's sections, figures, and audience cards, one for each
+     *  place its layout has. */
+    aboutSections: 5,
+    aboutStats: 3,
+    aboutAudiences: 3,
+    /** A section's heading, the line under it, and the characters of its
+     *  paragraphs together. The column grows with its text. */
+    sectionHeading: 100,
+    standfirst: 300,
+    sectionBody: 1500,
+    /** A figure's box holds two rows of eight characters. */
+    statValue: 16,
+    /** The text of a figure or of a card, whose box grows with it. */
+    panelText: 400,
+    /** A figure's source, as the publisher's name. */
+    source: 100,
+    /** A card's heading, as lines that each fit the card's width or wrap. */
+    cardLines: 3,
+    cardLine: 40,
     href: 2048,
 } as const;
 
@@ -220,17 +269,23 @@ export const outward = (value: unknown): string | null => {
     return address && !isLibraryHref(address) ? address : null;
 };
 
-/** The anchors a page's hero button may lead to, by document type, each
- *  the id of a section of that page. `CreateCanvas` holds `content`, the
- *  first section of the home page. */
-export const HERO_ANCHORS = {
-    homePage: ['#content'],
-} as const satisfies Record<string, readonly string[]>;
+/** How a page draws the hero module: the anchors its button may lead to,
+ *  the rows of headline its panel holds on desktop, and whether it shows an
+ *  introduction and a credit line. */
+export type HeroRule = { anchors: readonly string[]; lines: number; introduction: boolean };
 
-/** The anchors the hero button of a document of `type` may lead to, none
- *  for a type HERO_ANCHORS does not list. */
-export const heroAnchorsOf = (type: string): readonly string[] =>
-    Object.hasOwn(HERO_ANCHORS, type) ? HERO_ANCHORS[type as keyof typeof HERO_ANCHORS] : [];
+/** The hero of each page that has one, by document type. Each anchor is the
+ *  id of a section of that page: `CreateCanvas` holds `content`, and `About`
+ *  holds `about-body`. */
+export const HERO_PAGES = {
+    homePage: { anchors: ['#content'], lines: 2, introduction: true },
+    aboutPage: { anchors: ['#about-body'], lines: 3, introduction: false },
+} as const satisfies Record<string, HeroRule>;
+
+/** The hero rule of a document of `type`, or null for a type HERO_PAGES
+ *  does not list. */
+export const heroRuleOf = (type: string): HeroRule | null =>
+    Object.hasOwn(HERO_PAGES, type) ? HERO_PAGES[type as keyof typeof HERO_PAGES] : null;
 
 /** Where a hero's button may lead: one of its page's anchors, since a button
  *  to an anchor the page does not hold does nothing, or a path of the site
@@ -323,10 +378,10 @@ export const isLibraryHref = (href: string): boolean => {
     return pathname === '/library' || (pathname?.startsWith('/library/') ?? false);
 };
 
-/** The characters an editor typed into the funder statement: its blocks'
- *  spans, without the space the site sets between two blocks. The Studio
- *  counts with the same function. */
-export const attributionLength = (blocks: unknown): number =>
+/** The characters an editor typed into Portable Text blocks: their spans,
+ *  without the space the site sets between two blocks of the funder
+ *  statement. The Studio counts with the same function. */
+export const textLength = (blocks: unknown): number =>
     (Array.isArray(blocks) ? blocks : [])
         .map((block) => (isRecord(block) ? block : {}))
         .reduce(
@@ -537,10 +592,65 @@ const lines = (value: unknown, field: string, maxLines: number, maxLength: numbe
         string(line, `${field}[${index}]`, maxLength),
     );
 
-/** The hero module of a page document, whose button may lead to `anchors`. */
-const hero = (raw: unknown, field: string, anchors: readonly string[]): HeroCopy => {
+/** A date field, as Sanity writes it (YYYY-MM-DD), of a day that exists. */
+const day = (value: unknown, field: string): string => {
+    if (typeof value !== 'string') {
+        return refuse(field, absent(value) ? 'missing' : 'malformed');
+    }
+
+    const date = new Date(`${value}T00:00:00Z`);
+
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+        !Number.isNaN(date.getTime()) &&
+        date.toISOString().startsWith(value)
+        ? value
+        : refuse(field, 'malformed');
+};
+
+/**
+ * Portable Text blocks as paragraphs of runs of text, a run linked when one
+ * of its marks names a link annotation. A mark that names no link, such as a
+ * decorator, is left out, and so is a paragraph with no text. Refused when
+ * no paragraph holds text, or when the blocks hold more than `max`
+ * characters (textLength).
+ */
+const paragraphs = (raw: unknown, field: string, max: number): Span[][] => {
+    const read = list(raw, field, 1, Number.POSITIVE_INFINITY).map((value, index) => {
+        const at = `${field}[${index}]`;
+        const block = fields(value, at);
+        const defs = Array.isArray(block.markDefs) ? block.markDefs : [];
+        const hrefs = new Map<unknown, string>();
+
+        defs.forEach((def, place) => {
+            if (isRecord(def) && def._type === 'link') {
+                hrefs.set(def._key, address(def.href, `${at}.markDefs[${place}].href`, outward));
+            }
+        });
+
+        return (Array.isArray(block.children) ? block.children : []).flatMap((child): Span[] => {
+            if (!isRecord(child) || typeof child.text !== 'string' || child.text === '') {
+                return [];
+            }
+
+            const marks = Array.isArray(child.marks) ? child.marks : [];
+            const href = marks.map((mark) => hrefs.get(mark)).find(Boolean);
+
+            return [href ? { text: child.text, href } : { text: child.text }];
+        });
+    });
+    const shown = read.filter((spans) => spans.some((span) => span.text.trim() !== ''));
+
+    if (shown.length === 0) {
+        refuse(field, 'missing');
+    }
+
+    return textLength(raw) > max ? refuse(field, 'too-long') : shown;
+};
+
+/** The hero module of a page document, read by its page's rule. */
+const hero = (raw: unknown, field: string, rule: HeroRule): HeroCopy => {
     const hero = fields(raw, field);
-    const wide = lines(hero.lines, `${field}.lines`, LIMITS.heroLines, LIMITS.heroLine);
+    const wide = lines(hero.lines, `${field}.lines`, rule.lines, LIMITS.heroLine);
     const phone = hero.phoneLines;
     // Read in the order the Studio lists the fields, so the refusal names
     // the first one that fails.
@@ -549,19 +659,26 @@ const hero = (raw: unknown, field: string, anchors: readonly string[]): HeroCopy
             ? // A headline without its own phone breaking is drawn as the wide one.
               wide
             : lines(phone, `${field}.phoneLines`, LIMITS.heroPhoneLines, LIMITS.heroPhoneLine);
-    const description = string(hero.description, `${field}.description`, LIMITS.description);
+    // A hero that shows no introduction leaves the field and the credit
+    // line unread, so a value left from another page does not refuse it.
+    const description = rule.introduction
+        ? string(hero.description, `${field}.description`, LIMITS.description)
+        : null;
     const scrollLabel = string(hero.scrollLabel, `${field}.scrollLabel`, LIMITS.label);
     const scrollHref = address(hero.scrollHref, `${field}.scrollHref`, (value) =>
-        target(value, anchors),
+        target(value, rule.anchors),
     );
+    const copy = { lines: wide, phoneLines, scrollLabel, scrollHref };
+
+    if (description === null) {
+        return copy;
+    }
+
     const credit = fields(hero.credit, `${field}.credit`);
 
     return {
-        lines: wide,
-        phoneLines,
+        ...copy,
         description,
-        scrollLabel,
-        scrollHref,
         credit: {
             label: string(credit.label, `${field}.credit.label`, LIMITS.label),
             href: address(credit.href, `${field}.credit.href`, outward),
@@ -765,54 +882,79 @@ const navigation = (document: Record<string, unknown>): Navigation => {
     };
 };
 
-/**
- * The funder statement as runs of text: every block's spans in order, a span
- * linked when one of its marks names a link annotation. Blocks are joined by
- * a space, since the footer sets the statement as one paragraph. A mark that
- * names no link, such as a decorator, is left out.
- */
-const attribution = (raw: unknown): Span[] => {
-    const blocks = list(raw, 'attribution', 1, Number.POSITIVE_INFINITY);
-    const spans: Span[] = [];
+/** The funder statement as runs of text, its paragraphs joined by a space,
+ *  since the footer sets the statement as one paragraph. */
+const attribution = (raw: unknown): Span[] =>
+    paragraphs(raw, 'attribution', LIMITS.attribution).flatMap((spans, index) =>
+        index === 0 ? spans : [{ text: ' ' }, ...spans],
+    );
 
-    blocks.forEach((value, index) => {
-        const field = `attribution[${index}]`;
-        const block = fields(value, field);
-        const defs = Array.isArray(block.markDefs) ? block.markDefs : [];
-        const hrefs = new Map<unknown, string>();
+/** The items of an array field that holds exactly `count`, each read by
+ *  `read` under its place. */
+const exactly = <T>(
+    value: unknown,
+    field: string,
+    count: number,
+    read: (item: unknown, field: string) => T,
+): T[] => list(value, field, count, count).map((item, index) => read(item, `${field}[${index}]`));
 
-        defs.forEach((def, at) => {
-            if (isRecord(def) && def._type === 'link') {
-                hrefs.set(def._key, address(def.href, `${field}.markDefs[${at}].href`, outward));
-            }
-        });
+const aboutSection = (raw: unknown, field: string): AboutSection => {
+    const section = fields(raw, field);
 
-        if (spans.length > 0) {
-            spans.push({ text: ' ' });
-        }
+    return {
+        heading: string(section.heading, `${field}.heading`, LIMITS.sectionHeading),
+        standfirst: blank(section.standfirst)
+            ? null
+            : string(section.standfirst, `${field}.standfirst`, LIMITS.standfirst),
+        body: paragraphs(section.body, `${field}.body`, LIMITS.sectionBody),
+    };
+};
 
-        for (const child of Array.isArray(block.children) ? block.children : []) {
-            if (!isRecord(child) || typeof child.text !== 'string' || child.text === '') {
-                continue;
-            }
+const aboutStat = (raw: unknown, field: string): AboutStat => {
+    const stat = fields(raw, field);
+    const value = string(stat.value, `${field}.value`, LIMITS.statValue);
+    const description = string(stat.description, `${field}.description`, LIMITS.panelText);
 
-            const marks = Array.isArray(child.marks) ? child.marks : [];
-            const href = marks.map((mark) => hrefs.get(mark)).find(Boolean);
-
-            spans.push(href ? { text: child.text, href } : { text: child.text });
-        }
-    });
-
-    if (spans.every((span) => span.text.trim() === '')) {
-        refuse('attribution', 'missing');
+    // Optional until both datasets hold it, so a figure without a source
+    // passes.
+    if (absent(stat.source)) {
+        return { value, description, source: null };
     }
 
-    return attributionLength(raw) > LIMITS.attribution ? refuse('attribution', 'too-long') : spans;
+    const source = fields(stat.source, `${field}.source`);
+
+    return {
+        value,
+        description,
+        source: {
+            label: string(source.label, `${field}.source.label`, LIMITS.source),
+            href: address(source.href, `${field}.source.href`, outward),
+            asOf: day(source.asOf, `${field}.source.asOf`),
+        },
+    };
+};
+
+const audienceCard = (raw: unknown, field: string): AudienceCard => {
+    const card = fields(raw, field);
+
+    return {
+        heading: lines(card.heading, `${field}.heading`, LIMITS.cardLines, LIMITS.cardLine),
+        body: string(card.body, `${field}.body`, LIMITS.panelText),
+    };
 };
 
 const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copies[Id] } = {
     homePage: (document) => ({
-        hero: hero(document.hero, 'hero', HERO_ANCHORS.homePage),
+        hero: hero(document.hero, 'hero', HERO_PAGES.homePage),
+        seo: seo(document.seo, 'seo'),
+    }),
+    // In the order the Studio lists the fields, so the refusal names the
+    // first one that fails.
+    aboutPage: (document) => ({
+        hero: hero(document.hero, 'hero', HERO_PAGES.aboutPage),
+        sections: exactly(document.sections, 'sections', LIMITS.aboutSections, aboutSection),
+        stats: exactly(document.stats, 'stats', LIMITS.aboutStats, aboutStat),
+        audiences: exactly(document.audiences, 'audiences', LIMITS.aboutAudiences, audienceCard),
         seo: seo(document.seo, 'seo'),
     }),
     navigation,
@@ -903,10 +1045,16 @@ export const itemsOf = (
             isRecord(document) && document._type === type && typeof document._id === 'string',
     );
 
-/** The site's copy from the three documents' copies and the funders, with
+/** The site's copy from the four documents' copies and the funders, with
  *  every contact link on the contact email of the settings, and the first
  *  funders the footer has room for, in their order, then by name. */
-export const siteCopyOf = ({ homePage, navigation, siteSettings, partner }: Copies): SiteCopy => {
+export const siteCopyOf = ({
+    homePage,
+    aboutPage,
+    navigation,
+    siteSettings,
+    partner,
+}: Copies): SiteCopy => {
     const contact = <Entry extends NavLink>(entry: Entry): Entry =>
         entry.href === CONTACT_HREF
             ? { ...entry, href: `mailto:${siteSettings.contactEmail}` }
@@ -914,6 +1062,7 @@ export const siteCopyOf = ({ homePage, navigation, siteSettings, partner }: Copi
 
     return {
         home: homePage,
+        about: aboutPage,
         nav: {
             groups: navigation.groups.map((group) => ({
                 ...group,

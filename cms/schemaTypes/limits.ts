@@ -6,9 +6,9 @@ import { link, LIMITS, outward } from '../../src/lib/cms/content.ts';
 // would replace with its default.
 export {
     assetOf,
-    attributionLength,
     email,
-    heroAnchorsOf,
+    HERO_PAGES,
+    heroRuleOf,
     type ImageRule,
     isLibraryHref,
     LIMITS,
@@ -18,6 +18,7 @@ export {
     readImage,
     SHARE_IMAGE,
     target,
+    textLength,
 } from '../../src/lib/cms/content.ts';
 
 /** A validation for a string that holds a letter or a digit. Sanity's own

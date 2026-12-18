@@ -58,6 +58,13 @@ const refusalOf = (id: DocumentId, document: unknown): Refusal | null => {
 
 const long = (limit: number) => 'x'.repeat(limit + 1);
 
+/** The first `count` items of an array field of the copy file's About page. */
+const aboutItems = (field: string, count: number): unknown[] =>
+    ((documentOf(documents, 'aboutPage') as Record<string, unknown[]>)[field] ?? []).slice(
+        0,
+        count,
+    );
+
 const block = (children: unknown[], markDefs: unknown[] = []) => ({
     _key: 'b',
     _type: 'block',
@@ -82,6 +89,7 @@ test('every document of the copy file passes its reader', () => {
 
     const copy = siteCopyOf({
         homePage: copyOf('homePage', documentOf(documents, 'homePage')),
+        aboutPage: copyOf('aboutPage', documentOf(documents, 'aboutPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
         partner: [],
@@ -127,6 +135,62 @@ const REFUSALS: [DocumentId, string, unknown, string, Refusal['reason']][] = [
     ['homePage', 'seo', undefined, 'seo', 'missing'],
     ['homePage', 'seo.title', long(LIMITS.seoTitle), 'seo.title', 'too-long'],
     ['homePage', 'seo.description', long(LIMITS.seoDescription), 'seo.description', 'too-long'],
+
+    // About's hero holds a third row, as no introduction takes its room.
+    ['aboutPage', 'hero.lines', ['a', 'b', 'c', 'd'], 'hero.lines', 'too-many'],
+    ['aboutPage', 'hero.scrollHref', '#content', 'hero.scrollHref', 'not-allowed'],
+    ['aboutPage', 'sections', [], 'sections', 'missing'],
+    ['aboutPage', 'sections', aboutItems('sections', 4), 'sections', 'missing'],
+    ['aboutPage', 'sections[5]', { heading: 'Six' }, 'sections', 'too-many'],
+    [
+        'aboutPage',
+        'sections[0].heading',
+        long(LIMITS.sectionHeading),
+        'sections[0].heading',
+        'too-long',
+    ],
+    [
+        'aboutPage',
+        'sections[3].standfirst',
+        long(LIMITS.standfirst),
+        'sections[3].standfirst',
+        'too-long',
+    ],
+    ['aboutPage', 'sections[1].body', [], 'sections[1].body', 'missing'],
+    ['aboutPage', 'sections[1].body', [block([{ text: ' ' }])], 'sections[1].body', 'missing'],
+    [
+        'aboutPage',
+        'sections[1].body',
+        [block([{ text: long(LIMITS.sectionBody) }])],
+        'sections[1].body',
+        'too-long',
+    ],
+    [
+        'aboutPage',
+        'sections[3].body',
+        [
+            block(
+                [{ text: 'Funder', marks: ['l'] }],
+                [{ _key: 'l', _type: 'link', href: 'http://a.example' }],
+            ),
+        ],
+        'sections[3].body[0].markDefs[0].href',
+        'not-allowed',
+    ],
+    ['aboutPage', 'stats', aboutItems('stats', 2), 'stats', 'missing'],
+    ['aboutPage', 'stats[0].value', long(LIMITS.statValue), 'stats[0].value', 'too-long'],
+    ['aboutPage', 'stats[1].description', '', 'stats[1].description', 'missing'],
+    ['aboutPage', 'stats[0].source', { label: 'IMF' }, 'stats[0].source.href', 'missing'],
+    [
+        'aboutPage',
+        'stats[0].source',
+        { label: 'IMF', href: 'https://imf.org', asOf: '2025-02-30' },
+        'stats[0].source.asOf',
+        'malformed',
+    ],
+    ['aboutPage', 'audiences[0].heading', ['a', 'b', 'c', 'd'], 'audiences[0].heading', 'too-many'],
+    ['aboutPage', 'audiences[2].body', long(LIMITS.panelText), 'audiences[2].body', 'too-long'],
+    ['aboutPage', 'seo', undefined, 'seo', 'missing'],
 
     ['navigation', 'groups', [], 'groups', 'missing'],
     ['navigation', 'groups[0].label', '', 'groups[0].label', 'missing'],
@@ -267,6 +331,66 @@ test('a navigation with more groups than the footer or the header holds is refus
     assert.deepEqual(
         refusalOf('navigation', withField('navigation', 'groups', [data, docs, data])),
         { field: 'groups', reason: 'too-many' },
+    );
+});
+
+test('About reads its hero without an introduction, and a figure without its source', () => {
+    const about = copyOf(
+        'aboutPage',
+        withField('aboutPage', 'hero.description', long(LIMITS.description)),
+    );
+
+    assert.deepEqual(about.hero.lines, ['A shared platform', 'for development', 'finance data']);
+    assert.equal(about.hero.description, undefined);
+    assert.equal(about.hero.credit, undefined);
+    assert.equal(about.stats[0]?.source, null);
+    // A standfirst of spaces is none.
+    assert.equal(
+        copyOf('aboutPage', withField('aboutPage', 'sections[3].standfirst', '  ')).sections[3]
+            ?.standfirst,
+        null,
+    );
+
+    const sourced = copyOf(
+        'aboutPage',
+        withField('aboutPage', 'stats[0].source', {
+            label: 'IMF',
+            href: 'https://www.imf.org/',
+            asOf: '2024-02-29',
+        }),
+    );
+
+    assert.deepEqual(sourced.stats[0]?.source, {
+        label: 'IMF',
+        href: 'https://www.imf.org/',
+        asOf: '2024-02-29',
+    });
+});
+
+test('a section reads its paragraphs as runs of text, without the empty ones', () => {
+    const body = [
+        block(
+            [
+                { text: 'With support from ' },
+                { text: 'a funder', marks: ['l', 'strong'] },
+                { text: '.', marks: ['strong'] },
+            ],
+            [{ _key: 'l', _type: 'link', href: 'https://funder.example.org/' }],
+        ),
+        block([{ text: '' }]),
+        block([{ text: 'Second.' }]),
+    ];
+
+    assert.deepEqual(
+        copyOf('aboutPage', withField('aboutPage', 'sections[0].body', body)).sections[0]?.body,
+        [
+            [
+                { text: 'With support from ' },
+                { text: 'a funder', href: 'https://funder.example.org/' },
+                { text: '.' },
+            ],
+            [{ text: 'Second.' }],
+        ],
     );
 });
 
@@ -437,6 +561,7 @@ test('the settings take a default title and description, and pass without them',
 test('a contact link writes to the contact email of the settings', () => {
     const copy = siteCopyOf({
         homePage: copyOf('homePage', documentOf(documents, 'homePage')),
+        aboutPage: copyOf('aboutPage', documentOf(documents, 'aboutPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf(
             'siteSettings',
@@ -561,6 +686,7 @@ test('the funders show in their order, then by name', () => {
     };
     const copy = siteCopyOf({
         homePage: copyOf('homePage', documentOf(documents, 'homePage')),
+        aboutPage: copyOf('aboutPage', documentOf(documents, 'aboutPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
         partner: [

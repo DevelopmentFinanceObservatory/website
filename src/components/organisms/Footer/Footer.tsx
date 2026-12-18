@@ -3,12 +3,13 @@
 import classNames from 'classnames';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { type CSSProperties, Fragment, useCallback, useRef } from 'react';
+import { type CSSProperties, useCallback, useRef } from 'react';
 
 import styles from './Footer.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
 import CmsLink from '@/components/atoms/CmsLink/CmsLink';
+import CmsText from '@/components/atoms/CmsText/CmsText';
 import TextFill from '@/components/atoms/TextFill/TextFill';
 import { useLibraryEnabled } from '@/hooks/useLibraryEnabled';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
@@ -106,20 +107,7 @@ const Footer = ({ copy }: { copy: FooterCopy }) => {
                 </div>
                 <div className={styles.attribution} data-reveal-group="trigger">
                     <p className={styles.attributionText} data-reveal="text" style={revealIndex(0)}>
-                        {copy.attribution.map((span, index) =>
-                            span.href ? (
-                                <a
-                                    key={index}
-                                    href={span.href}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                >
-                                    {span.text}
-                                </a>
-                            ) : (
-                                <Fragment key={index}>{span.text}</Fragment>
-                            ),
-                        )}
+                        <CmsText spans={copy.attribution} />
                     </p>
                     {copy.partners.length > 0 && (
                         <ul className={styles.funders} data-reveal style={revealIndex(1)}>
