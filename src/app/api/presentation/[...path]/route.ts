@@ -1,8 +1,7 @@
-import { notFound } from 'next/navigation.js';
-
+import { notFoundProblem } from '@/lib/proxy/problem';
 import { legacyApi } from '@/lib/proxy/sunset';
 
-const legacy = legacyApi(() => notFound());
+const legacy = legacyApi((req) => notFoundProblem(req.nextUrl.pathname));
 
 export const GET = legacy;
 export const POST = legacy;
