@@ -124,9 +124,7 @@ export const ComponentShare = ({ component }: { component: Component }) => (
                 {component.text && <p className={styles.text}>{component.text}</p>}
                 {component.items.map((item, index) =>
                     typeof item === 'string' ? (
-                        <a key={`${item}:${index}`} href={`/s/${item}`}>
-                            Open component
-                        </a>
+                        <p key={index}>This component is unavailable.</p>
                     ) : (
                         <Card
                             key={`${item.id}:${index}`}
