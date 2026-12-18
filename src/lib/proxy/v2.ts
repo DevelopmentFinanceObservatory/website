@@ -1,0 +1,74 @@
+import 'server-only';
+
+import type { NextRequest } from 'next/server';
+
+import { versionsEnabled } from '@/lib/search/versionsSetting';
+import { searchApiBase } from '@/lib/searchApi';
+
+import { forward } from './forward';
+import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
+import { dotSegmentProblem, notFoundProblem } from './problem';
+import type { Surface } from './rateLimit';
+import { forwardablePath } from './surfaces';
+
+/**
+ * The `/v2/*` gateway: dfo-apis's `/v2` routes mirrored 1:1 under the site's
+ * own `/v2/*` (src/app/v2), while V2_VERSIONS_ENABLED is on
+ * (src/lib/search/versionsSetting). The API names its own paths as `/v2/...`
+ * (a job's `Location`, a version's `href`, a file's `href`), so each opens on
+ * the site as the API wrote it. Off, every `/v2/*` path answers the 404
+ * problem document of an unknown path and nothing is forwarded.
+ *
+ * Each call goes through forward() as an /api/v1 call does: the same key
+ * check, allowances, caller naming and caching rule (src/lib/proxy/forward).
+ * The datasets and jobs routes count on the `datasets` allowance and every
+ * other `/v2` route on `api`. Beyond the default headers, a call carries
+ * CONDITIONAL_CORS_HEADERS each way (src/lib/proxy/headers), since dfo-apis
+ * answers CORS on `/v2` itself, and the Origin it reads also decides a `/v2`
+ * POST: one off dfo-apis's first-party list is refused 403
+ * (src/dfo_apis/v2/checks.py in dfo-apis). It also carries up `Prefer` (the
+ * wait a version request or job read takes) and `Content-Encoding`, which
+ * that POST check refuses with a 400 unless it is `identity`, and back
+ * `Preference-Applied`, `Content-Location`, `Link` and `Cache-Tag`, the
+ * version a dataset or version read names, by which the edge purges a
+ * withdrawn version. dfo-apis's own X-RateLimit-* stay behind: the gateway's
+ * count is the one the caller is held to. A file's 302 to signed storage
+ * goes back as dfo-apis sent it, `no-store`, so the browser fetches the
+ * bytes itself.
+ */
+export const V2_HEADERS: HeaderPass = {
+    request: [...CONDITIONAL_CORS_HEADERS.request, 'prefer', 'content-encoding'],
+    response: [
+        ...CONDITIONAL_CORS_HEADERS.response,
+        'preference-applied',
+        'content-location',
+        'link',
+        'cache-tag',
+    ],
+};
+
+const DATASETS_GROUPS = new Set(['datasets', 'jobs']);
+
+/** The allowance a `/v2` path counts on, by its first segment. */
+export const v2Surface = (segments: readonly string[]): Surface =>
+    DATASETS_GROUPS.has(segments[0] ?? '') ? 'datasets' : 'api';
+
+/** Forwards `req`, whose path below `/v2` is `segments`, to dfo-apis's `/v2`. */
+export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promise<Response> => {
+    if (!versionsEnabled()) {
+        return Promise.resolve(notFoundProblem(req.nextUrl.pathname));
+    }
+
+    const rest = forwardablePath(segments);
+
+    if (rest === undefined) {
+        return Promise.resolve(dotSegmentProblem());
+    }
+
+    return forward(req, {
+        surface: v2Surface(segments),
+        target: `${searchApiBase()}/v2${rest}${req.nextUrl.search}`,
+        pass: V2_HEADERS,
+        unreachable: 'The API is unreachable.',
+    });
+};

@@ -43,6 +43,7 @@ test('the matcher runs on pages', () => {
         '/codes-of-conduct',
         '/embedding-guide',
         '/mcpherson',
+        '/v2ray',
         '/prototypes-archive',
     ]) {
         assert.equal(matches(path), true, path);
@@ -53,6 +54,8 @@ test('the matcher skips the API, embeds, prototypes, static files and Next files
     for (const path of [
         '/api/v1/search/catalogue',
         '/api/auth/session',
+        '/v2',
+        '/v2/datasets/spec_a/versions',
         '/mcp',
         '/mcp/sse',
         '/openapi.json',

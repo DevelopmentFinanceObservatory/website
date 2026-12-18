@@ -5,6 +5,7 @@ import { getSession } from '@/lib/auth/session';
 import { dataPageMetadata } from '@/lib/crawl';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
 import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
+import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { visitorIsGuest } from '@/lib/search/studioRoute';
 
 // Rendered per request, so `next build` does not depend on the API
@@ -36,6 +37,7 @@ const DataPage = async () => {
                 catalogue={catalogue}
                 guest={guest}
                 studioRouting={studioRoutingEnabled()}
+                versions={versionsEnabled()}
             />
         </main>
     );

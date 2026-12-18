@@ -4,7 +4,8 @@ import { searchApiBase } from '@/lib/searchApi';
 import { registerDefinitions } from './registerDefinitions.ts';
 import { searchShareOf, searchSharePayload, type Captured } from './searchSharePayload.ts';
 import type { SearchShareMode, SearchSharePart } from './searchShareRequest.ts';
-import { captureSnapshot } from './snapshot.ts';
+import { captureShareSnapshot } from './snapshot.ts';
+import { versionsEnabled } from './versionsSetting.ts';
 
 /**
  * Search shares (server only), held in dfo-apis as `kind: search` with the
@@ -21,7 +22,11 @@ import { captureSnapshot } from './snapshot.ts';
  *              (`POST /api/datasets/{id}/{cv}/pin`) and stored by its digest,
  *              so the link serves the exact bytes captured here. A pin that
  *              fails fails the share: an unpinned snapshot would expire with
- *              the working tier. See `captureSnapshot` in snapshot.ts.
+ *              the working tier. See `captureSnapshot` in snapshot.ts. With
+ *              V2_VERSIONS_ENABLED on, the part's `/v2` version is requested
+ *              and kept through the same pin route instead, and the part
+ *              stores its `cv_` as `version` beside the same values
+ *              (`captureVersion`).
  */
 
 export type SearchShareRef = {
@@ -40,6 +45,9 @@ export type SearchShareRef = {
     // The file a snapshot captured and pinned. Null for a live share, and
     // for a snapshot stored before digests were kept.
     artifactDigest: string | null;
+    // The `/v2` version a snapshot captured, equal to contentVersion. Absent
+    // for a share captured on the v1 path.
+    version?: string;
 };
 
 export type SearchShare = {
@@ -57,7 +65,8 @@ export type SearchShare = {
 const CAPTURE_POLL_DEADLINE_MS = 50_000;
 
 const capture = (part: SearchSharePart) =>
-    captureSnapshot({
+    captureShareSnapshot({
+        versions: versionsEnabled(),
         base: searchApiBase(),
         specId: part.specId,
         definition: part.definition,
