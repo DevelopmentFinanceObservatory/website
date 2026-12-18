@@ -1,6 +1,6 @@
 import { aboutPage } from './aboutPage';
 import { aiPolicyPage } from './aiPolicyPage';
-import { dataPage, publicationsPage } from './headedPage';
+import { dataPage, publicationsPage, sourcesPage } from './headedPage';
 import { homePage } from './homePage';
 import { libraryPage } from './libraryPage';
 import { hero } from './modules/hero';
@@ -20,6 +20,7 @@ export const schemaTypes = [
     publicationsPage,
     studioPage,
     dataPage,
+    sourcesPage,
     libraryPage,
     navigation,
     siteSettings,
@@ -37,6 +38,7 @@ export const SINGLETONS = [
     { type: 'publicationsPage', title: 'Publications page' },
     { type: 'studioPage', title: 'Studio page' },
     { type: 'dataPage', title: 'Data page' },
+    { type: 'sourcesPage', title: 'Sources page' },
     { type: 'libraryPage', title: 'Library page' },
     { type: 'navigation', title: 'Navigation' },
     { type: 'siteSettings', title: 'Site settings' },

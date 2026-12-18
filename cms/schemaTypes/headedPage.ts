@@ -54,6 +54,14 @@ export const publicationsPage = headedPage({
     place: 'The heading and introduction above the list at /about/publications.',
 });
 
+/** The Sources page, at /data/sources. The sources and their descriptions
+ *  come from the data. */
+export const sourcesPage = headedPage({
+    name: 'sourcesPage',
+    title: 'Sources page',
+    place: 'The heading and introduction above the sources at /data/sources.',
+});
+
 /** The Data page, at /data. Its example searches come from the search
  *  catalogue, which checks that each one finds data. */
 export const dataPage = headedPage({

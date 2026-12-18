@@ -108,6 +108,7 @@ test('every document of the copy file passes its reader', () => {
         publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
         dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
+        sourcesPage: copyOf('sourcesPage', documentOf(documents, 'sourcesPage')),
         libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
@@ -517,6 +518,7 @@ test('the AI policy reads headings, bullets, and bold, and writes in the contact
         publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
         dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
+        sourcesPage: copyOf('sourcesPage', documentOf(documents, 'sourcesPage')),
         libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf(
@@ -714,6 +716,7 @@ test('a contact link writes to the contact email of the settings', () => {
         publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
         dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
+        sourcesPage: copyOf('sourcesPage', documentOf(documents, 'sourcesPage')),
         libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf(
@@ -930,6 +933,7 @@ test('the funders and the publications show in their order, then by name or titl
         publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         studioPage: copyOf('studioPage', documentOf(documents, 'studioPage')),
         dataPage: copyOf('dataPage', documentOf(documents, 'dataPage')),
+        sourcesPage: copyOf('sourcesPage', documentOf(documents, 'sourcesPage')),
         libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),

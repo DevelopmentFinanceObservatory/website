@@ -1,6 +1,6 @@
 /**
  * The editable copy of the site and the checks a Sanity document passes
- * before the site shows it. The site reads nine documents, each with one
+ * before the site shows it. The site reads ten documents, each with one
  * reader (`readDocument`), and every funder's and publication's document,
  * each through the reader of its collection (`readItem`). A reader returns the copy, or refuses
  * the whole document and names the first field that fails and why, so a
@@ -117,7 +117,7 @@ export type Publication = {
 };
 
 /** A page's heading, the sentence under it, and its title and description,
- *  as the Publications and Data pages hold them. */
+ *  as the Publications, Data, and Sources pages hold them. */
 export type HeadedPageCopy = { title: string; lead: string; seo: Seo };
 
 /** The labels of each group of the Library's interface, by key. */
@@ -167,6 +167,7 @@ export type SiteCopy = {
     publicationsPage: HeadedPageCopy;
     studio: StudioCopy;
     dataPage: HeadedPageCopy;
+    sourcesPage: HeadedPageCopy;
     library: LibraryCopy;
     /** The publications, in their order. */
     publications: Publication[];
@@ -195,6 +196,7 @@ export const DOCUMENT_IDS = [
     'publicationsPage',
     'studioPage',
     'dataPage',
+    'sourcesPage',
     'libraryPage',
     'navigation',
     'siteSettings',
@@ -227,6 +229,7 @@ export type Copies = {
     publicationsPage: HeadedPageCopy;
     studioPage: StudioCopy;
     dataPage: HeadedPageCopy;
+    sourcesPage: HeadedPageCopy;
     libraryPage: LibraryCopy;
     navigation: Navigation;
     siteSettings: Pick<
@@ -1244,6 +1247,7 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
     },
     publicationsPage: headedPage,
     dataPage: headedPage,
+    sourcesPage: headedPage,
     libraryPage: (document) => {
         const copy: Omit<LibraryCopy, 'status'> = {
             ...headedPage(document),
@@ -1388,7 +1392,7 @@ export const itemsOf = (
             isRecord(document) && document._type === type && typeof document._id === 'string',
     );
 
-/** The site's copy from the nine documents' copies and the collections, with
+/** The site's copy from the ten documents' copies and the collections, with
  *  every contact link and the AI policy's contact runs on the contact email
  *  of the settings, the first funders the footer has room for, in their
  *  order, then by name, and the publications in their order, then by title. */
@@ -1399,6 +1403,7 @@ export const siteCopyOf = ({
     publicationsPage,
     studioPage,
     dataPage,
+    sourcesPage,
     libraryPage,
     navigation,
     siteSettings,
@@ -1443,6 +1448,7 @@ export const siteCopyOf = ({
         publicationsPage,
         studio: studioPage,
         dataPage,
+        sourcesPage,
         library: libraryPage,
         publications: [...publication].sort(
             (a, b) => a.order - b.order || a.title.localeCompare(b.title),
