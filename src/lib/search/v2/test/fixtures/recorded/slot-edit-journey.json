@@ -1,8 +1,8 @@
 {
     "source": {
         "note": "Recorded from dfo-apis's tests/apis/search/v2_identity/test_slot_edit_journey.py (test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7) with DFO_V2_IDENTITY=true: each exchange is the request the test sent and the app's response, as served. Rerecord when the v2 contract changes the option, edit or dataset shapes.",
-        "apis_commit": "4b726e18c1a17fa0bc8e494a321e0c7d3e5b4395",
-        "contract_sha256": "3495d3e950f72024000cbd05a74551e3d56032892c802fb889055d3908526161"
+        "apis_commit": "cf3b151692d8311e5532159510cb495edd1f7c79",
+        "contract_sha256": "f615d7ce07cbd59922f91311dc22999bcc743224cf1756a187100e0e158b419c"
     },
     "exchanges": {
         "baseAnswer": {
@@ -316,7 +316,9 @@
                                 "available": true,
                                 "edit": {
                                     "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
-                                    "options": ["sector:120"]
+                                    "options": [
+                                        "sector:120"
+                                    ]
                                 }
                             },
                             {
@@ -328,7 +330,9 @@
                                 "available": true,
                                 "edit": {
                                     "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
-                                    "options": ["sector:130"]
+                                    "options": [
+                                        "sector:130"
+                                    ]
                                 }
                             },
                             {
@@ -385,7 +389,9 @@
                                 "available": true,
                                 "edit": {
                                     "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
-                                    "options": ["provider:inclusive"]
+                                    "options": [
+                                        "provider:inclusive"
+                                    ]
                                 }
                             },
                             {
@@ -430,7 +436,9 @@
                                 "node": "dataset/InternationalAidTransparencyInitiative",
                                 "active": false,
                                 "reason": "no_data",
-                                "caveats": ["overlapping_reporters"],
+                                "caveats": [
+                                    "overlapping_reporters"
+                                ],
                                 "available": false
                             }
                         ],
@@ -522,8 +530,12 @@
                     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
                     "identity_version": 2,
                     "roles": {
-                        "provider": ["country/USA"],
-                        "recipient": ["country/KEN"]
+                        "provider": [
+                            "country/USA"
+                        ],
+                        "recipient": [
+                            "country/KEN"
+                        ]
                     },
                     "shape": {
                         "measure": "amount",
@@ -838,7 +850,9 @@
                                 "available": true,
                                 "edit": {
                                     "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
-                                    "options": ["sector:120+130"]
+                                    "options": [
+                                        "sector:120+130"
+                                    ]
                                 }
                             },
                             {
@@ -850,7 +864,9 @@
                                 "available": true,
                                 "edit": {
                                     "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
-                                    "options": ["sector:130"]
+                                    "options": [
+                                        "sector:130"
+                                    ]
                                 }
                             },
                             {
@@ -907,7 +923,9 @@
                                 "available": true,
                                 "edit": {
                                     "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
-                                    "options": ["provider:inclusive"]
+                                    "options": [
+                                        "provider:inclusive"
+                                    ]
                                 }
                             },
                             {
@@ -952,7 +970,9 @@
                                 "node": "dataset/InternationalAidTransparencyInitiative",
                                 "active": false,
                                 "reason": "no_data",
-                                "caveats": ["overlapping_reporters"],
+                                "caveats": [
+                                    "overlapping_reporters"
+                                ],
                                 "available": false
                             }
                         ],
@@ -1029,8 +1049,12 @@
                     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
                     "identity_version": 2,
                     "roles": {
-                        "provider": ["country/USA"],
-                        "recipient": ["country/KEN"]
+                        "provider": [
+                            "country/USA"
+                        ],
+                        "recipient": [
+                            "country/KEN"
+                        ]
                     },
                     "shape": {
                         "measure": "amount",
@@ -1318,7 +1342,9 @@
                                 "available": true,
                                 "edit": {
                                     "base": "spec_7adf21a16dc646fb238e25a3c9d0c952",
-                                    "options": ["provider:inclusive"]
+                                    "options": [
+                                        "provider:inclusive"
+                                    ]
                                 }
                             },
                             {
@@ -1363,7 +1389,9 @@
                                 "node": "dataset/InternationalAidTransparencyInitiative",
                                 "active": false,
                                 "reason": "no_data",
-                                "caveats": ["overlapping_reporters"],
+                                "caveats": [
+                                    "overlapping_reporters"
+                                ],
                                 "available": false
                             }
                         ],
@@ -1399,7 +1427,9 @@
                             "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
                             "set": {
                                 "roles": {
-                                    "provider": ["country/USA"]
+                                    "provider": [
+                                        "country/USA"
+                                    ]
                                 }
                             }
                         }
@@ -1408,7 +1438,9 @@
                 "partial": false,
                 "clear": {
                     "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
-                    "clear": ["roles.provider"]
+                    "clear": [
+                        "roles.provider"
+                    ]
                 }
             }
         },
@@ -1419,7 +1451,9 @@
                 "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
                 "set": {
                     "roles": {
-                        "provider": ["country/USA"]
+                        "provider": [
+                            "country/USA"
+                        ]
                     }
                 }
             },
@@ -1431,8 +1465,12 @@
                     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
                     "identity_version": 2,
                     "roles": {
-                        "provider": ["country/USA"],
-                        "recipient": ["country/KEN"]
+                        "provider": [
+                            "country/USA"
+                        ],
+                        "recipient": [
+                            "country/KEN"
+                        ]
                     },
                     "shape": {
                         "measure": "amount",
