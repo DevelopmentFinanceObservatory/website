@@ -1,0 +1,61 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "candidates": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_8a3387c84b81fb367ff67292a6274924",
+            "id": "spec_8a3387c84b81fb367ff67292a6274924"
+          },
+          "sentence": "Kenya's percent of nominal GDP spent on education, 1971 to 2024. World Development Indicators."
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_c49e250c68de88b0828381c5529d33fc",
+            "id": "spec_c49e250c68de88b0828381c5529d33fc"
+          },
+          "sentence": "Kenya's percent of total government expenditure on education, 1982 to 2025. World Development Indicators."
+        }
+      ],
+      "candidates_total": 2,
+      "index": 0,
+      "question": "government education spending",
+      "sentence": "2 readings. Kenya's percent of nominal GDP spent on education. World Development Indicators · 1971 to 2024. Kenya's percent of total government expenditure on education. World Development Indicators · 1982 to 2025.",
+      "status": "candidates",
+      "tokens": [
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "2 readings. Kenya's percent of nominal GDP spent on education."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " World Development Indicators · 1971 to 2024."
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " Kenya's percent of total government expenditure on education."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " World Development Indicators · 1982 to 2025."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "observations_omitted",
+          "detail": "Observations were not fetched for this candidates part; resubmit a chosen candidate with include_observations to retrieve them.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "government education spending Kenya",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "2 readings. Kenya's percent of nominal GDP spent on education. World Development Indicators · 1971 to 2024. Kenya's percent of total government expenditure on education. World Development Indicators · 1982 to 2025.",
+  "status": "candidates"
+}

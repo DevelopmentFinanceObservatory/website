@@ -1,0 +1,108 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_c1dec554843efb3e7b51d23ed9edd644",
+            "id": "spec_c1dec554843efb3e7b51d23ed9edd644"
+          },
+          "label": "Rate of Population Growth",
+          "reason": "Demographics",
+          "relation": "related"
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_fad6bc0156bb9e2474c4bf216c8803c9",
+            "id": "spec_fad6bc0156bb9e2474c4bf216c8803c9"
+          },
+          "label": "Life Expectancy",
+          "reason": "Demographics",
+          "relation": "related"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2020,
+        "rows": 1,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2020
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_169304e0963fceebb643825ae25a745c",
+        "id": "spec_169304e0963fceebb643825ae25a745c"
+      },
+      "index": 0,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+      },
+      "members": {
+        "count": 1,
+        "exact": false
+      },
+      "question": "population",
+      "sentence": "Kenya's total population in 2020. World Development Indicators.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Kenya"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "total population"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "in 2020"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "kind": "source",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ]
+    }
+  ],
+  "question": "Population of Kenya in 2020",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Kenya's total population in 2020. World Development Indicators.",
+  "status": "definite"
+}

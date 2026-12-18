@@ -61,7 +61,7 @@ export const definiteExplainOperation: unknown = {
       "operations": [explain],
       "status": "definite",
       "spec": populationAt(
-        "spec_explain_ethiopia_2023",
+        "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
         { dcid: "country/ETH", label: "Ethiopia" },
         2023
       )
@@ -88,7 +88,7 @@ export const definiteExplainEdited: unknown = {
       "operations": [explain],
       "status": "definite",
       "spec": populationAt(
-        "spec_explain_kenya_2022",
+        "spec_5b64672651da42cf4fd87664c7723c59",
         { dcid: "country/KEN", label: "Kenya" },
         2022
       )

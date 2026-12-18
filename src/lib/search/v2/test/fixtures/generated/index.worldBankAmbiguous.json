@@ -1,0 +1,65 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "index": 0,
+      "question": "ODA",
+      "refusal": {
+        "action": "fix",
+        "alternatives": [
+          {
+            "ask": {
+              "parts": [
+                {
+                  "entities": [
+                    {
+                      "node": "InternationalBankForReconstructionAndDevelopment",
+                      "role": "provider",
+                      "text": "World Bank"
+                    }
+                  ],
+                  "text": "ODA"
+                }
+              ]
+            },
+            "label": "International Bank for Reconstruction and Development",
+            "relation": "edit"
+          },
+          {
+            "ask": {
+              "parts": [
+                {
+                  "entities": [
+                    {
+                      "node": "InternationalDevelopmentAssociation",
+                      "role": "provider",
+                      "text": "World Bank"
+                    }
+                  ],
+                  "text": "ODA"
+                }
+              ]
+            },
+            "label": "International Development Association",
+            "relation": "edit"
+          }
+        ],
+        "code": "entity_ambiguous",
+        "detail": "No other dataset serves this."
+      },
+      "sentence": "\"World Bank\" matches more than one entity: \"International Bank for Reconstruction and Development\" and \"International Development Association\". Be more specific.",
+      "status": "no_data",
+      "tokens": [
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "\"World Bank\" matches more than one entity: \"International Bank for Reconstruction and Development\" and \"International Development Association\". Be more specific."
+        }
+      ]
+    }
+  ],
+  "question": "ODA from the World Bank",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "\"World Bank\" matches more than one entity: \"International Bank for Reconstruction and Development\" and \"International Development Association\". Be more specific.",
+  "status": "no_data"
+}

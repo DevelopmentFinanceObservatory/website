@@ -1,0 +1,192 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_568dff1ca9ae430b2601b216427a7ea0",
+            "id": "spec_568dff1ca9ae430b2601b216427a7ea0"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 1284,
+          "rows_exact": false
+        },
+        {
+          "about": "financial obligation, amount, nominal, commitment",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_e73a1db69d0986c9074ca962f1130432",
+            "id": "spec_e73a1db69d0986c9074ca962f1130432"
+          },
+          "label": "commitments",
+          "relation": "measure",
+          "rows": 1172,
+          "rows_exact": false
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1976,
+        "places": 1,
+        "rows": 1284,
+        "rows_exact": false,
+        "series": 279,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_f642ff57e45a2da29e244edf5a53b8e7",
+        "id": "spec_f642ff57e45a2da29e244edf5a53b8e7"
+      },
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 279,
+        "digest": "a7115fa9b30afef48979db31549005a0cd84c73758f339a615ef3ff98aa37930",
+        "exact": true
+      },
+      "open_axes": [
+        {
+          "axis": "crsCooperationModality",
+          "distinct": 21,
+          "unstated": 422,
+          "values": [
+            {
+              "count": 749,
+              "value": "CRSCooperationModalityC01"
+            },
+            {
+              "count": 316,
+              "value": "CRSCooperationModalityA02"
+            }
+          ]
+        },
+        {
+          "axis": "crsPurpose",
+          "distinct": 235,
+          "unstated": 0,
+          "values": [
+            {
+              "count": 36,
+              "value": "CRSPurposeCode99810"
+            },
+            {
+              "count": 34,
+              "value": "CRSPurposeCode23210"
+            }
+          ]
+        },
+        {
+          "axis": "crsTypeOfFinance",
+          "distinct": 27,
+          "unstated": 0,
+          "values": [
+            {
+              "count": 2570,
+              "value": "CRSTypeOfFinance110"
+            },
+            {
+              "count": 611,
+              "value": "CRSTypeOfFinance421"
+            }
+          ]
+        }
+      ],
+      "question": "aid",
+      "sentence": "Germany's gross ODA disbursements to Guatemala, 1976 to 2024. Constant 2024 euros · OECD Creditor Reporting System (CRS).",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "Germany's "
+        },
+        {
+          "kind": "measure",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "gross ODA disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/GTM",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Guatemala"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1976 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Constant 2024 euros"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "OECD Creditor Reporting System (CRS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "observations_series_truncated",
+          "detail": "showing 20 of 279 confirmed series (a stable, identity-ordered selection, not ranked by value); the rest are not shown.",
+          "params": {
+            "shown": 20,
+            "total": 279
+          },
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "aid",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Germany's gross ODA disbursements to Guatemala, 1976 to 2024. Constant 2024 euros · OECD Creditor Reporting System (CRS).",
+  "status": "definite"
+}

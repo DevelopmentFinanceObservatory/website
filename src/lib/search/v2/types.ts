@@ -1,0 +1,450 @@
+/**
+ * The v2 answer on the wire: route 4's request and answer
+ * (`POST /v2/search/resolve`), its five stream events, and route 7's option
+ * page (`GET /v2/datasets/{id}/options`). Mirrored by hand from dfo-apis's
+ * v2 contract (`src/dfo_apis/v2/openapi.json`), with the contract's schema
+ * names and member names. test/fixtures.test.ts checks every member set and
+ * value set here against the contract, and test/fixtureTypes.ts checks the
+ * generated v2 fixtures against these types.
+ *
+ * A response omits a member that has no value, so every optional member is
+ * absent, never null, unless the contract allows null.
+ *
+ * No runtime code, so `node --test` imports it directly.
+ */
+
+/** A graph node id (dcid). */
+export type NodeId = string;
+
+/** A release id: 64 lowercase hex digits. */
+export type ReleaseId = string;
+
+/** A dataset id: `spec_` and 32 lowercase hex digits. */
+export type SpecId = string;
+
+/** A dataset id where an old id is accepted: a SpecId, or `ops_` and 32
+ *  lowercase hex digits. */
+export type DatasetOrOldId = string;
+
+/** What a caller does about a refusal or a problem. */
+export type Action = 'retry' | 'fix' | 'stop';
+
+export type DatasetRef = {
+    id: SpecId;
+    href?: string;
+};
+
+export type LabelledNode = {
+    id: NodeId;
+    label: string;
+};
+
+export type Licence = {
+    label: string;
+    url: string;
+};
+
+export type Warning = {
+    code: string;
+    severity: 'info' | 'warn' | 'degraded';
+    detail?: string;
+    /** `{ members: LabelledNode[] }` for members_left_out,
+     *  group_total_differs, unit_per_series, sums_components and
+     *  splices_components. */
+    params?: Record<string, unknown>;
+};
+
+/** A follow-up request, ready to send as given. */
+export type NextRequest = {
+    tool?: 'search' | 'refine' | 'get_data' | 'run_steps' | 'chart' | 'describe' | 'get_skill';
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+    href: string;
+    body?: Record<string, unknown>;
+};
+
+/** The Studio offer, present when the request set `route: true`. */
+export type Route = {
+    mode: 'auto' | 'offer';
+    probability: number;
+};
+
+/** One piece of a part's sentence. `kind` and `origin` are open strings. */
+export type Token = {
+    kind?: string;
+    text?: string;
+    node?: NodeId;
+    origin?: string;
+    about?: string;
+    segment?: unknown;
+};
+
+/** An operation the question asked for. */
+export type AnswerStep = {
+    verb?: string;
+    phrase?: string;
+    over?: unknown;
+    period?: unknown;
+};
+
+export type DefinitionShape =
+    { measure: NodeId; slots?: Record<string, string | null> } | { variable: NodeId };
+
+export type DefinitionRoles = {
+    provider?: NodeId[];
+    recipient?: NodeId[];
+    place?: NodeId[];
+};
+
+export type DefinitionWindow = {
+    kind: 'all' | 'latest' | 'range';
+    from?: number | null;
+    to?: number | null;
+    include?: unknown[];
+};
+
+export type DefinitionUnit = {
+    currency?: string;
+    prices?: 'current' | 'constant';
+    base_year?: number;
+};
+
+export type PartyTotals = 'kept' | 'left_out';
+
+/** The members of a definition an edit sets. */
+export type DefinitionSet = {
+    shape?: DefinitionShape;
+    roles?: DefinitionRoles;
+    open_roles?: string[];
+    window?: DefinitionWindow;
+    unit?: DefinitionUnit;
+    facets?: Record<string, string | null>;
+    party_totals?: PartyTotals;
+};
+
+/** An edit of a dataset (route 5's body): `set`, `clear` or both. `clear`
+ *  names members as `roles.<role>`, `open_roles.<role>` or
+ *  `facets.<facet>`. */
+export type Edit = {
+    base: DatasetOrOldId;
+    set?: DefinitionSet;
+    clear?: string[];
+};
+
+export type Assumption = {
+    code: string;
+    about?: string;
+    /** A LabelledNode[] for `expanded_to_children`. */
+    value?: unknown;
+    detail?: string;
+    edit?: Edit;
+};
+
+export type Departure = {
+    code: string;
+    about?: string;
+    asked?: unknown;
+    served?: unknown;
+    detail?: string;
+    edit?: Edit;
+};
+
+export type Coverage = {
+    places?: number;
+    from?: number | null;
+    to?: number | null;
+    series?: number;
+    rows?: number;
+    rows_exact?: boolean;
+    held_back?: string[];
+    gaps_known?: boolean;
+};
+
+export type Members = {
+    count?: number;
+    items?: LabelledNode[];
+    exact?: boolean;
+    digest?: string;
+};
+
+/** A part's first value, shown before any data is read. */
+export type PartPreview = {
+    label?: string;
+    period?: string;
+    value?: number | null;
+    unit?: string;
+};
+
+export type OpenAxisValue = {
+    value: string;
+    count: number;
+};
+
+export type OpenAxis = {
+    axis: string;
+    values: OpenAxisValue[];
+    distinct: number;
+    unstated: number;
+};
+
+export type Candidate = {
+    dataset: DatasetRef;
+    sentence?: string;
+    reason?: string;
+    assumptions?: Assumption[];
+    warnings?: Warning[];
+};
+
+export type AlternativeMeasure = {
+    relation: 'measure';
+    label: string;
+    axis?: string;
+    about?: string;
+    dataset: DatasetRef;
+    rows?: number;
+    rows_exact?: boolean;
+};
+
+export type AlternativeRelated = {
+    relation: 'related';
+    label: string;
+    reason?: string;
+    about?: string;
+    dataset: DatasetRef;
+};
+
+export type AlternativeNearest = {
+    relation: 'nearest';
+    label: string;
+    sentence?: string;
+    axis?: string;
+    dataset: DatasetRef;
+};
+
+export type AlternativeAlternate = {
+    relation: 'alternate';
+    label: string;
+    sentence?: string;
+    reason?: string;
+    dataset: DatasetRef;
+};
+
+export type AlternativeScope = {
+    relation: 'scope';
+    axis: string;
+    label: string;
+    node?: NodeId;
+    active?: boolean;
+    available?: boolean;
+    reason?: string;
+    about?: string;
+    caveats?: string[];
+    edit?: Edit;
+};
+
+/** An offered change: `edit` (route 5), `ask` (route 4) or both. */
+export type AlternativeEdit = {
+    relation: 'edit';
+    label: string;
+    node?: NodeId;
+    edit?: Edit;
+    ask?: AnswerRequest;
+};
+
+export type Alternative =
+    | AlternativeMeasure
+    | AlternativeRelated
+    | AlternativeNearest
+    | AlternativeAlternate
+    | AlternativeScope
+    | AlternativeEdit;
+
+/** The relation an alternative has to its part. */
+export type AlternativeRelation = Alternative['relation'];
+
+export type Refusal = {
+    code: string;
+    action: Action;
+    detail?: string;
+    pointer?: string;
+    retry_after?: number;
+    alternatives?: Alternative[];
+    next?: NextRequest[];
+};
+
+/** The members every part kind may hold. */
+type PartBase = {
+    index: number;
+    question?: string;
+    sentence?: string;
+    tokens?: Token[];
+    steps?: AnswerStep[];
+    assumptions?: Assumption[];
+    departures?: Departure[];
+    coverage?: Coverage;
+    members?: Members;
+    preview?: PartPreview;
+    warnings?: Warning[];
+    partial?: boolean;
+    /** The set a text edit applied, with its base. */
+    edit?: Edit;
+    alternatives?: Alternative[];
+    alternatives_truncated?: boolean;
+};
+
+export type PartDefinite = PartBase & {
+    status: 'definite';
+    dataset: DatasetRef;
+    sentence: string;
+    open_axes?: OpenAxis[];
+    licence?: Licence;
+};
+
+/** Several datasets read the part; `question` or `sentence` is present. */
+export type PartCandidates = PartBase & {
+    status: 'candidates';
+    candidates: Candidate[];
+    candidates_total?: number;
+};
+
+export type PartNoData = PartBase & {
+    status: 'no_data';
+    refusal: Refusal;
+    sentence: string;
+    tokens: Token[];
+};
+
+export type PartUnsupported = PartBase & {
+    status: 'unsupported';
+    refusal: Refusal;
+};
+
+export type Part = PartDefinite | PartCandidates | PartNoData | PartUnsupported;
+
+export type PartStatus = Part['status'];
+
+export type AnswerStatus =
+    'definite' | 'candidates' | 'no_data' | 'unsupported' | 'mixed' | 'declined';
+
+/** Route 4's answer, buffered, or as the stream's `result` event. A
+ *  declined answer has `refusal`. */
+export type Answer = {
+    release: ReleaseId;
+    question: string;
+    status: AnswerStatus;
+    sentence?: string;
+    parts: Part[];
+    refusal?: Refusal;
+    warnings?: Warning[];
+    guides?: string[];
+    next?: NextRequest[];
+    /** The UTC day the answer was read against, `YYYY-MM-DD`. */
+    as_of?: string;
+    route?: Route;
+};
+
+/** An entity a parts body names: by text, with a node or a name to look
+ *  up (not both). */
+export type AnswerEntityRequest = {
+    text: string;
+    node?: NodeId;
+    name?: string;
+    role?: 'provider' | 'recipient' | 'place' | 'creditor' | 'debtor';
+    members?: boolean;
+};
+
+/** A source a parts body names, by text or node. */
+export type AnswerSourceRequest = {
+    text?: string;
+    node?: NodeId;
+    exclude?: boolean;
+};
+
+export type AnswerPartRequest = {
+    text: string;
+    separate?: boolean;
+    open_roles?: string[];
+    entities?: AnswerEntityRequest[];
+    time?: string;
+    unit?: string;
+    sources?: AnswerSourceRequest[];
+    code?: string;
+    steps?: AnswerStep[];
+};
+
+/** A question; only this body takes `route`. */
+export type AnswerQuestionRequest = {
+    question: string;
+    route?: boolean;
+    skip_cache?: boolean;
+};
+
+export type AnswerPartsRequest = {
+    parts: AnswerPartRequest[];
+    skip_cache?: boolean;
+};
+
+/** A dataset alone (its described part) or with a text edit. */
+export type AnswerBaseRequest = {
+    base: DatasetOrOldId;
+    text?: string;
+    skip_cache?: boolean;
+};
+
+/** Route 4's request body. */
+export type AnswerRequest = AnswerQuestionRequest | AnswerPartsRequest | AnswerBaseRequest;
+
+/** An RFC 9457 problem, as a non-2xx body or the stream's `error` event. */
+export type Problem = {
+    type?: string;
+    title?: string;
+    status?: number;
+    detail?: string;
+    code: string;
+    action: Action;
+    retry_after?: number;
+    cause?: string;
+    pointer?: string;
+    alternatives?: Alternative[];
+    next?: NextRequest[];
+    current?: string;
+    trace_id?: string;
+};
+
+/** The stream's `accepted` event. */
+export type SseAccepted = {
+    release?: ReleaseId;
+    trace_id?: string;
+};
+
+/** The stream's `interpretation` event: every part's question, and the
+ *  Studio offer when the request set `route: true`. */
+export type SseInterpretation = {
+    parts: { index: number; question: string }[];
+    route?: Route;
+};
+
+/** Route 4's stream: each event's name and its data. */
+export type AnswerEvent =
+    | { event: 'accepted'; data: SseAccepted }
+    | { event: 'interpretation'; data: SseInterpretation }
+    | { event: 'part'; data: Part }
+    | { event: 'result'; data: Answer }
+    | { event: 'error'; data: Problem };
+
+export type AnswerEventName = AnswerEvent['event'];
+
+/** One option of a dataset's role (route 7). */
+export type OptionItem = {
+    id: string;
+    label: string;
+    coverage?: { from?: number; to?: number };
+    rows?: number;
+    rows_exact?: boolean;
+    parent?: NodeId;
+};
+
+/** A page of route 7's options; `next_page_token` names the next page. */
+export type OptionPage = {
+    items: OptionItem[];
+    next_page_token?: string;
+};

@@ -1,0 +1,342 @@
+{
+  "as_of": "2026-12-14",
+  "catalogue_build": "20261012T084113Z-21663d22",
+  "consumer": "website",
+  "counts": {
+    "valid": 41
+  },
+  "format": 1,
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "route_auto": 0.6,
+  "route_offer": 0.3,
+  "rows": [
+    {
+      "pointer": "/broadTruncated",
+      "source": "src/lib/search/test/fixtures/broad-truncated.ts",
+      "source_sha256": "fed937537b9f86ca94006970030ed964e8b8fd377f99148ec4393d38c527697d",
+      "status": "valid",
+      "v1_sha256": "b608ffe1a2f2e2d12fb5dd5bd84a2c616148f4489ebf370fb579b03ac084142a",
+      "v2": "broad-truncated.broadTruncated.json"
+    },
+    {
+      "pointer": "/catalogueKenya",
+      "source": "src/lib/search/test/fixtures/catalogue-kenya.ts",
+      "source_sha256": "7b7f7675b50d6b0d6dae9461408b24cda571282688d79f7aae8830934564700a",
+      "status": "valid",
+      "v1_sha256": "e084f2a3c36c3cb2ef3da7c2abc177800a8bbe2944d85eee3da49162d0a1e9b2",
+      "v2": "catalogue-kenya.catalogueKenya.json"
+    },
+    {
+      "pointer": "/crsHierarchicalPurpose",
+      "source": "src/lib/search/test/fixtures/crs-hierarchical-purpose.ts",
+      "source_sha256": "1e93ddaf8884c1e3e2ce1aa5537943e9809f1f4bff30d0f3a64462c47b3f2574",
+      "status": "valid",
+      "v1_sha256": "ed56b0c31fa249bfda3a478d71c992fb1b08b107d39abf75c96431d8e8a1412a",
+      "v2": "crs-hierarchical-purpose.crsHierarchicalPurpose.json"
+    },
+    {
+      "pointer": "/declinedOutOfScope",
+      "source": "src/lib/search/test/fixtures/declined-out-of-scope.ts",
+      "source_sha256": "a8d5b7fa4b00fb49846a48207ddba2c60564cd0b59c3cde8de6867fef8cd2995",
+      "status": "valid",
+      "v1_sha256": "f7345f7469a5b61bfc037b00fe9da09739a228c17275f96af82870260ee1a407",
+      "v2": "declined-out-of-scope.declinedOutOfScope.json"
+    },
+    {
+      "pointer": "/definiteExplainEdited",
+      "source": "src/lib/search/test/fixtures/definite-explain-operation.ts",
+      "source_sha256": "aaf1c8b76dc53023fd662cc852043de805ecfb51811d0d16e1337e4de6e24407",
+      "status": "valid",
+      "v1_sha256": "95e0a8db6b5dd4504bc3772c02c60c270c348835d5c8a7b7226e07b7d4a80c77",
+      "v2": "definite-explain-operation.definiteExplainEdited.json"
+    },
+    {
+      "pointer": "/definiteExplainOperation",
+      "source": "src/lib/search/test/fixtures/definite-explain-operation.ts",
+      "source_sha256": "aaf1c8b76dc53023fd662cc852043de805ecfb51811d0d16e1337e4de6e24407",
+      "status": "valid",
+      "v1_sha256": "48866fa86d342c0992542b7be15ce419ffd2247c38ed088965a4cd874620c5bc",
+      "v2": "definite-explain-operation.definiteExplainOperation.json"
+    },
+    {
+      "pointer": "/definiteRankOperation",
+      "source": "src/lib/search/test/fixtures/definite-rank-operation.ts",
+      "source_sha256": "0761554431e9135c3fb80aa11381f388517bda484f547db92928718b2c6a74b5",
+      "status": "valid",
+      "v1_sha256": "68a147b1e43da62222f0200e324adb7e7d80e5d2abfb731815c246b06de11aa3",
+      "v2": "definite-rank-operation.definiteRankOperation.json"
+    },
+    {
+      "pointer": "/definiteSingle",
+      "source": "src/lib/search/test/fixtures/definite-single.ts",
+      "source_sha256": "d1af262e4abb76c8e122bfd9cea4ef597166ccc5059d6bb13fd164d786d4ac55",
+      "status": "valid",
+      "v1_sha256": "1d1789719b4f13099677219adaa58de8a4a9ed07b64a202919ec6674a1d8c978",
+      "v2": "definite-single.definiteSingle.json"
+    },
+    {
+      "pointer": "/entityAmbiguous",
+      "source": "src/lib/search/test/fixtures/entity-ambiguous.ts",
+      "source_sha256": "97321578c1d3a4685ef8b3b30b633543e197a79acb9e205bd37adf5d1182d732",
+      "status": "valid",
+      "v1_sha256": "5ab4d6facefcd3b8392438978358021b04d672ad2a8008c177b833c8844c9e06",
+      "v2": "entity-ambiguous.entityAmbiguous.json"
+    },
+    {
+      "pointer": "/broadTruncated",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "b608ffe1a2f2e2d12fb5dd5bd84a2c616148f4489ebf370fb579b03ac084142a",
+      "v2": "index.broadTruncated.json"
+    },
+    {
+      "pointer": "/catalogueKenya",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "e084f2a3c36c3cb2ef3da7c2abc177800a8bbe2944d85eee3da49162d0a1e9b2",
+      "v2": "index.catalogueKenya.json"
+    },
+    {
+      "pointer": "/crsHierarchicalPurpose",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "ed56b0c31fa249bfda3a478d71c992fb1b08b107d39abf75c96431d8e8a1412a",
+      "v2": "index.crsHierarchicalPurpose.json"
+    },
+    {
+      "pointer": "/declinedOutOfScope",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "f7345f7469a5b61bfc037b00fe9da09739a228c17275f96af82870260ee1a407",
+      "v2": "index.declinedOutOfScope.json"
+    },
+    {
+      "pointer": "/definiteExplainEdited",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "95e0a8db6b5dd4504bc3772c02c60c270c348835d5c8a7b7226e07b7d4a80c77",
+      "v2": "index.definiteExplainEdited.json"
+    },
+    {
+      "pointer": "/definiteExplainOperation",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "48866fa86d342c0992542b7be15ce419ffd2247c38ed088965a4cd874620c5bc",
+      "v2": "index.definiteExplainOperation.json"
+    },
+    {
+      "pointer": "/definiteRankOperation",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "68a147b1e43da62222f0200e324adb7e7d80e5d2abfb731815c246b06de11aa3",
+      "v2": "index.definiteRankOperation.json"
+    },
+    {
+      "pointer": "/definiteSingle",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "1d1789719b4f13099677219adaa58de8a4a9ed07b64a202919ec6674a1d8c978",
+      "v2": "index.definiteSingle.json"
+    },
+    {
+      "pointer": "/entityAmbiguous",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "5ab4d6facefcd3b8392438978358021b04d672ad2a8008c177b833c8844c9e06",
+      "v2": "index.entityAmbiguous.json"
+    },
+    {
+      "pointer": "/methodBound",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "e66f696cf95127629c19d413e5db2aa0953db33c432aadbe0604808708668848",
+      "v2": "index.methodBound.json"
+    },
+    {
+      "pointer": "/methodUnbound",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "de68365af62610dc79b85cfb1eee943456e42880b9a9e5ac9613f96998b5d220",
+      "v2": "index.methodUnbound.json"
+    },
+    {
+      "pointer": "/multiCandidate",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "4121b8c0f1e193bc7fa33eac2fe9719f1749791ff6d4323758423a447334f561",
+      "v2": "index.multiCandidate.json"
+    },
+    {
+      "pointer": "/regionGroup",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "2d2a3ca93828d3712889deed71b5ebdf6199240583af2bd0667de0f622fc2343",
+      "v2": "index.regionGroup.json"
+    },
+    {
+      "pointer": "/twoPartAmbiguous",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "18324de9732b3a7fe702b535344477cf4313f5e53f8550e9083faa03b7573659",
+      "v2": "index.twoPartAmbiguous.json"
+    },
+    {
+      "pointer": "/worldBankAmbiguous",
+      "source": "src/lib/search/test/fixtures/index.ts",
+      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "status": "valid",
+      "v1_sha256": "316a57123a2ad687aa04d9c87b2707acee4990f38b8a6b141cfd569be5327e3a",
+      "v2": "index.worldBankAmbiguous.json"
+    },
+    {
+      "pointer": "/methodBound",
+      "source": "src/lib/search/test/fixtures/method-bound.ts",
+      "source_sha256": "fe14c64f0a7270f9980bfe480c74168bc6835ed9587dd652d0fd37247b287401",
+      "status": "valid",
+      "v1_sha256": "e66f696cf95127629c19d413e5db2aa0953db33c432aadbe0604808708668848",
+      "v2": "method-bound.methodBound.json"
+    },
+    {
+      "pointer": "/methodUnbound",
+      "source": "src/lib/search/test/fixtures/method-unbound.ts",
+      "source_sha256": "753d0457bcffcfdbdce21effe1d40f546d89a89dbc18a1bd0e6965b918a5a716",
+      "status": "valid",
+      "v1_sha256": "de68365af62610dc79b85cfb1eee943456e42880b9a9e5ac9613f96998b5d220",
+      "v2": "method-unbound.methodUnbound.json"
+    },
+    {
+      "pointer": "/multiCandidate",
+      "source": "src/lib/search/test/fixtures/multi-candidate.ts",
+      "source_sha256": "efbaa35dc02200f904a58f8ec52ccd3a4946ad7da5be937005f2121934b18afe",
+      "status": "valid",
+      "v1_sha256": "4121b8c0f1e193bc7fa33eac2fe9719f1749791ff6d4323758423a447334f561",
+      "v2": "multi-candidate.multiCandidate.json"
+    },
+    {
+      "pointer": "/regionGroup",
+      "source": "src/lib/search/test/fixtures/region-group.ts",
+      "source_sha256": "f1088263f81f60c0053bbe53af9fb1e051c6f0fd317aaa1c2c97315c27b6760b",
+      "status": "valid",
+      "v1_sha256": "2d2a3ca93828d3712889deed71b5ebdf6199240583af2bd0667de0f622fc2343",
+      "v2": "region-group.regionGroup.json"
+    },
+    {
+      "pointer": "/servedAid",
+      "source": "src/lib/search/test/fixtures/served-options.ts",
+      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "status": "valid",
+      "v1_sha256": "7f3a03ab0c5d183f81c190eff597d25e18747150d3e0f34ddc43a9731af392ae",
+      "v2": "served-options.servedAid.json"
+    },
+    {
+      "pointer": "/servedAidSector",
+      "source": "src/lib/search/test/fixtures/served-options.ts",
+      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "status": "valid",
+      "v1_sha256": "ce740afec0420cf35667927a43966d26bb464974ffb81bb027090c6da59d68f8",
+      "v2": "served-options.servedAidSector.json"
+    },
+    {
+      "pointer": "/servedDebt",
+      "source": "src/lib/search/test/fixtures/served-options.ts",
+      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "status": "valid",
+      "v1_sha256": "80f1ab1a5cc081745e9b4c650a2f165f2d4071a0491d41502ee6ee82fcb9af89",
+      "v2": "served-options.servedDebt.json"
+    },
+    {
+      "pointer": "/servedGdp",
+      "source": "src/lib/search/test/fixtures/served-options.ts",
+      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "status": "valid",
+      "v1_sha256": "999267810da1c15b44329d439cad99857c6cf0c584655734bf7eedb32fad5e69",
+      "v2": "served-options.servedGdp.json"
+    },
+    {
+      "pointer": "/servedHealth",
+      "source": "src/lib/search/test/fixtures/served-options.ts",
+      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "status": "valid",
+      "v1_sha256": "d6ce161e03c8a1c23340da45afa63bdf47acafa3912f719b4670dbda79ba66cf",
+      "v2": "served-options.servedHealth.json"
+    },
+    {
+      "pointer": "/servedMulti",
+      "source": "src/lib/search/test/fixtures/served-options.ts",
+      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "status": "valid",
+      "v1_sha256": "9145c01c35fd79368ef5476c3bd7b15c43786e14299cdaa74a7f5c978700dfa6",
+      "v2": "served-options.servedMulti.json"
+    },
+    {
+      "pointer": "/twoPartAmbiguous",
+      "source": "src/lib/search/test/fixtures/two-part-ambiguous.ts",
+      "source_sha256": "67f6cdfe1b127555f60d576674cd3e2b2921ca60fe81f52d758535fe27200ee2",
+      "status": "valid",
+      "v1_sha256": "18324de9732b3a7fe702b535344477cf4313f5e53f8550e9083faa03b7573659",
+      "v2": "two-part-ambiguous.twoPartAmbiguous.json"
+    },
+    {
+      "pointer": "/unitAid",
+      "source": "src/lib/search/test/fixtures/unit-conversion.ts",
+      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "status": "valid",
+      "v1_sha256": "c8f8b6227412d37556b81944d2a5a91e795d03ce8e6f0ffad601042573ac8149",
+      "v2": "unit-conversion.unitAid.json"
+    },
+    {
+      "pointer": "/unitAidEuroConstant",
+      "source": "src/lib/search/test/fixtures/unit-conversion.ts",
+      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "status": "valid",
+      "v1_sha256": "eba98e42f72711afb35deb1f5ddca3f88c22d533914ae6d996f52b266f8925ef",
+      "v2": "unit-conversion.unitAidEuroConstant.json"
+    },
+    {
+      "pointer": "/unitAidLoans",
+      "source": "src/lib/search/test/fixtures/unit-conversion.ts",
+      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "status": "valid",
+      "v1_sha256": "310ea4150baa4391d040c3f40438f0bb6827c1fa27fb8ae6a141f834a1aa3d65",
+      "v2": "unit-conversion.unitAidLoans.json"
+    },
+    {
+      "pointer": "/unitDebt",
+      "source": "src/lib/search/test/fixtures/unit-conversion.ts",
+      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "status": "valid",
+      "v1_sha256": "cb467f1e422cb712eaa397318123262a6668fb258c81896d8ef81e321d10513b",
+      "v2": "unit-conversion.unitDebt.json"
+    },
+    {
+      "pointer": "/unitHealth",
+      "source": "src/lib/search/test/fixtures/unit-conversion.ts",
+      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "status": "valid",
+      "v1_sha256": "cbfa407ccb107812aeaeb5249b25855bc071f78d29dcc3ab823860ccb805eea0",
+      "v2": "unit-conversion.unitHealth.json"
+    },
+    {
+      "pointer": "/worldBankAmbiguous",
+      "source": "src/lib/search/test/fixtures/world-bank-ambiguous.ts",
+      "source_sha256": "0851cf645383a1a7363c44d9b98773907f0ddf2663f2330d714a0d24647e05dd",
+      "status": "valid",
+      "v1_sha256": "316a57123a2ad687aa04d9c87b2707acee4990f38b8a6b141cfd569be5327e3a",
+      "v2": "world-bank-ambiguous.worldBankAmbiguous.json"
+    }
+  ]
+}
