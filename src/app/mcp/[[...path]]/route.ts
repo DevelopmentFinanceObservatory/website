@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 
 import { requestCaller } from '@/lib/proxy/caller';
+import { mcpAssetPath } from '@/lib/proxy/mcpAssets';
 import { forward, forwardAsset, STUDIO_API_BASE } from '@/lib/proxy/forward';
 
 // dfo-ai's combined MCP server (`/mcp/` on the harness), mirrored at the
@@ -17,26 +18,18 @@ import { forward, forwardAsset, STUDIO_API_BASE } from '@/lib/proxy/forward';
 // The caller is named in x-dfo-caller (src/lib/proxy/caller). Each address is
 // rate-limited (surface 'mcp' in src/lib/proxy/rateLimit).
 //
-// The exception is the theme stylesheet presentation-mcp's views load,
-// `/mcp/presentation/theme-<hash>.css`, which is fetched from the same path on
-// the harness, public, with its own cache headers and no limit.
+// The exception is the static files presentation-mcp's views load
+// (src/lib/proxy/mcpAssets): `/mcp/presentation/theme-<hash>.css`, the
+// renderer's `/mcp/presentation/prefab-<version>/<name>` and the fonts
+// `/mcp/presentation/fonts/<name>`. Each is fetched from the same path on the
+// harness, public, with its own type, cache and CORS headers and no limit.
 const MCP_TOKEN = process.env.MCP_API_TOKEN;
 
-const THEME_FILE = /^theme-[0-9a-f]{1,64}\.css$/;
-
-const themeFile = (path: string[] | undefined): string | undefined => {
-    const [dir, file, ...rest] = path ?? [];
-
-    return dir === 'presentation' && file && rest.length === 0 && THEME_FILE.test(file)
-        ? file
-        : undefined;
-};
-
 const proxy = async (req: NextRequest, { params }: { params: Promise<{ path?: string[] }> }) => {
-    const theme = req.method === 'GET' ? themeFile((await params).path) : undefined;
+    const asset = req.method === 'GET' ? mcpAssetPath((await params).path) : undefined;
 
-    if (theme) {
-        return forwardAsset(req, `${STUDIO_API_BASE}/mcp/presentation/${theme}`);
+    if (asset) {
+        return forwardAsset(req, `${STUDIO_API_BASE}/mcp/${asset}`);
     }
 
     return forward(req, {
