@@ -16,6 +16,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "rows": 65,
         "rows_exact": true,
         "series": 1,
@@ -32,8 +33,48 @@
       },
       "members": {
         "count": 38,
-        "exact": true
+        "exact": true,
+        "served": 38
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Kenya",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "GDP",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "USDollar",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        }
+      ],
       "question": "GDP",
       "sentence": "Kenya's GDP, 1960 to 2024. Current US dollars · World Development Indicators.",
       "status": "definite",
@@ -52,6 +93,7 @@
         },
         {
           "kind": "measure",
+          "node": "amount",
           "origin": "asked",
           "segment": "heading",
           "text": "GDP"

@@ -61,15 +61,26 @@ export type FileState =
     | { kind: 'absent'; name: string };
 
 /** The download a version request ends in: the version, the file served
- *  under its `name` in the facts' `files` (`bundle`, or a format), and
- *  `open`, the address the browser opens for it: the file's link on the
- *  site, or after a job the storage URL that link answered. */
+ *  under its `name` in the facts' `files` (`bundle`, or a format), `open`,
+ *  the address the browser opens for it: the file's link on the site, or
+ *  after a job the storage URL that link answered, and `keep`, the digest
+ *  the pin door keeps the version by (keepDigest). */
 export type VersionDownload = {
     version: string;
     dataset: string | null;
     name: string;
     file: VersionFile;
     open: string;
+    keep: string | null;
+};
+
+/** The digest the pin door keeps a `/v2` version by: `sha256:` and the
+ *  SHA-256 of its CSV file, which a snapshot capture keeps it by too
+ *  (captureVersion in snapshot.ts). Null when the facts list no CSV digest. */
+export const keepDigest = (facts: { files?: Record<string, VersionFile> }): string | null => {
+    const sha256 = facts.files?.[BUNDLE_FORMAT]?.sha256;
+
+    return sha256 ? `sha256:${sha256}` : null;
 };
 
 /** The site's route that reads a file link (route 11) for the browser and
@@ -86,6 +97,10 @@ const FILE_PENDING_RETRY_AFTER_S = 30;
  *  since the version's one bundle holds no other format. */
 export const servedName = ({ format, bundle }: { format: string; bundle: boolean }): string =>
     bundle && format === BUNDLE_FORMAT ? 'bundle' : format;
+
+/** Whether a listed file of a version can be opened now: it has a data link
+ *  and is not marked pending. Any other listed file is still being written. */
+export const fileReady = (file: VersionFile): boolean => !!file.href && file.state !== 'pending';
 
 /**
  * The one reader of a version's `files`: the file `choice` names, and its
@@ -115,7 +130,7 @@ export const fileFor = (
         return { kind: 'absent', name };
     }
 
-    if (!file.href || file.state === 'pending') {
+    if (!fileReady(file)) {
         return {
             kind: 'pending',
             name,
@@ -193,6 +208,7 @@ const download = (
         name: found.name,
         file: found.file,
         open: `${base}${found.file.href}`,
+        keep: keepDigest(facts),
     };
 };
 

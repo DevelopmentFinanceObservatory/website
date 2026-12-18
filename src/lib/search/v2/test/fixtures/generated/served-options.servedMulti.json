@@ -26,11 +26,74 @@
           "relation": "measure",
           "rows": 28382,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_05cb85e86ac9399a0e9ae83234b21dc4",
+            "set": {
+              "unit": {
+                "currency": "KES",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Kenyan shillings",
+          "params": {
+            "unit": {
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope",
+          "years": [
+            [
+              1980,
+              2024
+            ]
+          ]
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_05cb85e86ac9399a0e9ae83234b21dc4",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "KES",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Kenyan shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,
       "coverage": {
         "from": 1973,
+        "kind": "exact",
         "places": 75,
         "rows": 30325,
         "rows_exact": true,
@@ -41,6 +104,12 @@
         "href": "/v2/datasets/spec_05cb85e86ac9399a0e9ae83234b21dc4",
         "id": "spec_05cb85e86ac9399a0e9ae83234b21dc4"
       },
+      "entity_axes": [
+        {
+          "members": 86,
+          "role": "provider"
+        }
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -49,12 +118,54 @@
       "members": {
         "count": 1454,
         "digest": "a7115fa9b30afef48979db31549005a0cd84c73758f339a615ef3ff98aa37930",
-        "exact": true
+        "exact": true,
+        "served": 1454
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "86 donors",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1973 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "served"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsPurpose",
           "distinct": 221,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -70,6 +181,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 10,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -85,6 +197,7 @@
         {
           "axis": "crsCooperationModality",
           "distinct": 17,
+          "summable": true,
           "unstated": 233,
           "values": [
             {
@@ -104,7 +217,8 @@
       "tokens": [
         {
           "kind": "measure",
-          "origin": "asked",
+          "node": "amount",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross ODA disbursements"
         },
@@ -179,11 +293,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "text",
-          "segment": "heading",
-          "text": " "
         }
       ],
       "warnings": [
@@ -194,6 +303,10 @@
         },
         {
           "code": "observations_series_truncated",
+          "dataset": {
+            "href": "/v2/datasets/spec_05cb85e86ac9399a0e9ae83234b21dc4",
+            "id": "spec_05cb85e86ac9399a0e9ae83234b21dc4"
+          },
           "detail": "showing 20 of 6727 confirmed series (a stable, identity-ordered selection, not ranked by value); the rest are not shown.",
           "params": {
             "shown": 20,
@@ -225,6 +338,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2000,
+        "kind": "exact",
         "rows": 24,
         "rows_exact": true,
         "series": 1,
@@ -255,17 +369,52 @@
       },
       "members": {
         "count": 1,
-        "exact": false
+        "exact": false,
+        "served": 1
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Kenya",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "health expenditure",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "per capita in international dollars",
+          "node": "InternationalDollar",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2000 to 2023",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        }
+      ],
       "question": "health expenditure",
-      "sentence": "Kenya's health expenditure per capita in international dollars, 2000 to 2023. World Development Indicators.",
+      "sentence": "Kenya's health expenditure per capita in international dollars, 2000 to 2023. World Development Indicators. You named Kenya as a recipient. This measure has no recipients, so this shows the place itself.",
       "status": "definite",
       "tokens": [
-        {
-          "kind": "text",
-          "segment": "heading",
-          "text": " "
-        },
         {
           "about": "where:",
           "kind": "place",
@@ -280,6 +429,7 @@
         },
         {
           "kind": "measure",
+          "node": "amount",
           "origin": "asked",
           "segment": "heading",
           "text": "health expenditure"

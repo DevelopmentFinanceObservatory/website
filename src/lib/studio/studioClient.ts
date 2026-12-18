@@ -457,6 +457,31 @@ export const busyRetryAfter = (refusal: StreamRefusal): number | null =>
         ? Math.max(1, refusal.error.retry_after_seconds ?? 1)
         : null;
 
+/** The longest wait a converting conversation's retry takes, in seconds. */
+export const CONVERTING_WAIT_CAP_SECONDS = 30;
+
+/**
+ * The seconds to wait before asking again when `refusal` says the
+ * conversation is being converted (503 `transient_unavailable`,
+ * `constraint_id: "conversation_converting"`), or null for any other
+ * refusal. The wait is at least a second and at most
+ * CONVERTING_WAIT_CAP_SECONDS. Callers retry once.
+ */
+export const convertingRetryAfter = (refusal: StreamRefusal): number | null =>
+    refusal.status === 503 &&
+    refusal.error?.error === 'transient_unavailable' &&
+    refusal.error.constraint_id === 'conversation_converting'
+        ? Math.min(CONVERTING_WAIT_CAP_SECONDS, Math.max(1, refusal.error.retry_after_seconds ?? 1))
+        : null;
+
+/** Whether `refusal` says the conversation cannot be converted and so cannot
+ *  be opened (503 `capability_unavailable`, `constraint_id:
+ *  "conversation_unconvertible"`). Asking again changes nothing. */
+export const isConversationUnconvertible = (refusal: StreamRefusal): boolean =>
+    refusal.status === 503 &&
+    refusal.error?.error === 'capability_unavailable' &&
+    refusal.error.constraint_id === 'conversation_unconvertible';
+
 /**
  * Where a stream's request stands, which decides what Stop does
  * (stopAction). `unsent`: the request has not started, or it sleeps in
@@ -625,6 +650,9 @@ export const whileBusy = async (
         sleep = abortableSleep,
     }: { sleep?: (ms: number, signal?: AbortSignal) => Promise<void> } = {},
 ): Promise<void> => {
+    // A converting conversation is asked about once more, not until it is done.
+    let converted = false;
+
     for (;;) {
         // Set by the refusal handler during `run`.
         let wait: number | null = null;
@@ -633,6 +661,11 @@ export const whileBusy = async (
             ...handlers,
             onRefusal: (refusal) => {
                 wait = busyRetryAfter(refusal);
+
+                if (wait === null && !converted) {
+                    wait = convertingRetryAfter(refusal);
+                    converted = wait !== null;
+                }
 
                 return wait !== null || (handlers.onRefusal?.(refusal) ?? false);
             },
@@ -687,10 +720,11 @@ export const isSignInRequired = ({
 /** A state read the harness or the proxy refused for a reason the page acts
  *  on: the harness holds no such conversation (`session_gone`), or the
  *  conversation is an account's and the caller is a guest
- *  (`sign_in_required`). `http` is the refusal as a stream request would
+ *  (`sign_in_required`), or the conversation cannot be converted
+ *  (`unconvertible`). `http` is the refusal as a stream request would
  *  have heard it, for a stream that reads the state (carryOnTurn). */
 export type StateRefusal = {
-    refusal: 'session_gone' | 'sign_in_required';
+    refusal: 'session_gone' | 'sign_in_required' | 'unconvertible';
     http: StreamRefusal;
 };
 
@@ -747,6 +781,10 @@ export const readState = async (
 
         if (isSignInRequired(http)) {
             return { refusal: 'sign_in_required', http };
+        }
+
+        if (isConversationUnconvertible(http)) {
+            return { refusal: 'unconvertible', http };
         }
 
         const transient =
@@ -943,6 +981,8 @@ export const runPlaceOptions = async (
     componentId: string,
     role: string,
     signal?: AbortSignal,
+    sleep: (ms: number, signal?: AbortSignal) => Promise<void> = abortableSleep,
+    converted = false,
 ): Promise<PlaceOptionsRead> => {
     const query = new URLSearchParams({
         conversation_id: conversationId,
@@ -989,6 +1029,14 @@ export const runPlaceOptions = async (
     }
 
     const { error, proxy } = await readRefusal(res);
+    const converting = convertingRetryAfter({ status: res.status, detail: null, error });
+
+    // A converting conversation is read once more after the wait it names.
+    if (converting !== null && !converted) {
+        await sleep(converting * 1000, signal);
+
+        return runPlaceOptions(conversationId, componentId, role, signal, sleep, true);
+    }
 
     return {
         kind: 'failed',

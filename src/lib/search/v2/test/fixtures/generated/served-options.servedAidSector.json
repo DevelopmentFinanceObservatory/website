@@ -26,12 +26,116 @@
           "relation": "measure",
           "rows": 145,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b6efd9fab357673dc619663be5adc509",
+            "set": {
+              "unit": {
+                "currency": "GTQ",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Guatemalan quetzales",
+          "params": {
+            "unit": {
+              "currency": "GTQ",
+              "noun": "Guatemalan quetzales",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b6efd9fab357673dc619663be5adc509",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "GTQ",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Guatemalan quetzales",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "GTQ",
+              "noun": "Guatemalan quetzales",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b6efd9fab357673dc619663be5adc509",
+            "set": {
+              "unit": {
+                "currency": "EUR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current euros",
+          "params": {
+            "unit": {
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b6efd9fab357673dc619663be5adc509",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "EUR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 euros",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,
       "assumptions": [
         {
-          "about": "how:{'ref': 'crsPurpose', 'label': 'CRS purpose'}",
+          "about": "how:crsPurpose",
           "code": "expanded_to_children",
           "value": [
             {
@@ -167,6 +271,7 @@
       ],
       "coverage": {
         "from": 1994,
+        "kind": "exact",
         "places": 1,
         "rows": 163,
         "rows_exact": true,
@@ -185,12 +290,62 @@
       "members": {
         "count": 45,
         "digest": "606dd38db3eb2d22f56d34f63a055a070d3f16e2ed5dccd344bc4f6a6cbda46f",
-        "exact": true
+        "exact": true,
+        "served": 45
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Germany",
+          "node": "country/DEU",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Guatemala",
+          "node": "country/GTM",
+          "role": "asked"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "agriculture, forestry and fishing",
+          "node": "CRSPurposeCode310",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1994 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "served"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
           "distinct": 15,
+          "summable": true,
           "unstated": 69,
           "values": [
             {
@@ -206,6 +361,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 7,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -238,7 +394,8 @@
         },
         {
           "kind": "measure",
-          "origin": "asked",
+          "node": "amount",
+          "origin": "assumed",
           "segment": "heading",
           "text": "gross ODA disbursements"
         },
@@ -263,6 +420,7 @@
         {
           "about": "how:crsPurpose",
           "kind": "slot",
+          "node": "CRSPurposeCode310",
           "origin": "asked",
           "segment": "heading",
           "text": "agriculture, forestry and fishing"

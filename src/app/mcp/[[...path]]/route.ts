@@ -43,7 +43,7 @@ const proxy = async (req: NextRequest, { params }: { params: Promise<{ path?: st
         surface: 'mcp',
         target: `${STUDIO_API_BASE}/mcp/${req.nextUrl.search}`,
         bearer: MCP_TOKEN,
-        caller: requestCaller(req.headers),
+        caller: async () => requestCaller(req.headers),
         unreachable: 'The MCP servers are unreachable.',
     });
 };

@@ -1,0 +1,223 @@
+import { asRecord } from '../asRecord.ts';
+import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
+import { accountCaller, countedBucket, setApisCaller } from '../proxy/caller.ts';
+import type { SearchShareMode } from './searchShareRequest.ts';
+import { SEARCH_SHARE_MAX_PARTS } from './searchShareRequest.ts';
+import { requestVersionFacts } from './versionRequest.ts';
+
+/**
+ * Search shares of a v2 answer, made while V2_SEARCH_ENABLED is on. The
+ * share is one create on the shares door (`POST /api/presentation/shares`)
+ * naming `answer`: the query and, per part, its identity version 2 dataset,
+ * its question and the `cv_` the page drew its chart from. dfo-apis reads
+ * each dataset's definition and version, keeps a snapshot's versions, and
+ * writes the payload: `version_parts`, which the v2 page and the share
+ * download read, and `parts`, the v1 snapshot form of the same versions,
+ * which the v1 page reads with V2_VERSIONS_ENABLED off and a release from
+ * before v2 shares reads as its own (searchShareOf in searchSharePayload.ts).
+ *
+ * A snapshot part sent without a version refuses 409 `version_required`.
+ * The website then requests each such part's dataset version on route 8 and
+ * sends the create once more with it.
+ *
+ * Every call goes as the end caller (endCallerOf), named as the `/v2`
+ * gateway names a browser's call, so a signed-in share counts on its
+ * account.
+ *
+ * No database or path-alias dependency, so `node --test` imports it.
+ */
+
+/** The `identity_version` a v2 answer's share request carries. */
+export const VERSION_SHARE = 2;
+
+export type VersionSharePart = {
+    partIndex: number;
+    dataset: string;
+    question: string | null;
+    /** The `cv_` the part's chart was drawn from, null when the page has none. */
+    version: string | null;
+};
+
+export type VersionShareRequest = {
+    mode: SearchShareMode;
+    query: string;
+    parts: VersionSharePart[];
+};
+
+const DATASET_SHAPE = /^spec_[a-z0-9]+$/;
+const VERSION_SHAPE = /^cv_[0-9a-f]{32}$/;
+const QUESTION_MAX_LENGTH = 500;
+
+const readPart = (value: unknown): VersionSharePart | null => {
+    const part = asRecord(value);
+    const version = part?.['version'];
+
+    if (
+        !part ||
+        !Number.isInteger(part['partIndex']) ||
+        typeof part['dataset'] !== 'string' ||
+        !DATASET_SHAPE.test(part['dataset']) ||
+        (part['question'] != null && typeof part['question'] !== 'string') ||
+        (version != null && (typeof version !== 'string' || !VERSION_SHAPE.test(version)))
+    ) {
+        return null;
+    }
+
+    return {
+        partIndex: part['partIndex'] as number,
+        dataset: part['dataset'],
+        question:
+            typeof part['question'] === 'string'
+                ? part['question'].slice(0, QUESTION_MAX_LENGTH)
+                : null,
+        version: typeof version === 'string' ? version : null,
+    };
+};
+
+/** Whether a share body is a v2 answer's. */
+export const isVersionShareBody = (body: unknown): boolean =>
+    asRecord(body)?.['identity_version'] === VERSION_SHARE;
+
+/** The request a v2 answer's share body describes, or null for a 400. */
+export const readVersionShareRequest = (body: unknown): VersionShareRequest | null => {
+    const record = asRecord(body);
+    const mode = record?.['mode'];
+    const query = typeof record?.['query'] === 'string' ? record['query'].trim().slice(0, 500) : '';
+    const raw = Array.isArray(record?.['parts']) ? (record['parts'] as unknown[]) : [];
+    const parts = raw.map(readPart);
+
+    if (
+        (mode !== 'live' && mode !== 'snapshot') ||
+        !query ||
+        parts.length === 0 ||
+        parts.length > SEARCH_SHARE_MAX_PARTS ||
+        parts.some((part) => part === null)
+    ) {
+        return null;
+    }
+
+    return { mode, query, parts: parts as VersionSharePart[] };
+};
+
+export type VersionShareDeps = {
+    /** Route 8, as the end caller: the latest version of `dataset`, and the
+     *  dataset its facts name. */
+    requestVersion: (dataset: string) => Promise<{ id: string; dataset?: string }>;
+    /** The create on the shares door, as the end caller. */
+    makeShare: (body: CreateShareBody) => Promise<{ id: string }>;
+};
+
+/** The shares door's create of a v2 answer: its parts in `part_index`
+ *  order, each naming its version when it has one. */
+export const versionShareBody = ({ mode, query, parts }: VersionShareRequest): CreateShareBody => ({
+    kind: 'search',
+    latest: mode === 'live',
+    title: query,
+    cards: [],
+    answer: {
+        query,
+        parts: parts
+            .toSorted((a, b) => a.partIndex - b.partIndex)
+            .map((part) => ({
+                part_index: part.partIndex,
+                dataset: part.dataset,
+                question: part.question,
+                ...(part.version ? { version: part.version } : {}),
+            })),
+    },
+});
+
+const versionRequired = (error: unknown): boolean =>
+    error instanceof SharesError && error.code === 'version_required';
+
+/** `parts` with each part that has no version given its dataset's latest
+ *  version (route 8), read once per dataset. A part sends no version only when
+ *  its chart never loaded, so the user saw no version and the latest is the
+ *  one to keep. A mapped id takes the dataset the version's facts name. */
+const withVersions = async (
+    parts: VersionSharePart[],
+    deps: VersionShareDeps,
+): Promise<VersionSharePart[]> => {
+    const missing = [...new Set(parts.filter((part) => !part.version).map((part) => part.dataset))];
+    const facts = await Promise.all(missing.map((dataset) => deps.requestVersion(dataset)));
+    const byDataset = new Map(missing.map((dataset, index) => [dataset, facts[index]!]));
+
+    return parts.map((part) => {
+        const read = part.version ? undefined : byDataset.get(part.dataset);
+
+        return read ? { ...part, dataset: read.dataset ?? part.dataset, version: read.id } : part;
+    });
+};
+
+/**
+ * Stores a share of a v2 answer with one create on the shares door. A
+ * snapshot that dfo-apis refuses `version_required` is sent once more, each
+ * part without a version given its dataset's version from route 8. Every
+ * other refusal rejects, and no share is stored.
+ */
+export const createVersionShare = async (
+    request: VersionShareRequest,
+    deps: VersionShareDeps,
+): Promise<{ id: string }> => {
+    try {
+        return await deps.makeShare(versionShareBody(request));
+    } catch (error) {
+        if (request.mode !== 'snapshot' || !versionRequired(error)) {
+            throw error;
+        }
+    }
+
+    const parts = await withVersions(request.parts, deps);
+
+    return deps.makeShare(versionShareBody({ ...request, parts }));
+};
+
+/**
+ * Names the end caller of `incoming` on headers bound for dfo-apis, as the
+ * `/v2` gateway names a browser's call (forwardV2): a signed-in user by
+ * their account, anyone else by their address folded as dfo-apis counts it.
+ */
+export const endCallerOf =
+    (incoming: Headers, userId: string | null) =>
+    (outgoing: Headers): void =>
+        setApisCaller(
+            outgoing,
+            incoming,
+            'website',
+            userId ? accountCaller(userId) : undefined,
+            countedBucket,
+        );
+
+type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** The deps of createVersionShare: route 8 on `base` through `fetchImpl`,
+ *  naming the caller with `nameCaller`, and the create through
+ *  `makeShare`. */
+export const versionShareDeps = ({
+    base,
+    fetchImpl,
+    nameCaller,
+    deadlineMs,
+    makeShare,
+}: {
+    base: string;
+    fetchImpl: Fetch;
+    nameCaller: (headers: Headers) => void;
+    deadlineMs: number;
+    makeShare: VersionShareDeps['makeShare'];
+}): VersionShareDeps => ({
+    requestVersion: (dataset) =>
+        requestVersionFacts(dataset, {
+            base,
+            deadlineMs,
+            opensFile: false,
+            fetchImpl: (url, init) => {
+                const headers = new Headers(init?.headers);
+
+                nameCaller(headers);
+
+                return fetchImpl(url, { ...init, headers });
+            },
+        }),
+    makeShare,
+});

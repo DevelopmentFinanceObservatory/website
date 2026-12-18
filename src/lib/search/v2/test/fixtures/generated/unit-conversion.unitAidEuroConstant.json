@@ -26,11 +26,82 @@
           "relation": "measure",
           "rows": 1172,
           "rows_exact": false
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "Constant 2024 euros",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope",
+          "settled_by": "asked"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_f642ff57e45a2da29e244edf5a53b8e7",
+            "set": {
+              "unit": {
+                "currency": "GTQ",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Guatemalan quetzales",
+          "params": {
+            "unit": {
+              "currency": "GTQ",
+              "noun": "Guatemalan quetzales",
+              "prices": "current"
+            }
+          },
+          "relation": "scope",
+          "years": [
+            [
+              1980,
+              2024
+            ]
+          ]
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_f642ff57e45a2da29e244edf5a53b8e7",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "GTQ",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Guatemalan quetzales",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "GTQ",
+              "noun": "Guatemalan quetzales",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,
       "coverage": {
         "from": 1976,
+        "kind": "exact",
         "places": 1,
         "rows": 1284,
         "rows_exact": false,
@@ -49,12 +120,55 @@
       "members": {
         "count": 279,
         "digest": "a7115fa9b30afef48979db31549005a0cd84c73758f339a615ef3ff98aa37930",
-        "exact": true
+        "exact": true,
+        "served": 279
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Germany",
+          "node": "country/DEU",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Guatemala",
+          "node": "country/GTM",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1976 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Constant 2024 euros",
+          "node": "CurrencyEUR",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "served"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
           "distinct": 21,
+          "summable": true,
           "unstated": 422,
           "values": [
             {
@@ -70,6 +184,7 @@
         {
           "axis": "crsPurpose",
           "distinct": 235,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -85,6 +200,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 27,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -117,7 +233,8 @@
         },
         {
           "kind": "measure",
-          "origin": "asked",
+          "node": "amount",
+          "origin": "assumed",
           "segment": "heading",
           "text": "gross ODA disbursements"
         },
@@ -185,6 +302,10 @@
       "warnings": [
         {
           "code": "observations_series_truncated",
+          "dataset": {
+            "href": "/v2/datasets/spec_f642ff57e45a2da29e244edf5a53b8e7",
+            "id": "spec_f642ff57e45a2da29e244edf5a53b8e7"
+          },
           "detail": "showing 20 of 279 confirmed series (a stable, identity-ordered selection, not ranked by value); the rest are not shown.",
           "params": {
             "shown": 20,

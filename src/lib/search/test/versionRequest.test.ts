@@ -22,7 +22,7 @@ const { accessDeps } = await import('../../proxy/forward.ts');
 const { NextRequest } = await import('next/server.js');
 const V2 = await import('../../../app/v2/[[...path]]/route.ts');
 const V2_LINK = await import('../../../app/api/v2-link/[...path]/route.ts');
-const { fileFor, requestVersionFile } = await import('../versionRequest.ts');
+const { fileFor, fileReady, requestVersionFile } = await import('../versionRequest.ts');
 
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
 const CV = 'cv_0123456789abcdef0123456789abcdef';
@@ -214,6 +214,8 @@ test('a download requests the version, follows its job to the facts, and opens t
         // The storage URL route 11 answered, so the browser opens it and the
         // link is read once.
         open: STORAGE,
+        // The facts list no CSV digest, so the version has nothing to keep it by.
+        keep: null,
     });
     assert.deepEqual(
         seen.map(({ method, url }) => [method, url]),
@@ -268,6 +270,25 @@ test('a stored version answers its facts at once, with no job read', async () =>
         seen.map(({ url }) => url),
         [`/v2/datasets/${SPEC}/versions`],
     );
+});
+
+test('a bundle download names the CSV digest the pin door keeps its version by', async () => {
+    fresh();
+    mode = 'stored';
+    storedFiles = {
+        ...files('stored'),
+        csv: { ...files('stored').csv, sha256: 'c5'.repeat(32) },
+        bundle: { href: `${VERSION}/data?format=csv&bundle=true`, sha256: 'b0'.repeat(32) },
+    };
+
+    const download = await requestVersionFile(
+        SPEC,
+        { format: 'csv', bundle: true },
+        { fetchImpl: throughGateway, sleep: noSleep },
+    );
+
+    assert.equal(download.name, 'bundle');
+    assert.equal(download.keep, `sha256:${'c5'.repeat(32)}`);
 });
 
 test('a refused version request and a failed job throw the problem code', async () => {
@@ -342,6 +363,17 @@ test('fileFor by digest finds the file captured under it, and nothing else', () 
         kind: 'absent',
         name: 'csv',
     });
+});
+
+test('fileReady opens a linked file not marked pending, and no other', () => {
+    for (const [file, ready] of [
+        [{ href: 'h' }, true],
+        [{ href: 'h', state: 'stored' }, true],
+        [{ href: 'h', state: 'pending' }, false],
+        [{ href: '', state: 'stored' }, false],
+    ] as const) {
+        assert.equal(fileReady(file), ready, JSON.stringify(file));
+    }
 });
 
 test('fileFor answers pending for a listed file not written, and absent for an unlisted one', () => {

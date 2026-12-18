@@ -10,6 +10,7 @@ import {
     hasKey,
     knownPart,
     type Operation,
+    type ResolveResponse,
 } from './types.ts';
 
 /**
@@ -179,7 +180,9 @@ export const isSearchSharePart = (value: any): value is SearchSharePart =>
 /** The share part a definite part on screen posts: its Spec's identity, with
  *  the Spec's groups beside it, the part's operations and assumptions, and
  *  its own identity entry. */
-export const searchSharePart = (part: DefiniteHydratedPart): Required<SearchSharePart> => {
+export const searchSharePart = (
+    part: Pick<DefiniteHydratedPart, 'index' | 'variableText' | 'part' | 'hydratedSpec'>,
+): Required<SearchSharePart> => {
     const spec = part.hydratedSpec;
     const entry = part.part?.entry;
 
@@ -195,6 +198,27 @@ export const searchSharePart = (part: DefiniteHydratedPart): Required<SearchShar
         entry: entry?.entry_kind === 'identity' ? entry : null,
     };
 };
+
+/** The share parts of a resolve response's definite parts, each as the v1
+ *  page posts it (searchSharePart). Any other part, and any other answer,
+ *  holds none. */
+export const resolutionShareParts = (response: ResolveResponse): Required<SearchSharePart>[] =>
+    'parts' in response
+        ? response.parts.flatMap((part, index) => {
+              const known = knownPart(part);
+
+              return known?.status === 'definite'
+                  ? [
+                        searchSharePart({
+                            index,
+                            variableText: known.variable_text ?? null,
+                            part,
+                            hydratedSpec: known.spec,
+                        }),
+                    ]
+                  : [];
+          })
+        : [];
 
 /**
  * The most parts one search share holds. Matches Search's `SEARCH_MAX_PARTS`,

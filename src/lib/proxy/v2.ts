@@ -5,9 +5,10 @@ import type { NextRequest } from 'next/server';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { searchApiBase } from '@/lib/searchApi';
 
+import { countedBucket } from './caller';
 import { forward } from './forward';
 import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
-import { dotSegmentProblem, notFoundProblem } from './problem';
+import { v2DotSegmentProblem, v2NotFoundProblem, v2ProblemOf } from './problem';
 import type { Surface } from './rateLimit';
 import { forwardablePath } from './surfaces';
 
@@ -19,30 +20,43 @@ import { forwardablePath } from './surfaces';
  * the site as the API wrote it. Off, every `/v2/*` path answers the 404
  * problem document of an unknown path and nothing is forwarded.
  *
- * Each call goes through forward() as an /api/v1 call does: the same key
- * check, allowances, caller naming and caching rule (src/lib/proxy/forward).
- * The datasets and jobs routes count on the `datasets` allowance and every
- * other `/v2` route on `api`. Beyond the default headers, a call carries
- * CONDITIONAL_CORS_HEADERS each way (src/lib/proxy/headers), since dfo-apis
- * answers CORS on `/v2` itself, and the Origin it reads also decides a `/v2`
- * POST: one off dfo-apis's first-party list is refused 403
- * (src/dfo_apis/v2/checks.py in dfo-apis), so a cross-origin `/v2` POST stays
- * refused. It also carries up `Prefer` (the wait a version request or job
- * read takes) and `Content-Encoding`, which that POST check refuses with a
- * 400 unless it is `identity`, and back `Preference-Applied`,
- * `Content-Location`, `Link` and `Cache-Tag`, the version a dataset or
- * version read names, by which the edge purges a withdrawn version.
- * dfo-apis's own X-RateLimit-* stay behind: the gateway's count is the one
- * the caller is held to. A file's 302 to signed storage goes back as dfo-apis
- * sent it, `no-store`, so the browser fetches the bytes itself.
+ * Each call goes through forward() with the key check, caller naming and
+ * caching rule an /api/v1 call has (src/lib/proxy/forward), and no allowance
+ * of the site's: dfo-apis counts every `/v2` caller the site names
+ * (`upstreamCounts`), so its 429s and `X-RateLimit-*` headers come back as it
+ * sent them. A key is checked on the surface its route group names, `datasets`
+ * for the datasets and jobs routes and `api` for the rest. Beyond the default
+ * headers, a call carries CONDITIONAL_CORS_HEADERS each way
+ * (src/lib/proxy/headers), since dfo-apis answers CORS on `/v2` itself, and
+ * the Origin it reads also decides a `/v2` POST: one off dfo-apis's
+ * first-party list is refused 403 (src/dfo_apis/v2/checks.py in dfo-apis), so
+ * a cross-origin `/v2` POST stays refused. It also carries up `Prefer` (the
+ * wait a version request or job read takes) and `Content-Encoding`, which
+ * that POST check refuses with a 400 unless it is `identity`, and back
+ * `Preference-Applied`, `Content-Location`, `Link`, `Cache-Tag` (the version a
+ * dataset or version read names, by which the edge purges a withdrawn
+ * version) and the `X-RateLimit-*` headers. A file's 302 to signed storage
+ * goes back as dfo-apis sent it, `no-store`, so the browser fetches the bytes
+ * itself.
  * `POST /v2/search/resolve` with `Accept: text/event-stream` answers an
  * event stream, which forward() relays unread, each event as dfo-apis sends
  * it.
  *
- * dfo-apis keys an anonymous `/v2` caller's IPv6 address by its /56
- * (V2_IPV6_BLOCK). The x-dfo-caller digest every `/v2` call carries folds the
- * address to the same block, so a client counts alike whether it calls
- * dfo-apis directly or through the site. /api/v1 calls fold by /64.
+ * Every answer the gateway makes itself, a key refusal or an unreachable API, is a problem in the v2 contract's shape (v2ProblemOf in
+ * ./problem), the shape dfo-apis's own `/v2` problems take, so a client reads
+ * every `/v2` problem by its `code` and `action` alike.
+ *
+ * dfo-apis counts a relayed caller in the tier the site vouches for. The site
+ * names one caller in x-dfo-caller: a valid API key's account, else the
+ * signed-in user's account for a call with the site's session cookie
+ * (`sessionUser` in ./forward), else the address. dfo-apis counts an account
+ * on the signed-in tier and never in the anonymous pool of its address.
+ *
+ * dfo-apis keys an anonymous `/v2` caller's IPv6 address by its /56. The
+ * x-dfo-caller digest every `/v2` call carries folds the address to the same
+ * block (countedBucket in ./caller, which a Studio visitor's key uses
+ * too), so a client counts alike whether it calls dfo-apis directly, through
+ * the site or through Studio. /api/v1 calls fold by /64.
  */
 export const V2_HEADERS: HeaderPass = {
     request: [...CONDITIONAL_CORS_HEADERS.request, 'prefer', 'content-encoding'],
@@ -52,35 +66,76 @@ export const V2_HEADERS: HeaderPass = {
         'content-location',
         'link',
         'cache-tag',
+        'x-ratelimit-limit',
+        'x-ratelimit-remaining',
+        'x-ratelimit-reset',
     ],
 };
 
-/** The IPv6 block, in bits, dfo-apis keys an anonymous `/v2` caller by. */
-export const V2_IPV6_BLOCK = 56;
+/**
+ * The longest route 4's stream can run in dfo-apis: a `dataset_resubmit`
+ * reads until `resubmit_full_read_timeout_s` (90 s) and the answer then has
+ * `finalise_grace_s` (2 s) to land, which `request_budget`
+ * (src/dfo_apis/search/runtime/config.py, src/search/engine/core.py) adds up as
+ * the request's `hard` deadline. The gateway's cap sits 3 s above it.
+ */
+export const ROUTE_4_STREAM_MS = (90 + 2 + 3) * 1000;
+
+/**
+ * How long the gateway waits on dfo-apis (forward's `timeouts`): its
+ * headers for the longest `Prefer: wait` the contract takes (60 s) and a
+ * margin, and each chunk of a buffered body. An event stream answers its
+ * headers at once, its reader holds its own stall timeout, and `streamMs`
+ * caps its whole duration.
+ */
+export const V2_TIMEOUTS = {
+    headersMs: 75_000,
+    bodyIdleMs: 20_000,
+    streamMs: ROUTE_4_STREAM_MS,
+};
 
 const DATASETS_GROUPS = new Set(['datasets', 'jobs']);
 
-/** The allowance a `/v2` path counts on, by its first segment. */
+/** The surface a `/v2` path checks a key on, by its first segment. */
 export const v2Surface = (segments: readonly string[]): Surface =>
     DATASETS_GROUPS.has(segments[0] ?? '') ? 'datasets' : 'api';
+
+/** The signed-in user's id of a call carrying `headers`, null for a guest. */
+const readSessionUser = async (headers: Headers): Promise<string | null> => {
+    const { auth } = await import('@/lib/auth/auth');
+
+    return (await auth.api.getSession({ headers }))?.user.id ?? null;
+};
+
+/** What the gateway reads beyond the call. A test swaps a field for a fake. */
+export const gatewayDeps = {
+    sessionUser: readSessionUser,
+};
 
 /** Forwards `req`, whose path below `/v2` is `segments`, to dfo-apis's `/v2`. */
 export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promise<Response> => {
     if (!versionsEnabled()) {
-        return Promise.resolve(notFoundProblem(req.nextUrl.pathname));
+        return v2NotFoundProblem(req.nextUrl.pathname);
     }
 
     const rest = forwardablePath(segments);
 
     if (rest === undefined) {
-        return Promise.resolve(dotSegmentProblem());
+        return v2DotSegmentProblem();
     }
 
     return forward(req, {
         surface: v2Surface(segments),
         target: `${searchApiBase()}/v2${rest}${req.nextUrl.search}`,
         pass: V2_HEADERS,
-        callerIpv6Prefix: V2_IPV6_BLOCK,
+        callerBucket: countedBucket,
+        timeouts: V2_TIMEOUTS,
         unreachable: 'The API is unreachable.',
+        upstreamCounts: true,
+        // A call with no cookie is a guest, and reads no session.
+        sessionUser: req.headers.has('cookie')
+            ? () => gatewayDeps.sessionUser(req.headers)
+            : undefined,
+        ownAnswer: v2ProblemOf,
     });
 };

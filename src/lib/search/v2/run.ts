@@ -11,11 +11,15 @@
  * before any part arrives; the answer's own `route` replaces it.
  *
  * A part is changed in place by an action on its index: `dataset` asks
- * route 4 for a dataset's described part (`{"base": id}`), and `edit` posts
+ * route 4 for a dataset's described part (`{"base": id}`), `edit` posts
  * the edit to route 5 (`POST /v2/datasets`), then asks route 4 for the
- * stored dataset's part the same way. The answered part shows in place of
- * the answer's part at that index (shownParts). `ask` is a new run of
- * route 4 with the alternative's own request.
+ * stored dataset's part the same way, and `ask` sends route 4 a part's own
+ * one-part request, such as a choice of the place a name meant. The part an
+ * action answers is kept for its index (`answered`) and shows in place of
+ * the answer's part there (shownParts); every other part stays as it is. A
+ * later action on the same index that fails leaves that part showing. A
+ * question, or an ask that is not one part's (askChangesPart), is a new run
+ * of route 4.
  *
  * A definite part carries its latest reading in its `preview` object. Its
  * rows are read only when the reader asks (useSearchRunV2's `preview`): the
@@ -62,23 +66,39 @@ export type RunFailure =
           status?: number;
       };
 
+/**
+ * Whether the reader may send a failed request again as it was: a problem
+ * says so by its `action`, `retry` (`fix` and `stop` are not sent again as
+ * they were), and a failure with no problem, a cut stream or a network
+ * error, may be retried.
+ */
+export const canRetry = (failure: RunFailure): boolean =>
+    failure.kind !== 'problem' || failure.problem.action === 'retry';
+
 /** The dataset route 5 stored for an edit: the members this module reads. */
 export type StoredDataset = { id?: SpecId; sentence?: string };
 
-/** An action on one part's index, and where it got to. */
+/** What an action on one part's index does: describe a dataset, post an
+ *  edit, or ask route 4 the part's own request. */
+export type PartActionKind = 'dataset' | 'edit' | 'ask';
+
+/** The latest action on one part's index, and where it got to. */
 export type PartAction =
     | { phase: 'loading'; kind: 'dataset'; dataset: SpecId }
     | { phase: 'loading'; kind: 'edit'; stored: StoredDataset | null }
-    | { phase: 'answered'; kind: 'dataset' | 'edit'; part: Part }
-    | { phase: 'failed'; kind: 'dataset' | 'edit'; failure: RunFailure };
+    | { phase: 'loading'; kind: 'ask'; request: AnswerRequest }
+    | { phase: 'answered'; kind: PartActionKind; part: Part }
+    | { phase: 'failed'; kind: PartActionKind; failure: RunFailure };
 
 /** One page of a version's rows (route 11, `format=json`). */
 export type RowPage = { items: Record<string, unknown>[]; next_page_token?: string };
 
-/** A definite part's preview rows, by dataset id. */
+/** A definite part's preview rows, by dataset id. A ready preview names its
+ *  version and the dataset the version's facts name, which differs from the
+ *  key for a mapped id. */
 export type PreviewRows =
     | { phase: 'loading' }
-    | { phase: 'ready'; version: string; rows: RowPage }
+    | { phase: 'ready'; version: string; dataset: SpecId; rows: RowPage }
     | { phase: 'failed'; failure: RunFailure };
 
 export type RunState = {
@@ -90,8 +110,11 @@ export type RunState = {
     failure: RunFailure | null;
     /** The Studio route, from `interpretation` and then the answer. */
     route: Route | null;
-    /** Actions by part index. */
+    /** The latest action by part index. */
     actions: Record<number, PartAction>;
+    /** The last part an action answered, by part index. A later action that
+     *  is loading or failed leaves it in place. */
+    answered: Record<number, Part>;
     /** Preview rows by dataset id. */
     previews: Record<SpecId, PreviewRows>;
 };
@@ -104,6 +127,7 @@ export const IDLE_RUN: RunState = {
     failure: null,
     route: null,
     actions: {},
+    answered: {},
     previews: {},
 };
 
@@ -115,12 +139,19 @@ export type RunEvent =
     | { type: 'reset' }
     | { type: 'partDataset'; index: number; dataset: SpecId }
     | { type: 'partEdit'; index: number }
+    | { type: 'partAsk'; index: number; request: AnswerRequest }
     | { type: 'partStored'; index: number; stored: StoredDataset }
     | { type: 'partAnswered'; index: number; part: Part }
     | { type: 'partFailed'; index: number; failure: RunFailure }
     | { type: 'previewStart'; dataset: SpecId }
     | { type: 'previewCleared'; dataset: SpecId }
-    | { type: 'previewReady'; dataset: SpecId; version: string; rows: RowPage }
+    | {
+          type: 'previewReady';
+          dataset: SpecId;
+          version: string;
+          versionDataset: SpecId;
+          rows: RowPage;
+      }
     | { type: 'previewFailed'; dataset: SpecId; failure: RunFailure };
 
 const answered = (state: RunState, answer: Answer): RunState => ({
@@ -218,6 +249,12 @@ export const runReducer = (state: RunState, event: RunEvent): RunState => {
             });
         case 'partEdit':
             return withAction(state, event.index, { phase: 'loading', kind: 'edit', stored: null });
+        case 'partAsk':
+            return withAction(state, event.index, {
+                phase: 'loading',
+                kind: 'ask',
+                request: event.request,
+            });
         case 'partStored': {
             const action = loadingAction(state, event.index);
 
@@ -229,11 +266,14 @@ export const runReducer = (state: RunState, event: RunEvent): RunState => {
             const action = loadingAction(state, event.index);
 
             return action
-                ? withAction(state, event.index, {
-                      phase: 'answered',
-                      kind: action.kind,
-                      part: event.part,
-                  })
+                ? {
+                      ...withAction(state, event.index, {
+                          phase: 'answered',
+                          kind: action.kind,
+                          part: event.part,
+                      }),
+                      answered: { ...state.answered, [event.index]: event.part },
+                  }
                 : state;
         }
         case 'partFailed': {
@@ -264,7 +304,12 @@ export const runReducer = (state: RunState, event: RunEvent): RunState => {
                 ...state,
                 previews: {
                     ...state.previews,
-                    [event.dataset]: { phase: 'ready', version: event.version, rows: event.rows },
+                    [event.dataset]: {
+                        phase: 'ready',
+                        version: event.version,
+                        dataset: event.versionDataset,
+                        rows: event.rows,
+                    },
                 },
             };
         case 'previewFailed':
@@ -283,18 +328,29 @@ export type ShownPart = { index: number; part: Part };
 
 /**
  * The parts to show: the answer's, or the stream's while it runs, each
- * replaced by the part an answered action returned for its index. The
+ * replaced by the last part an action answered for its index. The
  * replacing part is route 4's own one-part answer, kept as sent.
  */
 export const shownParts = (state: RunState): ShownPart[] => {
     const parts = state.answer?.parts ?? state.stream.parts;
 
-    return parts.map((part) => {
-        const action = state.actions[part.index];
-
-        return { index: part.index, part: action?.phase === 'answered' ? action.part : part };
-    });
+    return parts.map((part) => ({
+        index: part.index,
+        part: state.answered[part.index] ?? part,
+    }));
 };
+
+/** Whether an action has changed any part of the run's answer. */
+export const isEdited = (state: RunState): boolean => Object.keys(state.answered).length > 0;
+
+/**
+ * Whether an ask changes one part in place: a dataset's described part
+ * (`{"base": id}`) or a one-part `parts` request, such as the re-ask that
+ * settles which place a name meant. A question, or a request of several
+ * parts, asks for a new answer.
+ */
+export const askChangesPart = (request: AnswerRequest): boolean =>
+    request.base !== undefined || request.parts?.length === 1;
 
 /** The datasets of the definite parts among `parts`, each once, in order. */
 export const definiteDatasets = (parts: readonly Part[]): SpecId[] => [
@@ -321,6 +377,15 @@ export const routeMoveV2 = (
 
     return guestOutOfPrompts ? 'out_of_prompts' : 'auto';
 };
+
+/**
+ * Whether the page starts an automatic move to Studio: the route says `auto`
+ * (routeMoveV2) and route 4 has sent `interpretation`, so the move starts
+ * before any part arrives and while the answer is still being read. A run
+ * that failed does not move.
+ */
+export const moveArmed = (phase: RunPhase, move: RouteMove | null): boolean =>
+    move === 'auto' && (phase === 'interpreted' || phase === 'answered');
 
 /** Route 4's body for a typed question; `route` asks for the Studio route. */
 export const questionRequest = (

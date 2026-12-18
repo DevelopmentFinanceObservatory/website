@@ -16,6 +16,7 @@ import {
     ANSWER_PATH,
     AnswerStreamError,
     EMPTY_STREAM_STATE,
+    MAX_FRAME_CHARS,
     applyAnswerEvent,
     readAnswerStream,
     resolveStreamV2,
@@ -244,11 +245,53 @@ test('readAnswerStream: event data that is not JSON, or lacks what it needs, fai
     }
 });
 
+test('readAnswerStream: a frame that runs past MAX_FRAME_CHARS unended fails as unreadable and cancels the body', async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+            controller.enqueue(
+                new TextEncoder().encode(`event: part\ndata: ${'x'.repeat(MAX_FRAME_CHARS)}`),
+            );
+        },
+        cancel() {
+            cancelled = true;
+        },
+    });
+
+    await assert.rejects(readAnswerStream(body, { stallTimeoutMs: 1000 }), (error: unknown) => {
+        assert.ok(error instanceof AnswerStreamError);
+        assert.equal(error.code, 'unreadable');
+        return true;
+    });
+    assert.ok(cancelled);
+});
+
 test('readAnswerStream: an event the contract does not list is skipped', async () => {
     const answer = generatedAnswer('definite-single.definiteSingle.json');
     const { outcome } = await read(`event: other\ndata: {}\n\n${answerTranscript(answer)}`);
 
     assert.equal(outcome.kind, 'answer');
+});
+
+test('readAnswerStream: a read that fails cancels the body and releases it', async () => {
+    let cancelled = false;
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+            pulls += 1;
+
+            if (pulls === 1) {
+                controller.enqueue(new TextEncoder().encode('event: part\ndata: {"index": 0,\n\n'));
+            }
+        },
+        cancel() {
+            cancelled = true;
+        },
+    });
+
+    await assert.rejects(readAnswerStream(body, { stallTimeoutMs: 1000 }));
+    assert.ok(cancelled);
+    assert.equal(body.locked, false);
 });
 
 test('readAnswerStream: a stream that goes quiet fails as stalled', async () => {
@@ -263,6 +306,7 @@ test('readAnswerStream: a stream that goes quiet fails as stalled', async () => 
         assert.equal(error.code, 'stalled');
         return true;
     });
+    assert.equal(body.locked, false);
 });
 
 test('applyAnswerEvent: a later part replaces the earlier part of its index', () => {

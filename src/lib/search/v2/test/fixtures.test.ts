@@ -19,30 +19,42 @@ import type {
     AlternativeScope,
     Answer,
     AnswerBaseRequest,
+    AnswerContext,
     AnswerEntityRequest,
     AnswerEventName,
     AnswerPartRequest,
     AnswerPartsRequest,
     AnswerQuestionRequest,
+    AnswerRequest,
     AnswerSourceRequest,
     AnswerStatus,
     AnswerStep,
     Assumption,
     Candidate,
+    CarriedEntry,
+    CodeName,
+    ConversionPrices,
+    CurrencyRole,
     Coverage,
     DatasetRef,
-    DefinitionRoles,
+    DefinitionShapeMeasure,
     DefinitionSet,
     DefinitionUnit,
     DefinitionWindow,
     Departure,
     Edit,
+    EditWhole,
+    HeldBackRun,
     LabelledNode,
     Licence,
     Members,
+    NameRole,
     NextRequest,
+    NodeName,
+    EntityAxis,
     OpenAxis,
     OpenAxisValue,
+    OpenRole,
     OptionItem,
     OptionPage,
     PartCandidates,
@@ -55,12 +67,17 @@ import type {
     Problem,
     Refusal,
     Route,
+    RuleAxis,
+    ScopeOptionRef,
+    SettledBy,
     SseAccepted,
     SseInterpretation,
     Token,
+    TokenSegment,
     Warning,
 } from '../types.ts';
 import { generatedAnswers } from './fixtureTypes.ts';
+import { type RecordedExchange, recordedExchanges } from './recordedJourney.ts';
 
 /**
  * The generated v2 fixtures (fixtures/generated) against the v2 contract
@@ -101,8 +118,14 @@ const contract = readJson(path.join(HERE, 'fixtures', 'contract-openapi.json')) 
 const schemas = contract.components.schemas;
 const manifest = readJson(path.join(GENERATED, 'manifest.json')) as {
     consumer: string;
+    contract_sha256: string;
+    apis_commit?: string;
+    outputs?: Record<string, string>;
     rows: ManifestRow[];
 };
+
+const sha256Of = (file: string): string =>
+    createHash('sha256').update(readFileSync(file)).digest('hex');
 
 // Formats are checked, as the generator checks them; the contract's `x-*`
 // and `discriminator` keywords are annotations Ajv need not know.
@@ -132,6 +155,28 @@ test("v2 fixtures: the manifest is the website's, and every row projected to a v
     );
 
     assert.deepEqual(files.toSorted(), manifest.rows.map((row) => row.v2).toSorted());
+});
+
+test('v2 fixtures: every generated file has the bytes the manifest records for it', () => {
+    const files = readdirSync(GENERATED).filter((name) => name !== 'manifest.json');
+
+    assert.deepEqual(Object.keys(manifest.outputs ?? {}).toSorted(), files.toSorted());
+    for (const name of files) {
+        assert.equal(
+            sha256Of(path.join(GENERATED, name)),
+            manifest.outputs?.[name],
+            `${name} changed since it was generated; rerun the generator`,
+        );
+    }
+});
+
+test('v2 fixtures: the contract copy is the one the apis commit the manifest names generated them against', () => {
+    assert.match(manifest.apis_commit ?? '', /^[0-9a-f]{40}$/);
+    assert.equal(
+        sha256Of(path.join(HERE, 'fixtures', 'contract-openapi.json')),
+        manifest.contract_sha256,
+        "contract-openapi.json is not the contract the fixtures were generated against; copy it from the manifest's apis_commit",
+    );
 });
 
 test('v2 fixtures: fixtureTypes.ts types every generated answer', () => {
@@ -205,6 +250,11 @@ const membersOf = (schema: JsonObject): string[] =>
 const schemaAt = (name: string, ...walk: (string | number)[]): JsonObject =>
     walk.reduce<JsonObject>((schema, key) => (schema as never)[key] as JsonObject, schemas[name]);
 
+/** A member of the stored definition's schema, which the edit set and the
+ *  member schemas below point at. */
+const definitionMember = (name: string): JsonObject =>
+    (schemas.DefinitionBase.properties as Record<string, JsonObject>)[name];
+
 type MemberSet<T> = Record<keyof T, true>;
 
 const MEMBERS: [string, JsonObject, Record<string, true>][] = [
@@ -235,6 +285,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             dataset: true,
             sentence: true,
             tokens: true,
+            names: true,
             steps: true,
             assumptions: true,
             departures: true,
@@ -243,11 +294,12 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             preview: true,
             warnings: true,
             partial: true,
-            edit: true,
             alternatives: true,
             alternatives_truncated: true,
             open_axes: true,
+            entity_axes: true,
             licence: true,
+            guides: true,
         } satisfies MemberSet<PartDefinite>,
     ],
     [
@@ -259,6 +311,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             question: true,
             sentence: true,
             tokens: true,
+            names: true,
             steps: true,
             assumptions: true,
             departures: true,
@@ -269,7 +322,6 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             preview: true,
             warnings: true,
             partial: true,
-            edit: true,
             alternatives: true,
             alternatives_truncated: true,
         } satisfies MemberSet<PartCandidates>,
@@ -283,18 +335,20 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             question: true,
             sentence: true,
             tokens: true,
+            names: true,
             steps: true,
             assumptions: true,
             departures: true,
             coverage: true,
             members: true,
             preview: true,
+            dataset: true,
             refusal: true,
             warnings: true,
             partial: true,
-            edit: true,
             alternatives: true,
             alternatives_truncated: true,
+            guides: true,
         } satisfies MemberSet<PartNoData>,
     ],
     [
@@ -306,6 +360,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             question: true,
             sentence: true,
             tokens: true,
+            names: true,
             steps: true,
             assumptions: true,
             departures: true,
@@ -315,7 +370,6 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             refusal: true,
             warnings: true,
             partial: true,
-            edit: true,
             alternatives: true,
             alternatives_truncated: true,
         } satisfies MemberSet<PartUnsupported>,
@@ -373,14 +427,19 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             relation: true,
             axis: true,
             label: true,
+            id: true,
             node: true,
             active: true,
+            settled_by: true,
+            concept: true,
             available: true,
             reason: true,
+            params: true,
             years: true,
             about: true,
             caveats: true,
             edit: true,
+            dataset: true,
         } satisfies MemberSet<AlternativeScope>,
     ],
     [
@@ -407,6 +466,24 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         } satisfies MemberSet<Token>,
     ],
     [
+        'Name (node)',
+        schemaAt('Name', 'oneOf', 0),
+        {
+            kind: true,
+            node: true,
+            label: true,
+            role: true,
+            about: true,
+            member_of: true,
+            total_of: true,
+        } satisfies MemberSet<NodeName>,
+    ],
+    [
+        'Name (code)',
+        schemaAt('Name', 'oneOf', 1),
+        { kind: true, text: true, exact: true } satisfies MemberSet<CodeName>,
+    ],
+    [
         'Warning',
         schemas.Warning,
         {
@@ -414,6 +491,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             severity: true,
             detail: true,
             params: true,
+            dataset: true,
         } satisfies MemberSet<Warning>,
     ],
     [
@@ -453,12 +531,29 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             next: true,
         } satisfies MemberSet<Refusal>,
     ],
-    ['Edit', schemas.Edit, { base: true, set: true, clear: true } satisfies MemberSet<Edit>],
+    [
+        'Edit',
+        schemas.Edit,
+        {
+            base: true,
+            whole: true,
+            options: true,
+            set: true,
+            clear: true,
+        } satisfies MemberSet<Edit>,
+    ],
+    ['EditWhole', schemas.EditWhole, { axis: true, option: true } satisfies MemberSet<EditWhole>],
+    [
+        'ScopeOptionRef',
+        schemas.ScopeOptionRef,
+        { id: true, label: true } satisfies MemberSet<ScopeOptionRef>,
+    ],
     [
         'DefinitionSet',
         schemas.DefinitionSet,
         {
             shape: true,
+            slots: true,
             roles: true,
             open_roles: true,
             window: true,
@@ -468,17 +563,8 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         } satisfies MemberSet<DefinitionSet>,
     ],
     [
-        'DefinitionRoles',
-        schemas.DefinitionRoles,
-        {
-            provider: true,
-            recipient: true,
-            place: true,
-        } satisfies MemberSet<DefinitionRoles>,
-    ],
-    [
         'DefinitionWindow',
-        schemas.DefinitionWindow,
+        definitionMember('window'),
         {
             kind: true,
             from: true,
@@ -488,7 +574,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
     ],
     [
         'DefinitionUnit',
-        schemas.DefinitionUnit,
+        definitionMember('unit'),
         {
             currency: true,
             prices: true,
@@ -497,15 +583,19 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
     ],
     [
         'DefinitionShape (measure)',
-        schemaAt('DefinitionShape', 'oneOf', 0),
+        (definitionMember('shape').oneOf as JsonObject[])[1],
         {
             measure: true,
+            population_type: true,
+            stat_type: true,
+            measurement_qualifier: true,
+            measurement_denominator: true,
             slots: true,
-        } satisfies MemberSet<{ measure: unknown; slots?: unknown }>,
+        } satisfies MemberSet<DefinitionShapeMeasure>,
     ],
     [
         'DefinitionShape (variable)',
-        schemaAt('DefinitionShape', 'oneOf', 1),
+        (definitionMember('shape').oneOf as JsonObject[])[0],
         {
             variable: true,
         } satisfies MemberSet<{ variable: unknown }>,
@@ -535,6 +625,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         'Coverage',
         schemas.Coverage,
         {
+            kind: true,
             places: true,
             from: true,
             to: true,
@@ -542,8 +633,20 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             rows: true,
             rows_exact: true,
             held_back: true,
+            held_back_runs: true,
             gaps_known: true,
         } satisfies MemberSet<Coverage>,
+    ],
+    [
+        'Coverage held-back run',
+        schemaAt('Coverage', 'properties', 'held_back_runs', 'items'),
+        {
+            start_year: true,
+            end_year: true,
+            partial: true,
+            served: true,
+            source: true,
+        } satisfies MemberSet<HeldBackRun>,
     ],
     [
         'Members',
@@ -552,6 +655,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             count: true,
             items: true,
             exact: true,
+            served: true,
             digest: true,
         } satisfies MemberSet<Members>,
     ],
@@ -579,7 +683,13 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             values: true,
             distinct: true,
             unstated: true,
+            summable: true,
         } satisfies MemberSet<OpenAxis>,
+    ],
+    [
+        'EntityAxis',
+        schemas.EntityAxis,
+        { role: true, members: true } satisfies MemberSet<EntityAxis>,
     ],
     [
         'OpenAxisValue',
@@ -615,15 +725,31 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         schemaAt('AnswerRequest', 'oneOf', 1),
         {
             parts: true,
+            context: true,
             skip_cache: true,
         } satisfies MemberSet<AnswerPartsRequest>,
+    ],
+    [
+        'AnswerContext',
+        schemas.AnswerContext,
+        { user_message: true, carried_entries: true } satisfies MemberSet<AnswerContext>,
+    ],
+    [
+        'CarriedEntry',
+        schemas.CarriedEntry,
+        {
+            axis: true,
+            option_id: true,
+            provenance: true,
+            concept: true,
+            origin: true,
+        } satisfies MemberSet<CarriedEntry>,
     ],
     [
         'AnswerRequest (base)',
         schemaAt('AnswerRequest', 'oneOf', 2),
         {
             base: true,
-            text: true,
             skip_cache: true,
         } satisfies MemberSet<AnswerBaseRequest>,
     ],
@@ -717,7 +843,24 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             rows_exact: true,
             parent: true,
             edit: true,
+            add: true,
+            remove: true,
+            active: true,
+            roles: true,
+            current: true,
+            constant: true,
         } satisfies MemberSet<OptionItem>,
+    ],
+    [
+        'ConversionPrices',
+        schemas.ConversionPrices,
+        {
+            coverage: true,
+            base_years: true,
+            base_year: true,
+            edit: true,
+            active: true,
+        } satisfies MemberSet<ConversionPrices>,
     ],
     [
         'OptionItem coverage',
@@ -732,7 +875,9 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         schemas.OptionPage,
         {
             items: true,
+            partial: true,
             next_page_token: true,
+            clear: true,
         } satisfies MemberSet<OptionPage>,
     ],
 ];
@@ -798,6 +943,69 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
     ],
     ['Action', schemas.Action, { retry: true, fix: true, stop: true } satisfies Values<Action>],
     [
+        'Token segment',
+        schemaAt('Token', 'properties', 'segment'),
+        {
+            heading: true,
+            byline: true,
+            coverage: true,
+            departure: true,
+            assumption: true,
+        } satisfies Values<TokenSegment>,
+    ],
+    [
+        'Token origin',
+        schemaAt('Token', 'properties', 'origin'),
+        {
+            asked: true,
+            assumed: true,
+            provider_reported: true,
+        } satisfies Values<NonNullable<Token['origin']>>,
+    ],
+    [
+        'Name role',
+        schemaAt('Name', 'oneOf', 0, 'properties', 'role'),
+        {
+            asked: true,
+            served: true,
+            assumed: true,
+            excluded: true,
+            provider_reported: true,
+        } satisfies Values<NameRole>,
+    ],
+    [
+        'Currency item roles',
+        schemaAt('OptionItem', 'properties', 'roles', 'items'),
+        { provider: true, recipient: true, place: true } satisfies Values<CurrencyRole>,
+    ],
+    [
+        'Scope settled by',
+        schemaAt('AlternativeScope', 'properties', 'settled_by'),
+        {
+            asked: true,
+            carried: true,
+            assumed: true,
+            held: true,
+        } satisfies Values<SettledBy>,
+    ],
+    [
+        'Scope option id axis',
+        schemaAt('CarriedEntry', 'properties', 'axis'),
+        {
+            sector: true,
+            region: true,
+            measure_basis: true,
+            provider: true,
+            donor: true,
+            recipient: true,
+        } satisfies Values<RuleAxis>,
+    ],
+    [
+        'Edit whole axis',
+        schemaAt('EditWhole', 'properties', 'axis'),
+        { provider: true, donor: true, recipient: true } satisfies Values<EditWhole['axis']>,
+    ],
+    [
         'Warning severity',
         schemaAt('Warning', 'properties', 'severity'),
         {
@@ -839,7 +1047,7 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
     ],
     [
         'DefinitionWindow kind',
-        schemaAt('DefinitionWindow', 'properties', 'kind'),
+        (definitionMember('window').properties as Record<string, JsonObject>).kind,
         {
             all: true,
             latest: true,
@@ -848,19 +1056,36 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
     ],
     [
         'DefinitionUnit prices',
-        schemaAt('DefinitionUnit', 'properties', 'prices'),
+        (definitionMember('unit').properties as Record<string, JsonObject>).prices,
         {
             current: true,
             constant: true,
         } satisfies Values<NonNullable<DefinitionUnit['prices']>>,
     ],
     [
+        'Coverage kind',
+        schemaAt('Coverage', 'properties', 'kind'),
+        {
+            exact: true,
+            breadth: true,
+            bare: true,
+        } satisfies Values<NonNullable<Coverage['kind']>>,
+    ],
+    [
         'PartyTotals',
-        schemas.PartyTotals,
+        definitionMember('party_totals'),
         {
             kept: true,
             left_out: true,
         } satisfies Values<PartyTotals>,
+    ],
+    [
+        'part open role',
+        schemaAt('AnswerPartRequest', 'properties', 'open_roles', 'items'),
+        {
+            provider: true,
+            recipient: true,
+        } satisfies Values<OpenRole>,
     ],
     [
         'entity role',
@@ -904,4 +1129,93 @@ test('v2 types: the stream events are the five the contract names, each with its
         ]);
 
     assert.deepEqual(Object.fromEntries(declared), names);
+});
+
+test('recorded slot journey: it was recorded against the contract the generated fixtures pin', () => {
+    const { source } = readJson(
+        path.join(HERE, 'fixtures', 'recorded', 'slot-edit-journey.json'),
+    ) as { source: { contract_sha256?: string } };
+
+    assert.equal(
+        source.contract_sha256,
+        manifest.contract_sha256,
+        'slot-edit-journey.json was recorded against another contract; rerecord it',
+    );
+});
+
+test('recorded slot journey: every request and response passes its contract schema', () => {
+    const schemasOf = (exchange: RecordedExchange): [string | null, string] => {
+        if (exchange.path === '/v2/search/resolve') return ['AnswerRequest', 'Answer'];
+        if (exchange.path.endsWith('/options')) return [null, 'OptionPage'];
+        if (exchange.method === 'POST' && exchange.path === '/v2/datasets') {
+            return ['DatasetCreateRequest', 'Dataset'];
+        }
+        throw new Error(`no schema for ${exchange.method} ${exchange.path}`);
+    };
+    const entries = Object.entries(recordedExchanges);
+
+    assert.ok(entries.length > 0);
+    for (const [name, exchange] of entries) {
+        const [request, response] = schemasOf(exchange);
+
+        if (request) {
+            const validate = validator(request);
+            assert.ok(validate(exchange.body), `${name} request: ${errorsOf(validate)}`);
+        }
+        const validate = validator(response);
+        assert.ok(validate(exchange.response), `${name} response: ${errorsOf(validate)}`);
+    }
+});
+
+// `pnpm typecheck` checks this test: each @ts-expect-error fails the build if
+// the hand-written types stop refusing a body the contract refuses.
+test('the request and alternative types refuse the bodies the contract refuses', () => {
+    const SPEC = 'spec_c1dec554843efb3e7b51d23ed9edd644';
+    // @ts-expect-error -- a body is a question, parts or a base, never two
+    const questionWithParts: AnswerRequest = { question: 'q', parts: [{ text: 'aid' }] };
+    // @ts-expect-error -- only a question takes route
+    const baseWithRoute: AnswerRequest = { base: SPEC, route: true };
+    // @ts-expect-error -- an entity names a node or a name to look up, not both
+    const both: AnswerEntityRequest = { text: 'Kenya', node: 'country/KEN', name: 'Kenya' };
+    // @ts-expect-error -- a source needs its text or its node
+    const neither: AnswerSourceRequest = { exclude: true };
+    // @ts-expect-error -- an edit alternative carries an edit, an ask or both
+    const bare: AlternativeEdit = { relation: 'edit', label: 'Euros' };
+    const parts = (entity: object, source: object) => ({
+        parts: [{ text: 'aid', entities: [entity], sources: [source] }],
+    });
+    const refused: [string, string, unknown][] = [
+        ['AnswerRequest', 'question with parts', questionWithParts],
+        ['AnswerRequest', 'base with route', baseWithRoute],
+        ['AnswerRequest', 'entity with node and name', parts(both, { text: 'OECD' })],
+        ['AnswerRequest', 'source with neither', parts({ text: 'Kenya' }, neither)],
+        ['AlternativeEdit', 'edit with neither', bare],
+    ];
+
+    const accepted: [string, string, unknown][] = [
+        ['AnswerRequest', 'question', { question: 'q' }],
+        ['AnswerRequest', 'base', { base: SPEC }],
+        [
+            'AnswerRequest',
+            'entity by node',
+            parts({ text: 'Kenya', node: 'country/KEN' }, { text: 'OECD' }),
+        ],
+        [
+            'AnswerRequest',
+            'source by node',
+            parts({ text: 'Kenya' }, { node: 'dc/s/OECD', exclude: true }),
+        ],
+        [
+            'AlternativeEdit',
+            'edit with an ask',
+            { relation: 'edit', label: 'Euros', ask: { question: 'q' } },
+        ],
+    ];
+
+    for (const [schema, name, body] of accepted) {
+        assert.equal(validator(schema)(body), true, name);
+    }
+    for (const [schema, name, body] of refused) {
+        assert.equal(validator(schema)(body), false, name);
+    }
 });

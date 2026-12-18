@@ -11,7 +11,7 @@
  },
  "servers": [
   {
-   "url": "https://api.developmentfinance.org"
+   "url": "https://developmentfinance.org"
   }
  ],
  "x-request-checks": {
@@ -19,7 +19,7 @@
   "content-type": "A POST to routes 4 or 8 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Without it the request answers 400 request_invalid. A page on another site cannot send JSON without a preflight and an Origin.",
   "origin": "A request to routes 4 or 8 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. A caller outside a browser sends no Origin and is unaffected.",
   "body": "A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.",
-  "cors": "Access-Control-Allow-Origin is * on public reads, and a first-party allow-list on route 4 and on writes.",
+  "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
   "mcp": "/v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch or another Content-Type answers 400 request_invalid, and an Origin outside the first-party allow-list 403 forbidden."
  },
  "x-input-bounds": {
@@ -169,7 +169,7 @@
    "optional-params": [
     "members"
    ],
-   "x-members": "The components the served series sums",
+   "x-members": "The components the series the part states sums",
    "where the answer lists them.": null
   },
   "splices_components": {
@@ -177,12 +177,12 @@
    "optional-params": [
     "members"
    ],
-   "x-members": "The components the served series splices end to end",
+   "x-members": "The components the series the part states splices end to end",
    "where the answer lists them.": null
   }
  },
  "x-assumption-codes": {
-  "description": "Assumption codes of a part or candidate. Every assumption has the edit that clears it (I-25). A code listed with a value shape has its value in that shape, and Assumption requires it.",
+  "description": "Assumption codes of a part or candidate. An assumption has the edit that clears it when an edit can (I-25). A code listed with a value shape has its value in that shape, and Assumption requires it.",
   "expanded_to_children": {
    "value": "a non-empty list of {id, label}, the children added to the group the words named"
   }
@@ -413,6 +413,22 @@
    "status": 410,
    "action": "stop"
   },
+  "no_family": {
+   "status": 422,
+   "action": "stop"
+  },
+  "placement_error": {
+   "status": 422,
+   "action": "stop"
+  },
+  "pinned_variable": {
+   "status": 422,
+   "action": "stop"
+  },
+  "merge_unverified": {
+   "status": 422,
+   "action": "stop"
+  },
   "edit_conflict": {
    "status": 412,
    "action": "fix"
@@ -567,6 +583,96 @@
    "action": "fix",
    "in_answer": true
   },
+  "source_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "source_ambiguous": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "source_code_not_held": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "source_code_ambiguous": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "source_code_shares_variable": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "entity_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "entity_ambiguous": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "entity_set_too_large": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "entity_role_not_admitted": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "variable_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "role_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "unit_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "qualifier_not_bound": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "no_matching_slice": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "binding_mismatch": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "denominator_not_available": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "no_observations": {
+   "status": 200,
+   "action": "stop",
+   "in_answer": true
+  },
+  "timed_out": {
+   "status": 200,
+   "action": "retry",
+   "in_answer": true
+  },
   "description_unavailable": {
    "status": 200,
    "action": "stop",
@@ -628,7 +734,7 @@
  },
  "x-tool-descriptions": {
   "search": "For the figures behind a question in one call, use get_data with the question. Ask DFO a data question in the user's words, or pass parts you have split. Returns what DFO understood: a sentence per part to check against the question, each dataset's id, assumptions you can change, candidates to choose from, and refusals. Use get_data next.",
-  "refine": "Change one thing about a dataset without asking again: places, groups, source, unit, price basis or years. Pass `set` with the new values or `text` with the change in words. Pass `role` alone to list the choices that have data. A different measure is a new question for search. Returns the new dataset id and its sentence.",
+  "refine": "Change one thing about a dataset without asking again: places, groups, source, unit, price basis or years. Pass `set` with the new values or `clear` with the paths to return to unstated. Pass `role` alone to list the choices that have data. A different measure is a new question for search. Returns the new dataset id and its sentence.",
   "get_data": "Get the facts of data: coverage, unit, source, assumptions, and for each series its first, latest, lowest and highest value and change, with file links. Pass a question, a dataset id (add `version` for one fixed version), or a job id to rejoin a build. If the question is unclear, you get the answer to choose from instead. State figures from these facts and never compute them by hand. For a question across more series than a page shows (highest, largest rise, top N), use run_steps.",
   "run_steps": "Rank, total, share, growth, compare, join or filter datasets. Pass every step of a plan at once and name each step to refer to it later. Returns a new dataset with its facts, usable like any other.",
   "chart": "Draw a line, bar, key number, table, note or source component from a dataset (live) or a version (fixed), or list components into a page. A source component keeps its version while it exists. With cite true, a fixed, published source from a signed-in caller makes its version permanent. Revise a component you own by passing its id. Returns the component id, its link and the image.",
@@ -794,12 +900,12 @@
     "tags": [
      "answers"
     ],
-    "summary": "Route 4. Interpret a question, parts, or a text edit of a dataset",
-    "description": "The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base with or without text. Only a question body takes route. A base alone returns a one-part answer with no edit that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.",
+    "summary": "Route 4. Interpret a question or parts, or describe a dataset",
+    "description": "The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base. Only a question body takes route. A base returns a one-part answer that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, like route 7. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.",
     "x-route": 4,
     "x-cache-class": "no-store",
     "x-caller": "any",
-    "x-metered": "answer for a question, parts or a base with text; read-heavy for a base with no text",
+    "x-metered": "answer for a question or parts; read-heavy for a base",
     "x-cors": "first-party allow-list",
     "x-definition-rows": "An answer writes a definition row for every dataset id it names before any event or body names that id, for candidates, streamed parts and partial answers alike. If the write fails, the answer fails with 503 upstream_unavailable.",
     "x-reads-headers": [
@@ -831,18 +937,36 @@
      "excluded_by_registry",
      "recipe_not_declared",
      "rate_coverage_gap",
-     "description_unavailable"
+     "description_unavailable",
+     "no_member_has_data_at_place",
+     "no_member_asserts_bound_properties",
+     "only_alternate_has_data",
+     "source_not_resolved",
+     "source_ambiguous",
+     "source_code_not_held",
+     "source_code_ambiguous",
+     "source_code_shares_variable",
+     "entity_not_resolved",
+     "entity_ambiguous",
+     "entity_set_too_large",
+     "entity_role_not_admitted",
+     "variable_not_resolved",
+     "role_not_resolved",
+     "unit_not_resolved",
+     "qualifier_not_bound",
+     "no_matching_slice",
+     "binding_mismatch",
+     "denominator_not_available",
+     "no_observations",
+     "timed_out",
+     "role_incompatible",
+     "role_signature_incompatible",
+     "open_role_unavailable",
+     "requested_option_unavailable",
+     "conflicting_requested_options",
+     "identity_quarantined"
     ],
-    "x-refusal-codes-edit": {
-     "codes": [
-      "open_role_unavailable",
-      "requested_option_unavailable",
-      "conflicting_requested_options",
-      "edit_changes_shape"
-     ],
-     "x-ruling": "C1 ruling 4. A text edit the dataset cannot serve is a 200 answer whose part has a refusal. A set edit (route 5) is a 422 problem.",
-     "x-note": "A text edit's refusal may carry any refusal code the route lists. A text that states no change answers 400 request_invalid at /text. A base that cannot be described, a derived, party_totals or identity version 2 dataset, answers 200 with one unsupported part whose refusal is description_unavailable, with or without text."
-    },
+    "x-note": "A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A derived base cannot be described and answers 200 with one unsupported part whose refusal is description_unavailable. A part that names a quarantined dataset id is an unsupported part whose refusal is identity_quarantined, so no event names the id. A base at either identity version, with or without party_totals, is described.",
     "x-sse-events": {
      "description": "Five events, accepted, interpretation, part, result and error, and a comment every 15 s to keep the connection alive. After accepted has been sent, a failure that would have made the buffered response a non-2xx status is the error event, which has the problem and its retry_after, and the stream ends. Nothing else ends a stream with error. A refusal of the question or of a part stays inside the answer, as in the buffered body. A declined answer, or a no_data or unsupported part, ends the stream with result, and a two-part question with one definite part and one refused part streams both parts and a result whose status is mixed. The result event equals the buffered body of the same request. A buffered response answers a failure with the status and the Retry-After header.",
      "accepted": {
@@ -898,7 +1022,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The answer, buffered or streamed. A declined question is a 200 with a refusal. For a text edit, one part whose edit has the set it applied.",
+      "description": "The answer, buffered or streamed. A declined question is a 200 with a refusal.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/CacheNoStore"
@@ -931,8 +1055,8 @@
          "declined": {
           "$ref": "#/components/examples/AnswerDeclined"
          },
-         "candidates_for_a_name": {
-          "$ref": "#/components/examples/AnswerCandidatesForAName"
+         "candidates": {
+          "$ref": "#/components/examples/AnswerCandidates"
          }
         }
        },
@@ -988,7 +1112,8 @@
     "tags": [
      "datasets"
     ],
-    "summary": "Route 5. Store a definition, apply a set edit, or derive",
+    "summary": "Route 5. Store a definition, apply an edit, derive, or import a version 1 definition",
+    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A derive step its input's lines rule out answers 422 at its member. A rank over a span of periods, the output of a growth or of a rank whose period is the last n periods with n of 2 or more, through any filter, ranks each line's whole span and takes only period latest, the default; any other period answers 422 derived_input_unusable at the rank's period, and a growth over a span answers it at the growth's input. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
     "x-route": 5,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -1026,7 +1151,13 @@
      "allowance_exhausted",
      "dataset_unknown",
      "dataset_not_carried_over",
+     "version_withdrawn",
+     "version_replaced",
      "identity_quarantined",
+     "no_family",
+     "placement_error",
+     "merge_unverified",
+     "pinned_variable",
      "edit_changes_shape",
      "rollup_not_summable",
      "open_role_unavailable",
@@ -1168,7 +1299,7 @@
     "tags": [
      "datasets"
     ],
-    "summary": "Route 6. Definition, sentence, members, latest version",
+    "summary": "Route 6. Definition, sentence, latest version",
     "description": "An identity version 1 spec_ id, or an ops_ id, that has a publishable mapping answers 308 to its identity version 2 dataset, for as long as the id map exists, which is for good. An ocv_ id is not mapped.",
     "x-route": 6,
     "x-cache-class": "short",
@@ -1194,6 +1325,7 @@
      "not_found",
      "dataset_unknown",
      "dataset_not_carried_over",
+     "identity_quarantined",
      "internal_error",
      "service_unavailable"
     ],
@@ -1236,6 +1368,9 @@
      "404": {
       "$ref": "#/components/responses/Problem"
      },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
      "410": {
       "$ref": "#/components/responses/Problem"
      },
@@ -1260,7 +1395,7 @@
     "summary": "Route 7. Choices for one role or facet, with coverage",
     "x-route": 7,
     "x-cache-class": "short",
-    "x-cache-class-exception": "no-store when built from a cut read",
+    "x-cache-class-exception": "no-store on a page with partial true",
     "x-caller": "any",
     "x-metered": "read-heavy, for reads that reach the origin",
     "x-reads-headers": [
@@ -1274,7 +1409,16 @@
       "name": "role",
       "in": "query",
       "required": true,
-      "description": "provider, recipient and place list the part's entity options, with coverage and no parent. source, unit and method list the facet options on provenance, unit and measurement method. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A dataset whose definition cannot be described (a derived or party_totals definition) answers 404 not_found.",
+      "description": "provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "currency",
+      "in": "query",
+      "required": false,
+      "description": "The ISO 4217 code of a currency role=currency lists, whose base years role=base_year lists. Required with role=base_year and refused with any other role, each 400 request_invalid, as is a currency the dataset does not convert to.",
       "schema": {
        "type": "string"
       }
@@ -1374,8 +1518,10 @@
     "x-route": 8,
     "x-cache-class": "no-store",
     "x-caller": "any; a signed-in user's token with scope builds over 100,000 rows or 40 source requests",
-    "x-row-checks": "Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with a next for a narrower request. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.",
-    "x-build-slots": "One inline slot per instance is kept for signed-in and first-party callers. An anonymous build that finds the other slots busy answers 503 capacity_exhausted. Anonymous callers have no background queue.",
+    "x-row-checks": "Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with next naming POST /v2/datasets, where it stores a narrower definition. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.",
+    "x-build-slots": "One inline slot per instance is kept for signed-in and first-party callers. An anonymous caller inserts no worker job, and priority=background answers it 401 unauthenticated. With no inline slot, or past the synchronous budget, it joins the build in flight for the same key. With none to join, a build within the synchronous budget answers 503 capacity_exhausted, and one past it, which only the worker runs, answers 401 unauthenticated with next naming POST /v2/datasets.",
+    "x-job-limits": "A job holds no tier. Every caller is admitted at the door by its own limits before it joins a job, so callers of every tier share one job, and each worker attempt is held to the contract ceilings of 2,000,000 rows or 800 source requests, failing 422 too_many_rows past them.",
+    "x-withdrawal": "A withdrawn latest version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, while the dataset's head is fresh. A build whose result is a withdrawn version answers the same 410. The version is read again when the answer is written, so a request that waited on a build and wakes after a takedown withdrew the version answers its 410.",
     "x-cors": "first-party allow-list",
     "x-join": "The join key is the request before any input is resolved, the dataset, the mode (latest, or rebuild of a named version) and the build-rule revision. Input versions are outside it. The job resolves them once per attempt and records them on its row, and the publication check reads the recorded ones. Prefer wait, format= and priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.",
     "x-freshness": "A build of a stale dataset that returns the cv_ the dataset already has sets the dataset's checked_at and clears the stale mark, and changes nothing in the version.",
@@ -1437,7 +1583,7 @@
       "name": "rebuild",
       "in": "query",
       "required": false,
-      "description": "Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts.",
+      "description": "Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild of an expired version that returns the same cv_ rewrites its facts and files together, and built_at is the rebuild's time. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts.",
       "schema": {
        "$ref": "#/components/schemas/VersionId"
       }
@@ -1461,6 +1607,7 @@
      "not_found",
      "dataset_unknown",
      "dataset_not_carried_over",
+     "requested_option_unavailable",
      "unauthenticated",
      "invalid_api_key",
      "forbidden",
@@ -1498,7 +1645,13 @@
      "share_of_key_unmatched",
      "share_of_zero_denominator",
      "sum_of_no_key_matched",
-     "upstream_error"
+     "upstream_error",
+     "deadline_exceeded",
+     "identity_quarantined",
+     "rollup_not_summable",
+     "invalid_role_ref",
+     "role_incompatible",
+     "role_signature_incompatible"
     ],
     "responses": {
      "200": {
@@ -1628,6 +1781,9 @@
      "404": {
       "$ref": "#/components/responses/Problem"
      },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
      "410": {
       "$ref": "#/components/responses/Problem"
      },
@@ -1649,6 +1805,9 @@
      "502": {
       "$ref": "#/components/responses/Problem"
      },
+     "504": {
+      "$ref": "#/components/responses/Problem"
+     },
      "default": {
       "$ref": "#/components/responses/Problem"
      }
@@ -1660,7 +1819,7 @@
      "versions"
     ],
     "summary": "Route 9. Versions newest first",
-    "description": "Every item has kept, permanent and expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item. A permanent version has permanent true, kept true and no expires_at.",
+    "description": "Every item has kept and permanent, and an item that is not kept has expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item. A permanent version has permanent true, kept true and no expires_at.",
     "x-route": 9,
     "x-cache-class": "short",
     "x-caller": "any",
@@ -1769,6 +1928,7 @@
      "versions"
     ],
     "summary": "Route 10. Version facts",
+    "description": "files links each format the version can make. A version with no codebook lists no bundle, and no route lists the codebook. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
     "x-route": 10,
     "x-cache-class": "stored",
     "x-caller": "any",
@@ -1815,7 +1975,7 @@
         "$ref": "#/components/headers/DfoCommit"
        },
        "ETag": {
-        "$ref": "#/components/headers/ETagStrong"
+        "$ref": "#/components/headers/VersionETag"
        }
       },
       "content": {
@@ -1833,7 +1993,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "308": {
-      "description": "An old version id found in the id map, a pinned version's, to its kept cv_, and an identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset. Old version ids have the cv_ grammar. Any other id that fails the grammar answers 404.",
+      "description": "A version is read by its own row first, so a version stored under the path's dataset id is served there even when the id map has that dataset. Without one, a cv_ the id map has as a pinned version's answers 308 to its kept cv_ under that version's own dataset, with the rest of the path and the query kept, and an ocv_ under an ops_ id with a publishable mapping answers 308 to its identity version 2 dataset alone. Any other version of a dataset the id map has answers 404 not_found with next naming the identity version 2 dataset.",
       "headers": {
        "Location": {
         "$ref": "#/components/headers/Location"
@@ -1865,6 +2025,7 @@
      "versions"
     ],
     "summary": "Route 11. Files by format, or a paged JSON preview",
+    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx is written from the csv, and the bundle from the csv and the codebook the build wrote, so a version with no csv makes neither and a version with no codebook makes no bundle. A version kept from a pinned frame has its parquet and its csv and makes an xlsx; it has no codebook, so it has no bundle until a build completes it. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet, tool get_data. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
     "x-route": 11,
     "x-cache-class": [
      {
@@ -1924,6 +2085,7 @@
      "licence_not_redistributable",
      "provenance_unavailable",
      "too_many_rows",
+     "capacity_exhausted",
      "service_unavailable",
      "internal_error"
     ],
@@ -1970,7 +2132,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "308": {
-      "description": "An identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset, for good. 308 keeps the method and the body.",
+      "description": "A version is read by its own row first, so a version stored under the path's dataset id is served there even when the id map has that dataset. Without one, a cv_ the id map has as a pinned version's answers 308 to its kept cv_ under that version's own dataset, with the rest of the path and the query kept, and an ocv_ under an ops_ id with a publishable mapping answers 308 to its identity version 2 dataset alone. Any other version of a dataset the id map has answers 404 not_found with next naming the identity version 2 dataset.",
       "headers": {
        "Location": {
         "$ref": "#/components/headers/Location"
@@ -2081,6 +2243,7 @@
     "x-problem-codes": [
      "not_found",
      "request_invalid",
+     "unauthenticated",
      "rate_limited",
      "internal_error",
      "service_unavailable"
@@ -2111,6 +2274,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
       "$ref": "#/components/responses/Problem"
      },
      "429": {
@@ -3108,8 +3274,7 @@
       "name": "refine",
       "routes": [
        "7 when asked for choices",
-       "5 for set",
-       "4 for text"
+       "5 for set or clear"
       ],
       "hints": {
        "idempotentHint": true
@@ -3293,7 +3458,7 @@
     "name": "id",
     "in": "path",
     "required": true,
-    "description": "An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset. Old ids have the same grammars.",
+    "description": "An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset on routes 6, 7, 8 and 9. Routes 10 and 11 read the version first. Old ids have the same grammars.",
     "schema": {
      "$ref": "#/components/schemas/DatasetOrOldId"
     }
@@ -3302,8 +3467,18 @@
     "name": "cv",
     "in": "path",
     "required": true,
+    "description": "A cv_ id, or an ocv_ id under an ops_ dataset id, which answers 308 to the dataset the ops_ id maps to.",
     "schema": {
-     "$ref": "#/components/schemas/VersionId"
+     "oneOf": [
+      {
+       "$ref": "#/components/schemas/VersionId"
+      },
+      {
+       "type": "string",
+       "pattern": "^ocv_[0-9a-f]{32}$",
+       "x-provisional": true
+      }
+     ]
     }
    },
    "ComponentIdPath": {
@@ -3398,11 +3573,11 @@
      "type": "string"
     }
    },
-   "ETagStrong": {
-    "description": "Strong ETag.",
+   "VersionETag": {
+    "description": "The facts' entity tag. It is strong on an uncompressed body, and a gzip body carries the same tag weakened (W/\"...\"). If-None-Match takes either form.",
     "schema": {
      "type": "string",
-     "pattern": "^\""
+     "pattern": "^(W/)?\""
     }
    },
    "ComponentETag": {
@@ -3519,146 +3694,173 @@
   },
   "examples": {
    "AnswerDefiniteWithAlternatives": {
-    "summary": "One definite part with every relation of alternative, a source the words excluded, a publisher code and the warnings that name members.",
+    "summary": "One definite part with its related datasets and the other sources that publish it, each with the edit that picks it.",
     "value": {
      "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
-     "question": "Aid from Germany to East Africa in 2022, not from OECD CRS.",
+     "question": "population of Kenya",
+     "as_of": "2026-06-23",
      "status": "definite",
-     "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
-     "as_of": "2026-12-14",
+     "sentence": "Kenya's total population, 1960 to 2024. World Development Indicators.",
      "parts": [
       {
        "index": 0,
        "status": "definite",
-       "question": "Aid from Germany to East Africa in 2022, not from OECD CRS.",
+       "question": "population",
        "dataset": {
-        "id": "spec_8e410000000000000000000000000000",
-        "href": "/v2/datasets/spec_8e410000000000000000000000000000"
+        "id": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+        "href": "/v2/datasets/spec_1a4ff5b922b87155baeb863c67ab35a5"
        },
-       "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
+       "sentence": "Kenya's total population, 1960 to 2024. World Development Indicators.",
        "tokens": [
         {
-         "kind": "entity",
-         "text": "Germany",
-         "node": "country/DEU"
+         "kind": "place",
+         "text": "Kenya",
+         "origin": "asked",
+         "about": "where:",
+         "segment": "heading"
         },
         {
-         "kind": "entity",
-         "text": "East Africa",
-         "node": "group/EastAfrica",
-         "about": "The group's published total is the node of this token."
+         "kind": "text",
+         "text": "'s ",
+         "segment": "heading"
+        },
+        {
+         "kind": "measure",
+         "text": "total population",
+         "node": "count",
+         "origin": "asked",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ", ",
+         "segment": "heading"
+        },
+        {
+         "kind": "period",
+         "text": "1960 to 2024",
+         "origin": "asked",
+         "about": "when:",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ".",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " ",
+         "segment": "byline"
         },
         {
          "kind": "source",
-         "text": "OECD CRS",
-         "node": "dc/s/OECD_CRS",
-         "origin": "excluded"
+         "text": "World Development Indicators",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "origin": "asked",
+         "segment": "byline"
         },
         {
-         "kind": "source",
-         "text": "OECD DAC2a",
-         "node": "dc/s/OECD_DAC2a",
-         "origin": "provider_reported"
-        },
-        {
-         "kind": "code",
-         "text": "1A"
+         "kind": "text",
+         "text": ".",
+         "segment": "byline"
         }
        ],
-       "assumptions": [
+       "names": [
         {
-         "code": "expanded_to_children",
-         "about": "place",
-         "value": [
-          {
-           "id": "country/KEN",
-           "label": "Kenya"
-          },
-          {
-           "id": "country/TZA",
-           "label": "Tanzania"
-          }
-         ],
-         "detail": "East Africa is read as its member countries.",
-         "edit": {
-          "base": "spec_8e410000000000000000000000000000",
-          "clear": [
-           "roles.recipient"
-          ]
-         }
+         "kind": "place",
+         "label": "Kenya",
+         "role": "asked",
+         "about": "where:"
+        },
+        {
+         "kind": "measure",
+         "node": "count",
+         "label": "total population",
+         "role": "asked"
+        },
+        {
+         "kind": "period",
+         "label": "1960 to 2024",
+         "role": "asked",
+         "about": "when:"
+        },
+        {
+         "kind": "source",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "label": "World Development Indicators",
+         "role": "served"
+        },
+        {
+         "kind": "place",
+         "node": "country/KEN",
+         "label": "Kenya",
+         "role": "asked"
         }
        ],
        "coverage": {
-        "places": 2,
-        "from": 2022,
-        "to": 2022,
-        "series": 2,
-        "rows": 2,
-        "rows_exact": true
+        "kind": "exact",
+        "from": 1960,
+        "to": 2024,
+        "series": 1,
+        "rows": 65,
+        "rows_exact": true,
+        "gaps_known": false
        },
-       "licence": {
-        "label": "OECD terms and conditions",
-        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+       "members": {
+        "count": 5,
+        "exact": false,
+        "served": 1,
+        "digest": "91d0fcd9c112872a49bcbf8318d0ec6822b1a0ec8238257c09186c45993bf451"
        },
-       "open_axes": [
-        {
-         "axis": "flow_type",
-         "values": [
-          {
-           "value": "grants",
-           "count": 12
-          },
-          {
-           "value": "loans",
-           "count": 4
-          }
-         ],
-         "distinct": 2,
-         "unstated": 1
-        }
-       ],
        "alternatives": [
         {
-         "relation": "measure",
-         "label": "Commitments",
-         "axis": "measure",
-         "about": "Official development assistance committed in the year.",
+         "relation": "related",
+         "label": "Rate of Population Growth",
+         "reason": "dc/g/Demographics",
          "dataset": {
-          "id": "spec_7a100000000000000000000000000000",
-          "href": "/v2/datasets/spec_7a100000000000000000000000000000"
-         },
-         "rows": 38,
-         "rows_exact": true
+          "id": "spec_2d1bac8d3baa6e0895cb897828979ead",
+          "href": "/v2/datasets/spec_2d1bac8d3baa6e0895cb897828979ead"
+         }
         },
         {
          "relation": "related",
-         "label": "Grant equivalent of ODA",
-         "reason": "ODA measures",
+         "label": "Life Expectancy",
+         "reason": "dc/g/Demographics",
          "dataset": {
-          "id": "spec_19d40000000000000000000000000000",
-          "href": "/v2/datasets/spec_19d40000000000000000000000000000"
+          "id": "spec_c0cb13e50738ef10fe1ac63eeb8e3538",
+          "href": "/v2/datasets/spec_c0cb13e50738ef10fe1ac63eeb8e3538"
+         }
+        },
+        {
+         "relation": "related",
+         "label": "Population Density",
+         "reason": "dc/g/Demographics",
+         "dataset": {
+          "id": "spec_79aa6a101aa98aa979680cd69d69b91d",
+          "href": "/v2/datasets/spec_79aa6a101aa98aa979680cd69d69b91d"
          }
         },
         {
          "relation": "scope",
-         "axis": "unit",
-         "label": "Current US dollars",
+         "axis": "source",
+         "label": "WorldDevelopmentIndicators",
+         "node": "dc/base/WorldDevelopmentIndicators",
          "active": true,
          "available": true
         },
         {
          "relation": "scope",
-         "axis": "unit",
-         "label": "Constant 2022 US dollars",
+         "axis": "source",
+         "label": "WikidataPopulation",
+         "node": "dc/base/WikidataPopulation",
          "active": false,
          "available": true,
          "edit": {
-          "base": "spec_8e410000000000000000000000000000",
+          "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
           "set": {
-           "unit": {
-            "currency": "USD",
-            "prices": "constant",
-            "base_year": 2022
+           "facets": {
+            "provenance": "dc/base/WikidataPopulation"
            }
           }
          }
@@ -3666,212 +3868,353 @@
         {
          "relation": "scope",
          "axis": "source",
-         "label": "OECD DAC2a",
-         "node": "dc/s/OECD_DAC2a",
-         "active": true,
-         "available": true
+         "label": "Subnational_Demographics_Stats",
+         "node": "dc/base/Subnational_Demographics_Stats",
+         "active": false,
+         "available": true,
+         "edit": {
+          "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+          "set": {
+           "facets": {
+            "provenance": "dc/base/Subnational_Demographics_Stats"
+           }
+          }
+         }
         },
         {
          "relation": "scope",
          "axis": "source",
-         "label": "OECD CRS",
-         "node": "dc/s/OECD_CRS",
+         "label": "Kenya_Census",
+         "node": "dc/base/Kenya_Census",
          "active": false,
-         "available": false,
-         "reason": "excluded_by_question"
+         "available": true,
+         "edit": {
+          "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+          "set": {
+           "facets": {
+            "provenance": "dc/base/Kenya_Census"
+           }
+          }
+         }
         }
        ],
-       "alternatives_truncated": false,
+       "alternatives_truncated": false
+      }
+     ]
+    }
+   },
+   "AnswerMixed": {
+    "summary": "A two-part question with one definite part and one no_data part, whose refusal says the words named no variable DFO holds.",
+    "value": {
+     "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
+     "question": "GDP of Kenya and the ten largest donors of aid to Kenya",
+     "as_of": "2026-06-23",
+     "status": "mixed",
+     "sentence": "Answered 1 of 2 parts. Kenya's GDP, 1960 to 2024. Current US dollars · World Development Indicators. No match for aid. Try a different wording or a related indicator. You asked for a ranking. Search does not compute rankings.",
+     "parts": [
+      {
+       "index": 0,
+       "status": "definite",
+       "question": "GDP",
+       "dataset": {
+        "id": "spec_9e86c1b9802d6ef99104d96a9af7941f",
+        "href": "/v2/datasets/spec_9e86c1b9802d6ef99104d96a9af7941f"
+       },
+       "sentence": "Kenya's GDP, 1960 to 2024. Current US dollars · World Development Indicators.",
+       "tokens": [
+        {
+         "kind": "place",
+         "text": "Kenya",
+         "origin": "asked",
+         "about": "where:",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": "'s ",
+         "segment": "heading"
+        },
+        {
+         "kind": "measure",
+         "text": "GDP",
+         "node": "amount",
+         "origin": "asked",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ", ",
+         "segment": "heading"
+        },
+        {
+         "kind": "period",
+         "text": "1960 to 2024",
+         "origin": "asked",
+         "about": "when:",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ".",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " ",
+         "segment": "byline"
+        },
+        {
+         "kind": "unit",
+         "text": "Current US dollars",
+         "node": "USDollar",
+         "origin": "asked",
+         "about": "unit:",
+         "segment": "byline"
+        },
+        {
+         "kind": "text",
+         "text": " · ",
+         "segment": "byline"
+        },
+        {
+         "kind": "source",
+         "text": "World Development Indicators",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "origin": "asked",
+         "segment": "byline"
+        },
+        {
+         "kind": "text",
+         "text": ".",
+         "segment": "byline"
+        }
+       ],
+       "names": [
+        {
+         "kind": "place",
+         "label": "Kenya",
+         "role": "asked",
+         "about": "where:"
+        },
+        {
+         "kind": "measure",
+         "node": "amount",
+         "label": "GDP",
+         "role": "asked"
+        },
+        {
+         "kind": "period",
+         "label": "1960 to 2024",
+         "role": "asked",
+         "about": "when:"
+        },
+        {
+         "kind": "unit",
+         "node": "USDollar",
+         "label": "Current US dollars",
+         "role": "asked",
+         "about": "unit:"
+        },
+        {
+         "kind": "source",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "label": "World Development Indicators",
+         "role": "served"
+        },
+        {
+         "kind": "place",
+         "node": "country/KEN",
+         "label": "Kenya",
+         "role": "asked"
+        }
+       ],
+       "coverage": {
+        "kind": "exact",
+        "from": 1960,
+        "to": 2024,
+        "series": 1,
+        "rows": 65,
+        "rows_exact": true,
+        "gaps_known": false
+       },
+       "members": {
+        "count": 1,
+        "exact": false,
+        "served": 1,
+        "digest": "25dd33af1dfd92b9b177296a1437f7ac58a8b41efe829b98c8ed1a5448f72c70"
+       },
+       "alternatives": [
+        {
+         "relation": "related",
+         "label": "Gross domestic product growth rate",
+         "reason": "dc/g/EconomicActivity_ActivitySource-GrossDomesticProduction",
+         "dataset": {
+          "id": "spec_bc309269ec0011e5227b6cc86b0125be",
+          "href": "/v2/datasets/spec_bc309269ec0011e5227b6cc86b0125be"
+         }
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "WorldDevelopmentIndicators",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "active": true,
+         "available": true
+        }
+       ],
+       "alternatives_truncated": false
+      },
+      {
+       "index": 1,
+       "status": "no_data",
+       "question": "aid",
+       "sentence": "Could not match \"aid\" to a supported indicator. Try a different wording or a related indicator. You asked for a ranking. Search does not compute rankings.",
+       "tokens": [
+        {
+         "kind": "text",
+         "text": "Could not match \"aid\" to a supported indicator. Try a different wording or a related indicator.",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " You asked for a ranking. Search does not compute rankings.",
+         "segment": "departure"
+        }
+       ],
+       "names": [
+        {
+         "kind": "recipient",
+         "label": "Kenya",
+         "role": "asked"
+        }
+       ],
+       "steps": [
+        {
+         "verb": "rank",
+         "phrase": "ten largest",
+         "over": "origin"
+        }
+       ],
+       "departures": [
+        {
+         "code": "operation_not_applied",
+         "asked": "ten largest",
+         "detail": "You asked for a ranking. Search does not compute rankings."
+        }
+       ],
+       "refusal": {
+        "code": "variable_not_resolved",
+        "action": "fix",
+        "detail": "Could not match \"aid\" to a supported indicator. Try a different wording or a related indicator. No other dataset serves this."
+       },
        "warnings": [
         {
-         "code": "members_left_out",
+         "code": "skills_not_matchable",
          "severity": "warn",
-         "detail": "Burundi is in the group and has no figure in this source.",
-         "params": {
-          "members": [
-           {
-            "id": "country/BDI",
-            "label": "Burundi"
-           }
-          ]
-         }
-        },
-        {
-         "code": "group_total_differs",
-         "severity": "info",
-         "detail": "The two countries sum to less than the published total of East Africa.",
-         "params": {
-          "members": [
-           {
-            "id": "country/KEN",
-            "label": "Kenya"
-           },
-           {
-            "id": "country/TZA",
-            "label": "Tanzania"
-           }
-          ]
-         }
-        },
-        {
-         "code": "unit_per_series",
-         "severity": "info",
-         "detail": "Each series is in its own unit.",
-         "params": {
-          "members": [
-           {
-            "id": "country/KEN",
-            "label": "Kenya"
-           }
-          ]
-         }
-        },
-        {
-         "code": "sums_components",
-         "severity": "info",
-         "detail": "The series sums grants and loans.",
-         "params": {
-          "members": [
-           {
-            "id": "flow/grants",
-            "label": "Grants"
-           },
-           {
-            "id": "flow/loans",
-            "label": "Loans"
-           }
-          ]
-         }
-        },
-        {
-         "code": "splices_components",
-         "severity": "info",
-         "detail": "The series joins the old and new reporting directives in 2018.",
-         "params": {
-          "members": [
-           {
-            "id": "series/DAC2a_old",
-            "label": "DAC2a to 2017"
-           },
-           {
-            "id": "series/DAC2a_new",
-            "label": "DAC2a from 2018"
-           }
-          ]
-         }
+         "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
         }
        ]
       }
      ]
     }
    },
-   "AnswerMixed": {
-    "summary": "A two-part question with one definite part and one no_data part. The no_data refusal states the readings DFO elected.",
-    "value": {
-     "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
-     "question": "Aid from Germany to Kenya in 2022, and agricultural land in Kenya.",
-     "status": "mixed",
-     "parts": [
-      {
-       "index": 0,
-       "status": "definite",
-       "question": "Aid from Germany to Kenya in 2022",
-       "dataset": {
-        "id": "spec_8e410000000000000000000000000000",
-        "href": "/v2/datasets/spec_8e410000000000000000000000000000"
-       },
-       "sentence": "Aid from Germany to Kenya in 2022, in current US dollars, from OECD DAC2a."
-      },
-      {
-       "index": 1,
-       "status": "no_data",
-       "question": "Agricultural land in Kenya",
-       "sentence": "Agricultural land of Kenya, 2022, from the World Bank.",
-       "tokens": [
-        {
-         "kind": "entity",
-         "text": "Kenya",
-         "node": "country/KEN"
-        }
-       ],
-       "refusal": {
-        "code": "population_empty",
-        "action": "fix",
-        "detail": "DFO elected 3 readings and none has data at Kenya. No other dataset serves this.",
-        "params": {
-         "elected_count": 3
-        },
-        "alternatives": [
-         {
-          "relation": "nearest",
-          "label": "Agricultural land of Tanzania",
-          "sentence": "Agricultural land of Tanzania, 2022, from the World Bank.",
-          "axis": "place",
-          "dataset": {
-           "id": "spec_5c020000000000000000000000000000",
-           "href": "/v2/datasets/spec_5c020000000000000000000000000000"
-          }
-         }
-        ]
-       }
-      }
-     ]
-    }
-   },
    "AnswerDeclined": {
-    "summary": "A question that is not a data lookup. The answer has a refusal and no parts.",
+    "summary": "A question that asks for analysis. The answer has a refusal and no parts.",
     "value": {
      "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
-     "question": "Is aid to Kenya working?",
+     "question": "Should Germany give more aid to Kenya?",
+     "as_of": "2026-06-23",
      "status": "declined",
      "parts": [],
      "refusal": {
       "code": "requires_analysis",
       "action": "fix",
-      "detail": "Whether aid works is a question of analysis, not a lookup.",
+      "detail": "The question asks for an argument and names no data to show.",
       "next": [
        {
         "tool": "run_steps",
         "method": "POST",
-        "href": "/v2/datasets",
-        "body": {
-         "base": "spec_8e410000000000000000000000000000"
-        }
+        "href": "/v2/datasets"
        }
       ]
      }
     }
    },
-   "AnswerCandidatesForAName": {
-    "summary": "An ambiguous name. Every candidate is one reading with its own dataset and its own sentence.",
+   "AnswerCandidates": {
+    "summary": "A question with two readings. Every candidate is one reading with its own dataset and its own sentence.",
     "value": {
      "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
-     "question": "GDP of Congo, 2022.",
+     "question": "GDP of Ethiopia",
+     "as_of": "2026-06-23",
      "status": "candidates",
+     "sentence": "2 readings. Ethiopia's GDP. 1960 to 2024 · Nominal gross domestic product per capita. Ethiopia's GDP. 1960 to 2024 · Nominal gross domestic product.",
      "parts": [
       {
        "index": 0,
        "status": "candidates",
-       "question": "GDP of Congo, 2022.",
+       "question": "GDP",
+       "sentence": "2 readings. Ethiopia's GDP. 1960 to 2024 · Nominal gross domestic product per capita. Ethiopia's GDP. 1960 to 2024 · Nominal gross domestic product.",
+       "tokens": [
+        {
+         "kind": "text",
+         "text": "2 readings. Ethiopia's GDP.",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " 1960 to 2024 · Nominal gross domestic product per capita.",
+         "segment": "byline"
+        },
+        {
+         "kind": "text",
+         "text": " Ethiopia's GDP.",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " 1960 to 2024 · Nominal gross domestic product.",
+         "segment": "byline"
+        }
+       ],
        "candidates": [
         {
          "dataset": {
-          "id": "spec_a1b20000000000000000000000000000",
-          "href": "/v2/datasets/spec_a1b20000000000000000000000000000"
+          "id": "spec_6dc70caee61e09a224088d2a4d680a84",
+          "href": "/v2/datasets/spec_6dc70caee61e09a224088d2a4d680a84"
          },
-         "sentence": "GDP of the Republic of the Congo, 2022, in current US dollars, from the World Bank.",
-         "reason": "Congo read as the Republic of the Congo."
+         "sentence": "Ethiopia's GDP, 1960 to 2024 (spec_6dc70caee61e09a224088d2a4d680a84).",
+         "warnings": [
+          {
+           "code": "loose_match",
+           "severity": "info",
+           "params": {
+            "label": "Nominal gross domestic product per capita"
+           }
+          }
+         ]
         },
         {
          "dataset": {
-          "id": "spec_c3d40000000000000000000000000000",
-          "href": "/v2/datasets/spec_c3d40000000000000000000000000000"
+          "id": "spec_dabfc41406c55dd78b03d1e7666e0d97",
+          "href": "/v2/datasets/spec_dabfc41406c55dd78b03d1e7666e0d97"
          },
-         "sentence": "GDP of the Democratic Republic of the Congo, 2022, in current US dollars, from the World Bank.",
-         "reason": "Congo read as the Democratic Republic of the Congo."
+         "sentence": "Ethiopia's GDP, 1960 to 2024 (spec_dabfc41406c55dd78b03d1e7666e0d97).",
+         "reason": "structural"
         }
        ],
-       "candidates_total": 2
+       "candidates_total": 2,
+       "warnings": [
+        {
+         "code": "retrieval_score_weak",
+         "severity": "info",
+         "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match."
+        },
+        {
+         "code": "observations_omitted",
+         "severity": "warn",
+         "detail": "Observations were not fetched for this candidates part; resubmit a chosen candidate with include_observations to retrieve them."
+        }
+       ]
       }
      ]
     }
@@ -3887,7 +4230,7 @@
     "pattern": "^cv_[0-9a-f]{32}$"
    },
    "DatasetOrOldId": {
-    "x-ruling": "R3-24 C1. A dataset id where an old id is accepted. On routes 6 to 11 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
+    "x-ruling": "R3-24 C1. A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
     "oneOf": [
      {
       "$ref": "#/components/schemas/SpecId"
@@ -3966,7 +4309,7 @@
      },
      "params": {
       "type": "object",
-      "description": "The values the problem names, read by the same parser as a refusal's params. No problem code fills it yet."
+      "description": "The values the problem names, read by the same parser as a refusal's params. No problem code carries it."
      },
      "pointer": {
       "type": "string"
@@ -4043,7 +4386,7 @@
      },
      "body": {
       "type": "object",
-      "description": "The body of the request, such as a derive for run_steps."
+      "description": "The body of the request, such as an edit for refine. A POST without it is the request whose body the caller writes, as run_steps after requires_analysis takes the caller's steps."
      }
     }
    },
@@ -4182,13 +4525,28 @@
      "dataset": {
       "$ref": "#/components/schemas/DatasetRef"
      },
+     "guides": {
+      "type": "array",
+      "description": "The ids of the answer's guides that apply to the part's dataset, most specific first. Each is among the answer's guides. Absent when the request asked for no guides or none applies.",
+      "items": {
+       "type": "string"
+      }
+     },
      "sentence": {
       "type": "string"
      },
      "tokens": {
       "type": "array",
+      "description": "The part's sentence as tokens, in order. Their texts concatenate to the part's sentence. A part whose engine answer states no sentence plan has none.",
       "items": {
        "$ref": "#/components/schemas/Token"
+      }
+     },
+     "names": {
+      "type": "array",
+      "description": "Everything the part names, in no order. Each node a token of the sentence holds is a name, and so is what the sentence leaves out. A source the question asks and the source the part serves are two names, even where they are one node.",
+      "items": {
+       "$ref": "#/components/schemas/Name"
       }
      },
      "steps": {
@@ -4227,10 +4585,6 @@
      "partial": {
       "type": "boolean"
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "x-ruling": "C1 ruling 4. The set a text edit applied, with its base."
-     },
      "alternatives": {
       "$ref": "#/components/schemas/AlternativeList"
      },
@@ -4243,6 +4597,13 @@
       "description": "A definite part has one entry for every axis that varies across the variables it serves. Only axes that apply to the measure are listed.",
       "items": {
        "$ref": "#/components/schemas/OpenAxis"
+      }
+     },
+     "entity_axes": {
+      "type": "array",
+      "description": "Each role a definite part names no entity on, by role, with how many entities its dataset holds on it, such as 193 for every country or 1 for a worldwide total.",
+      "items": {
+       "$ref": "#/components/schemas/EntityAxis"
       }
      },
      "licence": {
@@ -4299,8 +4660,16 @@
      },
      "tokens": {
       "type": "array",
+      "description": "The part's sentence as tokens, in order. Their texts concatenate to the part's sentence. A part whose engine answer states no sentence plan has none.",
       "items": {
        "$ref": "#/components/schemas/Token"
+      }
+     },
+     "names": {
+      "type": "array",
+      "description": "Everything the part names, in no order. Each node a token of the sentence holds is a name, and so is what the sentence leaves out. A source the question asks and the source the part serves are two names, even where they are one node.",
+      "items": {
+       "$ref": "#/components/schemas/Name"
       }
      },
      "steps": {
@@ -4352,10 +4721,6 @@
      "partial": {
       "type": "boolean"
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "x-ruling": "C1 ruling 4. The set a text edit applied, with its base."
-     },
      "alternatives": {
       "$ref": "#/components/schemas/AlternativeList"
      },
@@ -4377,7 +4742,8 @@
      "status",
      "refusal",
      "sentence",
-     "tokens"
+     "tokens",
+     "names"
     ],
     "properties": {
      "index": {
@@ -4387,13 +4753,32 @@
      "question": {
       "type": "string"
      },
+     "dataset": {
+      "$ref": "#/components/schemas/DatasetRef",
+      "description": "The reading DFO elected, which the part's sentence and tokens state and which holds no data at the scope asked. Absent when no reading was elected."
+     },
+     "guides": {
+      "type": "array",
+      "description": "The ids of the answer's guides that apply to the part's dataset, most specific first. Each is among the answer's guides. Absent when the request asked for no guides or none applies.",
+      "items": {
+       "type": "string"
+      }
+     },
      "sentence": {
       "type": "string"
      },
      "tokens": {
       "type": "array",
+      "description": "The part's sentence as tokens, in order. Their texts concatenate to the part's sentence. A part whose engine answer states no sentence plan has none.",
       "items": {
        "$ref": "#/components/schemas/Token"
+      }
+     },
+     "names": {
+      "type": "array",
+      "description": "Everything the part names, in no order. Each node a token of the sentence holds is a name, and so is what the sentence leaves out. A source the question asks and the source the part serves are two names, even where they are one node.",
+      "items": {
+       "$ref": "#/components/schemas/Name"
       }
      },
      "steps": {
@@ -4435,10 +4820,6 @@
      },
      "partial": {
       "type": "boolean"
-     },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "x-ruling": "C1 ruling 4. The set a text edit applied, with its base."
      },
      "alternatives": {
       "$ref": "#/components/schemas/AlternativeList"
@@ -4474,8 +4855,16 @@
      },
      "tokens": {
       "type": "array",
+      "description": "The part's sentence as tokens, in order. Their texts concatenate to the part's sentence. A part whose engine answer states no sentence plan has none.",
       "items": {
        "$ref": "#/components/schemas/Token"
+      }
+     },
+     "names": {
+      "type": "array",
+      "description": "Everything the part names, in no order. Each node a token of the sentence holds is a name, and so is what the sentence leaves out. A source the question asks and the source the part serves are two names, even where they are one node.",
+      "items": {
+       "$ref": "#/components/schemas/Name"
       }
      },
      "steps": {
@@ -4518,10 +4907,6 @@
      "partial": {
       "type": "boolean"
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "x-ruling": "C1 ruling 4. The set a text edit applied, with its base."
-     },
      "alternatives": {
       "$ref": "#/components/schemas/AlternativeList"
      },
@@ -4539,10 +4924,9 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
-     "mode",
-     "probability"
+     "mode"
     ],
-    "description": "The Studio offer. With route true in the request the answer and the interpretation event have it, so the website can move to the Studio early.",
+    "description": "The Studio offer. With route true in the request the answer and the interpretation event have it, so the website can move to the Studio early. probability is the router's when it gives one. Without it, mode is the engine's.",
     "properties": {
      "mode": {
       "type": "string",
@@ -4588,6 +4972,32 @@
       "type": "integer",
       "minimum": 0,
       "description": "The number of variables that state nothing on this axis."
+     },
+     "summable": {
+      "type": "boolean",
+      "description": "true when a build sums the variables over this axis into one complete series, because the axis is a code system summed over and the dataset reads an observation it holds no row for as zero. false where a variable with no rows refuses the sum."
+     }
+    }
+   },
+   "EntityAxis": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "role",
+     "members"
+    ],
+    "properties": {
+     "role": {
+      "type": "string",
+      "description": "The role, such as provider, recipient or place."
+     },
+     "members": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "minimum": 0,
+      "description": "How many entities the dataset holds on the role. On provider and recipient it leaves out the group totals published beside their members and counts the residual members, such as unallocated by country, whose rows a download keeps. null when the answer could not count them."
      }
     }
    },
@@ -4644,41 +5054,134 @@
    "Token": {
     "type": "object",
     "additionalProperties": false,
+    "required": [
+     "kind",
+     "text",
+     "segment"
+    ],
+    "description": "A stretch of the part's sentence. A text token holds the words between the names. Any other token holds words that name something, and that thing is also among the part's names.",
     "x-provisional": true,
-    "x-note": "The contract design lists the member names only. Types and the kind and origin enums are guessed beyond the values named under x-values.",
+    "x-note": "The kind enum is guessed beyond the values named under x-values.",
     "x-values": {
      "kind": [
-      "code"
-     ],
-     "origin": [
-      "excluded",
-      "provider_reported"
+      "text"
      ]
     },
     "properties": {
      "kind": {
       "type": "string",
-      "description": "What the token is, such as entity. The kind code is a publisher series code, and its text is the code as the publisher prints it."
+      "description": "What the token's words are, such as text, measure, place, provider, recipient, period, slot, source, unit or method."
      },
      "text": {
-      "type": "string"
+      "type": "string",
+      "description": "The token's words, as the sentence states them."
      },
      "node": {
       "$ref": "#/components/schemas/NodeId",
-      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property."
+      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. Words that name a group's members hold the group's published total, else the group. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text or period token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property, nor words that name the members of a group the graph holds no node for. Any other provider, recipient, place, source or unit token with no node is a name DFO could not resolve."
      },
      "origin": {
       "type": "string",
-      "description": "Where the reading came from. The origin excluded marks a source the words excluded, and provider_reported marks a source whose table is the provider's own report of its flows (the account of the source)."
+      "enum": [
+       "asked",
+       "assumed",
+       "provider_reported"
+      ],
+      "description": "Where the words came from. asked marks words the question's reading bound, assumed a value DFO chose, and provider_reported a source whose table is the provider's own report of its flows (the account of the source). A measure token is asked where the part offers no other count of the flow, or where the request named, for each count it offers (each `measure` alternative of axis `what`), a value that sets the measure apart from that count (\"commitments\" names a commitment, which gross disbursements are not). It is assumed where DFO elected it among them. A text token has no origin."
      },
      "about": {
-      "type": "string"
+      "type": "string",
+      "description": "The binding the token's words state, as `axis:property`."
      },
      "segment": {
-      "x-provisional": true,
-      "x-note": "Type unknown. A string, offsets or a pair are all plausible."
+      "type": "string",
+      "enum": [
+       "heading",
+       "byline",
+       "coverage",
+       "departure",
+       "assumption"
+      ],
+      "description": "The stretch of the sentence the token sits in. heading states what the part reads; byline its latest year, unit, source and a bound method; coverage the count of parts answered; departure one way the answer departs from the question; assumption the clause naming what the answer assumed. A reader styles each segment as a block."
      }
     }
+   },
+   "Name": {
+    "description": "One thing the part names. A publisher code is a code name; anything else is a node name.",
+    "oneOf": [
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "kind",
+       "label",
+       "role"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string",
+        "not": {
+         "const": "code"
+        },
+        "description": "What the name is, such as measure, place, provider, recipient, period, slot, source, unit or method."
+       },
+       "node": {
+        "$ref": "#/components/schemas/NodeId",
+        "description": "The graph node named, readable at routes 13 and 14, under the rules of a token's node. Each member of a group and each later member of a set that words name has a name of its own. Absent for words that name no node (a period, a literal) and for a name DFO could not resolve."
+       },
+       "label": {
+        "type": "string",
+        "description": "The words that name it, where the question or the sentence states them, else the node's label."
+       },
+       "role": {
+        "type": "string",
+        "enum": [
+         "asked",
+         "served",
+         "assumed",
+         "excluded",
+         "provider_reported"
+        ],
+        "description": "How the part came to name it. asked marks what the question named, served the source the part reads, assumed a value DFO chose, excluded a source the question's words excluded, and provider_reported a served source whose table is the provider's own report of its flows. A measure is asked where the part offers no other count of the flow, or where the request named, for each `measure` alternative of axis `what` the part offers, a value that sets the measure apart from it. It is assumed where DFO elected it among them. A source the question asks is asked, and the source the part serves is served beside it, even where both are one node."
+       },
+       "about": {
+        "type": "string",
+        "description": "The binding the name states, as `axis:property`."
+       },
+       "member_of": {
+        "$ref": "#/components/schemas/NodeId",
+        "description": "The group whose members the part reads in its place, on the name of each member, where the part expands a named group (\"the 7 Group of Seven members\"). The group is named by its graph node or, where the graph has none, by its membership registry id (groups/OECD.DAC), which routes 13 to 15 read as a node. Absent on a member of a set the question named one by one, and on a group read as the total its dataset publishes."
+       },
+       "total_of": {
+        "$ref": "#/components/schemas/NodeId",
+        "description": "The group a name's node is the published total of, on the name of the total a dataset publishes for a group the part resolved (\"DAC countries, total\" for DAC countries). The group is named by its graph node or, where the graph has none, by its membership registry id (groups/OECD.DAC), which routes 13 to 15 read as a node. Where the dataset publishes the total under the group's own node, as for the Group of Seven, total_of is that node, as it is on a total no group names, the whole population of its side (\"Official Donors, Total\"). The total stands for the group's members, so it is not one of the parties the part counts. Absent on every other name."
+       }
+      }
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "kind",
+       "text",
+       "exact"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string",
+        "const": "code"
+       },
+       "text": {
+        "type": "string",
+        "description": "A publisher's series code for the part's data, as the publisher prints it."
+       },
+       "exact": {
+        "type": "boolean",
+        "description": "true when the part's data is the series the publisher files under this code and no other, so a question naming the code and its publisher accepts this answer."
+       }
+      }
+     }
+    ]
    },
    "Assumption": {
     "type": "object",
@@ -4761,22 +5264,111 @@
       "$ref": "#/components/schemas/Edit",
       "description": "The edit that clears the departure. Absent where no edit of the definition clears it, such as modelled values, an operation DFO does not run or a closest match, which a new question changes."
      }
+    },
+    "allOf": [
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "stated_choice_not_applied",
+          "carried_choice_not_applied"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "asked is the scope option the part left out and served the option its axis holds instead.",
+       "properties": {
+        "asked": {
+         "$ref": "#/components/schemas/ScopeOptionRef"
+        },
+        "served": {
+         "$ref": "#/components/schemas/ScopeOptionRef"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "ScopeOptionRef": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id"
+    ],
+    "description": "A scope option, by its id and, where the part's choice lists it, its label.",
+    "properties": {
+     "id": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$"
+     },
+     "label": {
+      "type": "string"
+     }
     }
    },
    "AnswerStep": {
     "type": "object",
     "additionalProperties": false,
-    "x-provisional": true,
-    "x-note": "Member names only. Types guessed. over and period could be lists or objects.",
+    "required": [
+     "verb",
+     "phrase"
+    ],
+    "description": "One computation the question asks for over the part's data. Search does not perform it. The part answers with the data it needs.",
     "properties": {
      "verb": {
-      "type": "string"
+      "type": "string",
+      "enum": [
+       "rank",
+       "aggregate",
+       "growth",
+       "share_of",
+       "explain",
+       "forecast",
+       "report"
+      ]
      },
      "phrase": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$",
+      "description": "The words that ask for the computation, such as top 5 donors. One line, with no control characters or line separators, and not blank."
      },
-     "over": {},
-     "period": {}
+     "over": {
+      "type": "string",
+      "enum": [
+       "place",
+       "origin",
+       "destination",
+       "category",
+       "year"
+      ],
+      "description": "The axis the computation runs across. Absent when the verb names none, as explain does."
+     },
+     "period": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 2200,
+      "description": "The year a forecast projects to, such as 2050. Only a forecast has it."
+     }
+    },
+    "if": {
+     "required": [
+      "period"
+     ]
+    },
+    "then": {
+     "properties": {
+      "verb": {
+       "const": "forecast"
+      }
+     }
     }
    },
    "Members": {
@@ -4795,6 +5387,11 @@
      },
      "exact": {
       "type": "boolean"
+     },
+     "served": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many variables a build of the dataset serves, 1 for a single series. Absent where the answer could not settle which variables the dataset holds. count is how many members carry observations at the part's places."
      },
      "digest": {
       "type": "string"
@@ -4820,7 +5417,17 @@
    "Coverage": {
     "type": "object",
     "additionalProperties": false,
+    "description": "from and to are calendar years. For a series of months or quarters they are the years of its first and last period, and preview.period states the latest period.",
     "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "exact",
+       "breadth",
+       "bare"
+      ],
+      "description": "How the footprint was counted. exact counts the observations in the years served, so from and to are the years the data holds; breadth counts the dimensions the data spans, so from and to bound the years without stating each; bare could not count."
+     },
      "places": {
       "type": "integer",
       "minimum": 0
@@ -4855,6 +5462,41 @@
       },
       "x-provisional": true,
       "x-note": "One item per run of years: \"2024 (projected)\" for a run left out, \"2025 (partial, served)\" for a run the read drew, and \"1992 to 2023 (latest year of 675 series)\" for the series whose own latest year falls before the year a latest answer heads with."
+     },
+     "held_back_runs": {
+      "type": "array",
+      "description": "The runs of years held_back states in words, one per run, in the same order. The phrase for the series whose own latest year falls before a latest answer's year is no run and has no entry.",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "start_year",
+        "end_year",
+        "partial",
+        "served",
+        "source"
+       ],
+       "properties": {
+        "start_year": {
+         "type": "integer"
+        },
+        "end_year": {
+         "type": "integer"
+        },
+        "partial": {
+         "type": "boolean",
+         "description": "true for years the source has reported only in part, false for projected years after the newest actual year."
+        },
+        "served": {
+         "type": "boolean",
+         "description": "true when the request's window opted in and these years are in the answer."
+        },
+        "source": {
+         "$ref": "#/components/schemas/NodeId",
+         "description": "The provenance that marks or continues these years."
+        }
+       }
+      }
      },
      "gaps_known": {
       "type": "boolean"
@@ -4987,6 +5629,10 @@
      "params": {
       "type": "object",
       "description": "The values a warning names, such as the version and expires_at of not_kept, or the label of the matched measure of loose_match. Under x-warning-codes."
+     },
+     "dataset": {
+      "$ref": "#/components/schemas/DatasetRef",
+      "description": "The dataset the warning is about, where it is about one, such as the dataset whose series observations_series_truncated cuts."
      }
     },
     "allOf": [
@@ -5214,7 +5860,7 @@
      "axis",
      "label"
     ],
-    "description": "An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A]. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. The sources of a part are scope alternatives on the source axis. The way back to the default source is the edit of the part's source departure (I-25).",
+    "description": "An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A] on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The unit axis lists the unit the part serves, active, then each other unit its binding can serve, in this order. They are the other price basis in the served currency where a conversion reaches it, each definition of the measure counted in another unit, and the national currency of each entity the part binds at each price basis that currency converts. A price or currency option's edit sets unit (currency, prices, and at constant prices the conversion's default base year inside the currency's base years), and its years are the years the conversion serves where they are fewer than the part's. A part with no other unit lists no unit option. The sources of a part are scope alternatives on the source axis. An available source that is not active has its edit, or its dataset where reading from it changes the family, measure or shape. The way back to the default source is the edit of the part's source departure (I-25).",
     "properties": {
      "relation": {
       "const": "scope"
@@ -5225,17 +5871,94 @@
      "label": {
       "type": "string"
      },
+     "id": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$",
+      "description": "The option's id on a rule axis, the same on every part. A carried entry's option_id and an edit's options name it."
+     },
      "node": {
       "$ref": "#/components/schemas/NodeId"
      },
      "active": {
       "type": "boolean"
      },
+     "settled_by": {
+      "type": "string",
+      "enum": [
+       "asked",
+       "carried",
+       "assumed",
+       "held"
+      ],
+      "description": "On the active option of a rule axis or of the unit axis, what settled it. asked is the question's words or a switch, carried an entry carried from an earlier turn, assumed the axis's default rule, and held the option a described dataset has. On the unit axis, asked means the question's words fixed the price basis, as \"in current dollars\" or \"in constant 2015 dollars\" do; a currency alone, as in \"in euros\", leaves the price basis open, so the unit is assumed, or held on a described dataset."
+     },
+     "concept": {
+      "type": "string",
+      "description": "On the active option of a rule axis settled by an entry made for a concept, such as health, that concept."
+     },
      "available": {
       "type": "boolean"
      },
      "reason": {
-      "type": "string"
+      "type": "string",
+      "description": "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option route 5's options form refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch route 5 refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family, pinned_variable, requested_option_unavailable, invalid_role_ref or service_unavailable. There, requested_option_unavailable is a slot code or facet value the release does not hold, invalid_role_ref a role member the graph has no node for or whose kind the role does not take, and service_unavailable a check the graph did not answer, so asking again can offer the switch. Only route 4 sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse."
+     },
+     "params": {
+      "type": "object",
+      "description": "The reason's parameters. On a rule axis: why for provider_not_offered (such as constant_prices), with slot where why is slot_not_served and pointer where why is composite_not_servable; source for source_excluded; dataset for basis_not_published and contributions_counted; destination for multilateral_destination; total, the group total, for option_not_covered and coverage_unknown on a donor or recipient option, with outside, the members it leaves out, for part_outside_whole; and entry and cause for conflicts_with. On a unit or source switch route 5 refuses, cause, which only route 4 sends: shape or family for edit_changes_shape, the identity rules' category for placement_error, and no_change, unit_not_clearable or party_totals_not_clearable for request_invalid. On the unit axis, unit states the option's unit.",
+      "additionalProperties": {
+       "type": "string"
+      },
+      "properties": {
+       "unit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "currency",
+         "prices",
+         "noun"
+        ],
+        "description": "The unit a unit-axis option serves, the active one included: the definition's unit member (currency, prices and, at constant prices, base_year) and the noun its label is built from, such as US dollars. The label is \"Current {noun}\" at current prices and \"Constant {base_year} {noun}\" at constant prices. Absent where the label is not built from them: a definition of the measure counted in another unit, labelled by that definition, and a served unit whose currency or price basis the part does not state, labelled by its own name.",
+        "properties": {
+         "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+         },
+         "prices": {
+          "enum": [
+           "current",
+           "constant"
+          ]
+         },
+         "base_year": {
+          "type": "integer"
+         },
+         "noun": {
+          "type": "string"
+         }
+        },
+        "if": {
+         "properties": {
+          "prices": {
+           "const": "constant"
+          }
+         }
+        },
+        "then": {
+         "required": [
+          "base_year"
+         ]
+        },
+        "else": {
+         "not": {
+          "required": [
+           "base_year"
+          ]
+         }
+        }
+       }
+      }
      },
      "years": {
       "type": "array",
@@ -5268,6 +5991,10 @@
      },
      "edit": {
       "$ref": "#/components/schemas/Edit"
+     },
+     "dataset": {
+      "$ref": "#/components/schemas/DatasetRef",
+      "description": "On an available source that is not active, where reading from it changes the family, measure or shape, the dataset that reads from it. A source alternative carries one of edit and dataset."
      }
     }
    },
@@ -5278,7 +6005,7 @@
      "relation",
      "label"
     ],
-    "description": "A ready edit or a new question, in a refusal or a 422 problem. No separate cap.",
+    "description": "A ready edit or a new question, in a refusal or a 422 problem. No separate cap. A unit choice that names a role's currency is an ask, because a definition's unit states a fixed currency.",
     "properties": {
      "relation": {
       "const": "edit"
@@ -5312,7 +6039,7 @@
    },
    "AlternativeList": {
     "type": "array",
-    "description": "The other things DFO could serve. Candidates mean DFO did not choose. Alternatives mean DFO chose, or found nothing. The caps per relation are measure 3 [A], related 5, nearest 3 [A], alternate 1 and scope 6 an axis [A]. alternatives_truncated is true where a cap cut the list.",
+    "description": "The other things DFO could serve. Candidates mean DFO did not choose. Alternatives mean DFO chose, or found nothing. The caps per relation are measure 3 [A], related 5, nearest 3 [A], alternate 1 and scope 6 an axis [A] on the unit and source axes. A rule axis is not capped. alternatives_truncated is true where a cap cut the list.",
     "items": {
      "$ref": "#/components/schemas/Alternative"
     },
@@ -5381,10 +6108,24 @@
     "required": [
      "base"
     ],
-    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Either member may be absent, and an edit with neither answers 400 request_invalid.",
+    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on with no model call. Every axis the options do not name keeps the option the base has, and is re-elected as a default is when that option conflicts with a switched one. set and clear then apply to the result. set merges roles and facets by key and replaces shape, window, unit, open_roles and party_totals whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An edit whose result is the base itself answers the base with 200. A set shape of another measure, and a changed edit of a base stored without a family that the taxonomy has families for, answer 422 edit_changes_shape. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, with the cause option_not_applicable for options the base's definition cannot take together, and two that conflict 422 conflicting_requested_options. whole asks for the base's whole on one axis, with no model call, and goes with base alone. An edit with whole and options, set or clear answers 400 request_invalid. An unknown base, an unmapped ops_ id among them, answers 404 dataset_unknown. A derived base, or one whose definition the service does not read, answers 400 request_invalid at /base in every edit form, whole included.",
     "properties": {
      "base": {
       "$ref": "#/components/schemas/DatasetOrOldId"
+     },
+     "whole": {
+      "$ref": "#/components/schemas/EditWhole"
+     },
+     "options": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "description": "Scope option ids to switch on, at most one an axis, such as provider:inclusive or measure_basis:gross. A scope alternative's id names one.",
+      "items": {
+       "type": "string",
+       "maxLength": 128,
+       "pattern": "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$"
+      }
      },
      "set": {
       "$ref": "#/components/schemas/DefinitionSet"
@@ -5396,6 +6137,11 @@
     "anyOf": [
      {
       "required": [
+       "options"
+      ]
+     },
+     {
+      "required": [
        "set"
       ]
      },
@@ -5403,20 +6149,133 @@
       "required": [
        "clear"
       ]
+     },
+     {
+      "required": [
+       "whole"
+      ]
      }
-    ]
+    ],
+    "if": {
+     "required": [
+      "whole"
+     ]
+    },
+    "then": {
+     "not": {
+      "anyOf": [
+       {
+        "required": [
+         "options"
+        ]
+       },
+       {
+        "required": [
+         "set"
+        ]
+       },
+       {
+        "required": [
+         "clear"
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "EditWhole": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "axis"
+    ],
+    "description": "The base's whole on one axis, the same figure with every other choice of the base kept. The provider axis widens to the option that counts every stream the base counts, and a flow side (donor, recipient) to its published total or its members summed. option names an option the axis offers as its whole or in its place, and its absence the whole the axis declares. A whole the base does not have answers 422 requested_option_unavailable or conflicting_requested_options with a cause, such as part_is_whole, whole_ambiguous, not_a_whole, part_outside_whole, option_not_covered, option_not_applicable, coverage_unknown, axis_absent or whole_moves_<axis>, and as alternatives an edit for each whole the base has in its place.",
+    "properties": {
+     "axis": {
+      "type": "string",
+      "enum": [
+       "provider",
+       "donor",
+       "recipient"
+      ]
+     },
+     "option": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(provider|donor|recipient):[A-Za-z0-9_+]+$",
+      "description": "An option on axis, such as provider:inclusive or donor:members."
+     }
+    }
+   },
+   "DatasetWhole": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "axis",
+     "kind",
+     "option"
+    ],
+    "description": "The whole an edit with whole minted, on route 5's response only. kind is option for a provider option counting every stream the base counts, published_total for a side's published total, and sum_of_members for a side left open and summed over its members. rebind is the side option a provider whole takes beside option, such as DAC2a's total ODA to all recipients, absent where no side moves.",
+    "properties": {
+     "axis": {
+      "type": "string",
+      "enum": [
+       "provider",
+       "donor",
+       "recipient"
+      ]
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "option",
+       "published_total",
+       "sum_of_members"
+      ]
+     },
+     "option": {
+      "$ref": "#/components/schemas/LabelledOption"
+     },
+     "rebind": {
+      "$ref": "#/components/schemas/LabelledOption"
+     }
+    }
+   },
+   "LabelledOption": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "label"
+    ],
+    "description": "A scope option id with its label.",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     }
+    }
    },
    "EditClear": {
     "type": "array",
     "minItems": 1,
-    "description": "Paths to return to unstated. A path is roles.<role>, open_roles.<role> or facets.<axis>, such as roles.recipient or facets.provenance.",
+    "description": "Paths to return to unstated. A path is roles.<role>, open_roles.<role> or facets.<axis>, such as roles.recipient or facets.provenance. A role is named in the grammar of a definition's role names (DefinitionBase_roleName), so it may hold a slash, a hyphen, a dot or any letter, and is matched in its NFC form. A facet axis is ASCII letters, digits and underscores.",
     "items": {
      "type": "string",
-     "pattern": "^(roles|open_roles|facets)\\.[A-Za-z0-9_]+$"
+     "anyOf": [
+      {
+       "pattern": "^facets\\.[A-Za-z0-9_]+$"
+      },
+      {
+       "pattern": "^(roles|open_roles)\\.[^:\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ud800-\\udfff\\ufeff\\ufff9-\\ufffb𑂽𑃍𓐰-𓐿𛲠-𛲣𝅳-𝅺󠀁󠀠-󠁿]{1,1024}(?![\\s\\S])"
+      }
+     ]
     }
    },
    "AnswerRequest": {
-    "description": "A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base with no text returns a one-part answer with no edit that describes that dataset, with no model call, no spend reservation, and metering as read-heavy instead of answer. A base with text is a text edit.",
+    "description": "A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base returns a one-part answer that describes that dataset, with no model call and no spend reservation, metered as read-heavy. A base with text answers 400 request_invalid at /text.",
     "oneOf": [
      {
       "type": "object",
@@ -5452,6 +6311,9 @@
          "$ref": "#/components/schemas/AnswerPartRequest"
         }
        },
+       "context": {
+        "$ref": "#/components/schemas/AnswerContext"
+       },
        "skip_cache": {
         "$ref": "#/components/schemas/SkipCacheRequest"
        }
@@ -5467,13 +6329,186 @@
        "base": {
         "$ref": "#/components/schemas/DatasetOrOldId"
        },
-       "text": {
-        "type": "string",
-        "maxLength": 200,
-        "description": "The change in words, such as \"only Kenya\" or \"since 2015\", read once by a model against the dataset's description. A text that states no change answers 400 request_invalid at /text. Without it the answer is one part with no edit that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer."
-       },
        "skip_cache": {
         "$ref": "#/components/schemas/SkipCacheRequest"
+       }
+      }
+     }
+    ]
+   },
+   "AnswerContext": {
+    "type": "object",
+    "additionalProperties": false,
+    "description": "The conversation the parts are asked in. The engine reads it as the parsed door of /v1/search/resolve reads the same members.",
+    "properties": {
+     "user_message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "The user's own message for the turn, as written. On a body of one part, the scope words it states, such as bilateral, excluding multilateral, net, gross, grant equivalent or commitments, become explicit scope entries and total a total intent, read in place of the part's text. A body of several parts reads each part's own text. Absent reads the part's text."
+     },
+     "carried_entries": {
+      "type": "array",
+      "maxItems": 16,
+      "description": "The scope entries the conversation settled earlier, oldest first. Each attaches to the parts that settle its axis, and an entry made for a concept only to a part asking for that concept. An entry the message states on the same axis wins, and a part leaves out an entry it cannot take.",
+      "items": {
+       "$ref": "#/components/schemas/CarriedEntry"
+      }
+     }
+    }
+   },
+   "CarriedEntry": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "axis",
+     "option_id",
+     "provenance"
+    ],
+    "properties": {
+     "axis": {
+      "type": "string",
+      "enum": [
+       "sector",
+       "region",
+       "measure_basis",
+       "provider",
+       "donor",
+       "recipient"
+      ],
+      "description": "The axis the entry settles."
+     },
+     "option_id": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$",
+      "description": "The option asked for. Its prefix is the axis."
+     },
+     "provenance": {
+      "type": "string",
+      "enum": [
+       "carried"
+      ]
+     },
+     "concept": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "The concept the entry was made for, such as health, so it attaches only to a part asking for that concept. Absent when the axis has no concept."
+     },
+     "origin": {
+      "description": "Where the entry was read or switched. Optional, since a carried entry is weighed by axis, option and concept alone.",
+      "oneOf": [
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "kind",
+         "text",
+         "start",
+         "end"
+        ],
+        "properties": {
+         "kind": {
+          "type": "string",
+          "const": "text"
+         },
+         "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The words, as written."
+         },
+         "start": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "end": {
+          "type": "integer",
+          "minimum": 0
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "kind",
+         "choice_id"
+        ],
+        "properties": {
+         "kind": {
+          "type": "string",
+          "const": "choice"
+         },
+         "choice_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The scope choice the switch was made on."
+         }
+        }
+       }
+      ]
+     }
+    },
+    "anyOf": [
+     {
+      "properties": {
+       "axis": {
+        "const": "sector"
+       },
+       "option_id": {
+        "pattern": "^sector:"
+       }
+      }
+     },
+     {
+      "properties": {
+       "axis": {
+        "const": "region"
+       },
+       "option_id": {
+        "pattern": "^region:"
+       }
+      }
+     },
+     {
+      "properties": {
+       "axis": {
+        "const": "measure_basis"
+       },
+       "option_id": {
+        "pattern": "^measure_basis:"
+       }
+      }
+     },
+     {
+      "properties": {
+       "axis": {
+        "const": "provider"
+       },
+       "option_id": {
+        "pattern": "^provider:"
+       }
+      }
+     },
+     {
+      "properties": {
+       "axis": {
+        "const": "donor"
+       },
+       "option_id": {
+        "pattern": "^donor:"
+       }
+      }
+     },
+     {
+      "properties": {
+       "axis": {
+        "const": "recipient"
+       },
+       "option_id": {
+        "pattern": "^recipient:"
        }
       }
      }
@@ -5497,9 +6532,15 @@
      },
      "open_roles": {
       "type": "array",
-      "description": "The roles left open, per part.",
+      "maxItems": 2,
+      "uniqueItems": true,
+      "description": "The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role.",
       "items": {
-       "type": "string"
+       "type": "string",
+       "enum": [
+        "provider",
+        "recipient"
+       ]
       }
      },
      "entities": {
@@ -5521,10 +6562,13 @@
         },
         "node": {
          "$ref": "#/components/schemas/NodeId",
+         "minLength": 1,
          "description": "Pins the entity. Name resolution is skipped."
         },
         "name": {
          "type": "string",
+         "minLength": 1,
+         "maxLength": 128,
          "description": "The entity's name where the words could name more than one and no node pins it. Not allowed beside node."
         },
         "role": {
@@ -5553,11 +6597,13 @@
      },
      "time": {
       "type": "string",
+      "minLength": 1,
       "maxLength": 100,
       "description": "The years in words, such as 2022, 2015 to 2020, since 2010, latest or last 5 years."
      },
      "unit": {
       "type": "string",
+      "minLength": 1,
       "maxLength": 100,
       "description": "The unit in words, such as constant 2022 US dollars."
      },
@@ -5570,10 +6616,13 @@
        "properties": {
         "text": {
          "type": "string",
-         "maxLength": 200
+         "minLength": 1,
+         "maxLength": 120
         },
         "node": {
-         "$ref": "#/components/schemas/NodeId"
+         "$ref": "#/components/schemas/NodeId",
+         "minLength": 1,
+         "maxLength": 200
         },
         "exclude": {
          "type": "boolean",
@@ -5680,26 +6729,11 @@
       ],
       "x-note": "derived is guessed. the contract design shows only base."
      },
-     "based_on": {
-      "$ref": "#/components/schemas/SpecId",
-      "x-provisional": true,
-      "x-note": "Appears in the example and nowhere in the text."
-     },
      "sentence": {
       "type": "string"
      },
      "definition": {
-      "oneOf": [
-       {
-        "$ref": "#/components/schemas/DefinitionBase"
-       },
-       {
-        "$ref": "#/components/schemas/DefinitionDerived"
-       }
-      ]
-     },
-     "members": {
-      "$ref": "#/components/schemas/Members"
+      "$ref": "#/components/schemas/StoredDefinitionV2"
      },
      "latest_version": {
       "oneOf": [
@@ -5714,7 +6748,7 @@
      "checked_at": {
       "type": "string",
       "format": "date-time",
-      "description": "When a build last confirmed the latest version. A build of a stale dataset that returns the cv_ it already has sets it and clears the stale mark. The 24-hour and 7-day staleness windows run from it. A rebuild= request leaves it as it is."
+      "description": "The read time of the latest version's head observation, when the build that established it began reading its sources. A build of a stale dataset that returns the cv_ it already has advances it to that build's read time and clears the stale mark. The 24-hour and 7-day staleness windows run from it. A rebuild= request leaves it as it is."
      },
      "expires_at": {
       "type": "string",
@@ -5732,6 +6766,9 @@
         "type": "string"
        }
       }
+     },
+     "whole": {
+      "$ref": "#/components/schemas/DatasetWhole"
      }
     }
    },
@@ -5779,214 +6816,1715 @@
      "identity_version",
      "shape"
     ],
+    "not": {
+     "required": [
+      "unit",
+      "facets"
+     ],
+     "properties": {
+      "facets": {
+       "required": [
+        "unit"
+       ]
+      }
+     }
+    },
+    "if": {
+     "properties": {
+      "shape": {
+       "required": [
+        "variable"
+       ]
+      }
+     }
+    },
+    "then": {
+     "properties": {
+      "open_roles": {
+       "maxItems": 0
+      },
+      "family": false
+     }
+    },
     "properties": {
      "identity_version": {
-      "type": "integer",
-      "enum": [
-       1,
-       2
-      ]
-     },
-     "shape": {
-      "$ref": "#/components/schemas/DefinitionShape"
-     },
-     "roles": {
-      "$ref": "#/components/schemas/DefinitionRoles"
-     },
-     "open_roles": {
-      "$ref": "#/components/schemas/DefinitionOpenRoles"
-     },
-     "window": {
-      "$ref": "#/components/schemas/DefinitionWindow"
-     },
-     "unit": {
-      "$ref": "#/components/schemas/DefinitionUnit"
-     },
-     "facets": {
-      "$ref": "#/components/schemas/DefinitionFacets"
-     },
-     "party_totals": {
-      "$ref": "#/components/schemas/PartyTotals"
+      "const": 2
      },
      "family": {
       "type": "string",
-      "x-provisional": true,
-      "x-note": "The contract design says family is stated and hashed in every definition whose five-tuple is in the taxonomy. The form of its value is not given, and the canonical grammar is frozen in step 3."
-     }
-    }
-   },
-   "PartyTotals": {
-    "type": "string",
-    "enum": [
-     "kept",
-     "left_out"
-    ],
-    "description": "Whether group-total rows on an open party role, such as a G7 row beside its members, are kept or left out. It changes the rows, so it belongs to the definition. It is stated and hashed in every canonical definition that has an open party role (provider or recipient), and dropped from the hash where none is open. Route 5 writes the default into a posted definition that omits it. The default is left_out. An invalid value answers 400 request_invalid."
-   },
-   "DefinitionShape": {
-    "oneOf": [
-     {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-       "measure"
-      ],
-      "properties": {
-       "measure": {
-        "$ref": "#/components/schemas/NodeId"
-       },
-       "slots": {
+      "minLength": 1
+     },
+     "shape": {
+      "oneOf": [
+       {
         "type": "object",
-        "additionalProperties": {
-         "type": [
-          "string",
-          "null"
-         ]
+        "additionalProperties": false,
+        "required": [
+         "variable"
+        ],
+        "properties": {
+         "variable": {
+          "$ref": "#/components/schemas/DefinitionBase_node"
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "anyOf": [
+         {
+          "required": [
+           "measure"
+          ]
+         },
+         {
+          "required": [
+           "population_type"
+          ]
+         },
+         {
+          "required": [
+           "stat_type"
+          ]
+         },
+         {
+          "required": [
+           "measurement_qualifier"
+          ]
+         },
+         {
+          "required": [
+           "measurement_denominator"
+          ]
+         }
+        ],
+        "properties": {
+         "measure": {
+          "$ref": "#/components/schemas/DefinitionBase_node"
+         },
+         "population_type": {
+          "$ref": "#/components/schemas/DefinitionBase_node"
+         },
+         "stat_type": {
+          "$ref": "#/components/schemas/DefinitionBase_node"
+         },
+         "measurement_qualifier": {
+          "$ref": "#/components/schemas/DefinitionBase_node"
+         },
+         "measurement_denominator": {
+          "oneOf": [
+           {
+            "type": "object",
+            "required": [
+             "ref"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "ref": {
+              "$ref": "#/components/schemas/DefinitionBase_node"
+             }
+            }
+           },
+           {
+            "const": {
+             "unresolved": true
+            }
+           }
+          ]
+         },
+         "slots": {
+          "type": "object",
+          "maxProperties": 64,
+          "additionalProperties": {
+           "oneOf": [
+            {
+             "$ref": "#/components/schemas/DefinitionBase_binding"
+            },
+            {
+             "const": {
+              "absent": true
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "exact"
+             ],
+             "additionalProperties": false,
+             "properties": {
+              "exact": {
+               "$ref": "#/components/schemas/DefinitionBase_node"
+              }
+             }
+            }
+           ]
+          }
+         }
+        }
+       }
+      ]
+     },
+     "roles": {
+      "type": "object",
+      "propertyNames": {
+       "$ref": "#/components/schemas/DefinitionBase_roleName"
+      },
+      "maxProperties": 16,
+      "additionalProperties": {
+       "$ref": "#/components/schemas/DefinitionBase_nodes"
+      }
+     },
+     "open_roles": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+       "$ref": "#/components/schemas/DefinitionBase_roleName"
+      }
+     },
+     "party_totals": {
+      "enum": [
+       "left_out",
+       "kept"
+      ]
+     },
+     "window": {
+      "type": "object",
+      "required": [
+       "kind"
+      ],
+      "if": {
+       "properties": {
+        "kind": {
+         "const": "range"
+        }
+       }
+      },
+      "then": {
+       "anyOf": [
+        {
+         "required": [
+          "from"
+         ],
+         "properties": {
+          "from": {
+           "type": "integer"
+          }
+         }
         },
-        "x-provisional": true,
-        "x-note": "The contract design says a slot whose value is null is unbound, as an omitted slot is, and that exclusion is always an explicit absent slot, but does not say how absent is written or how today's slot states (value, exact, set) are written. the contract design section 5, Dataset, lists this under what the identity rules must still state. A string is assumed."
+        {
+         "required": [
+          "to"
+         ],
+         "properties": {
+          "to": {
+           "type": "integer"
+          }
+         }
+        }
+       ]
+      },
+      "else": {
+       "properties": {
+        "from": {
+         "type": "null"
+        },
+        "to": {
+         "type": "null"
+        }
+       }
+      },
+      "additionalProperties": false,
+      "properties": {
+       "kind": {
+        "enum": [
+         "all",
+         "latest",
+         "range"
+        ]
+       },
+       "from": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "to": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "include": {
+        "type": "array",
+        "items": {
+         "enum": [
+          "partial",
+          "projected"
+         ]
+        }
        }
       }
      },
-     {
+     "unit": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-       "variable"
+       "currency",
+       "prices"
       ],
       "properties": {
-       "variable": {
-        "$ref": "#/components/schemas/NodeId"
+       "currency": {
+        "oneOf": [
+         {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+         },
+         {
+          "$ref": "#/components/schemas/DefinitionBase_role"
+         }
+        ]
+       },
+       "prices": {
+        "enum": [
+         "current",
+         "constant"
+        ]
+       },
+       "base_year": {
+        "type": "integer"
+       }
+      },
+      "if": {
+       "properties": {
+        "prices": {
+         "const": "constant"
+        }
+       }
+      },
+      "then": {
+       "required": [
+        "base_year"
+       ]
+      },
+      "else": {
+       "not": {
+        "required": [
+         "base_year"
+        ]
+       }
+      }
+     },
+     "facets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "provenance": {
+        "$ref": "#/components/schemas/DefinitionBase_binding"
+       },
+       "measurement_method": {
+        "$ref": "#/components/schemas/DefinitionBase_binding"
+       },
+       "unit": {
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/DefinitionBase_binding"
+         },
+         {
+          "type": "object",
+          "required": [
+           "national_currency"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "national_currency": {
+            "$ref": "#/components/schemas/DefinitionBase_role"
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   },
+   "DefinitionBase_roleName": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 1024,
+    "pattern": "^[^:\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ud800-\\udfff\\ufeff\\ufff9-\\ufffb𑂽𑃍𓐰-𓐿𛲠-𛲣𝅳-𝅺󠀁󠀠-󠁿]+(?![\\s\\S])",
+    "not": {
+     "enum": [
+      "origin",
+      "destination",
+      "observationAbout"
+     ]
+    }
+   },
+   "DefinitionBase_role": {
+    "type": "object",
+    "required": [
+     "role"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "role": {
+      "enum": [
+       "provider",
+       "recipient",
+       "place"
+      ]
+     }
+    }
+   },
+   "DefinitionBase_node": {
+    "type": "string",
+    "minLength": 1
+   },
+   "DefinitionBase_nodes": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 1024,
+    "items": {
+     "$ref": "#/components/schemas/DefinitionBase_node"
+    }
+   },
+   "DefinitionBase_binding": {
+    "oneOf": [
+     {
+      "type": "null"
+     },
+     {
+      "$ref": "#/components/schemas/DefinitionBase_node"
+     },
+     {
+      "type": "object",
+      "required": [
+       "set"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "set": {
+        "$ref": "#/components/schemas/DefinitionBase_nodes"
        }
       }
      }
     ]
    },
-   "DefinitionRoles": {
-    "type": "object",
+   "StoredDerivedV2": {
     "additionalProperties": false,
-    "description": "OR within a role, AND across roles (I-09).",
     "properties": {
-     "provider": {
-      "type": "array",
-      "items": {
-       "$ref": "#/components/schemas/NodeId"
-      }
+     "identity_version": {
+      "const": 2,
+      "title": "Identity Version",
+      "type": "integer"
      },
-     "recipient": {
-      "type": "array",
-      "items": {
-       "$ref": "#/components/schemas/NodeId"
-      }
+     "inputs": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "pattern": "^spec_[a-f0-9]{32}$",
+         "type": "string"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_FixedInput"
+        }
+       ]
+      },
+      "maxProperties": 8,
+      "minProperties": 1,
+      "propertyNames": {
+       "minLength": 1
+      },
+      "title": "Inputs",
+      "type": "object"
      },
-     "place": {
-      "type": "array",
+     "steps": {
       "items": {
-       "$ref": "#/components/schemas/NodeId"
-      }
+       "discriminator": {
+        "mapping": {
+         "aggregate": "#/components/schemas/StoredDerivedV2_Aggregate",
+         "compare": "#/components/schemas/StoredDerivedV2_Compare",
+         "filter": "#/components/schemas/StoredDerivedV2_Filter",
+         "growth": "#/components/schemas/StoredDerivedV2_Growth",
+         "join": "#/components/schemas/StoredDerivedV2_Join",
+         "rank": "#/components/schemas/StoredDerivedV2_Rank",
+         "share": "#/components/schemas/StoredDerivedV2_Share"
+        },
+        "propertyName": "op"
+       },
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Rank"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Aggregate"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Share"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Growth"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Compare"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Join"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Filter"
+        }
+       ]
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Steps",
+      "type": "array"
      }
-    }
-   },
-   "DefinitionOpenRoles": {
-    "type": "array",
-    "description": "One series per member with data.",
-    "items": {
-     "type": "string"
-    }
-   },
-   "DefinitionWindow": {
-    "type": "object",
-    "additionalProperties": false,
+    },
     "required": [
-     "kind"
+     "identity_version",
+     "inputs",
+     "steps"
     ],
+    "title": "DerivedDefinition",
+    "type": "object"
+   },
+   "StoredDerivedV2_Aggregate": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "aggregate",
+      "title": "Op",
+      "type": "string"
+     },
+     "by": {
+      "anyOf": [
+       {
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Level"
+       },
+       {
+        "items": {
+         "anyOf": [
+          {
+           "minLength": 1,
+           "type": "string"
+          },
+          {
+           "$ref": "#/components/schemas/StoredDerivedV2_Level"
+          }
+         ]
+        },
+        "minItems": 1,
+        "type": "array"
+       }
+      ],
+      "title": "By"
+     },
+     "operation": {
+      "enum": [
+       "sum",
+       "mean",
+       "max",
+       "min"
+      ],
+      "title": "Operation",
+      "type": "string"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op",
+     "by"
+    ],
+    "title": "Aggregate",
+    "type": "object"
+   },
+   "StoredDerivedV2_CodeSelection": {
+    "additionalProperties": false,
+    "properties": {
+     "column": {
+      "minLength": 1,
+      "title": "Column",
+      "type": "string"
+     },
+     "in": {
+      "items": {
+       "minLength": 1,
+       "type": "string"
+      },
+      "minItems": 1,
+      "title": "In",
+      "type": "array"
+     }
+    },
+    "required": [
+     "column",
+     "in"
+    ],
+    "title": "CodeSelection",
+    "type": "object"
+   },
+   "StoredDerivedV2_Compare": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "compare",
+      "title": "Op",
+      "type": "string"
+     },
+     "of": {
+      "minLength": 1,
+      "title": "Of",
+      "type": "string"
+     },
+     "operation": {
+      "enum": [
+       "difference",
+       "sum"
+      ],
+      "title": "Operation",
+      "type": "string"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op",
+     "of"
+    ],
+    "title": "Compare",
+    "type": "object"
+   },
+   "StoredDerivedV2_Comparison": {
+    "additionalProperties": false,
+    "properties": {
+     "column": {
+      "minLength": 1,
+      "title": "Column",
+      "type": "string"
+     },
+     "comparison": {
+      "enum": [
+       ">",
+       ">=",
+       "<",
+       "<=",
+       "=",
+       "!="
+      ],
+      "title": "Comparison",
+      "type": "string"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "title": "Value"
+     }
+    },
+    "required": [
+     "column",
+     "comparison",
+     "value"
+    ],
+    "title": "Comparison",
+    "type": "object"
+   },
+   "StoredDerivedV2_Filter": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "filter",
+      "title": "Op",
+      "type": "string"
+     },
+     "where": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Comparison"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_CodeSelection"
+       }
+      ],
+      "title": "Where"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op",
+     "where"
+    ],
+    "title": "Filter",
+    "type": "object"
+   },
+   "StoredDerivedV2_FixedInput": {
+    "additionalProperties": false,
+    "properties": {
+     "dataset": {
+      "pattern": "^spec_[a-f0-9]{32}$",
+      "title": "Dataset",
+      "type": "string"
+     },
+     "version": {
+      "pattern": "^cv_[a-f0-9]{32}$",
+      "title": "Version",
+      "type": "string"
+     }
+    },
+    "required": [
+     "dataset",
+     "version"
+    ],
+    "title": "FixedInput",
+    "type": "object"
+   },
+   "StoredDerivedV2_Growth": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "growth",
+      "title": "Op",
+      "type": "string"
+     },
+     "period": {
+      "$ref": "#/components/schemas/StoredDerivedV2_Interval"
+     },
+     "operation": {
+      "enum": [
+       "difference",
+       "relative"
+      ],
+      "title": "Operation",
+      "type": "string"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op"
+    ],
+    "title": "Growth",
+    "type": "object"
+   },
+   "StoredDerivedV2_Interval": {
+    "additionalProperties": false,
+    "properties": {
+     "from": {
+      "anyOf": [
+       {
+        "const": "latest",
+        "type": "string"
+       },
+       {
+        "maximum": 9999,
+        "minimum": 1000,
+        "type": "integer"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Latest"
+       }
+      ],
+      "title": "From"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "const": "latest",
+        "type": "string"
+       },
+       {
+        "maximum": 9999,
+        "minimum": 1000,
+        "type": "integer"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Latest"
+       }
+      ],
+      "title": "To"
+     }
+    },
+    "title": "Interval",
+    "type": "object"
+   },
+   "StoredDerivedV2_Join": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "join",
+      "title": "Op",
+      "type": "string"
+     },
+     "of": {
+      "minLength": 1,
+      "title": "Of",
+      "type": "string"
+     },
+     "by": {
+      "minLength": 1,
+      "title": "By",
+      "type": "string"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op",
+     "of",
+     "by"
+    ],
+    "title": "Join",
+    "type": "object"
+   },
+   "StoredDerivedV2_Last": {
+    "additionalProperties": false,
+    "properties": {
+     "last": {
+      "minimum": 1,
+      "title": "Last",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "last"
+    ],
+    "title": "Last",
+    "type": "object"
+   },
+   "StoredDerivedV2_Latest": {
+    "additionalProperties": false,
+    "properties": {
+     "latest": {
+      "maximum": 0,
+      "title": "Latest",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "latest"
+    ],
+    "title": "Latest",
+    "type": "object"
+   },
+   "StoredDerivedV2_Level": {
+    "additionalProperties": false,
+    "properties": {
+     "role": {
+      "minLength": 1,
+      "title": "Role",
+      "type": "string"
+     },
+     "level": {
+      "minimum": 0,
+      "title": "Level",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "role",
+     "level"
+    ],
+    "title": "Level",
+    "type": "object"
+   },
+   "StoredDerivedV2_Rank": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "rank",
+      "title": "Op",
+      "type": "string"
+     },
+     "by": {
+      "const": "value",
+      "title": "By",
+      "type": "string"
+     },
+     "order": {
+      "enum": [
+       "asc",
+       "desc"
+      ],
+      "title": "Order",
+      "type": "string"
+     },
+     "limit": {
+      "maximum": 1000,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "period": {
+      "anyOf": [
+       {
+        "const": "latest",
+        "type": "string"
+       },
+       {
+        "maximum": 9999,
+        "minimum": 1000,
+        "type": "integer"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Latest"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Last"
+       }
+      ],
+      "title": "Period"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op",
+     "by"
+    ],
+    "title": "Rank",
+    "type": "object"
+   },
+   "StoredDerivedV2_Share": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "share",
+      "title": "Op",
+      "type": "string"
+     },
+     "of": {
+      "minLength": 1,
+      "title": "Of",
+      "type": "string"
+     },
+     "by": {
+      "minLength": 1,
+      "title": "By",
+      "type": "string"
+     },
+     "operation": {
+      "enum": [
+       "share",
+       "quotient"
+      ],
+      "title": "Operation",
+      "type": "string"
+     },
+     "match": {
+      "enum": [
+       "keyed",
+       "pooled"
+      ],
+      "title": "Match",
+      "type": "string"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op",
+     "of"
+    ],
+    "title": "Share",
+    "type": "object"
+   },
+   "StoredDefinitionV2": {
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/DefinitionBase"
+     },
+     {
+      "$ref": "#/components/schemas/StoredDerivedV2"
+     }
+    ]
+   },
+   "DefinitionV1": {
+    "properties": {
+     "identity_version": {
+      "type": "string",
+      "const": "spec1",
+      "title": "Identity Version",
+      "description": "the identity domain separator this Spec was hashed under",
+      "default": "spec1"
+     },
+     "shape": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityShapeSchema"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityShapePin"
+       }
+      ],
+      "title": "Shape",
+      "description": "the shape this Spec was hashed under",
+      "discriminator": {
+       "propertyName": "kind",
+       "mapping": {
+        "stat_var": "#/components/schemas/DefinitionV1_IdentityShapePin",
+        "statvar_schema": "#/components/schemas/DefinitionV1_IdentityShapeSchema"
+       }
+      }
+     },
+     "slots": {
+      "items": {
+       "$ref": "#/components/schemas/DefinitionV1_IdentitySlot"
+      },
+      "type": "array",
+      "maxItems": 64,
+      "title": "Slots",
+      "description": "the what/how slots that feed identity -- where/when/source are excluded. A what/how property the identity leaves out is one no member it serves asserts: an identity over a family with no total carries only the slots the request binds or opens, or its one breakdown, so a member asserting any other is excluded"
+     },
+     "entities": {
+      "additionalProperties": {
+       "items": {
+        "type": "string",
+        "maxLength": 1024
+       },
+       "type": "array",
+       "maxItems": 1024,
+       "minItems": 1
+      },
+      "type": "object",
+      "maxProperties": 16,
+      "title": "Entities",
+      "description": "the bound entities, keyed by role (observationAbout/origin/destination); {} when none were bound -- always present, never omitted. A role that appears carries at least one dcid: the identity core refuses a role with zero members, so an empty list must not be expressible here"
+     },
+     "requested_window": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityWindowAll"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityWindowLatest"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityWindowRange"
+       }
+      ],
+      "title": "Requested Window",
+      "description": "the requested date window this Spec was hashed under; always present -- {\"kind\": \"all\"} means no date was requested at all",
+      "discriminator": {
+       "propertyName": "kind",
+       "mapping": {
+        "all": "#/components/schemas/DefinitionV1_IdentityWindowAll",
+        "latest": "#/components/schemas/DefinitionV1_IdentityWindowLatest",
+        "range": "#/components/schemas/DefinitionV1_IdentityWindowRange"
+       }
+      }
+     },
+     "facets": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "oneOf": [
+          {
+           "$ref": "#/components/schemas/DefinitionV1_IdentityBindingValue"
+          },
+          {
+           "$ref": "#/components/schemas/DefinitionV1_IdentityBindingSet"
+          },
+          {
+           "$ref": "#/components/schemas/DefinitionV1_IdentityFacetValueRequest"
+          },
+          {
+           "$ref": "#/components/schemas/DefinitionV1_IdentityFacetValueAbsent"
+          },
+          {
+           "$ref": "#/components/schemas/DefinitionV1_IdentityFacetValueNationalCurrency"
+          }
+         ]
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Facets",
+      "description": "sparse facet bindings (provenance/measurementMethod/unit); omitted entirely when no facet axis is bound, never an empty object. A facet axis that appears is bound -- value, set, or (unit axis only) the request or national-currency form -- never unbound: the identity core refuses an unbound facet binding state, since a sparse map omits what is not bound rather than carrying it as unbound"
+     },
+     "open_roles": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/DefinitionV1_RoleAxis"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Open Roles",
+      "description": "the flow axes asked for member by member (every creditor, every donor), sorted and de-duplicated; omitted when none is. A role absent from both entities and open_roles asks for the total over that role. An open role is never also an entities key, and a pinned shape (kind='stat_var') carries none"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "shape",
+     "slots",
+     "requested_window"
+    ],
+    "title": "BaseIdentity",
+    "description": "The spec1 identity-core projection document for one Spec: exactly what\ngets hashed to produce its spec_id, serialised once and echoed back\nverbatim -- never re-derived by a second, parallel implementation.\n\nEvery Spec carries one, on `Spec.definition.identity` (see\n`SpecDefinition`). A dataset_resubmit identity entry posts a prior Spec's own\n`definition.identity` byte-for-byte as its edited `identity`. Directional\nentities live directly in `identity.entities.origin` and\n`identity.entities.destination`. StatVar members are graph state, derived from the\nidentity, and no member here.\n\nThe document is hashed whole. `\"spec_\"` plus the first 32 hex digits of\nthe SHA-256 of its RFC 8785 serialisation, with null members omitted, is\nthe Spec's spec_id."
+   },
+   "DefinitionV1_HeldKind": {
+    "type": "string",
+    "enum": [
+     "partial",
+     "projected"
+    ]
+   },
+   "DefinitionV1_IdentityBindingExact": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "exact",
+      "title": "State",
+      "default": "exact"
+     },
+     "ref": {
+      "type": "string",
+      "maxLength": 1024,
+      "title": "Ref",
+      "description": "the bound dcid, denoting that code alone"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "ref"
+    ],
+    "title": "IdentityBindingExact",
+    "description": "A single bound dcid, denoting that code alone -- never its subtree,\neven where the code is a hierarchical (non-leaf) code (see\n`docs/identity-v1.md` in `spec-kit` for the denotation rule: `value`\ndenotes a hierarchical code's whole subtree, `exact` denotes the code\nalone). Slot-only: `_build_facet_binding` refuses `exact` on a facet.\nNo engine `Binding` arm maps onto this state and no minting site\nproduces it -- see `IdentityBinding`'s own docstring."
+   },
+   "DefinitionV1_IdentityBindingSet": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "set",
+      "title": "State",
+      "default": "set"
+     },
+     "refs": {
+      "items": {
+       "type": "string",
+       "maxLength": 1024
+      },
+      "type": "array",
+      "maxItems": 1024,
+      "minItems": 1,
+      "title": "Refs",
+      "description": "the bound dcids (dfo_spec_kit sorts and de-duplicates)"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "refs"
+    ],
+    "title": "IdentityBindingSet",
+    "description": "A bound dcid set, in the identity core's own binding wire shape."
+   },
+   "DefinitionV1_IdentityBindingUnbound": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "unbound",
+      "title": "State",
+      "default": "unbound"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "IdentityBindingUnbound",
+    "description": "An unbound slot/facet binding."
+   },
+   "DefinitionV1_IdentityBindingValue": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "value",
+      "title": "State",
+      "default": "value"
+     },
+     "ref": {
+      "type": "string",
+      "maxLength": 1024,
+      "title": "Ref",
+      "description": "the bound dcid"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "ref"
+    ],
+    "title": "IdentityBindingValue",
+    "description": "A single bound dcid, in the identity core's own binding wire shape."
+   },
+   "DefinitionV1_IdentityCurrencyRole": {
+    "properties": {
+     "role": {
+      "type": "string",
+      "enum": [
+       "observationAbout",
+       "origin",
+       "destination"
+      ],
+      "title": "Role",
+      "description": "the entity role whose bound entity's currency this request means"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "role"
+    ],
+    "title": "IdentityCurrencyRole",
+    "description": "The role-shaped form of a unit request's `currency`: the currency of\nthe entity bound to this spec role, resolved per row. Field-for-field mirror\nof the identity core's own `_CURRENCY_ROLE_KEYS`/`_CURRENCY_ROLES`\n(`dfo_spec_kit.identity`'s `_build_currency`, the object arm)."
+   },
+   "DefinitionV1_IdentityFacetValueAbsent": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "value",
+      "title": "State",
+      "default": "value"
+     },
+     "ref": {
+      "type": "null",
+      "title": "Ref",
+      "description": "null: the facet declares no value on this axis"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "ref"
+    ],
+    "title": "IdentityFacetValueAbsent",
+    "description": "A measurementMethod or unit facet bound to no declared value:\n`{\"state\": \"value\", \"ref\": null}` asks for the facets that declare no value\non the axis, the ones Data Commons serves without that member. An unbound\naxis admits every facet; this binding admits only those without a value.\nMirrors the identity core's null facet ref (`docs/identity-v1.md` in\n`spec-kit`). `ref` serialises as `null` even under `exclude_none`, since\nthe identity core refuses a value binding with neither `ref` nor `request`."
+   },
+   "DefinitionV1_IdentityFacetValueNationalCurrency": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "value",
+      "title": "State",
+      "default": "value"
+     },
+     "national_currency": {
+      "$ref": "#/components/schemas/DefinitionV1_IdentityCurrencyRole",
+      "description": "the entity role whose bound entity's own currency the facets carry"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "national_currency"
+    ],
+    "title": "IdentityFacetValueNationalCurrency",
+    "description": "A unit-axis facet bound to each entity's own currency: at each entity bound to\n`national_currency.role`, the facets whose unit is the one currency the graph's\n`nationalCurrencyOf` names for that entity, served as published and never converted.\nThe conversion request naming the same role (`IdentityFacetValueRequest` with an\n`IdentityCurrencyRole` currency) converts each row instead, and mints a different id.\nMirrors the identity core's national-currency binding (`docs/identity-v1.md` in\n`spec-kit`)."
+   },
+   "DefinitionV1_IdentityFacetValueRequest": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "value",
+      "title": "State",
+      "default": "value"
+     },
+     "request": {
+      "$ref": "#/components/schemas/DefinitionV1_IdentityUnitRequest",
+      "description": "the completed unit-conversion request"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "request"
+    ],
+    "title": "IdentityFacetValueRequest",
+    "description": "A unit-axis facet bound via the request form: \"serve whatever facet\nhonours this completed currency/prices/base_year request\" rather than a\nliteral graph ref. `state` reuses the value-state spelling since this is\nstill a single-valued binding to the identity core -- `request` is what\ndistinguishes it from `IdentityBindingValue`'s `ref` form (see\n`_facet_binding_tag`, this union's discriminator)."
+   },
+   "DefinitionV1_IdentityShapeDenominatorRef": {
+    "properties": {
+     "ref": {
+      "type": "string",
+      "maxLength": 1024,
+      "title": "Ref",
+      "description": "the resolved denominator StatVar's dcid"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "ref"
+    ],
+    "title": "IdentityShapeDenominatorRef",
+    "description": "The described arm's `measurement_denominator`, resolved to a dcid."
+   },
+   "DefinitionV1_IdentityShapeDenominatorUnresolved": {
+    "properties": {
+     "unresolved": {
+      "type": "boolean",
+      "const": true,
+      "title": "Unresolved",
+      "description": "always the literal true -- the arc exists but names no dcid",
+      "default": true
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "IdentityShapeDenominatorUnresolved",
+    "description": "The described arm's `measurement_denominator`, present on the graph but\nnever resolved to a dcid (e.g. a dcid-less ProvisionalNode) -- distinct\nfrom the member being absent entirely, which means no denominator arc\nexists at all."
+   },
+   "DefinitionV1_IdentityShapePin": {
     "properties": {
      "kind": {
       "type": "string",
-      "enum": [
-       "all",
-       "latest",
-       "range"
-      ]
+      "const": "stat_var",
+      "title": "Kind",
+      "default": "stat_var"
      },
-     "from": {
-      "type": [
-       "integer",
-       "null"
-      ]
-     },
-     "to": {
-      "type": [
-       "integer",
-       "null"
-      ]
-     },
-     "include": {
-      "type": "array",
-      "x-provisional": true,
-      "x-note": "Items not defined. Presumably partial and projected markers (I-37)."
+     "id": {
+      "type": "string",
+      "maxLength": 1024,
+      "title": "Id",
+      "description": "the pinned StatVar's dcid"
      }
-    }
-   },
-   "DefinitionUnit": {
-    "type": "object",
+    },
     "additionalProperties": false,
-    "description": "base_year exactly when prices are constant (I-45).",
+    "type": "object",
+    "required": [
+     "id"
+    ],
+    "title": "IdentityShapePin",
+    "description": "The pinned-ask arm of the identity core's `shape` union\n(`kind: \"stat_var\"`): a single StatVar dcid, minted by Datasets'\nstatvar_set. See `BaseIdentity`'s cross-member validator -- when this arm\nis chosen, `slots` must be empty."
+   },
+   "DefinitionV1_IdentityShapeSchema": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "const": "statvar_schema",
+      "title": "Kind",
+      "default": "statvar_schema"
+     },
+     "population_type": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1024
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Population Type",
+      "description": "the graph populationType dcid"
+     },
+     "measured_property": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1024
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measured Property",
+      "description": "the graph measuredProperty dcid"
+     },
+     "stat_type": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1024
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Stat Type",
+      "description": "the graph statType dcid, e.g. measuredValue"
+     },
+     "measurement_qualifier": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1024
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measurement Qualifier",
+      "description": "the graph measurementQualifier dcid, present only when the measured property is qualified"
+     },
+     "measurement_denominator": {
+      "anyOf": [
+       {
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/DefinitionV1_IdentityShapeDenominatorRef"
+         },
+         {
+          "$ref": "#/components/schemas/DefinitionV1_IdentityShapeDenominatorUnresolved"
+         }
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measurement Denominator",
+      "description": "the graph measurementDenominator, present only on a ratio or per-capita measure: {'ref': dcid} when resolved, {'unresolved': true} when the arc exists but names no dcid"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "IdentityShapeSchema",
+    "description": "The described-ask arm of the identity core's `shape` union\n(`kind: \"statvar_schema\"`): up to five sparse schema members mapping 1:1\nonto Search's FiveTuple (see `engine.shape.identity_shape_for`, the\nadapter that builds this from a ShapeDraft's or a grounded wire Shape's\nfive-tuple dcids). Minted by Search for every standard and family shape.\n\nEvery member is optional and sparse -- an absent member contributes no\nbytes, the same sparse rule the facets map follows -- but an arm\ndescribing nothing is invalid: at least one member must be present (see\n`_at_least_one_schema_member`)."
+   },
+   "DefinitionV1_IdentitySlot": {
+    "properties": {
+     "property": {
+      "type": "string",
+      "maxLength": 1024,
+      "title": "Property",
+      "description": "the constraint property dcid"
+     },
+     "binding": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityBindingValue"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityBindingSet"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityBindingUnbound"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityBindingExact"
+       }
+      ],
+      "title": "Binding",
+      "description": "this slot's bound state",
+      "discriminator": {
+       "propertyName": "state",
+       "mapping": {
+        "exact": "#/components/schemas/DefinitionV1_IdentityBindingExact",
+        "set": "#/components/schemas/DefinitionV1_IdentityBindingSet",
+        "unbound": "#/components/schemas/DefinitionV1_IdentityBindingUnbound",
+        "value": "#/components/schemas/DefinitionV1_IdentityBindingValue"
+       }
+      }
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "property",
+     "binding"
+    ],
+    "title": "IdentitySlot",
+    "description": "One what/how slot's identity contribution: property dcid + binding state.\n\nNever a where/when/source slot: `where` is carried by entity roles instead,\n`when` is carried by `requested_window` instead, and `source` is carried by\n`facets.provenance` instead -- all three would otherwise hash resolved\ngraph state rather than what was actually asked. Every IdentitySlot here\ncarries a real constraint property by construction of the shape grammar."
+   },
+   "DefinitionV1_IdentityUnitRequest": {
     "properties": {
      "currency": {
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityCurrencyRole"
+       }
+      ],
+      "title": "Currency",
+      "description": "the requested currency, upper-case ISO 4217 (e.g. 'USD'), or a role object"
      },
      "prices": {
       "type": "string",
       "enum": [
        "current",
        "constant"
-      ]
+      ],
+      "title": "Prices",
+      "description": "'current' (nominal) prices, or 'constant' (real, base_year-anchored) prices"
      },
      "base_year": {
-      "type": "integer"
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 9007199254740991.0,
+        "minimum": -9007199254740991.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Year",
+      "description": "required exactly when prices=='constant'; absent when prices=='current'"
      }
-    }
-   },
-   "DefinitionFacets": {
+    },
+    "additionalProperties": false,
     "type": "object",
-    "description": "null is a binding (I-10).",
-    "x-provisional": true,
-    "x-note": "The contract design shows provenance, measurement_method and unit. Whether other facet names are allowed is not stated, so the object is left open.",
-    "additionalProperties": {
-     "type": [
-      "string",
-      "null"
-     ]
-    }
+    "required": [
+     "currency",
+     "prices"
+    ],
+    "title": "IdentityUnitRequest",
+    "description": "A completed unit-conversion request, in the identity core's own wire\nshape (`dfo_spec_kit.identity`'s `_build_unit_request`) -- legal only\ninside a unit-axis facet binding's `request` member\n(`IdentityFacetValueRequest`; see `BaseIdentity`'s model validator, which\nrefuses this form on any other axis).\n\nField-for-field mirror of the identity core's own `_UNIT_REQUEST_KEYS`\nschema: `currency` is upper-case ISO 4217 or a role object naming\nthe spec role whose bound entity's currency to use (see\n`IdentityCurrency`; the identity core NFC-normalises a string spelling\nbut does not case-fold, so a lower-case currency refuses here rather\nthan silently normalising to a different meaning at hash time), `prices`\nis current (nominal) or constant (real, anchored to\n`base_year`), and `base_year` is present exactly when `prices==\"constant\"`\n-- both directions enforced below, matching the identity core's own\n`invalid_unit_request` pair of checks. `base_year` is `StrictInt`,\nmatching `_require_integral_number`'s own exclusion of `bool` (a Python\n`int` subclass) and of numeric strings -- a lax `int` field would coerce\nJSON `true` to `1` and `\"2023\"` to `2023`, hashing a malformed request\nunder an unintended base year instead of refusing it. Under simultaneous\nviolations\n(e.g. a lower-case currency together with a missing base_year) the two\nlayers can report a different invariant first: this model's per-field\n`currency` pattern validates ahead of `_base_year_matches_prices` (a\n`mode=\"after\"` validator, which never runs once a field has already\nfailed), while the identity core checks `prices`-vs-`base_year` before\nthe currency regex. Same HTTP status/code either way -- message content\nonly."
+   },
+   "DefinitionV1_IdentityWindowAll": {
+    "properties": {
+     "include": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/DefinitionV1_HeldKind"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Include",
+      "description": "the held-back years this window serves: \"partial\" for a source's partly reported period, \"projected\" for projected rows; absent serves neither"
+     },
+     "kind": {
+      "type": "string",
+      "const": "all",
+      "title": "Kind",
+      "default": "all"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "IdentityWindowAll",
+    "description": "No date signal was requested at all."
+   },
+   "DefinitionV1_IdentityWindowLatest": {
+    "properties": {
+     "include": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/DefinitionV1_HeldKind"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Include",
+      "description": "the held-back years this window serves: \"partial\" for a source's partly reported period, \"projected\" for projected rows; absent serves neither"
+     },
+     "kind": {
+      "type": "string",
+      "const": "latest",
+      "title": "Kind",
+      "default": "latest"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "IdentityWindowLatest",
+    "description": "An explicit latest-ask: re-resolve to whatever year is CURRENTLY latest."
+   },
+   "DefinitionV1_IdentityWindowRange": {
+    "properties": {
+     "include": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/DefinitionV1_HeldKind"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Include",
+      "description": "the held-back years this window serves: \"partial\" for a source's partly reported period, \"projected\" for projected rows; absent serves neither"
+     },
+     "kind": {
+      "type": "string",
+      "const": "range",
+      "title": "Kind",
+      "default": "range"
+     },
+     "start_year": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 9007199254740991.0,
+        "minimum": -9007199254740991.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start Year",
+      "description": "absent means open-ended start"
+     },
+     "end_year": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 9007199254740991.0,
+        "minimum": -9007199254740991.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End Year",
+      "description": "absent means open-ended end"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "IdentityWindowRange",
+    "description": "A concrete requested date range; at least one bound is always present."
+   },
+   "DefinitionV1_RoleAxis": {
+    "type": "string",
+    "enum": [
+     "origin",
+     "destination"
+    ]
    },
    "DefinitionSet": {
     "type": "object",
-    "description": "The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A shape change refuses 422 edit_changes_shape.",
+    "description": "The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A set shape whose measure differs from the base's refuses 422 edit_changes_shape; its slots may change. slots merges into the base shape's slots by property and keeps the measure, and goes without shape.",
     "additionalProperties": false,
     "properties": {
      "shape": {
-      "$ref": "#/components/schemas/DefinitionShape"
+      "$ref": "#/components/schemas/DefinitionBase/properties/shape"
+     },
+     "slots": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 64,
+      "description": "Constraint slots to bind, by property id, each to one code, which takes in its descendants. A named slot is replaced whole and every other slot stays. A slot bound to anything but one code answers 400 request_invalid at /set/slots, and so do a base whose shape names a variable and an edit that also sets shape. A code that is no code of the slot's code system answers 422 requested_option_unavailable at /set/slots/<property>. Each constraint-slot item of GET /v2/datasets/{id}/options carries the edit that sets its code here.",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/DefinitionBase_node"
+      }
      },
      "roles": {
-      "$ref": "#/components/schemas/DefinitionRoles"
+      "$ref": "#/components/schemas/DefinitionBase/properties/roles"
      },
      "open_roles": {
-      "$ref": "#/components/schemas/DefinitionOpenRoles"
+      "$ref": "#/components/schemas/DefinitionBase/properties/open_roles"
      },
      "window": {
-      "$ref": "#/components/schemas/DefinitionWindow"
+      "$ref": "#/components/schemas/DefinitionBase/properties/window"
      },
      "unit": {
-      "$ref": "#/components/schemas/DefinitionUnit"
+      "$ref": "#/components/schemas/DefinitionBase/properties/unit"
      },
      "facets": {
-      "$ref": "#/components/schemas/DefinitionFacets"
+      "$ref": "#/components/schemas/DefinitionBase/properties/facets"
      },
      "party_totals": {
-      "$ref": "#/components/schemas/PartyTotals",
-      "x-provisional": true,
-      "x-note": "The contract design puts party_totals in the definition and lists the members of set as roles, open_roles, window, unit and facets. Whether set takes party_totals is not said. It is assumed, so a caller can change the choice by an edit."
+      "$ref": "#/components/schemas/DefinitionBase/properties/party_totals"
      }
     }
    },
@@ -5997,8 +8535,7 @@
      "inputs",
      "steps"
     ],
-    "x-provisional": true,
-    "x-note": "The contract design shows the derive request {\"derive\":{inputs,steps}} but not how a derived dataset's definition reads back on GET, nor whether it carries identity_version.",
+    "description": "An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer.",
     "x-bounds": "Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree.",
     "properties": {
      "inputs": {
@@ -6029,437 +8566,9 @@
       }
      },
      "steps": {
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 20,
-      "items": {
-       "$ref": "#/components/schemas/DeriveStep"
-      }
+      "$ref": "#/components/schemas/StoredDerivedV2/properties/steps"
      }
     }
-   },
-   "DeriveStep": {
-    "discriminator": {
-     "propertyName": "op"
-    },
-    "description": "One step of a derive, split by op. Each op takes the required and optional arguments of the table in the contract design section 5, Dataset, and no others. Every step also names itself with as.",
-    "x-note": "Each step schema defines its required and optional arguments.",
-    "oneOf": [
-     {
-      "$ref": "#/components/schemas/RankStep"
-     },
-     {
-      "$ref": "#/components/schemas/AggregateStep"
-     },
-     {
-      "$ref": "#/components/schemas/ShareStep"
-     },
-     {
-      "$ref": "#/components/schemas/GrowthStep"
-     },
-     {
-      "$ref": "#/components/schemas/CompareStep"
-     },
-     {
-      "$ref": "#/components/schemas/JoinStep"
-     },
-     {
-      "$ref": "#/components/schemas/FilterStep"
-     }
-    ]
-   },
-   "RankStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input",
-     "by"
-    ],
-    "description": "Rank entities identified by the input roles by their measured value at the selected period.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "rank"
-     },
-     "input": {
-      "type": "string"
-     },
-     "by": {
-      "type": "string",
-      "const": "value",
-      "description": "Rank by measured value. The input roles identify the entities."
-     },
-     "order": {
-      "type": "string",
-      "enum": [
-       "asc",
-       "desc"
-      ]
-     },
-     "limit": {
-      "type": "integer",
-      "minimum": 1
-     },
-     "period": {
-      "$ref": "#/components/schemas/DerivePeriod"
-     }
-    }
-   },
-   "AggregateStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input",
-     "by"
-    ],
-    "description": "One line per member of by, totalled over the other roles. A role at a level rolls its codes up to that level, and a sum that cannot be rolled up refuses 422 rollup_not_summable.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "aggregate"
-     },
-     "input": {
-      "type": "string"
-     },
-     "by": {
-      "description": "Roles, or a role at a level of its code hierarchy, such as {\"role\":\"sector\",\"level\":1}.",
-      "oneOf": [
-       {
-        "type": "string"
-       },
-       {
-        "$ref": "#/components/schemas/RoleAtLevel"
-       },
-       {
-        "type": "array",
-        "minItems": 1,
-        "x-provisional": true,
-        "x-note": "The contract design says by takes \"roles\" but shows only one role or one role at a level. A list of either is assumed.",
-        "items": {
-         "oneOf": [
-          {
-           "type": "string"
-          },
-          {
-           "$ref": "#/components/schemas/RoleAtLevel"
-          }
-         ]
-        }
-       }
-      ]
-     },
-     "operation": {
-      "type": "string",
-      "x-provisional": true,
-      "x-note": "The contract design names operation for aggregate but gives none of its values."
-     }
-    }
-   },
-   "RoleAtLevel": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "role",
-     "level"
-    ],
-    "properties": {
-     "role": {
-      "type": "string"
-     },
-     "level": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "A level of the role's code hierarchy."
-     }
-    }
-   },
-   "ShareStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input",
-     "of"
-    ],
-    "description": "input as a percentage of of, matched on by. Keys that match nothing refuse share_of_key_unmatched unless operation is quotient.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "share"
-     },
-     "input": {
-      "type": "string"
-     },
-     "of": {
-      "type": "string"
-     },
-     "by": {
-      "type": "string"
-     },
-     "operation": {
-      "type": "string",
-      "enum": [
-       "share",
-       "quotient"
-      ],
-      "default": "share"
-     }
-    }
-   },
-   "GrowthStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input"
-    ],
-    "description": "One value per line of input, the change from from to to.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "growth"
-     },
-     "input": {
-      "type": "string"
-     },
-     "period": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "First to latest by default.",
-      "properties": {
-       "from": {
-        "$ref": "#/components/schemas/PeriodBound"
-       },
-       "to": {
-        "$ref": "#/components/schemas/PeriodBound"
-       }
-      }
-     },
-     "operation": {
-      "type": "string",
-      "enum": [
-       "difference",
-       "relative"
-      ]
-     }
-    }
-   },
-   "CompareStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input",
-     "of"
-    ],
-    "description": "input less of, or the two added, period by period.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "compare"
-     },
-     "input": {
-      "type": "string"
-     },
-     "of": {
-      "type": "string"
-     },
-     "operation": {
-      "type": "string",
-      "enum": [
-       "difference",
-       "sum"
-      ],
-      "default": "difference"
-     }
-    }
-   },
-   "JoinStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input",
-     "of",
-     "by"
-    ],
-    "description": "The rows of both, matched on the roles in by and the period.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "join"
-     },
-     "input": {
-      "type": "string"
-     },
-     "of": {
-      "type": "string"
-     },
-     "by": {
-      "type": "string"
-     }
-    }
-   },
-   "FilterStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input",
-     "where"
-    ],
-    "description": "The rows of input that meet where. in keeps the listed codes.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "filter"
-     },
-     "input": {
-      "type": "string"
-     },
-     "where": {
-      "x-provisional": true,
-      "x-note": "The contract design says where is a column, a comparison and a value, or in with a list of codes. The member names, the comparison values and the column of the in form are to be settled from today's engine in step 2.",
-      "oneOf": [
-       {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-         "column",
-         "comparison",
-         "value"
-        ],
-        "properties": {
-         "column": {
-          "type": "string"
-         },
-         "comparison": {
-          "type": "string",
-          "enum": [
-           ">",
-           ">=",
-           "<",
-           "<=",
-           "=",
-           "!="
-          ]
-         },
-         "value": {
-          "type": [
-           "string",
-           "number"
-          ]
-         }
-        }
-       },
-       {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-         "column",
-         "in"
-        ],
-        "properties": {
-         "column": {
-          "type": "string"
-         },
-         "in": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-           "type": "string"
-          }
-         }
-        }
-       }
-      ]
-     }
-    }
-   },
-   "DerivePeriod": {
-    "description": "A period of a step. Relative periods resolve at build time and are recorded in resolved_periods.",
-    "oneOf": [
-     {
-      "type": "string",
-      "const": "latest"
-     },
-     {
-      "type": "integer"
-     },
-     {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-       "latest"
-      ],
-      "properties": {
-       "latest": {
-        "type": "integer",
-        "maximum": 0
-       }
-      }
-     },
-     {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-       "last"
-      ],
-      "properties": {
-       "last": {
-        "type": "integer",
-        "minimum": 1
-       }
-      }
-     }
-    ]
-   },
-   "PeriodBound": {
-    "oneOf": [
-     {
-      "type": "string",
-      "const": "latest"
-     },
-     {
-      "type": "integer"
-     },
-     {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-       "latest"
-      ],
-      "properties": {
-       "latest": {
-        "type": "integer",
-        "maximum": 0
-       }
-      }
-     }
-    ]
    },
    "DatasetCreateRequest": {
     "oneOf": [
@@ -6488,16 +8597,7 @@
         "$ref": "#/components/schemas/SpecId"
        },
        "definition": {
-        "oneOf": [
-         {
-          "$ref": "#/components/schemas/DefinitionBase"
-         },
-         {
-          "$ref": "#/components/schemas/DefinitionDerived"
-         }
-        ],
-        "x-provisional": true,
-        "x-note": "The contract design says a caller posts the definition that GET returns with its id. A derived definition is allowed here on that reading."
+        "$ref": "#/components/schemas/StoredDefinitionV2"
        }
       }
      },
@@ -6513,6 +8613,19 @@
       "properties": {
        "derive": {
         "$ref": "#/components/schemas/DefinitionDerived"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "import"
+      ],
+      "description": "Import an identity version 1 definition, from an old SDK or a saved JSON, through the importer and the cutover taxonomy snapshot, and store the identity version 2 definition it imports to. The same definition always gets the id it got, or would have got, at cutover. Its version 1 id is looked up first. One the id map has answers 200 with the dataset it maps to, and one the importer gave a held record answers 422 with the recorded reason as the code. A definition the importer holds answers 422 with its reason as the code. no_family names a shape with no family in the snapshot, pinned_variable a definition pinned to one variable, placement_error a definition the importer cannot place, and merge_unverified a recorded merge of version 1 ids whose rows were never shown equal.",
+      "properties": {
+       "import": {
+        "$ref": "#/components/schemas/DefinitionV1"
        }
       }
      }
@@ -6559,7 +8672,95 @@
      },
      "edit": {
       "$ref": "#/components/schemas/Edit",
-      "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit."
+      "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit. A base_year item's edit states constant prices in its currency at that base year."
+     },
+     "add": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "On an entity item the dataset's role does not bind, the edit that binds the role to its members and this entity, ready to post to route 5. Absent on a bound item, on the items of every role but provider, recipient and place, and where route 5 refuses the edit."
+     },
+     "remove": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "On an entity item the dataset's role binds, the edit that binds the role to its members less this entity, ready to post to route 5. Absent on an unbound item, on the items of every role but provider, recipient and place, and where route 5 refuses the edit, as it refuses a role left with no member."
+     },
+     "active": {
+      "type": "boolean",
+      "description": "On a base_year item, whether it is the base year of the unit in force, which the dataset's definition states as constant prices in this currency at that base year. A definition that states constant prices always states a base year, so a stated constant-price unit in this currency marks its base year active where role=base_year lists it. A constant-price unit the dataset serves natively, with no unit stated, marks none, and every other base_year item has active false. Absent on the items of every other role."
+     },
+     "roles": {
+      "type": "array",
+      "items": {
+       "enum": [
+        "provider",
+        "recipient",
+        "place"
+       ]
+      },
+      "description": "On a currency item, the roles whose one bound entity has this currency as its national currency. Absent when none has."
+     },
+     "current": {
+      "$ref": "#/components/schemas/ConversionPrices",
+      "description": "On a currency item, its conversion at current prices. Absent when no year converts."
+     },
+     "constant": {
+      "$ref": "#/components/schemas/ConversionPrices",
+      "description": "On a currency item, its conversion at constant prices, with base_years and base_year. Absent when no year or no base year converts."
+     }
+    }
+   },
+   "ConversionPrices": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "coverage",
+     "active"
+    ],
+    "description": "One price basis a currency converts the dataset at, on a currency item of route 7, whose id is the currency's ISO 4217 code and label its plural noun, such as euros.",
+    "properties": {
+     "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "from",
+       "to"
+      ],
+      "description": "The first and last years a request at this price basis shows, the longest run of consecutive years the dataset serves that the conversion tables convert.",
+      "properties": {
+       "from": {
+        "type": "integer"
+       },
+       "to": {
+        "type": "integer"
+       }
+      }
+     },
+     "base_years": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "from",
+       "to"
+      ],
+      "description": "At constant prices, the first and last base years a request converts at. role=base_year with this currency lists each.",
+      "properties": {
+       "from": {
+        "type": "integer"
+       },
+       "to": {
+        "type": "integer"
+       }
+      }
+     },
+     "base_year": {
+      "type": "integer",
+      "description": "At constant prices, the base year a request that names none completes to, within base_years, and the one edit states."
+     },
+     "edit": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "The edit that states this currency at this price basis (at constant prices, at base_year) as the dataset's unit, ready to post to route 5. Absent when route 5 refuses it, the unit the dataset already states included."
+     },
+     "active": {
+      "type": "boolean",
+      "description": "Whether this currency at this price basis is the unit in force, as route 4's active unit option states it. The currency and price basis are the ones the definition's unit states, a role's national currency read as the code the conversion gives that role, and where the definition states none, the unit facet's currency and the price basis the dataset serves. At most one price basis of one currency item is active. At constant prices role=base_year with this currency marks the stated base year active, which can differ from base_year."
      }
     }
    },
@@ -6675,6 +8876,7 @@
      "series": {
       "type": "array",
       "maxItems": 500,
+      "description": "One entry per line of the rows, in frame order. An estimate continuation of a line, rows a source states as estimated beside the reported rows they continue, folds into the entry of the line it continues, in a base version and in a derived version whose inputs' base versions recorded the continuation, so series_total and coverage.series count the folded entry once.",
       "items": {
        "$ref": "#/components/schemas/Series"
       }
@@ -6687,7 +8889,7 @@
       "type": "string",
       "description": "Present when the version has more series than the body lists. Route 10 with this page_token lists the next ones.",
       "x-provisional": true,
-      "x-note": "The contract design says series beyond 500 are paged with page_token but names no member that carries the next token."
+      "x-note": "The contract design pages series beyond 500 with page_token but names no member for the next token. next_page_token is this contract's choice, the member name pagination uses elsewhere."
      },
      "preview": {
       "type": "array",
@@ -6712,13 +8914,33 @@
       "description": "Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components (C3 ruling 13).",
       "items": {
        "type": "object",
+       "required": [
+        "name"
+       ],
        "properties": {
         "name": {
          "type": "string"
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0,
+         "x-provisional": true,
+         "x-note": "Not yet settled."
+        },
+        "axis": {
+         "type": "string",
+         "enum": [
+          "origin",
+          "destination"
+         ],
+         "description": "The side of the flow the dimension counts members on, origin or destination. Absent for a dimension on no flow side, such as years."
+        },
+        "noun": {
+         "type": "object",
+         "x-provisional": true,
+         "x-note": "Not yet settled."
         }
-       },
-       "x-provisional": true,
-       "x-note": "Members other than name are to be settled from today's code in step 2."
+       }
       }
      },
      "trace": {
@@ -6755,12 +8977,33 @@
      "resolved_periods": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-       "period",
-       "rule",
-       "left_out"
+      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input hold, and every relative period of the tree counts from it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
+      "dependentRequired": {
+       "period": [
+        "rule",
+        "left_out"
+       ],
+       "rule": [
+        "period",
+        "left_out"
+       ],
+       "left_out": [
+        "period",
+        "rule"
+       ]
+      },
+      "anyOf": [
+       {
+        "required": [
+         "period"
+        ]
+       },
+       {
+        "required": [
+         "from"
+        ]
+       }
       ],
-      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input hold, and every relative period of the tree counts from it. A rebuild resolves them the same way.",
       "properties": {
        "period": {
         "type": "string",
@@ -6788,6 +9031,14 @@
            "type": "string"
           }
          }
+        }
+       },
+       "from": {
+        "type": "object",
+        "description": "The start each growth that states no from started at, by step name, the oldest period at least half the lines of its input hold. A rebuild starts each such growth there.",
+        "minProperties": 1,
+        "additionalProperties": {
+         "type": "string"
         }
        }
       }
@@ -7882,7 +10133,8 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
-     "items"
+     "items",
+     "partial"
     ],
     "properties": {
      "items": {
@@ -7891,8 +10143,16 @@
        "$ref": "#/components/schemas/OptionItem"
       }
      },
+     "partial": {
+      "type": "boolean",
+      "description": "true when a read behind the listing was cut, on every page of that listing, or when the edit check of an item on this page went unanswered. An item that carries an edit was checked and posts to route 5 as it is; an item without one has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
+     },
      "next_page_token": {
       "type": "string"
+     },
+     "clear": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "On a page of provider, recipient or place, the edit that leaves the role unstated, clearing its members or its open_roles entry, ready to post to route 5. Absent when the dataset states no such role, on every other role, and where route 5 refuses the edit."
      }
     }
    },

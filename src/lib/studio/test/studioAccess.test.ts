@@ -11,6 +11,8 @@ import {
     checkStudioOwner,
     isConversationId,
     MAX_CONVERSATION_ID_CHARS,
+    MAX_STUDIO_BODY_BYTES,
+    MAX_TURN_BODY_BYTES,
     readStudioCall,
     SIGN_IN_REQUIRED,
 } from '../studioAccess.ts';
@@ -385,15 +387,19 @@ test('a call to a route that drives a turn or reads places must name a conversat
 const boundedBody = (body: string) => async (maxBytes: number) =>
     Buffer.byteLength(body) > maxBytes ? null : body;
 
-// A turn seeding six Spec blocks of 1 MiB each, as a Search-to-Studio
-// handoff may, is read whole. Any other route keeps a small cap.
-test('readStudioCall reads a turn carrying six 1 MiB seeds and caps other routes', async () => {
-    const body = JSON.stringify({
-        conversation_id: 'conv-ana',
-        message: 'hi',
-        seed_spec: Array.from({ length: 6 }, () => 'x'.repeat(1_048_000)),
-    });
-    const read = (route: string) =>
+// A turn body is read up to the harness's own cap, six seeds at their
+// largest beside the message, and refused past it. Any other route keeps its
+// own cap.
+test('readStudioCall reads a turn body up to the turn cap and refuses one past it', async () => {
+    const turnOf = (bytes: number) => {
+        const shell = JSON.stringify({ conversation_id: 'conv-ana', message: '' });
+
+        return JSON.stringify({
+            conversation_id: 'conv-ana',
+            message: 'x'.repeat(bytes - Buffer.byteLength(shell)),
+        });
+    };
+    const read = (route: string, body: string) =>
         readStudioCall({
             route,
             method: 'POST',
@@ -401,10 +407,15 @@ test('readStudioCall reads a turn carrying six 1 MiB seeds and caps other routes
             readBody: boundedBody(body),
         });
 
-    assert.equal((await read('turn')).refusal, null);
+    assert.equal((await read('turn', turnOf(MAX_TURN_BODY_BYTES))).refusal, null);
+    assert.equal((await read('turn', turnOf(MAX_TURN_BODY_BYTES + 1))).refusal, 'too_large');
 
     for (const route of ['interrupt', 'cancel', 'composition', 'resume']) {
-        assert.equal((await read(route)).refusal, 'too_large', route);
+        assert.equal(
+            (await read(route, turnOf(MAX_STUDIO_BODY_BYTES + 1))).refusal,
+            'too_large',
+            route,
+        );
     }
 });
 

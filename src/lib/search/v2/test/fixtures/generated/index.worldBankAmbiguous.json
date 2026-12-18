@@ -3,6 +3,13 @@
   "parts": [
     {
       "index": 0,
+      "names": [
+        {
+          "kind": "provider",
+          "label": "World Bank",
+          "role": "asked"
+        }
+      ],
       "question": "ODA",
       "refusal": {
         "action": "fix",

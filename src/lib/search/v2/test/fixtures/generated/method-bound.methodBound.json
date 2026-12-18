@@ -16,6 +16,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "rows": 11,
         "rows_exact": true,
         "series": 1,
@@ -32,8 +33,54 @@
       },
       "members": {
         "count": 1,
-        "exact": true
+        "exact": true,
+        "served": 1
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "India",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "amount of economic activity (real value): gross value added",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2025",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Constant Indian rupees",
+          "node": "INR",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "India National Accounts Statistics",
+          "node": "dc/base/India_NationalAccountsStatistics",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "India",
+          "node": "country/IND",
+          "role": "asked"
+        },
+        {
+          "kind": "method",
+          "label": "MOSPI Provisional Estimates",
+          "node": "MOSPIProvisionalEstimates",
+          "role": "asked"
+        }
+      ],
       "preview": {
         "label": "gross value added",
         "period": "2025",
@@ -58,6 +105,7 @@
         },
         {
           "kind": "measure",
+          "node": "amount",
           "origin": "asked",
           "segment": "heading",
           "text": "amount of economic activity (real value): gross value added"

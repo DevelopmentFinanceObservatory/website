@@ -9,9 +9,12 @@
  *   to the Studio route while `studioRouting` is on and the URL does not
  *   keep it off. The starting point's own question shows the page's
  *   catalogue with no search call and records `search.start_point`.
- * - `act(index, action, editKind)` runs a view entry's action: `dataset` and
- *   `edit` change the part at `index` (a `search.edit` post each), `ask`
- *   asks route 4 again (a new base run, source `refine`).
+ * - `act(index, action, editKind)` runs a view entry's action: `dataset`,
+ *   `edit` and an `ask` that changes one part (askChangesPart) change the
+ *   part at `index` and leave every other part as it is (a `search.edit`
+ *   post each); any other `ask`, or one with no shown part at `index`, as on
+ *   a declined or failed answer, asks route 4 again (a new base run, source
+ *   `refine`).
  * - `retry()` sends the failed run's own request again (source `retry`).
  * - `preview(dataset)` reads the first rows of a part's dataset, only when
  *   the reader asks (useSearchRunV2's `preview`), into `previews`.
@@ -20,7 +23,9 @@
  * - `studio(trigger)` records `search.studio_handoff` and opens Studio on the
  *   question with the trace id of route 4's `accepted` event; `studioClick`
  *   is a click on any Studio action, the route's offer while one shows.
- * - `moveToStudio()` ends an automatic move: the handoff with the route's
+ * - `autoMove` says the page moves the reader to Studio now: the route says
+ *   `auto` and `interpretation` has arrived (moveArmed), before any part.
+ *   `moveToStudio()` ends the move: the handoff with the route's
  *   probability and the `accepted` trace id, once per search.
  * - `stay(trigger)` keeps the reader on the data search of a question the
  *   route sent to Studio: `search.route_stay`, then the question again with
@@ -30,20 +35,27 @@
  * - `declined` is a declined answer's callout, which offers only asks
  *   (`answerCallout`).
  *
- * The browser's pieces (`navigate`, `track`, the page path) come in as
- * arguments, so node --test drives the hook through hookRuntime.ts.
+ * The browser's pieces (`navigate`, `track`, the page path, the seed store)
+ * come in as arguments, so node --test drives the hook through
+ * hookRuntime.ts.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { STARTING_POINT_QUERY } from '../catalogue.ts';
 import type { EditKind, SearchSource } from '../searchEvents.ts';
-import { handoffTargetV2, type HandoffTrigger, searchFromExample } from '../studioHandoff.ts';
+import type { Seed } from '../../studio/wire.ts';
+import {
+    handoffSeedsV2,
+    handoffTargetV2,
+    type HandoffTrigger,
+    searchFromExample,
+} from '../studioHandoff.ts';
 import type { RouteStayTrigger } from '../studioRoute.ts';
 import { optsIntoStudioRouting } from '../studioRoutingSetting.ts';
 
 import { postTrackerV2, type PostTrackerV2, searchEventPropsV2 } from './events.ts';
-import type { RunFailure } from './run.ts';
+import { askChangesPart, isEdited, moveArmed, type RunFailure } from './run.ts';
 import type { AnswerRequest, Part, Route } from './types.ts';
 import { useSearchRunV2 } from './useSearchRunV2.ts';
 import { answerCallout, type CandidateCard, type ViewAction } from './view.ts';
@@ -63,6 +75,10 @@ export type DataSearchV2Options = {
     /** The page path events are recorded against. */
     page: () => string;
     newId: () => string;
+    /** Stores the seeds a handoff carries and returns the token they are
+     *  stored under, or null when they cannot be stored (seedStore's
+     *  writeSeeds). */
+    storeSeeds: (seeds: Seed[]) => string | null;
     now?: () => number;
 };
 
@@ -98,6 +114,7 @@ export const useDataSearchV2 = ({
     track,
     page,
     newId,
+    storeSeeds,
     now = () => performance.now(),
 }: DataSearchV2Options) => {
     const run = useSearchRunV2({ guestOutOfPrompts });
@@ -121,7 +138,7 @@ export const useDataSearchV2 = ({
         traceRef.current = traceId;
     }, [traceId]);
 
-    const edited = Object.values(run.actions).some((action) => action.phase === 'answered');
+    const edited = isEdited(run);
     const shownParts = run.parts.map(({ part }) => part);
 
     const startPost = useCallback(
@@ -239,7 +256,7 @@ export const useDataSearchV2 = ({
     const ask = useCallback(
         (request: AnswerRequest) => {
             setStayed(null);
-            startBase('question' in request ? request.question : query, 'refine');
+            startBase(request.question ?? query, 'refine');
             run.ask(request);
         },
         [run, startBase, query],
@@ -247,7 +264,14 @@ export const useDataSearchV2 = ({
 
     const act = useCallback(
         (index: number, action: ViewAction, editKind: EditKind) => {
-            if (action.kind === 'ask') {
+            // A failed run shows no parts, so its asks are new runs.
+            const inPlace =
+                action.kind !== 'ask' ||
+                (askChangesPart(action.request) &&
+                    run.phase !== 'failed' &&
+                    run.parts.some((shown) => shown.index === index));
+
+            if (!inPlace) {
                 ask(action.request);
 
                 return;
@@ -262,8 +286,10 @@ export const useDataSearchV2 = ({
 
             if (action.kind === 'dataset') {
                 run.dataset(index, action.dataset);
-            } else {
+            } else if (action.kind === 'edit') {
                 run.edit(index, action.edit);
+            } else {
+                run.askPart(index, action.request);
             }
         },
         [ask, run, startPost, query],
@@ -307,6 +333,8 @@ export const useDataSearchV2 = ({
             if (!studioSeed) return;
 
             const handoffTrace = routed?.traceId ?? traceId;
+            const seeds = handoffSeedsV2(shownParts);
+            const seedToken = seeds.length > 0 ? storeSeeds(seeds) : null;
             const target = handoffTargetV2({
                 query,
                 edited,
@@ -314,6 +342,7 @@ export const useDataSearchV2 = ({
                 trigger,
                 fromExample: fromExampleRef.current,
                 traceId: routed ? handoffTrace : null,
+                seedToken,
             });
 
             track(
@@ -323,7 +352,7 @@ export const useDataSearchV2 = ({
                     edited,
                     answer: run.answer,
                     parts: shownParts,
-                    seeds: 0,
+                    seeds: seedToken ? seeds.length : 0,
                     trigger,
                     ...(routed && { probability: routed.route.probability }),
                     run: {
@@ -346,6 +375,7 @@ export const useDataSearchV2 = ({
             track,
             page,
             navigate,
+            storeSeeds,
         ],
     );
 
@@ -425,6 +455,7 @@ export const useDataSearchV2 = ({
         edited,
         traceId,
         move,
+        autoMove: moveArmed(run.phase, move),
         offerRoute,
         stayed: stayedRoute,
         declined,

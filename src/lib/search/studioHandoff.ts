@@ -1,6 +1,8 @@
 /**
  * What a Studio action on the search page hands to Studio: a question, and
- * a seed for each definite part. The question is the user's query until
+ * a seed for each definite part, in the form of the page that wrote it: the
+ * v1 page's Spec block (handoffSeeds), the v2 page's dataset and steps
+ * (handoffSeedsV2). The question is the user's query until
  * they edit a part (a year, a place, a pick or a slot); from then on it is
  * the sentence on screen, so the question, the seeds and their operations
  * all describe the data the user sees.
@@ -12,11 +14,12 @@ import {
     HANDOFF_TRACE_PARAM,
     HANDOFF_VIA_PARAM,
 } from '../studio/examples.ts';
-import type { Seed, SeedOperation } from '../studio/wire.ts';
+import type { DatasetSeed, SeedOperation, SeedStep, SpecSeed } from '../studio/wire.ts';
 
 import { unflattenSpec } from './searchClient.ts';
 import type { SearchSource } from './searchEvents.ts';
 import { type HydratedPart, knownPart, type Operation } from './types.ts';
+import type { Part } from './v2/types.ts';
 import { statVarsUnreadable } from './view.ts';
 
 /** Whether the answer on screen may differ from the query's own reading: a
@@ -53,8 +56,8 @@ export function handoffQuestion({
  * of both. A spec with no definition, or one the site could not read,
  * would make Studio refuse the whole turn, so it is left out.
  */
-export function handoffSeeds(parts: HydratedPart[]): Seed[] {
-    const seeds = new Map<string, Seed>();
+export function handoffSeeds(parts: HydratedPart[]): SpecSeed[] {
+    const seeds = new Map<string, SpecSeed>();
 
     for (const hydrated of parts) {
         const part = knownPart(hydrated.part);
@@ -69,7 +72,7 @@ export function handoffSeeds(parts: HydratedPart[]): Seed[] {
 
         const block = unflattenSpec(part.spec);
 
-        const seed: Seed = seeds.get(block.spec_id) ?? { spec: block, operations: [] };
+        const seed: SpecSeed = seeds.get(block.spec_id) ?? { spec: block, operations: [] };
         const known = new Set(seed.operations.map(operationKey));
 
         seed.operations.push(
@@ -106,6 +109,96 @@ const isSeedOperation = (op: Operation): op is Operation & SeedOperation =>
 
 const operationKey = ({ verb, phrase, over, target_year }: Operation): string =>
     JSON.stringify([verb, phrase, over ?? null, target_year ?? null]);
+
+/** The most steps one seed carries: the Search API's own cap on a part's
+ *  operations, which the harness holds a seed to. */
+const MAX_SEED_STEPS = 8;
+const MAX_STEP_PHRASE_CHARS = 200;
+const MIN_PERIOD = 1000;
+const MAX_PERIOD = 2200;
+
+/**
+ * One seed per definite part of a v2 answer, in part order: the part's
+ * `dataset` and the steps Studio reads, each copied member for member from
+ * the part (`verb`, `phrase`, `over` and a forecast's `period`), the form
+ * the harness's `Seed` takes. Two parts reading one dataset make one seed
+ * with no step twice. A step whose verb, phrase, axis or period Studio's
+ * wire does not take is left out, since the harness refuses the whole turn
+ * over one.
+ */
+export function handoffSeedsV2(parts: Part[]): DatasetSeed[] {
+    const seeds = new Map<string, DatasetSeed>();
+
+    for (const part of parts) {
+        if (part.status !== 'definite') {
+            continue;
+        }
+
+        const seed = seeds.get(part.dataset.id) ?? {
+            dataset: {
+                id: part.dataset.id,
+                ...(part.dataset.href !== undefined && { href: part.dataset.href }),
+            },
+            steps: [],
+        };
+        const known = new Set(seed.steps.map(stepKey));
+
+        for (const step of (part.steps ?? []).flatMap(seedStep)) {
+            if (seed.steps.length < MAX_SEED_STEPS && !known.has(stepKey(step))) {
+                seed.steps.push(step);
+                known.add(stepKey(step));
+            }
+        }
+
+        seeds.set(part.dataset.id, seed);
+    }
+
+    return [...seeds.values()];
+}
+
+/** A v2 step as the harness's `SeedStep` reads it, its members as the part
+ *  states them, or none when one of them is outside Studio's wire. */
+const seedStep = (step: {
+    verb?: unknown;
+    phrase?: unknown;
+    over?: unknown;
+    period?: unknown;
+}): SeedStep[] => {
+    const { verb, phrase, over, period } = step;
+
+    if (
+        typeof verb !== 'string' ||
+        !Object.hasOwn(SEED_VERBS, verb) ||
+        typeof phrase !== 'string' ||
+        phrase.length === 0 ||
+        phrase.length > MAX_STEP_PHRASE_CHARS ||
+        !(over == null || (typeof over === 'string' && Object.hasOwn(SEED_AXES, over)))
+    ) {
+        return [];
+    }
+
+    if (
+        period != null &&
+        (verb !== 'forecast' ||
+            !Number.isInteger(period) ||
+            (period as number) < MIN_PERIOD ||
+            (period as number) > MAX_PERIOD)
+    ) {
+        return [];
+    }
+
+    return [
+        {
+            verb: verb as SeedStep['verb'],
+            phrase,
+            ...('over' in step && { over: over as SeedStep['over'] }),
+            ...('period' in step && { period: period as number | null }),
+        },
+    ];
+};
+
+const stepKey = ({ verb, phrase, over, period }: SeedStep): string =>
+    JSON.stringify([verb, phrase, over ?? null, period ?? null]);
 
 /** Whether a search asks a Data search example's text: it was picked as
  *  an example, or it reruns the same question of a search that was, as a
@@ -209,10 +302,11 @@ export function studioHref(
 
 /**
  * A v2 search's handoff to Studio: Studio's URL and the message its arrival
- * sends. A v2 part holds no v1 Spec block for a seed, so Studio opens on the
- * question alone. The question is the query until an action changed a part,
- * then the sentence on screen (handoffQuestion). A routed handoff carries the
- * trace id route 4's `accepted` event gave.
+ * sends. `seedToken` is the token the parts' seeds (handoffSeedsV2) are
+ * stored under, or null when there are none. The question is the query
+ * until an action changed a part, then the sentence on screen
+ * (handoffQuestion). A routed handoff carries the trace id route 4's
+ * `accepted` event gave.
  */
 export function handoffTargetV2({
     query,
@@ -221,6 +315,7 @@ export function handoffTargetV2({
     trigger,
     fromExample,
     traceId,
+    seedToken,
 }: {
     query: string;
     edited: boolean;
@@ -228,12 +323,13 @@ export function handoffTargetV2({
     trigger: HandoffTrigger;
     fromExample: boolean;
     traceId: string | null;
+    seedToken: string | null;
 }): { href: string; question: string; fromExample: boolean } {
     const question = handoffQuestion({ query, edited, sentence });
     const example = handoffFromExample({ fromExample, edited });
 
     return {
-        href: studioHref(question, null, {
+        href: studioHref(question, seedToken, {
             via: handoffVia({ trigger, fromExample: example }),
             traceId,
             fromExample: example,

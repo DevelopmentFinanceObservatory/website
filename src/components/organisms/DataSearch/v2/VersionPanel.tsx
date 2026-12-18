@@ -1,0 +1,221 @@
+'use client';
+
+import { useEffect, useEffectEvent, useState } from 'react';
+
+import styles from '../DataSearch.module.scss';
+
+import { PreviewGrid } from './PartView';
+
+import Button from '@/components/atoms/Button/Button';
+import {
+    datasetLinkHref,
+    DOWNLOAD_FORMATS,
+    latestFileHref,
+    openVersion,
+    seriesRows,
+    shareTargets,
+    versionDownloads,
+    type OpenedShare,
+    type OpenedVersion,
+    type VersionDownloadLink,
+    type VersionTarget,
+} from '@/lib/search/v2/versionOpen';
+
+const failureText = (error: unknown): string =>
+    error instanceof Error && error.message ? error.message : 'The data could not be read.';
+
+/**
+ * A definite part's version actions on the v2 answer: a download of each
+ * file of its dataset's latest version (route 8, then route 11's 302 to
+ * storage), and a copy of its permalink (`/data?spec=`), which opens the
+ * dataset, edited or not, at its latest version.
+ */
+export const PartVersionActions = ({ dataset }: { dataset: string }) => {
+    const [state, setState] = useState<
+        { phase: 'idle' } | { phase: 'loading' } | { phase: 'failed'; text: string }
+    >({ phase: 'idle' });
+    const [copied, setCopied] = useState(false);
+
+    const download = async (format: VersionDownloadLink['format']) => {
+        setState({ phase: 'loading' });
+
+        try {
+            window.location.assign(await latestFileHref(dataset, format));
+            setState({ phase: 'idle' });
+        } catch (error) {
+            setState({ phase: 'failed', text: failureText(error) });
+        }
+    };
+
+    const copyLink = async () => {
+        await navigator.clipboard.writeText(
+            new URL(datasetLinkHref([dataset]), window.location.origin).href,
+        );
+        setCopied(true);
+    };
+
+    return (
+        <div className={styles.actions}>
+            {DOWNLOAD_FORMATS.map(({ format, label }) => (
+                <Button
+                    key={format}
+                    variant="bordered"
+                    small
+                    disabled={state.phase === 'loading'}
+                    onClick={() => void download(format)}
+                >
+                    {`Download ${label}`}
+                </Button>
+            ))}
+            <Button variant="bordered" small onClick={() => void copyLink()}>
+                {copied ? 'Link Copied' : 'Copy Link'}
+            </Button>
+            {state.phase === 'loading' && (
+                <p className={styles.stepsLine} aria-live="polite">
+                    Preparing the file…
+                </p>
+            )}
+            {state.phase === 'failed' && <p className={styles.errorLine}>{state.text}</p>}
+        </div>
+    );
+};
+
+const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
+    const { facts } = opened;
+    const series = seriesRows(facts);
+    const downloads = versionDownloads(facts);
+
+    return (
+        <div className={styles.results}>
+            {opened.target.question && <p className={styles.eyebrow}>{opened.target.question}</p>}
+            {facts.sentence && <p className={styles.resultsTitle}>{facts.sentence}</p>}
+            {opened.latestInstead && (
+                <p className={styles.stepsLine}>
+                    The version this link names is no longer kept. This is the latest data.
+                </p>
+            )}
+            {series.length > 0 && (
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Series</th>
+                            <th>Unit</th>
+                            <th>Span</th>
+                            <th>Latest</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {series.map((row, index) => (
+                            <tr key={`${row.label}-${index}`}>
+                                <td>{row.label}</td>
+                                <td>{row.unit ?? '—'}</td>
+                                <td>{row.points}</td>
+                                <td>{row.latest}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
+            <PreviewGrid rows={{ items: facts.preview ?? [] }} />
+            <div className={styles.actions}>
+                {downloads.map((link) => (
+                    <Button
+                        key={link.format}
+                        variant="bordered"
+                        small
+                        href={link.href}
+                        prefetch={false}
+                        download
+                        aria-disabled={link.pending || undefined}
+                    >
+                        {`Download ${link.label}`}
+                    </Button>
+                ))}
+            </div>
+        </div>
+    );
+};
+
+type Opened =
+    | { phase: 'loading' }
+    | { phase: 'failed'; text: string }
+    | { phase: 'ready'; title: string | null; versions: OpenedVersion[] };
+
+const readShare = async (id: string, signal: AbortSignal): Promise<OpenedShare | null> => {
+    const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { signal });
+
+    return res.ok ? ((await res.json()) as OpenedShare) : null;
+};
+
+/**
+ * A share or dataset link opened on the `/v2` version path
+ * (src/lib/search/v2/versionOpen): each part's version facts, its series,
+ * its first rows and its files. The parent keys it by the link, so another
+ * link mounts a fresh view.
+ */
+export const OpenedLinkView = ({
+    link,
+}: {
+    link: { kind: 'share'; id: string } | { kind: 'datasets'; targets: VersionTarget[] };
+}) => {
+    const [opened, setOpened] = useState<Opened>({ phase: 'loading' });
+    const key = link.kind === 'share' ? `share:${link.id}` : JSON.stringify(link.targets);
+
+    // Reads the link's parts; the effect sets `opened` once the read ends,
+    // unless its signal aborted first.
+    const open = useEffectEvent(async (signal: AbortSignal): Promise<Opened> => {
+        try {
+            const share = link.kind === 'share' ? await readShare(link.id, signal) : null;
+
+            if (link.kind === 'share' && !share) {
+                return { phase: 'failed', text: 'There is no such share.' };
+            }
+
+            const targets = share
+                ? shareTargets(share)
+                : link.kind === 'datasets'
+                  ? link.targets
+                  : [];
+            const versions = await Promise.all(
+                targets.map((target) => openVersion(target, { signal })),
+            );
+
+            return { phase: 'ready', title: share?.query ?? null, versions };
+        } catch (error) {
+            return { phase: 'failed', text: failureText(error) };
+        }
+    });
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        void open(controller.signal).then((result) => {
+            if (!controller.signal.aborted) {
+                setOpened(result);
+            }
+        });
+
+        return () => controller.abort();
+    }, [key]);
+
+    if (opened.phase === 'loading') {
+        return (
+            <p className={styles.stepsLine} aria-live="polite">
+                Opening the data…
+            </p>
+        );
+    }
+
+    if (opened.phase === 'failed') {
+        return <p className={styles.errorLine}>{opened.text}</p>;
+    }
+
+    return (
+        <>
+            {opened.title && <h1 className={styles.query}>{opened.title}</h1>}
+            {opened.versions.map((version) => (
+                <VersionFacts key={version.target.partIndex} opened={version} />
+            ))}
+        </>
+    );
+};

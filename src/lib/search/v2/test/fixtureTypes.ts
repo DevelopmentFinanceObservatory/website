@@ -43,7 +43,7 @@ import servedOptionsServedMulti from './fixtures/generated/served-options.served
 import twoPartAmbiguousTwoPartAmbiguous from './fixtures/generated/two-part-ambiguous.twoPartAmbiguous.json' with { type: 'json' };
 import unitConversionUnitAid from './fixtures/generated/unit-conversion.unitAid.json' with { type: 'json' };
 import unitConversionUnitAidEuroConstant from './fixtures/generated/unit-conversion.unitAidEuroConstant.json' with { type: 'json' };
-import unitConversionUnitAidLoans from './fixtures/generated/unit-conversion.unitAidLoans.json' with { type: 'json' };
+import unitConversionUnitAidFolded from './fixtures/generated/unit-conversion.unitAidFolded.json' with { type: 'json' };
 import unitConversionUnitDebt from './fixtures/generated/unit-conversion.unitDebt.json' with { type: 'json' };
 import unitConversionUnitHealth from './fixtures/generated/unit-conversion.unitHealth.json' with { type: 'json' };
 import worldBankAmbiguousWorldBankAmbiguous from './fixtures/generated/world-bank-ambiguous.worldBankAmbiguous.json' with { type: 'json' };
@@ -51,7 +51,7 @@ import worldBankAmbiguousWorldBankAmbiguous from './fixtures/generated/world-ban
 import type { Answer } from '../types.ts';
 
 /** A type with every string literal widened to `string`. */
-type Widened<T> = T extends string
+export type Widened<T> = T extends string
     ? string
     : T extends readonly (infer Item)[]
       ? Widened<Item>[]
@@ -101,7 +101,7 @@ export const generatedAnswers = {
     'two-part-ambiguous.twoPartAmbiguous.json': twoPartAmbiguousTwoPartAmbiguous,
     'unit-conversion.unitAid.json': unitConversionUnitAid,
     'unit-conversion.unitAidEuroConstant.json': unitConversionUnitAidEuroConstant,
-    'unit-conversion.unitAidLoans.json': unitConversionUnitAidLoans,
+    'unit-conversion.unitAidFolded.json': unitConversionUnitAidFolded,
     'unit-conversion.unitDebt.json': unitConversionUnitDebt,
     'unit-conversion.unitHealth.json': unitConversionUnitHealth,
     'world-bank-ambiguous.worldBankAmbiguous.json': worldBankAmbiguousWorldBankAmbiguous,

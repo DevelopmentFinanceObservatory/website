@@ -14,8 +14,11 @@ import {
 import styles from './DataSearch.module.scss';
 import SearchAnswer from './SearchAnswer';
 import StudioMove from './StudioMove';
+import type { CreateSearchShare } from './SearchShare';
+import SearchShareModal from './SearchShareModal';
 import StudioOffer from './StudioOffer';
-import { PartView, RefusalCallout } from './v2/PartView';
+import { PartView, RefusalCallout, SearchCatalogueContext } from './v2/PartView';
+import { OpenedLinkView, PartVersionActions } from './v2/VersionPanel';
 
 import Button from '@/components/atoms/Button/Button';
 import DataPrompt from '@/components/molecules/DataPrompt/DataPrompt';
@@ -40,9 +43,16 @@ import {
 import { ROUTE_TO_STUDIO } from '@/lib/search/studioHandoff';
 import { guestPromptsSeen, type RouteStayTrigger } from '@/lib/search/studioRoute';
 import { useDataSearchV2 } from '@/lib/search/v2/useDataSearchV2';
-import type { RunFailure } from '@/lib/search/v2/run';
+import { canRetry, type RunFailure } from '@/lib/search/v2/run';
 import type { ViewAction } from '@/lib/search/v2/view';
+import {
+    openLinkOf,
+    postVersionShare,
+    sharedVersionParts,
+    versionShareBody,
+} from '@/lib/search/v2/versionOpen';
 import { guestOutOfPrompts } from '@/lib/studio/promptAllowance';
+import { writeSeeds } from '@/lib/studio/seedStore';
 import { uuid } from '@/lib/uuid';
 
 const subscribeStorage = (listener: () => void) => {
@@ -66,8 +76,12 @@ const failureText = (failure: RunFailure | null): string =>
  * with its menus, preview and Why rows, the callouts and candidate cards,
  * a declined answer's callout, and the failed state. The Studio route
  * offers Studio or moves to it as DataSearch does, with the trace id of
- * route 4's `accepted` event. Shares, downloads, version links and edit
- * permalinks stay on DataSearch.
+ * route 4's `accepted` event. Every data read is on the `/v2` version path
+ * (src/lib/search/v2/versionOpen): a definite part downloads its dataset's
+ * latest version's files and copies its permalink (PartVersionActions), the
+ * answer shares its parts' datasets and versions, and a share, a version
+ * link or a dataset permalink opens as its versions' facts (OpenedLinkView).
+ * A v1 permalink (`s`) runs its question again.
  */
 const DataSearchV2 = ({
     catalogue,
@@ -96,10 +110,15 @@ const DataSearchV2 = ({
         track: (name, props, page) => track(name as BrowserEventName, props, page),
         page: () => location.pathname,
         newId: uuid,
+        storeSeeds: (seeds) => writeSeeds(() => window.sessionStorage, seeds),
     });
     const { phase, query, move, offerRoute } = search;
 
     const [promptEpoch, setPromptEpoch] = useState(0);
+    const [shareOpen, setShareOpen] = useState(false);
+    const link = openLinkOf(searchParams);
+    const openedLink = link && phase === 'idle' ? link : null;
+    const linkKey = openedLink ? searchParams.toString() : '';
     const [draft, setDraft] = useState('');
     const sectionRef = useReveal<HTMLElement>(12, [phase, promptEpoch]);
 
@@ -123,7 +142,7 @@ const DataSearchV2 = ({
 
     // An ask with a question of its own puts that question in the URL.
     const act = (index: number, action: ViewAction, editKind: EditKind) => {
-        if (action.kind === 'ask' && 'question' in action.request) {
+        if (action.kind === 'ask' && action.request.question !== undefined) {
             writeQuery(action.request.question);
         }
 
@@ -148,6 +167,7 @@ const DataSearchV2 = ({
 
         submitRef.current(q, source);
     }, [searchParams]);
+
     // An unmount aborts the run, so a mount after it runs `?q=` again: Strict
     // Mode's rehearsal of the unmount, then its second mount.
     useEffect(
@@ -185,18 +205,18 @@ const DataSearchV2 = ({
         }
     }, [searchParams, phase, search.startingPoint]);
 
-    // The automatic move: once the answer is in, this history entry becomes
-    // the question's `routing=off` URL (moveBackHref), so Back lands on the
-    // data search, and StudioMove's hold arms once `searchParams` shows the
-    // rewrite.
-    const answeredMove = move === 'auto' && phase === 'answered';
+    // The automatic move: once `interpretation` gives the route (autoMove),
+    // before any part arrives, this history entry becomes the question's
+    // `routing=off` URL (moveBackHref), so Back lands on the data search, and
+    // StudioMove's hold arms once `searchParams` shows the rewrite.
+    const autoMove = search.autoMove;
     const rewritten = routingOffFor(searchParams, query);
     useEffect(() => {
-        if (answeredMove && !rewritten) {
+        if (autoMove && !rewritten) {
             window.history.replaceState(null, '', moveBackHref(query));
         }
-    }, [answeredMove, rewritten, query]);
-    const moveArmed = answeredMove && rewritten;
+    }, [autoMove, rewritten, query]);
+    const moveArmed = autoMove && rewritten;
 
     const stay = (trigger: RouteStayTrigger) => {
         if (search.stay(trigger)) {
@@ -224,180 +244,254 @@ const DataSearchV2 = ({
     const onStudio = studioOffered || !studioSeed ? undefined : search.studioClick;
     const severalParts = search.parts.length > 1;
 
+    // Share: the definite parts on screen and the versions their previews
+    // were drawn from (src/lib/search/versionShare).
+    const sharedParts = sharedVersionParts(search.parts, search.previews);
+    const createShare: CreateSearchShare = async (mode) => {
+        const result = await postVersionShare(versionShareBody(mode, query, sharedParts));
+
+        return 'id' in result
+            ? {
+                  ...result,
+                  datasets: sharedParts.map((part) => ({
+                      partIndex: part.partIndex,
+                      specId: part.dataset,
+                      label: part.question ?? query,
+                  })),
+              }
+            : result;
+    };
+
     return (
-        <section ref={sectionRef} className={styles.section} data-nav-dark="true">
-            {phase === 'idle' && !search.startingPoint && (
-                <div className={styles.idle} data-typing={typing || undefined}>
-                    <div className={styles.idlePrompt}>
-                        <p className={styles.queryLabel} aria-hidden={!typing}>
-                            Your Query
-                        </p>
-                        <DataPrompt
-                            key={promptEpoch}
-                            suggestions={catalogueChips(catalogue)}
-                            suggestionsHidden={typing}
-                            onSubmit={submit}
-                            onChange={setDraft}
-                        />
-                        {typing && (
-                            <div className={styles.idleActions}>
-                                <Button variant="outline" onClick={startNew}>
-                                    Start New
-                                </Button>
-                            </div>
-                        )}
-                    </div>
-                    {!typing && (
-                        <div className={styles.idleBottom} data-reveal-group="trigger">
-                            <div className={styles.buildBox} data-reveal style={revealIndex(0)}>
-                                <h2 className={styles.buildTitle}>Build a Dataset</h2>
-                                <p className={styles.buildText}>
-                                    Describe the data you need, tune the parameters, and export a
-                                    structured dataset from the DFO knowledge graph.
-                                </p>
-                            </div>
-                            {tiles.length > 0 && <StatTiles stats={tiles} />}
-                        </div>
-                    )}
-                </div>
-            )}
-
-            {search.startingPoint && (
-                <div className={styles.result}>
-                    <div className={classNames(styles.hero, styles.heroBare)}>
-                        <div className={styles.heroMain}>
-                            <p className={styles.eyebrow}>Your Query</p>
-                            <h1 className={styles.query}>{query}</h1>
-                            <SearchAnswer
-                                answer={{ kind: 'catalogue', scope: { place: null } }}
-                                catalogue={catalogue}
-                                onRun={(text) => submit(text, 'example')}
-                                onStartNew={startNew}
-                                onShowCatalogue={() => submit(STARTING_POINT_QUERY, 'catalogue')}
-                                onStudio={studioSeed ? search.studioClick : undefined}
-                            />
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {phase === 'failed' && (
-                <div className={styles.result}>
-                    <div className={classNames(styles.hero, styles.heroBare)}>
-                        <div className={styles.heroMain}>
-                            <p className={styles.eyebrow}>Your Query</p>
-                            <h1 className={styles.query}>{query}</h1>
-                            <p className={styles.errorLine}>{failureText(search.failure)}</p>
-                            <div className={styles.actions}>
-                                <Button variant="outline" onClick={search.retry}>
-                                    Retry
-                                </Button>
-                                <Button variant="outline" onClick={startNew}>
-                                    Start New
-                                </Button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {(phase === 'interpreting' || phase === 'interpreted' || phase === 'answered') && (
-                <div className={styles.result}>
-                    <div className={classNames(styles.hero, styles.heroBare)}>
-                        <div className={styles.heroMain}>
-                            <p className={styles.eyebrow}>
-                                {search.parts.some(({ part }) => part.status === 'definite')
-                                    ? 'Your Dataset'
-                                    : 'Your Query'}
-                            </p>
-                            <h1 className={styles.query}>{query}</h1>
-
-                            {move === 'auto' ? (
-                                <StudioMove
-                                    armed={moveArmed}
-                                    onStart={() => {}}
-                                    onElapsed={search.moveToStudio}
-                                    onStay={() => stay('button')}
-                                />
-                            ) : (
-                                search.stayed && (
-                                    <StudioOffer
-                                        onStudio={search.studioClick}
-                                        inPlace
-                                        focusOnMount={search.stayed.trigger === 'button'}
-                                    />
-                                )
-                            )}
-
-                            {move !== 'auto' && search.parts.length === 0 && !declined && (
-                                <>
-                                    <p className={styles.stepsLine} aria-live="polite">
-                                        Resolving
-                                        {interpreted.length > 1 &&
-                                            ` — ${search.stream.progress} of ${interpreted.length} parts`}
-                                        …
-                                    </p>
-                                    {interpreted.length > 1 && (
-                                        <ul className={styles.departures} aria-hidden="true">
-                                            {interpreted.map((part) => (
-                                                <li key={part.index}>{part.question}</li>
-                                            ))}
-                                        </ul>
-                                    )}
-                                </>
-                            )}
-
-                            {move !== 'auto' &&
-                                search.parts.map(({ index, part }) => (
-                                    <PartView
-                                        key={index}
-                                        part={part}
-                                        prefix={severalParts ? (part.question ?? null) : null}
-                                        action={search.actions[index]}
-                                        preview={
-                                            part.status === 'definite'
-                                                ? search.previews[part.dataset.id]
-                                                : undefined
-                                        }
-                                        options={search.options}
-                                        onPreview={search.preview}
-                                        onAct={(action, editKind) => act(index, action, editKind)}
-                                        onPickReading={(card) => search.pickReading(index, card)}
-                                        onStudio={onStudio}
-                                    />
-                                ))}
-
-                            {move !== 'auto' && declined && (
-                                <RefusalCallout
-                                    callout={declined}
-                                    onAct={(action, editKind) => act(0, action, editKind)}
-                                    onStudio={onStudio}
-                                />
-                            )}
-
-                            {studioOffered && !search.stayed && move !== 'auto' && (
-                                <StudioOffer
-                                    onStudio={search.studioClick}
-                                    onData={
-                                        move === 'out_of_prompts'
-                                            ? () => stay('out_of_prompts')
-                                            : undefined
-                                    }
-                                />
-                            )}
-
-                            {phase === 'answered' && move !== 'auto' && (
+        <SearchCatalogueContext value={catalogue}>
+            <section ref={sectionRef} className={styles.section} data-nav-dark="true">
+                {openedLink && (
+                    <div className={styles.result}>
+                        <div className={classNames(styles.hero, styles.heroBare)}>
+                            <div className={styles.heroMain}>
+                                <p className={styles.eyebrow}>Your Dataset</p>
+                                <OpenedLinkView key={linkKey} link={openedLink} />
                                 <div className={styles.actions}>
+                                    <Button variant="outline" onClick={startNew}>
+                                        Start New
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {phase === 'idle' && !search.startingPoint && !link && (
+                    <div className={styles.idle} data-typing={typing || undefined}>
+                        <div className={styles.idlePrompt}>
+                            <p className={styles.queryLabel} aria-hidden={!typing}>
+                                Your Query
+                            </p>
+                            <DataPrompt
+                                key={promptEpoch}
+                                suggestions={catalogueChips(catalogue)}
+                                suggestionsHidden={typing}
+                                onSubmit={submit}
+                                onChange={setDraft}
+                            />
+                            {typing && (
+                                <div className={styles.idleActions}>
                                     <Button variant="outline" onClick={startNew}>
                                         Start New
                                     </Button>
                                 </div>
                             )}
                         </div>
+                        {!typing && (
+                            <div className={styles.idleBottom} data-reveal-group="trigger">
+                                <div className={styles.buildBox} data-reveal style={revealIndex(0)}>
+                                    <h2 className={styles.buildTitle}>Build a Dataset</h2>
+                                    <p className={styles.buildText}>
+                                        Describe the data you need, tune the parameters, and export
+                                        a structured dataset from the DFO knowledge graph.
+                                    </p>
+                                </div>
+                                {tiles.length > 0 && <StatTiles stats={tiles} />}
+                            </div>
+                        )}
                     </div>
-                </div>
-            )}
-        </section>
+                )}
+
+                {search.startingPoint && (
+                    <div className={styles.result}>
+                        <div className={classNames(styles.hero, styles.heroBare)}>
+                            <div className={styles.heroMain}>
+                                <p className={styles.eyebrow}>Your Query</p>
+                                <h1 className={styles.query}>{query}</h1>
+                                <SearchAnswer
+                                    answer={{ kind: 'catalogue', scope: { place: null } }}
+                                    catalogue={catalogue}
+                                    onRun={(text) => submit(text, 'example')}
+                                    onStartNew={startNew}
+                                    onShowCatalogue={() =>
+                                        submit(STARTING_POINT_QUERY, 'catalogue')
+                                    }
+                                    onStudio={studioSeed ? search.studioClick : undefined}
+                                />
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {phase === 'failed' && (
+                    <div className={styles.result}>
+                        <div className={classNames(styles.hero, styles.heroBare)}>
+                            <div className={styles.heroMain}>
+                                <p className={styles.eyebrow}>Your Query</p>
+                                <h1 className={styles.query}>{query}</h1>
+                                <p className={styles.errorLine}>{failureText(search.failure)}</p>
+                                <div className={styles.actions}>
+                                    {(!search.failure || canRetry(search.failure)) && (
+                                        <Button variant="outline" onClick={search.retry}>
+                                            Retry
+                                        </Button>
+                                    )}
+                                    <Button variant="outline" onClick={startNew}>
+                                        Start New
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {(phase === 'interpreting' || phase === 'interpreted' || phase === 'answered') && (
+                    <div className={styles.result}>
+                        <div className={classNames(styles.hero, styles.heroBare)}>
+                            <div className={styles.heroMain}>
+                                <p className={styles.eyebrow}>
+                                    {search.parts.some(({ part }) => part.status === 'definite')
+                                        ? 'Your Dataset'
+                                        : 'Your Query'}
+                                </p>
+                                <h1 className={styles.query}>{query}</h1>
+
+                                {move === 'auto' ? (
+                                    <StudioMove
+                                        armed={moveArmed}
+                                        onStart={() => {}}
+                                        onElapsed={search.moveToStudio}
+                                        onStay={() => stay('button')}
+                                    />
+                                ) : (
+                                    search.stayed && (
+                                        <StudioOffer
+                                            onStudio={search.studioClick}
+                                            inPlace
+                                            focusOnMount={search.stayed.trigger === 'button'}
+                                        />
+                                    )
+                                )}
+
+                                {move !== 'auto' && search.parts.length === 0 && !declined && (
+                                    <>
+                                        <p className={styles.stepsLine} aria-live="polite">
+                                            Resolving
+                                            {interpreted.length > 1 &&
+                                                ` — ${search.stream.progress} of ${interpreted.length} parts`}
+                                            …
+                                        </p>
+                                        {interpreted.length > 1 && (
+                                            <ul className={styles.departures} aria-hidden="true">
+                                                {interpreted.map((part) => (
+                                                    <li key={part.index}>{part.question}</li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                    </>
+                                )}
+
+                                {move !== 'auto' &&
+                                    search.parts.map(({ index, part }) => (
+                                        <div key={index}>
+                                            <PartView
+                                                part={part}
+                                                prefix={
+                                                    severalParts ? (part.question ?? null) : null
+                                                }
+                                                action={search.actions[index]}
+                                                preview={
+                                                    part.status === 'definite'
+                                                        ? search.previews[part.dataset.id]
+                                                        : undefined
+                                                }
+                                                options={search.options}
+                                                onPreview={search.preview}
+                                                onAct={(action, editKind) =>
+                                                    act(index, action, editKind)
+                                                }
+                                                onPickReading={(card) =>
+                                                    search.pickReading(index, card)
+                                                }
+                                                onStudio={onStudio}
+                                            />
+                                            {part.status === 'definite' && (
+                                                <PartVersionActions dataset={part.dataset.id} />
+                                            )}
+                                        </div>
+                                    ))}
+
+                                {move !== 'auto' && declined && (
+                                    <RefusalCallout
+                                        callout={declined}
+                                        onAct={(action, editKind) => act(0, action, editKind)}
+                                        onStudio={onStudio}
+                                    />
+                                )}
+
+                                {studioOffered && !search.stayed && move !== 'auto' && (
+                                    <StudioOffer
+                                        onStudio={search.studioClick}
+                                        onData={
+                                            move === 'out_of_prompts'
+                                                ? () => stay('out_of_prompts')
+                                                : undefined
+                                        }
+                                    />
+                                )}
+
+                                {phase === 'answered' && move !== 'auto' && (
+                                    <div className={styles.actions}>
+                                        {sharedParts.length > 0 && (
+                                            <Button
+                                                variant="outline"
+                                                onClick={() => setShareOpen(true)}
+                                            >
+                                                Share
+                                            </Button>
+                                        )}
+                                        {/* A definite answer hands its datasets to Studio, as
+                                            the v1 panel's Studio button does; a route that
+                                            offers Studio shows its own card instead. */}
+                                        {sharedParts.length > 0 && onStudio && (
+                                            <Button variant="outline" onClick={onStudio}>
+                                                Studio
+                                            </Button>
+                                        )}
+                                        <Button variant="outline" onClick={startNew}>
+                                            Start New
+                                        </Button>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {shareOpen && (
+                    <SearchShareModal
+                        open={shareOpen}
+                        onOpenChange={setShareOpen}
+                        createShare={createShare}
+                    />
+                )}
+            </section>
+        </SearchCatalogueContext>
     );
 };
 

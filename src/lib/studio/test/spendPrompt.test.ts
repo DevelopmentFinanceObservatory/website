@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { admitTurn, meterTurn, studioRoute } from '../spendPrompt.ts';
+import { countedBucket } from '../../proxy/caller.ts';
+import type { CounterDb } from '../../proxy/limitCounter.ts';
+import { admitTurn, meterTurn, spendPrompt, studioRoute } from '../spendPrompt.ts';
 import type { ToolError } from '../wire.ts';
 
 test('studioRoute passes only the routes the browser calls, by exact name', () => {
@@ -134,4 +136,19 @@ test('meterTurn gives a prompt back only for a turn that did not start', async (
         assert.deepEqual(events, ['spent', 'refunded']);
         assert.equal(error.mock.callCount(), 1);
     });
+});
+
+test('spendPrompt counts a guest by the /56 dfo-apis and the Studio visitor key count by', async () => {
+    const db = {
+        execute: async () => ({ rows: [{ count: 1, window_start: new Date(0), reset: 60 }] }),
+    } as unknown as CounterDb;
+    const keyOf = async (address: string) =>
+        (await spendPrompt(db, { address })).receipt?.key ?? null;
+
+    // Two addresses in one /56, in different /64s.
+    const first = await keyOf('2001:db8:1:201::1');
+
+    assert.equal(first, `studio-guest:${countedBucket('2001:db8:1:201::1')}`);
+    assert.equal(await keyOf('2001:db8:1:2ff::9'), first);
+    assert.notEqual(await keyOf('2001:db8:1:300::1'), first);
 });

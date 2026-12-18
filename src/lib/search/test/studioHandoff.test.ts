@@ -16,6 +16,8 @@ import {
     handoffFromExample,
     handoffQuestion,
     handoffSeeds,
+    handoffSeedsV2,
+    handoffTargetV2,
     handoffVia,
     searchFromExample,
     studioHref,
@@ -29,6 +31,7 @@ import {
     type SentenceToken,
     type Spec,
 } from '../types.ts';
+import type { AnswerStep, Part as PartV2 } from '../v2/types.ts';
 import { readable, resolution } from './fixtures/resolution.ts';
 import { fixtures, type FixtureName } from './fixtures/index.ts';
 
@@ -155,6 +158,90 @@ test('unflattenSpec keeps the trace flattenSpec also reads as `resolution`', () 
     assert.deepEqual(unflattenSpec(readable(flattenSpec(wire))), wire);
 });
 
+const KENYA_ID = `spec_${'a'.repeat(32)}`;
+const GHANA_ID = `spec_${'b'.repeat(32)}`;
+
+const definiteV2 = (id: string, steps?: AnswerStep[]): PartV2 => ({
+    index: 0,
+    status: 'definite',
+    dataset: { id, href: `/v2/datasets/${id}` },
+    sentence: 'Aid to Kenya',
+    ...(steps && { steps }),
+});
+
+test("handoffSeedsV2 hands over each definite part's dataset and the steps Studio reads", () => {
+    const parts: PartV2[] = [
+        definiteV2(KENYA_ID, [
+            { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
+            { verb: 'growth', phrase: 'change since 2015', over: null },
+            // A verb, an axis, a phrase or a period Studio's wire does not take stays out.
+            { verb: 'tally', phrase: 'tally them' },
+            { verb: 'rank', phrase: 'top regions', over: 'region' },
+            { verb: 'rank' },
+            { verb: 'rank', phrase: 'top 3', period: 2030 },
+        ]),
+        { index: 1, status: 'unsupported', refusal: { code: 'x', action: 'stop' } } as PartV2,
+        definiteV2(GHANA_ID),
+        definiteV2(KENYA_ID, [
+            { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
+            { verb: 'explain', phrase: 'why did it fall' },
+        ]),
+    ];
+
+    assert.deepEqual(handoffSeedsV2(parts), [
+        {
+            dataset: { id: KENYA_ID, href: `/v2/datasets/${KENYA_ID}` },
+            steps: [
+                { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
+                { verb: 'growth', phrase: 'change since 2015', over: null },
+                { verb: 'explain', phrase: 'why did it fall' },
+            ],
+        },
+        { dataset: { id: GHANA_ID, href: `/v2/datasets/${GHANA_ID}` }, steps: [] },
+    ]);
+});
+
+// The seed of services/harness/tests/wire_fixtures/studio/request-24-turn-seeded-forecast.json
+// in dfo-ai, the form the harness's `Seed` (harness/wire/seed.py) validates.
+const HARNESS_FORECAST_SEED = {
+    dataset: {
+        id: 'spec_3c1a9e27d84b4f0e9a6b52d17c08e4f3',
+        href: '/v2/datasets/spec_3c1a9e27d84b4f0e9a6b52d17c08e4f3',
+    },
+    steps: [{ verb: 'forecast', phrase: 'through 2030', over: 'year', period: 2030 }],
+};
+
+test("handoffSeedsV2 writes a forecast's year as its step's period, the harness's seed form", () => {
+    const [seed, ...rest] = handoffSeedsV2([
+        definiteV2('spec_3c1a9e27d84b4f0e9a6b52d17c08e4f3', [
+            { verb: 'forecast', phrase: 'through 2030', over: 'year', period: 2030 },
+        ]),
+    ]);
+
+    assert.deepEqual(rest, []);
+    assert.deepEqual(seed, HARNESS_FORECAST_SEED);
+    assert.equal(JSON.stringify(seed), JSON.stringify(HARNESS_FORECAST_SEED));
+});
+
+test('handoffTargetV2 carries the seed token when the parts have seeds', () => {
+    const target = (seedToken: string | null) =>
+        new URL(
+            handoffTargetV2({
+                query: 'aid to Kenya',
+                edited: false,
+                sentence: null,
+                trigger: 'button',
+                fromExample: false,
+                traceId: null,
+                seedToken,
+            }).href,
+            'https://site.test',
+        ).searchParams.get('seed');
+
+    assert.equal(target('tok-1'), 'tok-1');
+    assert.equal(target(null), null);
+});
+
 test('studioHref carries the question, and the token when there is one', () => {
     assert.equal(studioHref('Aid to Kenya?', null), '/studio?q=Aid+to+Kenya%3F');
     assert.equal(studioHref('Aid to Kenya?', 'abc-123'), '/studio?q=Aid+to+Kenya%3F&seed=abc-123');
@@ -213,7 +300,7 @@ test('a Studio click after a place and year edit hands over the edited question 
     const query = 'Why did the population of Ethiopia fall in 2023?';
     const before = hydratedParts('definite-explain-operation');
 
-    // Before the edit: the query, and the seed on Ethiopia in 2023.
+    // Before the edit: the query, and the seed of the Ethiopia 2023 dataset.
     assert.equal(
         handoffQuestion({
             query,

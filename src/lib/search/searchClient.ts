@@ -702,8 +702,13 @@ function withRoute(body: any) {
  * Incremental SSE frame parser. Feed it decoded text chunks (any split points);
  * it calls onFrame(eventName, data) per complete frame. Comment lines (": ping"
  * heartbeats) are skipped; multiple data: lines join with '\n' per the SSE spec.
+ * Text held for a frame not yet ended past `maxPending` characters throws a
+ * FrameTooLongError.
  */
-export function makeSseParser(onFrame: (event: string, data: string) => void) {
+export function makeSseParser(
+    onFrame: (event: string, data: string) => void,
+    maxPending: number = Infinity,
+) {
     let buf = '';
     return (chunk: string) => {
         buf += chunk;
@@ -725,7 +730,16 @@ export function makeSseParser(onFrame: (event: string, data: string) => void) {
             }
             if (data.length) onFrame(event, data.join('\n'));
         }
+        if (buf.length > maxPending) throw new FrameTooLongError(maxPending);
     };
+}
+
+/** A frame that ran past the parser's `maxPending` characters unended. */
+export class FrameTooLongError extends Error {
+    constructor(maxPending: number) {
+        super(`An event stream frame ran past ${maxPending} characters without ending.`);
+        this.name = 'FrameTooLongError';
+    }
 }
 
 /** Error `detail` as a display string. FastAPI validation failures send
@@ -1279,8 +1293,33 @@ export async function fetchSearchShare(
 ): Promise<OpenedSearchShare | null> {
     try {
         const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { signal });
+        const shared = res.ok
+            ? ((await res.json()) as OpenedSearchShare & {
+                  identityVersion?: number;
+                  v1Refs?: OpenedSearchShare['refs'];
+              })
+            : null;
 
-        return res.ok ? ((await res.json()) as OpenedSearchShare) : null;
+        if (shared?.identityVersion !== 2) {
+            return shared;
+        }
+
+        // A v2 answer's share names identity version 2 datasets in
+        // `version_parts`, which the v1 page does not read. It opens the v1
+        // snapshot form of the same versions that dfo-apis writes beside
+        // them (versionShare.ts), and a share that holds none opens as no
+        // share.
+        const { v1Refs } = shared;
+
+        return v1Refs?.length
+            ? {
+                  id: shared.id,
+                  mode: shared.mode,
+                  query: shared.query,
+                  createdAt: shared.createdAt,
+                  refs: v1Refs,
+              }
+            : null;
     } catch {
         return null;
     }
@@ -1355,7 +1394,8 @@ const sleep = (ms: number, signal: AbortSignal) =>
 /**
  * Asks the site to pin a version it just downloaded (POST /api/download-pin,
  * which holds the principal): the version, so the version link in the
- * bundle keeps opening. A network error or a 5xx answer is retried after
+ * bundle keeps opening. A `/v2` download sends `keep`, the digest its version
+ * is kept by (keepDigest in versionRequest.ts). A network error or a 5xx answer is retried after
  * each delay in `retryDelaysMs`; a 4xx answer is final. A timeout is final
  * too: the server remembers a version while its pin runs, so a retry would
  * get an instant 204 and report a pin that has not happened. Resolves to
@@ -1363,7 +1403,7 @@ const sleep = (ms: number, signal: AbortSignal) =>
  * never lost to it. A final failure is logged here, an abort by `signal` is not.
  */
 export async function pinDownloadedVersion(
-    req: { specId: string; contentVersion: string; definition: unknown },
+    req: { specId: string; contentVersion: string; definition: unknown; keep?: string },
     {
         signal,
         retryDelaysMs = PIN_RETRY_DELAYS_MS,
@@ -1436,6 +1476,11 @@ export async function pinDownloadedVersion(
 
 /** Shown beside a finished download whose version pin failed. */
 export const PIN_FAILED_NOTE = 'The dataset link in the file stays open for at least 30 days.';
+
+/** Shown beside a finished `/v2` bundle download whose version was not
+ *  kept, which then lasts only as long as the API holds an unkept version. */
+export const KEEP_FAILED_NOTE =
+    'The dataset link in the file may stop opening: this version was not kept.';
 
 /**
  * A snapshot share's frozen observations, as dfo-apis serves them from the

@@ -1,9 +1,9 @@
 /**
  * The /data page (src/app/(site)/data/page.tsx) renders DataSearch with
  * V2_SEARCH_ENABLED off and DataSearchV2 with it on, each with the same
- * props, and DataSearch for the links only DataSearch opens. The page is
- * bundled with its data reads and both containers stubbed, and its JSX
- * built as plain objects.
+ * props, except for a stored link, which opens on the page for its stored
+ * format (searchPageFor). The page is bundled with its data reads and both
+ * containers stubbed, and its JSX built as plain objects.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -25,6 +25,10 @@ const STUBS: Record<string, string> = {
     '@/lib/crawl': 'export const dataPageMetadata = () => ({});',
     '@/lib/search/catalogueLoader': 'export const loadSearchCatalogue = async () => null;',
     '@/lib/search/studioRoute': 'export const visitorIsGuest = async () => true;',
+    // A share's stored format: `v1share` was made on the v1 page, `v2share`
+    // on the v2 page, and any other id reads as no share.
+    '@/lib/search/searchShare':
+        "export const getSearchShare = async (id) => id === 'v2share' ? { identityVersion: 2 } : id === 'v1share' ? {} : null;",
 };
 
 type Element = { type: unknown; props: { children?: Element } & Record<string, unknown> };
@@ -109,19 +113,37 @@ test('the data page renders DataSearch with V2_SEARCH_ENABLED off and DataSearch
     assert.deepEqual(on.props, off.props);
 });
 
-test('with V2_SEARCH_ENABLED on, a share, a version link or an edited permalink opens DataSearch', async () => {
+test('a stored link opens on the page for its stored format, whatever V2_SEARCH_ENABLED says', async () => {
     set('V2_VERSIONS_ENABLED', 'true');
-    set('V2_SEARCH_ENABLED', 'true');
 
+    const pages: Record<string, string[]> = {};
     const links: Record<string, string>[] = [
-        { share: 'abc123' },
+        { share: 'v1share' },
+        { share: 'v2share' },
+        { share: 'gone' },
         { spec: 'spec_0123', v: 'cv_0123' },
+        { spec: 'spec_0123', v: 'cv_0123', iv: '2' },
         { q: 'ODA to Kenya', s: 'encoded' },
+        { q: 'ODA to Kenya' },
     ];
 
-    for (const params of links) {
-        assert.equal((await container(params)).name, 'DataSearch', JSON.stringify(params));
+    for (const search of [undefined, 'true']) {
+        set('V2_SEARCH_ENABLED', search);
+
+        for (const params of links) {
+            const key = JSON.stringify(params);
+
+            pages[key] = [...(pages[key] ?? []), (await container(params)).name];
+        }
     }
 
-    assert.equal((await container({ q: 'ODA to Kenya' })).name, 'DataSearchV2');
+    assert.deepEqual(pages, {
+        '{"share":"v1share"}': ['DataSearch', 'DataSearch'],
+        '{"share":"v2share"}': ['DataSearchV2', 'DataSearchV2'],
+        '{"share":"gone"}': ['DataSearch', 'DataSearchV2'],
+        '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearch', 'DataSearch'],
+        '{"spec":"spec_0123","v":"cv_0123","iv":"2"}': ['DataSearchV2', 'DataSearchV2'],
+        '{"q":"ODA to Kenya","s":"encoded"}': ['DataSearch', 'DataSearch'],
+        '{"q":"ODA to Kenya"}': ['DataSearch', 'DataSearchV2'],
+    });
 });

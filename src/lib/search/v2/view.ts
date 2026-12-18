@@ -37,16 +37,22 @@ import type {
     AnswerRequest,
     Candidate,
     Edit,
+    Name,
+    NameRole,
     NextRequest,
     NodeId,
+    NodeName,
     OptionItem,
     Part,
     PartPreview,
     Refusal,
+    SettledBy,
     SpecId,
     Token,
+    TokenSegment,
     Warning,
 } from './types.ts';
+import type { EditKind } from '../searchEvents.ts';
 import type { RowPage } from './run.ts';
 
 /** What a pick does: one of useSearchRunV2's three actions. */
@@ -55,9 +61,12 @@ export type ViewAction =
     | { kind: 'edit'; edit: Edit }
     | { kind: 'ask'; request: AnswerRequest };
 
-/** One row a surface offers. `meta` and `detail` are OptionRow's lines. */
+/** One row a surface offers. `meta` and `detail` are OptionRow's lines.
+ *  `relation` is the relation of the alternative the row offers, null for a
+ *  row no alternative gives (a refusal's `next`). */
 export type ViewEntry = {
     key: string;
+    relation: Alternative['relation'] | null;
     label: string;
     meta: string | null;
     detail: string | null;
@@ -68,11 +77,11 @@ export type ViewEntry = {
 // Keys
 // ---------------------------------------------------------------------------
 
-/** The text an ask asks: the question, the base dataset (with its text
- *  edit), or each part's text with the nodes its entities name, sorted. */
+/** The text an ask asks: the question, the base dataset, or each part's
+ *  text with the nodes its entities name, sorted. */
 export const askKey = (request: AnswerRequest): string => {
-    if ('question' in request) return request.question;
-    if ('base' in request) return request.text ? `${request.base}:${request.text}` : request.base;
+    if (request.question !== undefined) return request.question;
+    if (request.base !== undefined) return request.base;
 
     return request.parts
         .map((part) => {
@@ -96,6 +105,38 @@ export const actionKey = (action: ViewAction, of = ''): string => {
             return `edit:${of}`;
         case 'ask':
             return `ask:${askKey(action.request)}`;
+    }
+};
+
+/** What an edit changes, by the first definition member it sets or clears:
+ *  the shape is a `measure`, roles and open roles an `entity`, the window a
+ *  `window`, facets and party totals a `facet`, the unit a `slot`. */
+const editKindOfEdit = (edit: Edit): EditKind => {
+    const members = new Set([
+        ...Object.keys(edit.set ?? {}),
+        ...(edit.clear ?? []).map((path) => path.split('.')[0] ?? path),
+    ]);
+
+    if (members.has('shape')) return 'measure';
+    if (members.has('roles') || members.has('open_roles')) return 'entity';
+    if (members.has('window')) return 'window';
+    if (members.has('facets') || members.has('party_totals')) return 'facet';
+
+    return 'slot';
+};
+
+/** The kind a search event records for an action, read from the action
+ *  alone: a dataset is `dataset`, an edit what it changes (editKindOfEdit),
+ *  and an ask `pick`, since every ask the page offers re-asks with a name
+ *  or a reading settled. */
+export const editKindOf = (action: ViewAction): EditKind => {
+    switch (action.kind) {
+        case 'dataset':
+            return 'dataset';
+        case 'edit':
+            return editKindOfEdit(action.edit);
+        case 'ask':
+            return 'pick';
     }
 };
 
@@ -137,7 +178,14 @@ const datasetEntry = (
 ): ViewEntry => {
     const action: ViewAction = { kind: 'dataset', dataset: alternative.dataset.id };
 
-    return { key: actionKey(action), label: alternative.label, meta, detail, action };
+    return {
+        key: actionKey(action),
+        relation: alternative.relation,
+        label: alternative.label,
+        meta,
+        detail,
+        action,
+    };
 };
 
 /** An `edit` alternative's action: its edit (route 5) when it has one and
@@ -157,11 +205,47 @@ const changeEntry = (alternative: AlternativeEdit, partless = false): ViewEntry 
 
     return {
         key: actionKey(action, alternative.node ?? alternative.label),
+        relation: 'edit',
         label: alternative.label,
         meta: null,
         detail: null,
         action,
     };
+};
+
+// ---------------------------------------------------------------------------
+// Sentence
+// ---------------------------------------------------------------------------
+
+/** A run of a part's sentence tokens in one segment, which the page draws
+ *  as one block. */
+export type SentenceBlock = { segment: TokenSegment; tokens: Token[] };
+
+const isSpacing = (token: Token) => token.kind === 'text' && token.text.trim() === '';
+
+/** The part's sentence as blocks, in token order: each run of consecutive
+ *  tokens in one segment is one block. A block's leading and trailing
+ *  whitespace-only text tokens are the space between blocks and are
+ *  dropped, and a block left empty is dropped. A part with no tokens has no
+ *  blocks. */
+export const sentenceBlocks = (part: Part): SentenceBlock[] => {
+    const blocks: SentenceBlock[] = [];
+
+    for (const token of part.tokens ?? []) {
+        const last = blocks.at(-1);
+
+        if (last?.segment === token.segment) last.tokens.push(token);
+        else blocks.push({ segment: token.segment, tokens: [token] });
+    }
+
+    return blocks
+        .map(({ segment, tokens }) => {
+            const start = tokens.findIndex((token) => !isSpacing(token));
+            const end = tokens.findLastIndex((token) => !isSpacing(token));
+
+            return { segment, tokens: start === -1 ? [] : tokens.slice(start, end + 1) };
+        })
+        .filter((block) => block.tokens.length > 0);
 };
 
 // ---------------------------------------------------------------------------
@@ -225,6 +309,8 @@ export const yearsText = (years: readonly (readonly [number, number])[] | undefi
 export type ScopeOption = {
     key: string;
     label: string;
+    /** the graph node the option binds, when it names one */
+    node: NodeId | null;
     /** the part reads this option now (OptionRow `checked`) */
     active: boolean;
     /** the option holds data for this part; an unavailable one is muted */
@@ -234,8 +320,9 @@ export type ScopeOption = {
     years: string | null;
     about: string | null;
     caveats: string[];
-    /** the edit a pick posts; null for the active option and for one the
-     *  answer offers no edit for */
+    /** what a pick does: the option's edit, else the dataset that reads
+     *  from it (a source that changes the family); null for the active
+     *  option and for one the answer offers neither for */
     action: ViewAction | null;
 };
 
@@ -244,13 +331,21 @@ export type ScopeAxis = { axis: string; options: ScopeOption[] };
 const scopeKey = (alternative: AlternativeScope) =>
     `${alternative.axis}:${alternative.node ?? alternative.label}`;
 
+const scopeAction = (alternative: AlternativeScope): ViewAction | null => {
+    if (alternative.active) return null;
+    if (alternative.edit) return { kind: 'edit', edit: alternative.edit };
+    if (alternative.dataset) return { kind: 'dataset', dataset: alternative.dataset.id };
+
+    return null;
+};
+
 const scopeOption = (alternative: AlternativeScope): ScopeOption => {
-    const action: ViewAction | null =
-        alternative.edit && !alternative.active ? { kind: 'edit', edit: alternative.edit } : null;
+    const action = scopeAction(alternative);
 
     return {
         key: action ? actionKey(action, scopeKey(alternative)) : `scope:${scopeKey(alternative)}`,
         label: alternative.label,
+        node: alternative.node ?? null,
         active: alternative.active === true,
         available: alternative.available !== false,
         reason: alternative.reason ?? null,
@@ -277,9 +372,17 @@ export const scopeOptions = (part: Part): ScopeAxis[] => {
     return [...axes].map(([axis, options]) => ({ axis, options }));
 };
 
-/** "Also available": the `alternate` readings, each its dataset, then every
- *  scope option the answer offers an edit for that has data. */
+/** The answer states unit scope alternatives (relation `scope`, axis `unit`):
+ *  the part's unit token opens the currency picker only then, else it is
+ *  plain words. */
+export const offersUnitScope = (part: Part): boolean =>
+    scopeOptions(part).some(({ axis }) => axis === 'unit');
+
+/** "Also available": the related measures, then the `alternate` readings,
+ *  each its dataset, then every scope option the answer offers an edit for
+ *  that has data. */
 export const alsoAvailable = (part: Part): ViewEntry[] => [
+    ...measureMenu(part).related,
     ...ofRelation(part, 'alternate').map((alternative) =>
         datasetEntry(alternative, null, alternative.sentence ?? alternative.reason ?? null),
     ),
@@ -289,6 +392,7 @@ export const alsoAvailable = (part: Part): ViewEntry[] => [
                 ? [
                       {
                           key: option.key,
+                          relation: 'scope' as const,
                           label: option.label,
                           meta: option.years,
                           detail: option.about,
@@ -306,13 +410,37 @@ export const alsoAvailable = (part: Part): ViewEntry[] => [
 
 /** The roles route 7 lists a part's entity options for, each a member of an
  *  edit's `set.roles`. */
-export const PICKER_ROLES = ['provider', 'recipient', 'place'] as const;
+export const ENTITY_ROLES = ['provider', 'recipient', 'place'] as const;
 
-export type PickerRole = (typeof PICKER_ROLES)[number];
+export type EntityRole = (typeof ENTITY_ROLES)[number];
 
-/** The role a sentence token binds, when it binds one a picker lists. */
-export const pickerRole = (token: Token): PickerRole | null =>
-    PICKER_ROLES.find((role) => role === token.kind) ?? null;
+/** The `role` route 7 lists a picker's options for: an entity role, or the
+ *  property id of one of the dataset's constraint slots, such as
+ *  `crsPurpose`, whose options carry rows and a parent. */
+export type PickerRole = string;
+
+/** Whether `role` is an entity role, which route 7 lists without parents. */
+export const isEntityRole = (role: PickerRole): role is EntityRole =>
+    ENTITY_ROLES.some((entity) => entity === role);
+
+/**
+ * The route 7 role a sentence token's picker lists, when it has one: the
+ * entity role of a provider, recipient or place token, or the property id of
+ * the constraint slot a slot token is `about` (`how:crsPurpose` is
+ * `crsPurpose`). A slot token with no property names no picker.
+ */
+export const pickerRole = (token: Token): PickerRole | null => {
+    const entity = ENTITY_ROLES.find((role) => role === token.kind);
+
+    if (entity) return entity;
+    if (token.kind !== 'slot') return null;
+
+    return slotProperty(token.about);
+};
+
+/** The property id a slot's `about` names: `how:crsPurpose` is `crsPurpose`. */
+const slotProperty = (about: string | undefined): string | null =>
+    /^[^:]*:(.+)$/.exec(about ?? '')?.[1] ?? null;
 
 export type PickerOption = {
     key: string;
@@ -321,6 +449,11 @@ export type PickerOption = {
     meta: string | null;
     /** the part reads this option now */
     current: boolean;
+    /** the option's parent in its hierarchy; only a constraint slot's options
+     *  have one */
+    parent: NodeId | null;
+    /** the line under the label naming the parent, where its label is known */
+    detail: string | null;
     /** the edit a pick posts, as route 7 gives it; null for the current option
      *  and for an option with no edit */
     action: ViewAction | null;
@@ -335,24 +468,71 @@ const coverageText = (coverage: OptionItem['coverage']): string | null => {
     return `${from}–${to}`;
 };
 
-/** The nodes `role` binds on the part: the roles of the edit the part came
- *  from, else the token's node. A token for a set with no group has no node,
- *  so an edited part's own roles are what name that set. */
-export const pickerCurrent = (part: Part, role: PickerRole, token: Token): NodeId[] =>
-    part.edit?.set?.roles?.[role] ?? (token.node ? [token.node] : []);
+/** The nodes `role` binds on the part: the nodes of its names of that
+ *  kind (for a constraint slot, its slot names about that property), each
+ *  member of a set its own name, else the token's node. A token for a set
+ *  with no group has no node, so the part's names are what name that set. */
+export const pickerCurrent = (part: Part, role: PickerRole, token: Token): NodeId[] => {
+    const binds = (name: Name): boolean =>
+        isEntityRole(role)
+            ? name.kind === role
+            : name.kind === 'slot' && 'about' in name && slotProperty(name.about) === role;
+    const named = (part.names ?? []).flatMap((name) =>
+        binds(name) && 'node' in name && name.node ? [name.node] : [],
+    );
+
+    if (named.length > 0) return [...new Set(named)];
+
+    return token.node ? [token.node] : [];
+};
+
+/** The label of each node the part names, and of the node its `token` binds
+ *  (the token's words are that node's label). */
+export const partLabels = (part: Part, token?: Token): Map<NodeId, string> =>
+    new Map([
+        ...(token?.node ? [[token.node, token.text] as const] : []),
+        ...(part.names ?? []).flatMap((name) =>
+            'node' in name && name.node ? [[name.node, name.label] as const] : [],
+        ),
+    ]);
+
+/** The edit a row posts, as route 7 gives it. An entity row toggles its
+ *  entity: route 7 offers `add` on an entity the role does not bind and
+ *  `remove` on one it binds, and, where it offers neither (a role at its
+ *  member cap), the replacement on `edit`. Any other row picks its option
+ *  with `edit`, null on the option the part reads now. */
+const optionAction = (
+    role: PickerRole,
+    item: OptionItem,
+    isCurrent: boolean,
+): ViewAction | null => {
+    const picked = isCurrent ? undefined : item.edit;
+    const edit = isEntityRole(role) ? (item.add ?? item.remove ?? picked) : picked;
+
+    return edit ? { kind: 'edit', edit } : null;
+};
+
+/** The action that leaves an entity role unstated: the page's `clear` edit,
+ *  null where route 7 gives none. */
+export const pickerClearAction = (clear: Edit | null | undefined): ViewAction | null =>
+    clear ? { kind: 'edit', edit: clear } : null;
 
 /** Route 7's items for `role` as picker rows, the options the part reads now
- *  (`current`) first. */
+ *  (`current`) first. A row's parent is named by the label route 7 gives it
+ *  among `items`, else by `labels` (the part's own names). */
 export const pickerOptions = (
     role: PickerRole,
     items: readonly OptionItem[],
     current: readonly NodeId[],
-): PickerOption[] =>
-    items
+    labels: ReadonlyMap<NodeId, string> = new Map(),
+): PickerOption[] => {
+    const known = new Map([...labels, ...items.map((item) => [item.id, item.label] as const)]);
+
+    return items
         .map((item): PickerOption => {
             const isCurrent = current.includes(item.id);
-            const action: ViewAction | null =
-                isCurrent || !item.edit ? null : { kind: 'edit', edit: item.edit };
+            const action = optionAction(role, item, isCurrent);
+            const parentLabel = item.parent ? known.get(item.parent) : undefined;
 
             return {
                 key: `${role}:${item.id}`,
@@ -362,10 +542,108 @@ export const pickerOptions = (
                         .filter(Boolean)
                         .join(' · ') || null,
                 current: isCurrent,
+                parent: item.parent ?? null,
+                detail: parentLabel ? `Within ${parentLabel}` : null,
                 action,
             };
         })
         .toSorted((a, b) => Number(b.current) - Number(a.current));
+};
+
+// ---------------------------------------------------------------------------
+// Unit picker (route 7 role=currency and role=base_year)
+// ---------------------------------------------------------------------------
+
+/** The route 7 role listing the currencies a dataset converts to. */
+export const CURRENCY_ROLE = 'currency';
+
+/** The route 7 role listing one currency's base years, with `currency`. */
+export const BASE_YEAR_ROLE = 'base_year';
+
+export type UnitPrices = 'current' | 'constant';
+
+/** One currency the unit picker lists at a price basis. */
+export type CurrencyRow = {
+    key: string;
+    /** the ISO 4217 code, route 7's item id */
+    code: string;
+    label: string;
+    /** constant prices: the base year the edit states; then the years the
+     *  conversion shows */
+    meta: string | null;
+    /** this currency at this basis is the unit in force, route 7's `active` */
+    active: boolean;
+    /** the edit route 7 gives for this currency at this basis; null where it
+     *  gives none, as for the unit in force */
+    action: ViewAction | null;
+    /** constant prices: the currency takes more than one base year, which
+     *  role=base_year lists */
+    otherYears: boolean;
+};
+
+const CURRENCY_ROLE_TITLES: Record<string, string> = {
+    provider: 'Provider',
+    recipient: 'Recipient',
+    place: 'Place',
+};
+
+const hasRoles = (item: OptionItem): boolean => (item.roles?.length ?? 0) > 0;
+
+const currencyLabel = (item: OptionItem): string => {
+    const name = item.label.charAt(0).toUpperCase() + item.label.slice(1);
+    const roles = (item.roles ?? []).map((role) => CURRENCY_ROLE_TITLES[role] ?? role);
+
+    return roles.length > 0 ? `${roles.join(' and ')}'s currency: ${item.label}` : name;
+};
+
+/** The price basis the unit in force is stated at: constant where a currency
+ *  item's `constant` is active, otherwise current. */
+export const activePrices = (items: readonly OptionItem[]): UnitPrices =>
+    items.some((item) => item.constant?.active) ? 'constant' : 'current';
+
+/**
+ * Route 7's currency items as the unit picker's rows at `prices`: each
+ * currency the dataset converts at that basis, the unit in force first, then
+ * the currencies of the part's bound entities (`roles`) and the rest in
+ * route 7's order. A
+ * pick posts the basis's edit as route 7 gives it; at constant prices that
+ * edit states the base year route 7 completes to (`base_year`).
+ */
+export const currencyRows = (items: readonly OptionItem[], prices: UnitPrices): CurrencyRow[] =>
+    items
+        .toSorted(
+            (a, b) =>
+                Number(b[prices]?.active ?? false) - Number(a[prices]?.active ?? false) ||
+                Number(hasRoles(b)) - Number(hasRoles(a)),
+        )
+        .flatMap((item): CurrencyRow[] => {
+            const basis = item[prices];
+
+            if (!basis) return [];
+
+            const years = basis.base_years;
+            const coverage = coverageText(basis.coverage);
+
+            return [
+                {
+                    key: `${prices}:${item.id}`,
+                    code: item.id,
+                    label: currencyLabel(item),
+                    meta:
+                        [
+                            prices === 'constant' && basis.base_year != null
+                                ? `${basis.base_year} prices`
+                                : null,
+                            coverage,
+                        ]
+                            .filter(Boolean)
+                            .join(' · ') || null,
+                    active: basis.active,
+                    action: basis.edit && !basis.active ? { kind: 'edit', edit: basis.edit } : null,
+                    otherYears: prices === 'constant' && years != null && years.from < years.to,
+                },
+            ];
+        });
 
 // ---------------------------------------------------------------------------
 // No-data callout
@@ -374,9 +652,15 @@ export const pickerOptions = (
 /** What the callout leads with: `choose` re-asks the question with a
  *  name settled ("Choose a Match"), `alternate` offers a different
  *  variable with data, `readings` the nearest readings with data, `change`
- *  the edits that change the reading, and `studio` hands the question on
+ *  the edits that change the reading, `catalogue` shows what DFO holds, at
+ *  a place when the refusal names one, and `studio` hands the question on
  *  when nothing is offered. */
-export type CalloutKind = 'choose' | 'alternate' | 'readings' | 'change' | 'studio';
+export type CalloutKind = 'choose' | 'alternate' | 'readings' | 'change' | 'catalogue' | 'studio';
+
+/** The catalogue a refusal's `next` reads: the whole of it (`GET /v2`), or
+ *  the variables with data at one place (route 15,
+ *  `GET /v2/graph/node/members?id=<place>&relation=variable`). */
+export type CalloutCatalogue = { place: NodeId | null };
 
 export type Callout = {
     kind: CalloutKind;
@@ -390,6 +674,8 @@ export type Callout = {
     readings: ViewEntry[];
     /** the refusal's `next` requests that name a dataset, as its action */
     next: ViewEntry[];
+    /** the catalogue the refusal's `next` reads, when it names one */
+    catalogue: CalloutCatalogue | null;
 };
 
 const DATASET_PATH = /^\/v2\/datasets\/([^/]+)$/;
@@ -408,6 +694,32 @@ const nextDataset = (href: string): SpecId | null => {
     const id = DATASET_PATH.exec(url.pathname)?.[1];
 
     return id ? decodeURIComponent(id) : null;
+};
+
+const CATALOGUE_PATHS = new Set(['/v2', '/v2/']);
+const MEMBERS_PATH = '/v2/graph/node/members';
+
+/** The catalogue a `next` request reads: a GET of `/v2` is the whole
+ *  catalogue, and a GET of route 15 for a node's variables is the
+ *  catalogue at that place. Null for any other request. */
+const nextCatalogue = (request: NextRequest): CalloutCatalogue | null => {
+    if (request.method !== 'GET') return null;
+
+    let url: URL;
+
+    try {
+        url = new URL(request.href, 'https://site.invalid');
+    } catch {
+        return null;
+    }
+
+    if (CATALOGUE_PATHS.has(url.pathname)) return { place: null };
+
+    const place = url.searchParams.get('id');
+
+    return url.pathname === MEMBERS_PATH && url.searchParams.get('relation') === 'variable' && place
+        ? { place }
+        : null;
 };
 
 /** A dataset entry as an action: the dataset itself on a part, or on a
@@ -430,7 +742,14 @@ const nextEntry = (request: NextRequest): ViewEntry | null => {
 
     const action: ViewAction = { kind: 'dataset', dataset };
 
-    return { key: actionKey(action), label: dataset, meta: null, detail: null, action };
+    return {
+        key: actionKey(action),
+        relation: null,
+        label: dataset,
+        meta: null,
+        detail: null,
+        action,
+    };
 };
 
 /** `entries` without any whose key an earlier entry, or one in `seen`,
@@ -445,9 +764,15 @@ const firstOfEachKey = (entries: ViewEntry[], seen = new Set<string>()): ViewEnt
     });
 
 /** The callout for one refusal: a part's, or, with `partless`, a declined
- *  answer's, which offers only asks. */
-export const refusalCallout = (refusal: Refusal, { partless = false } = {}): Callout => {
-    const alternatives = refusal.alternatives ?? [];
+ *  answer's, which offers only asks. `alternatives` are the options and
+ *  readings to offer: a no_data part's own, which hold its readings, and its
+ *  refusal's, which hold its edits. A declined answer has only its
+ *  refusal's. The code is the refusal's, open to every code the route can
+ *  send: the gate that refines no_observations, or the reason. */
+export const refusalCallout = (
+    refusal: Refusal,
+    { partless = false, alternatives = refusal.alternatives ?? [] } = {},
+): Callout => {
     const edits = alternatives.filter(
         (alternative): alternative is AlternativeEdit => alternative.relation === 'edit',
     );
@@ -472,6 +797,8 @@ export const refusalCallout = (refusal: Refusal, { partless = false } = {}): Cal
         seen,
     );
     const elected = refusal.params?.elected_count;
+    const catalogue =
+        (refusal.next ?? []).map(nextCatalogue).find((found) => found !== null) ?? null;
 
     return {
         kind: edits.some((alternative) => alternative.ask)
@@ -482,19 +809,45 @@ export const refusalCallout = (refusal: Refusal, { partless = false } = {}): Cal
                 ? 'readings'
                 : changes.length > 0
                   ? 'change'
-                  : 'studio',
+                  : catalogue
+                    ? 'catalogue'
+                    : 'studio',
         code: refusal.code,
         detail: refusal.detail ?? null,
         electedCount: typeof elected === 'number' ? elected : null,
         changes,
         readings,
         next,
+        catalogue,
     };
+};
+
+/**
+ * A callout's choices in the order it shows them: `lead`, the group its kind
+ * names (the re-asks and edits for `choose` and `change`, the readings and
+ * the dataset `next` requests for `alternate` and `readings`, the `next`
+ * requests for `catalogue` and `studio`), and `more`, every other group's,
+ * so a refusal that offers several kinds of choice shows each one.
+ */
+export const calloutChoices = (callout: Callout): { lead: ViewEntry[]; more: ViewEntry[] } => {
+    switch (callout.kind) {
+        case 'choose':
+        case 'change':
+            return { lead: callout.changes, more: [...callout.readings, ...callout.next] };
+        case 'alternate':
+        case 'readings':
+            return { lead: [...callout.readings, ...callout.next], more: callout.changes };
+        case 'catalogue':
+        case 'studio':
+            return { lead: callout.next, more: [...callout.changes, ...callout.readings] };
+    }
 };
 
 /** A no_data or unsupported part's callout; null for any other part. */
 export const noDataCallout = (part: Part): Callout | null =>
-    'refusal' in part ? refusalCallout(part.refusal) : null;
+    'refusal' in part
+        ? refusalCallout(part.refusal, { alternatives: partAlternatives(part) })
+        : null;
 
 /** A declined answer's callout; null when the answer is not declined. */
 export const answerCallout = (answer: Pick<Answer, 'refusal'>): Callout | null =>
@@ -504,18 +857,120 @@ export const answerCallout = (answer: Pick<Answer, 'refusal'>): Callout | null =
 // Why rows
 // ---------------------------------------------------------------------------
 
-export type WhyRowKind = 'assumption' | 'departure' | 'held_back' | 'warning';
+export type WhyRowKind =
+    | 'name'
+    | 'scope'
+    | 'open_axis'
+    | 'assumption'
+    | 'departure'
+    | 'held_back'
+    | 'warning'
+    | 'code'
+    | 'licence';
 
-/** One line of the Why panel. `about` is the binding the line is about
- *  (`where:`, `origin:`); `action` clears it, when the answer names how. */
+/** One line of the Why panel. `code` is the name role of a `name` line,
+ *  the publisher code of a `code` line, and the assumption, departure or
+ *  warning code of any other. `about` is the binding the line is about
+ *  (`where:`, `origin:`); `nodes` the graph nodes it names; `action` clears
+ *  it, when the answer names how. */
 export type WhyLine = {
     kind: WhyRowKind;
     key: string;
     code: string;
     about: string | null;
     text: string;
+    nodes: NodeId[];
+    /** a `code` line's: the part's data is that series alone */
+    exact?: boolean;
     action: ViewAction | null;
 };
+
+/** The roles of a part's names in the order the panel lists them, each
+ *  with its line's lead. */
+const NAME_ROLES: [NameRole, string][] = [
+    ['asked', 'Asked for'],
+    ['served', 'Read from'],
+    ['provider_reported', "Reported by the provider's own table"],
+    ['assumed', 'Assumed'],
+    ['excluded', 'Left out'],
+];
+
+/** One line per role the part's names hold: the labels of that role's
+ *  names, each once, and their nodes. */
+const nameLines = (names: readonly Name[]): WhyLine[] =>
+    NAME_ROLES.flatMap(([role, lead]): WhyLine[] => {
+        const named = names.filter(
+            (name): name is NodeName =>
+                name.kind !== 'code' && 'role' in name && name.role === role,
+        );
+
+        if (named.length === 0) return [];
+
+        const labels = [...new Set(named.map((name) => name.label))];
+        const nodes = [...new Set(named.flatMap((name) => (name.node ? [name.node] : [])))];
+
+        return [
+            {
+                kind: 'name',
+                key: `name:${role}`,
+                code: role,
+                about: null,
+                text: `${lead}: ${labels.join(', ')}`,
+                nodes,
+                action: null,
+            },
+        ];
+    });
+
+/** The lead of a scope line, by what settled the axis's active option.
+ *  `asked` and `assumed` read as the name roles of the same value. */
+const SETTLED_LEADS: Record<SettledBy, string> = {
+    asked: 'Asked for',
+    carried: 'Carried from earlier',
+    assumed: 'Assumed',
+    held: 'Kept from the dataset',
+};
+
+/** One line per rule axis the part states what settled: the active
+ *  option's label, led by how it was settled. */
+const scopeLines = (part: Part): WhyLine[] =>
+    ofRelation(part, 'scope').flatMap((alternative): WhyLine[] =>
+        alternative.active && alternative.settled_by
+            ? [
+                  {
+                      kind: 'scope',
+                      key: `scope:${alternative.axis}`,
+                      code: alternative.settled_by,
+                      about: alternative.axis,
+                      text: `${SETTLED_LEADS[alternative.settled_by]}: ${alternative.label}`,
+                      nodes: [],
+                      action: null,
+                  },
+              ]
+            : [],
+    );
+
+/** One line per publisher code the part's names hold, saying whether the
+ *  part's data is that series alone. */
+const codeLines = (names: readonly Name[]): WhyLine[] =>
+    names.flatMap((name): WhyLine[] =>
+        name.kind === 'code' && 'exact' in name
+            ? [
+                  {
+                      kind: 'code',
+                      key: `code:${name.text}`,
+                      code: name.text,
+                      about: null,
+                      text: name.exact
+                          ? `Publisher code ${name.text}: this series exactly`
+                          : `Publisher code ${name.text}: not this series alone`,
+                      nodes: [],
+                      exact: name.exact,
+                      action: null,
+                  },
+              ]
+            : [],
+    );
 
 const isLabelled = (value: unknown): value is { id: string; label: string } =>
     typeof value === 'object' &&
@@ -579,6 +1034,7 @@ const editLine = (
         code,
         about: about ?? null,
         text,
+        nodes: [],
         action,
     };
 };
@@ -596,7 +1052,50 @@ const uniqueKeys = (lines: WhyLine[]): WhyLine[] => {
     });
 };
 
+/** An axis property in words: camel case split, a leading `crs` dropped
+ *  (crsTypeOfFinance reads "type of finance"). */
+const axisWords = (axis: string): string =>
+    (axis.startsWith('crs') ? axis.slice(3) : axis)
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .toLowerCase();
+
+/** One line per axis a definite part leaves open: how many values its data
+ *  holds there, and how many of its series state none. */
+const openAxisLines = (part: Part): WhyLine[] =>
+    part.status === 'definite'
+        ? (part.open_axes ?? []).map((open) => ({
+              kind: 'open_axis',
+              key: `open_axis:${open.axis}`,
+              code: open.axis,
+              about: open.axis,
+              text: `Left open: ${axisWords(open.axis)}, ${open.distinct} ${
+                  open.distinct === 1 ? 'value' : 'values'
+              }${open.unstated > 0 ? `, ${open.unstated} unstated` : ''}`,
+              nodes: [],
+              action: null,
+          }))
+        : [];
+
+/** A definite part's licence, when the answer names one. */
+const licenceLines = (part: Part): WhyLine[] =>
+    part.status === 'definite' && part.licence
+        ? [
+              {
+                  kind: 'licence',
+                  key: 'licence',
+                  code: 'licence',
+                  about: null,
+                  text: `Licence: ${part.licence.label}`,
+                  nodes: [],
+                  action: null,
+              },
+          ]
+        : [];
+
 const whyLines = (part: Part): WhyLine[] => [
+    ...nameLines(part.names ?? []),
+    ...scopeLines(part),
+    ...openAxisLines(part),
     ...(part.assumptions ?? []).map((assumption) =>
         editLine(
             'assumption',
@@ -621,6 +1120,7 @@ const whyLines = (part: Part): WhyLine[] => [
         code: 'held_back',
         about: null,
         text: run,
+        nodes: [],
         action: null,
     })),
     ...(part.warnings ?? []).flatMap((warning): WhyLine[] =>
@@ -633,16 +1133,22 @@ const whyLines = (part: Part): WhyLine[] => [
                       code: warning.code,
                       about: null,
                       text: warningText(warning),
+                      nodes: [],
                       action: null,
                   },
               ],
     ),
+    ...codeLines(part.names ?? []),
+    ...licenceLines(part),
 ];
 
-/** The Why panel's lines for one part, in reading order: what the answer
- *  assumed, where it departs from the question, the runs it held back, then
- *  its warnings, but for loose_match, which the Closest match notice
- *  states (looseMatch). */
+/** The Why panel's lines for one part, in reading order: what the part
+ *  names, by role (asked, served, provider_reported, assumed, excluded),
+ *  what settled each rule axis's active scope option, the axes it leaves
+ *  open, what the answer assumed, where it departs from the question, the runs it
+ *  held back, its warnings, but for loose_match, which the Closest match
+ *  notice states (looseMatch), the publisher codes of its data, then its
+ *  licence. */
 export const whyRows = (part: Part): WhyLine[] => uniqueKeys(whyLines(part));
 
 // ---------------------------------------------------------------------------

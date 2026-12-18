@@ -1,8 +1,9 @@
 {
+  "apis_commit": "4045a8036872d580d0eb5a95bf1862823e274036",
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "website",
-  "contract_sha256": "86abe8ba05e418febadeb2d259d0b8bd82d88b588d92e5ee3713f7f4482135c7",
+  "contract_sha256": "d1d859b918fbe209f3b1b90a6e9131bae1f6ced11a6b33426237eb4f082ae8d5",
   "counts": {
     "valid": 41
   },
@@ -10,55 +11,47 @@
     "Alternative.label": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Alternative.ref": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "AmbiguousEntityGroup.text": {
-      "different": 6,
-      "different_pairs": [
-        "entity-ambiguous.entityAmbiguous.json",
-        "index.entityAmbiguous.json",
-        "index.twoPartAmbiguous.json",
-        "index.worldBankAmbiguous.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "world-bank-ambiguous.worldBankAmbiguous.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 35
+      "different": 0,
+      "equal": 6,
+      "not_evidenced": 31
     },
     "Assumption.binding_ref": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "Assumption.kind": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "Assumption.text": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "BaseIdentity.entities": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "BaseIdentity.facets": {
       "v1_present": 0
     },
     "BaseIdentity.requested_window": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "BaseIdentity.shape": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "BaseIdentity.slots": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "BindingSet.kind": {
       "v1_present": 0
@@ -81,21 +74,17 @@
     "BindingValue.value": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "BreadthDim.count": {
-      "different": 31,
+      "different": 27,
       "different_pairs": [
         "broad-truncated.broadTruncated.json",
         "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
         "definite-rank-operation.definiteRankOperation.json",
         "definite-single.definiteSingle.json",
         "index.broadTruncated.json",
         "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
         "index.definiteRankOperation.json",
         "index.definiteSingle.json",
         "index.methodBound.json",
@@ -114,7 +103,7 @@
         "two-part-ambiguous.twoPartAmbiguous.json",
         "unit-conversion.unitAid.json",
         "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
+        "unit-conversion.unitAidFolded.json",
         "unit-conversion.unitDebt.json",
         "unit-conversion.unitHealth.json"
       ],
@@ -122,18 +111,14 @@
       "not_evidenced": 10
     },
     "BreadthDim.label": {
-      "different": 31,
+      "different": 27,
       "different_pairs": [
         "broad-truncated.broadTruncated.json",
         "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
         "definite-rank-operation.definiteRankOperation.json",
         "definite-single.definiteSingle.json",
         "index.broadTruncated.json",
         "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
         "index.definiteRankOperation.json",
         "index.definiteSingle.json",
         "index.methodBound.json",
@@ -152,7 +137,7 @@
         "two-part-ambiguous.twoPartAmbiguous.json",
         "unit-conversion.unitAid.json",
         "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
+        "unit-conversion.unitAidFolded.json",
         "unit-conversion.unitDebt.json",
         "unit-conversion.unitHealth.json"
       ],
@@ -162,42 +147,50 @@
     "CandidateSet.specs": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "CatalogueAnswer.kind": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "CatalogueAnswer.scope": {
       "v1_present": 4
     },
     "ConversionCurrency.base_year_max": {
-      "v1_present": 14
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 37
     },
     "ConversionCurrency.base_year_min": {
-      "v1_present": 14
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 37
     },
     "ConversionCurrency.code": {
-      "v1_present": 14
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 37
     },
     "ConversionCurrency.constant_years": {
-      "v1_present": 14
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 37
     },
     "ConversionCurrency.current_years": {
-      "v1_present": 14
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 37
     },
     "ConversionCurrency.noun": {
-      "v1_present": 14
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 37
     },
     "Coverage.dimensions": {
-      "different": 18,
+      "different": 15,
       "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
         "definite-single.definiteSingle.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
         "index.definiteSingle.json",
         "index.methodBound.json",
         "index.methodUnbound.json",
@@ -210,204 +203,125 @@
         "served-options.servedHealth.json",
         "served-options.servedMulti.json",
         "two-part-ambiguous.twoPartAmbiguous.json",
+        "unit-conversion.unitAidFolded.json",
         "unit-conversion.unitHealth.json"
       ],
-      "equal": 13,
+      "equal": 12,
       "not_evidenced": 10
     },
     "Coverage.has_data": {
-      "different": 31,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "Coverage.kind": {
-      "different": 31,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "Coverage.observation_count": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "Coverage.window": {
       "different": 0,
-      "equal": 14,
+      "equal": 10,
       "not_evidenced": 27
     },
     "DataCommonsRef.id": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "DataCommonsRef.label": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "DatasetResubmitInput.raw_query": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "DateRange.end": {
-      "different": 8,
+      "different": 2,
       "different_pairs": [
         "index.methodUnbound.json",
-        "method-unbound.methodUnbound.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
+        "method-unbound.methodUnbound.json"
       ],
-      "equal": 23,
+      "equal": 25,
       "not_evidenced": 10
     },
     "DateRange.start": {
-      "different": 10,
+      "different": 2,
       "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "index.broadTruncated.json",
         "index.methodUnbound.json",
-        "method-unbound.methodUnbound.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
+        "method-unbound.methodUnbound.json"
       ],
-      "equal": 21,
+      "equal": 25,
       "not_evidenced": 10
     },
     "DeclinedAnswer.reason": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "Departure.asked": {
       "different": 0,
-      "equal": 3,
-      "not_evidenced": 38
+      "equal": 4,
+      "not_evidenced": 33
     },
     "Departure.binding_ref": {
       "different": 0,
-      "equal": 3,
-      "not_evidenced": 38
+      "equal": 4,
+      "not_evidenced": 33
     },
     "Departure.code": {
       "different": 0,
-      "equal": 3,
-      "not_evidenced": 38
+      "equal": 4,
+      "not_evidenced": 33
     },
     "Departure.text": {
       "different": 0,
-      "equal": 3,
-      "not_evidenced": 38
+      "equal": 4,
+      "not_evidenced": 33
     },
     "Diagnostics.timing_ms": {
-      "v1_present": 41
+      "v1_present": 37
     },
     "Diagnostics.trace_id": {
-      "v1_present": 41
+      "v1_present": 37
     },
     "Diagnostics.warnings": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "DownloadFacts.licence": {
       "different": 0,
-      "equal": 29,
+      "equal": 25,
       "not_evidenced": 12
     },
     "DownloadFacts.rows": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "DownloadFacts.rows_exact": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "DownloadFacts.series": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "DownloadFacts.window": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "DownloadLicence.label": {
       "different": 0,
-      "equal": 29,
+      "equal": 25,
       "not_evidenced": 12
     },
     "EntityGroup.entity_type": {
@@ -416,32 +330,32 @@
     "EntityGroup.label": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "EntityGroup.ref": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "EntityOptions.entity_ref": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "EntityOptions.options": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "EntityOptions.role": {
       "different": 0,
-      "equal": 7,
-      "not_evidenced": 34
+      "equal": 0,
+      "not_evidenced": 37
     },
     "EntityOptions.truncated": {
       "different": 0,
-      "equal": 7,
-      "not_evidenced": 34
+      "equal": 0,
+      "not_evidenced": 37
     },
     "ErrorEvent.code": {
       "v1_present": 0
@@ -451,13 +365,13 @@
     },
     "FacetOptions.axis": {
       "different": 0,
-      "equal": 6,
-      "not_evidenced": 35
+      "equal": 0,
+      "not_evidenced": 37
     },
     "FacetOptions.options": {
       "different": 0,
-      "equal": 6,
-      "not_evidenced": 35
+      "equal": 0,
+      "not_evidenced": 37
     },
     "GraphRef.label": {
       "different": 2,
@@ -466,7 +380,7 @@
         "index.catalogueKenya.json"
       ],
       "equal": 0,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "GraphRef.ref": {
       "different": 2,
@@ -475,37 +389,37 @@
         "index.catalogueKenya.json"
       ],
       "equal": 0,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "Headline.missing_year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Headline.named_window": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Headline.observations": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Headline.role_counts": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Headline.year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Headline.year_named": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "IdentityCurrencyRole.role": {
       "v1_present": 0
@@ -520,28 +434,28 @@
       "v1_present": 0
     },
     "IdentityShapeSchema.kind": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentityShapeSchema.measured_property": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentityShapeSchema.measurement_denominator": {
       "v1_present": 0
     },
     "IdentityShapeSchema.measurement_qualifier": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentityShapeSchema.population_type": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentityShapeSchema.stat_type": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentitySlot.binding": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentitySlot.property": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentityUnitRequest.base_year": {
       "v1_present": 0
@@ -553,7 +467,7 @@
       "v1_present": 0
     },
     "IdentityWindowAll.kind": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "IdentityWindowRange.end_year": {
       "v1_present": 0
@@ -571,184 +485,118 @@
       "v1_present": 0
     },
     "MeasureAxisValue.axis": {
-      "different": 12,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteRankOperation.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 29
+      "v1_present": 12
     },
     "MeasureAxisValue.value": {
-      "different": 12,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteRankOperation.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 29
+      "v1_present": 12
     },
     "MissingYear.end_year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "MissingYear.series": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "MissingYear.start_year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.alternate_match": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.ambiguous_entities": {
-      "different": 6,
-      "different_pairs": [
-        "entity-ambiguous.entityAmbiguous.json",
-        "index.entityAmbiguous.json",
-        "index.twoPartAmbiguous.json",
-        "index.worldBankAmbiguous.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "world-bank-ambiguous.worldBankAmbiguous.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 35
+      "different": 0,
+      "equal": 6,
+      "not_evidenced": 31
     },
     "NoData.denominator": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.entity_terms": {
-      "different": 6,
-      "different_pairs": [
-        "entity-ambiguous.entityAmbiguous.json",
-        "index.entityAmbiguous.json",
-        "index.twoPartAmbiguous.json",
-        "index.worldBankAmbiguous.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "world-bank-ambiguous.worldBankAmbiguous.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 35
+      "different": 0,
+      "equal": 6,
+      "not_evidenced": 31
     },
     "NoData.flagged_match": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.gate": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.nearest_real": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.options": {
-      "different": 6,
-      "different_pairs": [
-        "entity-ambiguous.entityAmbiguous.json",
-        "index.entityAmbiguous.json",
-        "index.twoPartAmbiguous.json",
-        "index.worldBankAmbiguous.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "world-bank-ambiguous.worldBankAmbiguous.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 35
+      "different": 0,
+      "equal": 6,
+      "not_evidenced": 31
     },
     "NoData.reason": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "NoData.unbound_qualifiers": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoData.unit_alternatives": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoDataDenominator.asked": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoDataDenominator.found": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "NoDataOption.data_query": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "NoDataOption.entity_choice": {
-      "different": 0,
-      "equal": 0,
-      "not_evidenced": 41
+      "v1_present": 0
     },
     "NoDataOption.label": {
       "different": 0,
       "equal": 6,
-      "not_evidenced": 35
+      "not_evidenced": 31
     },
     "NoDataOption.mentions": {
-      "different": 6,
-      "different_pairs": [
-        "entity-ambiguous.entityAmbiguous.json",
-        "index.entityAmbiguous.json",
-        "index.twoPartAmbiguous.json",
-        "index.worldBankAmbiguous.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "world-bank-ambiguous.worldBankAmbiguous.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 35
+      "different": 0,
+      "equal": 6,
+      "not_evidenced": 31
     },
     "ObservationPoint.date": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ObservationPoint.value": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ObservationSeries.axes": {
       "v1_present": 0
@@ -795,88 +643,60 @@
     "OpenAxisValueCount.value": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "OpenConstraintAxisFact.distinct_count": {
-      "different": 4,
-      "different_pairs": [
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteRankOperation.json"
-      ],
-      "equal": 8,
-      "not_evidenced": 29
+      "different": 0,
+      "equal": 12,
+      "not_evidenced": 25
     },
     "OpenConstraintAxisFact.property": {
-      "different": 4,
-      "different_pairs": [
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteRankOperation.json"
-      ],
-      "equal": 8,
-      "not_evidenced": 29
+      "different": 0,
+      "equal": 12,
+      "not_evidenced": 25
     },
     "OpenConstraintAxisFact.undeclared_count": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "OpenConstraintAxisFact.values": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "OpenConstraintAxisFact.varies": {
-      "different": 12,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteRankOperation.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 29
+      "different": 0,
+      "equal": 12,
+      "not_evidenced": 25
     },
     "Operation.over": {
       "different": 0,
       "equal": 2,
-      "not_evidenced": 39
+      "not_evidenced": 35
     },
     "Operation.phrase": {
       "different": 0,
-      "equal": 6,
+      "equal": 2,
       "not_evidenced": 35
     },
     "Operation.target_year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Operation.verb": {
       "different": 0,
-      "equal": 6,
+      "equal": 2,
       "not_evidenced": 35
     },
     "ParsedEntity.role_text": {
-      "different": 0,
-      "equal": 0,
-      "not_evidenced": 41
+      "v1_present": 0
     },
     "ParsedEntity.text": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ParsedInput.parts": {
       "v1_present": 6
@@ -884,736 +704,319 @@
     "ParsedPart.entities": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.assumptions": {
-      "different": 2,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "index.broadTruncated.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 39
+      "different": 0,
+      "equal": 2,
+      "not_evidenced": 35
     },
     "Part.candidates": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.dataset_options": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.departures": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.entry": {
       "different": 0,
-      "equal": 0,
-      "not_evidenced": 41
+      "equal": 1,
+      "not_evidenced": 36
     },
     "Part.no_data": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.operations": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.reading_entries": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.restatement": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.sentence_plan": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.sources": {
       "different": 0,
-      "equal": 0,
-      "not_evidenced": 41
+      "equal": 1,
+      "not_evidenced": 36
     },
     "Part.spec": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.status": {
       "different": 0,
-      "equal": 37,
+      "equal": 33,
       "not_evidenced": 4
     },
     "Part.unsupported": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.variable_text": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Part.warnings": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "PartSource.caveats": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.current": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.key": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.kind": {
       "different": 0,
-      "equal": 0,
-      "not_evidenced": 41
+      "equal": 1,
+      "not_evidenced": 36
     },
     "PartSource.label": {
       "different": 0,
-      "equal": 0,
-      "not_evidenced": 41
+      "equal": 1,
+      "not_evidenced": 36
     },
     "PartSource.measure_differs": {
-      "different": 0,
-      "equal": 0,
-      "not_evidenced": 41
+      "v1_present": 1
     },
     "PartSource.measure_label": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.reason": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.request": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "PartSource.status": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "PartSource.years": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "ProvenanceRef.documentation": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "ProvenanceRef.label": {
-      "different": 8,
-      "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.twoPartAmbiguous.json",
-        "two-part-ambiguous.twoPartAmbiguous.json"
-      ],
-      "equal": 23,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ProvenanceRef.ref": {
-      "different": 8,
-      "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.twoPartAmbiguous.json",
-        "two-part-ambiguous.twoPartAmbiguous.json"
-      ],
-      "equal": 23,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ProvenanceRef.source": {
-      "different": 31,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 10
+      "v1_present": 27
     },
     "RelatedMeasure.definition": {
       "different": 0,
-      "equal": 16,
-      "not_evidenced": 25
+      "equal": 13,
+      "not_evidenced": 24
     },
     "RelatedMeasure.stat_var": {
-      "different": 16,
-      "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 25
+      "different": 0,
+      "equal": 13,
+      "not_evidenced": 24
     },
     "Resolution.diagnostics": {
-      "v1_present": 41
+      "v1_present": 37
     },
     "Resolution.kind": {
-      "different": 39,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "catalogue-kenya.catalogueKenya.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "entity-ambiguous.entityAmbiguous.json",
-        "index.broadTruncated.json",
-        "index.catalogueKenya.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.entityAmbiguous.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.multiCandidate.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "index.worldBankAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "multi-candidate.multiCandidate.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json",
-        "world-bank-ambiguous.worldBankAmbiguous.json"
-      ],
-      "equal": 2,
+      "different": 0,
+      "equal": 37,
       "not_evidenced": 0
     },
     "Resolution.parts": {
       "different": 0,
-      "equal": 37,
+      "equal": 33,
       "not_evidenced": 4
     },
     "Resolution.route": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Resolution.sentence_plan": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "Resolution.status": {
       "different": 0,
-      "equal": 37,
+      "equal": 33,
       "not_evidenced": 4
     },
     "ResolutionTrace.requested_window": {
-      "v1_present": 14
+      "v1_present": 10
     },
     "ResolutionTrace.resolved_entities": {
-      "different": 20,
-      "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 11,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolutionTrace.resolved_sources": {
-      "different": 8,
+      "different": 0,
+      "equal": 27,
+      "not_evidenced": 10
+    },
+    "ResolutionTrace.slot_filters": {
+      "v1_present": 1
+    },
+    "ResolvedEntity.entity_type": {
+      "v1_present": 27
+    },
+    "ResolvedEntity.label": {
+      "different": 0,
+      "equal": 27,
+      "not_evidenced": 10
+    },
+    "ResolvedEntity.ref": {
+      "different": 0,
+      "equal": 27,
+      "not_evidenced": 10
+    },
+    "ResolvedEntity.role": {
+      "different": 0,
+      "equal": 27,
+      "not_evidenced": 10
+    },
+    "ResolvedFacet.basis": {
+      "different": 4,
       "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
+        "definite-single.definiteSingle.json",
+        "index.definiteSingle.json",
         "index.twoPartAmbiguous.json",
         "two-part-ambiguous.twoPartAmbiguous.json"
       ],
       "equal": 23,
-      "not_evidenced": 10
-    },
-    "ResolutionTrace.slot_filters": {
-      "v1_present": 0
-    },
-    "ResolvedEntity.entity_type": {
-      "v1_present": 31
-    },
-    "ResolvedEntity.label": {
-      "different": 20,
-      "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 11,
-      "not_evidenced": 10,
-      "text_differs": 2
-    },
-    "ResolvedEntity.ref": {
-      "different": 20,
-      "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 11,
-      "not_evidenced": 10
-    },
-    "ResolvedEntity.role": {
-      "different": 31,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 10
-    },
-    "ResolvedFacet.basis": {
-      "different": 31,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
       "not_evidenced": 10
     },
     "ResolvedFacet.currency": {
       "v1_present": 19
     },
     "ResolvedFacet.data_commons": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "ResolvedFacet.label": {
-      "different": 12,
-      "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "two-part-ambiguous.twoPartAmbiguous.json"
-      ],
-      "equal": 19,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10,
-      "text_differs": 21
+      "text_differs": 23
     },
     "ResolvedFacet.ref": {
-      "different": 12,
-      "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "two-part-ambiguous.twoPartAmbiguous.json"
-      ],
-      "equal": 19,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedFacet.selection": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ResolvedFacet.source": {
-      "different": 31,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 10
+      "v1_present": 27
     },
     "ResolvedQualifier.disposition": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ResolvedQualifier.text": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ResolvedSpec.alternative_measures": {
-      "different": 12,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteRankOperation.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
-      ],
+      "different": 0,
+      "equal": 11,
+      "not_evidenced": 26
+    },
+    "ResolvedSpec.basis": {
+      "different": 0,
       "equal": 0,
-      "not_evidenced": 29
+      "not_evidenced": 37
     },
     "ResolvedSpec.coverage": {
-      "different": 0,
-      "equal": 31,
+      "different": 1,
+      "different_pairs": [
+        "unit-conversion.unitAidFolded.json"
+      ],
+      "equal": 26,
       "not_evidenced": 10
     },
     "ResolvedSpec.download": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedSpec.entities": {
-      "different": 20,
-      "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 11,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedSpec.entity_groups": {
-      "different": 2,
-      "different_pairs": [
-        "index.regionGroup.json",
-        "region-group.regionGroup.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 39
+      "different": 0,
+      "equal": 2,
+      "not_evidenced": 35
     },
     "ResolvedSpec.entity_options": {
       "different": 0,
-      "equal": 7,
-      "not_evidenced": 34
+      "equal": 0,
+      "not_evidenced": 37
     },
     "ResolvedSpec.facet_options": {
       "different": 0,
-      "equal": 6,
-      "not_evidenced": 35
+      "equal": 0,
+      "not_evidenced": 37
     },
     "ResolvedSpec.facets": {
-      "different": 31,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedSpec.headline": {
       "different": 0,
-      "equal": 14,
-      "not_evidenced": 27
+      "equal": 13,
+      "not_evidenced": 24
     },
     "ResolvedSpec.measure_axis_values": {
-      "different": 12,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteRankOperation.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 29
+      "v1_present": 12
     },
     "ResolvedSpec.measure_label": {
-      "different": 12,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteRankOperation.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 29
+      "v1_present": 12
     },
     "ResolvedSpec.observations": {
       "v1_present": 4
@@ -1621,179 +1024,81 @@
     "ResolvedSpec.open_axis_facts": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "ResolvedSpec.related_group": {
-      "different": 8,
-      "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteSingle.json",
-        "index.twoPartAmbiguous.json",
-        "two-part-ambiguous.twoPartAmbiguous.json"
-      ],
-      "equal": 8,
-      "not_evidenced": 25
+      "different": 0,
+      "equal": 13,
+      "not_evidenced": 24
     },
     "ResolvedSpec.related_measures": {
-      "different": 16,
-      "different_pairs": [
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 25
+      "different": 0,
+      "equal": 13,
+      "not_evidenced": 24
     },
     "ResolvedSpec.rendered_sentence": {
-      "different": 0,
-      "equal": 31,
+      "different": 6,
+      "different_pairs": [
+        "broad-truncated.broadTruncated.json",
+        "index.broadTruncated.json",
+        "index.regionGroup.json",
+        "region-group.regionGroup.json",
+        "served-options.servedMulti.json",
+        "unit-conversion.unitAidFolded.json"
+      ],
+      "equal": 21,
       "not_evidenced": 10
     },
     "ResolvedSpec.sentence_plan": {
       "different": 0,
-      "equal": 0,
-      "not_evidenced": 41
+      "equal": 27,
+      "not_evidenced": 10
     },
     "ResolvedSpec.shape": {
-      "different": 31,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedSpec.slots": {
-      "different": 31,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 10
+      "v1_present": 27
     },
     "ResolvedSpec.stat_vars": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedSpec.trace": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "ResolvedSpec.unit_conversion": {
-      "v1_present": 14
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 37
     },
     "ResolvedStatVars.data_date_range": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedStatVars.member_count": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedStatVars.member_count_exact": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedStatVars.served_count": {
-      "different": 10,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteRankOperation.json",
-        "index.regionGroup.json",
-        "region-group.regionGroup.json",
-        "served-options.servedGdp.json",
-        "served-options.servedMulti.json"
-      ],
-      "equal": 21,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "ResolvedStatVars.source_codes": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "ResubmitIdentityEntry.assumptions": {
       "v1_present": 0
@@ -1802,13 +1107,13 @@
       "v1_present": 0
     },
     "ResubmitIdentityEntry.identity": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "ResubmitIdentityEntry.operations": {
       "v1_present": 0
     },
     "ResubmitIdentityEntry.variable_text": {
-      "v1_present": 0
+      "v1_present": 1
     },
     "ResubmitParsedEntry.entry_kind": {
       "v1_present": 0
@@ -1817,176 +1122,54 @@
       "v1_present": 2
     },
     "SentenceToken.axis": {
-      "different": 23,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 18
+      "different": 0,
+      "equal": 23,
+      "not_evidenced": 14
     },
     "SentenceToken.binding_ref": {
-      "different": 23,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 18
+      "different": 0,
+      "equal": 23,
+      "not_evidenced": 14
     },
     "SentenceToken.entity_choice": {
-      "different": 0,
-      "equal": 0,
-      "not_evidenced": 41
+      "v1_present": 0
     },
     "SentenceToken.entity_refs": {
       "different": 0,
       "equal": 12,
-      "not_evidenced": 29
+      "not_evidenced": 25
     },
     "SentenceToken.kind": {
-      "different": 25,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.worldBankAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json",
-        "world-bank-ambiguous.worldBankAmbiguous.json"
-      ],
-      "equal": 6,
+      "different": 0,
+      "equal": 27,
       "not_evidenced": 10
     },
     "SentenceToken.part_index": {
       "different": 0,
       "equal": 27,
-      "not_evidenced": 14
+      "not_evidenced": 10
     },
     "SentenceToken.role": {
-      "different": 14,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.worldBankAmbiguous.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "world-bank-ambiguous.worldBankAmbiguous.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 27
+      "different": 0,
+      "equal": 14,
+      "not_evidenced": 23
     },
     "SentenceToken.segment": {
       "different": 0,
-      "equal": 29,
+      "equal": 25,
       "not_evidenced": 12
     },
     "SentenceToken.states": {
-      "different": 23,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 18
+      "v1_present": 23
     },
     "SentenceToken.text": {
       "different": 2,
       "different_pairs": [
         "served-options.servedMulti.json",
-        "unit-conversion.unitAidLoans.json"
+        "unit-conversion.unitAidFolded.json"
       ],
-      "equal": 29,
-      "not_evidenced": 10
+      "equal": 23,
+      "not_evidenced": 12
     },
     "SeriesAxisRef.label": {
       "v1_present": 0
@@ -2022,50 +1205,18 @@
       "v1_present": 0
     },
     "Shape.data_commons": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "Shape.label": {
-      "different": 31,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 10
+      "different": 0,
+      "equal": 27,
+      "not_evidenced": 10,
+      "text_differs": 27
     },
     "Shape.member_digest": {
       "different": 0,
       "equal": 14,
-      "not_evidenced": 27
+      "not_evidenced": 23
     },
     "Shape.upstream": {
       "v1_present": 5
@@ -2073,151 +1224,116 @@
     "Slot.binding": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Slot.key": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotKey.axis": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotKey.label": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotKey.property": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotOption.coverage": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotOption.parent": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotOption.relation": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotOption.served_rows": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotOption.served_rows_exact": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotOption.value": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotValue.ref": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "SlotValue.value_kind": {
       "v1_present": 0
     },
     "SourceRef.label": {
-      "different": 31,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "definite-single.definiteSingle.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.definiteSingle.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.regionGroup.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedGdp.json",
-        "served-options.servedHealth.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json",
-        "unit-conversion.unitHealth.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 10
+      "v1_present": 27
     },
     "Spec.definition": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "Spec.resolved": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "Spec.spec_id": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "SpecAlternativeMeasure.axis": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 29
+      "equal": 11,
+      "not_evidenced": 26
     },
     "SpecAlternativeMeasure.definition": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 29
+      "equal": 11,
+      "not_evidenced": 26
     },
     "SpecAlternativeMeasure.label": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 29
+      "equal": 11,
+      "not_evidenced": 26
     },
     "SpecAlternativeMeasure.measure_axis_values": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 29
+      "equal": 11,
+      "not_evidenced": 26
     },
     "SpecAlternativeMeasure.served_rows": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 29
+      "equal": 11,
+      "not_evidenced": 26
     },
     "SpecAlternativeMeasure.served_rows_exact": {
       "different": 0,
-      "equal": 12,
-      "not_evidenced": 29
+      "equal": 11,
+      "not_evidenced": 26
     },
     "SpecDefinition.identity": {
-      "v1_present": 31
+      "v1_present": 27
     },
     "SpecDefinition.spec_id": {
       "different": 0,
-      "equal": 31,
+      "equal": 27,
       "not_evidenced": 10
     },
     "SpecObservations.order": {
@@ -2229,136 +1345,90 @@
     "SpecObservations.total_obs": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "StudioRoute.mode": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "StudioRoute.probability": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "TimeWindow.end_year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "TimeWindow.start_year": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Timing.by_step": {
-      "v1_present": 2
+      "v1_present": 3
     },
     "UnitAlternative.currency": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "UnitAlternative.label": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "UnitConversion.currencies": {
-      "v1_present": 14
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 37
     },
     "UnitConversion.default_base_year": {
-      "v1_present": 14
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 37
     },
     "UnitConversion.role_currencies": {
-      "v1_present": 14
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 37
     },
     "Unsupported.code": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Unsupported.detail": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "Warning.code": {
-      "different": 15,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.methodUnbound.json",
-        "index.multiCandidate.json",
-        "index.regionGroup.json",
-        "method-unbound.methodUnbound.json",
-        "multi-candidate.multiCandidate.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 26
+      "different": 0,
+      "equal": 15,
+      "not_evidenced": 22
     },
     "Warning.message": {
-      "different": 15,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.methodUnbound.json",
-        "index.multiCandidate.json",
-        "index.regionGroup.json",
-        "method-unbound.methodUnbound.json",
-        "multi-candidate.multiCandidate.json",
-        "region-group.regionGroup.json",
-        "served-options.servedAid.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 26
+      "different": 0,
+      "equal": 15,
+      "not_evidenced": 22
     },
     "Warning.params": {
-      "different": 7,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "index.broadTruncated.json",
-        "served-options.servedAid.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 34
+      "different": 0,
+      "equal": 6,
+      "not_evidenced": 31
     },
     "Warning.spec_id": {
-      "different": 7,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "index.broadTruncated.json",
-        "served-options.servedAid.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json"
-      ],
-      "equal": 0,
-      "not_evidenced": 34
+      "different": 0,
+      "equal": 6,
+      "not_evidenced": 31
     },
     "stream.anchor_ref": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "stream.code": {
       "v1_present": 0
@@ -2369,7 +1439,7 @@
     "stream.entity_ref": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "stream.headline": {
       "v1_present": 0
@@ -2377,7 +1447,7 @@
     "stream.key": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "stream.kind": {
       "v1_present": 0
@@ -2403,7 +1473,7 @@
     "stream.role": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "stream.route": {
       "v1_present": 0
@@ -2411,7 +1481,7 @@
     "stream.scope": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "stream.sentence_plan": {
       "v1_present": 0
@@ -2419,7 +1489,7 @@
     "stream.sources": {
       "different": 0,
       "equal": 0,
-      "not_evidenced": 41
+      "not_evidenced": 37
     },
     "stream.spec_id": {
       "v1_present": 0
@@ -2449,7 +1519,51 @@
       "v1_present": 0
     }
   },
-  "format": 2,
+  "format": 3,
+  "outputs": {
+    "broad-truncated.broadTruncated.json": "ab7b594c695be117271614fc292b41f2eb56fd39de6be68d73a284c3cce36a9b",
+    "catalogue-kenya.catalogueKenya.json": "809f102739daddbc4cfa6d010c74508e3f997c3ff105656da0426fdd8bcfc26c",
+    "crs-hierarchical-purpose.crsHierarchicalPurpose.json": "28dc5498250821e38b04297ce8987b0c351ab8775800fa4197cfff525da65db6",
+    "declined-out-of-scope.declinedOutOfScope.json": "f7cc1fd60a34483b82b6c0480589650451e0f00c959040c08e0bbe305a72c0b2",
+    "definite-explain-operation.definiteExplainEdited.json": "5c4178031051414d9f8b18df2b3d4ac3be8605539c283d1afa101c0bc9233ccd",
+    "definite-explain-operation.definiteExplainOperation.json": "801530a9f0cf8c18270d9f2236750c8fd729a51076b28b494afee7a03051bea3",
+    "definite-rank-operation.definiteRankOperation.json": "b117b8d1068d3623c146cba797c85e116f992b19ad1ea975679bff1a34107a50",
+    "definite-single.definiteSingle.json": "dc466cd0a4d78fae7ebccfaf2a59fc4fbc7690c548ec2f32ea492d90c1956c4d",
+    "entity-ambiguous.entityAmbiguous.json": "c3b09d7bc00bd02edfcc1b4f0fbb65bd8f1697c15d945f06b50d8dc9d3c9eb5e",
+    "equality.json": "4931ad0b04f2efaf95ea36a9173bc8502b70f355a85e62c8c8e4b5211ef6b001",
+    "index.broadTruncated.json": "ab7b594c695be117271614fc292b41f2eb56fd39de6be68d73a284c3cce36a9b",
+    "index.catalogueKenya.json": "809f102739daddbc4cfa6d010c74508e3f997c3ff105656da0426fdd8bcfc26c",
+    "index.crsHierarchicalPurpose.json": "28dc5498250821e38b04297ce8987b0c351ab8775800fa4197cfff525da65db6",
+    "index.declinedOutOfScope.json": "f7cc1fd60a34483b82b6c0480589650451e0f00c959040c08e0bbe305a72c0b2",
+    "index.definiteExplainEdited.json": "5c4178031051414d9f8b18df2b3d4ac3be8605539c283d1afa101c0bc9233ccd",
+    "index.definiteExplainOperation.json": "801530a9f0cf8c18270d9f2236750c8fd729a51076b28b494afee7a03051bea3",
+    "index.definiteRankOperation.json": "b117b8d1068d3623c146cba797c85e116f992b19ad1ea975679bff1a34107a50",
+    "index.definiteSingle.json": "dc466cd0a4d78fae7ebccfaf2a59fc4fbc7690c548ec2f32ea492d90c1956c4d",
+    "index.entityAmbiguous.json": "c3b09d7bc00bd02edfcc1b4f0fbb65bd8f1697c15d945f06b50d8dc9d3c9eb5e",
+    "index.methodBound.json": "ff535b486b251e0b7cb668efed27e1c1422e69aaf79f6f8f5e6b1a14970b21f9",
+    "index.methodUnbound.json": "180f4a7e806479cbbb6ead654dd5a1c079a4d9daff48a77dfff066eaf041f981",
+    "index.multiCandidate.json": "21a4f793569c5d0b6c1972f042d18bd17daf5456a179732c42e2642cdaf45e58",
+    "index.regionGroup.json": "80956018102830396f3f0bda690447a96a7aa304e8947daf3ddf1186b7bc2e90",
+    "index.twoPartAmbiguous.json": "1c8d1e8df36e70d43e754caf527475b11bbb12a7d7903aeabeaec89eecb50537",
+    "index.worldBankAmbiguous.json": "5c4fe0d41e100ac209fed51d11f956ca57da08700dc6c88c882b51ac9d918fc4",
+    "method-bound.methodBound.json": "ff535b486b251e0b7cb668efed27e1c1422e69aaf79f6f8f5e6b1a14970b21f9",
+    "method-unbound.methodUnbound.json": "180f4a7e806479cbbb6ead654dd5a1c079a4d9daff48a77dfff066eaf041f981",
+    "multi-candidate.multiCandidate.json": "21a4f793569c5d0b6c1972f042d18bd17daf5456a179732c42e2642cdaf45e58",
+    "region-group.regionGroup.json": "80956018102830396f3f0bda690447a96a7aa304e8947daf3ddf1186b7bc2e90",
+    "served-options.servedAid.json": "4d3a3379303e00faf43f29e83df0caf3ca586133ea136326295664ed5820175a",
+    "served-options.servedAidSector.json": "fd27092b753693e1baf831d81b6ea43f4cc454ddef312c020e350005cbe7d6cd",
+    "served-options.servedDebt.json": "e415dc6f87533bf24b514ce43ba27044fbdf225232e53f0d97f1807818161388",
+    "served-options.servedGdp.json": "3f2ff90c76c009ddcee66dcb19cb585e61d8c77f6cb6fc8de1919044b6f90208",
+    "served-options.servedHealth.json": "2374c7d86447414a5e56f16a5b5c3354863843409d8f17e2562e7e417b3b87df",
+    "served-options.servedMulti.json": "fe060e1899b9fa9b4d467e14881221e854891efe7ead32a71b55f93df9b9752e",
+    "two-part-ambiguous.twoPartAmbiguous.json": "1c8d1e8df36e70d43e754caf527475b11bbb12a7d7903aeabeaec89eecb50537",
+    "unit-conversion.unitAid.json": "4d3a3379303e00faf43f29e83df0caf3ca586133ea136326295664ed5820175a",
+    "unit-conversion.unitAidEuroConstant.json": "a91a955baf65f15ffae9d03c72ec5e1f14d71f364937087eae8b7bd0183b8541",
+    "unit-conversion.unitAidFolded.json": "92da22abed430833390d81a9f031ea53ac3294af0ae7cc8ed6354e452d9b6cf6",
+    "unit-conversion.unitDebt.json": "e415dc6f87533bf24b514ce43ba27044fbdf225232e53f0d97f1807818161388",
+    "unit-conversion.unitHealth.json": "2374c7d86447414a5e56f16a5b5c3354863843409d8f17e2562e7e417b3b87df",
+    "world-bank-ambiguous.worldBankAmbiguous.json": "5c4fe0d41e100ac209fed51d11f956ca57da08700dc6c88c882b51ac9d918fc4"
+  },
   "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
   "route_auto": 0.6,
   "route_offer": 0.3,
@@ -2457,9 +1571,9 @@
     {
       "pointer": "/broadTruncated",
       "source": "src/lib/search/test/fixtures/broad-truncated.ts",
-      "source_sha256": "fed937537b9f86ca94006970030ed964e8b8fd377f99148ec4393d38c527697d",
+      "source_sha256": "8e30a097c5bebea4f2755c6df52b5f9d0d6fe95bf0cbdd3913f965783be5f787",
       "status": "valid",
-      "v1_sha256": "b608ffe1a2f2e2d12fb5dd5bd84a2c616148f4489ebf370fb579b03ac084142a",
+      "v1_sha256": "e1d73efbad38c808fe73a46175712a9cda10c808c3b1b0e32e95154f7bb0779c",
       "v2": "broad-truncated.broadTruncated.json"
     },
     {
@@ -2473,9 +1587,9 @@
     {
       "pointer": "/crsHierarchicalPurpose",
       "source": "src/lib/search/test/fixtures/crs-hierarchical-purpose.ts",
-      "source_sha256": "1e93ddaf8884c1e3e2ce1aa5537943e9809f1f4bff30d0f3a64462c47b3f2574",
+      "source_sha256": "995b6fb8eae2f93cdb6eb8d9f39825bc97793bab36d5074c1349fdb2b399daf9",
       "status": "valid",
-      "v1_sha256": "ed56b0c31fa249bfda3a478d71c992fb1b08b107d39abf75c96431d8e8a1412a",
+      "v1_sha256": "ec8ebf56c88cab8243fc0ba14f58d3894663801d03c2adc5f48f24c6a507efdf",
       "v2": "crs-hierarchical-purpose.crsHierarchicalPurpose.json"
     },
     {
@@ -2488,18 +1602,20 @@
     },
     {
       "pointer": "/definiteExplainEdited",
+      "recorded": false,
       "source": "src/lib/search/test/fixtures/definite-explain-operation.ts",
-      "source_sha256": "aaf1c8b76dc53023fd662cc852043de805ecfb51811d0d16e1337e4de6e24407",
+      "source_sha256": "81c86b8e97ba1454a269dcd45892bd9c0ac6c412f256c8eb74f4c8d3d22d0737",
       "status": "valid",
-      "v1_sha256": "95e0a8db6b5dd4504bc3772c02c60c270c348835d5c8a7b7226e07b7d4a80c77",
+      "v1_sha256": "ecc3dda8f1e67b5a4dbdc9bed52fb309532f3f6676ac85726ffe9d89c9c57b54",
       "v2": "definite-explain-operation.definiteExplainEdited.json"
     },
     {
       "pointer": "/definiteExplainOperation",
+      "recorded": false,
       "source": "src/lib/search/test/fixtures/definite-explain-operation.ts",
-      "source_sha256": "aaf1c8b76dc53023fd662cc852043de805ecfb51811d0d16e1337e4de6e24407",
+      "source_sha256": "81c86b8e97ba1454a269dcd45892bd9c0ac6c412f256c8eb74f4c8d3d22d0737",
       "status": "valid",
-      "v1_sha256": "48866fa86d342c0992542b7be15ce419ffd2247c38ed088965a4cd874620c5bc",
+      "v1_sha256": "5a6f021815e5f50e5b9ed03b363e3b8113c7711552baafd49dc6bd7ce49543a1",
       "v2": "definite-explain-operation.definiteExplainOperation.json"
     },
     {
@@ -2507,15 +1623,15 @@
       "source": "src/lib/search/test/fixtures/definite-rank-operation.ts",
       "source_sha256": "0761554431e9135c3fb80aa11381f388517bda484f547db92928718b2c6a74b5",
       "status": "valid",
-      "v1_sha256": "68a147b1e43da62222f0200e324adb7e7d80e5d2abfb731815c246b06de11aa3",
+      "v1_sha256": "1c689c45c87f635388f606494ac1c947a9f7aeb5d172203803210a9df9220828",
       "v2": "definite-rank-operation.definiteRankOperation.json"
     },
     {
       "pointer": "/definiteSingle",
       "source": "src/lib/search/test/fixtures/definite-single.ts",
-      "source_sha256": "d1af262e4abb76c8e122bfd9cea4ef597166ccc5059d6bb13fd164d786d4ac55",
+      "source_sha256": "83e89d6609140c8ed6ec63f3930a371bd30b1347777c2819b98e64072617d68d",
       "status": "valid",
-      "v1_sha256": "1d1789719b4f13099677219adaa58de8a4a9ed07b64a202919ec6674a1d8c978",
+      "v1_sha256": "a194546b322e7874578fdff72df6595c2a55b5756fec216ceb169d79cf709298",
       "v2": "definite-single.definiteSingle.json"
     },
     {
@@ -2529,15 +1645,15 @@
     {
       "pointer": "/broadTruncated",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "b608ffe1a2f2e2d12fb5dd5bd84a2c616148f4489ebf370fb579b03ac084142a",
+      "v1_sha256": "e1d73efbad38c808fe73a46175712a9cda10c808c3b1b0e32e95154f7bb0779c",
       "v2": "index.broadTruncated.json"
     },
     {
       "pointer": "/catalogueKenya",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
       "v1_sha256": "e084f2a3c36c3cb2ef3da7c2abc177800a8bbe2944d85eee3da49162d0a1e9b2",
       "v2": "index.catalogueKenya.json"
@@ -2545,55 +1661,57 @@
     {
       "pointer": "/crsHierarchicalPurpose",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "ed56b0c31fa249bfda3a478d71c992fb1b08b107d39abf75c96431d8e8a1412a",
+      "v1_sha256": "ec8ebf56c88cab8243fc0ba14f58d3894663801d03c2adc5f48f24c6a507efdf",
       "v2": "index.crsHierarchicalPurpose.json"
     },
     {
       "pointer": "/declinedOutOfScope",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
       "v1_sha256": "f7345f7469a5b61bfc037b00fe9da09739a228c17275f96af82870260ee1a407",
       "v2": "index.declinedOutOfScope.json"
     },
     {
       "pointer": "/definiteExplainEdited",
+      "recorded": false,
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "95e0a8db6b5dd4504bc3772c02c60c270c348835d5c8a7b7226e07b7d4a80c77",
+      "v1_sha256": "ecc3dda8f1e67b5a4dbdc9bed52fb309532f3f6676ac85726ffe9d89c9c57b54",
       "v2": "index.definiteExplainEdited.json"
     },
     {
       "pointer": "/definiteExplainOperation",
+      "recorded": false,
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "48866fa86d342c0992542b7be15ce419ffd2247c38ed088965a4cd874620c5bc",
+      "v1_sha256": "5a6f021815e5f50e5b9ed03b363e3b8113c7711552baafd49dc6bd7ce49543a1",
       "v2": "index.definiteExplainOperation.json"
     },
     {
       "pointer": "/definiteRankOperation",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "68a147b1e43da62222f0200e324adb7e7d80e5d2abfb731815c246b06de11aa3",
+      "v1_sha256": "1c689c45c87f635388f606494ac1c947a9f7aeb5d172203803210a9df9220828",
       "v2": "index.definiteRankOperation.json"
     },
     {
       "pointer": "/definiteSingle",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "1d1789719b4f13099677219adaa58de8a4a9ed07b64a202919ec6674a1d8c978",
+      "v1_sha256": "a194546b322e7874578fdff72df6595c2a55b5756fec216ceb169d79cf709298",
       "v2": "index.definiteSingle.json"
     },
     {
       "pointer": "/entityAmbiguous",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
       "v1_sha256": "5ab4d6facefcd3b8392438978358021b04d672ad2a8008c177b833c8844c9e06",
       "v2": "index.entityAmbiguous.json"
@@ -2601,23 +1719,23 @@
     {
       "pointer": "/methodBound",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "e66f696cf95127629c19d413e5db2aa0953db33c432aadbe0604808708668848",
+      "v1_sha256": "174075538ac716eb3448040a11b4f5f58c2eff2431d6b24789f038d3f8a5e014",
       "v2": "index.methodBound.json"
     },
     {
       "pointer": "/methodUnbound",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "de68365af62610dc79b85cfb1eee943456e42880b9a9e5ac9613f96998b5d220",
+      "v1_sha256": "281f25c214810a268ba4688b8a478f7993defd376854a8af3edc881b3551d2f6",
       "v2": "index.methodUnbound.json"
     },
     {
       "pointer": "/multiCandidate",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
       "v1_sha256": "4121b8c0f1e193bc7fa33eac2fe9719f1749791ff6d4323758423a447334f561",
       "v2": "index.multiCandidate.json"
@@ -2625,23 +1743,23 @@
     {
       "pointer": "/regionGroup",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "2d2a3ca93828d3712889deed71b5ebdf6199240583af2bd0667de0f622fc2343",
+      "v1_sha256": "82b67e4500aa7bb3f1e49d417f3e310d5f58c32577040bacf0bf1a0f985c35bc",
       "v2": "index.regionGroup.json"
     },
     {
       "pointer": "/twoPartAmbiguous",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
-      "v1_sha256": "18324de9732b3a7fe702b535344477cf4313f5e53f8550e9083faa03b7573659",
+      "v1_sha256": "325cf67b1da64b2e44793f7a7b2850a60471aef5c4145e5bf049c746c02719c7",
       "v2": "index.twoPartAmbiguous.json"
     },
     {
       "pointer": "/worldBankAmbiguous",
       "source": "src/lib/search/test/fixtures/index.ts",
-      "source_sha256": "3c0858224bda80e578902d1e685f46623c27c5b7609207e6d672e5dcf3399722",
+      "source_sha256": "18cf87f16d1a8630fdc5e56c3aef1a9110a177551e96313eecc048e0264a6112",
       "status": "valid",
       "v1_sha256": "316a57123a2ad687aa04d9c87b2707acee4990f38b8a6b141cfd569be5327e3a",
       "v2": "index.worldBankAmbiguous.json"
@@ -2649,17 +1767,17 @@
     {
       "pointer": "/methodBound",
       "source": "src/lib/search/test/fixtures/method-bound.ts",
-      "source_sha256": "fe14c64f0a7270f9980bfe480c74168bc6835ed9587dd652d0fd37247b287401",
+      "source_sha256": "e6396e211db21a7239e2fa7264e90288fae5352445af6a570cc9b8a00aae7c98",
       "status": "valid",
-      "v1_sha256": "e66f696cf95127629c19d413e5db2aa0953db33c432aadbe0604808708668848",
+      "v1_sha256": "174075538ac716eb3448040a11b4f5f58c2eff2431d6b24789f038d3f8a5e014",
       "v2": "method-bound.methodBound.json"
     },
     {
       "pointer": "/methodUnbound",
       "source": "src/lib/search/test/fixtures/method-unbound.ts",
-      "source_sha256": "753d0457bcffcfdbdce21effe1d40f546d89a89dbc18a1bd0e6965b918a5a716",
+      "source_sha256": "0898c61d2129922417601e4950a0d4798ed47840b36907c62b0753c172f563c5",
       "status": "valid",
-      "v1_sha256": "de68365af62610dc79b85cfb1eee943456e42880b9a9e5ac9613f96998b5d220",
+      "v1_sha256": "281f25c214810a268ba4688b8a478f7993defd376854a8af3edc881b3551d2f6",
       "v2": "method-unbound.methodUnbound.json"
     },
     {
@@ -2673,57 +1791,57 @@
     {
       "pointer": "/regionGroup",
       "source": "src/lib/search/test/fixtures/region-group.ts",
-      "source_sha256": "f1088263f81f60c0053bbe53af9fb1e051c6f0fd317aaa1c2c97315c27b6760b",
+      "source_sha256": "bad56e297ab94525ab076014032ac47c5b8ab34a65f1f12e0b436be23282b811",
       "status": "valid",
-      "v1_sha256": "2d2a3ca93828d3712889deed71b5ebdf6199240583af2bd0667de0f622fc2343",
+      "v1_sha256": "82b67e4500aa7bb3f1e49d417f3e310d5f58c32577040bacf0bf1a0f985c35bc",
       "v2": "region-group.regionGroup.json"
     },
     {
       "pointer": "/servedAid",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "source_sha256": "41422cbc8262c800d775a0d7a8bfaf1ec214f40e3fd8e8711d3d875bacbc2c10",
       "status": "valid",
-      "v1_sha256": "7f3a03ab0c5d183f81c190eff597d25e18747150d3e0f34ddc43a9731af392ae",
+      "v1_sha256": "f53925de83733f95746fd3e976b8079d6189dccf75cd0d31c2a722d47f45f2cd",
       "v2": "served-options.servedAid.json"
     },
     {
       "pointer": "/servedAidSector",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "source_sha256": "41422cbc8262c800d775a0d7a8bfaf1ec214f40e3fd8e8711d3d875bacbc2c10",
       "status": "valid",
-      "v1_sha256": "ce740afec0420cf35667927a43966d26bb464974ffb81bb027090c6da59d68f8",
+      "v1_sha256": "38c657b9f4fe8bf2abe989cacc90ceec8def63491b137d4844b4606962667248",
       "v2": "served-options.servedAidSector.json"
     },
     {
       "pointer": "/servedDebt",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "source_sha256": "41422cbc8262c800d775a0d7a8bfaf1ec214f40e3fd8e8711d3d875bacbc2c10",
       "status": "valid",
-      "v1_sha256": "80f1ab1a5cc081745e9b4c650a2f165f2d4071a0491d41502ee6ee82fcb9af89",
+      "v1_sha256": "097164bbb722eda299b36698598f341de66002ec498964c7d1505376b2c4cb30",
       "v2": "served-options.servedDebt.json"
     },
     {
       "pointer": "/servedGdp",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "source_sha256": "41422cbc8262c800d775a0d7a8bfaf1ec214f40e3fd8e8711d3d875bacbc2c10",
       "status": "valid",
-      "v1_sha256": "999267810da1c15b44329d439cad99857c6cf0c584655734bf7eedb32fad5e69",
+      "v1_sha256": "1fa5c99b10fb864642e0882a7f1c91d43f92aa8d8f6d59089633417e3dc8216a",
       "v2": "served-options.servedGdp.json"
     },
     {
       "pointer": "/servedHealth",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "source_sha256": "41422cbc8262c800d775a0d7a8bfaf1ec214f40e3fd8e8711d3d875bacbc2c10",
       "status": "valid",
-      "v1_sha256": "d6ce161e03c8a1c23340da45afa63bdf47acafa3912f719b4670dbda79ba66cf",
+      "v1_sha256": "47e7f401f263cfbe7ea9f5f236594b1da35bcaf657ec17d29b52c9bed248fcf3",
       "v2": "served-options.servedHealth.json"
     },
     {
       "pointer": "/servedMulti",
       "source": "src/lib/search/test/fixtures/served-options.ts",
-      "source_sha256": "416be4c48f2824fe6259bc12705fda7556c8aec4d8060f1ec7446e4e3257c48a",
+      "source_sha256": "41422cbc8262c800d775a0d7a8bfaf1ec214f40e3fd8e8711d3d875bacbc2c10",
       "status": "valid",
-      "v1_sha256": "9145c01c35fd79368ef5476c3bd7b15c43786e14299cdaa74a7f5c978700dfa6",
+      "v1_sha256": "1141d95ed216d4746eecd6cc15a1ef8a62ede9cdfe3d5d240a0505b15533ca8e",
       "v2": "served-options.servedMulti.json"
     },
     {
@@ -2731,47 +1849,47 @@
       "source": "src/lib/search/test/fixtures/two-part-ambiguous.ts",
       "source_sha256": "67f6cdfe1b127555f60d576674cd3e2b2921ca60fe81f52d758535fe27200ee2",
       "status": "valid",
-      "v1_sha256": "18324de9732b3a7fe702b535344477cf4313f5e53f8550e9083faa03b7573659",
+      "v1_sha256": "325cf67b1da64b2e44793f7a7b2850a60471aef5c4145e5bf049c746c02719c7",
       "v2": "two-part-ambiguous.twoPartAmbiguous.json"
     },
     {
       "pointer": "/unitAid",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "source_sha256": "091b166b16ab1fdfc29a5bd9b003e7a170f64816db560ed41c899588111e247d",
       "status": "valid",
-      "v1_sha256": "c8f8b6227412d37556b81944d2a5a91e795d03ce8e6f0ffad601042573ac8149",
+      "v1_sha256": "d554cf786e47c1b977f06d6e167fd6f0acf79d579028fb03d2cc3fc68122d60f",
       "v2": "unit-conversion.unitAid.json"
     },
     {
       "pointer": "/unitAidEuroConstant",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "source_sha256": "091b166b16ab1fdfc29a5bd9b003e7a170f64816db560ed41c899588111e247d",
       "status": "valid",
-      "v1_sha256": "eba98e42f72711afb35deb1f5ddca3f88c22d533914ae6d996f52b266f8925ef",
+      "v1_sha256": "807aaf0a2ca6835b97e085a692512e4077a6dfe5cb224856a2b1dea34b2000d5",
       "v2": "unit-conversion.unitAidEuroConstant.json"
     },
     {
-      "pointer": "/unitAidLoans",
+      "pointer": "/unitAidFolded",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "source_sha256": "091b166b16ab1fdfc29a5bd9b003e7a170f64816db560ed41c899588111e247d",
       "status": "valid",
-      "v1_sha256": "310ea4150baa4391d040c3f40438f0bb6827c1fa27fb8ae6a141f834a1aa3d65",
-      "v2": "unit-conversion.unitAidLoans.json"
+      "v1_sha256": "07587731442098c6911d16f1b419a51c1cc031c9a020a7cc676ec68ea9d9e1b1",
+      "v2": "unit-conversion.unitAidFolded.json"
     },
     {
       "pointer": "/unitDebt",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "source_sha256": "091b166b16ab1fdfc29a5bd9b003e7a170f64816db560ed41c899588111e247d",
       "status": "valid",
-      "v1_sha256": "cb467f1e422cb712eaa397318123262a6668fb258c81896d8ef81e321d10513b",
+      "v1_sha256": "0b20779545a492a32a7f50f1fa44c181fdf16f5ef9b5594354b991783a89d30b",
       "v2": "unit-conversion.unitDebt.json"
     },
     {
       "pointer": "/unitHealth",
       "source": "src/lib/search/test/fixtures/unit-conversion.ts",
-      "source_sha256": "6c07dbe7fd6d775073f2232a4113f236ff9fe37d4cb45ba3e8757df9315d636f",
+      "source_sha256": "091b166b16ab1fdfc29a5bd9b003e7a170f64816db560ed41c899588111e247d",
       "status": "valid",
-      "v1_sha256": "cbfa407ccb107812aeaeb5249b25855bc071f78d29dcc3ab823860ccb805eea0",
+      "v1_sha256": "0ac2d10d80b9edba9c9c00009a16ce8629726baef820062e3f1a5e122516d5c3",
       "v2": "unit-conversion.unitHealth.json"
     },
     {
@@ -2783,74 +1901,5 @@
       "v2": "world-bank-ambiguous.worldBankAmbiguous.json"
     }
   ],
-  "surfaces": {
-    "ai_digest": {
-      "different": 16,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedMulti.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidLoans.json"
-      ],
-      "equal": 19,
-      "not_evidenced": 6
-    },
-    "also_available": {
-      "different": 0,
-      "equal": 16,
-      "not_evidenced": 25
-    },
-    "measure_menu": {
-      "different": 0,
-      "equal": 13,
-      "not_evidenced": 28
-    },
-    "no_data_callout": {
-      "different": 0,
-      "equal": 6,
-      "not_evidenced": 35
-    },
-    "why_panel": {
-      "different": 25,
-      "different_pairs": [
-        "broad-truncated.broadTruncated.json",
-        "crs-hierarchical-purpose.crsHierarchicalPurpose.json",
-        "definite-explain-operation.definiteExplainEdited.json",
-        "definite-explain-operation.definiteExplainOperation.json",
-        "definite-rank-operation.definiteRankOperation.json",
-        "index.broadTruncated.json",
-        "index.crsHierarchicalPurpose.json",
-        "index.definiteExplainEdited.json",
-        "index.definiteExplainOperation.json",
-        "index.definiteRankOperation.json",
-        "index.methodBound.json",
-        "index.methodUnbound.json",
-        "index.twoPartAmbiguous.json",
-        "method-bound.methodBound.json",
-        "method-unbound.methodUnbound.json",
-        "served-options.servedAid.json",
-        "served-options.servedAidSector.json",
-        "served-options.servedDebt.json",
-        "served-options.servedMulti.json",
-        "two-part-ambiguous.twoPartAmbiguous.json",
-        "unit-conversion.unitAid.json",
-        "unit-conversion.unitAidEuroConstant.json",
-        "unit-conversion.unitAidLoans.json",
-        "unit-conversion.unitDebt.json"
-      ],
-      "equal": 8,
-      "not_evidenced": 8
-    }
-  }
+  "unrecorded": 4
 }

@@ -26,6 +26,62 @@
           "relation": "measure",
           "rows": 13611,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_7c8a3bcf9c627393f5b9c2177d96174f",
+            "set": {
+              "unit": {
+                "currency": "KES",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Kenyan shillings",
+          "params": {
+            "unit": {
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_7c8a3bcf9c627393f5b9c2177d96174f",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "KES",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Kenyan shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,
@@ -38,6 +94,7 @@
       ],
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "places": 75,
         "rows": 15640,
         "rows_exact": true,
@@ -48,6 +105,12 @@
         "href": "/v2/datasets/spec_7c8a3bcf9c627393f5b9c2177d96174f",
         "id": "spec_7c8a3bcf9c627393f5b9c2177d96174f"
       },
+      "entity_axes": [
+        {
+          "members": 86,
+          "role": "provider"
+        }
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -56,12 +119,54 @@
       "members": {
         "count": 1106,
         "digest": "a7115fa9b30afef48979db31549005a0cd84c73758f339a615ef3ff98aa37930",
-        "exact": true
+        "exact": true,
+        "served": 1106
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "86 donors",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "served"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsPurpose",
           "distinct": 217,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -77,6 +182,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 10,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -92,6 +198,7 @@
         {
           "axis": "crsCooperationModality",
           "distinct": 17,
+          "summable": true,
           "unstated": 5,
           "values": [
             {
@@ -106,12 +213,13 @@
         }
       ],
       "question": "ODA",
-      "sentence": "Gross ODA disbursements to Kenya from 86 donors, 2015 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross ODA disbursements to Kenya from 86 donors, 2015 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every donor.",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
-          "origin": "asked",
+          "node": "amount",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross ODA disbursements"
         },
@@ -201,6 +309,10 @@
         },
         {
           "code": "observations_series_truncated",
+          "dataset": {
+            "href": "/v2/datasets/spec_7c8a3bcf9c627393f5b9c2177d96174f",
+            "id": "spec_7c8a3bcf9c627393f5b9c2177d96174f"
+          },
           "detail": "showing 20 of 4270 confirmed series (a stable, identity-ordered selection, not ranked by value); the rest are not shown.",
           "params": {
             "shown": 20,

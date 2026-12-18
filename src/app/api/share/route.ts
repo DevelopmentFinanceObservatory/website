@@ -10,15 +10,28 @@ import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { logAccount } from '@/lib/proxy/requestLog';
 import { track, userWho } from '@/lib/events/track';
-import { createSearchShare } from '@/lib/search/searchShare';
+import { createSearchShare, createSearchVersionShare } from '@/lib/search/searchShare';
 import { readSearchShareRequest } from '@/lib/search/searchShareRequest';
+import { searchV2Enabled } from '@/lib/search/searchV2Setting';
+import { isVersionShareBody, readVersionShareRequest } from '@/lib/search/versionShare';
 
 // POST /api/share { kind: 'search', mode, query, parts } → { id }
 // A search result's link: dataset references only, no numbers. The search
 // page is public, so an account is optional here. A signed-in sharer's
 // write token is kept. A guest's share stays as made.
+// A v2 answer's share (`identity_version: 2`, versionShare.ts) names each
+// part's dataset and the `cv_` its chart was drawn from, and is taken only
+// while V2_SEARCH_ENABLED is on. dfo-apis composes its payload from them.
 const shareSearch = async (body: unknown, headers: Headers) => {
-    const request = readSearchShareRequest(body);
+    const versioned = isVersionShareBody(body);
+
+    if (versioned && !searchV2Enabled()) {
+        return requestInvalidProblem('The v2 search is not open on this site.');
+    }
+
+    const v1 = versioned ? null : readSearchShareRequest(body);
+    const v2 = versioned ? readVersionShareRequest(body) : null;
+    const request = v1 ?? v2;
 
     if (!request) {
         return requestInvalidProblem('The request is not a search share.');
@@ -29,25 +42,31 @@ const shareSearch = async (body: unknown, headers: Headers) => {
     let created: { id: string };
 
     try {
-        created = await createSearchShare(
-            headers,
-            user?.id ?? null,
-            request.mode,
-            request.query,
-            request.parts,
-        );
+        created = v2
+            ? await createSearchVersionShare(headers, user?.id ?? null, v2)
+            : await createSearchShare(
+                  headers,
+                  user?.id ?? null,
+                  request.mode,
+                  request.query,
+                  v1!.parts,
+              );
     } catch (error) {
         if (error instanceof SharesError) {
             return sharesRefusal(error);
         }
 
-        // The platform refused the register/mint — say which, don't store a
-        // link that can't open. The log names the datasets and the cause.
+        // The platform refused the register/mint, or a v2 share's route 8
+        // read — say which, don't store a link that can't open. The log
+        // names the datasets and the cause.
         const { message, cause } = error as Error;
+        const code = (error as { code?: unknown }).code;
 
         console.error('share: search share capture failed', {
             mode: request.mode,
-            specIds: request.parts.map((part) => part.specId),
+            specIds: v2
+                ? v2.parts.map((part) => part.dataset)
+                : v1!.parts.map((part) => part.specId),
             error: message,
             cause: cause instanceof Error ? cause.message : undefined,
         });
@@ -57,8 +76,13 @@ const shareSearch = async (body: unknown, headers: Headers) => {
             code: 'platform_refused',
             detail: 'The data platform could not capture this result.',
             retryable: false,
-            // The platform's own code, which the share box words for the viewer.
-            extra: { platform_code: message },
+            // The platform's own code, which the share box words for the
+            // viewer: `platform_code` on the v1 page, `upstream_code` on the v2
+            // page, which reads it from every share refusal.
+            extra: {
+                platform_code: typeof code === 'string' ? code : message,
+                upstream_code: typeof code === 'string' ? code : message,
+            },
         });
     }
 

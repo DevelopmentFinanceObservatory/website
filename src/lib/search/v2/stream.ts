@@ -23,6 +23,7 @@
 
 import {
     DEFAULT_STALL_TIMEOUT_MS,
+    FrameTooLongError,
     makeSseParser,
     readOrStall,
     SEARCH_BASE,
@@ -209,7 +210,14 @@ export type ReadAnswerStreamOptions = {
     stallTimeoutMs?: number;
 };
 
-/** Read an answer stream's body until `result` or `error`; see the module comment. */
+/** The most characters one event may hold before its closing blank line:
+ *  2 MiB, about fifty times the largest recorded answer (41 KB), so a
+ *  stream that never ends a frame cannot grow the page's memory for the
+ *  whole of the gateway's stream cap. */
+export const MAX_FRAME_CHARS = 2 * 1024 * 1024;
+
+/** Read an answer stream's body until `result` or `error`; see the module
+ *  comment. A frame past MAX_FRAME_CHARS fails as `unreadable`. */
 export const readAnswerStream = async (
     body: ReadableStream<Uint8Array>,
     { onEvent, stallTimeoutMs = DEFAULT_STALL_TIMEOUT_MS }: ReadAnswerStreamOptions = {},
@@ -253,37 +261,57 @@ export const readAnswerStream = async (
                 state,
             };
         }
-    });
+    }, MAX_FRAME_CHARS);
+    const feed = (text: string) => {
+        try {
+            parse(text);
+        } catch (error) {
+            if (!(error instanceof FrameTooLongError)) throw error;
+
+            settled.failure ??= new AnswerStreamError('unreadable', error.message, state, {
+                cause: error,
+            });
+        }
+    };
 
     const reader = body.getReader();
     const decoder = new TextDecoder();
+    // Whether the stream ran to its end; on any other way out the reader
+    // cancels the body, so the connection does not outlive the read.
+    let ended = false;
 
-    for (;;) {
-        const read = await readOrStall(reader, stallTimeoutMs);
+    try {
+        for (;;) {
+            const read = await readOrStall(reader, stallTimeoutMs);
 
-        if (read === 'stalled') {
+            if (read === 'stalled') {
+                throw new AnswerStreamError(
+                    'stalled',
+                    `The answer stream sent nothing for ${stallTimeoutMs} ms.`,
+                    state,
+                );
+            }
+
+            if (read.done) {
+                ended = true;
+                // A frame without its closing blank line is incomplete, and is
+                // dropped as the SSE format says.
+                feed(decoder.decode());
+                break;
+            }
+
+            feed(decoder.decode(read.value, { stream: true }));
+
+            if (settled.outcome || settled.failure) {
+                break;
+            }
+        }
+    } finally {
+        if (!ended) {
             await reader.cancel().catch(() => {});
-
-            throw new AnswerStreamError(
-                'stalled',
-                `The answer stream sent nothing for ${stallTimeoutMs} ms.`,
-                state,
-            );
         }
 
-        if (read.done) {
-            // A frame without its closing blank line is incomplete, and is
-            // dropped as the SSE format says.
-            parse(decoder.decode());
-            break;
-        }
-
-        parse(decoder.decode(read.value, { stream: true }));
-
-        if (settled.outcome || settled.failure) {
-            await reader.cancel().catch(() => {});
-            break;
-        }
+        reader.releaseLock();
     }
 
     if (settled.failure) {

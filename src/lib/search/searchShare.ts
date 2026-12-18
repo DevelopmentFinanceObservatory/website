@@ -1,10 +1,19 @@
-import { getShare, makeShare } from '@/lib/chat/shareStore';
+import { createOwnedShare } from '@/lib/chat/apisShares';
+import { getShare, makeShare, sharesBackendFor } from '@/lib/chat/shareStore';
+import { db } from '@/lib/db';
 import type { Assumption, DatasetIdentityEntry, EntityGroup, Operation } from '@/lib/search/types';
 import { searchApiBase } from '@/lib/searchApi';
 import { registerDefinitions } from './registerDefinitions.ts';
 import { searchShareOf, searchSharePayload, type Captured } from './searchSharePayload.ts';
-import type { SearchShareMode, SearchSharePart } from './searchShareRequest.ts';
+import { type SearchShareMode, type SearchSharePart } from './searchShareRequest.ts';
+import { datasetsFetch } from './datasetsFetch.ts';
 import { captureShareSnapshot } from './snapshot.ts';
+import {
+    createVersionShare,
+    endCallerOf,
+    versionShareDeps,
+    type VersionShareRequest,
+} from './versionShare.ts';
 import { versionsEnabled } from './versionsSetting.ts';
 
 /**
@@ -56,6 +65,13 @@ export type SearchShare = {
     query: string;
     createdAt: string;
     refs: SearchShareRef[];
+    // 2 for a v2 answer's share (versionShare.ts), whose refs name identity
+    // version 2 datasets; absent for a share the v1 page made.
+    identityVersion?: 2;
+    // A v2 answer's share only: the v1 snapshot form of the same versions
+    // (dfo-apis writes both), which the v1 page reads when
+    // V2_VERSIONS_ENABLED is off.
+    v1Refs?: SearchShareRef[];
 };
 
 // A capture runs inside a server request, so its poll gets a short
@@ -63,7 +79,6 @@ export type SearchShare = {
 // failure, and POST /api/share answers 502 `platform_refused` without
 // storing a link that cannot open.
 const CAPTURE_POLL_DEADLINE_MS = 50_000;
-
 const capture = (part: SearchSharePart) =>
     captureShareSnapshot({
         versions: versionsEnabled(),
@@ -107,6 +122,32 @@ export const createSearchShare = async (
             ordered.map((part) => ({ part, captured: capturedBySpec.get(part.specId) ?? null })),
         ),
     });
+};
+
+/**
+ * Stores a share of a v2 answer (versionShare.ts): one create on the shares
+ * door naming the answer, and on a `version_required` refusal, route 8 for
+ * each part without a version and the create once more. Both go as the end
+ * caller of `incoming` (endCallerOf).
+ */
+export const createSearchVersionShare = (
+    incoming: Headers,
+    userId: string | null,
+    request: VersionShareRequest,
+): Promise<{ id: string }> => {
+    const nameCaller = endCallerOf(incoming, userId);
+    const backend = { ...sharesBackendFor(incoming), nameCaller };
+
+    return createVersionShare(
+        request,
+        versionShareDeps({
+            base: searchApiBase(),
+            fetchImpl: datasetsFetch,
+            nameCaller,
+            deadlineMs: CAPTURE_POLL_DEADLINE_MS,
+            makeShare: (body) => createOwnedShare({ db, backend }, userId, body),
+        }),
+    );
 };
 
 /** A search share by id, or null for no share or a share of another kind. */

@@ -25,6 +25,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2020,
+        "kind": "exact",
         "rows": 1,
         "rows_exact": true,
         "series": 1,
@@ -41,8 +42,41 @@
       },
       "members": {
         "count": 1,
-        "exact": false
+        "exact": false,
+        "served": 1
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Kenya",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2020",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        }
+      ],
       "question": "population",
       "sentence": "Kenya's total population in 2020. World Development Indicators.",
       "status": "definite",
@@ -61,6 +95,7 @@
         },
         {
           "kind": "measure",
+          "node": "count",
           "origin": "asked",
           "segment": "heading",
           "text": "total population"

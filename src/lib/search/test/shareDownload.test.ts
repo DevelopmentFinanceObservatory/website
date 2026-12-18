@@ -11,12 +11,14 @@ import {
     preparingDownloadPath,
     renderedFile,
     selectShareDownload,
+    serveLatestVersionDownload,
     serveLiveDownload,
     serveVersionDownload,
     shareDownloadLinks,
     shareDownloadText,
     sharedSnapshotFile,
     type ShareDownload,
+    shareDownloadReader,
 } from '../shareDownload.ts';
 
 const ref = (
@@ -511,6 +513,70 @@ const versionPath = ({
     return { calls, fetchImpl };
 };
 
+// The reader a download takes follows the format the share was stored in.
+// A v1 share's snapshot reads `/v2` by its digest only when it was captured
+// there and V2_VERSIONS_ENABLED is on; a v2 answer's share always reads `/v2`.
+// No V2_SEARCH_ENABLED reading takes part, since a stored share outlives it.
+const SNAPSHOT: ShareDownload = {
+    kind: 'snapshot',
+    specId: 'spec_a',
+    contentVersion: 'cv_1',
+    artifactDigest: 'sha256:aa',
+    path: '/api/datasets/spec_a/cv_1',
+};
+const LIVE: ShareDownload = {
+    kind: 'live',
+    specId: 'spec_a',
+    rendering: { format: 'csv', bundle: true },
+    path: '/api/datasets/spec_a?format=csv&bundle=true',
+};
+const V2_READ = { kind: 'version', specId: 'spec_a', version: 'cv_1', artifactDigest: 'sha256:aa' };
+
+for (const [name, identityVersion, target, versions, reader] of [
+    ['a v1 live part', undefined, LIVE, true, { kind: 'live' }],
+    ['a v1 capture, versions on', undefined, SNAPSHOT, true, { kind: 'snapshot' }],
+    [
+        'a /v2 capture of a v1 share, versions off',
+        undefined,
+        { ...SNAPSHOT, version: 'cv_1' },
+        false,
+        { kind: 'snapshot' },
+    ],
+    [
+        'a /v2 capture of a v1 share, versions on',
+        undefined,
+        { ...SNAPSHOT, version: 'cv_1' },
+        true,
+        V2_READ,
+    ],
+    [
+        'a v2 live part',
+        2,
+        LIVE,
+        false,
+        { kind: 'latest', specId: 'spec_a', rendering: LIVE.kind === 'live' && LIVE.rendering },
+    ],
+    ['a v2 snapshot, versions off', 2, { ...SNAPSHOT, version: 'cv_1' }, false, V2_READ],
+    [
+        'a v2 snapshot with no digest',
+        2,
+        { ...SNAPSHOT, version: 'cv_1', artifactDigest: null },
+        true,
+        { kind: 'refused', status: 404, message: 'This share stored no file of the dataset.' },
+    ],
+] as const) {
+    test(`shareDownloadReader: ${name}`, () => {
+        assert.deepEqual(
+            shareDownloadReader({
+                share: identityVersion ? { identityVersion } : {},
+                target: target as Exclude<ShareDownload, { kind: 'refused' }>,
+                versions,
+            }),
+            reader,
+        );
+    });
+}
+
 const serveVersion = (fetchImpl: typeof fetch) =>
     serveVersionDownload({
         base: 'https://api',
@@ -608,4 +674,89 @@ test('a /v2 version listing nothing under the digest answers 502, its pending fi
     const gone = await serveVersion(versionPath({ factsStatus: 410 }).fetchImpl);
 
     assert.equal(gone.kind === 'reply' && gone.status, 404);
+});
+
+// dfo-apis's route 8 for a live link with the v2 search on: `spec_old`
+// answers 308 to the identity version 2 dataset, whose version request
+// answers its facts, and route 11 answers 302 to storage.
+const latestPath = (files: Record<string, object>) => {
+    const calls: { url: string; method: string; redirect: RequestRedirect | undefined }[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit = {}) => {
+        calls.push({ url, method: init.method ?? 'GET', redirect: init.redirect });
+
+        if (url === 'https://api/v2/datasets/spec_old/versions') {
+            // fetch follows a 308 and keeps the POST; the facts name the new dataset.
+            return json(200, { id: V2_CV, dataset: V2_SPEC, files });
+        }
+
+        return new Response(null, { status: 302, headers: { location: STORAGE } });
+    }) as typeof fetch;
+
+    return { calls, fetchImpl };
+};
+
+test('with the v2 search on, a live link reads the latest version and answers its file 302 to storage', async () => {
+    const { calls, fetchImpl } = latestPath({
+        csv: { href: `${V2_VERSION}/data?format=csv` },
+        xlsx: { href: `${V2_VERSION}/data?format=xlsx` },
+        bundle: { href: `${V2_VERSION}/data?format=bundle` },
+    });
+
+    const answer = await serveLatestVersionDownload({
+        base: 'https://api',
+        specId: 'spec_old',
+        rendering: { format: 'xlsx', bundle: false },
+        gate: createWaitGate(MAX_UPSTREAM_WAITS),
+        fetchImpl,
+    });
+
+    assert.deepEqual(answer, { kind: 'redirect', status: 302, location: STORAGE });
+    assert.deepEqual(calls, [
+        { url: 'https://api/v2/datasets/spec_old/versions', method: 'POST', redirect: undefined },
+        { url: `https://api${V2_VERSION}/data?format=xlsx`, method: 'GET', redirect: 'manual' },
+    ]);
+});
+
+test('a live link whose dataset route 8 does not know answers 404', async () => {
+    const fetchImpl = (async () =>
+        json(404, { code: 'dataset_unknown', action: 'fix' })) as unknown as typeof fetch;
+    const answer = await serveLatestVersionDownload({
+        base: 'https://api',
+        specId: 'spec_gone',
+        rendering: { format: 'csv', bundle: true },
+        gate: createWaitGate(MAX_UPSTREAM_WAITS),
+        fetchImpl,
+    });
+
+    assert.equal(answer.kind === 'reply' && answer.status, 404);
+});
+
+test('a live v2 link past the waits cap answers 503 at once, and frees nothing it did not take', async () => {
+    const gate = createWaitGate(1);
+    const held = gate.tryEnter();
+    const { calls, fetchImpl } = latestPath({ csv: { href: `${V2_VERSION}/data?format=csv` } });
+
+    const answer = await serveLatestVersionDownload({
+        base: 'https://api',
+        specId: 'spec_old',
+        rendering: { format: 'csv', bundle: false },
+        gate,
+        fetchImpl,
+    });
+
+    assert.equal(answer.kind === 'reply' && answer.status, 503);
+    assert.deepEqual(calls, []);
+    assert.equal(gate.tryEnter(), null);
+
+    held?.();
+    const again = await serveLatestVersionDownload({
+        base: 'https://api',
+        specId: 'spec_old',
+        rendering: { format: 'csv', bundle: false },
+        gate,
+        fetchImpl,
+    });
+
+    assert.equal(again.kind, 'redirect');
+    assert.ok(gate.tryEnter(), 'the read released its slot');
 });

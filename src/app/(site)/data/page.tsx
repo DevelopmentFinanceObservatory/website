@@ -5,6 +5,8 @@ import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
 import { getSession } from '@/lib/auth/session';
 import { dataPageMetadata } from '@/lib/crawl';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
+import { getSearchShare } from '@/lib/search/searchShare';
+import { linkFormatOf, searchPageFor } from '@/lib/search/searchPage';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { studioSeedEnabled } from '@/lib/search/studioSeedSetting';
 import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
@@ -29,19 +31,43 @@ export const generateMetadata = async ({ searchParams }: DataPageProps): Promise
 // read tells DataSearch whether a move to Studio spends a guest prompt, and
 // a read that fails renders the page for a guest. V2_SEARCH_ENABLED
 // (searchV2Enabled) renders the v2 answer's container in DataSearch's place,
-// except for the links only DataSearch opens: a share (`share`), a version
-// link (`spec`, with `v`) and an edited search's permalink (`s`).
-const V1_LINK_PARAMS = ['share', 'spec', 's'];
+// except for a stored link, which opens on the page for the format it was
+// stored in (searchPageFor): a share is read here for its format, and a read
+// that fails leaves the choice to the switch.
+const shareFormatOf = async (id: string | undefined): Promise<1 | 2 | null> => {
+    if (!id) {
+        return null;
+    }
+
+    const share = await getSearchShare(id).catch(() => null);
+
+    return share ? (share.identityVersion ?? 1) : null;
+};
 
 const DataPage = async ({ searchParams }: DataPageProps) => {
-    const [catalogue, guest, params] = await Promise.all([
+    const params = await searchParams;
+    const shareId = typeof params['share'] === 'string' ? params['share'] : undefined;
+    const [catalogue, guest, shareFormat] = await Promise.all([
         loadSearchCatalogue(),
         visitorIsGuest(getSession),
-        searchParams,
+        shareFormatOf(shareId),
     ]);
 
-    const v1Link = V1_LINK_PARAMS.some((name) => params[name] !== undefined);
-    const Search = searchV2Enabled() && !v1Link ? DataSearchV2 : DataSearch;
+    const page = searchPageFor({
+        searchV2: searchV2Enabled(),
+        versions: versionsEnabled(),
+        permalink: typeof params['s'] === 'string' && params['s'] !== '',
+        shareFormat,
+        linkFormat: linkFormatOf({
+            get: (name) => {
+                const value = params[name];
+
+                return typeof value === 'string' ? value : (value?.[0] ?? null);
+            },
+            has: (name) => params[name] !== undefined,
+        }),
+    });
+    const Search = page === 'v2' ? DataSearchV2 : DataSearch;
 
     return (
         <main>
