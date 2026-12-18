@@ -174,6 +174,8 @@ test('native shares reject omitted cards, overrides and unrepresentable page tex
         payload: { widgets },
     };
     const invalid = [
+        { ...base, cards: Array(25).fill(base.cards[0]) },
+        { ...base, kind: 'card' as const, cards: [...base.cards, ...base.cards] },
         { ...base, title: 'x'.repeat(121) },
         { ...base, title: 'Header\ncontinued' },
         { ...base, title: 'Header 《marked》' },

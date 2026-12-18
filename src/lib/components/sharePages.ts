@@ -56,6 +56,7 @@ export const componentPageDraft = ({
     if (
         (kind !== 'canvas' && kind !== 'card') ||
         !nativeCards(cards) ||
+        cards.length > (kind === 'card' ? 1 : 24) ||
         !pageTextFits(title, 120)
     ) {
         return null;
