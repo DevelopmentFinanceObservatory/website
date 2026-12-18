@@ -550,7 +550,8 @@ test('/v2: the gateway passes exactly this header table', async () => {
     );
 
     fresh('true');
-    upstreamHeaders = V2_HEADER_TABLE.down;
+    // A cacheable reply also varies by credentials. Isolate the header pass-through here.
+    upstreamHeaders = { ...V2_HEADER_TABLE.down, 'cache-control': 'no-store' };
 
     const response = await call('/datasets/spec_a/versions', V2_HEADER_TABLE.up);
 
