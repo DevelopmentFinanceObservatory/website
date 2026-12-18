@@ -12,16 +12,22 @@ import {
  * that does not finish is kept in a signed cookie holding the pair of user
  * and guest, and is tried again when that user reads their session. Each pair
  * has a cookie of its own, named after the guest, so responses that cross
- * cannot overwrite another pair.
+ * cannot overwrite another pair. A pair is kept until its move finishes, its
+ * cookie expires, or MAX_PENDING newer pairs hold the browser's cookies.
  */
 const MOVE_COOKIE_PREFIX = 'dfo_guest_move_';
 const MOVE_COOKIE = /^dfo_guest_move_(guest_[a-z2-7]{26})$/;
 // A session read waits on the moves, so each gets one short attempt.
 const SESSION_READ = { attempts: 1, timeoutMs: 2_000 };
-// The API refuses the pair for good: the account or the guest is inactive.
-const PERMANENT = new Set([403, 404, 410]);
+// Each cookie is about 200 bytes, and Node refuses a request whose headers
+// pass 16 KB.
+const MAX_PENDING = 20;
+// The API's codes that end a move early. Empty, because a status cannot tell
+// a guest who can never move from a fault on the service's side: 403 also
+// answers a missing grant, and 404 a route that is not mounted.
+const PERMANENT_CODES: ReadonlySet<string> = new Set();
 
-type Move = { user: string; guest: string };
+type Move = { user: string; guest: string; expires: number };
 
 type CookieOptions = {
     httpOnly: boolean;
@@ -61,7 +67,7 @@ const moveOf = (signed: string | false | null | undefined, guest: string): Move 
             subject === guest &&
             typeof expires === 'number' &&
             expires > Date.now()
-            ? { user, guest }
+            ? { user, guest, expires }
             : null;
     } catch {
         return null;
@@ -89,24 +95,19 @@ export const settleGuestMoves = async (
         secure: new URL(request.url).protocol === 'https:' || process.env.NODE_ENV === 'production',
         path: '/',
     };
-    const keep = ({ guest }: Move) =>
-        ctx.setSignedCookie(
-            `${MOVE_COOKIE_PREFIX}${guest}`,
-            JSON.stringify([user, guest, Date.now() + GUEST_MAX_AGE * 1000]),
-            ctx.context.secret,
-            { ...options, maxAge: GUEST_MAX_AGE },
-        );
     const forget = (name: string) => ctx.setCookie(name, '', { ...options, maxAge: 0 });
 
-    const kept: Move[] = [];
+    // A cookie that does not verify counts as the oldest towards the bound.
+    const pending: { name: string; expires: number; move: Move | null }[] = [];
 
     for (const name of names) {
         const guest = MOVE_COOKIE.exec(name)?.[1];
-        const move = guest
-            ? moveOf(await ctx.getSignedCookie(name, ctx.context.secret), guest)
-            : null;
 
-        if (move) kept.push(move);
+        if (guest) {
+            const move = moveOf(await ctx.getSignedCookie(name, ctx.context.secret), guest);
+
+            pending.push({ name, expires: move?.expires ?? 0, move });
+        }
     }
 
     let current: Move | null = null;
@@ -115,40 +116,70 @@ export const settleGuestMoves = async (
         const guest = guestSubject(headers);
 
         // A guest already paired belongs to the user it was paired with.
-        if (guest && !kept.some((move) => move.guest === guest)) current = { user, guest };
+        if (guest && !pending.some(({ move }) => move?.guest === guest)) {
+            current = { user, guest, expires: Date.now() + GUEST_MAX_AGE * 1000 };
+        }
 
         forget(GUEST_COOKIE);
     }
 
-    if (!componentAccountsEnabled()) {
-        if (current) await keep(current);
+    const own = pending.flatMap(({ move }) => (move?.user === user ? [move] : []));
+    const ended = new Set<string>();
 
-        return;
+    if (componentAccountsEnabled()) {
+        await Promise.all(
+            [...(current ? [current] : []), ...own].map(async ({ guest }) => {
+                try {
+                    await syncComponentAccount(
+                        { kind: 'move-guest', userId: user, guest },
+                        signIn ? {} : SESSION_READ,
+                    );
+                    ended.add(guest);
+                } catch (error) {
+                    const { status, code } =
+                        error instanceof ComponentAccountError
+                            ? error
+                            : { status: undefined, code: undefined };
+                    const dropped = code !== undefined && PERMANENT_CODES.has(code);
+
+                    console.warn('auth: a guest component move did not finish', {
+                        status,
+                        code,
+                        dropped,
+                    });
+
+                    if (dropped) ended.add(guest);
+                }
+            }),
+        );
     }
 
-    const own = kept.filter((move) => move.user === user);
+    const isEnded = (move: Move | null) => move !== null && ended.has(move.guest);
 
-    await Promise.all(
-        [...own, ...(current ? [current] : [])].map(async (move) => {
-            try {
-                await syncComponentAccount(
-                    { kind: 'move-guest', userId: user, guest: move.guest },
-                    signIn ? {} : SESSION_READ,
-                );
-            } catch (error) {
-                const status = error instanceof ComponentAccountError ? error.status : undefined;
-                const dropped = status !== undefined && PERMANENT.has(status);
+    for (const { name, move } of pending) {
+        if (isEnded(move)) forget(name);
+    }
 
-                console.warn('auth: a guest component move did not finish', { status, dropped });
+    const kept = pending.filter(({ move }) => !isEnded(move));
 
-                if (!dropped) {
-                    if (move === current) await keep(move);
+    if (current && !isEnded(current)) {
+        const name = `${MOVE_COOKIE_PREFIX}${current.guest}`;
 
-                    return;
-                }
-            }
+        await ctx.setSignedCookie(
+            name,
+            JSON.stringify([current.user, current.guest, current.expires]),
+            ctx.context.secret,
+            { ...options, maxAge: GUEST_MAX_AGE },
+        );
+        kept.unshift({ name, expires: current.expires, move: current });
+    }
 
-            if (move !== current) forget(`${MOVE_COOKIE_PREFIX}${move.guest}`);
-        }),
-    );
+    const surplus = kept.toSorted((a, b) => b.expires - a.expires).slice(MAX_PENDING);
+
+    if (surplus.length > 0) {
+        console.warn('auth: the oldest pending guest moves were dropped', {
+            count: surplus.length,
+        });
+        surplus.forEach(({ name }) => forget(name));
+    }
 };

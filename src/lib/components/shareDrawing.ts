@@ -4,7 +4,14 @@ import { COMPONENT_ID } from './paths.ts';
 const positive = (value: string | null): number | undefined =>
     value && /^[1-9][0-9]{0,9}$/.test(value) ? Number(value) : undefined;
 
-export const readLiveSharedDrawing = async (
+/**
+ * The drawing a slot-only link names: the one slot `slot` of the published
+ * page `id` shows. A live slot gives its current drawing and a frozen slot the
+ * drawing saved in it, so a link published while the page was live keeps
+ * answering after the owner freezes the page. Null for a note, an unavailable
+ * item and a slot the page does not have.
+ */
+export const readSlotDrawing = async (
     backend: ComponentBackend,
     id: string,
     query: URLSearchParams,
@@ -20,8 +27,7 @@ export const readLiveSharedDrawing = async (
 
     const card = page.items[slot - 1];
 
-    // A frozen slot includes its drawing without a current served-since time.
-    return card && typeof card !== 'string' && card.published && card.since ? card : null;
+    return card && typeof card !== 'string' && card.published && card.kind !== 'note' ? card : null;
 };
 
 export const readSharedDrawing = async (

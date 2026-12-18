@@ -59,7 +59,7 @@ function withdrawn(request: Request, page: boolean): Response {
 export async function legacyShareReadPolicy(
     backend: SharesBackend,
     request: Request,
-    url: Pick<URL, 'pathname' | 'search'>,
+    url: Pick<URL, 'href' | 'pathname' | 'search'>,
     redirects: boolean,
 ): Promise<Response | null> {
     const pathname = url.pathname.replace(/\/$/, '');
@@ -75,10 +75,16 @@ export async function legacyShareReadPolicy(
                 request.method,
             );
 
+            // Next parses a proxy's Location without a base, then sends it as a
+            // path when its host is the request URL's own. The browser keeps
+            // the host it asked, and no request header can name another.
             return location
                 ? new Response(null, {
                       status: 308,
-                      headers: { Location: location, 'Cache-Control': 'private, no-store' },
+                      headers: {
+                          Location: new URL(location, url.href).href,
+                          'Cache-Control': 'private, no-store',
+                      },
                   })
                 : null;
         }

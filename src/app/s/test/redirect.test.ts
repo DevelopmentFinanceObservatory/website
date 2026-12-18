@@ -117,7 +117,11 @@ test('issued share and embed URLs redirect only to readable equivalent component
     ]) {
         const response = await call(`/${surface}/${SHARE}`, method);
         assert.equal(response.status, 308);
-        assert.equal(response.headers.get('location'), `/${surface}/${PAGE}`);
+        // Next refuses a relative Location from the proxy.
+        assert.equal(
+            response.headers.get('location'),
+            `https://developmentfinance.org/${surface}/${PAGE}`,
+        );
         assert.equal(response.headers.has('set-cookie'), false);
     }
 

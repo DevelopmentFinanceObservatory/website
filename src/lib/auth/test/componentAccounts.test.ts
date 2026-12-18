@@ -52,11 +52,14 @@ test('deletion targets the same authenticated account and surfaces a permanent r
                     assert.deepEqual(JSON.parse(String(init?.body)), { user });
                     assert.equal(init?.method, 'POST');
 
-                    return new Response(null, { status: 403 });
+                    return Response.json({ code: 'forbidden' }, { status: 403 });
                 },
             },
         ),
-        (error) => error instanceof ComponentAccountError && error.status === 403,
+        (error) =>
+            error instanceof ComponentAccountError &&
+            error.status === 403 &&
+            error.code === 'forbidden',
     );
 
     assert.equal(calls, 1);

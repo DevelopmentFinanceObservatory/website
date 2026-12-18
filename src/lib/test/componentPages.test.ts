@@ -474,7 +474,7 @@ test('alias and component probes can preserve withdrawal as a terminal refusal',
     });
 });
 
-test('a live CSV link follows page replacements and refuses empty, hidden, and frozen slots', async () => {
+test('a slot-only CSV link follows freezes and replacements, and refuses empty and hidden slots and notes', async () => {
     const other = 'comp_00000000000000000000000003';
     const live = {
         ...PAYLOAD,
@@ -512,12 +512,25 @@ test('a live CSV link follows page replacements and refuses empty, hidden, and f
     assert.equal(next.headers.get('cache-control'), 'no-store');
     assert.equal(await next.text(), 'value\r\n5\r\n');
 
+    // A frozen slot carries its saved drawing with no served-since time.
+    const saved = (card: typeof live, value: number) => ({
+        ...card,
+        drawn_on: { version: 'cv_a' },
+        payload: { rows: [{ value }] },
+    });
+
+    body = { ...PAYLOAD, revision: 3, items: [saved(replaced, 5)] };
+    assert.equal(await (await read()).text(), 'value\r\n5\r\n');
+    body = { ...PAYLOAD, revision: 4, items: [saved(live, 7)] };
+    assert.equal(await (await read()).text(), 'value\r\n7\r\n');
+
     for (const hidden of [
         { ...body, published: false },
         { ...body, items: [] },
         { ...body, items: [other] },
         { ...body, items: [{ ...replaced, published: false }] },
-        { ...body, items: [{ ...replaced, drawn_on: { version: 'cv_a' } }] },
+        { ...body, items: [{ ...replaced, kind: 'note', text: 'Context' }] },
+        { ...body, items: [{ ...replaced, payload: undefined }] },
     ]) {
         body = hidden;
         assert.equal((await read()).status, 404);

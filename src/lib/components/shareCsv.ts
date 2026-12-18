@@ -1,7 +1,7 @@
 import { toCsv } from '../graphExplorer/sheet.ts';
 import { missingProblem, problem } from '../proxy/problem.ts';
 import { ComponentError, type ComponentBackend } from './client.ts';
-import { readLiveSharedDrawing, readSharedDrawing } from './shareDrawing.ts';
+import { readSharedDrawing, readSlotDrawing } from './shareDrawing.ts';
 
 const cell = (value: unknown): string => {
     if (value === undefined || value === null) return '';
@@ -34,7 +34,7 @@ export const componentShareCsv = async (
     try {
         const card =
             query.size === 1 && query.has('slot')
-                ? await readLiveSharedDrawing(backend, id, query)
+                ? await readSlotDrawing(backend, id, query)
                 : await readSharedDrawing(backend, id, query);
 
         if (!card || !card.rows.some((row) => Object.keys(row).length)) return missing();

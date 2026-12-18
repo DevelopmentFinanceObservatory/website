@@ -1,51 +1,85 @@
 /**
- * Guest moves on a real Better Auth with an in-memory database and one
- * browser's cookies, against a stubbed dfo-apis: whose account each guest's
- * pages reach when a move fails and several people share the browser.
+ * Guest moves through the site's own Better Auth settings (../auth.ts), its
+ * hook included, on an in-memory database and one browser's cookies, against
+ * a stubbed dfo-apis: whose account each guest's pages reach when a move
+ * fails and several people share the browser.
  */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
 
 import { betterAuth } from 'better-auth';
 import { memoryAdapter } from 'better-auth/adapters/memory';
-import { createAuthMiddleware } from 'better-auth/api';
 
 const BASE = 'http://localhost:3000';
 const APIS = 'http://apis.test';
 
-process.env.CALLER_HMAC_KEY = 'test-hmac-key';
-process.env.SEARCH_API_BASE = APIS;
-// The account operations take the workload's own identity, which only a
-// Cloud Run service has.
-process.env.K_SERVICE = 'site';
-process.env.V2_COMPONENT_ACCOUNTS_ENABLED = 'true';
+Object.assign(process.env, {
+    CALLER_HMAC_KEY: 'test-hmac-key',
+    SEARCH_API_BASE: APIS,
+    // The account operations take the workload's own identity, which only a
+    // Cloud Run service has.
+    K_SERVICE: 'site',
+    V2_COMPONENT_ACCOUNTS_ENABLED: 'true',
+    BETTER_AUTH_URL: BASE,
+    BETTER_AUTH_SECRET: 'a-test-secret-long-enough-for-better-auth',
+    GITHUB_CLIENT_ID: 'test-client',
+    GITHUB_CLIENT_SECRET: 'test-client-secret',
+    AUTH_EMAIL_FROM: 'studio@site.test',
+    SMTP_HOST: 'smtp.test',
+    TURNSTILE_SITE_KEY: 'test-site-key',
+    TURNSTILE_SECRET_KEY: 'test-turnstile-secret',
+});
 
-const { settleGuestMoves } = await import('../guestMoves.ts');
+// What ../auth.ts sends and counts outside its own database.
+const outside = { mail: [] as { subject: string }[], events: [] as unknown[][] };
+
+Object.assign(globalThis, { outside });
+
+const STANDINS: Record<string, string> = {
+    '@/lib/mail/send': 'export const sendMail = async (mail) => { outside.mail.push(mail); };',
+    '@/lib/auth/codeLimit': 'export const takeCodeAllowance = async () => ({ ok: true });',
+    '@/lib/events/track':
+        'export const track = async (...event) => { outside.events.push(event); }; export const userWho = () => ({});',
+};
+
+registerHooks({
+    resolve(specifier, context, nextResolve) {
+        const standin = STANDINS[specifier];
+
+        return standin
+            ? {
+                  url: `data:text/javascript,${encodeURIComponent(standin)}`,
+                  shortCircuit: true,
+              }
+            : nextResolve(specifier, context);
+    },
+});
+
+const { auth: site } = await import('../auth.ts');
 const { GUEST_COOKIE, guestSubject, issueGuestCookie } = await import('../../tokens/guest.ts');
 
 const idToken = `h.${btoa(JSON.stringify({ exp: 4_000_000_000 }))}.s`;
 
+type SignInPath = 'email' | 'github';
+
 const setup = (t: TestContext) => {
     t.mock.method(console, 'warn', () => {});
+    outside.events.length = 0;
 
+    const tables = {
+        user: [] as { id: string; email: string }[],
+        session: [],
+        account: [],
+        verification: [],
+        apikey: [],
+    };
     const auth = betterAuth({
-        baseURL: BASE,
-        secret: 'a-test-secret-long-enough-for-better-auth',
-        database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
-        emailAndPassword: { enabled: true },
+        ...site.options,
+        database: memoryAdapter(tables),
         rateLimit: { enabled: false },
-        hooks: {
-            after: createAuthMiddleware(async (ctx) => {
-                const signIn = ctx.path.startsWith('/sign-') ? ctx.context.newSession : null;
-                const user =
-                    signIn?.user ??
-                    (ctx.path === '/get-session' ? ctx.context.session?.user : null);
-
-                if (user) await settleGuestMoves(ctx, { user: user.id, signIn: signIn !== null });
-            }),
-        },
     });
 
     // The API's answer to a move, the moves it was asked for, and the
@@ -55,11 +89,28 @@ const setup = (t: TestContext) => {
         asked: [] as string[],
         owners: new Map<string, string>(),
     };
+    // Who GitHub says is signing in.
+    let email = '';
 
     t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
         const url = new URL(input);
 
-        if (url.origin !== APIS) return new Response(idToken);
+        switch (url.host) {
+            case 'challenges.cloudflare.com':
+                return Response.json({ success: true });
+            case 'github.com':
+                return Response.json({ access_token: 'test-access', token_type: 'bearer' });
+            case 'api.github.com':
+                return Response.json(
+                    url.pathname === '/user/emails'
+                        ? [{ email, primary: true, verified: true }]
+                        : { id: email, login: email, name: email, email },
+                );
+            case 'apis.test':
+                break;
+            default:
+                return new Response(idToken);
+        }
 
         assert.equal(url.pathname, '/internal/components/move-guest');
 
@@ -68,24 +119,26 @@ const setup = (t: TestContext) => {
         api.asked.push(guest);
         if (api.status === 200 && !api.owners.has(guest)) api.owners.set(guest, user);
 
-        return new Response(null, { status: api.status });
+        return Response.json({ code: 'forbidden' }, { status: api.status });
     });
 
     const jar = new Map<string, string>();
-    const call = async (path: string, body?: object) => {
+    const call = async (path: string, body?: object, status = 200) => {
         const response = await auth.handler(
             new Request(`${BASE}/api/auth${path}`, {
                 method: body ? 'POST' : 'GET',
                 headers: {
                     origin: BASE,
                     'content-type': 'application/json',
+                    'x-captcha-response': 'test-captcha',
+                    'x-dfo-client-ip': '203.0.113.7',
                     cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; '),
                 },
                 body: body && JSON.stringify(body),
             }),
         );
 
-        assert.equal(response.status, 200, path);
+        assert.equal(response.status, status, path);
 
         for (const line of response.headers.getSetCookie()) {
             const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
@@ -94,25 +147,33 @@ const setup = (t: TestContext) => {
             else jar.set(name!, value!);
         }
 
-        return response.json();
+        return status === 200 ? response.json() : null;
     };
 
     return {
         api,
         jar,
         /** Signs a person up, or in when they have an account, and answers their id. */
-        signIn: async (name: string): Promise<string> => {
-            const credentials = { email: `${name}@one.test`, password: 'a-long-password' };
-            const known = people.has(name);
+        signIn: async (name: string, path: SignInPath = 'email'): Promise<string> => {
+            email = `${name}@one.test`;
 
-            people.add(name);
+            if (path === 'email') {
+                await call('/email-otp/send-verification-otp', { email, type: 'sign-in' });
+                const otp = outside.mail.at(-1)!.subject.slice(0, 6);
 
-            return (
-                await call(known ? '/sign-in/email' : '/sign-up/email', {
-                    ...credentials,
-                    ...(known ? {} : { name }),
-                })
-            ).user.id;
+                await call('/sign-in/email-otp', { email, otp });
+            } else {
+                const { url } = await call('/sign-in/social', { provider: path });
+                const state = new URL(url).searchParams.get('state')!;
+
+                await call(
+                    `/callback/${path}?${new URLSearchParams({ code: 'c', state })}`,
+                    undefined,
+                    302,
+                );
+            }
+
+            return tables.user.find((user) => user.email === email)!.id;
         },
         signOut: () => call('/sign-out', {}),
         readSession: () => call('/get-session'),
@@ -127,12 +188,23 @@ const setup = (t: TestContext) => {
     };
 };
 
-const people = new Set<string>();
-
-test.beforeEach(() => people.clear());
-
 const pendingCookies = (jar: Map<string, string>) =>
     [...jar.keys()].filter((name) => name.startsWith('dfo_guest_move'));
+
+for (const path of ['email', 'github'] as const) {
+    test(`a sign-in through ${path} moves the guest and clears its cookie`, async (t) => {
+        const { api, jar, guest, signIn } = setup(t);
+        const subject = guest();
+        const user = await signIn('u', path);
+
+        assert.deepEqual([...api.owners], [[subject, user]]);
+        assert.deepEqual([...jar.keys()], ['better-auth.session_token']);
+        assert.deepEqual(
+            outside.events.map(([name, props]) => [name, props]),
+            [['auth.signin', { provider: path }]],
+        );
+    });
+}
 
 test('a later guest never reaches the next person after an earlier move failed', async (t) => {
     const { api, jar, guest, signIn, signOut } = setup(t);
@@ -190,26 +262,48 @@ test("another person's sign-in keeps a pending move and moves only their own gue
     assert.deepEqual(pendingCookies(jar), []);
 });
 
-test('a session read makes one attempt, and a permanent refusal ends the move', async (t) => {
+test('a pending move outlasts every refusal, with one attempt a session read', async (t) => {
     const { api, jar, guest, signIn, readSession } = setup(t);
+    const subject = guest();
 
-    for (const [status, pending] of [
-        [403, 0],
-        [404, 0],
-        [410, 0],
-        [503, 1],
-    ] as const) {
-        guest();
-        api.status = 503;
-        await signIn(`u${status}`);
-        assert.equal(pendingCookies(jar).length, 1);
+    api.status = 403;
+    const user = await signIn('u');
 
+    for (const status of [400, 403, 404, 410, 503]) {
         api.status = status;
         api.asked.length = 0;
         await readSession();
-        assert.equal(api.asked.length, 1, String(status));
-        assert.equal(pendingCookies(jar).length, pending, String(status));
+        assert.deepEqual(api.asked, [subject], String(status));
+        assert.equal(pendingCookies(jar).length, 1, String(status));
     }
+
+    api.status = 200;
+    await readSession();
+    assert.deepEqual([...api.owners], [[subject, user]]);
+    assert.deepEqual(pendingCookies(jar), []);
+});
+
+test('a browser keeps the newest 20 pending moves, whoever they belong to', async (t) => {
+    const { api, jar, guest, signIn, signOut } = setup(t);
+    const start = Date.now();
+    const subjects: string[] = [];
+
+    t.mock.timers.enable({ apis: ['Date'], now: start });
+    // Refused at once, where a 503 is tried again after a wait.
+    api.status = 404;
+
+    for (let index = 0; index < 22; index++) {
+        t.mock.timers.setTime(start + index * 60_000);
+        subjects.push(guest());
+        await signIn(`u${index % 2}`);
+        await signOut();
+        assert.ok(pendingCookies(jar).length <= 20);
+    }
+
+    assert.deepEqual(
+        new Set(pendingCookies(jar)),
+        new Set(subjects.slice(2).map((subject) => `dfo_guest_move_${subject}`)),
+    );
 });
 
 test('a guest who signs in while account operations are off is moved once they are on', async (t) => {

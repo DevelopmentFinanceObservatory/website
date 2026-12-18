@@ -14,21 +14,10 @@ export const visitorTokensEnabled = (): boolean => process.env.V2_VISITOR_TOKENS
 const validKid = /^[!-~]{1,128}$/;
 const guestId = /^guest_[A-Za-z2-7]{26}$/;
 const addressId = /^ip:[0-9a-f]{32}$/;
+const INVALID_KEY = 'Visitor token signing requires a P-256 private JWK with a key id.';
 let signer: (Signer & { source: string }) | undefined;
 
-const signingKey = (): Signer => {
-    const source = process.env.DFO_TOKEN_SIGNING_KEY;
-    const issuer = process.env.DFO_TOKEN_ISSUER?.trim();
-    const audience = process.env.DFO_TOKEN_AUDIENCE?.trim() || 'api.developmentfinance.org';
-
-    if (!source || !issuer) {
-        throw new Error('Visitor token signing is unavailable.');
-    }
-
-    if (signer?.source === source && signer.issuer === issuer && signer.audience === audience) {
-        return signer;
-    }
-
+const parsedKey = (source: string): Pick<Signer, 'key' | 'kid'> => {
     const jwk: unknown = JSON.parse(source);
 
     if (
@@ -48,11 +37,38 @@ const signingKey = (): Signer => {
         !('d' in jwk) ||
         typeof jwk.d !== 'string'
     ) {
-        throw new Error('Visitor token signing requires a P-256 private JWK with a key id.');
+        throw new Error(INVALID_KEY);
     }
 
     const { kid, kty, crv, x, y, d } = jwk;
-    const key = createPrivateKey({ key: { kty, crv, x, y, d }, format: 'jwk' });
+
+    return { key: createPrivateKey({ key: { kty, crv, x, y, d }, format: 'jwk' }), kid };
+};
+
+/** The key read from `source`. A parse error quotes the text around the
+ *  fault, so every failure throws one fixed message and no `cause`. */
+const readKey = (source: string): Pick<Signer, 'key' | 'kid'> => {
+    try {
+        return parsedKey(source);
+    } catch {
+        throw new Error(INVALID_KEY);
+    }
+};
+
+const signingKey = (): Signer => {
+    const source = process.env.DFO_TOKEN_SIGNING_KEY;
+    const issuer = process.env.DFO_TOKEN_ISSUER?.trim();
+    const audience = process.env.DFO_TOKEN_AUDIENCE?.trim() || 'api.developmentfinance.org';
+
+    if (!source || !issuer) {
+        throw new Error('Visitor token signing is unavailable.');
+    }
+
+    if (signer?.source === source && signer.issuer === issuer && signer.audience === audience) {
+        return signer;
+    }
+
+    const { key, kid } = readKey(source);
 
     signer = { source, key, kid, issuer, audience };
 

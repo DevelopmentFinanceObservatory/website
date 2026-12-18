@@ -1,3 +1,4 @@
+import { asRecord } from '../asRecord.ts';
 import { apisServiceFetch, type Fetch } from '../apisAuth.ts';
 import { searchApiBase } from '../searchApi.ts';
 import { userSubject } from '../tokens/subject.ts';
@@ -11,11 +12,14 @@ export const componentAccountsEnabled = (): boolean =>
 
 export class ComponentAccountError extends Error {
     readonly status: number | undefined;
+    /** The `code` of the API's problem document, when it sent one. */
+    readonly code: string | undefined;
 
-    constructor(status: number | undefined) {
+    constructor(status: number | undefined, code?: string) {
         super('The component account operation did not complete');
         this.name = 'ComponentAccountError';
         this.status = status;
+        this.code = code;
     }
 }
 
@@ -25,6 +29,12 @@ type SyncOptions = {
     attempts?: number;
     /** How long one attempt may take. */
     timeoutMs?: number;
+};
+
+const codeOf = async (response: Response | undefined): Promise<string | undefined> => {
+    const code = asRecord(await response?.json().catch(() => null))?.code;
+
+    return typeof code === 'string' ? code : undefined;
 };
 
 /** Both commands resume interrupted work for the same subjects. */
@@ -52,16 +62,19 @@ export const syncComponentAccount = async (
             signal: AbortSignal.timeout(timeoutMs),
         }).catch(() => undefined);
 
+        const status = response?.status;
+
+        if (
+            !response?.ok &&
+            (attempt === attempts || (status !== undefined && status !== 429 && status < 500))
+        ) {
+            throw new ComponentAccountError(status, await codeOf(response));
+        }
+
         await response?.body?.cancel().catch(() => undefined);
 
         if (response?.ok) {
             return;
-        }
-
-        const status = response?.status;
-
-        if (attempt === attempts || (status !== undefined && status !== 429 && status < 500)) {
-            throw new ComponentAccountError(status);
         }
 
         await new Promise((resolve) => setTimeout(resolve, 100 * attempt));
