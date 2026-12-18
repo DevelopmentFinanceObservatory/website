@@ -302,7 +302,9 @@ export const mutatePage = async (
     }
 
     const patch =
-        action === 'snapshot' ? { fix: true } : { published: true, ...(listed ? { listed } : {}) };
+        action === 'snapshot'
+            ? { fix: true, require_snapshot: true }
+            : { published: true, ...(listed ? { listed } : {}) };
     const res = await send(
         backend,
         componentPath(id),

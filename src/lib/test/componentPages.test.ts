@@ -121,7 +121,26 @@ test('make-fixed reads one strong validator before sending one merge patch', asy
     assert.equal(requests[1]?.headers.get('authorization'), 'Bearer owner-token');
     assert.equal(requests[1]?.headers.get('if-match'), '"strong"');
     assert.equal(requests[1]?.headers.get('content-type'), 'application/merge-patch+json');
-    assert.equal(requests[1]?.body, '{"fix":true}');
+    assert.equal(requests[1]?.body, '{"fix":true,"require_snapshot":true}');
+});
+
+test('a refused snapshot never retries as a partial page fix', async () => {
+    const writes: unknown[] = [];
+    const fetchImpl: typeof fetch = async (_input, init) => {
+        if (init?.method !== 'PATCH') {
+            return Response.json(PAYLOAD, { headers: { etag: '"strong"' } });
+        }
+
+        writes.push(JSON.parse(String(init.body)));
+
+        return Response.json({ code: 'request_invalid' }, { status: 400 });
+    };
+
+    await assert.rejects(
+        mutatePage({ base: APIS, fetch: fetchImpl }, ID, 'owner-token', 'snapshot'),
+        { code: 'request_invalid' },
+    );
+    assert.deepEqual(writes, [{ fix: true, require_snapshot: true }]);
 });
 
 test('a component alias accepts only its same-origin canonical 308', async () => {
@@ -338,7 +357,7 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
                 select,
             },
             { kind: 'page', published: false, title: 'Share', items: [copyId] },
-            ...(live ? [] : [{ fix: true }]),
+            ...(live ? [] : [{ fix: true, require_snapshot: true }]),
             ...(mode === 'same-frame edit' || mode === 'publish race'
                 ? []
                 : [{ published: true, listed: true }]),
