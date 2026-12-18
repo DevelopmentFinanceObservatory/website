@@ -116,7 +116,16 @@ test('the first request starts one read beside it, and requests meanwhile share 
         [
             [
                 'cms_copy_loaded',
-                ['homePage', 'aboutPage', 'aiPolicyPage', 'navigation', 'siteSettings'],
+                [
+                    'homePage',
+                    'aboutPage',
+                    'aiPolicyPage',
+                    'publicationsPage',
+                    'navigation',
+                    'siteSettings',
+                    'publication-great-reversal',
+                    'publication-priced-out',
+                ],
             ],
         ],
     );
@@ -167,14 +176,23 @@ test('a refused document keeps its last version, the others go live, and each re
 
     assert.equal(refusals.length, 2);
     assert.equal(refusals[1]?.live_rev, 'r2');
-    // The first read loaded all three documents and the next one the edited
+    // The first read loaded every document and the next one the edited
     // settings. The last read found no new revision and logs no load.
     assert.deepEqual(
         lines.map(({ message, documents }) => [message, documents]),
         [
             [
                 'cms_copy_loaded',
-                ['homePage', 'aboutPage', 'aiPolicyPage', 'navigation', 'siteSettings'],
+                [
+                    'homePage',
+                    'aboutPage',
+                    'aiPolicyPage',
+                    'publicationsPage',
+                    'navigation',
+                    'siteSettings',
+                    'publication-great-reversal',
+                    'publication-priced-out',
+                ],
             ],
             ['cms_copy_refused', undefined],
             ['cms_copy_loaded', ['siteSettings']],
@@ -442,7 +460,7 @@ test('a read that puts no document live leaves the source as the copy started', 
     assert.equal(body.source, 'file');
     assert.deepEqual(
         (body.refused as { document: string }[]).map(({ document }) => document),
-        ['homePage', 'aboutPage', 'aiPolicyPage', 'navigation', 'siteSettings'],
+        ['homePage', 'aboutPage', 'aiPolicyPage', 'publicationsPage', 'navigation', 'siteSettings'],
     );
 });
 

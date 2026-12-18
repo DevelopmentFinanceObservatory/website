@@ -1,8 +1,8 @@
 /**
  * The editable copy of the site and the checks a Sanity document passes
- * before the site shows it. The site reads five documents, each with one
- * reader (`readDocument`), and every funder's document, each through the
- * reader of its collection (`readItem`). A reader returns the copy, or refuses
+ * before the site shows it. The site reads six documents, each with one
+ * reader (`readDocument`), and every funder's and publication's document,
+ * each through the reader of its collection (`readItem`). A reader returns the copy, or refuses
  * the whole document and names the first field that fails and why, so a
  * document shows as an editor published it or not at all. The copy file
  * (src/lib/cms/test/fixtures/copy.ndjson) holds a version of each that
@@ -101,11 +101,33 @@ export type AboutCopy = {
  *  logo, and the address its logo leads to. `key` is its document's id. */
 export type Partner = { key: string; name: string; logo: SiteImage; href: string; order: number };
 
+/** A publication: its title, its authors, the day it came out
+ *  (YYYY-MM-DD), its summary, its cover, or null while the dataset holds
+ *  none, the address of the report, and its place among the publications.
+ *  `key` is its document's id. */
+export type Publication = {
+    key: string;
+    title: string;
+    authors: string[];
+    date: string;
+    summary: string;
+    cover: SiteImage | null;
+    href: string;
+    order: number;
+};
+
+/** The Publications page's heading, the sentence under it, and its title
+ *  and description. */
+export type PublicationsPageCopy = { title: string; lead: string; seo: Seo };
+
 export type SiteCopy = {
     /** The home page, by module. */
     home: { hero: HeroCopy; seo: Seo };
     about: AboutCopy;
     aiPolicy: AiPolicyCopy;
+    publicationsPage: PublicationsPageCopy;
+    /** The publications, in their order. */
+    publications: Publication[];
     /** The title of a page that sets none of its own, and the description
      *  of one that sets none, or null while the settings hold none. */
     seo: Seo | null;
@@ -128,6 +150,7 @@ export const DOCUMENT_IDS = [
     'homePage',
     'aboutPage',
     'aiPolicyPage',
+    'publicationsPage',
     'navigation',
     'siteSettings',
 ] as const;
@@ -136,12 +159,19 @@ export type DocumentId = (typeof DOCUMENT_IDS)[number];
 
 /** The types the site reads every published document of, each a
  *  collection an editor adds to and deletes from. */
-export const COLLECTION_TYPES = ['partner'] as const;
+export const COLLECTION_TYPES = ['partner', 'publication'] as const;
 
 export type CollectionType = (typeof COLLECTION_TYPES)[number];
 
+/** The fewest items of each collection that must pass for a build. The
+ *  Publications page shows nothing but its heading without one. */
+export const COLLECTION_MINIMUM: { [Type in CollectionType]: number } = {
+    partner: 0,
+    publication: 1,
+};
+
 /** A collection's item as its reader returns it. */
-export type Items = { partner: Partner };
+export type Items = { partner: Partner; publication: Publication };
 
 /** Each document's copy as its reader returns it, and each collection's
  *  items in no order. */
@@ -149,6 +179,7 @@ export type Copies = {
     homePage: SiteCopy['home'];
     aboutPage: AboutCopy;
     aiPolicyPage: AiPolicyCopy;
+    publicationsPage: PublicationsPageCopy;
     navigation: Navigation;
     siteSettings: Pick<
         SiteCopy,
@@ -161,7 +192,7 @@ export type Copies = {
  *  address, a combination, or a kind of file the site does not show, or is
  *  an image smaller than its box. */
 export type RefusalReason =
-    'missing' | 'malformed' | 'too-long' | 'too-many' | 'not-allowed' | 'too-small';
+    'missing' | 'malformed' | 'too-long' | 'too-many' | 'not-allowed' | 'too-small' | 'wrong-shape';
 
 /** The first field of a document that fails, as a path into the document
  *  such as `hero.lines[1]` or `groups[0].links[2].href`. */
@@ -234,6 +265,12 @@ export const LIMITS = {
     pageTitle: 60,
     /** The characters of the AI policy's text together. */
     policyBody: 10000,
+    /** The sentence under a page's heading in the dark hero. */
+    pageLead: 200,
+    publicationTitle: 160,
+    authors: 8,
+    author: 60,
+    summary: 800,
     href: 2048,
 } as const;
 
@@ -461,6 +498,16 @@ export const PARTNER_LOGO: ImageRule = {
     formats: ['png', 'webp', 'svg'],
     alt: false,
     fit: 'contain',
+};
+
+/** A publication's cover, filling its box of 280 by 400 at three times the
+ *  page's scale. */
+export const PUBLICATION_COVER: ImageRule = {
+    width: 840,
+    height: 1200,
+    formats: [...RASTER_FORMATS, 'svg'],
+    alt: false,
+    fit: 'cover',
 };
 
 /** The image a link to the site shows where the page has none of its own,
@@ -832,8 +879,15 @@ const image = (raw: unknown, field: string, rule: ImageRule): SiteImage => {
     const box = { width: rule.width, height: rule.height };
 
     // Sanity serves an SVG as uploaded, whatever the query, and it scales
-    // to any size.
+    // to any size. One that fills its box needs the box's shape, within 2%.
     if (asset.format === 'svg') {
+        if (
+            rule.fit === 'cover' &&
+            Math.abs((asset.width * rule.height) / (asset.height * rule.width) - 1) > 0.02
+        ) {
+            refuse(`${field}.asset`, 'wrong-shape');
+        }
+
         return {
             src: `${IMAGE_PATH}/${asset.file}`,
             ...(rule.fit === 'cover' ? box : fitted(asset.width, asset.height)),
@@ -1061,6 +1115,11 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
         audiences: exactly(document.audiences, 'audiences', LIMITS.aboutAudiences, audienceCard),
         seo: seo(document.seo, 'seo'),
     }),
+    publicationsPage: (document) => ({
+        title: string(document.title, 'title', LIMITS.pageTitle),
+        lead: string(document.lead, 'lead', LIMITS.pageLead),
+        seo: seo(document.seo, 'seo'),
+    }),
     aiPolicyPage: (document) => ({
         title: string(document.title, 'title', LIMITS.pageTitle),
         updated: day(document.updated, 'updated'),
@@ -1085,24 +1144,43 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
     }),
 };
 
+const idOf = (document: Record<string, unknown>): string =>
+    typeof document._id === 'string' ? document._id : refuse('_id', 'missing');
+
+/** An item's place among its collection, lowest first. */
+const orderOf = (document: Record<string, unknown>): number =>
+    typeof document.order === 'number' && Number.isFinite(document.order)
+        ? document.order
+        : refuse('order', absent(document.order) ? 'missing' : 'malformed');
+
 const ITEM_READERS: {
     [Type in CollectionType]: (document: Record<string, unknown>) => Items[Type];
 } = {
     partner: (document) => {
-        const key = typeof document._id === 'string' ? document._id : refuse('_id', 'missing');
         const name = string(document.name, 'name', LIMITS.alt);
 
         return {
-            key,
+            key: idOf(document),
             name,
             logo: { ...image(document.logo, 'logo', PARTNER_LOGO), alt: name },
             href: address(document.href, 'href', outward),
-            order:
-                typeof document.order === 'number' && Number.isFinite(document.order)
-                    ? document.order
-                    : refuse('order', absent(document.order) ? 'missing' : 'malformed'),
+            order: orderOf(document),
         };
     },
+    publication: (document) => ({
+        key: idOf(document),
+        title: string(document.title, 'title', LIMITS.publicationTitle),
+        authors: list(document.authors, 'authors', 1, LIMITS.authors).map((author, index) =>
+            string(author, `authors[${index}]`, LIMITS.author),
+        ),
+        date: day(document.date, 'date'),
+        summary: string(document.summary, 'summary', LIMITS.summary),
+        // Optional until both datasets hold the covers, which the copy file
+        // cannot carry.
+        cover: absent(document.cover) ? null : image(document.cover, 'cover', PUBLICATION_COVER),
+        href: address(document.href, 'href', outward),
+        order: orderOf(document),
+    }),
 };
 
 const attempt = <T>(read: () => T): Read<T> => {
@@ -1155,17 +1233,19 @@ export const itemsOf = (
             isRecord(document) && document._type === type && typeof document._id === 'string',
     );
 
-/** The site's copy from the five documents' copies and the funders, with
+/** The site's copy from the six documents' copies and the collections, with
  *  every contact link and the AI policy's contact runs on the contact email
- *  of the settings, and the first funders the footer has room for, in their
- *  order, then by name. */
+ *  of the settings, the first funders the footer has room for, in their
+ *  order, then by name, and the publications in their order, then by title. */
 export const siteCopyOf = ({
     homePage,
     aboutPage,
     aiPolicyPage,
+    publicationsPage,
     navigation,
     siteSettings,
     partner,
+    publication,
 }: Copies): SiteCopy => {
     const contact = <Entry extends NavLink>(entry: Entry): Entry =>
         entry.href === CONTACT_HREF
@@ -1202,5 +1282,9 @@ export const siteCopyOf = ({
         partners: [...partner]
             .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
             .slice(0, LIMITS.partners),
+        publicationsPage,
+        publications: [...publication].sort(
+            (a, b) => a.order - b.order || a.title.localeCompare(b.title),
+        ),
     };
 };

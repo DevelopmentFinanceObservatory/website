@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import {
+    COLLECTION_MINIMUM,
     COLLECTION_TYPES,
     DOCUMENT_IDS,
     documentOf,
@@ -52,8 +53,8 @@ export const snapshotOf = async (
 
             return JSON.stringify(document);
         }),
-        ...COLLECTION_TYPES.flatMap((type) =>
-            itemsOf(documents, type).flatMap((document) => {
+        ...COLLECTION_TYPES.flatMap((type) => {
+            const passing = itemsOf(documents, type).flatMap((document) => {
                 const read = readItem(type, document);
 
                 if (!read.ok) {
@@ -63,8 +64,16 @@ export const snapshotOf = async (
                 }
 
                 return [JSON.stringify(document)];
-            }),
-        ),
+            });
+
+            if (passing.length < COLLECTION_MINIMUM[type]) {
+                throw new Error(
+                    `${type}: ${passing.length} pass, and a build needs ${COLLECTION_MINIMUM[type]}`,
+                );
+            }
+
+            return passing;
+        }),
     ];
 
     return `${lines.join('\n')}\n`;

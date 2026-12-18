@@ -83,6 +83,9 @@
     @include font-size(16px, 1.3);
 
     margin-block: rem(40) rem(32);
+
+    // The summary keeps the line breaks the editor types.
+    white-space: pre-line;
     font-family: var(--font-outfit);
     font-weight: 300;
     letter-spacing: -0.01em;
@@ -90,14 +93,21 @@
 
 // --- The cover --------------------------------------------------------------
 
-// The design handoff's SVG plate at its design size (280×400; the artwork's
-// 397 viewBox stretches the last 3px invisibly).
+// The cover at its design size, 280×400, which /cms-images cuts a raster
+// cover to. An SVG cover fills the box, cropped at its edges. The ratio
+// holds the place of a missing cover where the phone sets only the width,
+// and an image keeps its own.
 .cover {
     flex-shrink: 0;
     width: rem(280);
     height: rem(400);
+    aspect-ratio: auto 7 / 10;
     object-fit: cover;
     border-radius: rem(2);
+}
+
+.blank {
+    background-color: var(--color-media-bg);
 }
 
 // Below desktop the rem base is the tablet/phone design width, so the

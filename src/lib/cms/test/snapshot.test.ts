@@ -7,11 +7,14 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { documentsOf } from '../content.ts';
+import { DOCUMENT_IDS, documentsOf } from '../content.ts';
 import { snapshotOf } from '../snapshot.ts';
 
 const COPY_FILE = fileURLToPath(new URL('fixtures/copy.ndjson', import.meta.url));
 const FILE = documentsOf(readFileSync(COPY_FILE, 'utf8')) as Record<string, unknown>[];
+// The copy file's documents, then its items: the publications.
+const SINGLETONS = FILE.slice(0, DOCUMENT_IDS.length);
+const ITEMS = FILE.slice(DOCUMENT_IDS.length);
 
 const SANITY = { sanity: { projectId: 'abc123', dataset: 'development' } };
 
@@ -38,6 +41,8 @@ test('no snapshot without a setting, a good answer, and every document passing',
     await assert.rejects(snapshotOf(SANITY, answering(200, { result: null })));
     await assert.rejects(snapshotOf(SANITY, answering(200, { result: FILE.slice(1) })));
     await assert.rejects(snapshotOf(SANITY, answering(200, { result: refused })));
+    // The Publications page needs one publication.
+    await assert.rejects(snapshotOf(SANITY, answering(200, { result: SINGLETONS })));
 });
 
 test('a snapshot holds every funder that passes, and leaves out and logs a refused one', async () => {
@@ -56,7 +61,7 @@ test('a snapshot holds every funder that passes, and leaves out and logs a refus
 
     assert.deepEqual(
         documentsOf(await snapshotOf(SANITY, answering(200, { result: [...FILE, funder()] }))),
-        [...FILE, funder()],
+        [...SINGLETONS, funder(), ...ITEMS],
     );
     const warned: string[] = [];
 

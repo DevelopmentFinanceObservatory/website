@@ -13,8 +13,10 @@ import '../../test/serverModules.ts';
 import {
     documentOf,
     documentsOf,
+    itemsOf,
     queryUrl,
     readDocument,
+    readItem,
     siteCopyOf,
     type Copies,
     type DocumentId,
@@ -46,9 +48,17 @@ test('with no project id the site serves the copy file it starts from', () => {
             homePage: fileCopyOf('homePage'),
             aboutPage: fileCopyOf('aboutPage'),
             aiPolicyPage: fileCopyOf('aiPolicyPage'),
+            publicationsPage: fileCopyOf('publicationsPage'),
             navigation: fileCopyOf('navigation'),
             siteSettings: fileCopyOf('siteSettings'),
             partner: [],
+            publication: itemsOf(fileDocuments, 'publication').map((document) => {
+                const read = readItem('publication', document);
+
+                assert.ok(read.ok);
+
+                return read.copy;
+            }),
         }),
     );
 });

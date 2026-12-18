@@ -5,6 +5,8 @@ import { hero } from './modules/hero';
 import { seo } from './modules/seo';
 import { navigation } from './navigation';
 import { partner } from './partner';
+import { publication } from './publication';
+import { publicationsPage } from './publicationsPage';
 import { siteSettings } from './siteSettings';
 
 // The modules are object types a page document names as the type of a
@@ -13,9 +15,11 @@ export const schemaTypes = [
     homePage,
     aboutPage,
     aiPolicyPage,
+    publicationsPage,
     navigation,
     siteSettings,
     partner,
+    publication,
     hero,
     seo,
 ];
@@ -25,6 +29,7 @@ export const SINGLETONS = [
     { type: 'homePage', title: 'Home page' },
     { type: 'aboutPage', title: 'About page' },
     { type: 'aiPolicyPage', title: 'AI policy page' },
+    { type: 'publicationsPage', title: 'Publications page' },
     { type: 'navigation', title: 'Navigation' },
     { type: 'siteSettings', title: 'Site settings' },
 ] as const;

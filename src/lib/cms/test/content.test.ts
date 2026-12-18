@@ -4,11 +4,14 @@ import { test } from 'node:test';
 
 import { SITE_ORIGIN } from '../../site.ts';
 import {
+    type CollectionType,
     DOCUMENT_IDS,
     type DocumentId,
     documentOf,
     documentsOf,
     isLibraryHref,
+    type Items,
+    itemsOf,
     LIMITS,
     readDocument,
     readItem,
@@ -81,22 +84,43 @@ const pageLink = (label: string, href: string, header = false) => ({
     header,
 });
 
+/** The copy file's items of collection `type`, each read. */
+const fileItemsOf = <Type extends CollectionType>(type: Type): Items[Type][] =>
+    itemsOf(documents, type).map((document) => {
+        const read = readItem(type, document);
+
+        assert.ok(read.ok, document._id);
+
+        return read.copy;
+    });
+
 test('every document of the copy file passes its reader', () => {
+    // The order `scripts/cms-copy.ts` writes: the documents, then the items.
     assert.deepEqual(
-        documents.map((document) => (document as { _id: unknown })._id),
-        [...DOCUMENT_IDS],
+        documents.map((document) => (document as { _type: unknown })._type),
+        [...DOCUMENT_IDS, 'publication', 'publication'],
     );
 
     const copy = siteCopyOf({
         homePage: copyOf('homePage', documentOf(documents, 'homePage')),
         aboutPage: copyOf('aboutPage', documentOf(documents, 'aboutPage')),
         aiPolicyPage: copyOf('aiPolicyPage', documentOf(documents, 'aiPolicyPage')),
+        publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
         partner: [],
+        publication: fileItemsOf('publication'),
     });
 
     assert.deepEqual(copy.home.hero.lines, ['Development Finance', 'Data. Simplified.']);
+    // The copy file holds no image, so no cover.
+    assert.deepEqual(
+        copy.publications.map(({ key, cover }) => [key, cover]),
+        [
+            ['publication-great-reversal', null],
+            ['publication-priced-out', null],
+        ],
+    );
     // A link of kind `contact` writes to the contact email of the settings.
     assert.ok(
         copy.nav.groups.some(({ links }) =>
@@ -210,6 +234,10 @@ const REFUSALS: [DocumentId, string, unknown, string, Refusal['reason']][] = [
     ],
     ['aiPolicyPage', 'body[1].children[0].text', long(LIMITS.policyBody), 'body', 'too-long'],
     ['aiPolicyPage', 'seo', undefined, 'seo', 'missing'],
+    ['publicationsPage', 'title', long(LIMITS.pageTitle), 'title', 'too-long'],
+    ['publicationsPage', 'lead', '  ', 'lead', 'missing'],
+    ['publicationsPage', 'lead', long(LIMITS.pageLead), 'lead', 'too-long'],
+    ['publicationsPage', 'seo', undefined, 'seo', 'missing'],
 
     ['navigation', 'groups', [], 'groups', 'missing'],
     ['navigation', 'groups[0].label', '', 'groups[0].label', 'missing'],
@@ -436,12 +464,14 @@ test('the AI policy reads headings, bullets, and bold, and writes in the contact
         homePage: copyOf('homePage', documentOf(documents, 'homePage')),
         aboutPage: copyOf('aboutPage', documentOf(documents, 'aboutPage')),
         aiPolicyPage: copyOf('aiPolicyPage', withField('aiPolicyPage', 'body', body)),
+        publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf(
             'siteSettings',
             withField('siteSettings', 'contactEmail', 'press@one.org'),
         ),
         partner: [],
+        publication: [],
     });
 
     assert.deepEqual(copy.aiPolicy.body, [
@@ -628,12 +658,14 @@ test('a contact link writes to the contact email of the settings', () => {
         homePage: copyOf('homePage', documentOf(documents, 'homePage')),
         aboutPage: copyOf('aboutPage', documentOf(documents, 'aboutPage')),
         aiPolicyPage: copyOf('aiPolicyPage', documentOf(documents, 'aiPolicyPage')),
+        publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf(
             'siteSettings',
             withField('siteSettings', 'contactEmail', 'press@one.org'),
         ),
         partner: [],
+        publication: [],
     });
 
     const hrefs = [
@@ -742,9 +774,94 @@ test('a funder without a name, a logo it can show, an outside address, or an ord
     }
 });
 
-test('the funders show in their order, then by name', () => {
+const publication = (fields: Record<string, unknown> = {}) => ({
+    ...(itemsOf(documents, 'publication')[0] ?? {}),
+    _id: 'publication-a',
+    cover: {
+        _type: 'image',
+        asset: { _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-1000x1418-png' },
+    },
+    ...fields,
+});
+
+test('a publication reads with its cover cut to the box, or without one', () => {
+    const read = readItem('publication', publication());
+    const svg = readItem(
+        'publication',
+        publication({
+            cover: {
+                asset: { _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-280x397-svg' },
+            },
+        }),
+    );
+    const bare = readItem('publication', publication({ cover: undefined }));
+
+    assert.ok(read.ok && svg.ok && bare.ok);
+    assert.deepEqual(read.copy.cover, {
+        src: '/cms-images/f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-1000x1418.png?rect=4,0,993,1418&w=840',
+        width: 840,
+        height: 1200,
+        alt: '',
+    });
+    assert.deepEqual(svg.copy.cover, {
+        src: '/cms-images/f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-280x397.svg',
+        width: 840,
+        height: 1200,
+        alt: '',
+    });
+    assert.equal(bare.copy.cover, null);
+    assert.deepEqual(read.copy.authors, ['Data.one.org Research Team']);
+});
+
+test('a publication without a title, authors, a real day, a summary, a cover it can show, a report, or an order is refused', () => {
+    const cases: [Record<string, unknown>, Refusal][] = [
+        [{ title: ' ' }, { field: 'title', reason: 'missing' }],
+        [{ title: long(LIMITS.publicationTitle) }, { field: 'title', reason: 'too-long' }],
+        [{ authors: [] }, { field: 'authors', reason: 'missing' }],
+        [
+            { authors: Array.from({ length: LIMITS.authors + 1 }, (_, index) => `A${index}`) },
+            { field: 'authors', reason: 'too-many' },
+        ],
+        [{ authors: ['A', long(LIMITS.author)] }, { field: 'authors[1]', reason: 'too-long' }],
+        [{ date: '2026-02-30' }, { field: 'date', reason: 'malformed' }],
+        [{ summary: long(LIMITS.summary) }, { field: 'summary', reason: 'too-long' }],
+        [
+            {
+                cover: {
+                    asset: { _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-840x1191-png' },
+                },
+            },
+            { field: 'cover.asset', reason: 'too-small' },
+        ],
+        [
+            {
+                cover: {
+                    asset: { _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-1000x1418-gif' },
+                },
+            },
+            { field: 'cover.asset', reason: 'not-allowed' },
+        ],
+        [{ href: 'http://data.one.org/' }, { field: 'href', reason: 'not-allowed' }],
+        [{ order: undefined }, { field: 'order', reason: 'missing' }],
+    ];
+
+    for (const [fields, refusal] of cases) {
+        const read = readItem('publication', publication(fields));
+
+        assert.deepEqual(read.ok ? null : read.refusal, refusal, JSON.stringify(fields));
+    }
+});
+
+test('the funders and the publications show in their order, then by name or title', () => {
     const read = (fields: Record<string, unknown>) => {
         const item = readItem('partner', funder(fields));
+
+        assert.ok(item.ok);
+
+        return item.copy;
+    };
+    const readPublication = (fields: Record<string, unknown>) => {
+        const item = readItem('publication', publication(fields));
 
         assert.ok(item.ok);
 
@@ -754,6 +871,7 @@ test('the funders show in their order, then by name', () => {
         homePage: copyOf('homePage', documentOf(documents, 'homePage')),
         aboutPage: copyOf('aboutPage', documentOf(documents, 'aboutPage')),
         aiPolicyPage: copyOf('aiPolicyPage', documentOf(documents, 'aiPolicyPage')),
+        publicationsPage: copyOf('publicationsPage', documentOf(documents, 'publicationsPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
         partner: [
@@ -761,10 +879,19 @@ test('the funders show in their order, then by name', () => {
             read({ _id: 'b', name: 'B', order: 1 }),
             read({ _id: 'a', name: 'A', order: 1 }),
         ],
+        publication: [
+            readPublication({ _id: 'c', title: 'C', order: 2 }),
+            readPublication({ _id: 'b', title: 'B', order: 1 }),
+            readPublication({ _id: 'a', title: 'A', order: 1 }),
+        ],
     });
 
     assert.deepEqual(
         copy.partners.map(({ key }) => key),
+        ['a', 'b', 'c'],
+    );
+    assert.deepEqual(
+        copy.publications.map(({ key }) => key),
         ['a', 'b', 'c'],
     );
 });

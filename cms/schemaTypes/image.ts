@@ -41,6 +41,8 @@ const problem = (value: unknown, rule: ImageRule): true | string => {
             return 'Upload an image.';
         case 'not-allowed':
             return `This place takes ${named(rule)}.`;
+        case 'wrong-shape':
+            return `An SVG shows whole, so this place takes one of its shape, ${rule.width} × ${rule.height} or the same proportions.`;
         case 'too-small':
             return field === 'image.crop'
                 ? `The crop leaves less than this place needs, ${smallest(rule)}. Crop less, or upload a larger image.`
@@ -78,7 +80,11 @@ export const imageField = ({
         rule.fit === 'cover'
             ? 'Mark the hotspot on what must stay in view.'
             : 'The image shows whole, so the hotspot does nothing. Crop away any margin.',
-        rule.formats.includes('svg') ? 'An SVG shows whole, without its crop.' : '',
+        rule.formats.includes('svg')
+            ? rule.fit === 'cover'
+                ? "An SVG shows whole, without its crop, so it needs the box's proportions."
+                : 'An SVG shows whole, without its crop.'
+            : '',
     ].join(' ');
 
     return defineField({

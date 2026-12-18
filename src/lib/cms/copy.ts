@@ -67,7 +67,9 @@ type Entry<Copy> = { copy: Copy; rev: string | null };
 type Singletons = { [Id in DocumentId]: Entry<Copies[Id]> };
 
 /** Each document's entry, and each collection's entries by document id. */
-type Live = Singletons & { [Type in CollectionType]: Map<string, Entry<Items[Type]>> };
+type Collections = { [Type in CollectionType]: Map<string, Entry<Items[Type]>> };
+
+type Live = Singletons & Collections;
 
 /** What the copy holds and how its last read of Sanity went. */
 export type CmsCopyStatus = {
@@ -208,9 +210,11 @@ export const createCmsCopy = ({
         homePage: start('homePage'),
         aboutPage: start('aboutPage'),
         aiPolicyPage: start('aiPolicyPage'),
+        publicationsPage: start('publicationsPage'),
         navigation: start('navigation'),
         siteSettings: start('siteSettings'),
         partner: startItems('partner'),
+        publication: startItems('publication'),
     };
     let readAt = Number.NEGATIVE_INFINITY;
     let running: Promise<void> | undefined;
@@ -274,9 +278,10 @@ export const createCmsCopy = ({
         refusals: CmsCopyStatus['refused'],
     ): Map<string, Entry<Items[Type]>> => {
         const next = new Map<string, Entry<Items[Type]>>();
+        const current: Collections[Type] = live[type];
 
         for (const document of itemsOf(answer, type)) {
-            const before = live[type].get(document._id);
+            const before = current.get(document._id);
             const entry = taken(document._id, document, readItem(type, document), before, refusals);
 
             if (entry) {
@@ -297,9 +302,11 @@ export const createCmsCopy = ({
                 homePage: take('homePage', answer, refusals),
                 aboutPage: take('aboutPage', answer, refusals),
                 aiPolicyPage: take('aiPolicyPage', answer, refusals),
+                publicationsPage: take('publicationsPage', answer, refusals),
                 navigation: take('navigation', answer, refusals),
                 siteSettings: take('siteSettings', answer, refusals),
                 partner: takeItems('partner', answer, refusals),
+                publication: takeItems('publication', answer, refusals),
             };
             const changed = [
                 ...DOCUMENT_IDS.filter((id) => next[id].rev !== live[id].rev),
@@ -376,9 +383,11 @@ export const createCmsCopy = ({
             homePage: live.homePage.copy,
             aboutPage: live.aboutPage.copy,
             aiPolicyPage: live.aiPolicyPage.copy,
+            publicationsPage: live.publicationsPage.copy,
             navigation: live.navigation.copy,
             siteSettings: live.siteSettings.copy,
             partner: [...live.partner.values()].map((entry) => entry.copy),
+            publication: [...live.publication.values()].map((entry) => entry.copy),
         };
     };
 

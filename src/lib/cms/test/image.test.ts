@@ -103,11 +103,19 @@ test('a raster image is cut to the box, as large as the crop allows, around the 
     });
 });
 
-test('an SVG is served as uploaded where the field takes one', () => {
+test('an SVG is served as uploaded where the field takes one, in the shape of a box it fills', () => {
     const rule = { ...SQUARE, formats: [...SQUARE.formats, 'svg'] };
 
-    assert.equal(srcOf(upload('100x140', 'svg'), rule), `${IMAGE_PATH}/${HASH}-100x140.svg`);
-    assert.deepEqual(refusalOf(upload('100x140', 'svg')), {
+    assert.equal(srcOf(upload('100x101', 'svg'), rule), `${IMAGE_PATH}/${HASH}-100x101.svg`);
+    assert.deepEqual(refusalOf(upload('100x140', 'svg'), rule), {
+        field: 'image.asset',
+        reason: 'wrong-shape',
+    });
+    assert.equal(
+        srcOf(upload('100x140', 'svg'), { ...LOGO, formats: ['svg'] }),
+        `${IMAGE_PATH}/${HASH}-100x140.svg`,
+    );
+    assert.deepEqual(refusalOf(upload('100x100', 'svg')), {
         field: 'image.asset',
         reason: 'not-allowed',
     });
@@ -185,7 +193,7 @@ test('the image route serves every address a reader writes, from the CDN', () =>
     for (const [size, format, fields, rule] of [
         ['2000x1000', 'jpg', { hotspot: { x: 0.95, y: 0.5 } }, SQUARE],
         ['1500x1500', 'webp', {}, WIDE],
-        ['100x140', 'svg', {}, { ...SQUARE, formats: ['svg'] }],
+        ['100x100', 'svg', {}, { ...SQUARE, formats: ['svg'] }],
         ['2000x300', 'png', { crop: { left: 0.1, right: 0.1, top: 0, bottom: 0 } }, LOGO],
     ] as const) {
         const src = srcOf(upload(size, format, fields), rule);

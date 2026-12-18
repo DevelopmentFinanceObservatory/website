@@ -7,10 +7,12 @@
  * Every document must pass its reader (`readDocument` in
  * src/lib/cms/content.ts), so the file holds a copy the site shows. It holds
  * no image, since an image's asset lives in its own dataset and a site
- * without a project serves none, so it leaves out the funders and each image
- * field of a document, and the reader then checks the document without
- * them. The file is also the seed of an empty dataset, and `--missing`
- * leaves a document that already exists untouched:
+ * without a project serves none, so it leaves out each image field, and the
+ * reader then checks the document without them. The items of each
+ * collection follow, by id, each that passes its reader (`readItem`)
+ * without its images: the publications, and none of the funders, whose
+ * logo is required. The file is also the seed of an empty dataset, and
+ * `--missing` leaves a document that already exists untouched:
  *
  *   (cd cms && pnpm exec sanity dataset import ../src/lib/cms/test/fixtures/copy.ndjson --dataset <dataset> --missing)
  */
@@ -18,10 +20,13 @@
 import { writeFileSync } from 'node:fs';
 
 import {
+    COLLECTION_TYPES,
     DOCUMENT_IDS,
     documentOf,
+    itemsOf,
     queryUrl,
     readDocument,
+    readItem,
     SITE_COPY_QUERY,
 } from '../src/lib/cms/content.ts';
 
@@ -45,17 +50,20 @@ const { result } = (await res.json()) as { result: unknown };
 const documents = Array.isArray(result) ? result : [];
 const lines: string[] = [];
 
-for (const id of DOCUMENT_IDS) {
-    const document = documentOf(documents, id) as Record<string, unknown> | undefined;
-    // The dataset's own bookkeeping (_rev, _createdAt, _updatedAt) is left
-    // out, since an import writes its own, and so is each image field.
-    const kept = Object.fromEntries(
-        Object.entries(document ?? {}).filter(
+// The dataset's own bookkeeping (_rev, _createdAt, _updatedAt) is left out,
+// since an import writes its own, and so is each image field.
+const keptOf = (document: Record<string, unknown>) =>
+    Object.fromEntries(
+        Object.entries(document).filter(
             ([name, value]) =>
                 (!name.startsWith('_') || name === '_id' || name === '_type') &&
                 (value as { _type?: unknown } | null)?._type !== 'image',
         ),
     );
+
+for (const id of DOCUMENT_IDS) {
+    const document = documentOf(documents, id) as Record<string, unknown> | undefined;
+    const kept = keptOf(document ?? {});
     const read = readDocument(id, document && kept);
 
     if (!read.ok) {
@@ -66,5 +74,26 @@ for (const id of DOCUMENT_IDS) {
     lines.push(JSON.stringify(kept));
 }
 
+const documentCount = lines.length;
+
+for (const type of COLLECTION_TYPES) {
+    const items = itemsOf(documents, type).sort((a, b) => a._id.localeCompare(b._id));
+
+    for (const item of items) {
+        const kept = keptOf(item);
+        const read = readItem(type, kept);
+
+        if (read.ok) {
+            lines.push(JSON.stringify(kept));
+        } else {
+            console.log(
+                `${type} ${item._id} is left out at ${read.refusal.field} (${read.refusal.reason})`,
+            );
+        }
+    }
+}
+
 writeFileSync(COPY_FILE, `${lines.join('\n')}\n`);
-console.log(`Wrote ${DOCUMENT_IDS.length} documents to ${COPY_FILE.pathname}`);
+console.log(
+    `Wrote ${documentCount} documents and ${lines.length - documentCount} items to ${COPY_FILE.pathname}`,
+);
