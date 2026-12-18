@@ -359,6 +359,8 @@ const DataSearchV2 = ({
                                                 ? search.previews[part.dataset.id]
                                                 : undefined
                                         }
+                                        options={search.options}
+                                        onPreview={search.preview}
                                         onAct={(action, editKind) => act(index, action, editKind)}
                                         onPickReading={(card) => search.pickReading(index, card)}
                                         onStudio={onStudio}
@@ -368,22 +370,7 @@ const DataSearchV2 = ({
                             {move !== 'auto' && declined && (
                                 <RefusalCallout
                                     callout={declined}
-                                    onAct={(action, editKind) => {
-                                        // A declined answer has no part to
-                                        // change: a dataset is asked anew.
-                                        if (action.kind === 'dataset') {
-                                            act(
-                                                0,
-                                                {
-                                                    kind: 'ask',
-                                                    request: { base: action.dataset },
-                                                },
-                                                editKind,
-                                            );
-                                        } else if (action.kind === 'ask') {
-                                            act(0, action, editKind);
-                                        }
-                                    }}
+                                    onAct={(action, editKind) => act(0, action, editKind)}
                                     onStudio={onStudio}
                                 />
                             )}

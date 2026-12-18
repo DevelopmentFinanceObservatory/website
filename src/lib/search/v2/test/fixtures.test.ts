@@ -127,7 +127,9 @@ test("v2 fixtures: the manifest is the website's, and every row projected to a v
         assert.equal(row.status, 'valid', `${row.source} ${row.pointer}`);
     }
 
-    const files = readdirSync(GENERATED).filter((name) => name !== 'manifest.json');
+    const files = readdirSync(GENERATED).filter(
+        (name) => name !== 'manifest.json' && name !== 'equality.json',
+    );
 
     assert.deepEqual(files.toSorted(), manifest.rows.map((row) => row.v2).toSorted());
 });
@@ -375,6 +377,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             active: true,
             available: true,
             reason: true,
+            years: true,
             about: true,
             caveats: true,
             edit: true,
@@ -445,6 +448,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             detail: true,
             pointer: true,
             retry_after: true,
+            params: true,
             alternatives: true,
             next: true,
         } satisfies MemberSet<Refusal>,
@@ -671,6 +675,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             retry_after: true,
             cause: true,
             pointer: true,
+            params: true,
             alternatives: true,
             next: true,
             current: true,
@@ -711,6 +716,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             rows: true,
             rows_exact: true,
             parent: true,
+            edit: true,
         } satisfies MemberSet<OptionItem>,
     ],
     [

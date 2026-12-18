@@ -13,6 +13,8 @@
  *   `edit` change the part at `index` (a `search.edit` post each), `ask`
  *   asks route 4 again (a new base run, source `refine`).
  * - `retry()` sends the failed run's own request again (source `retry`).
+ * - `preview(dataset)` reads the first rows of a part's dataset, only when
+ *   the reader asks (useSearchRunV2's `preview`), into `previews`.
  * - `pickReading(index, card)` records `search.action` `pick_reading`, then
  *   picks the candidate's dataset.
  * - `studio(trigger)` records `search.studio_handoff` and opens Studio on the
@@ -25,8 +27,8 @@
  *   the route off. A stay out of an automatic move keeps its route as an
  *   offer (`offerRoute`) for that search. Once the move has started, a stay
  *   does nothing and returns false.
- * - `declined` is a declined answer's callout. A declined answer has no part
- *   for an edit to change, so the callout offers no edits.
+ * - `declined` is a declined answer's callout, which offers only asks
+ *   (`answerCallout`).
  *
  * The browser's pieces (`navigate`, `track`, the page path) come in as
  * arguments, so node --test drives the hook through hookRuntime.ts.
@@ -396,16 +398,7 @@ export const useDataSearchV2 = ({
         run.ask(request);
     }, [run, startBase, query]);
 
-    const declined = useMemo(() => {
-        const callout = run.answer ? answerCallout(run.answer) : null;
-
-        return (
-            callout && {
-                ...callout,
-                changes: callout.changes.filter((entry) => entry.action.kind !== 'edit'),
-            }
-        );
-    }, [run.answer]);
+    const declined = useMemo(() => (run.answer ? answerCallout(run.answer) : null), [run.answer]);
 
     const reset = useCallback(() => {
         abandonAll('reset');
@@ -425,6 +418,7 @@ export const useDataSearchV2 = ({
         parts: run.parts,
         actions: run.actions,
         previews: run.previews,
+        preview: run.preview,
         options: run.options,
         query,
         startingPoint,

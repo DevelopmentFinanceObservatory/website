@@ -33,6 +33,9 @@ import {
     looseMatch,
     measureMenu,
     noDataCallout,
+    pickerCurrent,
+    pickerOptions,
+    previewTable,
     previewView,
     scopeOptions,
     whyRows,
@@ -173,7 +176,7 @@ test('a refusal states its elected count and turns a dataset `next` into its act
             detail: 'DFO elected 2 readings.',
             next: [{ tool: 'get_data', method: 'GET', href: '/v2/datasets/spec_b' }],
             params: { elected_count: 2 },
-        } as Refusal,
+        },
     });
 
     assert.equal(callout?.electedCount, 2);
@@ -483,3 +486,35 @@ for (const surface of SURFACES) {
         assert.deepEqual(found, []);
     });
 }
+
+test("a picker's current options are the edited part's bound roles, else the token's node", () => {
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        sentence: 's',
+        dataset: { id: 'spec_a' },
+        edit: { base: 'spec_base', set: { roles: { recipient: ['country/KEN', 'country/UGA'] } } },
+    };
+    const groupless = { kind: 'recipient', text: 'Kenya and Uganda' };
+    const items = ['country/GTM', 'country/KEN', 'country/UGA'].map((id) => ({ id, label: id }));
+
+    assert.deepEqual(
+        pickerOptions('recipient', items, pickerCurrent(part, 'recipient', groupless)).map(
+            (row) => [row.key, row.current],
+        ),
+        [
+            ['recipient:country/KEN', true],
+            ['recipient:country/UGA', true],
+            ['recipient:country/GTM', false],
+        ],
+    );
+    assert.deepEqual(pickerCurrent(part, 'provider', { kind: 'provider', node: 'country/FRA' }), [
+        'country/FRA',
+    ]);
+});
+
+test('a preview table groups thousands in the value column only', () => {
+    const table = previewTable({ items: [{ period: 2022, rows: 12345, value: 1234567.891 }] });
+
+    assert.deepEqual(table.rows, [['2022', '12345', '1,234,567.89']]);
+});

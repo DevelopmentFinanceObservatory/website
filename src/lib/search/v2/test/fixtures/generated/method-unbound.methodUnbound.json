@@ -83,6 +83,7 @@
         {
           "about": "unit:",
           "kind": "unit",
+          "node": "INR",
           "origin": "asked",
           "segment": "byline",
           "text": "Constant Indian rupees"
@@ -94,6 +95,7 @@
         },
         {
           "kind": "source",
+          "node": "dc/base/India_RBIStateDomesticProduct_AggCountry",
           "origin": "asked",
           "segment": "byline",
           "text": "Database on Indian Economy"

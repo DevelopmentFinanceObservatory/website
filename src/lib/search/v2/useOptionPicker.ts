@@ -1,0 +1,122 @@
+'use client';
+
+/**
+ * One role picker's options: the pages of route 7 for a dataset and role,
+ * read through useSearchRunV2's `options`, which reads each page once.
+ *
+ * - `load()` reads the first page. The picker calls it when its menu opens,
+ *   so nothing is read before. It does nothing while that page is loading or
+ *   once it is in, and reads again after a failure.
+ * - `more()` reads the next page and appends its items.
+ *
+ * A new dataset or role starts over at `idle`. A read that answers after
+ * the dataset or role changed is dropped.
+ */
+
+import { useCallback, useRef, useState } from 'react';
+
+import type { RunFailure } from './run.ts';
+import type { OptionItem, OptionPage, SpecId } from './types.ts';
+import { failureOf } from './useSearchRunV2.ts';
+
+export type ReadOptions = (
+    dataset: SpecId,
+    role: string,
+    pageToken?: string,
+) => Promise<OptionPage>;
+
+export type OptionPickerState = {
+    phase: 'idle' | 'loading' | 'ready' | 'failed';
+    items: OptionItem[];
+    /** the next page's token, null on the last page */
+    next: string | null;
+    loadingMore: boolean;
+    /** why the first page, or the last `more()`, failed */
+    failure: RunFailure | null;
+};
+
+type Held = OptionPickerState & { key: string };
+
+const IDLE: OptionPickerState = {
+    phase: 'idle',
+    items: [],
+    next: null,
+    loadingMore: false,
+    failure: null,
+};
+
+const appended = (items: OptionItem[], page: OptionPage): OptionItem[] => {
+    const seen = new Set(items.map((item) => item.id));
+
+    return [...items, ...page.items.filter((item) => !seen.has(item.id))];
+};
+
+export const useOptionPicker = ({
+    options,
+    dataset,
+    role,
+}: {
+    options: ReadOptions;
+    dataset: SpecId;
+    role: string;
+}) => {
+    const key = JSON.stringify([dataset, role]);
+    const [held, setHeld] = useState<Held>({ key, ...IDLE });
+    // The read whose answer counts, per key; an older one's is dropped.
+    const reads = useRef(0);
+
+    const state: OptionPickerState = held.key === key ? held : IDLE;
+
+    const update = useCallback(
+        (read: number, change: (prev: Held) => Held) =>
+            setHeld((prev) => (prev.key === key && reads.current === read ? change(prev) : prev)),
+        [key],
+    );
+
+    const load = useCallback(() => {
+        if (state.phase === 'loading' || state.phase === 'ready') return;
+
+        const read = ++reads.current;
+
+        setHeld({ key, ...IDLE, phase: 'loading' });
+        options(dataset, role).then(
+            (page) =>
+                update(read, (prev) => ({
+                    ...prev,
+                    phase: 'ready',
+                    items: page.items,
+                    next: page.next_page_token ?? null,
+                    failure: null,
+                })),
+            (error: unknown) =>
+                update(read, (prev) => ({ ...prev, phase: 'failed', failure: failureOf(error) })),
+        );
+    }, [state.phase, key, options, dataset, role, update]);
+
+    const more = useCallback(() => {
+        const next = state.next;
+
+        if (state.phase !== 'ready' || !next || state.loadingMore) return;
+
+        const read = ++reads.current;
+
+        setHeld((prev) => ({ ...prev, loadingMore: true, failure: null }));
+        options(dataset, role, next).then(
+            (page) =>
+                update(read, (prev) => ({
+                    ...prev,
+                    items: appended(prev.items, page),
+                    next: page.next_page_token ?? null,
+                    loadingMore: false,
+                })),
+            (error: unknown) =>
+                update(read, (prev) => ({
+                    ...prev,
+                    loadingMore: false,
+                    failure: failureOf(error),
+                })),
+        );
+    }, [state.phase, state.next, state.loadingMore, options, dataset, role, update]);
+
+    return { ...state, load, more };
+};

@@ -38,12 +38,16 @@ import type {
     Candidate,
     Edit,
     NextRequest,
+    NodeId,
+    OptionItem,
     Part,
     PartPreview,
     Refusal,
     SpecId,
+    Token,
     Warning,
 } from './types.ts';
+import type { RowPage } from './run.ts';
 
 /** What a pick does: one of useSearchRunV2's three actions. */
 export type ViewAction =
@@ -212,10 +216,6 @@ export const measureMenu = (part: Part): MeasureMenu => {
 // Scope options and "Also available"
 // ---------------------------------------------------------------------------
 
-/** `AlternativeScope` with the years an option's data covers, a list of
- *  `[start, end]` runs, which the contract adds as an optional member. */
-type ScopeWithYears = AlternativeScope & { years?: [number, number][] };
-
 /** "2015–2020, 2022": the runs of years an option covers. */
 export const yearsText = (years: readonly (readonly [number, number])[] | undefined) =>
     years && years.length > 0
@@ -244,7 +244,7 @@ export type ScopeAxis = { axis: string; options: ScopeOption[] };
 const scopeKey = (alternative: AlternativeScope) =>
     `${alternative.axis}:${alternative.node ?? alternative.label}`;
 
-const scopeOption = (alternative: ScopeWithYears): ScopeOption => {
+const scopeOption = (alternative: AlternativeScope): ScopeOption => {
     const action: ViewAction | null =
         alternative.edit && !alternative.active ? { kind: 'edit', edit: alternative.edit } : null;
 
@@ -301,12 +301,75 @@ export const alsoAvailable = (part: Part): ViewEntry[] => [
 ];
 
 // ---------------------------------------------------------------------------
-// No-data callout
+// Role pickers (route 7)
 // ---------------------------------------------------------------------------
 
-/** `Refusal` with the structured facts its detail states, which the
- *  contract adds as an optional member. */
-type RefusalWithParams = Refusal & { params?: { elected_count?: number } };
+/** The roles route 7 lists a part's entity options for, each a member of an
+ *  edit's `set.roles`. */
+export const PICKER_ROLES = ['provider', 'recipient', 'place'] as const;
+
+export type PickerRole = (typeof PICKER_ROLES)[number];
+
+/** The role a sentence token binds, when it binds one a picker lists. */
+export const pickerRole = (token: Token): PickerRole | null =>
+    PICKER_ROLES.find((role) => role === token.kind) ?? null;
+
+export type PickerOption = {
+    key: string;
+    label: string;
+    /** the years and rows the option covers */
+    meta: string | null;
+    /** the part reads this option now */
+    current: boolean;
+    /** the edit a pick posts, as route 7 gives it; null for the current option
+     *  and for an option with no edit */
+    action: ViewAction | null;
+};
+
+const coverageText = (coverage: OptionItem['coverage']): string | null => {
+    const { from, to } = coverage ?? {};
+
+    if (from == null && to == null) return null;
+    if (from == null || to == null || from === to) return `${from ?? to}`;
+
+    return `${from}–${to}`;
+};
+
+/** The nodes `role` binds on the part: the roles of the edit the part came
+ *  from, else the token's node. A token for a set with no group has no node,
+ *  so an edited part's own roles are what name that set. */
+export const pickerCurrent = (part: Part, role: PickerRole, token: Token): NodeId[] =>
+    part.edit?.set?.roles?.[role] ?? (token.node ? [token.node] : []);
+
+/** Route 7's items for `role` as picker rows, the options the part reads now
+ *  (`current`) first. */
+export const pickerOptions = (
+    role: PickerRole,
+    items: readonly OptionItem[],
+    current: readonly NodeId[],
+): PickerOption[] =>
+    items
+        .map((item): PickerOption => {
+            const isCurrent = current.includes(item.id);
+            const action: ViewAction | null =
+                isCurrent || !item.edit ? null : { kind: 'edit', edit: item.edit };
+
+            return {
+                key: `${role}:${item.id}`,
+                label: item.label,
+                meta:
+                    [coverageText(item.coverage), rowsText(item.rows, item.rows_exact)]
+                        .filter(Boolean)
+                        .join(' · ') || null,
+                current: isCurrent,
+                action,
+            };
+        })
+        .toSorted((a, b) => Number(b.current) - Number(a.current));
+
+// ---------------------------------------------------------------------------
+// No-data callout
+// ---------------------------------------------------------------------------
 
 /** What the callout leads with: `choose` re-asks the question with a
  *  name settled ("Choose a Match"), `alternate` offers a different
@@ -408,7 +471,7 @@ export const refusalCallout = (refusal: Refusal, { partless = false } = {}): Cal
         asOffered((refusal.next ?? []).flatMap((request) => nextEntry(request) ?? [])),
         seen,
     );
-    const elected = (refusal as RefusalWithParams).params?.elected_count;
+    const elected = refusal.params?.elected_count;
 
     return {
         kind: edits.some((alternative) => alternative.ask)
@@ -662,3 +725,59 @@ export const previewView = (preview: PartPreview | undefined): PreviewView | nul
               unit: preview.unit ?? null,
           }
         : null;
+
+export type PreviewColumn = { key: string; label: string };
+
+export type PreviewTable = {
+    columns: PreviewColumn[];
+    /** one cell text per column, for each row the page read */
+    rows: string[][];
+    /** the version holds more rows than the page read */
+    more: boolean;
+};
+
+const ungroupedFormat = new Intl.NumberFormat('en-US', {
+    maximumFractionDigits: 2,
+    useGrouping: false,
+});
+
+/** A cell's text: a string as sent, a number in US format with at most two
+ *  decimals, a node's label; null for a value with no text. Only the value
+ *  column groups its thousands, so a numeric year reads 2022. */
+const cellText = (value: unknown, key: string): string | null => {
+    if (typeof value === 'string') return value;
+    if (typeof value === 'number') {
+        return (key === 'value' ? valueFormat : ungroupedFormat).format(value);
+    }
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    if (isLabelled(value)) return value.label;
+
+    return null;
+};
+
+const columnLabel = (key: string): string => {
+    const words = key.replaceAll('_', ' ');
+
+    return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+};
+
+const FIRST_COLUMNS = ['period', 'date'];
+
+/** A version's first page as a table, the rows route 11 read
+ *  (PREVIEW_ROWS, rowsHref): every column some row has text for, in the
+ *  rows' own order, with the period first and the value last. */
+export const previewTable = (page: RowPage): PreviewTable => {
+    const keys = [...new Set(page.items.flatMap((row) => Object.keys(row)))].filter((key) =>
+        page.items.some((row) => cellText(row[key], key) !== null),
+    );
+    const rank = (key: string) => (FIRST_COLUMNS.includes(key) ? 0 : key === 'value' ? 2 : 1);
+    const columns = keys
+        .toSorted((a, b) => rank(a) - rank(b))
+        .map((key) => ({ key, label: columnLabel(key) }));
+
+    return {
+        columns,
+        rows: page.items.map((row) => columns.map(({ key }) => cellText(row[key], key) ?? '—')),
+        more: page.next_page_token !== undefined,
+    };
+};

@@ -94,7 +94,19 @@
         {
           "kind": "text",
           "segment": "heading",
-          "text": " from 15 donors for "
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "15 donors"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
         },
         {
           "about": "how:crsPurpose",
@@ -128,6 +140,7 @@
         {
           "about": "unit:",
           "kind": "unit",
+          "node": "CurrencyUSD",
           "origin": "asked",
           "segment": "byline",
           "text": "Current US dollars"
@@ -139,6 +152,7 @@
         },
         {
           "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
           "origin": "asked",
           "segment": "byline",
           "text": "OECD Creditor Reporting System (CRS)"
