@@ -135,7 +135,8 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * same handlers (next.config.ts), so both addresses answer alike.
  *   /mcp, /mcp/*                   → STUDIO_API_BASE/mcp/ (dfo-ai's combined
  *                                    MCP server), MCP_API_TOKEN, x-dfo-caller
- *   /mcp/presentation/theme-*.css  → STUDIO_API_BASE, no token (forwardAsset)
+ *   /mcp/presentation/theme-*.css, prefab-<version>/*, fonts/*
+ *                                  → STUDIO_API_BASE, no token (forwardAsset)
  *
  * The public MCP URL is `/mcp`. Next redirects `/mcp/` to `/mcp` with a 308,
  * which keeps the method and body, so a client that follows redirects works
