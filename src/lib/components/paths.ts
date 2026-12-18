@@ -11,6 +11,20 @@ export const componentCsvHref = (id: string, revision?: number): string =>
         ...(revision === undefined ? {} : { revision: String(revision) }),
     })}`;
 
+export const sharedComponentCsvHref = (
+    page: { id: string; revision: number },
+    item: { id: string; revision: number },
+    version: string,
+    slot?: number,
+): string =>
+    `/s/${encodeURIComponent(page.id)}/data.csv?${new URLSearchParams({
+        page_revision: String(page.revision),
+        component_id: item.id,
+        revision: String(item.revision),
+        content_version: version,
+        ...(slot === undefined ? {} : { slot: String(slot) }),
+    })}`;
+
 export const componentPagesEnabled = (): boolean => process.env.V2_COMPONENTS_ENABLED === 'true';
 
 export const componentBundleHref = (id: string, revision: number, version?: string): string =>

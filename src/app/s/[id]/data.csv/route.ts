@@ -1,6 +1,8 @@
 import type { NextRequest } from 'next/server';
 
-import { slotDepsFor } from '@/lib/chat/shareStore';
+import { sharesBackendFor, slotDepsFor } from '@/lib/chat/shareStore';
+import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
+import { componentShareCsv } from '@/lib/components/shareCsv';
 import { citableAddressOf } from '@/lib/library/citableAddress';
 import { shareCsvAlias } from '@/lib/studio/shareData';
 
@@ -19,6 +21,15 @@ export const dynamic = 'force-dynamic';
 // the file is read.
 export const GET = async (request: NextRequest, { params }: Context) => {
     const { id } = await params;
+
+    if (componentPagesEnabled() && COMPONENT_ID.test(id)) {
+        return componentShareCsv(
+            { ...sharesBackendFor(request.headers), signal: request.signal },
+            id,
+            request.nextUrl.searchParams,
+            () => citableAddressOf(id),
+        );
+    }
 
     return shareCsvAlias(slotDepsFor(request.headers), id, request, () => citableAddressOf(id));
 };

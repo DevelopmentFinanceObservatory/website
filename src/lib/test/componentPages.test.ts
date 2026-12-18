@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { componentOf, mutatePage, resolveComponentAlias } from '../components/client.ts';
+import { sharedComponentCsvHref } from '../components/paths.ts';
+import { componentShareCsv } from '../components/shareCsv.ts';
 import { componentPageDraft, createComponentShare } from '../components/sharePages.ts';
 
 const APIS = 'https://apis.example.org';
@@ -204,3 +206,69 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
         ]);
     });
 }
+
+test('CSV serves the selected fixed rows and refuses a different page, item, or live draw', async () => {
+    const version = 'cv_saved';
+    const card = {
+        ...PAYLOAD,
+        id: ITEM,
+        kind: 'line',
+        revision: 3,
+        drawn_on: { version },
+        payload: {
+            rows: [
+                { period: 2020, value: -7, label: '=1+2', extra: { unit: 'USD' } },
+                { period: 2021, value: null, label: 'a,"b"', extra: true },
+            ],
+        },
+        items: undefined,
+    };
+    const url = new URL(sharedComponentCsvHref({ id: ID, revision: 1 }, card, version, 1), APIS);
+    let page = { ...PAYLOAD, items: [card] };
+    let calls = 0;
+    const read = () =>
+        componentShareCsv(
+            {
+                base: APIS,
+                fetch: async (target, init) => {
+                    assert.equal(
+                        String(target),
+                        `${APIS}/v2/components/${ID}?expand=items&revision=1`,
+                    );
+                    assert.equal(new Headers(init?.headers).get('authorization'), null);
+                    return Response.json(page);
+                },
+            },
+            ID,
+            url.searchParams,
+            async () => {
+                calls++;
+                return `https://developmentfinance.org/s/${ID}`;
+            },
+        );
+    const exported = await read();
+    assert.equal(exported.status, 200);
+    assert.equal(exported.headers.get('cache-control'), 'no-store');
+    assert.equal(
+        exported.headers.get('link'),
+        `<https://developmentfinance.org/s/${ID}>; rel="cite-as"`,
+    );
+    assert.equal(
+        await exported.text(),
+        `period,value,label,extra\r\n2020,-7,'=1+2,"{""unit"":""USD""}"\r\n2021,,"a,""b""",True\r\n`,
+    );
+
+    for (const changed of [
+        { ...page, revision: 2 },
+        { ...page, published: false },
+        { ...page, items: [{ ...card, published: false }] },
+        { ...page, items: [{ ...card, id: ID }] },
+        { ...page, items: [{ ...card, revision: 4 }] },
+        { ...page, items: [{ ...card, drawn_on: { version: 'cv_replaced' } }] },
+    ]) {
+        page = changed;
+        assert.equal((await read()).status, 404);
+    }
+
+    assert.equal(calls, 1);
+});

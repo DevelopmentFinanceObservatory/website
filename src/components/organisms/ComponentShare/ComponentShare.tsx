@@ -1,7 +1,7 @@
 import Image from 'next/image';
 
 import type { Component } from '@/lib/components/client';
-import { componentBundleHref, componentCsvHref } from '@/lib/components/paths';
+import { componentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 
 import styles from './ComponentShare.module.scss';
 
@@ -44,16 +44,23 @@ const Rows = ({ rows }: { rows: Component['rows'] }) => {
     );
 };
 
-const Card = ({ component, expanded }: { component: Component; expanded: boolean }) => {
-    const { imageHref, revision, rowsHref, since, history, versionDataHref } = component;
+const Card = ({
+    component,
+    share,
+    slot,
+}: {
+    component: Component;
+    share: Component;
+    slot?: number;
+}) => {
+    const { imageHref, revision, since, history, versionDataHref } = component;
     const version = component.drawnVersion ?? component.sourceVersion;
     const bundle =
         versionDataHref && version ? componentBundleHref(component.id, revision, version) : null;
     const csv =
-        rowsHref ??
-        (expanded && since && component.rows.length
-            ? componentCsvHref(component.id, revision)
-            : null);
+        version && component.rows.length
+            ? sharedComponentCsvHref(share, component, version, slot)
+            : null;
 
     return (
         <section className={styles.card}>
@@ -117,12 +124,17 @@ export const ComponentShare = ({ component }: { component: Component }) => (
                             Open component
                         </a>
                     ) : (
-                        <Card key={`${item.id}:${index}`} component={item} expanded />
+                        <Card
+                            key={`${item.id}:${index}`}
+                            component={item}
+                            share={component}
+                            slot={index + 1}
+                        />
                     ),
                 )}
             </>
         ) : (
-            <Card component={component} expanded={false} />
+            <Card component={component} share={component} />
         )}
     </article>
 );
