@@ -512,6 +512,7 @@ test('/v2: on, the Origin and Content-Encoding a POST checks go up, and Cache-Ta
 const V2_HEADER_TABLE = {
     up: {
         'if-match': '"read-before-edit"',
+        'idempotency-key': 'A-caller_key-0123456789',
         'if-none-match': '"v1"',
         origin: 'https://site.test',
         'access-control-request-method': 'POST',

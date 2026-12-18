@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { revalidateTag } from 'next/cache';
 import { headers } from 'next/headers';
 import { cache } from 'react';
@@ -81,7 +83,8 @@ export const viewerOwnsShare = (
 ): Promise<boolean> => ownsShare(db, { shareId, userId });
 
 /** Make a share for `userId` (null for a guest), keeping a signed-in
- *  maker's write token. */
+ *  maker's write token. The request's `Idempotency-Key` names the submit a
+ *  component page is made for. Without one, the request is its own submit. */
 export const makeShare = async (
     incoming: Headers,
     userId: string | null,
@@ -101,7 +104,9 @@ export const makeShare = async (
 
     if (!token) throw new SharesError('unauthorized', { status: 401 });
 
-    return createComponentShare(backend, body, token);
+    return createComponentShare(backend, body, token, {
+        action: incoming.get('idempotency-key') ?? randomUUID(),
+    });
 };
 
 /** Keep a share no take-down removed in `share_cleanup`, for an operator,

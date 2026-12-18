@@ -67,6 +67,11 @@ export const publishArtifact = (input: PublishInput) =>
 export const isWithdrawnRefusal = (problem: unknown): boolean =>
     asRecord(problem)?.['code'] === 'artifact_withdrawn';
 
+/** Whether a publish answered that its key already made a page of other cards,
+ *  so the next try needs a new one. */
+export const isKeyReusedRefusal = (problem: unknown): boolean =>
+    asRecord(problem)?.['code'] === 'idempotency_key_reused';
+
 /** Whether a publish answered that another artifact holds the chosen slug. */
 export const isSlugTakenRefusal = (problem: unknown): boolean =>
     asRecord(problem)?.['code'] === 'slug_taken';

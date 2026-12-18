@@ -14,6 +14,7 @@ import Icon from '@/components/atoms/Icon/Icon';
 import Modal from '@/components/molecules/Modal/Modal';
 import SegmentedTabs from '@/components/molecules/SegmentedTabs/SegmentedTabs';
 import { useEmbedFallback } from '@/hooks/useEmbedFallback';
+import { actionKeys } from '@/lib/actionKeys';
 import type { SavedConversation } from '@/lib/chat/history';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
 import type { CardRef, Widget } from '@/lib/chat/widgets';
@@ -290,6 +291,9 @@ const ShareModal = ({
 
     // Keys whose link is being made (a ref: no render churn, no double POST).
     const requestedRef = useRef<Set<string>>(new Set());
+    // The idempotency key of each link of this opening, which "Try again"
+    // repeats.
+    const [keys] = useState(actionKeys);
 
     // Make the link for the active tab and mode once the dialog is open.
     useEffect(() => {
@@ -298,10 +302,10 @@ const ShareModal = ({
         }
 
         requestedRef.current.add(key);
-        void openShareLink({ createShare }, { kind, cardId, mode: linkMode }, (next) =>
+        void openShareLink({ createShare, keys }, { kind, cardId, mode: linkMode }, (next) =>
             setLinks((prev) => ({ ...prev, [key]: next })),
         ).finally(() => requestedRef.current.delete(key));
-    }, [open, key, kind, cardId, linkMode, links, createShare]);
+    }, [open, key, kind, cardId, linkMode, links, createShare, keys]);
 
     // A link that failed is made again on "Try again" and on coming back to
     // its tab or mode.

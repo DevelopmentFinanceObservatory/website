@@ -13,6 +13,8 @@
  * `/api/download-pin` pins a downloaded version through it.
  */
 
+import { createHash } from 'node:crypto';
+
 import type {
     ArtifactEntryModel,
     Manifest,
@@ -197,6 +199,9 @@ export const keepDownloadedVersion = async (options: PinOptions): Promise<void> 
 /**
  * Cite the fixed version a ready v2 bundle was made from. Verify the digest
  * against the version facts before using the website's citation credential.
+ * Every download cites as the website, so the create's idempotency key is
+ * made from the version: retries and downloads of one version that cross
+ * make one citation.
  */
 export const citeDownloadedVersion = async ({
     base,
@@ -236,7 +241,12 @@ export const citeDownloadedVersion = async ({
         return;
     }
 
-    const headers = new Headers({ 'content-type': 'application/json' });
+    const headers = new Headers({
+        'content-type': 'application/json',
+        'idempotency-key': createHash('sha256')
+            .update(`${facts.dataset}/${facts.id}`)
+            .digest('base64url'),
+    });
 
     nameCaller?.(headers);
     headers.set('authorization', `Bearer ${mintToken()}`);

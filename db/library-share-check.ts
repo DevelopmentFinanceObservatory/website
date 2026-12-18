@@ -330,7 +330,17 @@ const checkComponentPage = async (
         if (!found?.component.published || found.component.kind !== 'page') {
             failures.push(loadFailure({ state: 'refused', status: 404, code: 'not_found' }, at));
         } else {
-            const { items } = found.component;
+            const { items, live } = found.component;
+
+            // A page that shows nothing reads as fixed whatever its mode.
+            if (
+                live !== (artifact.mode === 'live') &&
+                items.some((item) => typeof item !== 'string')
+            ) {
+                failures.push(
+                    loadFailure({ state: 'refused', status: 200, code: 'mode_mismatch' }, at),
+                );
+            }
 
             for (const [index, item] of items.entries()) {
                 const slot = index + 1;
@@ -345,10 +355,6 @@ const checkComponentPage = async (
                 if (typeof item === 'string') {
                     failures.push({ ...read, class: 'empty_slot', code: 'item_unavailable' });
                 } else if (item.kind !== 'note' && item.kind !== 'source') {
-                    if ((item.since !== null) !== (artifact.mode === 'live')) {
-                        failures.push({ ...read, class: 'refused', code: 'mode_mismatch' });
-                    }
-
                     const rows = rowsFailure({ rows: item.rows }, { slot, live: true });
 
                     if (rows) failures.push(rows);

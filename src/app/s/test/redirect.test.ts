@@ -27,6 +27,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
     let mode = 'snapshot';
     let legacyVersion = 'cv_a';
     let empty = false;
+    let pageLive: boolean | null = null;
     let mapped = true;
     let payload: object | null = null;
     const calls: string[] = [];
@@ -81,6 +82,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
                 id: PAGE,
                 kind: 'page',
                 title: 'Pinned data',
+                live: pageLive ?? mode === 'live',
                 items: [
                     {
                         ...stamped,
@@ -139,6 +141,16 @@ test('issued share and embed URLs redirect only to readable equivalent component
 
     mode = 'live';
     assert.equal((await call(`/embed/${SHARE}`)).status, 308);
+    for (const [share, page] of [
+        ['live', false],
+        ['snapshot', true],
+    ] as const) {
+        mode = share;
+        pageLive = page;
+        assert.equal((await call(`/embed/${SHARE}`)).headers.get('x-middleware-next'), '1', share);
+    }
+    mode = 'live';
+    pageLive = null;
     legacyVersion = 'cv_b';
     assert.equal((await call(`/embed/${SHARE}`)).headers.get('x-middleware-next'), '1');
     legacyVersion = 'cv_a';

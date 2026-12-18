@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
 import { DEFAULT_THEME } from '../studio/theme.ts';
@@ -127,10 +128,27 @@ const drawnVersion = (component: Component) => component.drawnVersion ?? compone
 
 const conflict = () => new SharesError('edit_conflict', { status: 409 });
 
+type Draft = Parameters<typeof createComponent>[1];
+
+/** The create call of one share: each component under its own key, made from
+ *  the share's `action` key, the component's `place` in the page and its
+ *  body. A retry of the action repeats every key, two equal notes stay two
+ *  components, and a body that changed between tries makes a new one. */
+const creatorOf =
+    (backend: ComponentBackend, token: string, action: string) =>
+    (place: number | 'page', draft: Draft): Promise<Component> =>
+        createComponent(
+            backend,
+            draft,
+            token,
+            createHash('sha256')
+                .update(JSON.stringify([action, place, draft]))
+                .digest('base64url'),
+        );
+
 const shareItem = async (
-    backend: ComponentBackend,
+    create: (draft: Draft) => Promise<Component>,
     component: Component,
-    token: string,
     latest: boolean,
 ): Promise<Component> => {
     if (latest && !component.sourceVersion) return component;
@@ -138,19 +156,15 @@ const shareItem = async (
     const version = latest ? null : drawnVersion(component);
     if (!latest && component.dataset && !version) throw conflict();
 
-    const copy = await createComponent(
-        backend,
-        {
-            kind: component.kind,
-            ...(component.title === null ? {} : { title: component.title }),
-            ...(component.text === null ? {} : { text: component.text }),
-            ...(component.dataset
-                ? { source: { dataset: component.dataset, ...(version ? { version } : {}) } }
-                : {}),
-            ...(component.selection ? { select: component.selection } : {}),
-        },
-        token,
-    );
+    const copy = await create({
+        kind: component.kind,
+        ...(component.title === null ? {} : { title: component.title }),
+        ...(component.text === null ? {} : { text: component.text }),
+        ...(component.dataset
+            ? { source: { dataset: component.dataset, ...(version ? { version } : {}) } }
+            : {}),
+        ...(component.selection ? { select: component.selection } : {}),
+    });
 
     if (
         !copy.published ||
@@ -168,7 +182,7 @@ const shareItem = async (
 };
 
 const matchesPage = (page: Component, expected: readonly Component[], latest: boolean): boolean =>
-    page.kind === 'page' &&
+    page.live === latest &&
     page.items.length === expected.length &&
     page.items.every((item, index) => {
         const saved = expected[index];
@@ -178,17 +192,21 @@ const matchesPage = (page: Component, expected: readonly Component[], latest: bo
             item.published &&
             item.id === saved?.id &&
             (latest ||
-                (item.revision === saved.revision &&
-                    item.since === null &&
-                    drawnVersion(item) === drawnVersion(saved)))
+                (item.revision === saved.revision && drawnVersion(item) === drawnVersion(saved)))
         );
     });
 
+/**
+ * Makes the component page a share shows, with its notes and copies.
+ * `action` names the submit that asked for it: a retry that repeats it gets
+ * the same page, and a share submitted anew, which has another, gets a page
+ * of its own (`creatorOf`).
+ */
 export const createComponentShare = async (
     backend: ComponentBackend,
     body: CreateShareBody,
     token: string,
-    listed = false,
+    { action, listed = false }: { action: string; listed?: boolean },
 ): Promise<{ id: string }> => {
     const draft = componentPageDraft(body);
 
@@ -203,6 +221,8 @@ export const createComponentShare = async (
             ...(backend.signal ? [backend.signal] : []),
         ]),
     };
+
+    const create = creatorOf(bounded, token, action);
 
     try {
         const originals: Component[] = [];
@@ -228,13 +248,13 @@ export const createComponentShare = async (
         const items: Component[] = [];
 
         const byId = new Map(originals.map((component) => [component.id, component]));
-        for (const entry of draft.items) {
+        for (const [place, entry] of draft.items.entries()) {
             if (typeof entry === 'string') {
                 const original = byId.get(entry);
                 if (!original) throw conflict();
-                items.push(await shareItem(bounded, original, token, body.latest));
+                items.push(await shareItem((copy) => create(place, copy), original, body.latest));
             } else {
-                const note = await createComponent(bounded, entry, token);
+                const note = await create(place, entry);
                 if (
                     !note.published ||
                     note.kind !== 'note' ||
@@ -246,11 +266,12 @@ export const createComponentShare = async (
             }
         }
 
-        const page = await createComponent(
-            bounded,
-            { ...draft, kind: 'page', published: false, items: items.map(({ id }) => id) },
-            token,
-        );
+        const page = await create('page', {
+            ...draft,
+            kind: 'page',
+            published: false,
+            items: items.map(({ id }) => id),
+        });
 
         if (!body.latest && !page.published && page.revision === 1) {
             const fixed = await mutatePage(bounded, page.id, token, 'snapshot', {

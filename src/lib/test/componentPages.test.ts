@@ -25,7 +25,21 @@ const PAYLOAD = {
     published: true,
     created_at: '2026-12-17T00:00:00Z',
     items: [ITEM],
+    live: true,
 };
+
+test('a page says whether it is live, and one that does not is refused', () => {
+    const note = { ...PAYLOAD, id: ITEM, kind: 'note', text: 'Notes', live: undefined };
+
+    for (const live of [true, false]) {
+        const page = componentOf({ ...PAYLOAD, items: [note], live });
+
+        assert.equal(page?.live, live);
+        assert.equal((page?.items[0] as { live: unknown }).live, null);
+    }
+
+    assert.equal(componentOf({ ...PAYLOAD, items: [note], live: undefined }), null);
+});
 
 test('a component page reads ordered items, version history, and only its checked local links', () => {
     const page = componentOf({
@@ -215,6 +229,7 @@ test('a titled text card stays in canvas order as a native note', async () => {
             },
         },
         'token',
+        { action: 'share-one' },
     );
     assert.deepEqual(writes, [
         { ...note, published: true },
@@ -267,7 +282,7 @@ test('native shares reject omitted cards, overrides and unrepresentable page tex
         fetch: async () => assert.fail('invalid canvas reached the API'),
     };
     for (const body of invalid) {
-        await assert.rejects(createComponentShare(backend, body, 'token'), {
+        await assert.rejects(createComponentShare(backend, body, 'token', { action: 'one' }), {
             code: 'unsupported_kind',
         });
     }
@@ -327,6 +342,7 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
                     published: false,
                     revision: pageRevision,
                     items: expanded ? [item] : [copyId],
+                    live: !frozen,
                 },
                 { headers: { etag: `"${phase}"` } },
             );
@@ -340,7 +356,7 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
                 latest: live,
             },
             'owner',
-            true,
+            { action: 'share-one', listed: true },
         );
 
         if (mode === 'same-frame edit' || mode === 'publish race') {
@@ -608,6 +624,7 @@ test('validating a full canvas bounds concurrent reads and keeps the selected or
             cards: ids.map((component_id) => ({ component_id, revision: 1 })),
         },
         'owner',
+        { action: 'share-one' },
     );
 
     assert.equal(result.id, ID);

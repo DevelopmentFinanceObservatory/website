@@ -652,6 +652,15 @@ export const artifactShare = async (id: string): Promise<ArtifactShare | null> =
     return row?.shareWriteToken ? { ...row, shareWriteToken: row.shareWriteToken } : null;
 };
 
+/** Whether an artifact on show holds the share `shareId`. */
+export const isShareHeld = async (shareId: string): Promise<boolean> =>
+    (
+        await db
+            .select({ id: libraryArtifact.id })
+            .from(libraryArtifact)
+            .where(and(eq(libraryArtifact.shareId, shareId), live))
+    ).length > 0;
+
 /** Whether artifact `id` is withdrawn. False for an id no artifact has. */
 export const isArtifactWithdrawn = async (id: string): Promise<boolean> =>
     (

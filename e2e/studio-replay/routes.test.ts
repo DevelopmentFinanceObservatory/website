@@ -46,6 +46,8 @@ const slotItem = (id: string, value: number, live: boolean) => ({
 });
 // What PAGE shows, or null once its owner withdrew it.
 let pageItems: object[] | null = [];
+let pageLive = false;
+const createKeys: (string | undefined)[] = [];
 const guestTokens: (string | null)[] = [];
 
 const seen: string[] = [];
@@ -72,6 +74,28 @@ const apis = createServer((req, res) => {
         });
 
         return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/v2/components') {
+        const key = req.headers['idempotency-key'];
+
+        req.resume();
+        createKeys.push(key as string | undefined);
+
+        return key
+            ? json({ ...stamped, id: V2_CARD, kind: 'note', text: 'A note' })
+            : res
+                  .writeHead(400, { 'content-type': 'application/problem+json' })
+                  .end(JSON.stringify({ code: 'request_invalid', status: 400 }));
+    }
+
+    if (req.method === 'OPTIONS' && url.pathname === '/v2/components') {
+        return res
+            .writeHead(200, {
+                'access-control-allow-origin': ORIGIN,
+                'access-control-allow-headers': req.headers['access-control-request-headers'],
+            })
+            .end();
     }
 
     switch (url.pathname) {
@@ -119,6 +143,7 @@ const apis = createServer((req, res) => {
                 id: MOVED_PAGE,
                 kind: 'page',
                 title: 'A share',
+                live: false,
                 items: [slotItem(V2_CARD, 1, false)],
             });
         case `/api/presentation/shares/${MOVED}`:
@@ -149,6 +174,7 @@ const apis = createServer((req, res) => {
                       kind: 'page',
                       title: 'A page',
                       items: pageItems,
+                      live: pageLive,
                   })
                 : res
                       .writeHead(410, { 'content-type': 'application/problem+json' })
@@ -389,12 +415,13 @@ test(
         const csv = () => ask(on.url, `/s/${PAGE}/data.csv?slot=1`);
         const embed = () => ask(on.url, `/embed/${PAGE}?slot=1`);
 
-        for (const [item, value] of [
-            [slotItem(V2_CARD, 3011, true), 3011],
-            [slotItem(V2_CARD, 3011, false), 3011],
-            [slotItem(other, 5077, false), 5077],
+        for (const [item, value, live] of [
+            [slotItem(V2_CARD, 3011, true), 3011, true],
+            [slotItem(V2_CARD, 3011, false), 3011, false],
+            [slotItem(other, 5077, false), 5077, false],
         ] as const) {
             pageItems = [item];
+            pageLive = live;
 
             const file = await csv();
 
@@ -414,7 +441,7 @@ test(
 );
 
 test(
-    'guest registration takes the public host, refuses another site and issues one guest',
+    'a guest registers once on the public host, and creates components under their own keys',
     routes,
     async () => {
         const register = (site: string, origin: string, token?: string, cookie = '') =>
@@ -462,5 +489,46 @@ test(
         assert.equal(again.status, 204);
         assert.equal(again.headers['set-cookie'], undefined);
         assert.deepEqual(guestTokens, ['unsolved', 'solved']);
+
+        // A guest's create reaches the API with the key it was sent with, and
+        // one with no key gets the API's refusal.
+        const create = (site: string, key?: string) =>
+            ask(site, '/v2/components', {
+                method: 'POST',
+                headers: {
+                    origin: ORIGIN,
+                    'content-type': 'application/json',
+                    'x-forwarded-for': '203.0.113.7',
+                    cookie: cookie!.split(';', 1)[0]!,
+                    ...(key && { 'idempotency-key': key }),
+                },
+                body: JSON.stringify({ kind: 'note', text: 'A note' }),
+            });
+        const key = 'A-caller_key-0123456789';
+        const made = await create(on.url, key);
+
+        assert.equal(made.status, 200, made.body);
+        assert.equal(JSON.parse(made.body).id, V2_CARD);
+
+        const keyless = await create(on.url);
+
+        assert.equal(keyless.status, 400);
+        assert.equal(codeOf(keyless), 'request_invalid');
+        assert.deepEqual(createKeys, [key, undefined]);
+
+        const preflight = await ask(on.url, '/v2/components', {
+            method: 'OPTIONS',
+            headers: {
+                origin: ORIGIN,
+                'access-control-request-method': 'POST',
+                'access-control-request-headers': 'content-type,idempotency-key',
+            },
+        });
+
+        assert.equal(preflight.status, 200);
+        assert.match(String(preflight.headers['access-control-allow-headers']), /idempotency-key/);
+
+        assert.equal((await create(off.url, key)).status, 404);
+        assert.equal(createKeys.length, 2);
     },
 );

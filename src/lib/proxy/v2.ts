@@ -34,9 +34,10 @@ import { forwardablePath } from './surfaces';
  * the Origin it reads also decides a `/v2` POST: one off dfo-apis's
  * first-party list is refused 403 (src/dfo_apis/v2/checks.py in dfo-apis), so
  * a cross-origin `/v2` POST stays refused. It also carries up `Prefer` (the
- * wait a version request or job read takes) and `Content-Encoding`, which
- * that POST check refuses with a 400 unless it is `identity`, and back
- * `Preference-Applied`, `Content-Location`, `Link`, `Cache-Tag` (the version a
+ * wait a version request or job read takes), `If-Match`, the
+ * `Idempotency-Key` without which dfo-apis answers a component create 400, and
+ * `Content-Encoding`, which that POST check refuses with a 400 unless it is
+ * `identity`, and back `Preference-Applied`, `Content-Location`, `Link`, `Cache-Tag` (the version a
  * dataset or version read names, by which the edge purges a withdrawn
  * version) and the `X-RateLimit-*` headers. A file's 302 to signed storage
  * goes back as dfo-apis sent it, `no-store`, so the browser fetches the bytes
@@ -62,7 +63,13 @@ import { forwardablePath } from './surfaces';
  * the site or through Studio. /api/v1 calls fold by /64.
  */
 export const V2_HEADERS: HeaderPass = {
-    request: [...CONDITIONAL_CORS_HEADERS.request, 'if-match', 'prefer', 'content-encoding'],
+    request: [
+        ...CONDITIONAL_CORS_HEADERS.request,
+        'if-match',
+        'idempotency-key',
+        'prefer',
+        'content-encoding',
+    ],
     response: [
         ...CONDITIONAL_CORS_HEADERS.response,
         'preference-applied',

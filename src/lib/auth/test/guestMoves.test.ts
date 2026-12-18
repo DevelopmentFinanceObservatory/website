@@ -86,6 +86,7 @@ const setup = (t: TestContext) => {
     // account it gave each guest's pages to.
     const api = {
         status: 200,
+        code: 'forbidden',
         asked: [] as string[],
         owners: new Map<string, string>(),
     };
@@ -119,7 +120,7 @@ const setup = (t: TestContext) => {
         api.asked.push(guest);
         if (api.status === 200 && !api.owners.has(guest)) api.owners.set(guest, user);
 
-        return Response.json({ code: 'forbidden' }, { status: api.status });
+        return Response.json({ code: api.code }, { status: api.status });
     });
 
     const jar = new Map<string, string>();
@@ -281,6 +282,26 @@ test('a pending move outlasts every refusal, with one attempt a session read', a
     await readSession();
     assert.deepEqual([...api.owners], [[subject, user]]);
     assert.deepEqual(pendingCookies(jar), []);
+});
+
+test('a move ends early only when the API says the pair is inactive for good', async (t) => {
+    const { api, jar, guest, signIn, readSession } = setup(t);
+
+    guest();
+    api.status = 403;
+    await signIn('u');
+
+    for (const [status, code, kept] of [
+        [403, 'forbidden', 1],
+        [410, 'component_withdrawn', 1],
+        [410, 'subject_inactive', 0],
+    ] as const) {
+        Object.assign(api, { status, code });
+        await readSession();
+        assert.equal(pendingCookies(jar).length, kept, `${status} ${code}`);
+    }
+
+    assert.deepEqual([...api.owners], []);
 });
 
 test('a browser keeps the newest 20 pending moves, whoever they belong to', async (t) => {

@@ -68,6 +68,7 @@ export type LibraryStore = Pick<
     | 'insertArtifact'
     | 'isArtifactPublished'
     | 'isArtifactWithdrawn'
+    | 'isShareHeld'
     | 'listTopics'
     | 'publishTarget'
     | 'setReplacement'
@@ -230,6 +231,29 @@ const settling = (deps: LibraryAdminDeps, headers: Headers): ShareSettling => ({
     },
     keepForCleanup: deps.keepForCleanup,
 });
+
+// `settling` for a publish that stored no row. Two tries of one publish make
+// one component page, so a page an artifact on show holds is left up.
+const settlingUnheld = (deps: LibraryAdminDeps, headers: Headers): ShareSettling => {
+    const settle = settling(deps, headers);
+
+    return {
+        ...settle,
+        takeDown: async (share) => {
+            if (!COMPONENT_ID.test(share.shareId)) {
+                return settle.takeDown(share);
+            }
+
+            try {
+                return (await deps.store.isShareHeld(share.shareId))
+                    ? 'done'
+                    : await settle.takeDown(share);
+            } catch (error) {
+                return String(error);
+            }
+        },
+    };
+};
 
 /** What the steps of a publish after its share is made end with: the row
  *  they stored, or the answer to send when they stored none. */
@@ -425,7 +449,7 @@ export const publish = async (request: Request, deps: LibraryAdminDeps): Promise
                     backend,
                     share,
                     mintLibraryToken(admin.id),
-                    true,
+                    { action: publishKey, listed: true },
                 );
 
                 // A component is managed with a fresh token for its original Library publisher.
@@ -462,7 +486,7 @@ export const publish = async (request: Request, deps: LibraryAdminDeps): Promise
     const writeToken = created.writeToken;
 
     const stored = await withShareCleanup(
-        settling(deps, request.headers),
+        settlingUnheld(deps, request.headers),
         { shareId, writeToken },
         admin.id,
         async (): Promise<Stored<{ slug: string; title: string }>> => {

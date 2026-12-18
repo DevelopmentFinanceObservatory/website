@@ -22,10 +22,10 @@ const SESSION_READ = { attempts: 1, timeoutMs: 2_000 };
 // Each cookie is about 200 bytes, and Node refuses a request whose headers
 // pass 16 KB.
 const MAX_PENDING = 20;
-// The API's codes that end a move early. Empty, because a status cannot tell
-// a guest who can never move from a fault on the service's side: 403 also
-// answers a missing grant, and 404 a route that is not mounted.
-const PERMANENT_CODES: ReadonlySet<string> = new Set();
+// The API's codes that end a move early: the account or the guest is inactive
+// for good. Any other answer can come from a fault on the service's side, such
+// as a 403 for a missing grant or a 404 for a route that is not mounted.
+const PERMANENT_CODES: ReadonlySet<string> = new Set(['subject_inactive']);
 
 type Move = { user: string; guest: string; expires: number };
 

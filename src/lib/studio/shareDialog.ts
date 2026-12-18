@@ -1,3 +1,4 @@
+import type { ActionKeys } from '../actionKeys.ts';
 import { asRecord } from '../asRecord.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import type { ShareMode, StudioShareKind } from '../chat/shareMode.ts';
@@ -22,7 +23,8 @@ import { dataCardsOf } from './liveCards.ts';
 export type SharedCard = { id: string; title: string };
 
 /** Why the site made no share. `payload_too_large` and `share_refused` are
- *  refusals a second try would meet again. `failed` is every fault a second
+ *  refusals a second try would meet again. `idempotency_key_reused` is one a
+ *  try under a new key outlives. `failed` is every fault a second
  *  try can outlive: the network, a 5xx, a session that lapsed. */
 export type ShareRefusal =
     | { code: 'live_cards_blocked'; cardIds: string[] }
@@ -30,6 +32,7 @@ export type ShareRefusal =
     | { code: 'share_limit' }
     | { code: 'payload_too_large' }
     | { code: 'share_refused' }
+    | { code: 'idempotency_key_reused' }
     | { code: 'failed' };
 
 /** What `POST /api/share` came to: the share's id, with the moment a
@@ -123,7 +126,7 @@ export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
         return { refusal: { code, limit, count } };
     }
 
-    if (code === 'share_limit') {
+    if (code === 'share_limit' || code === 'idempotency_key_reused') {
         return { refusal: { code } };
     }
 
@@ -162,6 +165,7 @@ const withdrawalOf = (refusal: ShareRefusal, cards: SharedCard[]): Withdrawal | 
         case 'share_limit':
         case 'payload_too_large':
         case 'share_refused':
+        case 'idempotency_key_reused':
         case 'failed':
             return null;
     }
@@ -199,7 +203,25 @@ export type ShareLinkDeps = {
         kind: StudioShareKind,
         cardId: string | undefined,
         mode: ShareMode,
+        idempotencyKey: string,
     ) => Promise<ShareMint>;
+};
+
+/** Makes the share of `slot` under its key in `keys`, so a retry repeats the
+ *  key and the site makes one share. A key the API holds for another body is
+ *  forgotten, and the next try starts with a new one. */
+export const mintOnce = async (
+    keys: ActionKeys,
+    slot: string,
+    mint: (idempotencyKey: string) => Promise<ShareMint>,
+): Promise<ShareMint> => {
+    const made = await mint(keys.of(slot));
+
+    if ('refusal' in made && made.refusal.code === 'idempotency_key_reused') {
+        keys.forget(slot);
+    }
+
+    return made;
 };
 
 // Where a refusal that withdraws no link leaves it.
@@ -217,14 +239,17 @@ const unmadeLink = (refusal: ShareRefusal): ShareLink => {
 };
 
 /** Makes one link and reports where it ends: `ready`, `withdrawn`,
- *  `limited`, `refused`, or `failed`. */
+ *  `limited`, `refused`, or `failed`. `keys` lasts for one opening of the
+ *  dialog (`mintOnce`). */
 export const openShareLink = async (
-    { createShare }: ShareLinkDeps,
+    { createShare, keys }: ShareLinkDeps & { keys: ActionKeys },
     request: { kind: StudioShareKind; cardId: string | undefined; mode: ShareMode },
     report: (link: ShareLink) => void,
 ): Promise<void> => {
     const { kind, cardId, mode } = request;
-    const mint = await createShare(kind, cardId, mode);
+    const mint = await mintOnce(keys, shareLinkKey(kind, cardId, mode), (idempotencyKey) =>
+        createShare(kind, cardId, mode, idempotencyKey),
+    );
 
     if ('refusal' in mint) {
         const withdrawal = withdrawalOf(mint.refusal, 'cards' in mint ? mint.cards : []);

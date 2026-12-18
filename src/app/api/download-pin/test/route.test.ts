@@ -40,6 +40,7 @@ test('bundle pin cites with the website credential, after matching the stored di
     delete process.env.DFO_PRINCIPAL;
     const calls: string[] = [];
     let createStatus = 201;
+    const keys: (string | null)[] = [];
 
     t.mock.method(globalThis, 'fetch', async (url: string | URL, init?: RequestInit) => {
         const { origin, pathname } = new URL(url);
@@ -73,6 +74,7 @@ test('bundle pin cites with the website credential, after matching the stored di
 
         assert.ok(header && claims && signature);
         assert.equal(headers.has('x-dfo-principal'), false);
+        keys.push(headers.get('idempotency-key'));
         assert.equal(
             verify(
                 'sha256',
@@ -118,4 +120,8 @@ test('bundle pin cites with the website credential, after matching the stored di
     createStatus = 201;
     assert.equal((await pin()).status, 204);
     assert.deepEqual(calls, [FACTS, '/v2/components']);
+    // The retry repeats the first try's create.
+    assert.equal(keys.length, 2);
+    assert.match(keys[0]!, /^[A-Za-z0-9_-]{16,128}$/);
+    assert.equal(keys[1], keys[0]);
 });

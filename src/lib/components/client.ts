@@ -25,6 +25,9 @@ export type Component = {
     since: string | null;
     history: { version: string; since: string }[];
     items: (string | Component)[];
+    /** Whether a page can show a change made after its own revision. Null on
+     *  every other kind. */
+    live: boolean | null;
     rows: Record<string, unknown>[];
     chart: ChartWidget | null;
     rowsHref: string | null;
@@ -71,7 +74,8 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
         !Number.isSafeInteger(body.revision) ||
         body.revision < 1 ||
         typeof body.created_at !== 'string' ||
-        typeof body.published !== 'boolean'
+        typeof body.published !== 'boolean' ||
+        (body.kind === 'page' && typeof body.live !== 'boolean')
     ) {
         return null;
     }
@@ -121,6 +125,7 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
               })
             : [],
         items,
+        live: body.kind === 'page' ? (body.live as boolean) : null,
         rows: Array.isArray(payload?.rows)
             ? payload.rows.map(asRecord).filter((row) => row !== undefined)
             : [],
@@ -255,6 +260,9 @@ export const resolveComponentAlias = async (
     return { id: match[1], ...(match[2] ? { revision: Number(match[2]) } : {}) };
 };
 
+/** Creates a component. Under one `idempotencyKey` (16 to 128 characters of
+ *  `[A-Za-z0-9_-]`) the API makes one component: the same body again answers
+ *  it, and another body is refused `idempotency_key_reused`. */
 export const createComponent = async (
     backend: ComponentBackend,
     draft: {
@@ -267,13 +275,14 @@ export const createComponent = async (
         published?: boolean;
     },
     token: string,
+    idempotencyKey: string,
 ): Promise<Component> => {
     const res = await send(
         backend,
         '/v2/components',
         {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey },
             body: JSON.stringify({ published: true, ...draft }),
         },
         token,

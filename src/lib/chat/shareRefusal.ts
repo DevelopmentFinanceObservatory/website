@@ -16,6 +16,8 @@ const isRetryable = (error: SharesError): boolean => error.retryable || error.st
  * (10 MiB) is 413 `payload_too_large`, the code the route gives a request
  * body over its own bound. A refusal dfo-apis marks retryable, and a call it
  * never answered, is 502 `transient_unavailable`, with dfo-apis' Retry-After.
+ * An idempotency key dfo-apis holds for another body is 422
+ * `idempotency_key_reused`, on which the browser starts again with a new key.
  * Any other refusal, such as `frame_unavailable` or `binding_invalid`, would
  * meet the same answer again, so it is `share_refused`: 422 for a refusal of
  * the request, 502 for a fault of dfo-apis' own. Both carry dfo-apis' code in
@@ -47,6 +49,15 @@ export const sharesRefusal = (error: SharesError): Response => {
             status: 403,
             code: 'account_deleting',
             detail: 'This account is being deleted, so it cannot make shares.',
+            retryable: false,
+        });
+    }
+
+    if (error.code === 'idempotency_key_reused') {
+        return problem({
+            status: 422,
+            code: 'idempotency_key_reused',
+            detail: 'This share changed while it was being made. Try again to make a new one.',
             retryable: false,
         });
     }

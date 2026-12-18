@@ -52,6 +52,7 @@ test('an unavailable saved component occupies its page slot without exposing its
         ...common,
         id: 'comp_00000000000000000000000001',
         kind: 'page',
+        live: true,
         items: [
             { ...common, id: 'comp_00000000000000000000000003', kind: 'note', title: 'First card' },
             unavailableId,

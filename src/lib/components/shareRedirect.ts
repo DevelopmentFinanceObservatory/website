@@ -45,7 +45,7 @@ const equivalent = (
     component: Component,
 ): boolean =>
     component.published &&
-    component.kind === 'page' &&
+    component.live === (share.mode === 'live') &&
     component.revision === share.revision &&
     component.title === share.title &&
     component.text === null &&
@@ -61,9 +61,7 @@ const equivalent = (
             return false;
         }
 
-        return share.mode === 'live'
-            ? item.since !== null
-            : item.since === null && item.revision === slots[index]?.card?.revision;
+        return component.live || item.revision === slots[index]?.card?.revision;
     });
 
 const versionPath = (dataset: string, version: string): string =>
