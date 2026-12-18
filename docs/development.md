@@ -511,3 +511,23 @@ The tarball carries the statuses of the codes the proxy raises itself. `src/lib/
     - _Text fill on scroll_: `SectionHeading` (label + h2, one continuous progression, per-section colors via `--section-label-color` and `--section-heading-color`) or the `TextFill` atom for any other text (`--text-fill-color`). Both are driven by `useFillProgress`, which lerps the displayed progress toward the scroll target so the fill trails the scroll smoothly. The scrub window lives in `utils/scroll.ts#travelProgress`.
     - _Parallax and scroll work_: `useScrollFrame(callback)` (rAF-throttled scroll and resize, disabled by passing `null`), progress formulas in `utils/scroll.ts` (`centeredProgress`, `travelProgress`, `enterProgress`), `usePrefersReducedMotion()` for gating, and `useInView(ref)` for visibility flags. The header hides on scroll down and returns on scroll up (direction tracking in `Header.tsx`, same scroll frame as its theme probe).
 - Safe areas: the viewport is `viewport-fit: cover`. The page paints under the notch and home-indicator bands, and the fixed pieces (header, footer, Studio, drawers) pad by `env(safe-area-inset-*)` themselves.
+
+## Legacy API retirement
+
+`V1_ROUTE_NOTICES` maps each route group to an explicit UTC `deprecated_at`
+and an optional `sunset_at`. Review 30 days of website traffic for each group.
+Allow six months of notice when outside callers use the group and 30 days
+from production activation otherwise. Record a week of zero first-party
+calls and verify the replacement before adding the group to
+`V1_ROUTE_RETIREMENTS`. An empty list leaves the mirrors in service.
+
+The route table in `src/lib/proxy/route-tombstones.json` comes from the API
+client contract. Each retired route returns `410 route_removed` with a
+`next` request for the replacement. Dataset and version reads return new
+response shapes. The indicator table also requires the v2 download checks.
+Graph Explorer still uses the schema node route.
+
+An archived link with the old website Cloud Run origin can meet ingress
+restrictions at that host. For a link whose original website origin is
+verified, keep its path and query and use `https://developmentfinance.org`
+to reach the compatibility response.

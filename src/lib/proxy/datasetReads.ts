@@ -3,7 +3,14 @@ import 'server-only';
 import type { NextRequest } from 'next/server';
 
 import { apisCallerFor, requestSurface, type ApisSurface } from './caller';
-import { cacheForCaller, forward, isApisTarget, relay, type ForwardOptions } from './forward';
+import {
+    cacheForCaller,
+    carriesCredential,
+    forward,
+    isApisTarget,
+    relay,
+    type ForwardOptions,
+} from './forward';
 import { clientToken, NON_PRINTABLE, pick } from './headers';
 
 /**
@@ -32,11 +39,14 @@ import { clientToken, NON_PRINTABLE, pick } from './headers';
  * datasets path, such as operations/{id}, exports/{id}, {spec}/versions,
  * {spec}/options and a derived frame's manifest and file selector, is
  * forwarded as forward() does, with the upstream's own Cache-Control under
- * forward()'s caching rule.
+ * forward()'s caching rule. A GET of operations/{id}, derived/{ops}/{ocv} or
+ * derived/{ops}/{ocv}/file (corsOnlyRead) also gets the CORS below.
  *
  * dfo-apis answers a file with a 302 to a signed storage.googleapis.com URL.
  * The gateway follows it and streams the bytes back as a 200, so the edge can
- * cache one stable URL and a browser makes one request. Only a 302 to
+ * cache one stable URL and a browser makes one request. A keyless selector
+ * call that carries an Origin is followed the same way and stays `no-store`,
+ * since storage answers no CORS and a page could not read the redirected bytes. Only a 302 to
  * STORAGE_ORIGIN is followed, with a GET that carries only the caller's
  * If-None-Match (no token, caller or client header). A Location elsewhere, or
  * a storage answer other than 200 or 304, goes back as dfo-apis gave it,
@@ -70,7 +80,7 @@ import { clientToken, NON_PRINTABLE, pick } from './headers';
  * one tag. Every other answer on these routes is `no-store`. A cacheable
  * answer drops the headers that describe one request (PER_REQUEST_HEADERS,
  * X-RateLimit-*), since every later reader would get them. It varies on
- * Authorization and X-API-Key as well as Origin.
+ * Authorization and X-API-Key.
  *
  * forward()'s caching rule then applies to every read. An answer to a call
  * that carries an Authorization or X-API-Key header, a 304 included, is
@@ -83,17 +93,24 @@ import { clientToken, NON_PRINTABLE, pick } from './headers';
  * dfo-apis as the page sent it, repeated `spec_id` parameters in their order,
  * since dfo-apis refuses any other parameter and the edge keys its cache on
  * the query. It names no content
- * version, so it carries no Cache-Tag and passes no If-None-Match. HEAD is
- * read as GET is on this route.
+ * version, so it carries no Cache-Tag and passes no If-None-Match. dfo-apis
+ * serves it to GET only, so a HEAD is forwarded with no read handling.
  *
- * A page on a DFO origin (DFO_ORIGINS, isDfoOrigin) reads these routes
- * cross-origin: the gateway answers its preflight and labels each answer with
- * `Access-Control-Allow-Origin`. Any other Origin gets no CORS headers, and
- * its preflight or read logs one `gateway.cors_refused` line, so third-party
- * use shows in the logs. A failure on the storage hop logs one
- * `gateway.delivery_failed` line.
+ * A page on any origin GETs these routes and the corsOnlyRead routes with no
+ * key: every answer to a keyless call carries `Access-Control-Allow-Origin: *`
+ * and no credentials, so one cached copy serves every origin and does not
+ * vary on Origin. The gateway answers a GET preflight from any origin that
+ * asks for no key header (PUBLIC_ALLOWED_HEADERS). A keyed call is CORS-open
+ * only to a page on a DFO origin (DFO_ORIGINS, isDfoOrigin): its preflight
+ * also allows Authorization and X-API-Key, and its answer names that origin
+ * and varies on Origin. A keyed read, or a preflight asking for a key header
+ * or another method, from any other origin gets no CORS headers and logs one
+ * `gateway.cors_refused` line, so third-party key use shows in the logs.
+ * Every other datasets route and method, builds included, gets no CORS from
+ * the gateway. A failure on the storage hop logs one `gateway.delivery_failed`
+ * line.
  *
- * Each GET, and a HEAD on heads, writes one `gateway.delivery` log line when
+ * Each GET writes one `gateway.delivery` log line when
  * its body ends (GatewayDeliveryEntry). The line takes the field names of dfo-apis's
  * `datasets.delivery` line (datasets_api/delivery.py) where the fact is the
  * same, so the two can be read as one table. dfo-apis logs its own line for
@@ -242,11 +259,13 @@ export const isDfoOrigin = (origin: string | null): origin is string =>
 // Only GET gets read handling on every route, so only GET is offered
 // cross-origin; a HEAD on heads sends no custom header unless the page adds one.
 const READ_METHODS = 'GET';
-// What the SDK clients send: X-DFO-Client on every call, a key in
-// Authorization or X-API-Key, Accept, If-None-Match on a revalidation, and
-// Content-Type on a body.
+// What the SDK clients send without a key: X-DFO-Client on every call,
+// Accept, If-None-Match on a revalidation, and Content-Type on a body.
+const PUBLIC_ALLOWED_HEADERS = 'Accept, Content-Type, If-None-Match, X-DFO-Client';
+// The same with a key in Authorization or X-API-Key, offered to DFO origins only.
 const ALLOWED_HEADERS =
     'Accept, Authorization, Content-Type, If-None-Match, X-API-Key, X-DFO-Client';
+const CREDENTIAL_HEADERS = ['authorization', 'x-api-key'];
 const EXPOSED_HEADERS = ['Content-Disposition', 'ETag', 'Retry-After', 'X-DFO-Freshness'];
 const EXPOSED_PER_REQUEST_HEADERS = [
     'X-DFO-Trace-Id',
@@ -272,13 +291,13 @@ export const dropPerRequestHeaders = (headers: Headers): void => {
 // Cloudflare never caches OPTIONS, and every SDK read preflights (X-DFO-Client).
 const PREFLIGHT_MAX_AGE = '7200';
 
-const preflight = (origin: string): Response =>
+const preflight = (origin: string, allowedHeaders: string): Response =>
     new Response(null, {
         status: 204,
         headers: {
             'Access-Control-Allow-Origin': origin,
             'Access-Control-Allow-Methods': READ_METHODS,
-            'Access-Control-Allow-Headers': ALLOWED_HEADERS,
+            'Access-Control-Allow-Headers': allowedHeaders,
             'Access-Control-Max-Age': PREFLIGHT_MAX_AGE,
             'Cache-Control': NO_STORE,
             Vary: 'Origin',
@@ -287,6 +306,77 @@ const preflight = (origin: string): Response =>
 
 const isReadPreflight = (req: NextRequest): boolean =>
     req.headers.get('access-control-request-method')?.toUpperCase() === 'GET';
+
+// Whether a preflight asks to send a key header.
+const asksForCredential = (req: NextRequest): boolean =>
+    (req.headers.get('access-control-request-headers') ?? '')
+        .split(',')
+        .some((name) => CREDENTIAL_HEADERS.includes(name.trim().toLowerCase()));
+
+/**
+ * The reads a page makes that are forwarded as forward() does, with CORS, by
+ * dfo-apis's door name for each, which the cors_refused line takes:
+ * operations/{id}, a build's operation, which a stored read polls while it
+ * waits; derived/{ops}/{ocv}, a derived frame's manifest; and
+ * derived/{ops}/{ocv}/file, its file selector, which dfo-apis answers with
+ * the bytes.
+ */
+const corsOnlyRead = (segments: readonly string[]): CorsOnlyDoor | undefined => {
+    const [first, id, version, selector] = segments;
+
+    if (segments.length === 2 && first === 'operations' && id) {
+        return 'operations';
+    }
+
+    if (
+        first !== 'derived' ||
+        !id?.startsWith(DERIVED_PREFIX) ||
+        !version?.startsWith(DERIVED_VERSION_PREFIX)
+    ) {
+        return undefined;
+    }
+
+    if (segments.length === 3) {
+        return 'derived';
+    }
+
+    return segments.length === 4 && selector === 'file' ? 'derived_file' : undefined;
+};
+
+type CorsOnlyDoor = 'operations' | 'derived' | 'derived_file';
+
+/**
+ * The Access-Control-Allow-Origin of a read's answer: `*` for a call with no
+ * key, whatever its Origin; the Origin itself for a keyed call from a DFO
+ * origin; none for any other keyed call.
+ */
+const readAllowOrigin = (req: NextRequest, origin: string | null): string | undefined => {
+    if (!carriesCredential(req.headers)) {
+        return '*';
+    }
+
+    return isDfoOrigin(origin) ? origin : undefined;
+};
+
+// Label `headers`, a read's answer, with CORS for `allowOrigin`. A keyed
+// answer names one origin, so it varies on Origin; a keyless one is the same
+// for every origin.
+const labelCors = (headers: Headers, allowOrigin: string | undefined, cacheable: boolean): void => {
+    if (allowOrigin !== '*') {
+        headers.set('Vary', [headers.get('vary'), 'Origin'].filter(Boolean).join(', '));
+    }
+
+    if (allowOrigin === undefined) {
+        return;
+    }
+
+    const exposed = cacheable
+        ? EXPOSED_HEADERS
+        : [...EXPOSED_HEADERS, ...EXPOSED_PER_REQUEST_HEADERS];
+
+    headers.set('Access-Control-Allow-Origin', allowOrigin);
+    headers.set('Access-Control-Expose-Headers', exposed.join(', '));
+};
 
 // Storage's answer headers a followed file keeps.
 const STORED_FILE_HEADERS = ['content-type', 'content-length', 'content-disposition', 'etag'];
@@ -585,7 +675,11 @@ type DatasetsOptions = ForwardOptions & {
     storageBounds?: StorageBounds;
 };
 
-const logCorsRefused = (req: NextRequest, door: DeliveryDoor, origin: string): void => {
+const logCorsRefused = (
+    req: NextRequest,
+    door: DeliveryDoor | CorsOnlyDoor,
+    origin: string,
+): void => {
     console.log(
         JSON.stringify({
             severity: 'INFO',
@@ -612,8 +706,8 @@ const askedSpecIds = (req: NextRequest): string[] =>
 
 /**
  * Forward a Datasets document route. A read route (datasetRead) gets the
- * caching, CORS and logging described above for GET, and for HEAD on heads;
- * every other route and method is forwarded as forward() does.
+ * caching, CORS and logging described above for GET, a corsOnlyRead route
+ * gets CORS, and every other route and method is forwarded as forward() does.
  */
 export const forwardDatasets = async (
     req: NextRequest,
@@ -625,30 +719,62 @@ export const forwardDatasets = async (
     }: DatasetsOptions,
 ): Promise<Response> => {
     const read = datasetRead(segments);
+    const door = read?.door ?? corsOnlyRead(segments);
     const origin = req.headers.get('origin');
-    const corsOrigin = isDfoOrigin(origin) ? origin : undefined;
-    const readMethods = read?.kind === 'heads' ? ['GET', 'HEAD'] : ['GET'];
 
-    if (
-        read &&
-        origin !== null &&
-        !corsOrigin &&
-        [...readMethods, 'OPTIONS'].includes(req.method)
-    ) {
-        logCorsRefused(req, read.door, origin);
-    }
-
-    if (read && corsOrigin && req.method === 'OPTIONS' && isReadPreflight(req)) {
-        return preflight(corsOrigin);
-    }
-
-    if (!read || !readMethods.includes(req.method)) {
+    if (door === undefined) {
         return forward(req, options);
+    }
+
+    if (req.method === 'OPTIONS' && origin !== null) {
+        if (isReadPreflight(req) && isDfoOrigin(origin)) {
+            return preflight(origin, ALLOWED_HEADERS);
+        }
+
+        if (isReadPreflight(req) && !asksForCredential(req)) {
+            return preflight('*', PUBLIC_ALLOWED_HEADERS);
+        }
+
+        if (!isDfoOrigin(origin)) {
+            logCorsRefused(req, door, origin);
+        }
+
+        return forward(req, options);
+    }
+
+    if (req.method !== 'GET') {
+        return forward(req, options);
+    }
+
+    const allowOrigin = readAllowOrigin(req, origin);
+
+    if (origin !== null && allowOrigin === undefined) {
+        logCorsRefused(req, door, origin);
+    }
+
+    // A corsOnlyRead route: forwarded as forward() does, with CORS.
+    if (!read) {
+        const answer = await forward(req, options);
+        const headers = new Headers(answer.headers);
+
+        labelCors(headers, allowOrigin, false);
+
+        return new Response(answer.body, {
+            status: answer.status,
+            statusText: answer.statusText,
+            headers,
+        });
     }
 
     const started = performance.now();
     let tier: string | null = null;
     let traceId: string | null = null;
+    // A keyless selector call from a page follows storage as a file does,
+    // since storage answers no CORS: the page could not read the bytes it
+    // would be redirected to.
+    const follows =
+        read.kind === 'file' ||
+        (read.kind === 'selector' && origin !== null && !carriesCredential(req.headers));
 
     // The caching rule applies below, once the read's Cache-Control is set.
     const relayed = await relay(req, {
@@ -661,22 +787,21 @@ export const forwardDatasets = async (
                     ? ['etag', FRESHNESS_HEADER, CONTENT_VERSION_HEADER]
                     : ['etag'],
         },
-        rewrite:
-            read.kind === 'file'
-                ? followStorage({
-                      req,
-                      storageOrigin,
-                      bounds: storageBounds,
-                      onUpstream: (namedTier, namedTrace) => {
-                          tier = namedTier;
-                          traceId = namedTrace;
-                      },
-                  })
-                : undefined,
+        rewrite: follows
+            ? followStorage({
+                  req,
+                  storageOrigin,
+                  bounds: storageBounds,
+                  onUpstream: (namedTier, namedTrace) => {
+                      tier = namedTier;
+                      traceId = namedTrace;
+                  },
+              })
+            : undefined,
     });
 
-    // A followed file's trace id came from dfo-apis's 302 (followStorage).
-    if (read.kind !== 'file') {
+    // A followed read's trace id came from dfo-apis's 302 (followStorage).
+    if (!follows) {
         traceId = relayed.headers.get(TRACE_HEADER);
     }
 
@@ -701,9 +826,11 @@ export const forwardDatasets = async (
               );
 
     headers.set('Cache-Control', cacheControl);
-    headers.set('Vary', 'Origin');
+    headers.delete('Vary');
 
     const cacheable = cacheForCaller(req.headers, headers);
+
+    labelCors(headers, allowOrigin, cacheable);
 
     if (cacheable) {
         if (contentVersion !== null) {
@@ -711,15 +838,6 @@ export const forwardDatasets = async (
         }
 
         dropPerRequestHeaders(headers);
-    }
-
-    if (corsOrigin) {
-        const exposed = cacheable
-            ? EXPOSED_HEADERS
-            : [...EXPOSED_HEADERS, ...EXPOSED_PER_REQUEST_HEADERS];
-
-        headers.set('Access-Control-Allow-Origin', corsOrigin);
-        headers.set('Access-Control-Expose-Headers', exposed.join(', '));
     }
 
     const identity = {
