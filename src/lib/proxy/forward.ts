@@ -718,24 +718,20 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     return new Response(body, { status: upstream.status, headers: out });
 };
 
-const responseForCaller = (
-    req: NextRequest,
-    answer: Response,
-    identityEncoding: boolean,
-): Response => {
+/** forward() with the caching rule applied to whatever it answers. */
+export const forward = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
+    const answer = await relay(req, options);
+
+    if (options.identityEncoding) return preserveValidator(req, answer);
+
+    // The rule changes nothing, so the answer goes out as it is.
+    if (!carriesCredential(req.headers) && !sharedCacheable(answer.headers.get('cache-control'))) {
+        return answer;
+    }
+
     const headers = new Headers(answer.headers);
 
     cacheForCaller(req.headers, headers);
-
-    if (identityEncoding) {
-        const cache = headers.get('cache-control') ?? 'no-store';
-
-        if (
-            !cache.split(',').some((directive) => directive.trim().toLowerCase() === 'no-transform')
-        ) {
-            headers.set('Cache-Control', `${cache}, no-transform`);
-        }
-    }
 
     return new Response(answer.body, {
         status: answer.status,
@@ -744,18 +740,22 @@ const responseForCaller = (
     });
 };
 
-/** Preserve edit validators even on private responses with no shared cache entry. */
-export const forward = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
-    const answer = await relay(req, options);
+const preserveValidator = (req: NextRequest, answer: Response): Response => {
+    const headers = new Headers(answer.headers);
 
-    if (options.identityEncoding) return responseForCaller(req, answer, true);
+    cacheForCaller(req.headers, headers);
 
-    // The rule changes nothing, so the answer goes out as it is.
-    if (!carriesCredential(req.headers) && !sharedCacheable(answer.headers.get('cache-control'))) {
-        return answer;
+    const cache = headers.get('cache-control') ?? 'no-store';
+
+    if (!cache.split(',').some((directive) => directive.trim().toLowerCase() === 'no-transform')) {
+        headers.set('Cache-Control', `${cache}, no-transform`);
     }
 
-    return responseForCaller(req, answer, false);
+    return new Response(answer.body, {
+        status: answer.status,
+        statusText: answer.statusText,
+        headers,
+    });
 };
 
 // A static asset's request and response headers: conditional requests out,
