@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 
 import { asRecord } from '../asRecord.ts';
 import { legacyRoute } from './legacyRoutes.ts';
+import { retiredRoute } from './retiredRoutes.ts';
 
 type Notice = { deprecated: number; sunset: number | null };
 type NoticeRequest = { method: string; nextUrl: { pathname: string } };
@@ -42,6 +43,8 @@ const noticeFor = (group: string): Notice | null => {
 };
 
 export function withLegacyNotice(req: NoticeRequest, answer: Response): Response {
+    if (!process.env.V1_ROUTE_NOTICES) return answer;
+
     const match = legacyRoute(req.method, req.nextUrl.pathname);
     const notice = match ? noticeFor(match.row.group) : null;
 
@@ -81,5 +84,6 @@ export function withLegacyNotice(req: NoticeRequest, answer: Response): Response
 export function legacyApi<Args extends unknown[]>(
     handle: (req: NextRequest, ...rest: Args) => Response | Promise<Response>,
 ): (req: NextRequest, ...rest: Args) => Promise<Response> {
-    return async (req, ...rest) => withLegacyNotice(req, await handle(req, ...rest));
+    return async (req, ...rest) =>
+        withLegacyNotice(req, retiredRoute(req) ?? (await handle(req, ...rest)));
 }
