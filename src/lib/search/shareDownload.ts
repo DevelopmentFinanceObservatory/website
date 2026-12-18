@@ -22,9 +22,10 @@
  *              (serveVersionDownload).
  *
  * `part` is a stored `partIndex`. It may be left out when every part of the
- * share downloads the same file. A live share follows its dataset, and a
- * snapshot names a captured version and file digest. An ambiguous link
- * lists the links that name each part, as the share panel does.
+ * share resolves to one dataset, and the link then serves the first part.
+ * Otherwise its absence is refused with the links that name each part. The
+ * share panel prints one link per part as well when a snapshot's parts hold
+ * different files of one dataset (shareDownloadLinks).
  *
  * Every link here is a path on the site. A Cloud Run request carries the
  * container's bind address as its origin, so a host read from the request
@@ -174,15 +175,13 @@ export const selectShareDownload = ({
 }): ShareDownload => {
     const part = query.get('part');
 
-    const links = part === null ? shareDownloadLinks(share.id, share.refs, share.mode) : [];
-
-    if (links.length > 1) {
+    if (part === null && new Set(share.refs.map((ref) => ref.specId)).size > 1) {
         return refused(
             400,
             [
-                'This share offers more than one download. Name one with ?part=:',
+                'This share holds more than one dataset. Name one with ?part=:',
                 '',
-                ...links.flatMap(({ path, ref }) =>
+                ...shareDownloadLinks(share.id, share.refs, share.mode).flatMap(({ path, ref }) =>
                     ref ? [`${path}  ${ref.variableText ?? `Dataset ${ref.partIndex + 1}`}`] : [],
                 ),
             ].join('\n'),

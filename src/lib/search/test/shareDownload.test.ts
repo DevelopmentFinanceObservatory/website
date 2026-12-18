@@ -139,16 +139,13 @@ test('distinct snapshots of one dataset have explicit links to each saved file',
         shareDownloadLinks('abc', refs, 'snapshot').map(({ path }) => path),
         ['/s/abc/download?part=2', '/s/abc/download?part=7', '/s/abc/download?part=8'],
     );
-    const missing = select('snapshot', refs);
-    assert.equal(missing.kind, 'refused');
-    assert.equal(statusOf(missing), 400);
-    assert.match(
-        missing.kind === 'refused' ? missing.message : '',
-        /\/s\/abc\/download\?part=2 .*\n\/s\/abc\/download\?part=7 .*\n\/s\/abc\/download\?part=8 /,
-    );
 
-    for (const saved of refs) {
-        const selected = select('snapshot', refs, `part=${saved.partIndex}`);
+    // A bare link names no part and serves the first.
+    for (const [saved, query] of [
+        [first, ''],
+        ...refs.map((one) => [one, `part=${one.partIndex}`] as const),
+    ] as const) {
+        const selected = select('snapshot', refs, query);
         assert.equal(selected.kind, 'snapshot');
         assert.equal(selected.contentVersion, saved.contentVersion);
         assert.equal(selected.artifactDigest, saved.artifactDigest);

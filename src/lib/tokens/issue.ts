@@ -2,8 +2,10 @@ import 'server-only';
 
 import { NextResponse, type NextRequest } from 'next/server.js';
 
+import { refuseCrossOrigin } from '@/lib/apiKeys/sameOrigin';
 import { readBoundedText } from '@/lib/proxy/boundedBody';
 import { countedCaller } from '@/lib/proxy/caller';
+import { failedOperation } from '@/lib/proxy/failedOperation';
 import { problem, v2ProblemOf } from '@/lib/proxy/problem';
 import { hitDaily } from '@/lib/proxy/rateLimit';
 
@@ -52,10 +54,10 @@ export async function registerGuest(request: NextRequest): Promise<Response> {
         );
     }
 
-    const origin = request.headers.get('origin');
+    const refusal = refuseCrossOrigin(request);
 
-    if (origin && origin !== request.nextUrl.origin) {
-        return invalid('Guest registration requires the website origin.');
+    if (refusal) {
+        return v2ProblemOf(refusal);
     }
 
     const noStore = { 'Cache-Control': 'no-store' };
@@ -108,7 +110,9 @@ export async function registerGuest(request: NextRequest): Promise<Response> {
                 }),
             );
         }
-    } catch {
+    } catch (error) {
+        failedOperation('guest_registration', error);
+
         return unavailable();
     }
 

@@ -1,6 +1,6 @@
 /**
  * `surfaces.ts`: SEARCH_API_SURFACES names exactly the /api/v1/<surface>
- * route directories that forward to SEARCH_API_BASE, so /openapi.json
+ * route directories that mirror SEARCH_API_BASE, so /openapi.json
  * (openapi.ts) publishes what the site proxies and nothing else.
  */
 import assert from 'node:assert/strict';
@@ -13,6 +13,10 @@ import { forwardablePath, isForwardablePath, SEARCH_API_SURFACES } from '../surf
 
 const V1 = fileURLToPath(new URL('../../../app/api/v1', import.meta.url));
 
+// Studio's own card reads. Each chooses between two dfo-apis paths for the
+// page, so they are no mirror of one and stay out of /openapi.json.
+const STUDIO_READS = new Set(['studio/components', 'studio/components/revisions/data']);
+
 // Every route handler under /api/v1 that forwards to SEARCH_API_BASE, with
 // its surface: its directory below /api/v1 less the dynamic segments.
 const apisRoutes = readdirSync(V1, { recursive: true, encoding: 'utf8' })
@@ -24,7 +28,9 @@ const apisRoutes = readdirSync(V1, { recursive: true, encoding: 'utf8' })
             .join('/'),
         source: readFileSync(join(V1, file), 'utf8'),
     }))
-    .filter(({ source }) => source.includes('searchApiBase()'));
+    .filter(
+        ({ surface, source }) => source.includes('searchApiBase()') && !STUDIO_READS.has(surface),
+    );
 
 test('SEARCH_API_SURFACES: lists every /api/v1 surface that forwards to SEARCH_API_BASE', () => {
     const surfaces = new Set(apisRoutes.map(({ surface }) => surface));

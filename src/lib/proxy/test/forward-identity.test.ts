@@ -147,6 +147,26 @@ test('studioIdentity: a signed-in turn, interrupt or resume names the account', 
     }
 });
 
+test('forward: a credential that cannot be made answers 503 and logs no message', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const res = await forward(
+        new Request('http://site.test/v2/components', { method: 'POST' }) as NextRequest,
+        {
+            target: `${apisBase}/v2/components`,
+            unreachable: 'unreachable',
+            visitorToken: () => {
+                throw new SyntaxError('Unexpected token in {"d":"private-part"}');
+            },
+        },
+    );
+
+    assert.equal(res.status, 503);
+    assert.deepEqual(
+        logged.mock.calls.map(({ arguments: args }) => args),
+        [['operation_failed', { operation: 'visitor_credential', error: 'SyntaxError' }]],
+    );
+});
+
 test('studioIdentity: a guest’s turn names the visitor and no account', async () => {
     const sent = await studioSent('turn', async () => null);
 

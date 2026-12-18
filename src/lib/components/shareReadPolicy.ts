@@ -1,4 +1,5 @@
 import type { SharesBackend } from '../chat/apisShares.ts';
+import { failedOperation } from '../proxy/failedOperation.ts';
 import { problem } from '../proxy/problem.ts';
 
 import { ComponentError, resolveComponentAlias } from './client.ts';
@@ -95,6 +96,9 @@ export async function legacyShareReadPolicy(
         ) {
             return withdrawn(request, legacy.page);
         }
+
+        // A reader who left cancels the read.
+        if (!request.signal.aborted) failedOperation('share_alias_read', error);
     }
 
     return null;

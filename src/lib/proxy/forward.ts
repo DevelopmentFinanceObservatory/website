@@ -18,6 +18,7 @@ import {
     type AccessDeps,
 } from './access';
 import { API_KEY_HEADER, carriesKey } from './apiKey';
+import { failedOperation } from './failedOperation';
 import {
     accountCaller,
     type CallerBucket,
@@ -604,7 +605,9 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     try {
         if (!isPreflight && apisTarget) visitor = options.visitorToken?.(req.headers, userId);
         if (!apisTarget) studioVisitor = await options.studioVisitorToken?.();
-    } catch {
+    } catch (error) {
+        failedOperation('visitor_credential', error);
+
         return own(
             problem({
                 status: 503,

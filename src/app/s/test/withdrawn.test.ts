@@ -92,6 +92,9 @@ test('a withdrawn alias blocks cached page, embed and slot responses without red
 test('withdrawal also wins over a redirect candidate and retains fallback on other responses', async (t) => {
     process.env.V2_COMPONENTS_ENABLED = 'true';
     process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
+    // Next's testing import patches console.error into a call that throws
+    // outside a request.
+    const logged = t.mock.method(console, 'error', () => {});
     let alias = () => gone();
     let target = () => gone();
     const calls: string[] = [];
@@ -132,10 +135,20 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
     alias = () => new Response(null, { status: 404 });
     assert.equal(next(await proxy(request(`/s/${SHARE}?held=1`))), true);
     assert.deepEqual(calls.splice(0), [ALIAS]);
+    logged.mock.resetCalls();
     alias = () => {
         throw new Error('Backend is unavailable');
     };
     assert.equal(next(await proxy(request(`/embed/${SHARE}?held=1`))), true);
+    assert.equal(next(await proxy(request(`/s/${SHARE}`))), true);
+    assert.deepEqual(
+        logged.mock.calls.map(({ arguments: args }) => args),
+        Array.from({ length: 2 }, () => [
+            'operation_failed',
+            { operation: 'share_alias_read', error: 'ComponentError' },
+        ]),
+    );
+    assert.deepEqual(calls.splice(0, 1), [ALIAS]);
     assert.deepEqual(calls.splice(0), [ALIAS]);
     assert.equal(next(await proxy(request(`/s/${SHARE}`, 'POST'))), true);
     assert.equal(next(await proxy(request(`/api/share/${SHARE}`, 'DELETE'))), true);

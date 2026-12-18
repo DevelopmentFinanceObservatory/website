@@ -115,7 +115,9 @@ export const keepShareForCleanup = (row: {
 
 /** Switch the caller's live share to snapshot, or take it down. A write
  *  that is done, or that finds the share already gone, expires the share's
- *  cached entries (`shareCacheTag`) on this instance. */
+ *  cached entries (`shareCacheTag`) on this instance. A component page takes
+ *  its owner's writes while component pages are served, whether or not new
+ *  ones can be made (`componentShareWritesEnabled`). */
 export const writeOwnShare = async (
     incoming: Headers,
     write: { shareId: string; userId: string; action: 'snapshot' | 'delete' },
@@ -123,7 +125,7 @@ export const writeOwnShare = async (
     const backend = sharesBackendFor(incoming);
     const expire = (id: string) => revalidateTag(shareCacheTag(id), { expire: 0 });
 
-    if (componentShareWritesEnabled() && COMPONENT_ID.test(write.shareId)) {
+    if (componentPagesEnabled() && COMPONENT_ID.test(write.shareId)) {
         const token = visitorToken(incoming, write.userId);
 
         if (!token) return 'not_found';

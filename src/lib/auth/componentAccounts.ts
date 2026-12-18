@@ -19,26 +19,37 @@ export class ComponentAccountError extends Error {
     }
 }
 
+type SyncOptions = {
+    fetchImpl?: Fetch;
+    base?: string;
+    attempts?: number;
+    /** How long one attempt may take. */
+    timeoutMs?: number;
+};
+
 /** Both commands resume interrupted work for the same subjects. */
 export const syncComponentAccount = async (
     operation: Operation,
-    fetchImpl: Fetch = apisServiceFetch,
-    base = searchApiBase(),
+    {
+        fetchImpl = apisServiceFetch,
+        base = searchApiBase(),
+        attempts = 3,
+        timeoutMs = operation.kind === 'delete-account' ? 30_000 : 5_000,
+    }: SyncOptions = {},
 ): Promise<void> => {
     const body = JSON.stringify({
         user: userSubject(operation.userId),
         ...(operation.kind === 'move-guest' ? { guest: operation.guest } : {}),
     });
     const path = new URL(`/internal/components/${operation.kind}`, base);
-    const timeout = operation.kind === 'delete-account' ? 30_000 : 5_000;
 
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
         const response = await fetchImpl(path.href, {
             method: 'POST',
             body,
             headers: { 'content-type': 'application/json' },
             cache: 'no-store',
-            signal: AbortSignal.timeout(timeout),
+            signal: AbortSignal.timeout(timeoutMs),
         }).catch(() => undefined);
 
         await response?.body?.cancel().catch(() => undefined);
@@ -49,41 +60,10 @@ export const syncComponentAccount = async (
 
         const status = response?.status;
 
-        if (attempt === 3 || (status !== undefined && status !== 429 && status < 500)) {
+        if (attempt === attempts || (status !== undefined && status !== 429 && status < 500)) {
             throw new ComponentAccountError(status);
         }
 
         await new Promise((resolve) => setTimeout(resolve, 100 * attempt));
-    }
-};
-
-export const PENDING_GUEST_MOVE_COOKIE = 'dfo_guest_move';
-const GUEST_SUBJECT = /^guest_[a-z2-7]{26}$/;
-
-type PendingMove = { user: string; guest: string; expires: number };
-
-/** Read the verified Better Auth cookie only for the session it belongs to. */
-export const pendingGuestMove = (
-    signed: string | false | null,
-    user: string,
-    now = Date.now(),
-): PendingMove | undefined => {
-    if (!signed) {
-        return undefined;
-    }
-
-    try {
-        const [owner, guest, expires]: unknown[] = JSON.parse(signed);
-
-        return owner === user &&
-            typeof guest === 'string' &&
-            GUEST_SUBJECT.test(guest) &&
-            typeof expires === 'number' &&
-            Number.isSafeInteger(expires) &&
-            expires > now
-            ? { user, guest, expires }
-            : undefined;
-    } catch {
-        return undefined;
     }
 };

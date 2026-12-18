@@ -115,13 +115,19 @@ const pageResponse = (request: NextRequest) => {
 };
 
 /**
+ * The share reads the matcher adds to the pages: embeds, the CSV file and
+ * the card routes. They are files and frames that a shared cache may keep,
+ * so they get no visitor cookie.
+ */
+const SHARE_READ = /^\/(?:embed\/|api\/|s\/[^/]+\/data\.csv$)/;
+
+/**
  * Every page request, document load or RSC fetch, gets its Studio layout
  * redirect, Graph Explorer, docs or /data handling, then a `dfo_v`
- * visitor cookie when one is due (issueVisitorCookie).
+ * visitor cookie when one is due (issueVisitorCookie). A share read
+ * (SHARE_READ) passes through as it came.
  */
 export const proxy = async (request: NextRequest) => {
-    const embed = request.nextUrl.pathname.startsWith('/embed/');
-
     if (componentPagesEnabled()) {
         const legacy = await legacyShareReadPolicy(
             {
@@ -138,7 +144,7 @@ export const proxy = async (request: NextRequest) => {
         if (legacy) return legacy;
     }
 
-    if (embed) return NextResponse.next();
+    if (SHARE_READ.test(request.nextUrl.pathname)) return NextResponse.next();
 
     const response = pageResponse(request);
     const cookie = issueVisitorCookie(request);

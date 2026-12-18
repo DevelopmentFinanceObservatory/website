@@ -57,6 +57,7 @@ test('Studio registration sends one same-origin challenge and reuses the issued 
         assert.ok(typeof init.body === 'string');
         assert.equal(init.credentials, 'same-origin');
         const headers = new Headers(incoming);
+        headers.set('host', 'site.test');
         headers.set('origin', 'https://site.test');
         const response = await registerGuest(
             new NextRequest(`https://site.test${url}`, {

@@ -101,6 +101,30 @@ test('an RSC navigation or prefetch gets the cookie too', async () => {
     );
 });
 
+test('a share read the matcher adds to the pages passes with no cookie', async () => {
+    for (const path of [
+        '/embed/Abcd1234',
+        '/s/Abcd1234/data.csv?slot=1',
+        '/s/%41bcd1234/data.csv?slot=1',
+        '/api/share/Abcd1234/embed-fallback',
+        '/api/share/Abcd1234/cards/w1/data?slot=1',
+        '/api/share/Abcd1234/cards/w1/refresh?slot=1',
+    ]) {
+        assert.equal(matches(path), true, path);
+
+        const response = await proxy(request(path, { 'sec-fetch-dest': 'document' }));
+
+        assert.equal(setCookie(response), '', path);
+        assert.equal(response.headers.get('cache-control'), null, path);
+        assert.equal(response.headers.get('x-middleware-next'), '1', path);
+    }
+
+    // The share page and its download link are pages to the matcher.
+    for (const path of ['/s/Abcd1234', '/s/Abcd1234/download']) {
+        assert.match(setCookie(await proxy(request(path))), /dfo_v=/, path);
+    }
+});
+
 test('/data and the Graph Explorer keep their handling and get the cookie', async () => {
     const page = { 'sec-fetch-dest': 'document' };
     const data = await proxy(request('/data?spec=abc', page));

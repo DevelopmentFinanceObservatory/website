@@ -53,11 +53,15 @@ const linkAssets = () => {
 
 /** Resolves with the site's origin and a `stop` once /studio answers 200.
  *  With `database`, the site signs readers in against that database's
- *  sessions, signed with its `secret` (account.ts). */
-export const startSite = async (database?: {
-    databaseUrl: string;
-    secret: string;
-}): Promise<{ url: string; stop: () => Promise<void> }> => {
+ *  sessions, signed with its `secret` (account.ts). `settings` adds to the
+ *  environment or replaces parts of it. */
+export const startSite = async (
+    database?: {
+        databaseUrl: string;
+        secret: string;
+    },
+    settings: Record<string, string> = {},
+): Promise<{ url: string; stop: () => Promise<void> }> => {
     if (!existsSync(path.join(STANDALONE, 'server.js'))) {
         throw new Error('No production build: run `pnpm build` first.');
     }
@@ -82,6 +86,7 @@ export const startSite = async (database?: {
             API_KEYS_ENABLED: 'false',
             VISITOR_LIMITS_ENABLED: 'false',
             STUDIO_PROMPT_ENABLED: 'true',
+            ...settings,
         },
         stdio: ['ignore', 'pipe', 'pipe'],
     });

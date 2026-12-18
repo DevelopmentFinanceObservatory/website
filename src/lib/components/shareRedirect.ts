@@ -1,6 +1,7 @@
 import { asRecord } from '../asRecord.ts';
 import { SHARE_ID, readShare, type ShareRecord, type SharesBackend } from '../chat/apisShares.ts';
 import type { FrameRef } from '../chat/widgets.ts';
+import { failedOperation } from '../proxy/failedOperation.ts';
 import { ComponentError, readComponent, resolveComponentAlias, type Component } from './client.ts';
 
 const SHARE_PATH = /^\/(s|embed)\/([A-Za-z0-9]{8})$/;
@@ -152,6 +153,7 @@ export const legacyShareRedirect = async (
         return `/${match?.[1]}/${alias.id}`;
     } catch (error) {
         if (error instanceof ComponentError && error.status === 410) throw error;
+        if (!backend.signal?.aborted) failedOperation('share_alias_read', error);
 
         return null;
     }
