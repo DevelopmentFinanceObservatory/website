@@ -1,9 +1,11 @@
 name: Build, migrate and deploy
 
-# The deploy steps deploy.yml (dev) and deploy-prod.yml (production)
-# share. Called with the GitHub Environment to run in. Every name comes
-# from that environment's vars and secrets, so the steps are identical in
-# both and only the environment differs.
+# The deploy steps deploy.yml (dev), deploy-prod.yml (production) and
+# deploy-v2.yml (v2) share. Called with the GitHub Environment to run in.
+# Every name comes from that environment's vars and secrets. The v2
+# environment has no share migration Job and no Library share check Job, so
+# those two steps and their names in the configuration check apply to every
+# environment but v2.
 #
 # This workflow only swaps the image on a Cloud Run service and migration
 # Job that already exist. infra owns creating and configuring both. See
@@ -57,7 +59,11 @@ jobs:
           WIF_SA: ${{ secrets.WIF_SA }}
         run: |
           missing=""
-          for v in SERVICE_WEBSITE MIGRATE_JOB_WEBSITE SHARE_MIGRATE_JOB_WEBSITE LIBRARY_SHARE_CHECK_JOB_WEBSITE REGION PROJECT_ID AR_REPO WIF_PROVIDER WIF_SA; do
+          names="SERVICE_WEBSITE MIGRATE_JOB_WEBSITE REGION PROJECT_ID AR_REPO WIF_PROVIDER WIF_SA"
+          if [ "$ENVIRONMENT" != "v2" ]; then
+            names="$names SHARE_MIGRATE_JOB_WEBSITE LIBRARY_SHARE_CHECK_JOB_WEBSITE"
+          fi
+          for v in $names; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then
@@ -186,6 +192,7 @@ jobs:
       # it; this step only points it at the new image, as for the migration
       # Job above. infra defines the Job, its identity and its settings.
       - name: Point the share migration job at the new image
+        if: inputs.environment != 'v2'
         env:
           JOB: ${{ vars.SHARE_MIGRATE_JOB_WEBSITE }}
           IMAGE: ${{ steps.pinned.outputs.image }}
@@ -224,6 +231,7 @@ jobs:
       # LIBRARY_SHARE_CHECK_JOB_WEBSITE in each. An empty variable would leave
       # the Job on an older image, so the step fails on one.
       - name: Point the Library share check job at the new image
+        if: inputs.environment != 'v2'
         env:
           IMAGE: ${{ steps.pinned.outputs.image }}
           REGION: ${{ vars.REGION }}
