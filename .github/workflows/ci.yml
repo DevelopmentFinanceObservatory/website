@@ -15,7 +15,9 @@ name: CI
 # plus `lint:css` (stylelint).
 
 on:
-    # v2 is the integration branch.
+    # v2 is the integration branch. Its pushes run the same checks and deploy nothing.
+    push:
+        branches: [v2]
     # fix/** and feat/** cover a stacked PR, whose base is the branch below it.
     # `ready_for_review` starts the run when a draft is marked ready.
     pull_request:
