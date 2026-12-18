@@ -22,9 +22,9 @@
  *              (serveVersionDownload).
  *
  * `part` is a stored `partIndex`. It may be left out when every part of the
- * share resolves to one dataset. Otherwise its absence is refused with the
- * links that name each part (shareDownloadLinks, which the share panel
- * prints too).
+ * share downloads the same file. A live share follows its dataset, and a
+ * snapshot names a captured version and file digest. An ambiguous link
+ * lists the links that name each part, as the share panel does.
  *
  * Every link here is a path on the site. A Cloud Run request carries the
  * container's bind address as its origin, so a host read from the request
@@ -45,7 +45,7 @@ import {
     pollOperation,
 } from './operationPoll.ts';
 import { artifactHref, DATASET_FORMATS } from './searchClient.ts';
-import type { SearchShare } from './searchShare';
+import type { SearchShare, SearchShareRef } from './searchShare';
 import { MINT_DEFAULT_RENDERING, renderingArtifact, type FileRendering } from './snapshot.ts';
 import {
     SPEC_SHAPE,
@@ -88,18 +88,28 @@ const refused = (status: 400 | 404, message: string): ShareDownload => ({
 
 const sharePath = (id: string): string => `/s/${encodeURIComponent(id)}`;
 
-/**
- * The download links of share `id`, each with the part it names: one bare
- * link, with a null part, when every part resolves to one dataset (parts that
- * fold onto one spec share a file), and one `?part=` link per part otherwise.
- */
-export const shareDownloadLinks = <TRef extends { partIndex: number; specId: string }>(
+type DownloadPart = Pick<SearchShareRef, 'partIndex' | 'specId'> &
+    Partial<Pick<SearchShareRef, 'contentVersion' | 'artifactDigest'>>;
+
+/** One link for a shared file, or explicit links to each part when files differ. */
+export const shareDownloadLinks = <TRef extends DownloadPart>(
     id: string,
     refs: readonly TRef[],
+    mode: SearchShare['mode'],
 ): { path: string; ref: TRef | null }[] => {
     const path = `${sharePath(id)}/download`;
+    const first = refs[0];
 
-    if (new Set(refs.map((ref) => ref.specId)).size <= 1) {
+    if (
+        !first ||
+        refs.every(
+            (ref) =>
+                ref.specId === first.specId &&
+                (mode === 'live' ||
+                    (ref.contentVersion === first.contentVersion &&
+                        ref.artifactDigest === first.artifactDigest)),
+        )
+    ) {
         return [{ path, ref: null }];
     }
 
@@ -164,13 +174,13 @@ export const selectShareDownload = ({
 }): ShareDownload => {
     const part = query.get('part');
 
-    const links = part === null ? shareDownloadLinks(share.id, share.refs) : [];
+    const links = part === null ? shareDownloadLinks(share.id, share.refs, share.mode) : [];
 
     if (links.length > 1) {
         return refused(
             400,
             [
-                'This share holds more than one dataset. Name one with ?part=:',
+                'This share offers more than one download. Name one with ?part=:',
                 '',
                 ...links.flatMap(({ path, ref }) =>
                     ref ? [`${path}  ${ref.variableText ?? `Dataset ${ref.partIndex + 1}`}`] : [],

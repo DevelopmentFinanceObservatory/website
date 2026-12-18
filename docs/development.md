@@ -522,9 +522,10 @@ calls and verify the replacement before adding the group to
 `V1_ROUTE_RETIREMENTS`. An empty list leaves the mirrors in service.
 
 The route table in `src/lib/proxy/route-tombstones.json` comes from the API
-client contract. The website answers an equivalent selector-free read with a
-`308`. For requests that name a file format, grouping, bundle or a saved
-card's row selection, follow the `410 route_removed` recovery request.
+client contract. Each retired route returns `410 route_removed` with a
+`next` request for the replacement. Dataset and version reads return new
+response shapes. The indicator table also requires the v2 download checks.
+Graph Explorer still uses the schema node route.
 
 An archived link with the old website Cloud Run origin can meet ingress
 restrictions at that host. For a link whose original website origin is

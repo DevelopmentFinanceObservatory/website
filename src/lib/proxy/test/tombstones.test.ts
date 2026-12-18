@@ -8,6 +8,7 @@ const { retiredRoute } = await import('../retiredRoutes.ts');
 const { legacyApi } = await import('../sunset.ts');
 const { proxyCodeEntry } = await import('../proxyCodes.ts');
 const catchAll = await import('../../../app/api/v1/[[...path]]/route.ts');
+const apiDatasets = await import('../../../app/api/v1/datasets/[...path]/route.ts');
 const apiGraph = await import('../../../app/api/v1/graph/[...path]/route.ts');
 const presentationFallback = await import('../../../app/api/presentation/[...path]/route.ts');
 const apiCardRows =
@@ -45,7 +46,7 @@ test('default and invalid settings preserve the existing mirror', async () => {
     assert.equal((await catchAll.GET(req('/api/v1/missing'))).status, 404);
 });
 
-test('bare issued dataset ids and versions redirect on the site and SDK paths', async () => {
+test('issued dataset links explain how to request the new response shape', async () => {
     process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
 
     for (const path of ['/api/datasets', '/api/v1/datasets']) {
@@ -55,16 +56,116 @@ test('bare issued dataset ids and versions redirect on the site and SDK paths', 
         ]) {
             const answer = retiredRoute(req(`${path}/${dataset}${suffix}`));
 
-            assert.equal(answer?.status, 308);
-            assert.equal(answer?.headers.get('location'), `/v2/datasets/${dataset}${expected}`);
+            assert.equal(answer?.status, 410);
+            assert.equal(answer.headers.get('location'), null);
+            const body = await answer.json();
+            assert.equal(body.code, 'route_removed');
+            assert.equal(body.action, 'stop');
+            assert.deepEqual(body.next, [
+                { method: 'GET', href: `/v2/datasets/${dataset}${expected}` },
+            ]);
         }
     }
 
     const read = await catchAll.GET(req(`/api/v1/datasets/${dataset}/${version}`));
 
-    assert.equal(read.status, 308);
+    assert.equal(read.status, 410);
     assert.equal(read.headers.get('cache-control'), 'no-store');
     assert.equal(proxyCodeEntry('route_removed')?.title, 'Gone');
+});
+
+test('retired dataset reads expose recovery to keyed browsers on an allowed origin', async () => {
+    process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
+    const origin = 'https://preview.developmentfinance.org';
+    const path = `/api/v1/datasets/${dataset}/${version}`;
+    const context = { params: Promise.resolve({ path: [dataset, version] }) };
+
+    for (const [credential, value] of [
+        ['authorization', 'Bearer dfo_browser_control'],
+        ['x-api-key', 'dfo_browser_control'],
+    ] as const) {
+        const preflight = await apiDatasets.OPTIONS(
+            req(path, 'OPTIONS', {
+                origin,
+                'access-control-request-method': 'GET',
+                'access-control-request-headers': `${credential}, x-dfo-client`,
+            }),
+            context,
+        );
+        assert.equal(preflight.status, 204);
+        assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
+        assert.equal(preflight.headers.get('access-control-allow-methods'), 'GET');
+        assert.equal(preflight.headers.get('access-control-allow-credentials'), null);
+        const headers = (preflight.headers.get('access-control-allow-headers') ?? '').toLowerCase();
+        assert.ok(headers.includes(credential));
+        assert.ok(headers.includes('x-dfo-client'));
+
+        const answer = await apiDatasets.GET(
+            req(path, 'GET', { origin, [credential]: value, 'x-dfo-client': 'browser' }),
+            context,
+        );
+        assert.equal(answer.status, 410);
+        assert.equal(answer.headers.get('access-control-allow-origin'), origin);
+        assert.match(answer.headers.get('vary') ?? '', /\bOrigin\b/i);
+        assert.match(answer.headers.get('access-control-expose-headers') ?? '', /X-DFO-Trace-Id/i);
+        assert.equal(answer.headers.get('cache-control'), 'no-store');
+        assert.equal((await answer.json()).code, 'route_removed');
+    }
+});
+
+test('retired dataset recovery keeps public reads and restricts credentialed CORS', async () => {
+    process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
+    const path = `/api/v1/datasets/${dataset}/${version}`;
+    const origin = 'https://preview.developmentfinance.org.example.test';
+    const context = { params: Promise.resolve({ path: [dataset, version] }) };
+
+    for (const [asked, credentials, allowOrigin] of [
+        ['x-dfo-client', {}, '*'],
+        ['x-api-key, x-dfo-client', { 'x-api-key': 'dfo_browser_control' }, null],
+    ] as const) {
+        const preflight = await apiDatasets.OPTIONS(
+            req(path, 'OPTIONS', {
+                origin,
+                'access-control-request-method': 'GET',
+                'access-control-request-headers': asked,
+            }),
+            context,
+        );
+        const answer = await apiDatasets.GET(req(path, 'GET', { origin, ...credentials }), context);
+
+        assert.equal(preflight.status, 204);
+        assert.equal(preflight.headers.get('access-control-allow-origin'), allowOrigin);
+        assert.equal(answer.headers.get('access-control-allow-origin'), allowOrigin);
+        assert.equal(answer.status, 410);
+        assert.equal((await answer.json()).code, 'route_removed');
+    }
+
+    const head = await apiDatasets.OPTIONS(
+        req(path, 'OPTIONS', {
+            origin: 'https://preview.developmentfinance.org',
+            'access-control-request-method': 'HEAD',
+            'access-control-request-headers': 'authorization',
+        }),
+        context,
+    );
+    assert.doesNotMatch(head.headers.get('access-control-allow-headers') ?? '', /authorization/i);
+});
+
+test('derived file recovery opens the mapped dataset without claiming to serve the old bytes', async () => {
+    process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
+    const ops = `ops_${'a'.repeat(32)}`;
+    const ocv = `ocv_${'b'.repeat(32)}`;
+    for (const suffix of ['', '/file', `/files/${'c'.repeat(64)}`]) {
+        const path = `/api/v1/datasets/derived/${ops}/${ocv}${suffix}`;
+        const answer = retiredRoute(req(path));
+        assert.equal(answer?.status, 410);
+        assert.deepEqual((await answer.json()).next, [
+            { method: 'GET', href: `/v2/datasets/${ops}` },
+        ]);
+        const head = retiredRoute(req(path, 'HEAD'));
+        assert.equal(head?.status, 410);
+        assert.equal(await head.text(), '');
+    }
 });
 
 test('a different dataset selector or any saved component row export needs recovery', async () => {
@@ -175,15 +276,12 @@ test('Graph retirement keeps the Explorer routes and encodes slash-delimited ids
     assert.equal(retiredRoute(req('/api/v1/graph/schema/check', 'POST')), null);
     assert.equal(retiredRoute(req('/api/v1/graph/unknown'))?.status, 404);
     assert.equal(retiredRoute(req('/api/v1/graph/documentation/dc%2Fbase%2FWDI'))?.status, 404);
-    const model = retiredRoute(req('/api/v1/graph/schema/node/dc/Foo'));
-
-    assert.equal(model?.status, 410);
-    assert.deepEqual((await model?.json()).next, [
-        { method: 'GET', href: '/v2/graph/node/detail?id=dc%2FFoo&view=model' },
-    ]);
+    assert.equal(retiredRoute(req('/api/v1/graph/schema/node/dc/Foo')), null);
+    assert.equal(retiredRoute(req('/api/graph/schema/node/dc/Foo')), null);
+    assert.equal(retiredRoute(req('/api/graph/schema/node/'))?.status, 404);
 });
 
-test('retired public Graph listings still answer read preflight and expose their Location', () => {
+test('retired public Graph listings keep preflight and return indicator recovery', async () => {
     process.env.V1_ROUTE_RETIREMENTS = '["graph"]';
     const path = '/api/v1/graph/variables/table';
     const headers = { origin: 'https://reader.test', 'access-control-request-method': 'GET' };
@@ -193,6 +291,10 @@ test('retired public Graph listings still answer read preflight and expose their
     assert.equal(preflight?.status, 204);
     assert.equal(preflight?.headers.get('access-control-allow-origin'), '*');
     assert.match(preflight?.headers.get('access-control-allow-headers') ?? '', /If-None-Match/);
-    assert.equal(reply?.status, 308);
+    assert.equal(reply?.status, 410);
+    assert.equal(reply.headers.get('location'), null);
+    assert.deepEqual((await reply.json()).next, [
+        { method: 'GET', href: '/v2/graph/node?kind=indicator&format=parquet' },
+    ]);
     assert.match(reply?.headers.get('access-control-expose-headers') ?? '', /Location/);
 });
