@@ -1,4 +1,5 @@
 import { asRecord } from '../asRecord.ts';
+import { COMPONENT_ID as V2_COMPONENT_ID, componentPagesEnabled } from '../components/paths.ts';
 import { savedCanvasWidgetsOf } from './canvas.ts';
 import type { SavedConversation } from './history.ts';
 import type { ShareMode, StudioShareKind, StudioShareRequest } from './shareMode.ts';
@@ -56,7 +57,10 @@ export const slotOf = (widget: StoredWidget): ShareSlot | null => {
     if (
         !ref ||
         typeof ref.component_id !== 'string' ||
-        !COMPONENT_ID.test(ref.component_id) ||
+        !(
+            COMPONENT_ID.test(ref.component_id) ||
+            (componentPagesEnabled() && V2_COMPONENT_ID.test(ref.component_id))
+        ) ||
         !Number.isSafeInteger(ref.revision) ||
         (ref.revision as number) < 1
     ) {

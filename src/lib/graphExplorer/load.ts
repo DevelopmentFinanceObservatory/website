@@ -10,6 +10,7 @@
  * wrong, including a response whose shape the guard refuses.
  */
 import { asRecord } from '../asRecord.ts';
+import { graphNodeDetailPath } from '../graph/v2Paths.ts';
 import { readNodeView, WireShapeError, type SchemaNodeView } from './wire.ts';
 
 /** How long one request keeps asking while the Graph API is building or the proxy refuses. */
@@ -205,8 +206,13 @@ export const readProblem = async (response: Response): Promise<Problem> => {
         return {
             text: nonEmpty(body?.detail) ?? nonEmpty(body?.title),
             pointer: nonEmpty(body?.pointer),
-            cause: nonEmpty(asRecord(body?.cause)?.code),
-            retryable: typeof body?.retryable === 'boolean' ? body.retryable : null,
+            cause: nonEmpty(body?.cause) ?? nonEmpty(asRecord(body?.cause)?.code),
+            retryable:
+                typeof body?.retryable === 'boolean'
+                    ? body.retryable
+                    : typeof body?.action === 'string'
+                      ? body.action === 'retry'
+                      : null,
         };
     } catch {
         return NO_PROBLEM;
@@ -488,9 +494,10 @@ export async function loadServed<TDocument>(
  * a dot segment against the path before it is sent, encoded as `%2E` or
  * not, so no path names such a dcid.
  */
-export const nodeViewUrl = (dcid: string): string | null => {
+export const nodeViewUrl = (dcid: string, v2 = false): string | null => {
     const segments = dcid.split('/');
     if (segments.some((segment) => segment === '.' || segment === '..')) return null;
+    if (v2) return graphNodeDetailPath(dcid, 'model');
     return `/api/graph/schema/node/${segments.map(encodeURIComponent).join('/')}`;
 };
 
@@ -509,22 +516,24 @@ export const nodeViewName = (dcid: string): string => `The graph's view of ${dci
  */
 export async function loadNodeView(
     dcid: string,
-    options: LoadOptions = {},
+    options: LoadOptions & { readonly v2?: boolean } = {},
 ): Promise<SchemaNodeView | Refusal> {
-    const url = nodeViewUrl(dcid);
+    const v2 = options.v2 === true;
+    const url = nodeViewUrl(dcid, v2);
     if (url === null) return NOT_HELD;
     return load<SchemaNodeView | Refusal>(
         nodeViewName(dcid),
         {
             url,
-            read: readNodeView,
+            read: (answer) => readNodeView(v2 ? asRecord(answer)?.neighbours : answer),
             refusal: (status, problem) => {
                 if (status === 500 && problem.cause === 'node_view_too_large') return TOO_LARGE;
                 if (status === 500 && problem.cause === 'graph_not_advancing') {
                     return NOT_ADVANCING;
                 }
                 if (status !== 404) return null;
-                if (problem.cause === 'node_not_held') return NOT_HELD;
+                if (problem.cause === 'node_not_held' || (v2 && problem.pointer === '/id'))
+                    return NOT_HELD;
                 return problem.cause === ORIGIN_NOT_SERVED_CODE ? ORIGIN_NOT_SERVED : NOT_SERVED;
             },
         },

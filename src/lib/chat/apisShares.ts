@@ -736,10 +736,36 @@ export const ownerShareWrite = async (
  * account can be deleted again later and no share is left without one.
  */
 export const takeDownUserShares = async (
-    { db, backend }: { db: ShareTokenDb; backend: SharesBackend },
+    {
+        db,
+        backend,
+        finish,
+    }: { db: ShareTokenDb; backend: SharesBackend; finish?: () => Promise<void> },
     userId: string,
 ): Promise<void> => {
     let fence = await fenceShareTokens(db, userId);
+
+    let componentsDeleted = false;
+    const remove = async (id: string, token: string) => {
+        try {
+            await takeDown(backend, id, token);
+        } catch (error) {
+            if (!(
+                error instanceof SharesError &&
+                error.code === 'edit_conflict' &&
+                finish &&
+                !componentsDeleted
+            )) {
+                throw error;
+            }
+
+            // A mapped page can already belong to v2. Withdraw it there, then
+            // require the original share to acknowledge deletion as well.
+            await finish();
+            componentsDeleted = true;
+            await takeDown(backend, id, token);
+        }
+    };
 
     try {
         for (
@@ -754,7 +780,7 @@ export const takeDownUserShares = async (
                     throw new Error('another deletion attempt holds the account fence');
                 }
 
-                await takeDown(backend, shareId, writeToken).catch(async (error: unknown) => {
+                await remove(shareId, writeToken).catch(async (error: unknown) => {
                     if (!(error instanceof SharesError && isLostShare(error))) {
                         throw error;
                     }
@@ -771,6 +797,8 @@ export const takeDownUserShares = async (
                 await deleteShareToken(db, { shareId, userId });
             }
         }
+
+        if (!componentsDeleted) await finish?.();
     } catch (error) {
         await unfenceShareTokens(db, { userId, fence }).catch((cause: unknown) => {
             console.error('share: the account stays fenced after its deletion stopped', {

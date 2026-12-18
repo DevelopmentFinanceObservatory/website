@@ -244,8 +244,11 @@ test("a live link is made a snapshot through the owner's PATCH", async () => {
         return Response.json({ id: 'Live0006', mode: 'snapshot' });
     };
 
-    assert.equal(await snapshotShare(fetcher, 'Live0006'), true);
+    assert.equal(await snapshotShare(fetcher, 'Live0006'), 'done');
     assert.deepEqual(requests, ['PATCH /api/share/Live0006']);
     assert.deepEqual(bodies, [{ mode: 'snapshot' }]);
-    assert.equal(await snapshotShare(async () => new Response(null, { status: 404 }), 'x'), false);
+    assert.equal(
+        await snapshotShare(async () => new Response(null, { status: 404 }), 'x'),
+        'failed',
+    );
 });

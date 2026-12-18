@@ -164,8 +164,12 @@ stack: mail-cert
     start_harness() {
         # The harness mounts its presentation tools only during startup.
         local deadline=$((SECONDS + 15))
+        local ready_path=/api/presentation/release
+        if [[ "${V2_COMPONENTS_ENABLED:-false}" == "true" ]]; then
+            ready_path=/v2
+        fi
         while [[ "$(curl --noproxy '*' --silent --max-time 1 --output /dev/null \
-            --write-out '%{http_code}' http://127.0.0.1:8083/api/presentation/release)" != 200 ]]; do
+            --write-out '%{http_code}' "http://127.0.0.1:8083$ready_path")" != 200 ]]; do
             if (( SECONDS >= deadline )) || ! kill -0 "$apis_pid" 2>/dev/null; then
                 echo "warning: the apis release is unavailable. Starting the harness anyway. Restart it when the proxy is ready." >&2
                 break

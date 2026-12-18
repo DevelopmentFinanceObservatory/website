@@ -4,6 +4,7 @@ import { getUser } from '@/lib/auth/session';
 import { SHARE_ID, SharesError } from '@/lib/chat/apisShares';
 import { sharesReadFailure } from '@/lib/chat/shareRefusal';
 import { writeOwnShare } from '@/lib/chat/shareStore';
+import { COMPONENT_ID } from '@/lib/components/paths';
 import {
     missingProblem,
     problem,
@@ -79,6 +80,20 @@ const ownerWrite = async (
     } catch (error) {
         if (!(error instanceof SharesError)) {
             throw error;
+        }
+
+        if (
+            action === 'snapshot' &&
+            COMPONENT_ID.test(id) &&
+            error.status === 400 &&
+            error.code === 'request_invalid'
+        ) {
+            return problem({
+                status: 400,
+                code: 'snapshot_unavailable',
+                detail: 'The link stays live because some cards could not be saved in the snapshot.',
+                retryable: false,
+            });
         }
 
         console.error('share: dfo-apis refused an owner write', {

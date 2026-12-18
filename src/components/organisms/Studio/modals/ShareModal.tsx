@@ -261,9 +261,7 @@ const ShareModal = ({
     // The links of this opening, by kind, card, and mode (`shareLinkKey`).
     // A key with no entry is being made.
     const [links, setLinks] = useState<Record<string, ShareLink>>({});
-    // A live link's switch to a snapshot, by key. The value is 'busy' while
-    // it runs and 'failed' when it fails.
-    const [switching, setSwitching] = useState<Record<string, 'busy' | 'failed'>>({});
+    const [switching, setSwitching] = useState<Record<string, 'busy' | 'blocked' | 'failed'>>({});
     // The Data tab's file choice, shared by every card's Download.
     const [format, setFormat] = useState<DatasetFormat>('csv');
     const [bundle, setBundle] = useState(true);
@@ -340,7 +338,9 @@ const ShareModal = ({
 
         setSwitching((prev) => ({ ...prev, [key]: 'busy' }));
 
-        if (await snapshotShare(browserLiveDeps.fetch, id)) {
+        const result = await snapshotShare(browserLiveDeps.fetch, id);
+
+        if (result === 'done') {
             // The snapshot's fallback is asked for afresh.
             forgetFallback(embedFallbackPath(id));
             setLinks((prev) => ({
@@ -348,7 +348,7 @@ const ShareModal = ({
                 [key]: { status: 'ready', id, mode: 'snapshot' },
             }));
         } else {
-            setSwitching((prev) => ({ ...prev, [key]: 'failed' }));
+            setSwitching((prev) => ({ ...prev, [key]: result }));
         }
     };
 
@@ -543,24 +543,33 @@ const ShareModal = ({
                         {canSwitch && (
                             <>
                                 <hr className={styles.rule} />
-                                <p className={styles.copyText}>{COPY.toSnapshot}</p>
-                                {switchState === 'failed' && (
+                                {switchState === 'blocked' ? (
                                     <p className={styles.error} role="alert">
-                                        Couldn&apos;t switch the link. Try again.
+                                        This link stays live because some cards could not be saved
+                                        in the snapshot.
                                     </p>
+                                ) : (
+                                    <>
+                                        <p className={styles.copyText}>{COPY.toSnapshot}</p>
+                                        {switchState === 'failed' && (
+                                            <p className={styles.error} role="alert">
+                                                Couldn&apos;t switch the link. Try again.
+                                            </p>
+                                        )}
+                                        <div className={styles.actions}>
+                                            <Button
+                                                variant="bordered"
+                                                small
+                                                onClick={makeSnapshot}
+                                                disabled={switchState === 'busy'}
+                                            >
+                                                {switchState === 'busy'
+                                                    ? 'Switching…'
+                                                    : 'Make this link a snapshot'}
+                                            </Button>
+                                        </div>
+                                    </>
                                 )}
-                                <div className={styles.actions}>
-                                    <Button
-                                        variant="bordered"
-                                        small
-                                        onClick={makeSnapshot}
-                                        disabled={switchState === 'busy'}
-                                    >
-                                        {switchState === 'busy'
-                                            ? 'Switching…'
-                                            : 'Make this link a snapshot'}
-                                    </Button>
-                                </div>
                             </>
                         )}
                     </>

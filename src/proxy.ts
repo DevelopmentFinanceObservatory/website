@@ -1,5 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { apisFetch } from '@/lib/apisAuth';
+import { componentPagesEnabled } from '@/lib/components/paths';
+import { legacyShareReadPolicy } from '@/lib/components/shareReadPolicy';
+import { setApisCaller } from '@/lib/proxy/caller';
+import { searchApiBase } from '@/lib/searchApi';
 import { dataPageNoindex, NOINDEX_HEADER } from '@/lib/crawl';
 import { docsCorpusSetting, docsUnconfiguredResponse } from '@/lib/docs/source/setting';
 import { isGraphExplorerPath, withRequestPath } from '@/lib/graphExplorer/signIn';
@@ -114,7 +119,27 @@ const pageResponse = (request: NextRequest) => {
  * redirect, Graph Explorer, docs or /data handling, then a `dfo_v`
  * visitor cookie when one is due (issueVisitorCookie).
  */
-export const proxy = (request: NextRequest) => {
+export const proxy = async (request: NextRequest) => {
+    const embed = request.nextUrl.pathname.startsWith('/embed/');
+
+    if (componentPagesEnabled()) {
+        const legacy = await legacyShareReadPolicy(
+            {
+                base: searchApiBase(),
+                fetch: apisFetch,
+                nameCaller: (headers) => setApisCaller(headers, request.headers, 'website'),
+                signal: request.signal,
+            },
+            request,
+            request.nextUrl,
+            process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED === 'true',
+        );
+
+        if (legacy) return legacy;
+    }
+
+    if (embed) return NextResponse.next();
+
     const response = pageResponse(request);
     const cookie = issueVisitorCookie(request);
 
@@ -131,7 +156,8 @@ export const proxy = (request: NextRequest) => {
  * path segment, so /apiary or /codes-of-conduct would still match. It also
  * skips Next's own files and any path ending in a file extension of either
  * case. /data and /graph-explorer are listed on their own as well, so their
- * handling never rests on the first entry.
+ * handling never rests on the first entry. The share entries include legacy
+ * embeds, downloads and slot reads the first entry skips.
  */
 export const config = {
     matcher: [
@@ -139,5 +165,10 @@ export const config = {
         '/data',
         '/graph-explorer',
         '/graph-explorer/:path*',
+        '/embed/:id((?:[A-Za-z0-9]|%[0-9A-Fa-f]{2}){8})',
+        '/s/:id((?:[A-Za-z0-9]|%[0-9A-Fa-f]{2}){8})/data.csv',
+        '/api/share/:id((?:[A-Za-z0-9]|%[0-9A-Fa-f]{2}){8})/embed-fallback',
+        '/api/share/:id((?:[A-Za-z0-9]|%[0-9A-Fa-f]{2}){8})/cards/:cardId/data',
+        '/api/share/:id((?:[A-Za-z0-9]|%[0-9A-Fa-f]{2}){8})/cards/:cardId/refresh',
     ],
 };

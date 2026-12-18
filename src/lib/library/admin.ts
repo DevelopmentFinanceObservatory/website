@@ -4,6 +4,14 @@ import { createShare, readShare, type SharesBackend, SharesError } from '@/lib/c
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
 import { sharesRefusal } from '@/lib/chat/shareRefusal';
 import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
+import { readComponent } from '@/lib/components/client';
+import { COMPONENT_ID } from '@/lib/components/paths';
+import {
+    componentShareWritesEnabled,
+    createComponentShare,
+    nativeCards,
+} from '@/lib/components/sharePages';
+import { mintLibraryToken } from '@/lib/tokens/sign';
 import { anonymousWho } from '@/lib/events/internalEng';
 import { track } from '@/lib/events/track';
 import { problem, requestInvalidProblem, unreachableProblem } from '@/lib/proxy/problem';
@@ -205,7 +213,7 @@ const artifactWithdrawn = (): Response =>
 // or CSV served after the take-down reads dfo-apis again.
 const settling = (deps: LibraryAdminDeps, headers: Headers): ShareSettling => ({
     takeDown: async (share) => {
-        const outcome = await takeDownShare(() => deps.shares(headers), share);
+        const outcome = await takeDownShare(() => deps.shares(headers), share, mintLibraryToken);
 
         // A cache that fails to expire must not stop `settleShare` recording
         // the outcome, so the failure is logged and the outcome returned.
@@ -409,9 +417,23 @@ export const publish = async (request: Request, deps: LibraryAdminDeps): Promise
     let created: { id: string; writeToken: string } | null;
 
     try {
-        created = await createIfCardsMatch(shownIds, cardIds, () =>
-            createShare(deps.shares(request.headers), share),
-        );
+        created = await createIfCardsMatch(shownIds, cardIds, async () => {
+            const backend = deps.shares(request.headers);
+
+            if (componentShareWritesEnabled() && nativeCards(share.cards)) {
+                const page = await createComponentShare(
+                    backend,
+                    share,
+                    mintLibraryToken(admin.id),
+                    true,
+                );
+
+                // A component is managed with a fresh token for its original Library publisher.
+                return { id: page.id, writeToken: `component-owner:${admin.id}` };
+            }
+
+            return createShare(backend, share);
+        });
     } catch (error) {
         if (error instanceof SharesError) {
             return publishRefusal(sharesRefusal(error));
@@ -617,6 +639,20 @@ export const edit = async (
         {
             mode: stored.mode,
             periods: periodLookup(deps.shares(request.headers), async (signal) => {
+                const backend = { ...deps.shares(request.headers), signal };
+
+                if (COMPONENT_ID.test(stored.shareId)) {
+                    const page = await readComponent(backend, stored.shareId, { expand: true });
+
+                    return (
+                        page?.component.items.map((item) =>
+                            typeof item === 'string'
+                                ? null
+                                : { component_id: item.id, revision: item.revision },
+                        ) ?? []
+                    );
+                }
+
                 const share = await readShare(
                     { ...deps.shares(request.headers), signal },
                     stored.shareId,

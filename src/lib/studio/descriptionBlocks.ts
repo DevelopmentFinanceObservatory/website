@@ -247,12 +247,23 @@ export const licenceWords = (
 };
 
 const DOCUMENTATION_ROUTE = '/api/graph/documentation/';
+const DOCUMENTATION_V2_ROUTE = '/v2/graph/node/detail?';
+const GRAPH_ID = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
 
 /** The dcid a source's `documentation` route names, whose page on this site
  *  is /data/sources/<dcid>: the route's path after the documentation door,
  *  each segment decoded. Null for a route outside that door or one that
  *  does not decode. */
 export const documentedSource = (documentation: string | undefined): string | null => {
+    if (documentation?.startsWith(DOCUMENTATION_V2_ROUTE)) {
+        const ids = new URLSearchParams(documentation.slice(DOCUMENTATION_V2_ROUTE.length)).getAll(
+            'id',
+        );
+        const id = ids[0];
+
+        return ids.length === 1 && id && GRAPH_ID.test(id) ? id : null;
+    }
+
     if (!documentation?.startsWith(DOCUMENTATION_ROUTE)) {
         return null;
     }

@@ -210,3 +210,33 @@ test('a failed batch leaves the cache for every node in it, so the next open ask
         ],
     );
 });
+
+test('v2 batches slash-delimited ids in one GET and returns each description in order', async () => {
+    const calls: string[] = [];
+    const { readNode } = graphReader({
+        v2: true,
+        fetchImpl: async (url, init) => {
+            calls.push(url);
+
+            assert.equal(init, undefined);
+            return response(200, {
+                items: [
+                    {
+                        id: 'country/KEN',
+                        kind: 'place',
+                        label: 'Kenya',
+                        origin: 'base',
+                        description: 'Kenya.',
+                    },
+                    { id: 'dc/missing', status: 'not_held' },
+                ],
+            });
+        },
+    });
+
+    assert.deepEqual(await Promise.all([readNode('country/KEN'), readNode('dc/missing')]), [
+        { description: 'Kenya.' },
+        null,
+    ]);
+    assert.deepEqual(calls, ['/v2/graph/node?id=country%2FKEN&id=dc%2Fmissing']);
+});

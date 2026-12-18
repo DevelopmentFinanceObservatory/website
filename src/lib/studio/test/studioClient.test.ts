@@ -15,6 +15,7 @@ import {
     isStaleRevision,
     mutateComposition,
     readState,
+    readComponent,
     runApplyChange,
     runApplyChoice,
     runApplyUnit,
@@ -35,6 +36,7 @@ import {
     handoffExtras,
     type TurnExtras,
 } from '../studioClient.ts';
+import { takeManifest } from '../composition.ts';
 import { cardUnitChange } from '../cardUnit.ts';
 import { widgetFromComponent } from '../widgets.ts';
 import type {
@@ -82,6 +84,44 @@ test('fetchComponentRevision: the resolved payload comes back as read', async (t
     assert.deepEqual(await fetchComponentRevision('cmp_9f8e', 3), {
         component: { type: 'stat_card' },
     });
+});
+
+test('a saved native manifest restores the drawing of its exact revision', async (t) => {
+    const id = 'comp_00000000000000000000000002';
+    const manifest = takeManifest(null, {
+        composition_id: 'canvas',
+        revision: 8,
+        actor: 'user',
+        blocks: [{ component_id: id, revision: 3, type: 'table', title: 'Saved table' }],
+        counts: { all: 1, stats: 0, charts: 0, tables: 1, notes: 0 },
+    });
+    const drawing = { component_id: id, revision: 3, component: { type: 'table' } };
+    let returnedRevision = 3;
+
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+        assert.equal(url, `/api/studio/components/${id}?revision=3`);
+        return Response.json({
+            id,
+            revision: returnedRevision,
+            payload: {
+                chart: {
+                    resolved_payload: drawing,
+                    fact_summary: { series: [] },
+                    catalog_version: 'release',
+                    period_mode: 'fixed',
+                },
+            },
+        });
+    });
+
+    assert.equal(manifest?.baseline.revisions?.[id], 3);
+    const restored = await readComponent(id, 3);
+
+    assert.deepEqual(restored?.payload, drawing);
+    assert.equal(restored?.period_mode, 'fixed');
+    assert.deepEqual(await fetchComponentRevision(id, 3), drawing);
+    returnedRevision = 4;
+    assert.equal(await readComponent(id, 3), null);
 });
 
 test('runTurn: keep-alive comments reach onKeepAlive, data lines reach onFrame', async (t) => {

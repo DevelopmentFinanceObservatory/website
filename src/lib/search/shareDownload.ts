@@ -55,6 +55,7 @@ import {
 } from './versionLink.ts';
 import {
     fileFor,
+    keepDigest,
     requestVersionFacts,
     type VersionFacts,
     type VersionFile,
@@ -709,6 +710,30 @@ const serveFileLink = async ({
     return reply(502, NOT_PREPARED);
 };
 
+/** Keeps the version link printed in a bundle before its file is delivered. */
+type CiteBundle = (specId: string, version: string, csvDigest: string) => Promise<void>;
+
+const citeBundleBeforeRedirect = async (
+    answer: DownloadAnswer,
+    cite: CiteBundle | undefined,
+    format: string,
+    facts: { files?: Record<string, VersionFile> },
+    specId: string,
+    version: string,
+): Promise<DownloadAnswer> => {
+    if (answer.kind === 'redirect' && format === 'bundle' && cite) {
+        const digest = keepDigest(facts);
+
+        if (!digest) {
+            return reply(502, NOT_PREPARED);
+        }
+
+        await cite(specId, version, digest);
+    }
+
+    return answer;
+};
+
 /**
  * Serves a snapshot part on the `/v2` version path: reads the version's
  * facts (route 10), takes the file whose `sha256:<sha256>` is the part's
@@ -730,13 +755,15 @@ export const serveVersionDownload = async ({
     version,
     artifactDigest,
     signal,
+    cite,
     fetchImpl = datasetsFetch,
 }: {
     base: string;
     specId: string;
     version: string;
-    artifactDigest: string;
+    artifactDigest?: string;
     signal?: AbortSignal;
+    cite?: CiteBundle;
     fetchImpl?: typeof fetch;
 }): Promise<DownloadAnswer> => {
     const log = (message: string, fields: Record<string, unknown>) =>
@@ -763,10 +790,18 @@ export const serveVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    const found = fileFor({ digest: artifactDigest }, facts);
+    const found = fileFor(
+        artifactDigest ? { digest: artifactDigest } : { format: 'csv', bundle: true },
+        facts,
+    );
 
     if (found.kind === 'absent') {
-        log('the version facts list no file under the stored digest', { digest: artifactDigest });
+        log(
+            artifactDigest
+                ? 'the version facts list no file under the stored digest'
+                : 'the version facts list no bundle',
+            { digest: artifactDigest },
+        );
 
         return reply(502, NOT_PREPARED);
     }
@@ -775,7 +810,9 @@ export const serveVersionDownload = async ({
         return reply(503, FILE_PENDING, found.retryAfter);
     }
 
-    return serveFileLink({ file: found.file, read, log });
+    const answer = await serveFileLink({ file: found.file, read, log });
+
+    return citeBundleBeforeRedirect(answer, cite, found.name, facts, specId, version);
 };
 
 /**
@@ -795,6 +832,7 @@ export const serveLatestVersionDownload = async ({
     rendering,
     signal,
     gate,
+    cite,
     fetchImpl = datasetsFetch,
     deadlineMs = LATEST_VERSION_DEADLINE_MS,
 }: {
@@ -803,6 +841,7 @@ export const serveLatestVersionDownload = async ({
     rendering: FileRendering;
     signal?: AbortSignal;
     gate: WaitGate;
+    cite?: CiteBundle;
     fetchImpl?: typeof fetch;
     deadlineMs?: number;
 }): Promise<DownloadAnswer> => {
@@ -813,7 +852,15 @@ export const serveLatestVersionDownload = async ({
     }
 
     try {
-        return await serveLatestVersion({ base, specId, rendering, signal, fetchImpl, deadlineMs });
+        return await serveLatestVersion({
+            base,
+            specId,
+            rendering,
+            signal,
+            cite,
+            fetchImpl,
+            deadlineMs,
+        });
     } finally {
         release();
     }
@@ -824,6 +871,7 @@ const serveLatestVersion = async ({
     specId,
     rendering,
     signal,
+    cite,
     fetchImpl,
     deadlineMs,
 }: {
@@ -831,6 +879,7 @@ const serveLatestVersion = async ({
     specId: string;
     rendering: FileRendering;
     signal: AbortSignal | undefined;
+    cite?: CiteBundle;
     fetchImpl: typeof fetch;
     deadlineMs: number;
 }): Promise<DownloadAnswer> => {
@@ -882,11 +931,20 @@ const serveLatestVersion = async ({
         return reply(503, FILE_PENDING, found.retryAfter);
     }
 
-    return serveFileLink({
+    const answer = await serveFileLink({
         file: found.file,
         read: versionReader(base, signal, fetchImpl, log),
         log,
     });
+
+    return citeBundleBeforeRedirect(
+        answer,
+        cite,
+        found.name,
+        facts,
+        facts.dataset ?? specId,
+        facts.id,
+    );
 };
 
 /** The answer to a definition door response that carried no file. */

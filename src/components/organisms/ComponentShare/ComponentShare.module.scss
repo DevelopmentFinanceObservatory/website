@@ -1,0 +1,46 @@
+.share {
+    display: grid;
+    gap: 1.5rem;
+    margin-inline: auto;
+    max-width: 72rem;
+    padding: clamp(1rem, 3vw, 2rem);
+}
+
+.card {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+
+    img {
+        height: auto;
+        max-width: 100%;
+    }
+}
+
+.text {
+    white-space: pre-wrap;
+}
+
+.rows {
+    overflow: auto;
+
+    th,
+    td {
+        border-bottom: 1px solid currentColor;
+        padding: 0.35rem 0.75rem;
+        text-align: start;
+    }
+}
+
+.downloads {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
+.chart {
+    --cell: 24px;
+
+    height: clamp(21rem, 55vw, 37rem);
+    min-width: 0;
+}

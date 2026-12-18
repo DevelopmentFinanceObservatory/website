@@ -10,6 +10,8 @@ import {
     type ShareRecord,
     type SharesBackend,
 } from '../src/lib/chat/apisShares.ts';
+import { ComponentError, readComponent } from '../src/lib/components/client.ts';
+import { COMPONENT_ID } from '../src/lib/components/paths.ts';
 import {
     type FailedLoad,
     failedLoad,
@@ -315,6 +317,76 @@ const runReads = async (
     return { failures, cut: false, done: reads.length };
 };
 
+const checkComponentPage = async (
+    backend: SharesBackend,
+    artifact: LiveArtifact,
+): Promise<ArtifactCheck> => {
+    const failures: Failure[] = [];
+    const at = { read: 'share' as const, slot: null, widget: null };
+
+    try {
+        const found = await readComponent(backend, artifact.shareId, { expand: true });
+
+        if (!found?.component.published || found.component.kind !== 'page') {
+            failures.push(loadFailure({ state: 'refused', status: 404, code: 'not_found' }, at));
+        } else {
+            const { items } = found.component;
+
+            for (const [index, item] of items.entries()) {
+                const slot = index + 1;
+                const read = {
+                    read: 'card' as const,
+                    slot,
+                    widget: null,
+                    status: 200,
+                    retryable: false,
+                };
+
+                if (typeof item === 'string') {
+                    failures.push({ ...read, class: 'empty_slot', code: 'item_unavailable' });
+                } else if (item.kind !== 'note' && item.kind !== 'source') {
+                    if ((item.since !== null) !== (artifact.mode === 'live')) {
+                        failures.push({ ...read, class: 'refused', code: 'mode_mismatch' });
+                    }
+
+                    const rows = rowsFailure({ rows: item.rows }, { slot, live: true });
+
+                    if (rows) failures.push(rows);
+                }
+            }
+
+            if (items.length === 0) {
+                failures.push({
+                    ...at,
+                    class: 'empty_slot',
+                    status: 200,
+                    code: 'empty_page',
+                    retryable: false,
+                });
+            }
+        }
+    } catch (error) {
+        if (!(error instanceof ComponentError)) throw error;
+
+        if (backend.signal?.aborted) return { artifact, share: null, failures, cut: true };
+
+        failures.push(
+            loadFailure(
+                {
+                    state: 'unavailable',
+                    code: error.code,
+                    status: error.status,
+                    retryable:
+                        error.status === undefined || error.status >= 500 || error.status === 429,
+                },
+                at,
+            ),
+        );
+    }
+
+    return { artifact, share: null, failures, cut: false };
+};
+
 /**
  * Read `artifact`'s share and every read its page makes, in turn. Given
  * `previous`, a check of the same artifact, only its retryable reads are
@@ -328,6 +400,10 @@ export const checkArtifact = async (
     artifact: LiveArtifact,
     previous?: ArtifactCheck,
 ): Promise<ArtifactCheck> => {
+    if (COMPONENT_ID.test(artifact.shareId)) {
+        return checkComponentPage(backend, artifact);
+    }
+
     if (previous?.share) {
         const { share } = previous;
         const again = previous.failures.filter((failure) => failure.retryable);

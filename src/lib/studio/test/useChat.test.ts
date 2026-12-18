@@ -1490,7 +1490,7 @@ test('a card change carried on after a reload, or read back closed, keeps the ca
                 return chunk(2, [cardFrame('cmp_2', 'cmp_1'), done(manifestOf(['cmp_2']))]);
             }
 
-            if (url.startsWith('/api/presentation/components/cmp_2')) {
+            if (url.startsWith('/api/studio/components/cmp_2')) {
                 return Response.json({
                     resolved_payload: read.payload,
                     fact_summary: read.fact_summary,
@@ -1943,7 +1943,7 @@ test('a carried-on reply the closing read rewrites shows its words once', async 
             ]);
         }
 
-        if (url.startsWith('/api/presentation/components/cmp_2')) {
+        if (url.startsWith('/api/studio/components/cmp_2')) {
             return Response.json({
                 resolved_payload: read.payload,
                 fact_summary: read.fact_summary,

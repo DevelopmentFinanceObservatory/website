@@ -1,0 +1,86 @@
+import { readComponent, type Component, type ComponentBackend } from './client.ts';
+import { COMPONENT_ID } from './paths.ts';
+
+const positive = (value: string | null): number | undefined =>
+    value && /^[1-9][0-9]{0,9}$/.test(value) ? Number(value) : undefined;
+
+export const readLiveSharedDrawing = async (
+    backend: ComponentBackend,
+    id: string,
+    query: URLSearchParams,
+): Promise<Component | null> => {
+    const slot = positive(query.get('slot'));
+    if (!COMPONENT_ID.test(id) || query.size !== 1 || slot === undefined || slot > 24) {
+        return null;
+    }
+
+    const read = await readComponent(backend, id, { expand: true, throwWithdrawn: true });
+    const page = read?.component;
+    if (!page?.published || page.kind !== 'page') return null;
+
+    const card = page.items[slot - 1];
+
+    // A frozen slot includes its drawing without a current served-since time.
+    return card && typeof card !== 'string' && card.published && card.since ? card : null;
+};
+
+export const readSharedDrawing = async (
+    backend: ComponentBackend,
+    id: string,
+    query: URLSearchParams,
+): Promise<Component | null> => {
+    const revision = positive(query.get('page_revision'));
+    const item = query.get('component_id');
+    const itemRevision = positive(query.get('revision'));
+    const version = query.get('content_version');
+    const slot = positive(query.get('slot'));
+
+    if (
+        !COMPONENT_ID.test(id) ||
+        !revision ||
+        !item ||
+        !COMPONENT_ID.test(item) ||
+        !itemRevision ||
+        !version ||
+        !/^(?:cv|ocv)_[a-z0-9]{1,128}$/.test(version) ||
+        (query.has('slot') && (slot === undefined || slot > 24)) ||
+        query.size !== (slot === undefined ? 4 : 5)
+    ) {
+        return null;
+    }
+
+    const read = await readComponent(backend, id, { revision, expand: slot !== undefined });
+    const page = read?.component;
+
+    if (!page?.published || page.revision !== revision) return null;
+    if ((page.kind === 'page') !== (slot !== undefined)) return null;
+
+    const card = slot === undefined ? page : page.items[slot - 1];
+
+    if (
+        !card ||
+        typeof card === 'string' ||
+        !card.published ||
+        card.id !== item ||
+        card.revision !== itemRevision ||
+        (card.drawnVersion ?? card.sourceVersion) !== version
+    ) {
+        return null;
+    }
+
+    return card;
+};
+
+export const readSharedBundle = async (
+    backend: ComponentBackend,
+    id: string,
+    query: URLSearchParams,
+): Promise<{ dataset: string; version: string } | null> => {
+    const card = await readSharedDrawing(backend, id, query);
+    const link = /^\/v2\/datasets\/(spec_[a-z0-9]+)\/versions\/(cv_[a-z0-9]+)\/data\?format=csv$/;
+    const match = link.exec(card?.versionDataHref ?? '');
+
+    return match?.[1] && match[2] === (card?.drawnVersion ?? card?.sourceVersion)
+        ? { dataset: match[1], version: match[2] }
+        : null;
+};

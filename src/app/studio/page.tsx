@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 
 import RouteMove from '@/components/atoms/RouteMove/RouteMove';
 import Studio from '@/components/organisms/Studio/Studio';
 import { getSession } from '@/lib/auth/session';
 import { pickExamples } from '@/lib/studio/examples';
+import { studioGuestChallenge } from '@/lib/studio/guestAccess';
 import { pageVariant, promptEnabled, VARIANT_COOKIE } from '@/lib/studio/variant';
 
 export const metadata: Metadata = {
@@ -17,6 +18,7 @@ export const metadata: Metadata = {
 // examples.
 const StudioPage = async () => {
     const session = await getSession();
+    const guestVerification = session ? undefined : studioGuestChallenge(await headers());
     const variant = pageVariant(
         (await cookies()).get(VARIANT_COOKIE)?.value,
         promptEnabled(process.env.STUDIO_PROMPT_ENABLED),
@@ -24,7 +26,12 @@ const StudioPage = async () => {
 
     return (
         <RouteMove layer="sheet">
-            <Studio guest={!session} examples={pickExamples()} variant={variant} />
+            <Studio
+                guest={!session}
+                guestVerification={guestVerification}
+                examples={pickExamples()}
+                variant={variant}
+            />
         </RouteMove>
     );
 };

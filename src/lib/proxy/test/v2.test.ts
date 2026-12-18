@@ -11,7 +11,8 @@ import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createHmac } from 'node:crypto';
+import { createHmac, generateKeyPairSync } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
@@ -81,6 +82,28 @@ const upstream = createServer((req, res) => {
             'x-ratelimit-remaining': '0',
             'x-ratelimit-reset': '37',
         }).end(JSON.stringify(SPENT));
+        return;
+    }
+
+    if (req.url === '/v2/components/comp_1') {
+        const tag = '"component-edit"';
+
+        if (req.method === 'GET') {
+            const json = Buffer.from('{"id":"comp_1"}');
+            const compressed = req.headers['accept-encoding'] !== 'identity';
+
+            res.writeHead(200, {
+                'content-type': 'application/json',
+                etag: tag,
+                ...(compressed ? { 'content-encoding': 'gzip' } : {}),
+            }).end(compressed ? gzipSync(json) : json);
+            return;
+        }
+
+        const validator = req.headers['if-match'];
+        const status = validator === tag ? 204 : validator ? 412 : 428;
+
+        res.writeHead(status).end();
         return;
     }
 
@@ -166,6 +189,17 @@ test('/v2: with V2_VERSIONS_ENABLED unset or not exactly true, answers 404 and f
         assert.equal((await response.json()).code, 'not_found');
         assert.equal(seen.length, 0);
     }
+});
+
+test('v2 Graph can be enabled independently of version routes', async (t) => {
+    fresh(undefined);
+    process.env.V2_GRAPH_ENABLED = 'true';
+    t.after(() => delete process.env.V2_GRAPH_ENABLED);
+
+    await call('/graph/node', {}, 'GET');
+    assert.equal(seen[0]?.url, '/v2/graph/node');
+    assert.equal((await call('/datasets/spec_a/versions')).status, 404);
+    assert.equal(seen.length, 1);
 });
 
 test('/v2: on, a version request reaches dfo-apis /v2 with Prefer, and its 202 comes back as sent', async () => {
@@ -477,6 +511,7 @@ test('/v2: on, the Origin and Content-Encoding a POST checks go up, and Cache-Ta
 // adds one this table does not list, fails here.
 const V2_HEADER_TABLE = {
     up: {
+        'if-match': '"read-before-edit"',
         'if-none-match': '"v1"',
         origin: 'https://site.test',
         'access-control-request-method': 'POST',
@@ -580,6 +615,129 @@ test('/v2: a valid API key names its account over a signed-in session, which is 
     } finally {
         accessDeps.verifier = verifier;
     }
+});
+
+test('v2 relays the GET validator for PATCH and DELETE without content encoding changes', async () => {
+    fresh('true');
+    const read = await call('/components/comp_1', { 'accept-encoding': 'gzip' }, 'GET');
+
+    assert.equal(read.status, 200);
+    assert.deepEqual(await read.json(), { id: 'comp_1' });
+    assert.equal(seen[0]?.headers['accept-encoding'], 'identity');
+    assert.match(read.headers.get('cache-control') ?? '', /\bno-transform\b/);
+    const etag = read.headers.get('etag');
+
+    assert.equal(etag, '"component-edit"');
+
+    for (const method of ['PATCH', 'DELETE']) {
+        assert.equal((await call('/components/comp_1', {}, method)).status, 428);
+        assert.equal(
+            (await call('/components/comp_1', { 'if-match': '"old"' }, method)).status,
+            412,
+        );
+        assert.equal((await call('/components/comp_1', { 'if-match': etag! }, method)).status, 204);
+    }
+});
+
+test('the public gateway refuses an unverified component create before forwarding', async () => {
+    fresh('true');
+    const response = await call(
+        '/components',
+        { 'x-dfo-visitor-token': 'caller supplied' },
+        'POST',
+    );
+
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).code, 'unauthenticated');
+    assert.equal(seen.length, 0);
+});
+
+test('v2 relays a visitor token to the API for a verified key and enforces the key policy', async (t) => {
+    fresh('true');
+    const signingKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey;
+    const secret = JSON.stringify({ ...signingKey.export({ format: 'jwk' }), kid: 'website-test' });
+    const key = signKey(`dfo_k_${'v'.repeat(32)}`, [SECRET]);
+    const env = {
+        V2_VISITOR_TOKENS_ENABLED: 'true',
+        DFO_TOKEN_SIGNING_KEY: secret,
+        DFO_TOKEN_ISSUER: 'website-test',
+    };
+    const previousEnv = Object.entries(env).map(([name]) => [name, process.env[name]] as const);
+    const previous = { ...accessDeps };
+    const hits: [string, number][] = [];
+    let blocked = false;
+    let available = true;
+
+    Object.assign(process.env, env);
+    t.after(() => {
+        for (const [name, value] of previousEnv) {
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+        }
+        Object.assign(accessDeps, previous);
+    });
+    accessDeps.verifier = {
+        cacheSize: () => 0,
+        cachedValid: async () => undefined,
+        verify: async () =>
+            available
+                ? {
+                      kind: 'valid',
+                      keyId: 'key_1',
+                      accountId: 'account_key',
+                      rateLimit: 25,
+                      accountDailyLimit: 100,
+                      dailyLimit: 10,
+                      expiresAt: null,
+                  }
+                : { kind: 'unavailable' },
+    };
+    accessDeps.hitAccount = async (surface, account, limit) => {
+        assert.equal(surface, 'api');
+        hits.push([account, limit]);
+
+        return { allowed: true, limit, remaining: limit - 1, reset: 10 };
+    };
+    accessDeps.hitDaily = async (counter, limit) => {
+        hits.push([counter, limit]);
+
+        return { allowed: !blocked, limit, remaining: blocked ? 0 : limit - 1, reset: 3600 };
+    };
+
+    const headers = { authorization: `Bearer ${key}`, 'x-dfo-visitor-token': 'caller supplied' };
+    const accepted = await call('/components', headers, 'POST');
+
+    assert.equal(accepted.status, 202);
+    assert.equal(accepted.headers.get('x-ratelimit-limit'), null);
+    assert.equal(seen[0]?.headers['x-api-key'], undefined);
+    assert.equal(seen[0]?.headers['x-dfo-visitor-token'], undefined);
+    const credential = seen[0]?.headers.authorization?.split(' ')[1];
+
+    assert.ok(credential && credential !== key);
+    const claim = credential.split('.')[1];
+
+    assert.ok(claim);
+    const jwt = JSON.parse(Buffer.from(claim, 'base64url').toString());
+
+    assert.equal(jwt.sub, 'account_key');
+    assert.equal(jwt.tier, 'user');
+    assert.equal(jwt.scope, 'builds components');
+    assert.deepEqual(
+        hits.map(([, limit]) => limit),
+        [25, 10, 100],
+    );
+    blocked = true;
+    const limited = await call('/search/resolve', headers);
+
+    assert.equal(limited.status, 429);
+    assert.equal(seen.length, 1);
+    assert.equal((await limited.json()).code, 'allowance_exhausted');
+    available = false;
+    const unavailable = await call('/search/resolve', headers);
+
+    assert.equal(unavailable.status, 503);
+    assert.equal((await unavailable.json()).code, 'service_unavailable');
+    assert.equal(seen.length, 1);
 });
 
 test('v2-link: a Location opens only as signed storage or a version or data path', () => {

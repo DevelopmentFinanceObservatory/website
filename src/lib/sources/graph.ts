@@ -22,8 +22,10 @@ import { unstable_cache } from 'next/cache.js';
 import { cache } from 'react';
 
 import { apisFetch } from '../apisAuth.ts';
+import { asRecord } from '../asRecord.ts';
 import { boundedLookup } from '../events/boundedLookup.ts';
 import { sourceOriginLine } from '../dataCommons.ts';
+import { GRAPH_NODES_PATH, graphNodeDetailPath, graphV2Enabled } from '../graph/v2Paths.ts';
 import { searchApiBase } from '../searchApi.ts';
 import type {
     DatasetEntry,
@@ -130,6 +132,15 @@ export type SourceDoc = SourceDocumentation;
 // A transient upstream or cold-start 503/504 from the API, which the read retries.
 const TRANSIENT_STATUSES = new Set([503, 504]);
 
+class UncacheableGraphBody extends Error {
+    readonly body: unknown;
+
+    constructor(body: unknown) {
+        super('The Graph response cannot be cached.');
+        this.body = body;
+    }
+}
+
 /** A graph answer other than 200, thrown so `unstable_cache` stores nothing. */
 class GraphAnswer extends Error {
     readonly status: number;
@@ -153,24 +164,31 @@ class GraphAnswer extends Error {
  * `no-store`. Its timeout signal also opts it out of Next's per-render
  * request dedupe, which would otherwise replay the first 503 to the retry.
  */
-const cachedGraphRead = unstable_cache(
-    async (path: string): Promise<unknown> => {
-        const res = await apisFetch(`${searchApiBase()}/api/graph/${path}`, {
-            cache: 'no-store',
-            signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-        });
+const fetchGraphRead = async (path: string): Promise<unknown> => {
+    const route = path.startsWith('/') ? path : `/api/graph/${path}`;
+    const res = await apisFetch(`${searchApiBase()}${route}`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+    });
 
-        if (res.status !== 200) {
-            const body = (await res.json().catch(() => null)) as Partial<ProblemDetails> | null;
+    if (res.status !== 200) {
+        const body = (await res.json().catch(() => null)) as Partial<ProblemDetails> | null;
 
-            throw new GraphAnswer(res.status, body?.code);
-        }
+        throw new GraphAnswer(res.status, body?.code);
+    }
 
-        return res.json();
-    },
-    ['sources-graph-read'],
-    { revalidate: REVALIDATE_SECONDS },
-);
+    const body: unknown = await res.json();
+
+    if (route.startsWith('/v2/') && res.headers.get('cache-control')?.includes('no-store')) {
+        throw new UncacheableGraphBody(body);
+    }
+
+    return body;
+};
+
+const cachedGraphRead = unstable_cache(fetchGraphRead, ['sources-graph-read'], {
+    revalidate: REVALIDATE_SECONDS,
+});
 
 /**
  * One graph read. A 4xx answer returns null: 404 `node_not_held` is this
@@ -181,10 +199,14 @@ const cachedGraphRead = unstable_cache(
  * `retries` re-reads after a 503 or 504, once `RETRY_DELAY_MS` has passed,
  * before that throw.
  */
-const readGraph = async <T>(path: string, { retries = 0 } = {}): Promise<T | null> => {
+const readGraph = async <T>(
+    path: string,
+    { retries = 0, cached = true } = {},
+): Promise<T | null> => {
     try {
-        return (await cachedGraphRead(path)) as T;
+        return (await (cached ? cachedGraphRead(path) : fetchGraphRead(path))) as T;
     } catch (error) {
+        if (error instanceof UncacheableGraphBody) return error.body as T;
         if (!(error instanceof GraphAnswer)) {
             throw new Error(`sources: the graph read "${path}" failed`, { cause: error });
         }
@@ -192,7 +214,7 @@ const readGraph = async <T>(path: string, { retries = 0 } = {}): Promise<T | nul
         if (TRANSIENT_STATUSES.has(error.status) && retries > 0) {
             await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
 
-            return readGraph<T>(path, { retries: retries - 1 });
+            return readGraph<T>(path, { retries: retries - 1, cached });
         }
 
         if (error.status >= 500) {
@@ -244,9 +266,80 @@ export const toCard = (entry: SourceCatalogueEntry, dataset: SourceDataset): Sou
     };
 };
 
+const readSourceEntry = (value: unknown): SourceCatalogueEntry => {
+    const entry = asRecord(value);
+    const source = asRecord(entry?.source);
+    const commons = asRecord(entry?.data_commons);
+
+    if (
+        !entry ||
+        typeof source?.ref !== 'string' ||
+        typeof source.label !== 'string' ||
+        typeof commons?.label !== 'string' ||
+        (commons.id !== 'dfo' && commons.id !== 'base' && commons.id !== 'un_system') ||
+        !Array.isArray(entry.datasets) ||
+        !Array.isArray(entry.exclusions) ||
+        entry.datasets.some((item: unknown) => {
+            const row = asRecord(item);
+
+            return (
+                typeof row?.ref !== 'string' ||
+                typeof row.label !== 'string' ||
+                !Array.isArray(row.provenances) ||
+                row.provenances.some(
+                    (provenance: unknown) => typeof asRecord(provenance)?.ref !== 'string',
+                )
+            );
+        })
+    ) {
+        throw new Error('The graph answered an invalid source catalogue entry.');
+    }
+
+    return entry as SourceCatalogueEntry;
+};
+
+// Cache the completed walk. A cached page cursor could name a release the API has replaced.
+const readV2Catalogue = unstable_cache(
+    async (): Promise<SourceCatalogueEntry[]> => {
+        const entries: SourceCatalogueEntry[] = [];
+        const tokens = new Set<string>();
+        const query = new URLSearchParams({ kind: 'source', page_size: '100' });
+
+        for (;;) {
+            const page = asRecord(
+                await readGraph<unknown>(`${GRAPH_NODES_PATH}?${query}`, {
+                    retries: 1,
+                    cached: false,
+                }),
+            );
+
+            if (page?.kind !== 'source' || !Array.isArray(page.items)) {
+                throw new Error('The graph answered an invalid source catalogue page.');
+            }
+
+            entries.push(
+                ...page.items.map((row: unknown) => readSourceEntry(asRecord(row)?.catalogue)),
+            );
+            const token = page.next_page_token;
+
+            if (token === undefined) return entries;
+
+            if (typeof token !== 'string' || token === '' || tokens.has(token)) {
+                throw new Error('The graph source catalogue did not advance.');
+            }
+
+            tokens.add(token);
+            query.set('page_token', token);
+        }
+    },
+    ['sources-v2-catalogue'],
+    { revalidate: REVALIDATE_SECONDS },
+);
+
 const readCatalogue = async (): Promise<Catalogue> => {
-    const catalogue = await readGraph<SourceCatalogue>('sources', { retries: 1 });
-    const entries = catalogue?.sources ?? [];
+    const entries = graphV2Enabled()
+        ? await readV2Catalogue()
+        : ((await readGraph<SourceCatalogue>('sources', { retries: 1 }))?.sources ?? []);
     const datasetRefs = new Map<string, string>();
 
     for (const dataset of entries.flatMap((entry) => entry.datasets)) {
@@ -337,7 +430,19 @@ export const loadSourceDoc = cache(async (dcid: string): Promise<SourceDoc | nul
 
     // `document_errors` is the one member an older or rolled-back API (or a
     // cached answer from before it existed) leaves out; the page reads its length.
-    const doc = await readGraph<Omit<SourceDoc, 'document_errors'> & Partial<SourceDoc>>(path);
+    let doc: (Omit<SourceDoc, 'document_errors'> & Partial<SourceDoc>) | null;
+
+    if (graphV2Enabled()) {
+        const detail = asRecord(await readGraph<unknown>(graphNodeDetailPath(cleanDcid(dcid))));
+        const documentation = asRecord(detail?.documentation);
+
+        doc =
+            detail?.id === cleanDcid(dcid) && asRecord(documentation?.details)
+                ? (documentation as SourceDoc)
+                : null;
+    } else {
+        doc = await readGraph<Omit<SourceDoc, 'document_errors'> & Partial<SourceDoc>>(path);
+    }
 
     return doc && { ...doc, document_errors: doc.document_errors ?? [] };
 });

@@ -529,3 +529,62 @@ test('loadSourceDoc refuses a dcid whose segment could redirect the read, withou
     }
     assert.equal(fetchMock.mock.callCount(), 0);
 });
+
+test('v2 source pages walk all source roots and keep catalogue card metadata', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now });
+    process.env.V2_GRAPH_ENABLED = 'true';
+    t.after(() => delete process.env.V2_GRAPH_ENABLED);
+    const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string) => {
+        const path = new URL(url);
+
+        assert.equal(path.pathname, '/v2/graph/node');
+        assert.equal(path.searchParams.get('kind'), 'source');
+
+        return path.searchParams.has('page_token')
+            ? json({ kind: 'source', items: [{ id: WFP.source.ref, catalogue: WFP }] })
+            : json({
+                  kind: 'source',
+                  items: [{ id: WORLD_BANK.source.ref, catalogue: WORLD_BANK }],
+                  next_page_token: 'rest',
+              });
+    });
+
+    const cards = await loadSources();
+
+    assert.deepEqual(cards, [
+        toCard(WORLD_BANK, IDS),
+        toCard(WORLD_BANK, WDI),
+        toCard(WFP, WFP_OWN),
+    ]);
+    assert.equal(fetchMock.mock.callCount(), 2);
+    assert.equal(await loadDatasetRef(WDI.provenances[0]!.ref), WDI.ref);
+});
+
+test('v2 source details read the nested document and do not cache a cut read', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now });
+    process.env.V2_GRAPH_ENABLED = 'true';
+    t.after(() => delete process.env.V2_GRAPH_ENABLED);
+    const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string) => {
+        const path = new URL(url);
+
+        assert.equal(path.pathname, '/v2/graph/node/detail');
+        assert.equal(path.searchParams.get('id'), IDS.ref);
+
+        return new Response(
+            JSON.stringify({
+                id: IDS.ref,
+                kind: 'source',
+                documentation: {
+                    details: { name_of_source: 'IDS' },
+                    document_errors: [],
+                    gaps: [],
+                },
+            }),
+            { headers: { 'cache-control': 'no-store' } },
+        );
+    });
+
+    assert.equal((await loadSourceDoc(IDS.ref))?.details.name_of_source, 'IDS');
+    assert.equal((await loadSourceDoc(IDS.ref))?.details.name_of_source, 'IDS');
+    assert.equal(fetchMock.mock.callCount(), 2);
+});

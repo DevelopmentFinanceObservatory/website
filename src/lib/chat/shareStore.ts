@@ -7,20 +7,31 @@ import {
     keepForCleanup,
     ownerShareWrite,
     readShare,
+    SharesError,
     takeDownUserShares,
     type CreateShareBody,
     type ShareRecord,
     type SharesBackend,
 } from './apisShares';
 import type { ShareKind } from './sharePrune';
-import { ownsShare } from './shareTokens';
+import { ownsShare, shareTokensFenced } from './shareTokens';
 
 import { apisFetch } from '@/lib/apisAuth';
+import { componentAccountsEnabled, syncComponentAccount } from '@/lib/auth/componentAccounts';
 import { db } from '@/lib/db';
+import { ComponentError, mutatePage, readComponent } from '@/lib/components/client';
+import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
+import {
+    asSharesError,
+    componentShareWritesEnabled,
+    createComponentShare,
+    nativeCards,
+} from '@/lib/components/sharePages';
 import { setApisCaller } from '@/lib/proxy/caller';
 import { shareCacheTag } from '@/lib/share/cardLoad';
 import { searchApiBase } from '@/lib/searchApi';
 import type { SlotDeps } from '@/lib/studio/slotCards';
+import { visitorToken } from '@/lib/tokens/visitor';
 
 /**
  * Public shares, held in dfo-apis (src/lib/chat/apisShares.ts) and bound
@@ -53,6 +64,15 @@ export const getShare = cache(async (id: string): Promise<ShareRecord | null> =>
     readShare(sharesBackendFor(await headers()), id),
 );
 
+/** A published v2 component page or card, deduplicated within the request. */
+export const getComponentShare = cache(async (id: string) => {
+    if (!componentPagesEnabled() || !COMPONENT_ID.test(id)) return null;
+
+    const found = await readComponent(sharesBackendFor(await headers()), id, { expand: true });
+
+    return found?.component.published ? found.component : null;
+});
+
 /** Whether `userId` made the share, for the `viewer` prop of its view
  *  events. A failed read rejects, so shareViewEvent records `unknown`. */
 export const viewerOwnsShare = (
@@ -62,12 +82,27 @@ export const viewerOwnsShare = (
 
 /** Make a share for `userId` (null for a guest), keeping a signed-in
  *  maker's write token. */
-export const makeShare = (
+export const makeShare = async (
     incoming: Headers,
     userId: string | null,
     body: CreateShareBody,
-): Promise<{ id: string }> =>
-    createOwnedShare({ db, backend: sharesBackendFor(incoming) }, userId, body);
+): Promise<{ id: string }> => {
+    const backend = sharesBackendFor(incoming);
+
+    if (!componentShareWritesEnabled() || !nativeCards(body.cards)) {
+        return createOwnedShare({ db, backend }, userId, body);
+    }
+
+    if (userId && (await shareTokensFenced(db, userId))) {
+        throw new SharesError('account_deleting', { status: 409 });
+    }
+
+    const token = visitorToken(incoming, userId);
+
+    if (!token) throw new SharesError('unauthorized', { status: 401 });
+
+    return createComponentShare(backend, body, token);
+};
 
 /** Keep a share no take-down removed in `share_cleanup`, for an operator,
  *  with the alerted `share_cleanup_recorded` line. */
@@ -81,23 +116,49 @@ export const keepShareForCleanup = (row: {
 /** Switch the caller's live share to snapshot, or take it down. A write
  *  that is done, or that finds the share already gone, expires the share's
  *  cached entries (`shareCacheTag`) on this instance. */
-export const writeOwnShare = (
+export const writeOwnShare = async (
     incoming: Headers,
     write: { shareId: string; userId: string; action: 'snapshot' | 'delete' },
-): ReturnType<typeof ownerShareWrite> =>
-    ownerShareWrite(
-        {
-            db,
-            backend: sharesBackendFor(incoming),
-            expire: (shareId) => revalidateTag(shareCacheTag(shareId), { expire: 0 }),
-        },
-        write,
-    );
+): ReturnType<typeof ownerShareWrite> => {
+    const backend = sharesBackendFor(incoming);
+    const expire = (id: string) => revalidateTag(shareCacheTag(id), { expire: 0 });
+
+    if (componentShareWritesEnabled() && COMPONENT_ID.test(write.shareId)) {
+        const token = visitorToken(incoming, write.userId);
+
+        if (!token) return 'not_found';
+
+        try {
+            const changed = await mutatePage(backend, write.shareId, token, write.action);
+
+            expire(write.shareId);
+
+            return changed ? 'done' : 'not_found';
+        } catch (error) {
+            if (error instanceof ComponentError && error.code === 'unsupported_kind') {
+                return 'unsupported_kind';
+            }
+
+            return asSharesError(error);
+        }
+    }
+
+    return ownerShareWrite({ db, backend, expire }, write);
+};
 
 /** Take down every share `userId` keeps a token for, before their account
  *  is deleted. Throws when one cannot be taken down. */
 export const takeDownSharesOf = (incoming: Headers, userId: string): Promise<void> =>
-    takeDownUserShares({ db, backend: sharesBackendFor(incoming) }, userId);
+    takeDownUserShares(
+        {
+            db,
+            backend: sharesBackendFor(incoming),
+            finish: componentAccountsEnabled()
+                ? () => syncComponentAccount({ kind: 'delete-account', userId })
+                : undefined,
+        },
+        userId,
+    );
 
 /** What the share pages, the live card routes, and a live share's check
  *  draw with: dfo-apis' share routes and public component reads. */

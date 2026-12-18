@@ -1,0 +1,603 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { readFileSync } from 'node:fs';
+
+import {
+    componentOf,
+    mutatePage,
+    readComponent,
+    resolveComponentAlias,
+} from '../components/client.ts';
+import { sharedComponentBundleHref, sharedComponentCsvHref } from '../components/paths.ts';
+import { readSharedBundle } from '../components/shareDrawing.ts';
+import { componentShareCsv } from '../components/shareCsv.ts';
+import { componentPageDraft, createComponentShare } from '../components/sharePages.ts';
+
+const APIS = 'https://apis.example.org';
+const ID = 'comp_00000000000000000000000001';
+const ITEM = 'comp_00000000000000000000000002';
+const LEGACY = 'Abcd1234';
+const PAYLOAD = {
+    id: ID,
+    kind: 'page',
+    revision: 1,
+    published: true,
+    created_at: '2026-12-17T00:00:00Z',
+    items: [ITEM],
+};
+
+test('a component page reads ordered items, version history, and only its checked local links', () => {
+    const page = componentOf({
+        ...PAYLOAD,
+        items: [
+            {
+                ...PAYLOAD,
+                id: ITEM,
+                kind: 'line',
+                items: undefined,
+                drawn_on: { version: 'cv_a1', since: '2026-12-17T01:00:00Z' },
+                history: [{ version: 'cv_a1', since: '2026-12-17T01:00:00Z' }],
+                payload: { rows: [{ value: 3 }, null] },
+                links: {
+                    rows: `/v2/components/${ITEM}?format=csv`,
+                    image: 'https://other.invalid/image',
+                    data: '/v2/datasets/spec_a/versions/cv_a1/data?format=csv',
+                },
+            },
+        ],
+    });
+
+    assert.equal(page?.id, ID);
+    const item = page?.items[0];
+    assert.ok(item && typeof item !== 'string');
+    assert.equal(item.since, '2026-12-17T01:00:00Z');
+    assert.equal(item.history[0]?.version, 'cv_a1');
+    assert.deepEqual(item.rows, [{ value: 3 }]);
+    assert.equal(item.imageHref, null);
+    assert.equal(item.rowsHref, `/v2/components/${ITEM}?format=csv`);
+});
+
+test('an expanded native chart uses the series and units of its saved drawing', () => {
+    const drawing = JSON.parse(
+        readFileSync(
+            new URL(
+                '../studio/test/fixtures/descriptions/envelope-line-chart-described.json',
+                import.meta.url,
+            ),
+            'utf8',
+        ),
+    );
+    const child = {
+        ...PAYLOAD,
+        id: ITEM,
+        kind: 'line',
+        payload: {
+            rows: [{ value: 212.4 }],
+            chart: {
+                resolved_payload: { ...drawing, component_id: ITEM, revision: 1 },
+                fact_summary: { series: [], attribution: { label: 'OECD' } },
+            },
+        },
+    };
+    const page = componentOf({ ...PAYLOAD, items: [child] });
+    const card = page?.items[0];
+    assert.ok(card && typeof card !== 'string');
+    assert.equal(card.imageHref, null);
+    assert.equal(card.chart?.chartType, 'line');
+    assert.equal(card.chart?.series[0]?.values[0], 212.4);
+    assert.equal(card.chart?.source, 'OECD');
+    child.payload.chart.resolved_payload.revision = 2;
+    assert.equal(componentOf(child)?.chart, null);
+});
+
+test('make-fixed reads one strong validator before sending one merge patch', async () => {
+    const requests: { url: string; method: string; headers: Headers; body: RequestInit['body'] }[] =
+        [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+        requests.push({
+            url: String(input),
+            method: init?.method ?? 'GET',
+            headers: new Headers(init?.headers),
+            body: init?.body,
+        });
+        assert.equal(init?.redirect, 'manual');
+
+        return Response.json(PAYLOAD, { headers: { etag: '"strong"' } });
+    };
+
+    assert.equal(
+        await mutatePage({ base: APIS, fetch: fetchImpl }, ID, 'owner-token', 'snapshot'),
+        true,
+    );
+    assert.deepEqual(
+        requests.map(({ url, method }) => [url, method]),
+        [
+            [`${APIS}/v2/components/${ID}`, 'GET'],
+            [`${APIS}/v2/components/${ID}`, 'PATCH'],
+        ],
+    );
+    assert.equal(requests[0]?.headers.get('accept-encoding'), 'identity');
+    assert.equal(requests[1]?.headers.get('authorization'), 'Bearer owner-token');
+    assert.equal(requests[1]?.headers.get('if-match'), '"strong"');
+    assert.equal(requests[1]?.headers.get('content-type'), 'application/merge-patch+json');
+    assert.equal(requests[1]?.body, '{"fix":true,"require_snapshot":true}');
+});
+
+test('a refused snapshot never retries as a partial page fix', async () => {
+    const writes: unknown[] = [];
+    const fetchImpl: typeof fetch = async (_input, init) => {
+        if (init?.method !== 'PATCH') {
+            return Response.json(PAYLOAD, { headers: { etag: '"strong"' } });
+        }
+
+        writes.push(JSON.parse(String(init.body)));
+
+        return Response.json({ code: 'request_invalid' }, { status: 400 });
+    };
+
+    await assert.rejects(
+        mutatePage({ base: APIS, fetch: fetchImpl }, ID, 'owner-token', 'snapshot'),
+        { code: 'request_invalid' },
+    );
+    assert.deepEqual(writes, [{ fix: true, require_snapshot: true }]);
+});
+
+test('a component alias accepts only its same-origin canonical 308', async () => {
+    let location = `/v2/components/${ID}`;
+    const backend = {
+        base: APIS,
+        fetch: async (_input: unknown, init?: RequestInit) => {
+            assert.equal(init?.redirect, 'manual');
+            return new Response(null, { status: 308, headers: { location } });
+        },
+    };
+
+    assert.deepEqual(await resolveComponentAlias(backend, LEGACY), { id: ID });
+    location += '?revision=3';
+    assert.deepEqual(await resolveComponentAlias(backend, LEGACY, { revision: 9 }), {
+        id: ID,
+        revision: 3,
+    });
+    location = `https://outside.invalid/v2/components/${ID}`;
+    assert.equal(await resolveComponentAlias(backend, LEGACY), null);
+});
+
+test('a native page carries its data items and notes, with conversations kept on their existing path', () => {
+    const input = {
+        latest: true,
+        title: 'A page',
+        cards: [{ component_id: ITEM, revision: 1 }],
+        payload: {
+            widgets: [
+                { id: 'notes', kind: 'text', body: 'Notes' },
+                { id: 'chart', kind: 'chart', slot: 0 },
+            ],
+        },
+    };
+
+    assert.deepEqual(componentPageDraft({ ...input, kind: 'canvas' }), {
+        title: 'A page',
+        items: [{ kind: 'note', text: 'Notes' }, ITEM],
+    });
+    assert.equal(componentPageDraft({ ...input, kind: 'conversation' }), null);
+});
+
+test('a titled text card stays in canvas order as a native note', async () => {
+    const noteId = 'comp_00000000000000000000000003';
+    const note = { kind: 'note', title: 'Context', text: 'Notes' };
+    const chart = { ...PAYLOAD, kind: 'line', id: ITEM, source: { dataset: 'spec_a' } };
+    const savedNote = { ...PAYLOAD, ...note, id: noteId };
+    const writes: unknown[] = [];
+    const backend = {
+        base: APIS,
+        fetch: async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+            if (init?.method === 'POST') {
+                const body = JSON.parse(String(init.body));
+                writes.push(body);
+                return Response.json(body.kind === 'note' ? savedNote : { ...PAYLOAD, ...body });
+            }
+            if (String(input).endsWith(ITEM)) return Response.json(chart);
+            return Response.json({ ...PAYLOAD, title: 'Share', items: [savedNote, chart] });
+        },
+    };
+    await createComponentShare(
+        backend,
+        {
+            kind: 'canvas',
+            title: 'Share',
+            latest: true,
+            cards: [{ component_id: ITEM, revision: 1 }],
+            payload: {
+                widgets: [{ id: 'chart', kind: 'chart', slot: 0 }],
+                textCards: [{ id: 'context', kind: 'text', title: 'Context', body: 'Notes' }],
+                order: [['context'], ['chart']],
+            },
+        },
+        'token',
+    );
+    assert.deepEqual(writes, [
+        { ...note, published: true },
+        { kind: 'page', published: false, title: 'Share', items: [noteId, ITEM] },
+    ]);
+});
+
+test('native shares reject omitted cards, overrides and unrepresentable page text before a write', async () => {
+    const widgets = [{ id: 'chart', kind: 'chart', slot: 0 }];
+    const base = {
+        kind: 'canvas' as const,
+        title: 'Saved canvas',
+        cards: [{ component_id: ITEM, revision: 1 }],
+        latest: false,
+        payload: { widgets },
+    };
+    const invalid = [
+        { ...base, cards: Array(25).fill(base.cards[0]) },
+        { ...base, kind: 'card' as const, cards: [...base.cards, ...base.cards] },
+        { ...base, title: 'x'.repeat(121) },
+        { ...base, title: 'Header\ncontinued' },
+        { ...base, title: 'Header 《marked》' },
+        { ...base, payload: { widgets: [...widgets, { id: 'unslotted', kind: 'table' }] } },
+        { ...base, payload: { widgets, titles: { chart: 'Override' } } },
+        { ...base, payload: { widgets, views: { chart: 'chart-table' } } },
+        {
+            ...base,
+            payload: {
+                widgets: [{ id: 'note', kind: 'text', body: 'Context\nNotes' }, ...widgets],
+            },
+        },
+        {
+            ...base,
+            payload: {
+                widgets: [{ id: 'note', kind: 'text', body: 'x'.repeat(1001) }, ...widgets],
+            },
+        },
+        {
+            ...base,
+            payload: {
+                widgets: [
+                    ...widgets,
+                    { id: 'note', kind: 'text', title: 'x'.repeat(121), body: 'Later' },
+                ],
+            },
+        },
+    ];
+    const backend = {
+        base: APIS,
+        fetch: async () => assert.fail('invalid canvas reached the API'),
+    };
+    for (const body of invalid) {
+        await assert.rejects(createComponentShare(backend, body, 'token'), {
+            code: 'unsupported_kind',
+        });
+    }
+    assert.deepEqual(componentPageDraft({ ...base, title: 'é'.repeat(120) }), {
+        title: 'é'.repeat(120),
+        items: [ITEM],
+    });
+});
+
+for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as const) {
+    test(`a ${mode} share publishes only a validated page of its selected items`, async () => {
+        const copyId = 'comp_00000000000000000000000003';
+        const source = { dataset: 'spec_a', version: 'cv_a' };
+        const select = { intent: { select: { country: 'KEN' }, window: { start: '2021' } } };
+        const original = { ...PAYLOAD, id: ITEM, kind: 'line', revision: 3, source, select };
+        const live = mode === 'live';
+        let copy: Record<string, unknown> | undefined;
+        let phase = 'draft';
+        const writes: unknown[] = [];
+        const fetchImpl: typeof fetch = async (input, init) => {
+            const url = new URL(String(input));
+            const method = init?.method ?? 'GET';
+            assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer owner');
+
+            if (method === 'POST') {
+                const body = JSON.parse(String(init?.body));
+                writes.push(body);
+                if (body.kind === 'line') {
+                    copy = { ...original, ...body, id: copyId, revision: 1 };
+                    return Response.json(copy);
+                }
+                return Response.json({ ...PAYLOAD, ...body });
+            }
+
+            if (url.pathname.endsWith(ITEM)) {
+                assert.equal(method, 'GET');
+                return Response.json(original);
+            }
+
+            assert.ok(url.pathname.endsWith(ID));
+            if (method === 'PATCH') {
+                const patch = JSON.parse(String(init?.body));
+                writes.push(patch);
+                assert.equal(new Headers(init?.headers).get('if-match'), `"${phase}"`);
+                phase = patch.fix ? 'frozen' : 'published';
+                return Response.json(PAYLOAD);
+            }
+
+            const frozen = phase === 'frozen';
+            const expanded = url.searchParams.get('expand') === 'items';
+            const pageRevision = frozen ? (mode === 'publish race' && !expanded ? 3 : 2) : 1;
+            const item = frozen && mode === 'same-frame edit' ? { ...copy, revision: 2 } : copy;
+            return Response.json(
+                {
+                    ...PAYLOAD,
+                    title: 'Share',
+                    published: false,
+                    revision: pageRevision,
+                    items: expanded ? [item] : [copyId],
+                },
+                { headers: { etag: `"${phase}"` } },
+            );
+        };
+        const result = createComponentShare(
+            { base: APIS, fetch: fetchImpl },
+            {
+                kind: 'canvas',
+                title: 'Share',
+                cards: [{ component_id: ITEM, revision: 3 }],
+                latest: live,
+            },
+            'owner',
+            true,
+        );
+
+        if (mode === 'same-frame edit' || mode === 'publish race') {
+            await assert.rejects(result, { code: 'edit_conflict' });
+        } else {
+            assert.deepEqual(await result, { id: ID });
+        }
+
+        assert.deepEqual(writes, [
+            {
+                kind: 'line',
+                published: true,
+                source: live ? { dataset: 'spec_a' } : source,
+                select,
+            },
+            { kind: 'page', published: false, title: 'Share', items: [copyId] },
+            ...(live ? [] : [{ fix: true, require_snapshot: true }]),
+            ...(mode === 'same-frame edit' || mode === 'publish race'
+                ? []
+                : [{ published: true, listed: true }]),
+        ]);
+    });
+}
+
+test('CSV serves the selected fixed rows and refuses a different page, item, or live draw', async () => {
+    const version = 'cv_saved';
+    const card = {
+        ...PAYLOAD,
+        id: ITEM,
+        kind: 'line',
+        revision: 3,
+        drawn_on: { version },
+        payload: {
+            rows: [
+                { period: 2020, value: -7, label: '=1+2', extra: { unit: 'USD' } },
+                { period: 2021, value: null, label: 'a,"b"', extra: true },
+            ],
+        },
+        items: undefined,
+    };
+    const url = new URL(sharedComponentCsvHref({ id: ID, revision: 1 }, card, version, 1), APIS);
+    let page = { ...PAYLOAD, items: [card] };
+    let calls = 0;
+    const read = () =>
+        componentShareCsv(
+            {
+                base: APIS,
+                fetch: async (target, init) => {
+                    assert.equal(
+                        String(target),
+                        `${APIS}/v2/components/${ID}?expand=items&revision=1`,
+                    );
+                    assert.equal(new Headers(init?.headers).get('authorization'), null);
+                    return Response.json(page);
+                },
+            },
+            ID,
+            url.searchParams,
+            async () => {
+                calls++;
+                return `https://developmentfinance.org/s/${ID}`;
+            },
+        );
+    const exported = await read();
+    assert.equal(exported.status, 200);
+    assert.equal(exported.headers.get('cache-control'), 'no-store');
+    assert.equal(
+        exported.headers.get('link'),
+        `<https://developmentfinance.org/s/${ID}>; rel="cite-as"`,
+    );
+    assert.equal(
+        await exported.text(),
+        `period,value,label,extra\r\n2020,-7,'=1+2,"{""unit"":""USD""}"\r\n2021,,"a,""b""",True\r\n`,
+    );
+
+    for (const changed of [
+        { ...page, revision: 2 },
+        { ...page, published: false },
+        { ...page, items: [{ ...card, published: false }] },
+        { ...page, items: [{ ...card, id: ID }] },
+        { ...page, items: [{ ...card, revision: 4 }] },
+        { ...page, items: [{ ...card, drawn_on: { version: 'cv_replaced' } }] },
+    ]) {
+        page = changed;
+        assert.equal((await read()).status, 404);
+    }
+
+    assert.equal(calls, 1);
+});
+
+test('a mapped snapshot bundle uses the frame saved in its page slot', async () => {
+    const item = {
+        ...PAYLOAD,
+        id: ITEM,
+        kind: 'line',
+        source: { dataset: 'spec_a', version: 'cv_a' },
+        drawn_on: { version: 'cv_b' },
+        links: { data: '/v2/datasets/spec_b/versions/cv_b/data?format=csv' },
+    };
+    const backend = {
+        base: APIS,
+        fetch: async (target: string | URL | Request) => {
+            assert.equal(String(target), `${APIS}/v2/components/${ID}?expand=items&revision=1`);
+            return Response.json({ ...PAYLOAD, items: [item] });
+        },
+    };
+    const chosen = new URL(sharedComponentBundleHref(PAYLOAD, item, 'cv_b', 1), APIS);
+    assert.equal(chosen.pathname, `/s/${ID}/download`);
+    assert.deepEqual(await readSharedBundle(backend, ID, chosen.searchParams), {
+        dataset: 'spec_b',
+        version: 'cv_b',
+    });
+    chosen.searchParams.set('content_version', 'cv_a');
+    assert.equal(await readSharedBundle(backend, ID, chosen.searchParams), null);
+});
+
+test('alias and component probes can preserve withdrawal as a terminal refusal', async () => {
+    const backend = {
+        base: APIS,
+        fetch: async () => Response.json({ code: 'component_withdrawn' }, { status: 410 }),
+    };
+    assert.equal(await readComponent(backend, ID), null);
+    assert.equal(await resolveComponentAlias(backend, LEGACY), null);
+    await assert.rejects(readComponent(backend, ID, { throwWithdrawn: true }), {
+        code: 'component_withdrawn',
+        status: 410,
+    });
+    await assert.rejects(resolveComponentAlias(backend, LEGACY, { throwWithdrawn: true }), {
+        code: 'component_withdrawn',
+        status: 410,
+    });
+});
+
+test('a live CSV link follows page replacements and refuses empty, hidden, and frozen slots', async () => {
+    const other = 'comp_00000000000000000000000003';
+    const live = {
+        ...PAYLOAD,
+        id: ITEM,
+        kind: 'line',
+        drawn_on: { version: 'cv_a', since: '2026-12-17T00:00:00Z' },
+        payload: { rows: [{ value: 3 }] },
+        items: undefined,
+    };
+    const replaced = { ...live, id: other, payload: { rows: [{ value: 5 }] } };
+    let body: Record<string, unknown> = { ...PAYLOAD, items: [live] };
+    let withdrawn = false;
+    let reads = 0;
+    const backend = {
+        base: APIS,
+        fetch: async (target: string | URL | Request, init?: RequestInit) => {
+            assert.equal(String(target), `${APIS}/v2/components/${ID}?expand=items`);
+            assert.equal(new Headers(init?.headers).get('authorization'), null);
+            reads++;
+            return withdrawn
+                ? Response.json({ code: 'component_withdrawn' }, { status: 410 })
+                : Response.json(body);
+        },
+    };
+    const read = (query = 'slot=1') =>
+        componentShareCsv(
+            backend,
+            ID,
+            new URLSearchParams(query),
+            async () => `https://developmentfinance.org/s/${ID}`,
+        );
+    assert.equal(await (await read()).text(), 'value\r\n3\r\n');
+    body = { ...PAYLOAD, revision: 2, items: [replaced] };
+    const next = await read();
+    assert.equal(next.headers.get('cache-control'), 'no-store');
+    assert.equal(await next.text(), 'value\r\n5\r\n');
+
+    for (const hidden of [
+        { ...body, published: false },
+        { ...body, items: [] },
+        { ...body, items: [other] },
+        { ...body, items: [{ ...replaced, published: false }] },
+        { ...body, items: [{ ...replaced, drawn_on: { version: 'cv_a' } }] },
+    ]) {
+        body = hidden;
+        assert.equal((await read()).status, 404);
+    }
+
+    const before = reads;
+    for (const query of ['slot=1&slot=1', 'slot=1&page_revision=2', 'slot=01', 'slot=25']) {
+        assert.equal((await read(query)).status, 404);
+    }
+    assert.equal(reads, before);
+
+    body = { ...PAYLOAD, items: [{ wrong: true }, replaced] };
+    assert.equal((await read()).status, 502);
+    withdrawn = true;
+    const terminal = await read();
+    assert.equal(terminal.status, 410);
+    assert.equal((await terminal.json()).code, 'component_withdrawn');
+});
+
+test('validating a full canvas bounds concurrent reads and keeps the selected order', async () => {
+    const ids = Array.from(
+        { length: 24 },
+        (_, index) => `comp_${String(index + 10).padStart(26, '0')}`,
+    );
+    const cards = ids.map((id) => ({
+        ...PAYLOAD,
+        id,
+        kind: 'line',
+        source: { dataset: 'spec_a' },
+    }));
+    let inFlight = 0;
+    let peak = 0;
+    let reads = 0;
+    const backend = {
+        base: APIS,
+        fetch: async (target: string | URL | Request, init?: RequestInit) => {
+            const url = new URL(String(target));
+            if (init?.method === 'POST') {
+                assert.deepEqual(JSON.parse(String(init.body)).items, ids);
+                assert.equal(reads, ids.length);
+                return Response.json({ ...PAYLOAD, published: false, items: ids });
+            }
+            if (init?.method === 'PATCH') {
+                assert.deepEqual(JSON.parse(String(init.body)), { published: true });
+                return Response.json({ ...PAYLOAD, items: ids });
+            }
+            if (url.pathname.endsWith(ID)) {
+                return Response.json(
+                    {
+                        ...PAYLOAD,
+                        published: false,
+                        title: 'Share',
+                        items: url.searchParams.has('expand') ? cards : ids,
+                    },
+                    { headers: { etag: '"page"' } },
+                );
+            }
+            const card = cards.find(({ id }) => url.pathname.endsWith(id));
+            assert.ok(card);
+            inFlight++;
+            peak = Math.max(peak, inFlight);
+            await setImmediate();
+            inFlight--;
+            reads++;
+            return Response.json(card);
+        },
+    };
+
+    const result = await createComponentShare(
+        backend,
+        {
+            kind: 'canvas',
+            title: 'Share',
+            latest: true,
+            cards: ids.map((component_id) => ({ component_id, revision: 1 })),
+        },
+        'owner',
+    );
+
+    assert.equal(result.id, ID);
+    assert.equal(reads, 24);
+    assert.equal(peak, 3);
+});

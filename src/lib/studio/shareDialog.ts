@@ -44,8 +44,7 @@ export type ShareMint = (ShareAnswer & { cards: SharedCard[] }) | { refusal: Sha
 /** Why a live link is not offered. `cards` names the ones that cannot
  *  show live data. `limit` is the cap on a live share's data cards. */
 export type Withdrawal =
-    | { reason: 'cards'; cards: SharedCard[] }
-    | { reason: 'limit'; limit: number; count: number };
+    { reason: 'cards'; cards: SharedCard[] } | { reason: 'limit'; limit: number; count: number };
 
 /**
  * One link of the dialog. A key with no entry is being made. `ready`: the
@@ -172,7 +171,10 @@ const shareUrl = (id: string): string => `/api/share/${encodeURIComponent(id)}`;
 
 /** Turns the caller's own live share into a snapshot
  *  (`PATCH /api/share/[id]`). */
-export const snapshotShare = async (fetcher: typeof fetch, id: string): Promise<boolean> => {
+export const snapshotShare = async (
+    fetcher: typeof fetch,
+    id: string,
+): Promise<'done' | 'blocked' | 'failed'> => {
     try {
         const response = await fetcher(shareUrl(id), {
             method: 'PATCH',
@@ -180,9 +182,15 @@ export const snapshotShare = async (fetcher: typeof fetch, id: string): Promise<
             body: JSON.stringify({ mode: 'snapshot' }),
         });
 
-        return response.ok;
+        if (response.ok) return 'done';
+
+        const body = asRecord(await response.json().catch(() => null));
+
+        return response.status === 400 && body?.code === 'snapshot_unavailable'
+            ? 'blocked'
+            : 'failed';
     } catch {
-        return false;
+        return 'failed';
     }
 };
 

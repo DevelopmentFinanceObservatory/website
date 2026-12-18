@@ -207,6 +207,7 @@ const routingOffHere = (query: string): boolean =>
 const DataSearch = ({
     catalogue,
     guest,
+    guestVerificationRequired = false,
     studioRouting,
     versions = false,
 }: {
@@ -217,6 +218,7 @@ const DataSearch = ({
     // True when signed out. Studio answers a guest only while a free prompt
     // is left.
     guest: boolean;
+    guestVerificationRequired?: boolean;
     // The server's V2_VERSIONS_ENABLED setting. On, a download takes the
     // /v2 version path (useDatasetDownload).
     versions?: boolean;
@@ -691,7 +693,11 @@ const DataSearch = ({
     // Starts Studio's turn for search `searchId`, once, unless the reader
     // has stayed or the move has gone.
     const startHold = useEffectEvent((searchId: string) => {
-        if (holdTargetRef.current?.searchId === searchId || movedSearchRef.current === searchId) {
+        if (
+            guestVerificationRequired ||
+            holdTargetRef.current?.searchId === searchId ||
+            movedSearchRef.current === searchId
+        ) {
             return;
         }
 

@@ -1,9 +1,12 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 
 import DataSearch from '@/components/organisms/DataSearch/DataSearch';
 import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
+import { GraphInfoProvider } from '@/components/organisms/DataSearch/GraphInfo';
 import { getSession } from '@/lib/auth/session';
 import { dataPageMetadata } from '@/lib/crawl';
+import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
 import { getSearchShare } from '@/lib/search/searchShare';
 import { linkFormatOf, searchPageFor } from '@/lib/search/searchPage';
@@ -12,6 +15,7 @@ import { studioSeedEnabled } from '@/lib/search/studioSeedSetting';
 import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { visitorIsGuest } from '@/lib/search/studioRoute';
+import { studioGuestChallenge } from '@/lib/studio/guestAccess';
 
 // Rendered per request, so `next build` does not depend on the API
 // answering. The catalogue read revalidates every five minutes, so the API
@@ -68,16 +72,22 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
         }),
     });
     const Search = page === 'v2' ? DataSearchV2 : DataSearch;
+    const guestVerificationRequired =
+        page !== 'v2' && guest && Boolean(studioGuestChallenge(await headers()));
+    const search = (
+        <Search
+            catalogue={catalogue}
+            guest={guest}
+            studioRouting={studioRoutingEnabled()}
+            studioSeed={studioSeedEnabled()}
+            versions={versionsEnabled()}
+            {...(guestVerificationRequired && { guestVerificationRequired: true })}
+        />
+    );
 
     return (
         <main>
-            <Search
-                catalogue={catalogue}
-                guest={guest}
-                studioRouting={studioRoutingEnabled()}
-                studioSeed={studioSeedEnabled()}
-                versions={versionsEnabled()}
-            />
+            {graphV2Enabled() ? <GraphInfoProvider v2>{search}</GraphInfoProvider> : search}
         </main>
     );
 };

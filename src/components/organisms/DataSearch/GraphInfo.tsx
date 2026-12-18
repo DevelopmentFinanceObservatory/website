@@ -1,6 +1,7 @@
 'use client';
 
 import {
+    createContext,
     use,
     useEffect,
     useId,
@@ -22,7 +23,7 @@ import {
     type MemberSpec,
     type MembersRead,
 } from '@/lib/search/definitionMembers';
-import { graphReader } from '@/lib/search/graphReads';
+import { graphReader, type GraphReader } from '@/lib/search/graphReads';
 import { graphNodeDescription } from '@/lib/search/measureMenu';
 import { notePosition, noteShown } from '@/lib/search/notePosition';
 import { readNote, sendNote, subscribeNote } from '@/lib/search/openNote';
@@ -33,6 +34,14 @@ import type { GraphRef } from '@/lib/search/types';
 const readNoNote = () => null;
 
 const graph = graphReader({ fetchImpl: (url, init) => fetch(url, init) });
+const graphV2 = graphReader({ v2: true, fetchImpl: (url) => fetch(url) });
+const GraphReaderContext = createContext(graph);
+
+export const GraphInfoProvider = ({ v2, children }: { v2: boolean; children: React.ReactNode }) => (
+    <GraphReaderContext.Provider value={v2 ? graphV2 : graph}>
+        {children}
+    </GraphReaderContext.Provider>
+);
 
 const readMembers = definitionMembersReader();
 
@@ -48,14 +57,14 @@ const describeSource = (dcid: string): Promise<string | null> =>
 // Any other graph node's definition (a CRS code, a property, a StatVar),
 // from the node door. A node the graph does not hold, or a failed read,
 // resolves to null.
-const describeNode = (dcid: string): Promise<string | null> =>
-    graph.readNode(dcid).then(graphNodeDescription);
+const describeNode = (reader: GraphReader, dcid: string): Promise<string | null> =>
+    reader.readNode(dcid).then(graphNodeDescription);
 
 // A measure's values defined one per line ("Gross: An amount counted in
 // full…"), leaving out a value the graph has no definition for. Null when
 // it has none.
-const describeValues = (values: GraphRef[]): Promise<string | null> =>
-    Promise.all(values.map((value) => describeNode(value.ref))).then((texts) => {
+const describeValues = (reader: GraphReader, values: GraphRef[]): Promise<string | null> =>
+    Promise.all(values.map((value) => describeNode(reader, value.ref))).then((texts) => {
         const lines = values.flatMap((value, at) => {
             const text = texts[at];
             const label = value.label ?? value.ref;
@@ -312,7 +321,8 @@ export const SourceInfo = ({ dcid }: { dcid: string }) => {
 /** A graph node's icon: an option's code, or a related measure's
  *  StatVar. */
 export const GraphInfo = ({ dcid }: { dcid: string }) => {
-    const pending = useMemo(() => describeNode(dcid), [dcid]);
+    const reader = use(GraphReaderContext);
+    const pending = useMemo(() => describeNode(reader, dcid), [reader, dcid]);
 
     return <InfoIcon pending={pending} />;
 };
@@ -322,7 +332,8 @@ export const GraphInfo = ({ dcid }: { dcid: string }) => {
 export const MeasureInfo = ({ values }: { values: GraphRef[] }) => {
     // Keyed by content, since the menu builds a new list on every render.
     const key = JSON.stringify(values);
-    const pending = useMemo(() => describeValues(JSON.parse(key)), [key]);
+    const reader = use(GraphReaderContext);
+    const pending = useMemo(() => describeValues(reader, JSON.parse(key)), [reader, key]);
 
     return <InfoIcon pending={pending} />;
 };
@@ -333,12 +344,15 @@ export const MeasureInfo = ({ values }: { values: GraphRef[] }) => {
 export const useNodeDescriptions = (dcids: string[]): (string | null)[] => {
     // Keyed by content, since the About model is built on every render.
     const key = dcids.join('\n');
+    const reader = use(GraphReaderContext);
     const pending = useMemo(
         () =>
             Promise.all(
-                key ? key.split('\n').map((dcid) => describeNode(dcid).catch(() => null)) : [],
+                key
+                    ? key.split('\n').map((dcid) => describeNode(reader, dcid).catch(() => null))
+                    : [],
             ),
-        [key],
+        [key, reader],
     );
 
     return useSettled(pending) ?? dcids.map(() => null);

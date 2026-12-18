@@ -9,6 +9,7 @@
  * failure path.
  */
 
+import { COMPONENT_ID } from '../components/paths.ts';
 import type {
     ApplyChange,
     ApplyChoice,
@@ -1623,7 +1624,7 @@ const readComponentBody = async (
 ): Promise<Record<string, unknown> | null> => {
     try {
         const res = await fetch(
-            `/api/presentation/components/${encodeURIComponent(componentId)}?revision=${revision}`,
+            `/api/studio/components/${encodeURIComponent(componentId)}?revision=${revision}`,
         );
 
         if (!res.ok) {
@@ -1636,7 +1637,19 @@ const readComponentBody = async (
             return null;
         }
 
-        return asRecord(await res.json()) ?? null;
+        const body = asRecord(await res.json());
+
+        if (!COMPONENT_ID.test(componentId)) return body ?? null;
+
+        const chart = asRecord(asRecord(body?.payload)?.chart);
+        const drawing = asRecord(chart?.resolved_payload);
+
+        return body?.id === componentId &&
+            body.revision === revision &&
+            drawing?.component_id === componentId &&
+            drawing.revision === revision
+            ? (chart ?? null)
+            : null;
     } catch (error) {
         console.warn('component revision read failed', { componentId, revision, error });
 

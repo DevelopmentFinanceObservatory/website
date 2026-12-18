@@ -8,6 +8,7 @@ import { rateHeaders } from '@/lib/proxy/rateHeaders';
 import { hit } from '@/lib/proxy/rateLimit';
 import { getUser } from '@/lib/auth/session';
 import {
+    citeDownloadedVersion,
     keepDownloadedVersion,
     MAX_DOWNLOAD_PIN_BODY,
     parseDownloadPin,
@@ -17,6 +18,7 @@ import {
 import { needsPin, pinVersionOnce } from '@/lib/search/versionPin';
 import { endCallerOf } from '@/lib/search/versionShare';
 import { searchApiBase } from '@/lib/searchApi';
+import { mintDownloadCitationToken } from '@/lib/tokens/sign';
 
 // Bounds the poll of an over-budget mint; each upstream call carries
 // its own timeout (see lib/search/snapshot).
@@ -40,7 +42,9 @@ const CAPTURE_POLL_DEADLINE_MS = 50_000;
 // route keeps that version on the pin door as a snapshot share does
 // (keepDownloadedVersion), naming the end caller as the `/v2` gateway would,
 // and answers 409 `version_not_kept` when dfo-apis keeps no v2 version
-// (DFO_V2_KEEPING off). Every refusal is a problem document (src/lib/proxy/problem). Every
+// (DFO_V2_KEEPING off). With V2_DOWNLOAD_CITATIONS_ENABLED, a v2 download
+// cites through /v2/components using the website's own subject. Every refusal
+// is a problem document (src/lib/proxy/problem). Every
 // answer names the address's count in x-dfo-limit-tier, which the request log
 // (src/lib/proxy/requestLog) reads and removes.
 export const POST = async (req: NextRequest) => {
@@ -85,17 +89,32 @@ const pin = async (req: NextRequest): Promise<Response> => {
         return requestInvalidProblem('The request body is not a download pin.');
     }
 
-    if (!needsPin(body)) {
+    const { keep } = body;
+    const cite = keep !== null && process.env.V2_DOWNLOAD_CITATIONS_ENABLED === 'true';
+
+    if (!cite && !needsPin(body)) {
         return new Response(null, { status: 204 });
     }
 
     // Outside the try, so a missing SEARCH_API_BASE is a 500 rather than a 502.
     const base = searchApiBase();
 
-    const { keep } = body;
-    const userId = keep ? ((await getUser())?.id ?? null) : null;
-
     try {
+        if (cite) {
+            await citeDownloadedVersion({
+                base,
+                specId: body.specId,
+                contentVersion: body.contentVersion,
+                artifactDigest: keep,
+                nameCaller: endCallerOf(req.headers, null),
+                mintToken: mintDownloadCitationToken,
+            });
+
+            return new Response(null, { status: 204 });
+        }
+
+        const userId = keep ? ((await getUser())?.id ?? null) : null;
+
         await pinVersionOnce(body, (principal) =>
             keep
                 ? keepDownloadedVersion({
