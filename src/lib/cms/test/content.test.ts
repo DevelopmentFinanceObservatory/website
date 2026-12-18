@@ -270,7 +270,7 @@ test('a navigation with more groups than the footer or the header holds is refus
     );
 });
 
-test('the hero button leads to an anchor or a path, and nothing else', () => {
+test('the hero button leads to an anchor its page holds or a path, and nothing else', () => {
     for (const kept of ['#content', '/data', '/data/sources?x=a%20b']) {
         assert.equal(
             copyOf('homePage', withField('homePage', 'hero.scrollHref', kept)).hero.scrollHref,
@@ -281,6 +281,11 @@ test('the hero button leads to an anchor or a path, and nothing else', () => {
     for (const refused of [
         'content',
         '#',
+        // An anchor the home page does not hold leaves the button doing nothing.
+        '#contnet',
+        '#top',
+        '/#top',
+        '/data?x=1#top',
         '//evil.example',
         '/a b',
         // A browser asks for /library, which the hero button may not lead to.

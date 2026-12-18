@@ -8,6 +8,7 @@ export {
     assetOf,
     attributionLength,
     email,
+    heroAnchorsOf,
     type ImageRule,
     isLibraryHref,
     LIMITS,

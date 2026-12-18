@@ -317,7 +317,7 @@ The bounds follow from the two 60-second periods, one for the copy and one for t
 | More than two groups are marked for the header                                    | The first two that hold a link the header shows appear in the header, and the others in the footer only.                       |
 | Sanity does not answer, or refuses a document, in the build                       | The build fails.                                                                                                               |
 
-A read that fails logs one `cms_copy_read_failed` line at WARNING. An address that is not allowed is one that is not an `https` address or a path of the site, a hero button that leads away from the site, or a link to the Library outside a menu group.
+A read that fails logs one `cms_copy_read_failed` line at WARNING. An address that is not allowed is one that is not an `https` address or a path of the site; a hero button that leads away from the site, to a path with a fragment, or to an anchor its page does not hold; or a link to the Library outside a menu group.
 
 ### Content model
 

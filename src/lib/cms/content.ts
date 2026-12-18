@@ -220,13 +220,33 @@ export const outward = (value: unknown): string | null => {
     return address && !isLibraryHref(address) ? address : null;
 };
 
-/** Where the hero's button may lead: an anchor of the page or a path of the
- *  site other than the Library. The button draws a downward arrow, which
- *  does not fit a link that opens another website in a new tab. */
-export const target = (value: unknown): string | null => {
-    const read = anchor(value) ?? path(value);
+/** The anchors a page's hero button may lead to, by document type, each
+ *  the id of a section of that page. `CreateCanvas` holds `content`, the
+ *  first section of the home page. */
+export const HERO_ANCHORS = {
+    homePage: ['#content'],
+} as const satisfies Record<string, readonly string[]>;
 
-    return read && !isLibraryHref(read) ? read : null;
+/** The anchors the hero button of a document of `type` may lead to, none
+ *  for a type HERO_ANCHORS does not list. */
+export const heroAnchorsOf = (type: string): readonly string[] =>
+    Object.hasOwn(HERO_ANCHORS, type) ? HERO_ANCHORS[type as keyof typeof HERO_ANCHORS] : [];
+
+/** Where a hero's button may lead: one of its page's anchors, since a button
+ *  to an anchor the page does not hold does nothing, or a path of the site
+ *  without a fragment, other than the Library. The button draws a downward
+ *  arrow, which does not fit a link that opens another website in a new
+ *  tab. */
+export const target = (value: unknown, anchors: readonly string[]): string | null => {
+    const written = typeof value === 'string' ? value.trim() : '';
+
+    if (written.startsWith('#')) {
+        return anchors.includes(written) ? written : null;
+    }
+
+    const read = path(written);
+
+    return read && !read.includes('#') && !isLibraryHref(read) ? read : null;
 };
 
 /** A path of the site as written, or null: one leading slash, then no
@@ -246,13 +266,6 @@ export const path = (value: unknown): string | null => {
     return !pathname.includes('%') && new URL(written, 'https://site.invalid').pathname === pathname
         ? written
         : null;
-};
-
-/** An anchor of the page as written, such as `#content`, or null. */
-export const anchor = (value: unknown): string | null => {
-    const written = typeof value === 'string' ? value.trim() : '';
-
-    return /^#[A-Za-z][\w-]{0,63}$/.test(written) ? written : null;
 };
 
 /** A plain address with one `@` and a dotted host, or null. The characters
@@ -524,8 +537,8 @@ const lines = (value: unknown, field: string, maxLines: number, maxLength: numbe
         string(line, `${field}[${index}]`, maxLength),
     );
 
-/** The hero module of a page document. */
-const hero = (raw: unknown, field: string): HeroCopy => {
+/** The hero module of a page document, whose button may lead to `anchors`. */
+const hero = (raw: unknown, field: string, anchors: readonly string[]): HeroCopy => {
     const hero = fields(raw, field);
     const wide = lines(hero.lines, `${field}.lines`, LIMITS.heroLines, LIMITS.heroLine);
     const phone = hero.phoneLines;
@@ -538,7 +551,9 @@ const hero = (raw: unknown, field: string): HeroCopy => {
             : lines(phone, `${field}.phoneLines`, LIMITS.heroPhoneLines, LIMITS.heroPhoneLine);
     const description = string(hero.description, `${field}.description`, LIMITS.description);
     const scrollLabel = string(hero.scrollLabel, `${field}.scrollLabel`, LIMITS.label);
-    const scrollHref = address(hero.scrollHref, `${field}.scrollHref`, target);
+    const scrollHref = address(hero.scrollHref, `${field}.scrollHref`, (value) =>
+        target(value, anchors),
+    );
     const credit = fields(hero.credit, `${field}.credit`);
 
     return {
@@ -796,7 +811,10 @@ const attribution = (raw: unknown): Span[] => {
 };
 
 const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copies[Id] } = {
-    homePage: (document) => ({ hero: hero(document.hero, 'hero'), seo: seo(document.seo, 'seo') }),
+    homePage: (document) => ({
+        hero: hero(document.hero, 'hero', HERO_ANCHORS.homePage),
+        seo: seo(document.seo, 'seo'),
+    }),
     navigation,
     siteSettings: (document) => ({
         attribution: attribution(document.attribution),

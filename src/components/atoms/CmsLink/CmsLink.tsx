@@ -6,7 +6,7 @@ import { siteHref } from '@/lib/site';
 type CmsLinkProps = Omit<ComponentPropsWithRef<'a'>, 'href'> & { href: string };
 
 /**
- * A link whose address comes from the CMS (`path`, `anchor`, and `link` in
+ * A link whose address comes from the CMS (`path`, `target`, and `link` in
  * src/lib/cms/content.ts decide what an address may be). A path of the site
  * is a router link, an anchor of the page and a mail draft are plain
  * anchors, and any other address opens in a new tab.

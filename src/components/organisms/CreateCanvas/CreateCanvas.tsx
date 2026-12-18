@@ -156,6 +156,8 @@ const CreateCanvas = () => {
     }, [reducedMotion]);
 
     return (
+        // The home hero's button leads to this id (HERO_ANCHORS in
+        // src/lib/cms/content.ts).
         <section
             ref={sectionRef}
             id="content"

@@ -1,6 +1,6 @@
 import { defineArrayMember, defineField, defineType } from 'sanity';
 
-import { filled, LIMITS, target, websiteNotLibrary } from '../limits';
+import { filled, heroAnchorsOf, LIMITS, target, websiteNotLibrary } from '../limits';
 
 const headline = (
     name: string,
@@ -51,6 +51,7 @@ export const hero = defineType({
         defineField({
             name: 'description',
             title: 'Introduction',
+            description: `Up to ${LIMITS.description} characters, as much as the hero's panel holds on desktop.`,
             type: 'text',
             rows: 4,
             validation: (rule) => rule.required().max(LIMITS.description).custom(filled),
@@ -68,17 +69,19 @@ export const hero = defineType({
             description: '#content scrolls to the first section, and /data is a page of the site.',
             type: 'string',
             validation: (rule) =>
-                rule
-                    .required()
-                    .custom((href) =>
-                        target(href) !== null
-                            ? true
-                            : 'Write an anchor such as #content or a path such as /data. The Library and other websites are not targets.',
-                    ),
+                rule.required().custom((href, context) => {
+                    const anchors = heroAnchorsOf(context.document?._type ?? '');
+                    const page = anchors.length > 0 ? `${anchors.join(' or ')}, or ` : '';
+
+                    return target(href, anchors) !== null
+                        ? true
+                        : `Write ${page}a path such as /data with no #. The Library and other websites are not targets.`;
+                }),
         }),
         defineField({
             name: 'credit',
             title: 'Credit line',
+            description: 'The small line under the introduction, linking to another website.',
             type: 'object',
             // Sanity checks the label and the link only once the credit has
             // a value.
