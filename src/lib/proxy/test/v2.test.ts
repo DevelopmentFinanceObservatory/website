@@ -29,6 +29,7 @@ process.env.API_KEY_TAG_SECRETS = SECRET;
 
 const { accessDeps } = await import('../forward.ts');
 const { gatewayDeps, V2_TIMEOUTS } = await import('../v2.ts');
+const { problem, v2ProblemOf } = await import('../problem.ts');
 const { resolveStreamV2 } = await import('../../search/v2/stream.ts');
 const { assertSchema } = await import('../../search/v2/test/runFixtures.ts');
 const { NextRequest } = await import('next/server.js');
@@ -436,6 +437,75 @@ test('/v2: every refusal the gateway makes is a v2 problem with its action', asy
     );
     assert.deepEqual([key.code, key.action], ['invalid_api_key', 'fix']);
     assert.equal(seen.length, 0);
+});
+
+// Every 401 the gateway makes itself, and the challenge the contract's
+// WWW-Authenticate gives it: insufficient_scope on a component write by a
+// caller without a token, invalid_token for a key that fails a check.
+const INVALID_TOKEN = 'Bearer realm="dfo", error="invalid_token"';
+const GATEWAY_401S: [
+    name: string,
+    path: string,
+    headers: Record<string, string>,
+    challenge: string,
+][] = [
+    [
+        'a component create without a visitor token',
+        '/components',
+        {},
+        'Bearer realm="dfo", error="insufficient_scope", scope="components"',
+    ],
+    [
+        'a key with a forged tag',
+        '/datasets/spec_a/versions',
+        {
+            authorization: `Bearer ${signKey(`dfo_k_${'k'.repeat(32)}`, ['a-secret-that-is-not-one-of-ours-00'])}`,
+        },
+        INVALID_TOKEN,
+    ],
+    [
+        'a key past the length cap',
+        '/search/resolve',
+        { 'x-api-key': `dfo_k_${'x'.repeat(200)}` },
+        INVALID_TOKEN,
+    ],
+    [
+        'a key the verifier does not hold',
+        '/search/resolve',
+        { authorization: `Bearer ${signKey(`dfo_k_${'u'.repeat(32)}`, [SECRET])}` },
+        INVALID_TOKEN,
+    ],
+];
+
+test('/v2: every 401 the gateway makes carries the Bearer challenge the contract gives it', async (t) => {
+    const verifier = accessDeps.verifier;
+
+    t.after(() => {
+        accessDeps.verifier = verifier;
+    });
+    accessDeps.verifier = {
+        cacheSize: () => 0,
+        cachedValid: async () => undefined,
+        verify: async () => ({ kind: 'invalid' }),
+    };
+
+    for (const [name, path, headers, challenge] of GATEWAY_401S) {
+        fresh('true');
+
+        const response = await call(path, headers);
+
+        assert.equal(response.status, 401, name);
+        assert.equal(response.headers.get('www-authenticate'), challenge, name);
+        assert.equal(seen.length, 0, name);
+    }
+
+    // A 401 problem that names no challenge, such as one a later refusal
+    // adds, takes invalid_token on its way out of the gateway.
+    const unnamed = await v2ProblemOf(
+        problem({ status: 401, code: 'some_new_refusal', detail: 'No.', retryable: false }),
+    );
+
+    assert.equal(unnamed.headers.get('www-authenticate'), INVALID_TOKEN);
 });
 
 test('/v2: an unreachable API is a v2 upstream_error the client may retry', async () => {

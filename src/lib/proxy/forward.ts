@@ -38,7 +38,7 @@ import {
 import { cacheLifetimes, createKeyVerifier } from './keyVerifier';
 import { keysEnabled } from './keysSwitch';
 import { DOCS_PLAYGROUND_SOURCE, isDocsPlaygroundCall, SOURCE_HEADER } from './playground';
-import { problem, unreachableProblem } from './problem';
+import { problem, unreachableProblem, v2Challenge } from './problem';
 import {
     admit,
     hit,
@@ -629,6 +629,12 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
                 code: 'unauthorized',
                 detail: 'Sign in, verify a guest session or use an API key to create a component.',
                 retryable: false,
+                headers: {
+                    'WWW-Authenticate': v2Challenge({
+                        error: 'insufficient_scope',
+                        scope: 'components',
+                    }),
+                },
             }),
         );
     }

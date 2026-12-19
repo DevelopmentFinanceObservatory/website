@@ -307,6 +307,22 @@ const V2_CODES: Record<string, { code: string; action: V2Action }> = {
     unauthorized: { code: 'unauthenticated', action: 'fix' },
 };
 
+/**
+ * The Bearer challenge of a `/v2` 401, as the contract's `WWW-Authenticate`
+ * header gives it: `invalid_token` for a credential that fails a check or
+ * is missing where one is needed, and `insufficient_scope` with the scope
+ * the call needs (`components` on a component write) for a guest or a
+ * caller without a token.
+ */
+export const v2Challenge = (
+    challenge:
+        | { error: 'invalid_token' }
+        | { error: 'insufficient_scope'; scope: 'builds' | 'components' },
+): string =>
+    challenge.error === 'invalid_token'
+        ? 'Bearer realm="dfo", error="invalid_token"'
+        : `Bearer realm="dfo", error="insufficient_scope", scope="${challenge.scope}"`;
+
 /** Where a `/v2` problem's `type` points, as dfo-apis writes it. */
 export const V2_TYPE_BASE = 'https://docs.developmentfinance.org/codes/';
 
@@ -324,7 +340,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * `detail`, `pointer` and `trace_id` stay; `upstream_status` and any other
  * member the v2 Problem schema lacks go. Status stays as it is, and so do
  * the headers, except `Cache-Control: no-store` and, on a `retry` problem, a
- * `Retry-After` the answer lacks. A code the v2 registry has no entry for keeps its code and takes the
+ * `Retry-After` the answer lacks, and on a 401 the `invalid_token` challenge
+ * (v2Challenge) when the answer names none, so every 401 carries
+ * `WWW-Authenticate`. A code the v2 registry has no entry for keeps its code and takes the
  * action its status implies: `retry` for 429 and 5xx, else `stop`. An answer
  * that is not a problem document goes out unchanged.
  */
@@ -366,6 +384,10 @@ export const v2ProblemOf = async (answer: Response): Promise<Response> => {
 
     if (action === 'retry' && !headers.has('Retry-After')) {
         headers.set('Retry-After', String(v2.retry_after));
+    }
+
+    if (answer.status === 401 && !headers.has('WWW-Authenticate')) {
+        headers.set('WWW-Authenticate', v2Challenge({ error: 'invalid_token' }));
     }
 
     return new Response(JSON.stringify(v2), {
