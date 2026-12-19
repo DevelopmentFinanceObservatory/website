@@ -17,8 +17,7 @@ const DRAWING = {
     period_mode: 'fixed',
 };
 
-test('a legacy drawing follows only a checked component alias and keeps the original revision', async () => {
-    let location = `/v2/components/${TARGET}?view=legacy&revision=3`;
+test('a legacy drawing reads the first-party route once, with no redirect, and keeps the original revision', async () => {
     let originalRevision = 3;
     const calls: string[] = [];
     const backend = {
@@ -27,28 +26,26 @@ test('a legacy drawing follows only a checked component alias and keeps the orig
             const path = new URL(String(url));
 
             assert.equal(path.origin, APIS);
-            assert.equal(init?.redirect, 'manual');
+            assert.equal(init?.redirect, 'error');
             calls.push(path.pathname + path.search);
 
-            return path.pathname.endsWith(ID)
-                ? new Response(null, { status: 308, headers: { location } })
-                : Response.json({ ...DRAWING, revision: originalRevision });
+            return Response.json({ ...DRAWING, revision: originalRevision });
         },
     };
 
     assert.deepEqual(await readLegacyDrawing(backend, ID, 3), DRAWING);
+    // A comp_ id answers the drawing of the card it maps from.
+    assert.deepEqual(await readLegacyDrawing(backend, TARGET), DRAWING);
     assert.deepEqual(calls.splice(0), [
-        `/v2/components/${ID}?view=legacy&revision=3`,
-        `/v2/components/${TARGET}?view=legacy&revision=3`,
+        `/internal/presentation/components/${ID}/legacy?revision=3`,
+        `/internal/presentation/components/${TARGET}/legacy`,
     ]);
 
     originalRevision = 2;
     assert.equal(await readLegacyDrawing(backend, ID, 3), null);
-    calls.length = 0;
-
-    location = `https://outside.invalid/v2/components/${TARGET}?view=legacy&revision=3`;
-    assert.equal(await readLegacyDrawing(backend, ID, 3), null);
-    assert.deepEqual(calls, [`/v2/components/${ID}?view=legacy&revision=3`]);
+    // An 8-character share id names no card, so nothing is read.
+    assert.equal(await readLegacyDrawing(backend, 'Abcd1234'), null);
+    assert.deepEqual(calls, [`/internal/presentation/components/${ID}/legacy?revision=3`]);
 });
 
 test('legacy period reads keep the exact saved revision when its compatibility view is missing', async () => {
@@ -58,26 +55,24 @@ test('legacy period reads keep the exact saved revision when its compatibility v
 
     process.env.V2_COMPONENTS_ENABLED = 'true';
 
-    const backend = {
-        apisBase: APIS,
-        fetch: async (url: string | URL | Request) => {
-            const pathname = new URL(String(url)).pathname;
-            calls.push(pathname);
+    const read = async (url: string | URL | Request) => {
+        const pathname = new URL(String(url)).pathname;
+        calls.push(pathname);
 
-            if (pathname.startsWith('/v2/')) {
-                return available ? Response.json(DRAWING) : new Response(null, { status: 404 });
-            }
+        if (pathname.startsWith('/internal/')) {
+            return available ? Response.json(DRAWING) : new Response(null, { status: 404 });
+        }
 
-            return Response.json({ period_mode: 'rolling' });
-        },
+        return Response.json({ period_mode: 'rolling' });
     };
+    const backend = { apisBase: APIS, fetch: read, firstPartyFetch: read };
 
     assert.equal(await readPeriodMode(backend, ref), 'fixed');
     available = false;
     assert.equal(await readPeriodMode(backend, ref), 'rolling');
     assert.deepEqual(calls, [
-        `/v2/components/${ID}`,
-        `/v2/components/${ID}`,
+        `/internal/presentation/components/${ID}/legacy`,
+        `/internal/presentation/components/${ID}/legacy`,
         `/api/presentation/components/${ID}`,
     ]);
 });

@@ -1,7 +1,9 @@
 import { asRecord } from '../asRecord.ts';
 import type { ChartWidget } from '../chat/widgets.ts';
+import { isFrameRow } from '../search/v2/datasets.ts';
+import type { ComponentKind, FrameRow } from '../search/v2/types.ts';
 import { shareChartOf } from './shareChart.ts';
-import { COMPONENT_ID, componentPath, legacyComponentId } from './paths.ts';
+import { COMPONENT_ID, componentDrawingPath, componentPath, legacyComponentId } from './paths.ts';
 
 export type ComponentBackend = {
     base: string;
@@ -12,7 +14,7 @@ export type ComponentBackend = {
 
 export type Component = {
     id: string;
-    kind: 'page' | 'note' | 'source' | 'line' | 'bar' | 'table' | 'key_number';
+    kind: ComponentKind;
     revision: number;
     createdAt: string;
     published: boolean;
@@ -28,22 +30,20 @@ export type Component = {
     /** Whether a page can show a change made after its own revision. Null on
      *  every other kind. */
     live: boolean | null;
-    rows: Record<string, unknown>[];
+    rows: FrameRow[];
+    /** A line or bar card's drawing, which only the first-party drawing route
+     *  serves (`withDrawings`). Null from every other read. */
     chart: ChartWidget | null;
+    /** How to cite a citation's version, as the API words it. */
+    citeAs: string | null;
     rowsHref: string | null;
     versionDataHref: string | null;
+    /** A citation's version facts. */
+    versionHref: string | null;
     imageHref: string | null;
 };
 
-const KINDS: ReadonlySet<unknown> = new Set([
-    'page',
-    'note',
-    'source',
-    'line',
-    'bar',
-    'table',
-    'key_number',
-]);
+const VERSION = /^\/v2\/datasets\/spec_[a-z0-9]+\/versions\/cv_[a-z0-9]+$/;
 const VERSION_DATA = /^\/v2\/datasets\/spec_[a-z0-9]+\/versions\/cv_[a-z0-9]+\/data\?format=csv$/;
 const ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 const STRONG_ETAG = /^"[^"\x00-\x20\x7f]+"$/;
@@ -69,7 +69,8 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
         !body ||
         typeof body.id !== 'string' ||
         !COMPONENT_ID.test(body.id) ||
-        !KINDS.has(body.kind) ||
+        typeof body.kind !== 'string' ||
+        !body.kind ||
         typeof body.revision !== 'number' ||
         !Number.isSafeInteger(body.revision) ||
         body.revision < 1 ||
@@ -104,13 +105,13 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
 
     return {
         id: body.id,
-        kind: body.kind as Component['kind'],
+        kind: body.kind,
         revision: body.revision,
         createdAt: body.created_at,
         published: body.published,
         title: text(body.title),
         text: text(body.text),
-        dataset: text(source?.dataset),
+        dataset: text(asRecord(source?.dataset)?.id),
         sourceVersion: text(source?.version),
         selection: asRecord(body.select) ?? null,
         drawnVersion: text(drawn?.version),
@@ -126,13 +127,18 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
             : [],
         items,
         live: body.kind === 'page' ? (body.live as boolean) : null,
-        rows: Array.isArray(payload?.rows)
-            ? payload.rows.map(asRecord).filter((row) => row !== undefined)
-            : [],
-        chart: shareChartOf(body.id, body.revision, body.kind, payload?.chart),
+        rows: Array.isArray(payload?.rows) ? payload.rows.filter(isFrameRow) : [],
+        chart: null,
+        citeAs: text(body.cite_as),
         rowsHref: links?.rows === `${path}?format=csv` ? links.rows : null,
         versionDataHref:
-            typeof links?.data === 'string' && VERSION_DATA.test(links.data) ? links.data : null,
+            typeof links?.version_data === 'string' && VERSION_DATA.test(links.version_data)
+                ? links.version_data
+                : null,
+        versionHref:
+            typeof links?.version === 'string' && VERSION.test(links.version)
+                ? links.version
+                : null,
         imageHref: links?.image === `${path}?format=png` ? links.image : null,
     };
 };
@@ -220,6 +226,60 @@ export const readComponent = async (
     }
 
     return { component: await readBody(res, id), etag: res.headers.get('etag') };
+};
+
+/**
+ * A line or bar card's chart, drawn on its recorded version by the
+ * first-party `GET /internal/presentation/components/{id}/drawing?revision=N`.
+ * `backend.fetch` must carry the site's proof (`apisFirstPartyFetch`). The
+ * route honours the visitor `token`, so an owner reads an unpublished card.
+ * Null for every other kind, on any refusal, and for a drawing of another
+ * card or revision.
+ */
+export const readComponentChart = async (
+    backend: ComponentBackend,
+    card: Pick<Component, 'id' | 'revision' | 'kind'>,
+    token?: string,
+): Promise<ChartWidget | null> => {
+    if ((card.kind !== 'line' && card.kind !== 'bar') || !COMPONENT_ID.test(card.id)) return null;
+
+    const res = await send(
+        backend,
+        `${componentDrawingPath(card.id)}?revision=${card.revision}`,
+        {},
+        token,
+    ).catch(() => null);
+
+    if (!res?.ok) {
+        await res?.body?.cancel();
+
+        return null;
+    }
+
+    const body = asRecord(await res.json().catch(() => null));
+
+    return body?.id === card.id && body.revision === card.revision
+        ? shareChartOf(card.id, card.revision, card.kind, asRecord(body.payload)?.chart)
+        : null;
+};
+
+/** `component` and its expanded items with each line or bar card's chart
+ *  (`readComponentChart`), read together: a page holds 24 items at most. */
+export const withCharts = async (
+    backend: ComponentBackend,
+    component: Component,
+    token?: string,
+): Promise<Component> => {
+    const draw = async (card: Component): Promise<Component> => ({
+        ...card,
+        chart: await readComponentChart(backend, card, token),
+    });
+    const [drawn, items] = await Promise.all([
+        draw(component),
+        Promise.all(component.items.map((item) => (typeof item === 'string' ? item : draw(item)))),
+    ]);
+
+    return { ...drawn, items };
 };
 
 /** A checked same-origin alias published by the current component map. */

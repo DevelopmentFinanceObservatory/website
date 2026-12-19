@@ -89,14 +89,14 @@ test('issued share and embed URLs redirect only to readable equivalent component
                         id: ITEM,
                         kind: itemKind,
                         source: {
-                            dataset: 'spec_a',
+                            dataset: { id: 'spec_a' },
                             ...(mode === 'snapshot' ? { version: 'cv_a' } : {}),
                         },
                         drawn_on: {
                             version: 'cv_a',
                             ...(mode === 'live' ? { since: stamped.created_at } : {}),
                         },
-                        payload: { rows: [{ value: 1 }] },
+                        payload: { rows: [{ stat_var: 'sv', time_period: '2020', value: 1 }] },
                     },
                 ],
             });

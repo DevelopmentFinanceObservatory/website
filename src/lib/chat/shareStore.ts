@@ -18,10 +18,10 @@ import {
 import type { ShareKind } from './sharePrune';
 import { ownsShare, shareTokensFenced } from './shareTokens';
 
-import { apisFetch } from '@/lib/apisAuth';
+import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import { componentAccountsEnabled, syncComponentAccount } from '@/lib/auth/componentAccounts';
 import { db } from '@/lib/db';
-import { ComponentError, mutatePage, readComponent } from '@/lib/components/client';
+import { ComponentError, mutatePage, readComponent, withCharts } from '@/lib/components/client';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
 import {
     asSharesError,
@@ -70,9 +70,12 @@ export const getShare = cache(async (id: string): Promise<ShareRecord | null> =>
 export const getComponentShare = cache(async (id: string) => {
     if (!componentPagesEnabled() || !COMPONENT_ID.test(id)) return null;
 
-    const found = await readComponent(sharesBackendFor(await headers()), id, { expand: true });
+    const backend = sharesBackendFor(await headers());
+    const found = await readComponent(backend, id, { expand: true });
 
-    return found?.component.published ? found.component : null;
+    return found?.component.published
+        ? withCharts({ ...backend, fetch: apisFirstPartyFetch }, found.component)
+        : null;
 });
 
 /** Whether `userId` made the share, for the `viewer` prop of its view

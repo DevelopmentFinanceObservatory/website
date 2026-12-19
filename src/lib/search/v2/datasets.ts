@@ -148,7 +148,8 @@ const optionPageOf = (value: unknown): OptionPage | null => {
     return { ...(value as OptionPage), items };
 };
 
-const isFrameRow = (value: unknown): value is FrameRow =>
+/** Whether `value` holds the members every frame row carries. */
+export const isFrameRow = (value: unknown): value is FrameRow =>
     isRecord(value) &&
     typeof value.stat_var === 'string' &&
     typeof value.time_period === 'string' &&

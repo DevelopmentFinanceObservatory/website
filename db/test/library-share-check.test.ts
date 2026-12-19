@@ -1041,7 +1041,11 @@ test('a native Library page validates the expanded component rows and reports an
                                         id: item,
                                         kind: 'table',
                                         drawn_on: { version: 'cv_a', since: stamped.created_at },
-                                        payload: { rows: [{ value: 1 }] },
+                                        payload: {
+                                            rows: [
+                                                { stat_var: 'sv', time_period: '2020', value: 1 },
+                                            ],
+                                        },
                                     }
                               : item,
                       ],

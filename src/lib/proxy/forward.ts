@@ -2,7 +2,7 @@ import 'server-only';
 
 import type { NextRequest } from 'next/server';
 
-import { apisFetch } from '@/lib/apisAuth';
+import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import { keyDb } from '@/lib/db';
 
 import { hasValidTag, tagSecrets } from '@/lib/auth/keyTag';
@@ -235,6 +235,9 @@ export type ForwardOptions = {
     counted?: Access;
     // The upstream URL to hit (path + query already resolved).
     target: string;
+    // Whether the target is a first-party dfo-apis `/internal/*` route, sent
+    // with the site's proof (apisFirstPartyFetch) and no redirect.
+    firstParty?: boolean;
     // A bearer the proxy attaches on the caller's behalf; when unset, the
     // caller's own Authorization header goes through instead.
     bearer?: string;
@@ -674,7 +677,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     req.signal.addEventListener('abort', leave, { once: true });
 
     try {
-        upstream = await apisFetch(options.target, {
+        upstream = await (options.firstParty ? apisFirstPartyFetch : apisFetch)(options.target, {
             method: req.method,
             headers,
             body: hasBody ? (options.body ?? req.body) : undefined,

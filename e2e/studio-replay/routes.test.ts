@@ -51,6 +51,9 @@ const createKeys: (string | undefined)[] = [];
 const guestTokens: (string | null)[] = [];
 
 const seen: string[] = [];
+// The first-party proof each /internal/* read carried.
+const proofs: (string | undefined)[] = [];
+const REFRESH_PRINCIPAL = 'routes-test-refresh';
 const apis = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://apis.test');
     const json = (body: unknown, headers: Record<string, string> = {}) =>
@@ -59,6 +62,9 @@ const apis = createServer((req, res) => {
             .end(JSON.stringify(body));
 
     seen.push(`${req.method} ${url.pathname}${url.search}`);
+    if (url.pathname.startsWith('/internal/')) {
+        proofs.push(req.headers['x-dfo-principal'] as string | undefined);
+    }
 
     if (url.pathname === SITEVERIFY.pathname) {
         let form = '';
@@ -102,6 +108,7 @@ const apis = createServer((req, res) => {
         case `/api/presentation/components/${V1_CARD}`:
             return json({ component_id: V1_CARD, revision: 3 }, { 'cache-control': 'no-cache' });
         case `/v2/components/${V2_CARD}`:
+        case `/internal/presentation/components/${V2_CARD}/drawing`:
             return json({ id: V2_CARD, revision: 3 });
         case `/api/presentation/components/${V1_CARD}/revisions/3/data`:
         case `/api/presentation/shares/${SHARE}/slots/1/data`:
@@ -252,6 +259,7 @@ before(async () => {
         V2_VERSIONS_ENABLED: 'true',
         V2_COMPONENTS_ENABLED: 'true',
         V2_COMPONENT_SHARE_REDIRECTS_ENABLED: 'true',
+        LIVE_REFRESH_PRINCIPAL: REFRESH_PRINCIPAL,
         V2_VISITOR_TOKENS_ENABLED: 'true',
         DFO_TOKEN_ISSUER: ORIGIN,
         DFO_TOKEN_SIGNING_KEY: JSON.stringify({
@@ -313,11 +321,26 @@ test(
     'with the component switches on, a v2 card and its file come from the v2 API',
     routes,
     async () => {
+        proofs.length = 0;
         const read = await ask(on.url, `/api/studio/components/${V2_CARD}?revision=3`);
 
         assert.equal(read.status, 200);
-        assert.deepEqual(seen, [`GET /v2/components/${V2_CARD}?view=presentation&revision=3`]);
+        assert.deepEqual(seen, [
+            `GET /internal/presentation/components/${V2_CARD}/drawing?revision=3`,
+        ]);
+        assert.deepEqual(proofs, [REFRESH_PRINCIPAL]);
         assert.equal(read.headers['cache-control'], 'private, no-store');
+
+        // A saved v1 card tries its exact drawing on the first-party legacy
+        // route, then the v1 read.
+        const legacy = await ask(on.url, `/api/studio/components/${V1_CARD}?revision=3`);
+
+        assert.equal(legacy.status, 200);
+        assert.deepEqual(seen, [
+            `GET /internal/presentation/components/${V1_CARD}/legacy?revision=3`,
+            `GET /api/presentation/components/${V1_CARD}?revision=3`,
+        ]);
+        assert.deepEqual(proofs, [REFRESH_PRINCIPAL, REFRESH_PRINCIPAL]);
 
         const rows = await ask(
             on.url,

@@ -69,6 +69,7 @@ const Card = ({
         <section className={styles.card}>
             {component.title && !component.chart && <h2>{component.title}</h2>}
             {component.text && <p className={styles.text}>{component.text}</p>}
+            {component.citeAs && <p className={styles.text}>{component.citeAs}</p>}
             {component.chart && <SharedChart widget={component.chart} />}
             {!component.chart && imageHref && isChart(component) && (
                 <Image

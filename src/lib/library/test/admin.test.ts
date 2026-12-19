@@ -460,7 +460,7 @@ test('library admin handlers', async (t) => {
                 id: 'comp_0000000000000000000000000C',
                 kind: 'line',
                 title: 'Chart native',
-                source: { dataset: 'spec_a', version: 'cv_a' },
+                source: { dataset: { id: 'spec_a' }, version: 'cv_a' },
             };
             const copy = { ...card, id: 'comp_0000000000000000000000000D' };
             const pages = new Map<string, string>();

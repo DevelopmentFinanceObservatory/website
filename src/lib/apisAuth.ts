@@ -12,6 +12,13 @@
  * legacy principal also sends the raw ID token in X-DFO-Service-Token,
  * allowing apis to compare the two identities during the grant migration.
  *
+ * A first-party read of `/internal/*` (`apisFirstPartyFetch`) carries both
+ * proofs those routes take: the live-refresh principal (`LIVE_REFRESH_PRINCIPAL`)
+ * in `x-dfo-principal`, and on Cloud Run the raw ID token in
+ * X-DFO-Service-Token. It goes only to the apis origin, follows no redirect,
+ * and is refused when it can send neither proof. Only server code calls it:
+ * a browser has neither variable.
+ *
  * The token never leaves the apis origin. A tokened request that follows
  * redirects (the default) is sent with `redirect: 'manual'` and followed here,
  * because undici drops `Authorization` on a cross-origin hop but keeps custom
@@ -62,6 +69,10 @@ const CREDENTIAL_HEADERS = [
 const LEGACY_SERVICE_WRITE = /^\/api\/datasets\/(?:frames\/refresh|[^/]+\/[^/]+\/pin)$/;
 
 type Minted = { token: string; refreshAt: number; expiresAt: number };
+
+// What a call proves beyond the Cloud Run token: `service` the workload's own
+// identity, `firstParty` that and the live-refresh principal.
+type Proof = 'service' | 'firstParty';
 
 const urlOf = (input: string | URL | Request): string =>
     input instanceof Request ? input.url : String(input);
@@ -176,11 +187,35 @@ export const createApisFetch = ({
     return async (
         input: Parameters<Fetch>[0],
         init?: RequestInit,
-        serviceWork = false,
+        proof?: Proof,
     ): Promise<Response> => {
         const url = urlOf(input);
         const audience =
             env.K_SERVICE || env.CLOUD_RUN_JOB ? new URL(searchApiBase(env)).origin : null;
+        const headers = new Headers(
+            init?.headers ?? (input instanceof Request ? input.headers : undefined),
+        );
+        const firstParty = proof === 'firstParty';
+        const serviceWork = proof !== undefined;
+
+        if (firstParty) {
+            const principal = env.LIVE_REFRESH_PRINCIPAL?.trim();
+
+            if (originOf(url) !== new URL(searchApiBase(env)).origin) {
+                throw new Error('apis auth: a first-party proof goes only to the apis origin');
+            }
+
+            if (!principal && audience === null) {
+                throw new Error('apis auth: no first-party proof, LIVE_REFRESH_PRINCIPAL is unset');
+            }
+
+            headers.delete(LEGACY_PRINCIPAL_HEADER);
+            if (principal) headers.set(LEGACY_PRINCIPAL_HEADER, principal);
+
+            if (audience === null) {
+                return fetchImpl(input, { ...init, headers, redirect: 'error' });
+            }
+        }
 
         if (audience === null || originOf(url) !== audience) {
             if (serviceWork) {
@@ -189,10 +224,6 @@ export const createApisFetch = ({
 
             return fetchImpl(input, init);
         }
-
-        const headers = new Headers(
-            init?.headers ?? (input instanceof Request ? input.headers : undefined),
-        );
 
         const token = await tokenFor(audience);
         const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
@@ -226,4 +257,9 @@ const fetchWithIdentity = createApisFetch();
 export const apisFetch: Fetch = fetchWithIdentity;
 
 /** A workload-authenticated server call to apis, with redirects refused. */
-export const apisServiceFetch: Fetch = (input, init) => fetchWithIdentity(input, init, true);
+export const apisServiceFetch: Fetch = (input, init) => fetchWithIdentity(input, init, 'service');
+
+/** A server call to an apis `/internal/*` route, with the first-party proof
+ *  it takes and redirects refused. */
+export const apisFirstPartyFetch: Fetch = (input, init) =>
+    fetchWithIdentity(input, init, 'firstParty');

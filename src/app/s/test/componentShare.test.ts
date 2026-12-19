@@ -62,7 +62,7 @@ test('an unavailable saved component occupies its page slot without exposing its
                 kind: 'table',
                 title: 'Last card',
                 source: { version: 'cv_a1' },
-                payload: { rows: [{ value: 42 }] },
+                payload: { rows: [{ stat_var: 'sv', time_period: '2020', value: 42 }] },
             },
         ],
     });

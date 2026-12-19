@@ -5,6 +5,7 @@
  * out as given, and a failed mint fails the request.
  */
 import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -220,7 +221,7 @@ test('a legacy write redirected off-origin drops its ID token and secret', async
 test('direct workload calls send service identity without legacy credentials and refuse redirects', async () => {
     const { apisFetch, mints, sent } = stubbed();
 
-    await apisFetch(`${APIS}/internal/components/delete-account`, { method: 'POST' }, true);
+    await apisFetch(`${APIS}/internal/components/delete-account`, { method: 'POST' }, 'service');
 
     assert.equal(mints.length, 1);
     assert.equal(sent[0]!.redirect, 'error');
@@ -230,10 +231,67 @@ test('direct workload calls send service identity without legacy credentials and
         sent[0]!.headers.get(APIS_AUTH_HEADER)?.slice(7),
     );
     await assert.rejects(
-        apisFetch(`${STUDIO}/internal/components/delete-account`, {}, true),
+        apisFetch(`${STUDIO}/internal/components/delete-account`, {}, 'service'),
         /apis origin/,
     );
     assert.equal(sent.length, 1);
+});
+
+test('a first-party read sends the live-refresh principal and the service token, and refuses redirects', async () => {
+    const DRAWING = `${APIS}/internal/presentation/components/comp_1/drawing?revision=1`;
+    const { apisFetch, sent } = stubbed({
+        env: { ...ON_CLOUD_RUN, LIVE_REFRESH_PRINCIPAL: ' refresh-secret ' },
+    });
+
+    await apisFetch(DRAWING, { headers: { 'x-dfo-principal': 'caller-supplied' } }, 'firstParty');
+
+    assert.equal(sent[0]!.redirect, 'error');
+    assert.equal(sent[0]!.headers.get('x-dfo-principal'), 'refresh-secret');
+    assert.equal(
+        sent[0]!.headers.get(SERVICE_TOKEN_HEADER),
+        sent[0]!.headers.get(APIS_AUTH_HEADER)?.slice(7),
+    );
+    await assert.rejects(apisFetch(`${STUDIO}/internal/x`, {}, 'firstParty'), /apis origin/);
+    assert.equal(sent.length, 1);
+});
+
+test('off Cloud Run a first-party read sends the principal alone, and with neither proof is unsent', async () => {
+    const DRAWING = `${APIS}/internal/presentation/components/comp_1/drawing`;
+    const local = stubbed({
+        env: { SEARCH_API_BASE: APIS, LIVE_REFRESH_PRINCIPAL: 'refresh-secret' },
+    });
+
+    await local.apisFetch(DRAWING, {}, 'firstParty');
+
+    assert.equal(local.mints.length, 0);
+    assert.equal(local.sent[0]!.redirect, 'error');
+    assert.equal(local.sent[0]!.headers.get('x-dfo-principal'), 'refresh-secret');
+    assert.equal(local.sent[0]!.headers.get(SERVICE_TOKEN_HEADER), null);
+
+    const bare = stubbed({ env: { SEARCH_API_BASE: APIS } });
+
+    await assert.rejects(bare.apisFetch(DRAWING, {}, 'firstParty'), /LIVE_REFRESH_PRINCIPAL/);
+    assert.equal(bare.sent.length, 0);
+});
+
+test('only server modules call the first-party fetch, and only apisAuth reads its secret', () => {
+    const root = new URL('../../', import.meta.url);
+    const files = globSync('**/*.{ts,tsx}', { cwd: root, exclude: (name) => name === 'test' });
+    const callers = files.filter((file) =>
+        readFileSync(new URL(file, root), 'utf8').includes('apisFirstPartyFetch'),
+    );
+    const readers = files.filter((file) =>
+        readFileSync(new URL(file, root), 'utf8').includes('LIVE_REFRESH_PRINCIPAL'),
+    );
+
+    assert.ok(callers.length > 1, 'no caller found, so the scan read nothing');
+    for (const file of callers) {
+        const source = readFileSync(new URL(file, root), 'utf8');
+
+        assert.doesNotMatch(source, /^\s*['"]use client['"]/m, file);
+        assert.ok(!file.startsWith('components/') && !file.startsWith('hooks/'), file);
+    }
+    assert.deepEqual(readers, ['lib/apisAuth.ts']);
 });
 
 test('a same-origin 307 keeps the token, method and body', async () => {

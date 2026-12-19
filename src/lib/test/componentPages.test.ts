@@ -7,7 +7,9 @@ import {
     componentOf,
     mutatePage,
     readComponent,
+    readComponentChart,
     resolveComponentAlias,
+    withCharts,
 } from '../components/client.ts';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '../components/paths.ts';
 import { readSharedBundle } from '../components/shareDrawing.ts';
@@ -18,6 +20,19 @@ const APIS = 'https://apis.example.org';
 const ID = 'comp_00000000000000000000000001';
 const ITEM = 'comp_00000000000000000000000002';
 const LEGACY = 'Abcd1234';
+const SOURCE = { dataset: { id: 'spec_a' } };
+/** One frame row of `stat_var` `sv`, and the CSV a slot of such rows serves. */
+const row = (value: number | null, time_period = '2020') => ({
+    stat_var: 'sv',
+    time_period,
+    value,
+});
+const rowsCsv = (value: number) => `stat_var,time_period,value\r\nsv,2020,${value}\r\n`;
+/** A create's answer: the request's dataset id becomes the served reference. */
+const served = (body: { source?: { dataset: string; version?: string } }) =>
+    body.source
+        ? { ...body, source: { ...body.source, dataset: { id: body.source.dataset } } }
+        : body;
 const PAYLOAD = {
     id: ID,
     kind: 'page',
@@ -52,11 +67,12 @@ test('a component page reads ordered items, version history, and only its checke
                 items: undefined,
                 drawn_on: { version: 'cv_a1', since: '2026-12-17T01:00:00Z' },
                 history: [{ version: 'cv_a1', since: '2026-12-17T01:00:00Z' }],
-                payload: { rows: [{ value: 3 }, null] },
+                source: SOURCE,
+                payload: { rows: [row(3), null, { value: 4 }] },
                 links: {
                     rows: `/v2/components/${ITEM}?format=csv`,
                     image: 'https://other.invalid/image',
-                    data: '/v2/datasets/spec_a/versions/cv_a1/data?format=csv',
+                    version_data: '/v2/datasets/spec_a/versions/cv_a1/data?format=csv',
                 },
             },
         ],
@@ -67,12 +83,15 @@ test('a component page reads ordered items, version history, and only its checke
     assert.ok(item && typeof item !== 'string');
     assert.equal(item.since, '2026-12-17T01:00:00Z');
     assert.equal(item.history[0]?.version, 'cv_a1');
-    assert.deepEqual(item.rows, [{ value: 3 }]);
+    assert.equal(item.dataset, 'spec_a');
+    assert.deepEqual(item.rows, [row(3)]);
+    assert.equal(item.versionDataHref, '/v2/datasets/spec_a/versions/cv_a1/data?format=csv');
+    assert.equal(item.chart, null);
     assert.equal(item.imageHref, null);
     assert.equal(item.rowsHref, `/v2/components/${ITEM}?format=csv`);
 });
 
-test('an expanded native chart uses the series and units of its saved drawing', () => {
+test('a native chart comes from the first-party drawing of its revision, with the visitor token', async () => {
     const drawing = JSON.parse(
         readFileSync(
             new URL(
@@ -82,27 +101,59 @@ test('an expanded native chart uses the series and units of its saved drawing', 
             'utf8',
         ),
     );
-    const child = {
-        ...PAYLOAD,
-        id: ITEM,
-        kind: 'line',
-        payload: {
-            rows: [{ value: 212.4 }],
-            chart: {
-                resolved_payload: { ...drawing, component_id: ITEM, revision: 1 },
-                fact_summary: { series: [], attribution: { label: 'OECD' } },
-            },
+    const child = { ...PAYLOAD, id: ITEM, kind: 'line', items: undefined, live: undefined };
+    let drawnRevision = 1;
+    const calls: { path: string; authorization: string | null }[] = [];
+    const backend = {
+        base: APIS,
+        fetch: async (target: string | URL | Request, init?: RequestInit) => {
+            const url = new URL(String(target));
+
+            calls.push({
+                path: url.pathname + url.search,
+                authorization: new Headers(init?.headers).get('authorization'),
+            });
+
+            return Response.json({
+                ...child,
+                payload: {
+                    rows: [row(212.4)],
+                    chart: {
+                        resolved_payload: {
+                            ...drawing,
+                            component_id: ITEM,
+                            revision: drawnRevision,
+                        },
+                        fact_summary: { series: [], attribution: { label: 'OECD' } },
+                    },
+                },
+            });
         },
     };
-    const page = componentOf({ ...PAYLOAD, items: [child] });
-    const card = page?.items[0];
+    // The public read carries no drawing, so it shows none.
+    const page = componentOf({
+        ...PAYLOAD,
+        items: [{ ...child, payload: { rows: [row(212.4)] } }],
+    });
+    assert.ok(page);
+    assert.equal((page.items[0] as { chart: unknown }).chart, null);
+
+    const drawn = await withCharts(backend, page, 'owner');
+    const card = drawn.items[0];
     assert.ok(card && typeof card !== 'string');
-    assert.equal(card.imageHref, null);
+    assert.deepEqual(calls, [
+        {
+            path: `/internal/presentation/components/${ITEM}/drawing?revision=1`,
+            authorization: 'Bearer owner',
+        },
+    ]);
+    assert.equal(drawn.chart, null);
     assert.equal(card.chart?.chartType, 'line');
     assert.equal(card.chart?.series[0]?.values[0], 212.4);
     assert.equal(card.chart?.source, 'OECD');
-    child.payload.chart.resolved_payload.revision = 2;
-    assert.equal(componentOf(child)?.chart, null);
+
+    drawnRevision = 2;
+    assert.equal(await readComponentChart(backend, card), null);
 });
 
 test('make-fixed reads one strong validator before sending one merge patch', async () => {
@@ -200,7 +251,7 @@ test('a native page carries its data items and notes, with conversations kept on
 test('a titled text card stays in canvas order as a native note', async () => {
     const noteId = 'comp_00000000000000000000000003';
     const note = { kind: 'note', title: 'Context', text: 'Notes' };
-    const chart = { ...PAYLOAD, kind: 'line', id: ITEM, source: { dataset: 'spec_a' } };
+    const chart = { ...PAYLOAD, kind: 'line', id: ITEM, source: SOURCE };
     const savedNote = { ...PAYLOAD, ...note, id: noteId };
     const writes: unknown[] = [];
     const backend = {
@@ -209,7 +260,9 @@ test('a titled text card stays in canvas order as a native note', async () => {
             if (init?.method === 'POST') {
                 const body = JSON.parse(String(init.body));
                 writes.push(body);
-                return Response.json(body.kind === 'note' ? savedNote : { ...PAYLOAD, ...body });
+                return Response.json(
+                    body.kind === 'note' ? savedNote : { ...PAYLOAD, ...served(body) },
+                );
             }
             if (String(input).endsWith(ITEM)) return Response.json(chart);
             return Response.json({ ...PAYLOAD, title: 'Share', items: [savedNote, chart] });
@@ -295,7 +348,7 @@ test('native shares reject omitted cards, overrides and unrepresentable page tex
 for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as const) {
     test(`a ${mode} share publishes only a validated page of its selected items`, async () => {
         const copyId = 'comp_00000000000000000000000003';
-        const source = { dataset: 'spec_a', version: 'cv_a' };
+        const source = { ...SOURCE, version: 'cv_a' };
         const select = { intent: { select: { country: 'KEN' }, window: { start: '2021' } } };
         const original = { ...PAYLOAD, id: ITEM, kind: 'line', revision: 3, source, select };
         const live = mode === 'live';
@@ -311,7 +364,7 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
                 const body = JSON.parse(String(init?.body));
                 writes.push(body);
                 if (body.kind === 'line') {
-                    copy = { ...original, ...body, id: copyId, revision: 1 };
+                    copy = { ...original, ...served(body), id: copyId, revision: 1 };
                     return Response.json(copy);
                 }
                 return Response.json({ ...PAYLOAD, ...body });
@@ -369,7 +422,7 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
             {
                 kind: 'line',
                 published: true,
-                source: live ? { dataset: 'spec_a' } : source,
+                source: { dataset: 'spec_a', ...(live ? {} : { version: 'cv_a' }) },
                 select,
             },
             { kind: 'page', published: false, title: 'Share', items: [copyId] },
@@ -391,8 +444,8 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
         drawn_on: { version },
         payload: {
             rows: [
-                { period: 2020, value: -7, label: '=1+2', extra: { unit: 'USD' } },
-                { period: 2021, value: null, label: 'a,"b"', extra: true },
+                { ...row(-7), label: '=1+2', unit: 'USD' },
+                { ...row(null, '2021'), label: 'a,"b"', unit: 'USD' },
             ],
         },
         items: undefined,
@@ -429,7 +482,7 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
     );
     assert.equal(
         await exported.text(),
-        `period,value,label,extra\r\n2020,-7,'=1+2,"{""unit"":""USD""}"\r\n2021,,"a,""b""",True\r\n`,
+        `stat_var,time_period,value,label,unit\r\nsv,2020,-7,'=1+2,USD\r\nsv,2021,,"a,""b""",USD\r\n`,
     );
 
     for (const changed of [
@@ -452,9 +505,9 @@ test('a mapped snapshot bundle uses the frame saved in its page slot', async () 
         ...PAYLOAD,
         id: ITEM,
         kind: 'line',
-        source: { dataset: 'spec_a', version: 'cv_a' },
+        source: { ...SOURCE, version: 'cv_a' },
         drawn_on: { version: 'cv_b' },
-        links: { data: '/v2/datasets/spec_b/versions/cv_b/data?format=csv' },
+        links: { version_data: '/v2/datasets/spec_b/versions/cv_b/data?format=csv' },
     };
     const backend = {
         base: APIS,
@@ -497,10 +550,10 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
         id: ITEM,
         kind: 'line',
         drawn_on: { version: 'cv_a', since: '2026-12-17T00:00:00Z' },
-        payload: { rows: [{ value: 3 }] },
+        payload: { rows: [row(3)] },
         items: undefined,
     };
-    const replaced = { ...live, id: other, payload: { rows: [{ value: 5 }] } };
+    const replaced = { ...live, id: other, payload: { rows: [row(5)] } };
     let body: Record<string, unknown> = { ...PAYLOAD, items: [live] };
     let withdrawn = false;
     let reads = 0;
@@ -522,23 +575,23 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
             new URLSearchParams(query),
             async () => `https://developmentfinance.org/s/${ID}`,
         );
-    assert.equal(await (await read()).text(), 'value\r\n3\r\n');
+    assert.equal(await (await read()).text(), rowsCsv(3));
     body = { ...PAYLOAD, revision: 2, items: [replaced] };
     const next = await read();
     assert.equal(next.headers.get('cache-control'), 'no-store');
-    assert.equal(await next.text(), 'value\r\n5\r\n');
+    assert.equal(await next.text(), rowsCsv(5));
 
     // A frozen slot carries its saved drawing with no served-since time.
     const saved = (card: typeof live, value: number) => ({
         ...card,
         drawn_on: { version: 'cv_a' },
-        payload: { rows: [{ value }] },
+        payload: { rows: [row(value)] },
     });
 
     body = { ...PAYLOAD, revision: 3, items: [saved(replaced, 5)] };
-    assert.equal(await (await read()).text(), 'value\r\n5\r\n');
+    assert.equal(await (await read()).text(), rowsCsv(5));
     body = { ...PAYLOAD, revision: 4, items: [saved(live, 7)] };
-    assert.equal(await (await read()).text(), 'value\r\n7\r\n');
+    assert.equal(await (await read()).text(), rowsCsv(7));
 
     for (const hidden of [
         { ...body, published: false },
@@ -575,7 +628,7 @@ test('validating a full canvas bounds concurrent reads and keeps the selected or
         ...PAYLOAD,
         id,
         kind: 'line',
-        source: { dataset: 'spec_a' },
+        source: SOURCE,
     }));
     let inFlight = 0;
     let peak = 0;
