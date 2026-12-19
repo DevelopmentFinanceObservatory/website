@@ -390,21 +390,21 @@ test('a node view waits out a 503 and then reads the view', async () => {
     assert.equal(urls.length, 2);
 });
 
-test('v2 model views preserve held value nodes and classify missing nodes', async () => {
+test('a value node opens its neighbourhood on the schema door, and a node the graph lacks is not held', async () => {
     const value = 'undata/who/country';
     const { options, urls } = rig([
-        () => json({ id: value, kind: 'other', neighbours: nodeViewBody() }),
-        () => json({ code: 'not_found', action: 'stop', pointer: '/id' }, 404),
+        () => json(nodeViewBody()),
+        () => json({ code: 'not_found', retryable: false, cause: { code: 'node_not_held' } }, 404),
     ]);
 
-    const view = await loadNodeView(value, { ...options, v2: true });
+    const view = await loadNodeView(value, options);
 
     assert.ok(typeof view === 'object' && 'centre' in view);
     assert.equal(view.generation, 'g');
-    assert.equal(await loadNodeView('unknown', { ...options, v2: true }), NOT_HELD);
+    assert.equal(await loadNodeView('unknown', options), NOT_HELD);
     assert.deepEqual(urls, [
-        '/v2/graph/node/detail?id=undata%2Fwho%2Fcountry&view=model',
-        '/v2/graph/node/detail?id=unknown&view=model',
+        '/api/graph/schema/node/undata/who/country',
+        '/api/graph/schema/node/unknown',
     ]);
 });
 

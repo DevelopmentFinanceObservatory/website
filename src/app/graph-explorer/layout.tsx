@@ -4,7 +4,6 @@ import { headers } from 'next/headers';
 import { ExplorerDataProvider } from '@/components/organisms/GraphExplorer/useExplorerData';
 import ReaderRefused from '@/components/organisms/ReaderRefused/ReaderRefused';
 import { requireReader } from '@/lib/auth/requireReader';
-import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { graphExplorerSignIn, REQUEST_PATH_HEADER } from '@/lib/graphExplorer/signIn';
 
 export const metadata: Metadata = {
@@ -29,7 +28,7 @@ const GraphExplorerLayout = async ({ children }: Readonly<{ children: React.Reac
         return <ReaderRefused email={decision.user.email} reason={decision.kind} />;
     }
 
-    return <ExplorerDataProvider v2={graphV2Enabled()}>{children}</ExplorerDataProvider>;
+    return <ExplorerDataProvider>{children}</ExplorerDataProvider>;
 };
 
 export default GraphExplorerLayout;

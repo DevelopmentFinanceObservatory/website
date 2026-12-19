@@ -122,13 +122,7 @@ const loaded = <TValue,>(state: Servable<TValue> | null): TValue | undefined =>
  * while the reader moves between Explore, Seed a dataset and Check a sheet,
  * so each document and node view loads once per visit.
  */
-export const ExplorerDataProvider = ({
-    children,
-    v2 = false,
-}: {
-    children: React.ReactNode;
-    v2?: boolean;
-}) => {
+export const ExplorerDataProvider = ({ children }: { children: React.ReactNode }) => {
     const [dfo, setDfo] = useState<Loadable<DfoDocuments>>(LOADING);
     const [attempt, setAttempt] = useState(0);
     const [baseUsage, setBaseUsage] = useState<Servable<SchemaUsage> | null>(null);
@@ -166,7 +160,7 @@ export const ExplorerDataProvider = ({
     const [nodeViewLoads] = useState(() =>
         keyedLoads<SchemaNodeView, Refusal>({
             what: nodeViewName,
-            load: (id, options) => loadNodeView(id, { ...options, v2 }),
+            load: (id, options) => loadNodeView(id, options),
             publish: (dcid, state) => setNodeViews((views) => publishView(views, dcid, state)),
         }),
     );
