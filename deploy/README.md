@@ -218,7 +218,7 @@ delete from share_cleanup where share_id = '<share_id>';
 
 `deploy-v2.yml` runs on every push to `v2`. It calls `ci.yml`, then calls `build-migrate-deploy.yml` with `environment: v2`, which targets the `v2-fin-observatory` GCP project. It has no manual trigger. One deploy runs at a time, and a newer push replaces a deploy still waiting.
 
-The deploy job runs only when the repository variable `DEPLOY_V2` equals `true` and the ref is `refs/heads/v2`. A repository admin sets `DEPLOY_V2` once the `v2` GitHub Environment exists with its vars and secrets. Until then a push to `v2` runs `ci.yml` and skips the deploy with a green run.
+The deploy job runs only when the repository variable `DEPLOY_V2` equals `true` and the ref is `refs/heads/v2`. A repository admin sets `DEPLOY_V2` once the `v2` GitHub Environment exists with its vars and secrets. `v2` is that environment's only deployment branch. Until then a push to `v2` runs `ci.yml` and skips the deploy with a green run.
 
 The `v2` environment holds the same names as the table under "GitHub vars and secrets", except `SHARE_MIGRATE_JOB_WEBSITE`, `LIBRARY_SHARE_CHECK_JOB_WEBSITE` and `EXPORT_JOB_WEBSITE`, which v2 leaves unset: v2 has no share migration Job, no Library share check Job and no event export Job. For `environment: v2` the workflow skips the share migration and Library share check steps and leaves those two names out of its configuration check. An empty name in dev or production still fails the check.
 
