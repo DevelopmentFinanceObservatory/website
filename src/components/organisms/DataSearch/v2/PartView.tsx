@@ -185,6 +185,7 @@ const RolePicker = ({
     const label = token.text ?? '';
     const title = isEntityRole(role) ? ROLE_TITLES[role] : SLOT_TITLE;
     const plural = isEntityRole(role) ? ROLE_PLURALS[role] : SLOT_PLURAL;
+    const singular = isEntityRole(role) ? role : 'option';
     const rows = pickerOptions(
         role,
         picker.items,
@@ -194,6 +195,8 @@ const RolePicker = ({
     const showFilter = shouldShowOptionFilter(rows.length);
     const shown = showFilter ? filterOptionsByQuery(rows, filter, (row) => row.label) : rows;
     const clearAction = pickerClearAction(picker.clear);
+    // A filter reads every page (readAll) before it can say no option matches.
+    const filtering = showFilter && filter.trim() !== '' && picker.loadingMore;
 
     return (
         <SlotMenu
@@ -240,7 +243,10 @@ const RolePicker = ({
                         <OptionFilterBar count={{ shown: shown.length, total: rows.length }}>
                             <OptionFilterInput
                                 value={filter}
-                                onChange={setFilter}
+                                onChange={(text) => {
+                                    setFilter(text);
+                                    if (text.trim()) picker.readAll();
+                                }}
                                 label={`Filter listed ${plural}`}
                             />
                         </OptionFilterBar>
@@ -266,7 +272,12 @@ const RolePicker = ({
                                 </OptionRow>
                             </DropdownMenu.Item>
                         ))}
-                        {shown.length === 0 && <NoFilterMatch />}
+                        {shown.length === 0 && filtering && (
+                            <p className={styles.slotNote} role="status">
+                                Checking every {singular}…
+                            </p>
+                        )}
+                        {shown.length === 0 && !filtering && <NoFilterMatch />}
                     </div>
                 </>
             )}
@@ -905,7 +916,7 @@ const PreviewRowsTable = ({
         <div className={styles.results}>
             <p className={styles.resultsTitle}>Results Preview</p>
             {!preview && (
-                <Button variant="bordered" small onClick={onPreview}>
+                <Button variant="outline" small onClick={onPreview}>
                     Show the first rows
                 </Button>
             )}
@@ -919,7 +930,7 @@ const PreviewRowsTable = ({
                     <p className={styles.resultsEmpty} role="alert">
                         {previewFailureText(preview.failure)}
                     </p>
-                    <Button variant="bordered" small onClick={onPreview}>
+                    <Button variant="outline" small onClick={onPreview}>
                         Try again
                     </Button>
                 </>

@@ -1010,11 +1010,14 @@ const codeWords = (code: string): string => {
     return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** A warning's line: its detail, or its code's text, then the members it
- *  names. */
+/** A warning's line, then the members it names. A code the contract lists
+ *  (WARNING_TEXT) reads its detail, or the code's text; any other code is an
+ *  engine diagnostic whose detail is written for developers, such as
+ *  skills_not_matchable's, so it reads as the code in words. */
 export const warningText = (warning: Warning): string => {
     const members = labelsOf(warning.params?.members);
-    const text = warning.detail ?? WARNING_TEXT[warning.code] ?? codeWords(warning.code);
+    const known = WARNING_TEXT[warning.code];
+    const text = known ? (warning.detail ?? known) : codeWords(warning.code);
 
     return members.length > 0 ? `${text} (${members.join(', ')})` : text;
 };
@@ -1261,25 +1264,56 @@ const cellText = (value: unknown, key: string): string | null => {
     return null;
 };
 
+/** A column key as a heading: financingRecipient and time_period read
+ *  "Financing recipient" and "Time period". */
 const columnLabel = (key: string): string => {
-    const words = key.replaceAll('_', ' ');
+    const words = key
+        .replaceAll('_', ' ')
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .toLowerCase();
 
     return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 };
 
-const FIRST_COLUMNS = ['period', 'date'];
+const FIRST_COLUMNS = ['period', 'date', 'time_period'];
+
+const LABEL_SUFFIX = '_label';
+
+/** The columns a role's label column stands in for: FrameRow's `<role>`
+ *  node id, `<role>_code` and `<role>_code_system`. */
+const labelledAway = (label: string): string[] => {
+    const role = label.slice(0, -LABEL_SUFFIX.length);
+
+    return [role, `${role}_code`, `${role}_code_system`];
+};
 
 /** A version's first page as a table, the rows route 11 read
- *  (PREVIEW_ROWS, rowsHref): every column some row has text for, in the
- *  rows' own order, with the period first and the value last. */
+ *  (PREVIEW_ROWS, rowsHref), in the rows' own order, with the period first
+ *  and the value last. A column shows when some row has text for it and,
+ *  on a page of two or more rows, its text differs between rows: a fact
+ *  every row shares is the part's sentence, unit or source, which the page
+ *  states above the table. Where a row carries a role's `<role>_label`, the
+ *  label shows under the role's heading in place of its id and code
+ *  columns. The period and value columns always show. */
 export const previewTable = (page: RowPage): PreviewTable => {
-    const keys = [...new Set(page.items.flatMap((row) => Object.keys(row)))].filter((key) =>
+    const present = [...new Set(page.items.flatMap((row) => Object.keys(row)))].filter((key) =>
         page.items.some((row) => cellText(row[key], key) !== null),
     );
+    const replaced = new Set(
+        present
+            .filter((key) => key.endsWith(LABEL_SUFFIX) && key.length > LABEL_SUFFIX.length)
+            .flatMap(labelledAway),
+    );
+    const always = (key: string) => FIRST_COLUMNS.includes(key) || key === 'value';
+    const varies = (key: string) =>
+        page.items.length < 2 || new Set(page.items.map((row) => cellText(row[key], key))).size > 1;
+    const keys = present.filter((key) => !replaced.has(key) && (always(key) || varies(key)));
+    const heading = (key: string) =>
+        columnLabel(key.endsWith(LABEL_SUFFIX) ? key.slice(0, -LABEL_SUFFIX.length) : key);
     const rank = (key: string) => (FIRST_COLUMNS.includes(key) ? 0 : key === 'value' ? 2 : 1);
     const columns = keys
         .toSorted((a, b) => rank(a) - rank(b))
-        .map((key) => ({ key, label: columnLabel(key) }));
+        .map((key) => ({ key, label: heading(key) }));
 
     return {
         columns,

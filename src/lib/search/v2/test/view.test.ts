@@ -408,6 +408,22 @@ test('Why rows: unique keys, no loose_match, and words for a warning with no det
     assert.equal(rows[2]?.text, 'Some new code');
 });
 
+test("a warning the contract does not list reads as its code, never as the engine's detail", () => {
+    const detail =
+        'Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.';
+    const rows = whyRows({
+        index: 0,
+        status: 'no_data',
+        refusal: { code: 'variable_not_resolved', action: 'fix' },
+        warnings: [{ code: 'skills_not_matchable', severity: 'warn', detail }],
+    } as Part);
+
+    assert.deepEqual(
+        rows.map((row) => [row.key, row.text]),
+        [['warning:skills_not_matchable', 'Skills not matchable']],
+    );
+});
+
 test('Why rows list the axes a definite part leaves open, then its licence', () => {
     const part = answers['served-options.servedAidSector.json']?.parts[0] as Part;
     const rows = whyRows(part).filter((row) => row.kind === 'open_axis' || row.kind === 'licence');
@@ -950,6 +966,56 @@ test('a preview table groups thousands in the value column only', () => {
     const table = previewTable({ items: [{ period: 2022, rows: 12345, value: 1234567.891 }] });
 
     assert.deepEqual(table.rows, [['2022', '12345', '1,234,567.89']]);
+});
+
+test('a preview table drops the columns every row shares and keeps the period and value', () => {
+    const row = (time_period: string, value: number) => ({
+        stat_var: 'dcid:Amount_Net_Disbursement',
+        financingProvider: 'country/GBR',
+        financingRecipient: 'country/KEN',
+        time_period,
+        provenance: 'provenance/ONEDAC2aBilateral',
+        value,
+    });
+    const table = previewTable({ items: [row('2023', 60105898), row('2024', 94393367)] });
+
+    assert.deepEqual(
+        table.columns.map((column) => column.label),
+        ['Time period', 'Value'],
+    );
+    assert.deepEqual(table.rows, [
+        ['2023', '60,105,898'],
+        ['2024', '94,393,367'],
+    ]);
+    assert.equal(previewTable({ items: [row('2024', 1)] }).columns.length, 6);
+});
+
+test("a preview table shows a role's label in place of its id and code columns", () => {
+    const row = (recipient: string, label: string, code: string) => ({
+        stat_var: 'Amount_Net_Disbursement',
+        financingRecipient: recipient,
+        financingRecipient_label: label,
+        financingRecipient_code: code,
+        financingRecipient_code_system: 'iso3166-1-alpha3',
+        time_period: '2024',
+        value: 1,
+    });
+    const table = previewTable({
+        items: [row('country/KEN', 'Kenya', 'KEN'), row('country/UGA', 'Uganda', 'UGA')],
+    });
+
+    assert.deepEqual(
+        table.columns.map((column) => [column.key, column.label]),
+        [
+            ['time_period', 'Time period'],
+            ['financingRecipient_label', 'Financing recipient'],
+            ['value', 'Value'],
+        ],
+    );
+    assert.deepEqual(
+        table.rows.map((cells) => cells[1]),
+        ['Kenya', 'Uganda'],
+    );
 });
 
 test('the unit token opens a picker only when the answer states unit scope alternatives', () => {

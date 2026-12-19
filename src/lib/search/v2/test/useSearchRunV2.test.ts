@@ -967,6 +967,52 @@ test('a picker reads each role and page once, and More appends the next page', a
     hook.unmount();
 });
 
+test('readAll reads every page left, so a filter finds an option past the first', async () => {
+    const pages: Record<string, OptionPage> = {
+        '': {
+            items: [{ id: 'country/GTM', label: 'Guatemala' }, KENYA],
+            partial: false,
+            next_page_token: 'p2',
+        },
+        p2: {
+            items: [{ id: 'country/TZA', label: 'Tanzania' }],
+            partial: false,
+            next_page_token: 'p3',
+        },
+        p3: { items: [UGANDA], partial: false },
+    };
+    const sent = scriptFetch((request) => {
+        const page = pages[request.url.searchParams.get('page_token') ?? ''];
+        assert.ok(page, `unscripted ${request.url.search}`);
+        return json(page);
+    });
+    const hook = renderPickers();
+
+    hook.result().recipient.load();
+    await hook.settle();
+    assert.ok(!hook.result().recipient.items.some((item) => item.label === 'Uganda'));
+
+    hook.result().recipient.readAll();
+    await Promise.resolve();
+    assert.equal(hook.result().recipient.loadingMore, true);
+    // A second call while the walk runs reads nothing more.
+    hook.result().recipient.readAll();
+    await hook.settle();
+    await hook.settle();
+
+    assert.deepEqual(
+        hook.result().recipient.items.map((item) => item.id),
+        ['country/GTM', 'country/KEN', 'country/TZA', 'country/UGA'],
+    );
+    assert.equal(hook.result().recipient.next, null);
+    assert.equal(hook.result().recipient.loadingMore, false);
+    assert.deepEqual(
+        sent.map((request) => request.url.searchParams.get('page_token')),
+        [null, 'p2', 'p3'],
+    );
+    hook.unmount();
+});
+
 test('a pick posts route 5 the edit that binds the role to that option', async () => {
     const stored = 'spec_0123456789abcdef0123456789abcdef';
     const { sent } = scriptOptions((request) => {
