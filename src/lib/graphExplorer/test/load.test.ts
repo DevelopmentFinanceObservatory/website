@@ -2,6 +2,8 @@
  * `load.ts`: when the loader waits for a document still being built, and the
  * error it raises for each other failure, over a scripted fetch and clock.
  */
+import '../../test/serverModules.ts';
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -29,7 +31,18 @@ import {
     type Refusal,
     type Servable,
     type WaitCause,
+    BASE_USAGE_URL,
+    SCHEMA_URL,
+    TERMS_URL,
+    UN_TERMS_URL,
+    UN_USAGE_URL,
+    USAGE_URL,
 } from '../load.ts';
+import contract from '../../proxy/route-tombstones.json' with { type: 'json' };
+import { tombstoneMatch } from '../../proxy/legacyRoutes.ts';
+import { GRAPH_DETAIL_PATH, GRAPH_NODES_PATH, graphNodeDetailPath } from '../../graph/v2Paths.ts';
+import { CHECK_URL } from '../check.ts';
+import { graphSearchUrl } from '../graphSearch.ts';
 import { readSchema, readTerms } from '../wire.ts';
 import { schemaBody, termsBody } from './fixtures.ts';
 
@@ -577,4 +590,72 @@ test('a keyed load that finished survives every release and is never asked for a
     loads.retry('Person');
     assert.equal(runs.length, 1);
     assert.deepEqual(states.at(-1), ['Person', { status: 'ready', value: 'view' }]);
+});
+
+// The gateway's retirement check, loaded once the server-only shim is in place.
+const { retiredRoute } = await import('../../proxy/retiredRoutes.ts');
+
+// Every request the Explorer makes, built by the functions that make it,
+// and the v2 graph paths beside them.
+const explorerRequests = (): { method: string; url: string }[] => [
+    ...[SCHEMA_URL, USAGE_URL, BASE_USAGE_URL, UN_USAGE_URL, TERMS_URL, UN_TERMS_URL].map(
+        (url) => ({ method: 'GET', url }),
+    ),
+    ...['Person', 'undata/who/country', 'dc/x.y..z'].map((dcid) => ({
+        method: 'GET',
+        url: nodeViewUrl(dcid)!,
+    })),
+    { method: 'GET', url: graphSearchUrl('aid to Kenya', { base: true, un: true })! },
+    { method: 'POST', url: CHECK_URL },
+    { method: 'GET', url: GRAPH_NODES_PATH },
+    { method: 'GET', url: GRAPH_DETAIL_PATH },
+    { method: 'GET', url: graphNodeDetailPath('country/KEN') },
+];
+
+const pathOf = (url: string) => new URL(url, 'https://site.test').pathname;
+
+test('no path the Explorer requests is retired, by a tombstone row or the graph group', () => {
+    const groups = [...new Set([...contract.routes.map((row) => row.group), 'graph'])];
+    const setting = process.env.V1_ROUTE_RETIREMENTS;
+
+    process.env.V1_ROUTE_RETIREMENTS = JSON.stringify(groups);
+
+    try {
+        for (const { method, url } of explorerRequests()) {
+            const pathname = pathOf(url);
+
+            assert.equal(tombstoneMatch(contract.routes, method, pathname), null, pathname);
+            assert.equal(
+                retiredRoute({
+                    method,
+                    headers: new Headers(),
+                    nextUrl: { pathname, search: new URL(url, 'https://site.test').search },
+                }),
+                null,
+                pathname,
+            );
+        }
+    } finally {
+        if (setting === undefined) delete process.env.V1_ROUTE_RETIREMENTS;
+        else process.env.V1_ROUTE_RETIREMENTS = setting;
+    }
+
+    // A tombstone row over the node views would be caught.
+    const nodeViews = {
+        ...contract.routes[0]!,
+        methods: ['GET'],
+        path: '/api/graph/schema/node/{ref+}',
+    };
+    const caught = explorerRequests().filter(({ method, url }) =>
+        tombstoneMatch([...contract.routes, nodeViews], method, pathOf(url)),
+    );
+
+    assert.deepEqual(
+        caught.map(({ url }) => url),
+        [
+            '/api/graph/schema/node/Person',
+            '/api/graph/schema/node/undata/who/country',
+            '/api/graph/schema/node/dc/x.y..z',
+        ],
+    );
 });
