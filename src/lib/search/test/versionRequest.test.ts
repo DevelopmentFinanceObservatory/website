@@ -21,7 +21,6 @@ process.env.TRUSTED_PROXY_HOPS = '0';
 const { accessDeps } = await import('../../proxy/forward.ts');
 const { NextRequest } = await import('next/server.js');
 const V2 = await import('../../../app/v2/[[...path]]/route.ts');
-const V2_LINK = await import('../../../app/api/v2-link/[...path]/route.ts');
 const { fileFor, fileReady, requestVersionFacts, requestVersionFile } =
     await import('../versionRequest.ts');
 
@@ -159,20 +158,10 @@ accessDeps.admit = async () => ({
 });
 accessDeps.hitAddress = async () => ({ allowed: true, limit: 300, remaining: 299, reset: 30 });
 
-// The browser's fetch of a same-origin path, answered by the site's gateway
-// or, for a file link read, by /api/v2-link.
+// The browser's fetch of a same-origin path, answered by the site's gateway.
 const throughGateway = async (url: string, init: RequestInit = {}): Promise<Response> => {
     const { pathname } = new URL(url, 'http://site.test');
     const method = (init.method ?? 'GET') as 'GET' | 'POST';
-
-    if (pathname.startsWith('/api/v2-link/')) {
-        return V2_LINK.GET(
-            new NextRequest(new URL(url, 'http://site.test'), {
-                headers: { 'x-forwarded-for': '203.0.113.7' },
-            }),
-            { params: Promise.resolve({ path: pathname.split('/').slice(3) }) },
-        );
-    }
 
     return V2[method](
         new NextRequest(new URL(url, 'http://site.test'), {
@@ -600,27 +589,6 @@ test('after a job, a file the facts mark pending refuses 503 file_pending with i
     assert.equal(seen.at(-1)!.url, VERSION);
 });
 
-test('/api/v2-link answers its JSON without the API CORS headers, and takes only one file format', async () => {
-    fresh();
-
-    const link = await throughGateway(`/api/v2-link${VERSION.slice('/v2'.length)}/data?format=csv`);
-
-    assert.deepEqual(await link.json(), { location: STORAGE });
-    assert.equal(link.headers.get('access-control-allow-origin'), null);
-    assert.equal(link.headers.get('cache-control'), 'no-store');
-
-    for (const query of ['?format=json', '?format=csv&page_size=10', '?page_token=a']) {
-        fresh();
-
-        const refused = await throughGateway(
-            `/api/v2-link${VERSION.slice('/v2'.length)}/data${query}`,
-        );
-
-        assert.equal(refused.status, 400, query);
-        assert.equal(seen.length, 0, query);
-    }
-});
-
 test('with a remote API base, every read goes to the base and the file opens there', async () => {
     fresh();
 
@@ -646,13 +614,4 @@ test('with a remote API base, every read goes to the base and the file opens the
         `https://engine.test/v2/jobs/${JOB}`,
         `https://engine.test${VERSION}`,
     ]);
-});
-
-test('/api/v2-link answers 404 for a path that is not a file link, and forwards nothing', async () => {
-    fresh();
-
-    const response = await throughGateway(`/api/v2-link/datasets/${SPEC}/versions`);
-
-    assert.equal(response.status, 404);
-    assert.equal(seen.length, 0);
 });
