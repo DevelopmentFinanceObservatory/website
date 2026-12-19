@@ -33,10 +33,21 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
         headers: { 'Content-Type': 'application/json', ...headers },
     });
 
+const ref = (id: string) => ({ id, href: `/v2/datasets/${id}` });
+
 const files = (dataset: string, version: string) => ({
-    csv: { href: `/v2/datasets/${dataset}/versions/${version}/data?format=csv` },
-    xlsx: { href: `/v2/datasets/${dataset}/versions/${version}/data?format=xlsx` },
-    parquet: { href: `/v2/datasets/${dataset}/versions/${version}/data?format=parquet` },
+    csv: {
+        href: `/v2/datasets/${dataset}/versions/${version}/data?format=csv`,
+        state: 'stored' as const,
+    },
+    xlsx: {
+        href: `/v2/datasets/${dataset}/versions/${version}/data?format=xlsx`,
+        state: 'stored' as const,
+    },
+    parquet: {
+        href: `/v2/datasets/${dataset}/versions/${version}/data?format=parquet`,
+        state: 'stored' as const,
+    },
     bundle: {
         href: `/v2/datasets/${dataset}/versions/${version}/data?format=bundle`,
         state: 'pending' as const,
@@ -117,7 +128,7 @@ test('a snapshot share opens the version each part stored, a live share the late
 test('a version opens on route 10, and the facts name its dataset after a 308', async () => {
     const { calls, fetchImpl } = api(() =>
         // fetch has followed the id map's 308 to the kept version.
-        json(200, { id: NEW_CV, dataset: NEW_SPEC, sentence: 'Aid to Chad.' }),
+        json(200, { id: NEW_CV, dataset: ref(NEW_SPEC), sentence: 'Aid to Chad.' }),
     );
     const opened = await openVersion(
         { partIndex: 0, dataset: SPEC, version: CV, question: null },
@@ -138,7 +149,7 @@ test('an old version the id map keeps no copy of opens the latest of the dataset
                   action: 'fix',
                   next: [{ method: 'GET', href: `/v2/datasets/${NEW_SPEC}` }],
               })
-            : json(200, { id: NEW_CV, dataset: NEW_SPEC, files: files(NEW_SPEC, NEW_CV) }),
+            : json(200, { id: NEW_CV, dataset: ref(NEW_SPEC), files: files(NEW_SPEC, NEW_CV) }),
     );
     const opened = await openVersion(
         { partIndex: 0, dataset: SPEC, version: CV, question: 'aid' },
@@ -154,7 +165,7 @@ test('an old version the id map keeps no copy of opens the latest of the dataset
 });
 
 test('a dataset with no version opens its latest on route 8, and a refusal rejects', async () => {
-    const latest = api(() => json(200, { id: CV, dataset: SPEC }));
+    const latest = api(() => json(200, { id: CV, dataset: ref(SPEC) }));
 
     await openVersion(
         { partIndex: 0, dataset: SPEC, version: null, question: null },
@@ -204,7 +215,9 @@ test('a version offers each stored file at its route 11 link, with no column cho
 });
 
 test("a part's download requests the latest version and opens the file the facts list", async () => {
-    const { calls, fetchImpl } = api(() => json(200, { id: CV, files: files(SPEC, CV) }));
+    const { calls, fetchImpl } = api(() =>
+        json(200, { id: CV, dataset: ref(SPEC), files: files(SPEC, CV) }),
+    );
 
     assert.equal(
         await latestFileHref(SPEC, 'xlsx', { base: '', fetchImpl }),

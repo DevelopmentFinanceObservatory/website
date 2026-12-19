@@ -470,7 +470,11 @@ const versionsApi = ({ route8Status = 202, pinStatus = 200, pinCode = 'refused' 
 
         if (method === 'POST' && url === `https://api/v2/datasets/${V2_SPEC}/versions`) {
             return route8Status === 202
-                ? json(202, { id: 'job_1', status: 'running' }, { location: '/v2/jobs/job_1' })
+                ? json(
+                      202,
+                      { id: 'job_1', status: 'running', done: false },
+                      { location: '/v2/jobs/job_1' },
+                  )
                 : json(route8Status, { code: 'too_many_rows', detail: 'Too many rows.' });
         }
 
@@ -478,17 +482,26 @@ const versionsApi = ({ route8Status = 202, pinStatus = 200, pinCode = 'refused' 
             return json(200, {
                 id: 'job_1',
                 status: 'succeeded',
-                result: { version: V2_CV, href: V2_VERSION },
+                done: true,
+                result: { kind: 'version', version: V2_CV, href: V2_VERSION, files: {} },
             });
         }
 
         if (url === `https://api${V2_VERSION}`) {
             return json(200, {
                 id: V2_CV,
-                dataset: V2_SPEC,
+                dataset: { id: V2_SPEC, href: `/v2/datasets/${V2_SPEC}` },
                 files: {
-                    csv: { href: `${V2_VERSION}/data?format=csv`, sha256: CSV_SHA },
-                    parquet: { href: `${V2_VERSION}/data?format=parquet`, sha256: 'a1'.repeat(32) },
+                    csv: {
+                        href: `${V2_VERSION}/data?format=csv`,
+                        sha256: CSV_SHA,
+                        state: 'stored',
+                    },
+                    parquet: {
+                        href: `${V2_VERSION}/data?format=parquet`,
+                        sha256: 'a1'.repeat(32),
+                        state: 'stored',
+                    },
                 },
             });
         }

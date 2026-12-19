@@ -946,14 +946,7 @@ const serveLatestVersion = async ({
         log,
     });
 
-    return citeBundleBeforeRedirect(
-        answer,
-        cite,
-        found.name,
-        facts,
-        facts.dataset ?? specId,
-        facts.id,
-    );
+    return citeBundleBeforeRedirect(answer, cite, found.name, facts, facts.dataset.id, facts.id);
 };
 
 /** The answer to a definition door response that carried no file. */

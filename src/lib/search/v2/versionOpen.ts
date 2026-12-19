@@ -34,7 +34,7 @@ import {
 
 import { DatasetsRequestError } from './datasets.ts';
 import type { PreviewRows, ShownPart } from './run.ts';
-import type { NextRequest, Problem } from './types.ts';
+import type { DatasetRef, NextRequest, Problem } from './types.ts';
 
 /** A dataset id the version routes take: an identity version 2 `spec_`, or
  *  an old `spec_` or `ops_` id the id map answers. */
@@ -160,7 +160,7 @@ export type FactsFile = { href: string; state?: 'stored' | 'pending'; bytes?: nu
 
 export type OpenedFacts = {
     id: string;
-    dataset?: string;
+    dataset: DatasetRef;
     sentence?: string;
     built_at?: string;
     series?: Series[];
@@ -245,7 +245,7 @@ export const openVersion = async (
             throw new DatasetsRequestError((error as Error).message, refused.status, null);
         })) as OpenedFacts;
 
-        return { target, dataset: facts.dataset ?? dataset, facts, latestInstead };
+        return { target, dataset: facts.dataset.id, facts, latestInstead };
     };
 
     if (!target.version) {
@@ -259,7 +259,7 @@ export const openVersion = async (
     if (response.ok) {
         const facts = (await response.json()) as OpenedFacts;
 
-        return { target, dataset: facts.dataset ?? target.dataset, facts, latestInstead: false };
+        return { target, dataset: facts.dataset.id, facts, latestInstead: false };
     }
 
     const problem = await readProblem(response);
@@ -352,8 +352,7 @@ const fileChoice = (format: VersionDownloadLink['format']) => ({
 /**
  * The address the browser opens for `format` in the latest version of
  * `dataset`: requestVersionFile's `open`, the route 11 link the facts list
- * (fileFor), or after a build's job the storage URL that link answered.
- * Route 11 answers 302 to the signed storage URL. A refusal rejects with a
+ * (fileFor), which answers 302 to the signed storage URL. A refusal rejects with a
  * VersionPathError: route 8's, `file_pending` for a file not written yet,
  * or `format_unavailable` for one the version does not list.
  */

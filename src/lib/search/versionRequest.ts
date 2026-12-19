@@ -4,16 +4,19 @@
  * (route 8, `POST /v2/datasets/{id}/versions` with `{}` and `Prefer: wait`)
  * answers the stored or new version's facts, or 202 with a job. The job is
  * read (route 12, `GET /v2/jobs/{id}`, also with `Prefer: wait`) until it
- * succeeds, and its result's `href` names the version's facts (route 10). The
- * facts list each stored file under its format with a ready `href` (route
- * 11), which answers 302 to the bytes. Every path is the one the API names,
- * followed as given; the site serves `/v2/*` through its gateway
+ * is done, and its result's `href` names the version's facts (route 10). The
+ * facts list each file under its format with its `state` and a ready `href`
+ * (route 11), which answers 302 to the bytes. Every path is the one the API
+ * names, followed as given; the site serves `/v2/*` through its gateway
  * (src/app/v2), so a path the API names opens on the site's own host.
  *
  * No DOM or Node dependency, so `node --test` imports it directly.
  */
 
 import type { OperationProgress } from './operationPoll.ts';
+import type { FileDigest, Job, VersionFacts } from './v2/types.ts';
+
+export type { VersionFacts };
 
 /** How long one version request or job read waits for the build, in
  *  seconds: the contract's default for the version request. */
@@ -28,18 +31,10 @@ const JOB_READ_PAUSE_MS = 1000;
 const JOB_DEADLINE_MS = 35 * 60 * 1000;
 
 /** One file of a version, as the facts list it: its data link (route 11),
- *  the bytes and SHA-256 (hex) of the stored file, and for a file not yet
- *  written the seconds until it is (`ready_in`). */
-export type VersionFile = {
-    href: string;
-    bytes?: number;
-    sha256?: string;
-    state?: 'stored' | 'pending';
-    ready_in?: number;
-};
-
-/** The members of a version's facts this module reads. */
-export type VersionFacts = { id: string; dataset?: string; files?: Record<string, VersionFile> };
+ *  its `state`, the bytes and SHA-256 (hex) of a written CSV or Parquet file,
+ *  and for a file not yet written the seconds until it is (`ready_in`). An
+ *  xlsx or bundle entry (`FileLink`) is the same less the bytes and digest. */
+export type VersionFile = FileDigest;
 
 /** The format a version's one bundle is built from: the bundle zips this
  *  format's file with the README, sources and citation, so only a download
@@ -67,7 +62,7 @@ export type FileState =
  *  the pin door keeps the version by (keepDigest). */
 export type VersionDownload = {
     version: string;
-    dataset: string | null;
+    dataset: string;
     name: string;
     file: VersionFile;
     open: string;
@@ -83,10 +78,6 @@ export const keepDigest = (facts: { files?: Record<string, VersionFile> }): stri
     return sha256 ? `sha256:${sha256}` : null;
 };
 
-/** The site's route that reads a file link (route 11) for the browser and
- *  answers its redirect as `{ location }` (src/app/api/v2-link). */
-export const V2_LINK_PATH = '/api/v2-link';
-
 /** How long a pending file's refusal asks the viewer to wait, in seconds,
  *  when its facts entry gives no `ready_in`: the share download's own wait
  *  (BUSY_RETRY_AFTER_S in shareDownload.ts). */
@@ -99,8 +90,9 @@ export const servedName = ({ format, bundle }: { format: string; bundle: boolean
     bundle && format === BUNDLE_FORMAT ? 'bundle' : format;
 
 /** Whether a listed file of a version can be opened now: it has a data link
- *  and is not marked pending. Any other listed file is still being written. */
-export const fileReady = (file: VersionFile): boolean => !!file.href && file.state !== 'pending';
+ *  and is `stored`. Any other listed file, a state the site does not know
+ *  among them, is still being written. */
+export const fileReady = (file: VersionFile): boolean => !!file.href && file.state === 'stored';
 
 /**
  * The one reader of a version's `files`: the file `choice` names, and its
@@ -123,9 +115,8 @@ export const fileFor = (
               ) ?? [choice.digest, undefined])
             : [servedName(choice), files[servedName(choice)]];
 
-    // Only route 8's facts list a file before it is written. A file found by
-    // digest was written when it was captured, so an entry with no link
-    // there breaks the contract and is absent.
+    // A file found by digest was written when it was captured, so an entry
+    // with no link there breaks the contract and is absent.
     if (!file || (!file.href && 'digest' in choice)) {
         return { kind: 'absent', name };
     }
@@ -189,7 +180,6 @@ const absentRefusal = (name: string): VersionPathError =>
 const download = (
     facts: VersionFacts,
     choice: { format: string; bundle: boolean },
-    version: string,
     base: string,
 ): VersionDownload => {
     const found = fileFor(choice, facts);
@@ -203,8 +193,8 @@ const download = (
     }
 
     return {
-        version,
-        dataset: facts.dataset ?? null,
+        version: facts.id,
+        dataset: facts.dataset.id,
         name: found.name,
         file: found.file,
         open: `${base}${found.file.href}`,
@@ -225,25 +215,11 @@ export type RequestVersionOptions = {
     sleep?: (ms: number) => Promise<void>;
     now?: () => number;
     deadlineMs?: number;
-    /** Whether the caller opens the file. On (the default), a file found
-     *  after a job is read on its link (V2_LINK_PATH) before it is returned,
-     *  since route 10 cannot say it is still being written, and `open` is
-     *  the address that link answered. Off for a caller that reads only the
-     *  facts, as a share capture reads the CSV digest. */
-    opensFile?: boolean;
 };
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const json = (res: Response): Promise<unknown> => res.json().catch(() => null);
-
-type Job = {
-    id?: string;
-    status?: string;
-    progress?: { rows_written?: number; rows_estimated?: number | null };
-    result?: { version?: string; href?: string };
-    problem?: unknown;
-};
 
 const reportProgress = (job: Job, onProgress: RequestVersionOptions['onProgress']) => {
     const written = job.progress?.rows_written;
@@ -254,92 +230,28 @@ const reportProgress = (job: Job, onProgress: RequestVersionOptions['onProgress'
     }
 };
 
-/** A read under the poll's deadline: `url` is a path the API names, read on
- *  `base`, or with `onSite` a path on the page's own origin. */
-type BoundedRead = (
-    url: string,
-    init?: RequestInit,
-    onSite?: boolean,
-) => Promise<{ res: Response; body: unknown }>;
-
-/**
- * Requests the latest version of dataset `specId` and resolves to its facts,
- * read from the job's result when the build ran past the wait. A refusal at
- * any step throws a `VersionPathError`, and an abort of `signal` an
- * `AbortError`.
- */
-export async function requestVersionFacts(
-    specId: string,
-    options: RequestVersionOptions = {},
-): Promise<VersionFacts> {
-    return requestVersion(specId, options, async (facts) => facts);
-}
-
 /**
  * Requests the latest version of dataset `specId` and resolves to the file
- * the viewer chose of it (`fileFor`). A refusal at any step throws a
- * `VersionPathError`, and an abort of `signal` an `AbortError`.
+ * the viewer chose of it (`fileFor`), opened at the link the facts list. A
+ * refusal at any step throws a `VersionPathError`, and an abort of `signal`
+ * an `AbortError`.
  */
 export async function requestVersionFile(
     specId: string,
     choice: { format: string; bundle: boolean },
     options: RequestVersionOptions = {},
 ): Promise<VersionDownload> {
-    const { base = '', opensFile = true } = options;
-
-    return requestVersion(specId, options, async (facts, read) => {
-        const served = download(facts, choice, facts.id, base);
-
-        if (!read || !opensFile) {
-            return served;
-        }
-
-        // Route 10's facts carry no file state, so a file still being written
-        // after the build shows only on its link (route 11), as a 503
-        // `file_pending`. The site's V2_LINK_PATH, on the page's own origin
-        // whatever `base` names, reads the link once and answers its
-        // redirect as `{ location }`, which the browser then opens, so the
-        // download counts once. Only route 11's `file_pending` cause is a
-        // file still being written; any other refusal goes through as the
-        // API gave it.
-        if (!served.file.href.startsWith('/v2/')) {
-            throw refusal(null, 502);
-        }
-
-        const link = await read(
-            `${V2_LINK_PATH}${served.file.href.slice('/v2'.length)}`,
-            { cache: 'no-store' },
-            true,
-        );
-        const location = (link.body as { location?: unknown } | null)?.location;
-
-        if (link.res.ok && typeof location === 'string') {
-            return {
-                ...served,
-                open: location.startsWith('/v2/') ? `${base}${location}` : location,
-            };
-        }
-
-        const cause = (link.body as { cause?: unknown } | null)?.cause;
-
-        if (link.res.status === 503 && cause === 'file_pending') {
-            throw pendingRefusal(
-                served.name,
-                link.res.headers.get('retry-after') ?? String(FILE_PENDING_RETRY_AFTER_S),
-            );
-        }
-
-        throw refusal(link.body, link.res.status);
-    });
+    return download(await requestVersionFacts(specId, options), choice, options.base ?? '');
 }
 
 /**
- * Requests the latest version of dataset `specId` and hands its facts to
- * `then`, with `read`, the poll's deadline-bound reader, when the facts came
- * from a job and null when the request answered them at once. `then` runs
- * inside the deadline, so a read it makes is bounded as the poll's are.
+ * Requests the latest version of dataset `specId` and resolves to its facts,
+ * read from the job's result when the build ran past the wait. The job is
+ * read at the address the 202's `Location` names until it is `done`. A
+ * refusal at any step throws a `VersionPathError`, and an abort of `signal`
+ * an `AbortError`.
  */
-async function requestVersion<T>(
+export async function requestVersionFacts(
     specId: string,
     {
         base = '',
@@ -349,9 +261,8 @@ async function requestVersion<T>(
         sleep = defaultSleep,
         now = Date.now,
         deadlineMs = JOB_DEADLINE_MS,
-    }: RequestVersionOptions,
-    then: (facts: VersionFacts, read: BoundedRead | null) => Promise<T>,
-): Promise<T> {
+    }: RequestVersionOptions = {},
+): Promise<VersionFacts> {
     const requested = await fetchImpl(
         `${base}/v2/datasets/${encodeURIComponent(specId)}/versions`,
         {
@@ -369,13 +280,11 @@ async function requestVersion<T>(
             throw refusal(body, requested.status);
         }
 
-        return then(body as VersionFacts, null);
+        return body as VersionFacts;
     }
 
     let job = body as Job;
-    const jobHref =
-        requested.headers.get('location') ??
-        (typeof job.id === 'string' ? `/v2/jobs/${encodeURIComponent(job.id)}` : null);
+    const jobHref = requested.headers.get('location');
 
     if (!jobHref) {
         throw refusal(null, requested.status);
@@ -393,16 +302,13 @@ async function requestVersion<T>(
             status: 504,
             code: 'job_deadline',
         }) satisfies VersionPathError;
-    const read: BoundedRead = async (url, init = {}, onSite = false) => {
+    const read = async (url: string, init: RequestInit = {}) => {
         if (now() > deadline) {
             throw pastDeadline();
         }
 
         try {
-            const res = await fetchImpl(onSite ? url : `${base}${url}`, {
-                ...init,
-                signal: bounded,
-            });
+            const res = await fetchImpl(`${base}${url}`, { ...init, signal: bounded });
             const readBody = await json(res);
 
             if (expiry.signal.aborted || now() > deadline) {
@@ -420,13 +326,7 @@ async function requestVersion<T>(
     };
 
     try {
-        while (job.status !== 'succeeded') {
-            if (job.status === 'failed') {
-                const problem = job.problem as { status?: unknown } | undefined;
-
-                throw refusal(problem, typeof problem?.status === 'number' ? problem.status : 500);
-            }
-
+        while (!job.done) {
             reportProgress(job, onProgress);
 
             const started = now();
@@ -441,27 +341,27 @@ async function requestVersion<T>(
 
             job = jobRead.body as Job;
 
-            if (job.status !== 'succeeded' && job.status !== 'failed') {
-                if (now() - started < JOB_READ_PAUSE_MS) {
-                    await sleep(JOB_READ_PAUSE_MS);
-                }
+            if (!job.done && now() - started < JOB_READ_PAUSE_MS) {
+                await sleep(JOB_READ_PAUSE_MS);
             }
         }
 
-        const versionHref = job.result?.href;
+        const result = 'result' in job ? job.result : undefined;
 
-        if (!versionHref) {
-            throw refusal(null, 500);
+        if (!result) {
+            const problem = 'problem' in job ? job.problem : undefined;
+
+            throw refusal(problem, problem?.status ?? 500);
         }
 
-        const factsRead = await read(versionHref);
+        const factsRead = await read(result.href);
         const facts = factsRead.body as VersionFacts | null;
 
         if (!factsRead.res.ok || !facts) {
             throw refusal(facts, factsRead.res.status);
         }
 
-        return await then({ ...facts, id: facts.id ?? job.result?.version ?? '' }, read);
+        return facts;
     } finally {
         clearTimeout(timer);
     }

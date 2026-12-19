@@ -520,8 +520,12 @@ test('a share written on the /v2 path reads with the setting off through the v1 
 const versionPath = ({
     factsStatus = 200,
     files = {
-        csv: { href: `${V2_VERSION}/data?format=csv`, sha256: 'c5'.repeat(32) },
-        parquet: { href: `${V2_VERSION}/data?format=parquet`, sha256: 'a1'.repeat(32) },
+        csv: { href: `${V2_VERSION}/data?format=csv`, sha256: 'c5'.repeat(32), state: 'stored' },
+        parquet: {
+            href: `${V2_VERSION}/data?format=parquet`,
+            sha256: 'a1'.repeat(32),
+            state: 'stored',
+        },
     } as Record<string, object>,
     data = () => new Response(null, { status: 302, headers: { location: STORAGE } }),
 }: {
@@ -534,7 +538,12 @@ const versionPath = ({
         calls.push({ url, redirect: init.redirect });
 
         return url === `https://api${V2_VERSION}`
-            ? json(factsStatus, factsStatus === 200 ? { id: V2_CV, files } : { code: 'gone' })
+            ? json(
+                  factsStatus,
+                  factsStatus === 200
+                      ? { id: V2_CV, dataset: { id: V2_SPEC }, files }
+                      : { code: 'gone' },
+              )
             : data();
     }) as typeof fetch;
 
@@ -629,7 +638,7 @@ test('with the setting on, a /v2 part reads its facts, then answers the CSV link
 });
 
 test('a /v2 part serves the file stored under its digest, before and after the bundle is ready', async () => {
-    const csv = { href: `${V2_VERSION}/data?format=csv`, sha256: 'c5'.repeat(32) };
+    const csv = { href: `${V2_VERSION}/data?format=csv`, sha256: 'c5'.repeat(32), state: 'stored' };
     const bundle = { href: `${V2_VERSION}/data?format=bundle`, sha256: 'b0'.repeat(32) };
 
     for (const files of [
@@ -714,7 +723,7 @@ const latestPath = (files: Record<string, object>) => {
 
         if (url === 'https://api/v2/datasets/spec_old/versions') {
             // fetch follows a 308 and keeps the POST; the facts name the new dataset.
-            return json(200, { id: V2_CV, dataset: V2_SPEC, files });
+            return json(200, { id: V2_CV, dataset: { id: V2_SPEC }, files });
         }
 
         return new Response(null, { status: 302, headers: { location: STORAGE } });
@@ -725,9 +734,9 @@ const latestPath = (files: Record<string, object>) => {
 
 test('with the v2 search on, a live link reads the latest version and answers its file 302 to storage', async () => {
     const { calls, fetchImpl } = latestPath({
-        csv: { href: `${V2_VERSION}/data?format=csv` },
-        xlsx: { href: `${V2_VERSION}/data?format=xlsx` },
-        bundle: { href: `${V2_VERSION}/data?format=bundle` },
+        csv: { href: `${V2_VERSION}/data?format=csv`, state: 'stored' },
+        xlsx: { href: `${V2_VERSION}/data?format=xlsx`, state: 'stored' },
+        bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' },
     });
 
     const answer = await serveLatestVersionDownload({
@@ -762,7 +771,9 @@ test('a live link whose dataset route 8 does not know answers 404', async () => 
 test('a live v2 link past the waits cap answers 503 at once, and frees nothing it did not take', async () => {
     const gate = createWaitGate(1);
     const held = gate.tryEnter();
-    const { calls, fetchImpl } = latestPath({ csv: { href: `${V2_VERSION}/data?format=csv` } });
+    const { calls, fetchImpl } = latestPath({
+        csv: { href: `${V2_VERSION}/data?format=csv`, state: 'stored' },
+    });
 
     const answer = await serveLatestVersionDownload({
         base: 'https://api',

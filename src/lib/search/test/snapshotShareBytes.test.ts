@@ -58,7 +58,7 @@ const fakeApi = () => {
     // Route 10's facts, the bundle first so a format preference would take it.
     const facts = () => ({
         id: CV,
-        dataset: SPEC,
+        dataset: { id: SPEC, href: `/v2/datasets/${SPEC}` },
         files: Object.fromEntries([
             ...(bundle === 'pending'
                 ? [['bundle', { href: `${VERSION}/data?format=bundle`, state: 'pending' }]]

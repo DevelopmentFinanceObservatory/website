@@ -25,9 +25,9 @@ import type {
 
 import { datasetsFetch } from './datasetsFetch.ts';
 import { operationPath, pollOperation } from './operationPoll.ts';
+import type { ComponentCreateRequest, VersionFacts } from './v2/types.ts';
 import { SPEC_SHAPE, VERSION_SHAPE } from './versionLink.ts';
-import { keepDigest, type VersionFacts } from './versionRequest.ts';
-import { requestVersionFile, type VersionPathError } from './versionRequest.ts';
+import { keepDigest, requestVersionFile, type VersionPathError } from './versionRequest.ts';
 
 /** The fields of a Datasets manifest this module reads. */
 export type SnapshotManifest = Pick<Manifest, 'content_version' | 'definition' | 'artifacts'>;
@@ -199,9 +199,11 @@ export const keepDownloadedVersion = async (options: PinOptions): Promise<void> 
 /**
  * Cite the fixed version a ready v2 bundle was made from. Verify the digest
  * against the version facts before using the website's citation credential.
- * Every download cites as the website, so the create's idempotency key is
- * made from the version: retries and downloads of one version that cross
- * make one citation.
+ * A version whose retention is `permanent` is cited already. Every download
+ * cites as the website, so the create's idempotency key is made from the
+ * version: retries and downloads of one version that cross make one
+ * citation. A 401 means dfo-apis refused the website's credential; it
+ * throws `PIN_REFUSED` with that as the cause.
  */
 export const citeDownloadedVersion = async ({
     base,
@@ -218,9 +220,7 @@ export const citeDownloadedVersion = async ({
         cache: 'no-store',
         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
     });
-    const facts = res.ok
-        ? ((await res.json().catch(() => null)) as (VersionFacts & { permanent?: boolean }) | null)
-        : null;
+    const facts = res.ok ? ((await res.json().catch(() => null)) as VersionFacts | null) : null;
 
     if (!facts && res.status >= 500) {
         throw new Error(PIN_UNAVAILABLE);
@@ -228,8 +228,8 @@ export const citeDownloadedVersion = async ({
 
     if (
         !facts ||
-        typeof facts.dataset !== 'string' ||
-        !SPEC_SHAPE.test(facts.dataset) ||
+        typeof facts.dataset?.id !== 'string' ||
+        !SPEC_SHAPE.test(facts.dataset.id) ||
         typeof facts.id !== 'string' ||
         !VERSION_SHAPE.test(facts.id) ||
         keepDigest(facts) !== artifactDigest
@@ -237,14 +237,14 @@ export const citeDownloadedVersion = async ({
         throw new Error(VERSION_NOT_KEPT);
     }
 
-    if (facts.permanent) {
+    if (facts.retention === 'permanent') {
         return;
     }
 
     const headers = new Headers({
         'content-type': 'application/json',
         'idempotency-key': createHash('sha256')
-            .update(`${facts.dataset}/${facts.id}`)
+            .update(`${facts.dataset.id}/${facts.id}`)
             .digest('base64url'),
     });
 
@@ -258,14 +258,18 @@ export const citeDownloadedVersion = async ({
         redirect: 'error',
         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
         body: JSON.stringify({
-            kind: 'source',
-            source: { dataset: facts.dataset, version: facts.id },
-            cite: true,
-            published: true,
-        }),
+            kind: 'citation',
+            source: { dataset: facts.dataset.id, version: facts.id },
+        } satisfies ComponentCreateRequest),
     });
 
     await citation.body?.cancel();
+
+    if (citation.status === 401) {
+        throw new Error(PIN_REFUSED, {
+            cause: new Error('dfo-apis refused the website citation credential (401)'),
+        });
+    }
 
     if (citation.status !== 200 && citation.status !== 201) {
         throw new Error([404, 410].includes(citation.status) ? VERSION_NOT_KEPT : PIN_REFUSED);
@@ -432,7 +436,6 @@ export const captureVersion = async ({
         fetchImpl,
         deadlineMs: pollDeadlineMs,
         signal: AbortSignal.timeout(MINT_TIMEOUT_MS),
-        opensFile: false,
     }).catch((error: unknown) => {
         const refused = error as Partial<VersionPathError>;
 
@@ -447,7 +450,7 @@ export const captureVersion = async ({
     }
 
     const captured = {
-        specId: requested.dataset ?? specId,
+        specId: requested.dataset,
         contentVersion: requested.version,
         artifactDigest: `sha256:${sha256}`,
         version: requested.version,

@@ -40,6 +40,7 @@ test('bundle pin cites with the website credential, after matching the stored di
     delete process.env.DFO_PRINCIPAL;
     const calls: string[] = [];
     let createStatus = 201;
+    let retention: 'temporary' | 'permanent' = 'temporary';
     const keys: (string | null)[] = [];
 
     t.mock.method(globalThis, 'fetch', async (url: string | URL, init?: RequestInit) => {
@@ -53,18 +54,20 @@ test('bundle pin cites with the website credential, after matching the stored di
 
             return Response.json({
                 id: VERSION,
-                dataset: DATASET,
-                files: { csv: { sha256: DIGEST } },
+                dataset: { id: DATASET, href: `/v2/datasets/${DATASET}` },
+                files: {
+                    csv: { href: `${FACTS}/data?format=csv`, sha256: DIGEST, state: 'stored' },
+                },
+                retention,
+                ...(retention === 'temporary' ? { expires_at: '2027-01-17T00:00:00Z' } : {}),
             });
         }
 
         assert.equal(pathname, '/v2/components');
         assert.equal(init?.method, 'POST');
         assert.deepEqual(JSON.parse(String(init?.body)), {
-            kind: 'source',
+            kind: 'citation',
             source: { dataset: DATASET, version: VERSION },
-            cite: true,
-            published: true,
         });
 
         const headers = new Headers(init?.headers);
@@ -124,4 +127,20 @@ test('bundle pin cites with the website credential, after matching the stored di
     assert.equal(keys.length, 2);
     assert.match(keys[0]!, /^[A-Za-z0-9_-]{16,128}$/);
     assert.equal(keys[1], keys[0]);
+
+    // A refused credential is logged as such and left for a later download.
+    const logged = t.mock.method(console, 'error', () => {});
+    createStatus = 401;
+    assert.equal((await pin()).status, 502);
+    // The first two calls are the 201's above.
+    assert.deepEqual(calls.splice(0), [FACTS, '/v2/components', FACTS, '/v2/components']);
+    assert.match(
+        String((logged.mock.calls.at(-1)!.arguments[1] as { cause?: unknown }).cause),
+        /citation credential \(401\)/,
+    );
+
+    // A permanent version is cited already, so no create is sent.
+    retention = 'permanent';
+    assert.equal((await pin()).status, 204);
+    assert.deepEqual(calls, [FACTS]);
 });

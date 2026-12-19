@@ -193,7 +193,10 @@ test('a long Unicode answer keeps the whole query and sends a title of 300 code 
 test('a snapshot refused version_required reads route 8 once per dataset and creates once more', async () => {
     const { sent, fetchImpl } = countingFetch((call, index) => {
         if (call.url.endsWith('/versions')) {
-            return Response.json({ id: LATEST_CV, dataset: SPEC }, { status: 200 });
+            return Response.json(
+                { id: LATEST_CV, dataset: { id: SPEC, href: `/v2/datasets/${SPEC}` } },
+                { status: 200 },
+            );
         }
 
         return index === 0 ? versionRequired() : created(call);
@@ -220,18 +223,23 @@ test('a snapshot refused version_required reads route 8 once per dataset and cre
             `POST ${BASE}/api/presentation/shares`,
         ],
     );
+    // Each part takes the version and the id of the dataset ref the facts name.
     assert.deepEqual(
-        (sent[2]!.body as { answer: { parts: { version?: string }[] } }).answer.parts.map(
-            (part) => part.version,
-        ),
-        [LATEST_CV, LATEST_CV, CV],
+        (
+            sent[2]!.body as { answer: { parts: { dataset: string; version?: string }[] } }
+        ).answer.parts.map(({ dataset, version }) => [dataset, version]),
+        [
+            [SPEC, LATEST_CV],
+            [SPEC, LATEST_CV],
+            [OTHER_SPEC, CV],
+        ],
     );
 });
 
 test('a second version_required rejects with its code, so the create is retried once only', async () => {
     const { sent, fetchImpl } = countingFetch((call) =>
         call.url.endsWith('/versions')
-            ? Response.json({ id: LATEST_CV }, { status: 200 })
+            ? Response.json({ id: LATEST_CV, dataset: { id: SPEC } }, { status: 200 })
             : versionRequired(),
     );
 
@@ -256,7 +264,7 @@ for (const [who, userId] of [
     test(`every server-side call of ${who} share names the end caller`, async () => {
         const { sent, fetchImpl } = countingFetch((call, index) => {
             if (call.url.endsWith('/versions')) {
-                return Response.json({ id: LATEST_CV }, { status: 200 });
+                return Response.json({ id: LATEST_CV, dataset: { id: SPEC } }, { status: 200 });
             }
 
             return index === 0 ? versionRequired() : created(call);
