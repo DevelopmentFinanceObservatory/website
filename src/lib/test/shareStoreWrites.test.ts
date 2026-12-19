@@ -103,7 +103,7 @@ test('an owner withdraws and fixes a component page while new pages are paused',
 test('a retried submit makes one page, and two shares of the same cards make two', async (t) => {
     const card = 'comp_0000000000000000000000000C';
     const stamped = { created_at: '2026-12-17T00:00:00Z', published: true, revision: 1 };
-    const source = { dataset: 'spec_a', version: 'cv_a' };
+    const source = { dataset: { id: 'spec_a' }, version: 'cv_a' };
     type Made = {
         id: string;
         kind: string;
@@ -142,7 +142,16 @@ test('a retried submit makes one page, and two shares of the same cards make two
             const id = `comp_${String(made.size).padStart(26, '0')}`;
 
             byKey.set(key, { id, body });
-            made.set(id, { ...stamped, ...(sent.kind === 'page' && { live: true }), ...sent, id });
+            // A create names its dataset by id, and the answer by reference.
+            made.set(id, {
+                ...stamped,
+                ...(sent.kind === 'page' && { live: true }),
+                ...sent,
+                ...(sent.source && {
+                    source: { ...sent.source, dataset: { id: sent.source.dataset } },
+                }),
+                id,
+            });
 
             return Response.json(made.get(id), { status: 201 });
         }

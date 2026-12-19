@@ -159,7 +159,7 @@ for (const [caller, call] of Object.entries(callers)) {
 
             return Response.json({
                 id: 'cv_b111',
-                dataset: 'spec_a111',
+                dataset: { id: 'spec_a111' },
                 files: { csv: { sha256: DIGEST } },
             });
         });

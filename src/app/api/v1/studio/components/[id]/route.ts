@@ -35,7 +35,10 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
 
         return forward(req, {
             surface: 'api',
-            target: new URL(`${componentDrawingPath(id)}?revision=${revision}`, base).href,
+            target: new URL(
+                `${componentDrawingPath(id)}?${new URLSearchParams({ revision })}`,
+                base,
+            ).href,
             firstParty: true,
             unreachable: 'The component drawing is unreachable.',
             sessionUser: async () => (await getUser())?.id ?? null,
