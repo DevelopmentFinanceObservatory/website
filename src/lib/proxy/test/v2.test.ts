@@ -535,8 +535,25 @@ const V2_HEADER_TABLE = {
         'x-ratelimit-limit': '5',
         'x-ratelimit-remaining': '4',
         'x-ratelimit-reset': '30',
+        'accept-post': 'application/json',
+        'accept-patch': 'application/merge-patch+json',
+        deprecation: '@1767225600',
+        sunset: 'Fri, 31 Dec 2027 23:59:59 GMT',
     },
 };
+
+test("/v2: a caller's X-API-Key and Authorization never reach dfo-apis, a repeated one included", async () => {
+    fresh('true');
+
+    await call('/search/resolve', {
+        'x-api-key': 'not-a-dfo-key',
+        authorization: 'Bearer caller-token, Bearer other-token',
+    });
+
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]!.headers['x-api-key'], undefined);
+    assert.equal(seen[0]!.headers.authorization, undefined);
+});
 
 test('/v2: the gateway passes exactly this header table', async () => {
     const { V2_HEADERS } = await import('../v2.ts');
