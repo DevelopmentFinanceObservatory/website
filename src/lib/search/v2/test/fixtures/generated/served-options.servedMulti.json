@@ -126,39 +126,39 @@
           "kind": "measure",
           "label": "Gross ODA disbursements",
           "node": "amount",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Kenya",
           "node": "country/KEN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "86 donors",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1973 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "served"
+          "origin": "served"
         }
       ],
       "open_axes": [
@@ -377,38 +377,38 @@
           "about": "where:",
           "kind": "place",
           "label": "Kenya",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "health expenditure",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "per capita in international dollars",
           "node": "InternationalDollar",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2000 to 2023",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Development Indicators",
           "node": "dc/base/WorldDevelopmentIndicators",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "Kenya",
           "node": "country/KEN",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "health expenditure",

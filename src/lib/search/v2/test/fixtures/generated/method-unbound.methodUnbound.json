@@ -37,44 +37,44 @@
           "about": "where:",
           "kind": "place",
           "label": "India",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "amount of economic activity (real value): gross value added",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "March 2012 to March 2025",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Constant Indian rupees",
           "node": "INR",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "Database on Indian Economy",
           "node": "dc/base/India_RBIStateDomesticProduct_AggCountry",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "India",
           "node": "country/IND",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "method",
           "label": "Current Price With Base Year as 2011 - 12",
           "node": "CurrentPrice_WithBaseYear2011_12",
-          "role": "assumed"
+          "origin": "assumed"
         }
       ],
       "preview": {

@@ -7,7 +7,7 @@
         {
           "kind": "provider",
           "label": "World Bank",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "ODA",

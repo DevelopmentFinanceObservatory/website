@@ -369,7 +369,7 @@
             "group": "datasets",
             "methods": ["GET"],
             "path": "/api/datasets/{dataset}",
-            "redirect": false,
+            "redirect": true,
             "detail": "Read the dataset's description. Recreate any groupings or file selections as v2 requests.",
             "next": [
                 {
@@ -434,7 +434,7 @@
             "group": "datasets",
             "methods": ["GET"],
             "path": "/api/datasets/{dataset}/{version}",
-            "redirect": false,
+            "redirect": true,
             "detail": "Read the same version's facts. Recreate grouping, file, and bundle selections as v2 requests.",
             "next": [
                 {

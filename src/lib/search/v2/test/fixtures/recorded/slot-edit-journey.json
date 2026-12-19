@@ -1,8 +1,8 @@
 {
     "source": {
         "note": "Recorded from dfo-apis's tests/apis/search/v2_identity/test_slot_edit_journey.py (test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7) with DFO_V2_IDENTITY=true: each exchange is the request the test sent and the app's response, as served. Rerecord when the v2 contract changes the option, edit or dataset shapes.",
-        "apis_commit": "41c6bb88acc623ca0ff18d59c512a6422bcb03bc",
-        "contract_sha256": "6c6868520b558fdcd1ec3503654352faceaaff134bdceffbea4bf5add4727a08"
+        "apis_commit": "89a159294dcb1be001abe631643ecb63d7fc9e97",
+        "contract_sha256": "69c61bb50f140d2a57d059a24b2e52d5707025d0f0c708fcba513cc7b3ea5803"
     },
     "exchanges": {
         "baseAnswer": {
@@ -115,46 +115,46 @@
                                 "kind": "provider",
                                 "node": "country/USA",
                                 "label": "United States",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "origin:"
                             },
                             {
                                 "kind": "measure",
                                 "node": "amount",
                                 "label": "gross ODA disbursements",
-                                "role": "asked"
+                                "origin": "asked"
                             },
                             {
                                 "kind": "recipient",
                                 "node": "country/KEN",
                                 "label": "Kenya",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "where:"
                             },
                             {
                                 "kind": "slot",
                                 "label": "health and population policy, programme, and reproductive health",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "how:crsPurpose"
                             },
                             {
                                 "kind": "period",
                                 "label": "2015 to 2020",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "when:"
                             },
                             {
                                 "kind": "unit",
                                 "node": "USD",
                                 "label": "Current US dollars",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "unit:"
                             },
                             {
                                 "kind": "source",
                                 "node": "provenance/OECDCreditorReportingSystem",
                                 "label": "provenance/OECDCreditorReportingSystem",
-                                "role": "provider_reported"
+                                "origin": "provider_reported"
                             }
                         ],
                         "assumptions": [
@@ -458,12 +458,13 @@
             "method": "GET",
             "path": "/v2/datasets/spec_a17f0484eb83ceb7359699d228bfe92d/options",
             "params": {
-                "role": "crsPurpose"
+                "axis": "crsPurpose"
             },
             "status": 200,
             "response": {
                 "items": [
                     {
+                        "kind": "slot",
                         "id": "CRSPurposeCode100",
                         "label": "social infrastructure and services",
                         "rows": 12,
@@ -478,6 +479,7 @@
                         }
                     },
                     {
+                        "kind": "slot",
                         "id": "CRSPurposeCode120",
                         "label": "health",
                         "rows": 6,
@@ -493,6 +495,7 @@
                         }
                     },
                     {
+                        "kind": "slot",
                         "id": "CRSPurposeCode130",
                         "label": "population policy, programme, and reproductive health",
                         "rows": 6,
@@ -672,47 +675,47 @@
                                 "kind": "provider",
                                 "node": "country/USA",
                                 "label": "United States",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "origin:"
                             },
                             {
                                 "kind": "measure",
                                 "node": "amount",
                                 "label": "gross ODA disbursements",
-                                "role": "asked"
+                                "origin": "asked"
                             },
                             {
                                 "kind": "recipient",
                                 "node": "country/KEN",
                                 "label": "Kenya",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "where:"
                             },
                             {
                                 "kind": "slot",
                                 "node": "CRSPurposeCode120",
                                 "label": "health",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "how:crsPurpose"
                             },
                             {
                                 "kind": "period",
                                 "label": "2015 to 2020",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "when:"
                             },
                             {
                                 "kind": "unit",
                                 "node": "USD",
                                 "label": "Current US dollars",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "unit:"
                             },
                             {
                                 "kind": "source",
                                 "node": "provenance/OECDCreditorReportingSystem",
                                 "label": "provenance/OECDCreditorReportingSystem",
-                                "role": "provider_reported"
+                                "origin": "provider_reported"
                             }
                         ],
                         "assumptions": [
@@ -992,12 +995,13 @@
             "method": "GET",
             "path": "/v2/datasets/spec_31a6d7761a7f66817fdfc7051aa9bf7c/options",
             "params": {
-                "role": "crsPurpose"
+                "axis": "crsPurpose"
             },
             "status": 200,
             "response": {
                 "items": [
                     {
+                        "kind": "slot",
                         "id": "CRSPurposeCode121",
                         "label": "general health",
                         "rows": 6,
@@ -1013,6 +1017,7 @@
                         }
                     },
                     {
+                        "kind": "slot",
                         "id": "CRSPurposeCode100",
                         "label": "social infrastructure and services",
                         "rows": 12,
@@ -1191,47 +1196,47 @@
                                 "kind": "provider",
                                 "node": "country/USA",
                                 "label": "United States",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "origin:"
                             },
                             {
                                 "kind": "measure",
                                 "node": "amount",
                                 "label": "gross ODA disbursements",
-                                "role": "asked"
+                                "origin": "asked"
                             },
                             {
                                 "kind": "recipient",
                                 "node": "country/KEN",
                                 "label": "Kenya",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "where:"
                             },
                             {
                                 "kind": "slot",
                                 "node": "CRSPurposeCode121",
                                 "label": "general health",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "how:crsPurpose"
                             },
                             {
                                 "kind": "period",
                                 "label": "2015 to 2020",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "when:"
                             },
                             {
                                 "kind": "unit",
                                 "node": "USD",
                                 "label": "Current US dollars",
-                                "role": "asked",
+                                "origin": "asked",
                                 "about": "unit:"
                             },
                             {
                                 "kind": "source",
                                 "node": "provenance/OECDCreditorReportingSystem",
                                 "label": "provenance/OECDCreditorReportingSystem",
-                                "role": "provider_reported"
+                                "origin": "provider_reported"
                             }
                         ],
                         "assumptions": [
@@ -1411,12 +1416,13 @@
             "method": "GET",
             "path": "/v2/datasets/spec_31a6d7761a7f66817fdfc7051aa9bf7c/options",
             "params": {
-                "role": "provider"
+                "axis": "provider"
             },
             "status": 200,
             "response": {
                 "items": [
                     {
+                        "kind": "entity",
                         "id": "country/USA",
                         "label": "United States",
                         "coverage": {
