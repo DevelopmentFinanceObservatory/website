@@ -746,13 +746,17 @@ test("a picker's current options are the part's names of the role, else the toke
         sentence: 's',
         dataset: { id: 'spec_a' },
         names: [
-            { kind: 'recipient', node: 'country/KEN', label: 'Kenya', role: 'asked' },
-            { kind: 'recipient', node: 'country/UGA', label: 'Uganda', role: 'asked' },
-            { kind: 'source', node: 'country/GTM', label: 'G', role: 'served' },
+            { kind: 'recipient', node: 'country/KEN', label: 'Kenya', origin: 'asked' },
+            { kind: 'recipient', node: 'country/UGA', label: 'Uganda', origin: 'asked' },
+            { kind: 'source', node: 'country/GTM', label: 'G', origin: 'served' },
         ],
     };
     const groupless = { kind: 'recipient', text: 'Kenya and Uganda', segment: 'heading' as const };
-    const items = ['country/GTM', 'country/KEN', 'country/UGA'].map((id) => ({ id, label: id }));
+    const items = ['country/GTM', 'country/KEN', 'country/UGA'].map((id) => ({
+        kind: 'entity' as const,
+        id,
+        label: id,
+    }));
 
     assert.deepEqual(
         pickerOptions('recipient', items, pickerCurrent(part, 'recipient', groupless)).map(
@@ -778,13 +782,34 @@ test("a picker's current options are the part's names of the role, else the toke
 test("an entity picker row posts route 7's add or remove as given, else its replacement edit, a slot row its edit", () => {
     const edit = (value: string): Edit => ({ options: [value] }) as unknown as Edit;
     const entity = [
-        { id: 'country/KEN', label: 'Kenya', remove: edit('remove'), edit: edit('pick') },
-        { id: 'country/UGA', label: 'Uganda', add: edit('add'), edit: edit('pick') },
-        { id: 'country/TZA', label: 'Tanzania', edit: edit('pick') },
+        {
+            kind: 'entity' as const,
+            id: 'country/KEN',
+            label: 'Kenya',
+            remove: edit('remove'),
+            edit: edit('pick'),
+        },
+        {
+            kind: 'entity' as const,
+            id: 'country/UGA',
+            label: 'Uganda',
+            add: edit('add'),
+            edit: edit('pick'),
+        },
+        { kind: 'entity' as const, id: 'country/TZA', label: 'Tanzania', edit: edit('pick') },
     ];
+    const slot = entity.map(({ id, label }) => ({
+        kind: 'slot' as const,
+        id,
+        label,
+        edit: edit('pick'),
+    }));
     const actions = (role: string, current: string[]) =>
         Object.fromEntries(
-            pickerOptions(role, entity, current).map((row) => [row.label, row.action]),
+            pickerOptions(role, role === 'recipient' ? entity : slot, current).map((row) => [
+                row.label,
+                row.action,
+            ]),
         );
 
     assert.deepEqual(actions('recipient', ['country/KEN']), {
@@ -796,10 +821,17 @@ test("an entity picker row posts route 7's add or remove as given, else its repl
     assert.equal(
         pickerOptions(
             'recipient',
-            [{ id: 'country/KEN', label: 'Kenya', edit: edit('pick') }],
+            [{ kind: 'entity', id: 'country/KEN', label: 'Kenya', edit: edit('pick') }],
             ['country/KEN'],
         )[0]?.action,
         null,
+    );
+    // An option of a kind the contract does not list shows its label alone.
+    assert.deepEqual(
+        pickerOptions('recipient', [{ kind: 'region', id: 'r/1', label: 'East' }], []).map(
+            (row) => [row.label, row.meta, row.action],
+        ),
+        [['East', null, null]],
     );
     assert.deepEqual(actions('crsPurpose', ['country/KEN']), {
         Kenya: null,
@@ -880,12 +912,12 @@ test('the Why panel lists the names by role, then the publisher codes', () => {
         sentence: 's',
         names: [
             { kind: 'code', text: 'DT.ODA.ALLD.CD', exact: true },
-            { kind: 'source', node: 'dc/s/IATI', label: 'IATI', role: 'excluded' },
-            { kind: 'recipient', node: 'country/KEN', label: 'Kenya', role: 'asked' },
-            { kind: 'source', node: 'dc/s/CRS', label: 'CRS', role: 'served' },
-            { kind: 'source', node: 'dc/s/CRS', label: 'CRS', role: 'asked' },
-            { kind: 'provider', label: 'every provider', role: 'assumed' },
-            { kind: 'source', node: 'dc/s/DAC1', label: 'DAC1', role: 'provider_reported' },
+            { kind: 'source', node: 'dc/s/IATI', label: 'IATI', origin: 'excluded' },
+            { kind: 'recipient', node: 'country/KEN', label: 'Kenya', origin: 'asked' },
+            { kind: 'source', node: 'dc/s/CRS', label: 'CRS', origin: 'served' },
+            { kind: 'source', node: 'dc/s/CRS', label: 'CRS', origin: 'asked' },
+            { kind: 'provider', label: 'every provider', origin: 'assumed' },
+            { kind: 'source', node: 'dc/s/DAC1', label: 'DAC1', origin: 'provider_reported' },
             { kind: 'code', text: 'X1', exact: false },
         ],
         assumptions: [{ code: 'open_role', about: 'origin:' }],
@@ -963,14 +995,16 @@ test('Also available lists the related measures before the alternates and scope 
 });
 
 test('a preview table groups thousands in the value column only', () => {
-    const table = previewTable({ items: [{ period: 2022, rows: 12345, value: 1234567.891 }] });
+    const table = previewTable({
+        items: [{ stat_var: 'Amount', time_period: '2022', rows: 12345, value: 1234567.891 }],
+    });
 
-    assert.deepEqual(table.rows, [['2022', '12345', '1,234,567.89']]);
+    assert.deepEqual(table.rows, [['2022', 'Amount', '12345', '1,234,567.89']]);
 });
 
 test('a preview table drops the columns every row shares and keeps the period and value', () => {
     const row = (time_period: string, value: number) => ({
-        stat_var: 'dcid:Amount_Net_Disbursement',
+        stat_var: 'Amount_Net_Disbursement',
         financingProvider: 'country/GBR',
         financingRecipient: 'country/KEN',
         time_period,
@@ -990,13 +1024,17 @@ test('a preview table drops the columns every row shares and keeps the period an
     assert.equal(previewTable({ items: [row('2024', 1)] }).columns.length, 6);
 });
 
-test("a preview table shows a role's label in place of its id and code columns", () => {
+test("a preview table shows a role's label in place of its id, code and party columns", () => {
     const row = (recipient: string, label: string, code: string) => ({
         stat_var: 'Amount_Net_Disbursement',
         financingRecipient: recipient,
         financingRecipient_label: label,
         financingRecipient_code: code,
         financingRecipient_code_system: 'iso3166-1-alpha3',
+        financingRecipient_party_kind: `kind/${code}`,
+        financingRecipient_type: `type/${code}`,
+        financingRecipient_party_class: `class/${code}`,
+        financingRecipient_party_whole: `whole/${code}`,
         time_period: '2024',
         value: 1,
     });

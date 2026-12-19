@@ -47,6 +47,7 @@ import type {
     Part,
     Problem,
     Route,
+    RowPage,
     SpecId,
 } from './types.ts';
 
@@ -89,9 +90,6 @@ export type PartAction =
     | { phase: 'loading'; kind: 'ask'; request: AnswerRequest }
     | { phase: 'answered'; kind: PartActionKind; part: Part }
     | { phase: 'failed'; kind: PartActionKind; failure: RunFailure };
-
-/** One page of a version's rows (route 11, `format=json`). */
-export type RowPage = { items: Record<string, unknown>[]; next_page_token?: string };
 
 /** A definite part's preview rows, by dataset id. A ready preview names its
  *  version and the dataset the version's facts name, which differs from the

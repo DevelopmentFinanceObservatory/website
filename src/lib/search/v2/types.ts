@@ -783,6 +783,10 @@ export type OptionItem = OptionEntity | OptionFacet | OptionSlot | OptionCurrenc
 
 export type OptionKind = OptionItem['kind'];
 
+/** An option of a kind the contract does not list, as a reader keeps it:
+ *  its `id` and `label` alone. */
+export type OptionOther = { kind: OtherString; id: string; label: string };
+
 /** The entity roles a currency item names. The contract types them as
  *  strings. */
 export type CurrencyRole = 'provider' | 'recipient' | 'place' | OtherString;
@@ -808,7 +812,7 @@ export type ConversionPrices = {
 
 /** A page of route 7's options; `next_page_token` names the next page. */
 export type OptionPage = {
-    items: OptionItem[];
+    items: (OptionItem | OptionOther)[];
     /** True when a read behind the listing was cut, on every page of that
      *  listing, or when the edit check of an item on this page went
      *  unanswered. The page answers `no-store`, a reread can list other
@@ -876,6 +880,22 @@ export type Files = {
     xlsx?: FileLink;
     bundle?: FileLink;
 };
+
+/** A version's facts (routes 8 and 10), with the members the site reads:
+ *  `cite_as` is the link a citation of the version prints. A rebuild that
+ *  returns another `cv_` adds `requested`, `rows_changed` and `changed`. */
+export type VersionFacts = {
+    id: VersionId;
+    dataset: DatasetRef;
+    built_at: string;
+    release?: ReleaseId;
+    rows_sha256: string;
+    files: Files;
+    cite_as?: string;
+    requested?: VersionId;
+    rows_changed?: boolean;
+    changed?: string[];
+} & Retained;
 
 /** What a succeeded job made: the version and its files. `requested` is the
  *  version asked for when it differs. */

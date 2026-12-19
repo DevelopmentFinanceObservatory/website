@@ -21,14 +21,16 @@ import { useIsPhone } from '@/hooks/useMediaQuery';
 import { calloutScopeLine, type SearchCatalogue } from '@/lib/search/catalogue';
 import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
 import type { EditKind } from '@/lib/search/searchEvents';
-import type { PartAction, PreviewRows, RowPage, RunFailure } from '@/lib/search/v2/run';
+import type { PartAction, PreviewRows, RunFailure } from '@/lib/search/v2/run';
 import type { Part, SpecId, Token, TokenSegment } from '@/lib/search/v2/types';
 import { type ReadOptions, useOptionPicker } from '@/lib/search/v2/useOptionPicker';
 import {
     alsoAvailable,
+    activeBaseYears,
     BASE_YEAR_ROLE,
     type Callout,
     type CalloutCatalogue,
+    type PreviewPage,
     calloutChoices,
     candidateCards,
     type CandidateCard,
@@ -332,11 +334,7 @@ const BaseYearList = ({
 
     useEffect(() => loadYears(), []);
 
-    const rows = pickerOptions(
-        BASE_YEAR_ROLE,
-        years.items,
-        years.items.filter((item) => item.active).map((item) => item.id),
-    );
+    const rows = pickerOptions(BASE_YEAR_ROLE, years.items, activeBaseYears(years.items));
 
     return (
         <>
@@ -946,7 +944,7 @@ const PHONE_CELL_PAD = 12;
  *  the scroll box, which follows the rows' sideways scroll, and on a phone a
  *  hidden copy of the head inside it, so the measured column template fits
  *  the labels as well as the cells. */
-export const PreviewGrid = ({ rows }: { rows: RowPage }) => {
+export const PreviewGrid = ({ rows }: { rows: PreviewPage }) => {
     const table = previewTable(rows);
     const phone = useIsPhone();
     const bodyRef = useRef<HTMLDivElement>(null);

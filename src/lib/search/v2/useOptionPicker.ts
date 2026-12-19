@@ -1,9 +1,10 @@
 'use client';
 
 /**
- * One role picker's options: the pages of route 7 for a dataset and role
- * (with `currency` for `role=base_year`), read through useSearchRunV2's
- * `options`, which reads each page once.
+ * One role picker's options: the pages of route 7 for a dataset and axis
+ * (`role`, with `currency` for `axis=base_year`), read through
+ * useSearchRunV2's `options`, which reads each page once. A page holds up to
+ * OPTIONS_PAGE_SIZE (datasets.ts) options, so most axes need one read.
  *
  * - `load()` reads the first page. The picker calls it when its menu opens,
  *   so nothing is read before. It does nothing while that page is loading or
@@ -24,19 +25,19 @@ import { useCallback, useRef, useState } from 'react';
 
 import type { OptionsRead } from './datasets.ts';
 import type { RunFailure } from './run.ts';
-import type { Edit, OptionItem, OptionPage, SpecId } from './types.ts';
+import type { Edit, OptionItem, OptionOther, OptionPage, SpecId } from './types.ts';
 import { failureOf } from './useSearchRunV2.ts';
 
 export type ReadOptions = (
     dataset: SpecId,
-    role: string,
+    axis: string,
     pageToken?: string,
     currency?: string,
 ) => Promise<OptionsRead>;
 
 export type OptionPickerState = {
     phase: 'idle' | 'loading' | 'ready' | 'failed';
-    items: OptionItem[];
+    items: (OptionItem | OptionOther)[];
     /** the first page's `clear` edit, which leaves an entity role unstated */
     clear: Edit | null;
     /** the next page's token, null on the last page */
@@ -75,7 +76,10 @@ const readerId = (options: ReadOptions): number => {
     return id;
 };
 
-const appended = (items: OptionItem[], page: OptionPage): OptionItem[] => {
+const appended = (
+    items: (OptionItem | OptionOther)[],
+    page: OptionPage,
+): (OptionItem | OptionOther)[] => {
     const seen = new Set(items.map((item) => item.id));
 
     return [...items, ...page.items.filter((item) => !seen.has(item.id))];

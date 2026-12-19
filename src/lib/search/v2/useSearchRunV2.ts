@@ -150,7 +150,13 @@ export const failureOf = (error: unknown): RunFailure => {
         return typeof code === 'string' && code
             ? {
                   kind: 'problem',
-                  problem: { code, action: actionOfStatus(status), status, detail: error.message },
+                  problem: {
+                      type: 'about:blank',
+                      code,
+                      action: actionOfStatus(status),
+                      status,
+                      detail: error.message,
+                  },
                   status,
               }
             : { kind: 'transport', code: 'unreadable', message: error.message, status };
@@ -425,7 +431,7 @@ export const useSearchRunV2 = ({
                         });
 
                         version = requested.id;
-                        rowsOf = requested.dataset ?? dataset;
+                        rowsOf = requested.dataset.id;
                     } catch (error) {
                         if (!(error instanceof PreviewPendingError) || error.job === null) {
                             throw error;
@@ -495,11 +501,11 @@ export const useSearchRunV2 = ({
     const options = useCallback(
         (
             datasetId: SpecId,
-            role: string,
+            axis: string,
             pageToken?: string,
             currency?: string,
         ): Promise<OptionsRead> => {
-            const key = JSON.stringify([datasetId, role, currency ?? null, pageToken ?? null]);
+            const key = JSON.stringify([datasetId, axis, currency ?? null, pageToken ?? null]);
             const cached = optionPages.get(key);
 
             if (cached) {
@@ -508,13 +514,13 @@ export const useSearchRunV2 = ({
 
             // A read of another page of the list takes the place of one
             // still open.
-            const list = JSON.stringify([datasetId, role, currency ?? null]);
+            const list = JSON.stringify([datasetId, axis, currency ?? null]);
             const open = optionReads.current.get(list);
 
             open?.controller.abort();
 
             const controller = new AbortController();
-            const read = readOptionsPage(datasetId, role, pageToken, {
+            const read = readOptionsPage(datasetId, axis, pageToken, {
                 currency,
                 signal: controller.signal,
             });

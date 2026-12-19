@@ -24,10 +24,12 @@ import type {
     useSearchRunV2 as UseSearchRunV2,
 } from '../useSearchRunV2.ts';
 import {
+    activeBaseYears,
     activePrices,
     BASE_YEAR_ROLE,
     CURRENCY_ROLE,
     currencyRows,
+    isKnownOption,
     partLabels,
     pickerCurrent,
     pickerOptions,
@@ -259,13 +261,17 @@ const scriptAnswers = (
     });
 
 const VERSION = 'cv_0123456789abcdef0123456789abcdef';
-const ROWS = { items: [{ period: '2022', value: 1.5 }] };
+const ROWS = { items: [{ stat_var: 'Amount', time_period: '2022', value: 1.5 }] };
 
 const versionPath = (request: Sent): Response | null => {
     const match = /^\/v2\/datasets\/([^/]+)\/versions$/.exec(request.url.pathname);
     if (request.method === 'POST' && match) {
         assertSchema('VersionRequest', request.body);
-        return json({ id: VERSION, dataset: decodeURIComponent(match[1]!), files: {} });
+        return json({
+            id: VERSION,
+            dataset: { id: decodeURIComponent(match[1]!) },
+            files: {},
+        });
     }
     if (request.url.pathname.endsWith(`/versions/${VERSION}/data`)) {
         assert.equal(request.url.searchParams.get('format'), 'json');
@@ -309,10 +315,11 @@ test("an answer reads no rows; preview reads a dataset's rows once, when asked",
     assert.ok(preview?.phase === 'ready');
     assert.deepEqual(previewTable(preview.rows), {
         columns: [
-            { key: 'period', label: 'Period' },
+            { key: 'time_period', label: 'Time period' },
+            { key: 'stat_var', label: 'Stat var' },
             { key: 'value', label: 'Value' },
         ],
-        rows: [['2022', '1.5']],
+        rows: [['2022', 'Amount', '1.5']],
         more: false,
     });
     const versions = sent.filter(isVersionRequest);
@@ -344,12 +351,13 @@ test('a preview whose version is building waits the Retry-After, then follows th
         if (request.url.pathname === JOB) {
             reads += 1;
             return reads === 1
-                ? new Response(JSON.stringify({ id: 'job_1', status: 'running' }), {
+                ? new Response(JSON.stringify({ id: 'job_1', status: 'running', done: false }), {
                       headers: { 'content-type': 'application/json', 'retry-after': '0' },
                   })
                 : json({
                       id: 'job_1',
                       status: 'succeeded',
+                      done: true,
                       result: {
                           version: VERSION,
                           href: `/v2/datasets/${mapped}/versions/${VERSION}`,
@@ -409,7 +417,12 @@ test('a preview asked again while its job is pending joins the job and posts no 
                 failJobRead = false;
                 throw new TypeError('network down');
             }
-            return json({ id: 'job_1', status: 'succeeded', result: { version: VERSION } });
+            return json({
+                id: 'job_1',
+                status: 'succeeded',
+                done: true,
+                result: { version: VERSION },
+            });
         }
         const response = versionPath(request);
         assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
@@ -445,6 +458,7 @@ test('a preview whose job failed is asked of route 8 again', async () => {
             return json({
                 id: 'job_1',
                 status: 'failed',
+                done: true,
                 problem: { code: 'build_failed', action: 'retry', status: 500 },
             });
         }
@@ -513,7 +527,7 @@ test('a part action at an index leaves a preview in flight to finish', async () 
     await hook.settle();
     assert.equal(hook.result().previews[id]?.phase, 'loading');
 
-    version.release(json({ id: VERSION, dataset: id, files: {} }));
+    version.release(json({ id: VERSION, dataset: { id }, files: {} }));
     await hook.settle();
     assert.deepEqual(hook.result().previews[id], {
         phase: 'ready',
@@ -576,6 +590,7 @@ test('failureOf keeps the status and code of a refusal with no problem document'
     assert.deepEqual(failureOf(versionPathError), {
         kind: 'problem',
         problem: {
+            type: 'about:blank',
             code: 'file_pending',
             action: 'retry',
             status: 503,
@@ -587,7 +602,13 @@ test('failureOf keeps the status and code of a refusal with no problem document'
         failureOf(Object.assign(new Error('Gone.'), { status: 404, code: 'not_found' })),
         {
             kind: 'problem',
-            problem: { code: 'not_found', action: 'stop', status: 404, detail: 'Gone.' },
+            problem: {
+                type: 'about:blank',
+                code: 'not_found',
+                action: 'stop',
+                status: 404,
+                detail: 'Gone.',
+            },
             status: 404,
         },
     );
@@ -696,7 +717,7 @@ test('an edit route 5 refuses fails that part with the problem', async () => {
 
 test('options reads route 7 once per dataset, role and page, and only when asked', async () => {
     const page: OptionPage = {
-        items: [{ id: 'country/KEN', label: 'Kenya' }],
+        items: [{ kind: 'entity', id: 'country/KEN', label: 'Kenya' }],
         partial: false,
         next_page_token: 'p2',
     };
@@ -722,10 +743,10 @@ test('options reads route 7 once per dataset, role and page, and only when asked
     assert.deepEqual(
         sent.map((r) => `${r.url.pathname}${r.url.search}`),
         [
-            '/v2/datasets/spec_a/options?role=recipient',
-            '/v2/datasets/spec_a/options?role=recipient&page_token=p2',
-            '/v2/datasets/spec_a/options?role=provider',
-            '/v2/datasets/spec_b/options?role=recipient',
+            '/v2/datasets/spec_a/options?axis=recipient&page_size=500',
+            '/v2/datasets/spec_a/options?axis=recipient&page_size=500&page_token=p2',
+            '/v2/datasets/spec_a/options?axis=provider&page_size=500',
+            '/v2/datasets/spec_b/options?axis=recipient&page_size=500',
         ],
     );
 
@@ -791,7 +812,10 @@ test('options and its picker keep a page only while it is whole, and only for th
         json(
             cut
                 ? { items: [], partial: true }
-                : { items: [{ id: 'country/KEN', label: 'Kenya' }], partial: false },
+                : {
+                      items: [{ kind: 'entity', id: 'country/KEN', label: 'Kenya' }],
+                      partial: false,
+                  },
         ),
     );
     const hook = renderHook(() => {
@@ -840,13 +864,14 @@ const recipientToken = (aidPart.tokens ?? []).find((token) => pickerRole(token) 
 
 // Route 7 gives an unbound entity option its `add` edit; the picker posts it as given.
 const KENYA = {
+    kind: 'entity' as const,
     id: 'country/KEN',
     label: 'Kenya',
     coverage: { from: 1990, to: 2023 },
     rows: 34,
     add: { base: AID_DATASET, set: { roles: { recipient: ['country/KEN'] } } },
 };
-const UGANDA = { id: 'country/UGA', label: 'Uganda' };
+const UGANDA = { kind: 'entity' as const, id: 'country/UGA', label: 'Uganda' };
 
 /** Route 7 for every options read: page 1 then page 2 for `recipient`, one
  *  page for any other role; `fail` answers the next read 503. */
@@ -869,9 +894,12 @@ const scriptOptions = (extra: (request: Sent) => Response | null = () => null) =
             const page: OptionPage =
                 request.url.searchParams.get('page_token') === 'p2'
                     ? { items: [UGANDA], partial: false }
-                    : request.url.searchParams.get('role') === 'recipient'
+                    : request.url.searchParams.get('axis') === 'recipient'
                       ? {
-                            items: [{ id: 'country/GTM', label: 'Guatemala' }, KENYA],
+                            items: [
+                                { kind: 'entity', id: 'country/GTM', label: 'Guatemala' },
+                                KENYA,
+                            ],
                             partial: false,
                             next_page_token: 'p2',
                         }
@@ -960,9 +988,9 @@ test('a picker reads each role and page once, and More appends the next page', a
     await hook.settle();
 
     assert.deepEqual(reads(), [
-        `${base}?role=recipient`,
-        `${base}?role=recipient&page_token=p2`,
-        `${base}?role=place`,
+        `${base}?axis=recipient&page_size=500`,
+        `${base}?axis=recipient&page_size=500&page_token=p2`,
+        `${base}?axis=place&page_size=500`,
     ]);
     hook.unmount();
 });
@@ -970,12 +998,12 @@ test('a picker reads each role and page once, and More appends the next page', a
 test('readAll reads every page left, so a filter finds an option past the first', async () => {
     const pages: Record<string, OptionPage> = {
         '': {
-            items: [{ id: 'country/GTM', label: 'Guatemala' }, KENYA],
+            items: [{ kind: 'entity', id: 'country/GTM', label: 'Guatemala' }, KENYA],
             partial: false,
             next_page_token: 'p2',
         },
         p2: {
-            items: [{ id: 'country/TZA', label: 'Tanzania' }],
+            items: [{ kind: 'entity', id: 'country/TZA', label: 'Tanzania' }],
             partial: false,
             next_page_token: 'p3',
         },
@@ -1135,7 +1163,7 @@ test("a constraint slot's picker lists route 7's recorded codes and posts the pi
         sent.some(
             (r) =>
                 `${r.url.pathname}${r.url.search}` ===
-                `/v2/datasets/${part.dataset.id}/options?role=crsPurpose`,
+                `/v2/datasets/${part.dataset.id}/options?axis=crsPurpose&page_size=500`,
         ),
     );
 
@@ -1191,6 +1219,8 @@ test("a slot code's parent outside route 7's page is named by the part's own nam
         partLabels(part),
     );
 
+    const social = recordedOptions('healthPurpose').items[1];
+    assert.ok(social && isKnownOption(social) && social.kind === 'slot');
     assert.deepEqual(
         rows.map((row) => [
             row.label,
@@ -1199,11 +1229,7 @@ test("a slot code's parent outside route 7's page is named by the part's own nam
         ]),
         [
             ['general health', 'Within health', recordedExchanges.generalHealthStored!.body],
-            [
-                'social infrastructure and services',
-                null,
-                recordedOptions('healthPurpose').items[1]!.edit,
-            ],
+            ['social infrastructure and services', null, social.edit],
         ],
     );
 });
@@ -1234,12 +1260,13 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     const base = part.dataset.id;
     const unitEdit = (unit: Record<string, unknown>) => ({ base, set: { unit } });
 
-    // Route 7 role=currency: US dollars at current prices is the unit in
+    // Route 7 axis=currency: US dollars at current prices is the unit in
     // force, so it carries no edit; the quetzal is the recipient's currency.
     const currencies: OptionPage = {
         partial: false,
         items: [
             {
+                kind: 'currency',
                 id: 'USD',
                 label: 'US dollars',
                 current: { coverage: { from: 1990, to: 2024 }, active: true },
@@ -1252,6 +1279,7 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
                 },
             },
             {
+                kind: 'currency',
                 id: 'GTQ',
                 label: 'Guatemalan quetzales',
                 roles: ['recipient'],
@@ -1273,6 +1301,7 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     const years: OptionPage = {
         partial: false,
         items: [2015, 2016].map((year) => ({
+            kind: 'base_year' as const,
             id: String(year),
             label: String(year),
             active: year === 2016,
@@ -1286,7 +1315,7 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     const sent = scriptFetch((request) => {
         if (request.url.pathname.endsWith('/options')) {
             return json(
-                request.url.searchParams.get('role') === BASE_YEAR_ROLE ? years : currencies,
+                request.url.searchParams.get('axis') === BASE_YEAR_ROLE ? years : currencies,
             );
         }
         if (request.method === 'POST' && request.url.pathname === '/v2/datasets') {
@@ -1339,11 +1368,7 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     hook.result().years.load();
     await hook.settle();
     const yearItems = hook.result().years.items;
-    const yearRows = pickerOptions(
-        BASE_YEAR_ROLE,
-        yearItems,
-        yearItems.filter((item) => item.active).map((item) => item.id),
-    );
+    const yearRows = pickerOptions(BASE_YEAR_ROLE, yearItems, activeBaseYears(yearItems));
     assert.deepEqual(
         yearRows.map((row) => [row.label, row.current, row.action !== null]),
         [
@@ -1363,8 +1388,8 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
             .map((r) => `${r.method} ${r.url.pathname}${r.url.search}`)
             .filter((r) => r.includes('/options')),
         [
-            `GET /v2/datasets/${base}/options?role=currency`,
-            `GET /v2/datasets/${base}/options?role=base_year&currency=GTQ`,
+            `GET /v2/datasets/${base}/options?axis=currency&page_size=500`,
+            `GET /v2/datasets/${base}/options?axis=base_year&page_size=500&currency=GTQ`,
         ],
     );
     const posted = sent.filter((r) => r.method === 'POST' && r.url.pathname === '/v2/datasets');
