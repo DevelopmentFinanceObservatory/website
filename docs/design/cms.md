@@ -1,8 +1,8 @@
 # Editable site copy with Sanity
 
-Staff at ONE Data edit the site's text, links, and images in Sanity and see the change on the site without a developer and without a deploy. Developers own the pages and their layout, so an editor cannot add a page or add, remove, or reorder a section. The build covers the home page's hero and metadata, the About page, the AI policy, the Publications page, the Studio landing's introduction, example prompts, and guest limit message, the heading of `/data`, the sentence under it, and its title and description, the same for `/data/sources`, the Roadmap's heading, introduction, metadata, and request form, the Library's text, the header and footer menus, and the footer's statement and contact copy. It runs locally against the `development` dataset of ONE Data's Sanity project, and it is not deployed.
+Staff at ONE Data edit the site's text, links, and images in Sanity and see the change on the site without a developer and without a deploy. Developers own the pages and their layout, so an editor cannot add a page or add, remove, or reorder a section. The build covers the home page's hero and metadata, the About page, the AI policy, the Publications page and each publication, the tab title of `/studio` and its landing's introduction, example prompts, and guest limit message, the heading of `/data`, the sentence under it, its title and description, the searches suggested under its prompt and the home page's, and the labels of the figures beside both, the same heading and metadata for `/data/sources`, the Roadmap's heading, introduction, metadata, and request form, the Library's text, the header and footer menus, the footer's statement and contact copy, and the default title, description, and share image of a page that sets none of its own. It runs locally against the `development` dataset of ONE Data's Sanity project, and it is not deployed.
 
-This document opens with the design at a glance, the approach for the full build, and what ONE Data needs to provide. The choices and risks Ode settles itself follow them. The full build serves a copy held in memory, as the site serves the docs corpus, in place of the spike's webhook and Next's cache. [What the full build changes][] lists the difference.
+This document opens with the design at a glance, the approach for the full build, and what ONE Data needs to provide. The choices and risks Ode settles itself follow them. The full build serves a copy held in memory, as the site serves the docs corpus, in place of the spike's webhook and Next's cache. [What the full build changes][] lists the difference. `docs/editing.md` is the guide for editors, and `docs/development.md` ("The CMS") has the local setup.
 
 ## Contents
 
@@ -82,7 +82,7 @@ flowchart TB
 
 - **Copy goes live one document at a time.** Publishing `homePage` publishes that document and nothing else. There is no release step and no deploy, and nothing moves from `development` to `production`, since `development` holds test content for developers.
 - **Editors of one document share its draft.** Two editors in a document see each other's edits as they type, and Publish sends the whole draft, the other editor's unfinished edits included. `navigation` holds every menu, so two people changing menus at the same time share one draft.
-- **What can be edited is code.** A new field, module, or page type follows the site's own path from `dev` to `main`. Once a site reads a dataset, the reader treats a new field as optional until both datasets hold it, because the site refuses a document that lacks a required field. Before then every field the design needs is required, and step 2 of [Rollout and rollback][] names each document a dataset has to fill in.
+- **What can be edited is code.** A new field, module, or page type follows the site's own path from `dev` to `main`. Once a site reads a dataset, the reader treats a new field as optional until both datasets hold it, because the site refuses a document that lacks a required field. Before then every field the design needs is required, and step 2 of [Rollout and rollback][] checks each dataset and fills the fields its documents lack.
 - **Sanity's own bundling is left alone.** The Studio also offers releases, which publish the drafts of several documents together, and scheduled publishing. The design does not depend on either. A document published that way reaches the site at the next read, as any other does.
 
 ## Proposed approach
@@ -303,7 +303,7 @@ The code:
 
 The bounds follow from the two 60-second periods, one for the copy and one for the page. They were measured on the standalone server of a production build, on one machine, with `/` visited every 5 seconds and the headline published through Sanity's API. The dev deployment repeats them with Cloud Run's CPU throttled between requests ([Acceptance tests][]).
 
-- **A page that is visited.** A publish reaches an instance at its next read, and a prerendered page starts that read at its refresh. The refresh that starts the read renders from the copy as it was, since the read has not ended, so the page shows the publish at the refresh after it, a minute later. A publish shows within about two minutes, and three publishes at random moments showed on `/` after 95, 105, and 95 seconds.
+- **A page that is visited.** A publish reaches an instance at its next read, and a prerendered page starts that read at its refresh. The refresh that starts the read renders from the copy as it was, since the read has not ended, so the page shows the publish at the refresh after it, a minute later. A publish shows within about two minutes, and four publishes at random moments showed on `/` after 95, 105, 95, and 126 seconds.
 - **A page after a quiet spell.** The first request is served the page as it was, and starts both the read and the page's render, which uses the copy as it was. The new copy shows at the page's next refresh a minute later. After 3 minutes with no request, a publish showed on `/` 65 seconds after the first visit.
 - **A new instance.** `register()` reads Sanity before the first request, so a new instance renders from the current copy. The read at startup took 0.3 seconds, and the server answered 1.1 seconds after it started. A prerendered page serves the render from the build until that render is 60 seconds old by its file's time, then renders from the copy in memory, and the next visit gets that render. One whose read fails at startup serves its snapshot until a later read succeeds.
 - **Sanity unreachable.** A read that gets no answer gives up after its timeout, and pages answer as fast as before, in 9 to 74 milliseconds while Sanity was unreachable. A server started while Sanity was unreachable answered after 9.5 seconds, the 8 seconds of the startup read included, and served its snapshot. Once Sanity answers again, a publish made during the outage shows after the next read, which can come 60 seconds after the last failed one, and two refreshes of the page, so within about three minutes. One showed on `/` after 156 seconds.
@@ -355,7 +355,7 @@ One singleton per page, made of modules, and collections for repeated items.
 
 | Persona          | Sanity role   | Plan that has it | Tested                                                                                                                                       |
 | ---------------- | ------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Developer, Admin | Administrator | Free and Growth  | Created the project, the datasets, and the webhook, invited a member, and imported the seed.                                                 |
+| Developer, Admin | Administrator | Free and Growth  | Created the project and the datasets, invited a member, and imported the seed.                                                               |
 | Editor           | Editor        | Growth           | Edited and published text, labels, links, and the contact address. Refused (401) the project's tokens, webhooks, CORS origins, and datasets. |
 
 Each Administrator and Editor is a seat, and a Viewer is free.
@@ -394,7 +394,7 @@ These steps run once for each environment, before the CMS merges into that envir
 8. **The Studio.** An Administrator makes the environment's first Studio deploy by hand, from `cms/` of the branch that brings the CMS, running `pnpm exec sanity deploy` with `SANITY_STUDIO_PROJECT_ID` and `SANITY_STUDIO_DATASET` set for the environment. It asks for a hostname and prints an app id. The app id goes in the variable `SANITY_STUDIO_APP_ID` of the GitHub environment, and a token with the Deploy Studio role in its secret `SANITY_AUTH_TOKEN` (`deploy/README.md`). From then on each deploy of the environment ends with a `studio` job that deploys its Studio (`build-migrate-deploy.yml`), and that job fails without either value, after the site has deployed. Sanity allows the Studio's own address, and `scripts/sanity-cors.sh <project id>` adds `http://localhost:3333` for local work. For preview, the variable `SANITY_STUDIO_PREVIEW_URL` of the GitHub environment holds the address of the environment's site, and the next deploy builds the Studio with the Presentation tool.
 9. **The prototypes app.** `prototypes/app/layout.tsx` on the `prototypes` branch renders `Header` and `Footer` without the copy they take, so its build fails once `dev` with the CMS merges into it. It passes them the copy before that merge.
 10. **Merge and check.** After the deploy, the build log shows `cms: wrote .cms-snapshot/copy.ndjson from the <dataset> dataset`, and `/api/cms/copy` answers 200 with `"source":"sanity"` and an empty `refused`. Run the [Acceptance tests][] on the dev site, and the first two on production.
-11. **Editors.** Invite the editors with the Editor role and give them the production Studio's address. The project moves to Growth before its trial ends ([Requests to ONE Data][] 1).
+11. **Editors.** Invite the editors with the Editor role and give them the production Studio's address and `docs/editing.md`. The project moves to Growth before its trial ends ([Requests to ONE Data][] 1).
 
 A schema change merges on the site first, with the new field optional in the reader, and the Studio of that environment is deployed after it. A new document is imported into both datasets from the copy file with `sanity dataset import --missing` before the change that reads it merges, since a build fails on a missing document. The import brings the publications without their covers, which an editor uploads from `cms/seed/`, since the Studio holds back any other edit to a publication without one. `sanity deploy` asks for a hostname on a Studio's first deploy and prints an app id. `cms/sanity.cli.ts` reads it from `SANITY_STUDIO_APP_ID` as `deployment.appId`, so each Studio's later deploys name their own. CI's `cms` job typechecks the Studio, validates its schema, and builds it, as `just cms` does, and each deploy of an environment deploys its Studio after the site.
 
@@ -402,7 +402,7 @@ Rolling back a release is redeploying the previous Cloud Run revision, which ser
 
 ### Test plan
 
-The build passes `just check`, which runs the tests in `src/lib/cms/test`, and was checked by hand in the Studio as an Editor and on a production build. The full build is checked as follows.
+The build passes `just check`, which runs the tests in `src/lib/cms/test` and `cms/scripts/test`, and was checked by hand in the Studio as an Editor and on a production build. The full build is checked as follows.
 
 - **Unit tests.** Each reader refuses a document with a missing, malformed, or over-limit field and with an address that is not allowed, and passes a whole one. The copy in memory starts from the snapshot, takes a document that passes, keeps the last version of one that is refused, keeps the last copy after a failed or timed-out read, shares one read among the requests that find it due, and logs a refusal again at each read.
 - **The build.** `pnpm build` with the copy file, with a dataset, with a dataset that refuses a document (fails), and with no answer from Sanity (fails).
@@ -445,24 +445,7 @@ curl -sI -H 'RSC: 1' 'https://<host>/about?_rsc=1' | grep -i cf-cache-status
 
 ### Run it locally
 
-These steps run the Studio and the site with the CMS on.
-
-```sh
-# The Studio
-cd cms
-cp .env.example .env        # set SANITY_STUDIO_PROJECT_ID and SANITY_STUDIO_DATASET
-pnpm install
-pnpm exec sanity login
-pnpm dev                    # http://localhost:3333
-
-# Seed an empty dataset with the copy file
-pnpm exec sanity dataset import ../src/lib/cms/test/fixtures/copy.ndjson --dataset development --missing
-
-# The site, from the repository root
-SANITY_PROJECT_ID=<id> SANITY_DATASET=development just dev
-```
-
-What can be checked on one machine:
+`docs/development.md` ("The CMS") has the steps that run the Studio and the site with the CMS on. What can be checked on one machine:
 
 - `node --test src/lib/cms/test/*.test.ts` covers the readers' refusals, the copy file, and the copy in memory: the 60-second interval, one read shared by the requests that find it due, the timeout, a failed read, a refused document, and the status route's answers.
 - `node scripts/cms-copy.ts <id> development` writes the copy file from the dataset and stops on a document that fails its reader.
