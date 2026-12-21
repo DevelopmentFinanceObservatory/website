@@ -19,6 +19,7 @@ import styles from '../cards/ChartCard.module.scss';
 import { formatAxis } from '@/lib/chat/widgets';
 import { GUTTER_SHARE, LABEL_LINE_HEIGHT, labelFontSize, wrapLabel } from '@/lib/studio/chartFit';
 import { largestFirst, nearestPoint, separatingAxis } from '@/lib/studio/chartHover';
+import { fullHeightAxis, heldResize } from '@/lib/studio/chartLayout';
 import {
     tooltipUnit,
     tooltipValue,
@@ -107,13 +108,12 @@ const layoutReport: Plugin<'bar' | 'line', { onLayout?: (chart: ChartJS) => void
     afterLayout: (chart, _args, options) => options.onLayout?.(chart),
 };
 
-ChartJS.register(layoutReport);
+ChartJS.register(layoutReport, heldResize);
 
 // What a ranking's plot needs besides its rows, read off a finished layout
-// at `width`. `settled` is false while the plot is too short for Chart.js
-// to give the value axis its full height, which makes the band a low
-// reading. `wrapped` is whether any category name runs to two lines.
-export type RowsLayout = { width: number; band: number; settled: boolean; wrapped: boolean };
+// at `width`. The band is the same whatever height the plot has
+// (fullHeightAxis). `wrapped` is whether any category name runs to two lines.
+export type RowsLayout = { width: number; band: number; wrapped: boolean };
 
 // The bars' checkered weave — the same pattern the SCSS mixin paints on the
 // legend swatches, tiled from 3px squares of the series pair (scaled with
@@ -561,7 +561,6 @@ export const buildChartOptions = (
         onLayout({
             width: chart.width,
             band: axis.height + rowsInset(chart),
-            settled: axis.height < axis.maxHeight,
             wrapped: (chart.data.labels ?? []).some((label) =>
                 Array.isArray(gutterLabel(chart, String(label))),
             ),
@@ -599,6 +598,7 @@ export const buildChartOptions = (
             },
         },
         [horizontal ? 'x' : 'y']: {
+            ...(rows && fullHeightAxis),
             beginAtZero: true,
             // Chart.js's own tick mark and title padding, scaled like
             // the rest. The axis is part of a ranking card's height.
