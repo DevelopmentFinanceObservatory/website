@@ -1,9 +1,24 @@
 // Relative .ts imports, so the node test runner loads this module as it is.
 import type { Glide } from './board.ts';
+import type { Rect } from './layout.ts';
 
 /** The view move an outline made: the scroll it left, the columns the rows
  *  wrapped at, when it went, and the glide that carried it. */
 type Move = { from: number; cols: number; at: number; glide: Glide };
+
+type Outline = Pick<Rect, 'col' | 'row'> & { turn: number; expected: boolean; leaving: boolean };
+
+/** Whether a placeholder of the batch `fresh` stands at the corner the outline
+ *  of its turn's expected card is leaving. */
+export const takesOutline = (fresh: readonly Outline[], ghosts: readonly Outline[]): boolean =>
+    ghosts.some(
+        (old) =>
+            old.leaving &&
+            old.expected &&
+            fresh.some(
+                ({ turn, col, row }) => turn === old.turn && col === old.col && row === old.row,
+            ),
+    );
 
 /**
  * What the outline of a turn's expected card did to the view, until a batch
@@ -46,7 +61,8 @@ export const createOutlineView = () => {
             }
         },
         /** A batch of turn `turn` came. Whether the view went to the outline
-         *  it replaces, which leaves the view where it is. */
+         *  it replaces, which leaves the view where it is while the batch
+         *  stands at the outline's corner (takesOutline). */
         replaced: (turn: number, board: unknown): boolean => {
             const move = take(turn, board)?.move;
 

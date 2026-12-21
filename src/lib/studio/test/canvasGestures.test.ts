@@ -16,6 +16,7 @@ import { build } from 'esbuild';
 import type { useCardDrag as UseCardDrag } from '../../../components/organisms/Studio/canvas/useCardDrag.ts';
 import type { useCardResize as UseCardResize } from '../../../components/organisms/Studio/canvas/useCardResize.ts';
 import {
+    type Column,
     fit,
     rectsOf,
     remove,
@@ -195,6 +196,87 @@ test('a resize on a view narrower than the card minimum keeps the drawn width an
         { w: cols, h: 23 },
     );
     hook.unmount();
+});
+
+test("a card that fills a phone's column has no grip, and every other card has one", () => {
+    const state = rowsFromOrder(['k', 'c'], [[['k'], ['c']]], {
+        k: { w: 14, h: 8 },
+        c: { w: 22, h: 20 },
+    });
+    const grips = (column?: Column) => {
+        const hook = renderHook(() =>
+            useCardResize({
+                boardRef: noBoard,
+                CELL,
+                f: 1,
+                rows: state,
+                cols: 22,
+                update: () => undefined,
+                height: 40,
+                column,
+            }),
+        );
+        const { canResize } = hook.result();
+
+        hook.unmount();
+
+        return ['k', 'c'].filter(canResize);
+    };
+
+    assert.deepEqual(
+        grips((id) => id === 'k'),
+        ['c'],
+    );
+    assert.deepEqual(grips(), ['k', 'c']);
+});
+
+test('a resize ends when its grip leaves the page, as a phone turned or the card removed takes it', async () => {
+    const turned: Column = (id) => id === 'k';
+
+    for (const gone of ['turned', 'removed']) {
+        let column: Column = false;
+        let state = rowsFromOrder(['k'], [[['k']]], { k: { w: 14, h: 8 } });
+        const hook = renderHook(() =>
+            useCardResize({
+                boardRef: noBoard,
+                CELL,
+                f: 1,
+                rows: state,
+                cols: 46,
+                update: (change) => {
+                    state = change(state);
+                },
+                height: 40,
+                column,
+            }),
+        );
+        const card = {
+            widget: { kind: 'key_number', id: 'k', label: 'Aid', value: '1' } as const,
+            view: null,
+            widthOnly: false,
+            noted: false,
+        };
+
+        hook.result().startResize('k', card)(asPress(pointer(100, 100)));
+        await hook.settle(2);
+        assert.equal(hook.result().floor, 40, gone);
+
+        if (gone === 'turned') column = turned;
+        else state = remove(state, 'k');
+
+        hook.rerender();
+        await hook.settle(2);
+        assert.equal(hook.result().floor, null, gone);
+
+        // A late move changes no width, and no frame is asked for again.
+        const left = state;
+
+        hook.result().moveResize(asPress(pointer(160, 100)));
+        frames(1);
+        assert.equal(queued.length, 0, gone);
+        assert.equal(state, left, gone);
+        hook.unmount();
+    }
 });
 
 test('a held card aims afresh when the rows change under it', async () => {

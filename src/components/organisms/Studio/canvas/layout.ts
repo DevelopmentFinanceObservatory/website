@@ -4,14 +4,26 @@ import {
     type ChartWidget,
     tableFromChart,
     type TableWidget,
+    type TextWidget,
     type Widget,
 } from '../../../../lib/chat/widgets.ts';
 import { estimatedRows, FITTED_ROWS_MAX } from '../../../../lib/studio/chartFit.ts';
+import { keyNumberFace } from '../../../../lib/studio/statFace.ts';
 import {
+    contentRows,
+    KEY_NUMBER_ONE_LINE_W,
+    keyNumberRows,
+} from '../../../../lib/studio/statFit.ts';
+import {
+    CARD_INSET,
+    CELL_PX,
+    headPx,
     TABLE_WIDTH_DEFAULT,
+    type TableDisplay,
     tableDisplay,
     tableRows,
     tableWidthCells,
+    wrappedLines,
 } from '../../../../lib/studio/tableFit.ts';
 
 /**
@@ -35,18 +47,18 @@ const TABLE_ROWS_MIN = tableRows({
     widthCells: TABLE_WIDTH_DEFAULT,
 });
 
-// Card footprints in cells: cards SPAWN at the default size, and the corner
-// grip takes every width between min and max of the widget's kind. widthRange
-// gives the width a card may take in its current view.
+// Card footprints in cells: the corner grip takes every width between min and
+// max of the widget's kind, and widthRange gives the width a card may take in
+// its current view. A fresh card takes the size spawnSpan gives it, which
+// starts charts and notes at their default width.
 //
 // Every card reports the rows its content needs and the heights it can take
 // (its FitReport's `flex`), and its grip moves within those. A stat card's
 // grip reaches `key_number.h`, or its need when that is taller. A chart's own
 // band (chartFit's flexRows) bounds its height, so `chart.h` sets no bound.
-// `table.h` is the floor of a table view, the smallest table card (TABLE_ROWS_MIN). A fresh
-// chart or table takes the height its content is estimated to need
-// (spawnSpan); their default h serves cards placed without that estimate,
-// such as the showcase.
+// `table.h` is the floor of a table view, the smallest table card (TABLE_ROWS_MIN).
+// The default heights serve cards placed without spawnSpan's estimate, such as
+// the showcase, and an empty table.
 //
 // A stat card's height is its content's, measured by KeyNumberCard: 32 of
 // padding, the title, the 20 gap under it, the number at about 27, 6, the
@@ -61,13 +73,13 @@ const TABLE_ROWS_MIN = tableRows({
 // source name wraps across the foot with the Built with mark on a line of
 // its own (CardChrome.module.scss). From KEY_NUMBER_ONE_LINE_W the mark
 // sits beside the source.
-// At the default 20 cells (400 px) the longest source name we carry ("World
-// Bank International Debt Statistics (IDS)") fits on one line beside the
-// mark, and a title up to rem(280), about 38 characters at 14 px / 500,
-// stays on one line (.cardStat .cardTitle). With a one-line caption the card
-// comes to eight rows, and each further title line adds most of a row. A
-// placeholder holds the rows statFit.ts's keyNumberRows estimates from the
-// announced title, by the same arithmetic and rounding.
+// At 20 cells (400 px), the showcase's width, the longest source name we
+// carry ("World Bank International Debt Statistics (IDS)") fits on one line
+// beside the mark, and a title up to rem(280), about 38 characters at
+// 14 px / 500, stays on one line (.cardStat .cardTitle). With a one-line
+// caption the card comes to eight rows, and each further title line adds most
+// of a row. On the canvas a key number starts at the width spawnSpan gives it, and
+// its placeholder at the width keyNumberSpan gives its title.
 export const SPAN_DEFAULT: Record<Widget['kind'], { w: number; h: number }> = {
     key_number: { w: 20, h: 9 },
     chart: { w: 22, h: 14 },
@@ -89,12 +101,10 @@ export const SPAN_MAX: Record<Widget['kind'], { w: number; h: number }> = {
     text: { w: 24, h: FITTED_ROWS_MAX },
 };
 
-// The width from which a key number's Built with mark sits beside its
-// source. Tidy narrows a key number no further than this of its own accord
-// (tidyFloor), so only the reader's grip puts it in the wrapping form. The
-// stylesheet states the same width as $stat-narrow-below in
-// CardChrome.module.scss. A change to one changes the other.
-export const KEY_NUMBER_ONE_LINE_W = 18;
+// The width a key number starts at, so that three and their gaps fit on a
+// 46-cell line. One whose text wraps much more there starts at
+// KEY_NUMBER_ONE_LINE_W (keyNumberWidth).
+export const KEY_NUMBER_START_W = 14;
 
 // Rows of empty space a table or a note may carry at its foot over what its
 // content needs, so the bottoms of a row can line up.
@@ -250,43 +260,158 @@ export const heightRange = (
     max: FITTED_ROWS_MAX,
 });
 
-// The footprint a fresh card spawns at, estimated from its content so the
-// measured fit that follows moves it by a cell or two at most. A chart view
-// takes the height its shape needs at the default width. A table view takes
-// the width its columns need, from the default width to the table's widest,
-// and the height its rows need at that width; an empty table keeps the
-// default.
-export const spawnSpan = (
+// The width a key number starts at, given the rows it takes at each width. It is
+// the wider one when the card would stand more than a row taller at the narrow
+// one.
+const keyNumberWidth = (rowsAt: (w: number) => number): number =>
+    rowsAt(KEY_NUMBER_START_W) > rowsAt(KEY_NUMBER_ONE_LINE_W) + 1
+        ? KEY_NUMBER_ONE_LINE_W
+        : KEY_NUMBER_START_W;
+
+// The footprint a key number titled `title` starts at, with one line each of
+// caption and source. Its placeholder holds it. The card starts at the width its
+// own caption and source call for (spawnSpan), and a card that takes a
+// placeholder's place keeps the placeholder's width.
+export const keyNumberSpan = (title: string): { w: number; h: number } => {
+    const rowsAt = (widthCells: number) => keyNumberRows({ title, widthCells });
+    const w = keyNumberWidth(rowsAt);
+
+    return { w, h: rowsAt(w) };
+};
+
+// A note's body: 12 px at line height 1.2, no wider than 243 px, 16 px under
+// the title (.textInner and .textBody in Card.module.scss).
+const NOTE_TYPE = 12;
+const NOTE_LINE = NOTE_TYPE * 1.2;
+const NOTE_BODY_MAX = 243;
+const NOTE_GAP = 16;
+
+const noteRows = ({ title, body }: TextWidget, w: number): number => {
+    const inner = w * CELL_PX - CARD_INSET;
+    const lines = body
+        .split('\n')
+        .map((line) =>
+            wrappedLines(line, Math.min(NOTE_BODY_MAX, inner), 300, NOTE_TYPE, 'anywhere'),
+        )
+        .reduce((sum, count) => sum + Math.max(1, count), 0);
+
+    return contentRows(CARD_INSET + headPx(title, inner) + NOTE_GAP + lines * NOTE_LINE, CELL_PX);
+};
+
+// A table's display table, built once per widget, since Tidy asks for a
+// table's height at many widths.
+const tableDisplays = new WeakMap<TableWidget, TableDisplay>();
+
+const displayOf = (table: TableWidget): TableDisplay => {
+    let display = tableDisplays.get(table);
+
+    if (!display) {
+        display = tableDisplay(table);
+        tableDisplays.set(table, display);
+    }
+
+    return display;
+};
+
+// The height in cells a card is estimated to need at `w` cells wide, from its
+// content alone, ignoring its measured height and any shape the reader gave
+// it. An empty table keeps the default height.
+export const estimatedHeight = (
     widget: Widget,
     { view, chartSource }: ResolvedView,
-): { w: number; h: number } => {
-    const span = SPAN_DEFAULT[widget.kind];
-    const { min, max } = heightRange(widget, view);
-
-    if (widget.kind === 'key_number' || widget.kind === 'text') {
-        return span;
+    w: number,
+): number => {
+    if (widget.kind === 'key_number') {
+        return keyNumberRows({
+            title: widget.label,
+            widthCells: w,
+            caption: keyNumberFace(widget).caption,
+            info: widget.info,
+        });
     }
+
+    if (widget.kind === 'text') {
+        return noteRows(widget, w);
+    }
+
+    const { min, max } = heightRange(widget, view);
 
     if (effectiveKind(widget, view ?? undefined) === 'table') {
         const table = tableOf(widget);
 
-        if (table.columns.length === 0 || table.rows.length === 0) {
-            return SPAN_DEFAULT.table;
-        }
-
-        const display = tableDisplay(table);
-        const w = clamp(tableWidthCells(display), SPAN_DEFAULT.table.w, SPAN_MAX.table.w);
-
-        return { w, h: clamp(tableRows({ widget: table, widthCells: w, display }), min, max) };
+        return table.columns.length === 0 || table.rows.length === 0
+            ? SPAN_DEFAULT.table.h
+            : clamp(
+                  tableRows({ widget: table, widthCells: w, display: displayOf(table) }),
+                  min,
+                  max,
+              );
     }
 
-    if (!chartSource) {
-        return span;
+    return chartSource
+        ? clamp(estimatedRows(chartSource, view === 'chart-line', w), min, max)
+        : SPAN_DEFAULT[widget.kind].h;
+};
+
+// The footprint a fresh card spawns at, estimated from its content so the
+// measured fit that follows moves it by a cell or two at most. A key number
+// takes keyNumberWidth's width. A table view takes the width its columns need,
+// from the default width to the table's widest, and an empty table the
+// default. Every other card takes its kind's default width, or the least its
+// view reads at when that is more (widthRange).
+export const spawnSpan = (widget: Widget, resolved: ResolvedView): { w: number; h: number } => {
+    let { w } =
+        widget.kind === 'key_number'
+            ? { w: keyNumberWidth((at) => estimatedHeight(widget, resolved, at)) }
+            : SPAN_DEFAULT[widget.kind];
+
+    if (
+        (widget.kind === 'chart' || widget.kind === 'table') &&
+        effectiveKind(widget, resolved.view ?? undefined) === 'table'
+    ) {
+        const table = tableOf(widget);
+
+        w =
+            table.columns.length === 0 || table.rows.length === 0
+                ? SPAN_DEFAULT.table.w
+                : clamp(tableWidthCells(displayOf(table)), SPAN_DEFAULT.table.w, SPAN_MAX.table.w);
     }
+
+    const { min, max } = widthRange(widget, resolved.view);
+
+    w = clamp(w, min, max);
+
+    return { w, h: estimatedHeight(widget, resolved, w) };
+};
+
+// The widest a card grows to close its line as it arrives, unless it starts
+// wider.
+const ARRIVAL_MAX_W = { small: 18, large: 30 };
+
+// The share of its start width a card keeps when a line is short of room: a
+// chart or table as it arrives, and any card under Tidy.
+export const LEAST_WIDTH_SHARE = 0.85;
+
+// A key number or a note.
+export const isSmallKind = (kind: Widget['kind']) => kind === 'key_number' || kind === 'text';
+
+// The widths an arriving card of `kind` starting at `start` may take. A key
+// number and a note take no less than KEY_NUMBER_START_W, so a key number that
+// starts wider still keeps the width of a placeholder at the narrow one.
+export const arrivalWidths = (
+    kind: Widget['kind'],
+    start: number,
+    range: { min: number; max: number } = { min: SPAN_MIN[kind].w, max: SPAN_MAX[kind].w },
+): { start: number; min: number; max: number } => {
+    const small = isSmallKind(kind);
+    const widest = small ? ARRIVAL_MAX_W.small : ARRIVAL_MAX_W.large;
 
     return {
-        w: span.w,
-        h: clamp(estimatedRows(chartSource, view === 'chart-line', span.w), min, max),
+        start,
+        min: small
+            ? Math.min(start, KEY_NUMBER_START_W)
+            : Math.min(start, Math.max(Math.ceil(LEAST_WIDTH_SHARE * start), range.min)),
+        max: Math.max(start, Math.min(widest, range.max)),
     };
 };
 
@@ -316,13 +441,12 @@ export const widthRange = (widget: Widget, view: CardView | null): { min: number
     return { min: SPAN_MIN[kind].w, max };
 };
 
-// The narrowest width Tidy may squeeze a card to: its minimum, and for a key
-// number KEY_NUMBER_ONE_LINE_W. Tidy keeps a card the reader made narrower
-// at its own width (rowsTidy's squeezeFloor).
+// The narrowest width Tidy gives a card: its minimum, and for a key number no
+// less than KEY_NUMBER_START_W.
 export const tidyFloor = (widget: Widget, view: CardView | null): number => {
     const { min } = widthRange(widget, view);
 
-    return widget.kind === 'key_number' ? Math.max(min, KEY_NUMBER_ONE_LINE_W) : min;
+    return widget.kind === 'key_number' ? Math.max(min, KEY_NUMBER_START_W) : min;
 };
 
 // Whether the card draws as a sparkline at `w` cells, which a one-series line

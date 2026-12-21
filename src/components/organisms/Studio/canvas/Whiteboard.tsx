@@ -14,7 +14,16 @@ import { createPortal } from 'react-dom';
 
 import BeaconLayer from './BeaconLayer';
 import { computeBeacons } from './beacons';
-import { arrivalBlock, BLOCK_INSET, questionTurn, replyBlockTop, revealOffset } from './blocks';
+import {
+    arrivalBlock,
+    type Block,
+    BLOCK_INSET,
+    blockOf,
+    outlinedTurn,
+    questionTurn,
+    replyBlock,
+    revealOffset,
+} from './blocks';
 import { restingTop, scrollerOf, scrollView } from './board';
 import { DRAG_THRESHOLD, selectionAfter, type SelectTarget, selectTarget } from './cardPress';
 import CardBody from './cards/CardBody';
@@ -29,7 +38,7 @@ import {
     type Rect,
     resolveCardView,
 } from './layout';
-import { createOutlineView } from './outlineView';
+import { createOutlineView, takesOutline } from './outlineView';
 import ReadableImage, { type ReadableImageRequest } from './ReadableImage';
 import { moveTo, rectsOf, step } from './rows';
 import { useArrivals } from './useArrivals';
@@ -106,15 +115,16 @@ export type PromptCanvas = {
     onViewPlan: (id: string) => void;
     // The page turn of the question being answered, or null while none is.
     // When a turn ends, the view brings the highest row its cards landed in
-    // to one cell under the top. One turn can follow another with no idle
+    // to one cell under the top, or moves the least that shows them when that
+    // row holds another question's card. One turn can follow another with no idle
     // render between (a queued question), so turns are told apart by number.
     answering: number | null;
     // The cards the running turn has announced (comingGhosts.ts). Each
     // stands in the rows as a dashed outline until its card takes its place.
     coming: readonly Coming[];
     // The card each question was asked about, by turn. It is the card selected
-    // when the question was sent. A turn with nothing on the board starts its
-    // first row after that card's row, and the view keeps that card in sight.
+    // when the question was sent. A turn with nothing on the board goes to
+    // that card's row, and the view keeps that card in sight.
     anchors: Readonly<Record<number, string>>;
 };
 
@@ -305,6 +315,7 @@ const Whiteboard = ({
         redrawn,
         rows,
         height,
+        drawnColumn,
         canUndo,
         fitCard,
         update,
@@ -363,7 +374,7 @@ const Whiteboard = ({
         update,
         raise,
         widgetIds,
-        column,
+        column: drawnColumn,
     });
     const pan = usePan(boardRef, column);
     const reduceMotion = usePrefersReducedMotion();
@@ -387,9 +398,9 @@ const Whiteboard = ({
     const preview = useMemo(
         () =>
             dragId && dropTarget && viewCols
-                ? rectsOf(moveTo(rows, dragId, dropTarget), viewCols, { column })
+                ? rectsOf(moveTo(rows, dragId, dropTarget), viewCols, { column: drawnColumn })
                 : null,
-        [rows, dragId, dropTarget, viewCols, column],
+        [rows, dragId, dropTarget, viewCols, drawnColumn],
     );
     const marker = drag && preview ? preview.rects[drag.id] : undefined;
 
@@ -475,13 +486,14 @@ const Whiteboard = ({
         cols: viewCols,
         update,
         height,
+        column: drawnColumn,
     });
 
     // The scroll that shows a card whole above the prompt, or its top, one
     // cell in, when it is taller than the room. Null when it shows already.
     // `top` overrides the scroll.
     const revealRect = (
-        rect: Rect,
+        rect: Pick<Rect, 'row' | 'h'>,
         scroller: HTMLElement,
         top?: number,
     ): ScrollToOptions | null => {
@@ -504,10 +516,14 @@ const Whiteboard = ({
 
         return { top: next, behavior: scrollBehavior() };
     };
+    // The least scroll that shows an answer beside another question's card, or
+    // its top when it is taller than the room. Null when it shows already.
+    const revealBlock = ({ top, bottom }: Block, scroller: HTMLElement) =>
+        revealRect({ row: top, h: bottom - top }, scroller);
     // The scroll that brings row `row` of the rows to one cell under the top.
     const rowToTop = (row: number) => Math.max(0, origin.y + (row - BLOCK_INSET) * CELL);
     // Whether the card turn `turn` was asked about stands on the board, its
-    // replacement included. That turn's answer starts in the row after it.
+    // replacement included. That turn's answer goes beside it or under its row.
     const anchored = (turn: number | null) => {
         const anchor = turn === null ? undefined : anchors?.[turn];
 
@@ -530,9 +546,10 @@ const Whiteboard = ({
         busy: () => dragging.isDragging() || pan.isPanning(),
         quiet: (id) => claimed.has(id),
         // Under Prompt a new answer's first row comes to one cell under the
-        // top. A card joining rows on show, its turn's placeholders among
-        // them, and an answer beside the card it was asked about are revealed
-        // just clear of the prompt, so that card stays in view. A card that
+        // top, or moves the least when that row holds another question's card
+        // (revealBlock). A card joining rows on show, its turn's placeholders among
+        // them, and an answer in the row of the card it was asked about are
+        // revealed just clear of the prompt, so that card stays in view. A card that
         // redrew another in its place, naming a placeholder the view went
         // to, is revealed the same way.
         placeView: prompt
@@ -545,12 +562,17 @@ const Whiteboard = ({
 
                   const block = arrivalBlock(shown, slots, fresh);
                   const turn = questionTurn(shown.widget);
-                  const isNew =
-                      block.isNew &&
-                      !ghosts.some((ghost) => ghost.turn === turn) &&
-                      !anchored(turn);
+                  const isNew = block.isNew && !outlinedTurn(turn, ghosts);
 
-                  return revealRect(shown, scroller, isNew ? rowToTop(block.top) : undefined);
+                  if (isNew && block.shares) {
+                      return revealBlock(block, scroller);
+                  }
+
+                  return revealRect(
+                      shown,
+                      scroller,
+                      isNew && !anchored(turn) ? rowToTop(block.top) : undefined,
+                  );
               }
             : undefined,
     });
@@ -582,9 +604,14 @@ const Whiteboard = ({
 
     const [outlineView] = useState(createOutlineView);
 
+    // Whether turn `turn` has a card on the board.
+    const landed = (turn: number) =>
+        Object.values(slots).some((slot) => !slot.leaving && questionTurn(slot.widget) === turn);
+
     // A batch of placeholders brings the view to the first of them once, as
     // a new answer's first card does, unless the reader has used the canvas
-    // since the question went. The cards that take their places move nothing.
+    // since the question went. A card that lands at its placeholder's corner
+    // moves nothing.
     const showGhosts = useEffectEvent((fresh: readonly GhostSlot[]) => {
         const scroller = scrollerOf(boardRef);
         const first = fresh.toSorted((a, b) => a.row - b.row || a.col - b.col)[0];
@@ -601,18 +628,23 @@ const Whiteboard = ({
         }
 
         const batch = new Set(fresh.map((ghost) => ghost.key));
-        const onShow =
-            Object.values(slots).some(
-                (slot) => !slot.leaving && questionTurn(slot.widget) === first.turn,
-            ) ||
+        const joins =
+            landed(first.turn) ||
             ghosts.some(
                 (ghost) => !ghost.expected && ghost.turn === first.turn && !batch.has(ghost.key),
-            ) ||
-            anchored(first.turn);
-        const top = Math.min(
-            ...fresh.filter((ghost) => ghost.turn === first.turn).map((ghost) => ghost.row),
+            );
+        const block = blockOf(
+            fresh.filter((ghost) => ghost.turn === first.turn),
+            Object.values(slots).filter((slot) => !slot.leaving),
         );
-        const target = revealRect(first, scroller, onShow ? undefined : rowToTop(top));
+        const target =
+            !joins && block.shares
+                ? revealBlock(block, scroller)
+                : revealRect(
+                      first,
+                      scroller,
+                      joins || anchored(first.turn) ? undefined : rowToTop(block.top),
+                  );
 
         if (target) {
             // Where the view was heading, when the outline cuts a glide short.
@@ -624,10 +656,6 @@ const Whiteboard = ({
             }
         }
     });
-
-    // Whether turn `turn` has a card on the board.
-    const landed = (turn: number) =>
-        Object.values(slots).some((slot) => !slot.leaving && questionTurn(slot.widget) === turn);
 
     // An expected card's outline whose turn ends or pauses with no card gives
     // back the view it took. It waits for the turn's end because a created
@@ -648,8 +676,8 @@ const Whiteboard = ({
         }
     });
 
-    // A batch of placeholders moves the view, except one that takes the place
-    // of an outline the view went to.
+    // A batch of placeholders moves the view, except one that stands at
+    // the corner of an outline the view went to.
     const followGhosts = useEffectEvent((fresh: readonly GhostSlot[]) => {
         const [first] = fresh;
 
@@ -658,6 +686,7 @@ const Whiteboard = ({
         } else if (
             first &&
             outlineView.replaced(first.turn, initialLayout) &&
+            takesOutline(fresh, ghosts) &&
             !landed(first.turn)
         ) {
             return;
@@ -784,7 +813,23 @@ const Whiteboard = ({
             return;
         }
 
-        // An answer beside the card it was asked about shows its first card
+        const block = replyBlock(slots, before);
+
+        if (!block) {
+            return;
+        }
+
+        if (block.shares) {
+            const target = revealBlock(block, scroller);
+
+            if (target) {
+                scrollView(scroller, target);
+            }
+
+            return;
+        }
+
+        // An answer under the card it was asked about shows its first card
         // clear of the prompt, which keeps the card asked about in view.
         const beside = Object.entries(slots)
             .filter(
@@ -804,14 +849,8 @@ const Whiteboard = ({
             return;
         }
 
-        const top = replyBlockTop(slots, before);
-
-        if (top === null) {
-            return;
-        }
-
         pan.stopGlide();
-        scrollView(scroller, { top: rowToTop(top), behavior: scrollBehavior() });
+        scrollView(scroller, { top: rowToTop(block.top), behavior: scrollBehavior() });
     });
 
     // Each change of the turn being answered closes the turn that ended and
@@ -1408,29 +1447,31 @@ const Whiteboard = ({
                                     onClick={() => onSelect(selected ? null : widget.id)}
                                 />
                             )}
-                            {!isLeaving && (!readOnly || resizable) && (
-                                <span
-                                    className={classNames(
-                                        styles.resizeGrip,
-                                        widthOnly && styles.resizeGripWidth,
-                                    )}
-                                    data-nowave=""
-                                    data-no-drag=""
-                                    onPointerDown={resizing.startResize(widget.id, {
-                                        widget,
-                                        view: cardView,
-                                        widthOnly,
-                                        noted,
-                                    })}
-                                    onPointerMove={resizing.moveResize}
-                                    onPointerUp={resizing.endResize}
-                                    onPointerCancel={resizing.endResize}
-                                >
-                                    <svg viewBox="0 0 10 10" aria-hidden="true">
-                                        <path d="M2.5 9 9 2.5M6 9 9 6" />
-                                    </svg>
-                                </span>
-                            )}
+                            {!isLeaving &&
+                                (!readOnly || resizable) &&
+                                resizing.canResize(widget.id) && (
+                                    <span
+                                        className={classNames(
+                                            styles.resizeGrip,
+                                            widthOnly && styles.resizeGripWidth,
+                                        )}
+                                        data-nowave=""
+                                        data-no-drag=""
+                                        onPointerDown={resizing.startResize(widget.id, {
+                                            widget,
+                                            view: cardView,
+                                            widthOnly,
+                                            noted,
+                                        })}
+                                        onPointerMove={resizing.moveResize}
+                                        onPointerUp={resizing.endResize}
+                                        onPointerCancel={resizing.endResize}
+                                    >
+                                        <svg viewBox="0 0 10 10" aria-hidden="true">
+                                            <path d="M2.5 9 9 2.5M6 9 9 6" />
+                                        </svg>
+                                    </span>
+                                )}
                             <CardBody
                                 widget={widget}
                                 view={cardView}

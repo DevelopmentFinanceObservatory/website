@@ -1,6 +1,6 @@
 // Relative .ts imports, so the node test runner loads this module as it is.
 import type { FitReport } from './cards/types.ts';
-import { clamp, GAP, type Rect } from './layout.ts';
+import { clamp, GAP, KEY_NUMBER_START_W, type Rect } from './layout.ts';
 
 /**
  * The Rows layout of the whiteboard. The state is a list of rows; a row is a
@@ -23,6 +23,9 @@ export type CardSize = {
     padFromSaved?: boolean;
     flex?: FitReport['flex'];
     shaped?: boolean;
+    // The card keeps the width of its outline or its save although it reads or
+    // starts at another, so the cards beside it stay put. Another width ends it.
+    held?: boolean;
 };
 
 export type RowsState = {
@@ -43,13 +46,29 @@ export type DropTarget =
     | { type: 'cell'; row: number; index: number }
     | { type: 'stack'; row: number; cell: number; index: number };
 
-export type ArrivingCard = { id: string; turn?: number; w: number; h: number; small: boolean };
+export type ArrivingCard = {
+    id: string;
+    turn?: number;
+    // The size it starts at.
+    w: number;
+    h: number;
+    small: boolean;
+    // The widths it may take to fit a line, and its height at each. A card
+    // without them keeps `w` and `h`.
+    sizing?: { min: number; max: number; heightAt: (w: number) => number };
+};
 
 export type ArriveContext = {
     cols: number;
     turnOf: (id: string) => number | undefined;
     // A key number or a note, for the cards already on the board.
     small: (id: string) => boolean;
+    // The width a card on the board starts at, and the widest arrival gives
+    // it. They tell a card the reader widened (readerWidened). One without
+    // widths never counts as widened.
+    widths?: (id: string) => { start: number; max: number } | undefined;
+    // An outline still waiting for its card. Every other id is a card.
+    outline?: (id: string) => boolean;
 };
 
 type LoadingCard = { id: string; small: boolean };
@@ -65,6 +84,18 @@ const NO_PADS: LoadedPads = { keyNumber: () => false };
 // spare. New cards are composed for a desktop-width board on any screen, and
 // a narrower view wraps them.
 export const ARRIVAL_COLS = 46;
+
+// A card that closes a line widens toward this cell on every board, so rows end
+// near the same cell and stay whole on a 46-cell board.
+const LINE_END = ARRIVAL_COLS;
+
+// An answer to a question about one card may stand beside that card. When
+// false, it starts on the row below.
+const BESIDE_ASKED_CARD: boolean = true;
+
+// The narrowest start width and its gap. A line with less than this left has
+// no room for another card beside its last.
+const LEAST_ROOM = KEY_NUMBER_START_W + GAP;
 
 export type { FitReport };
 
@@ -90,12 +121,6 @@ export const shownHeight = (size: CardSize): number => {
     if (size.ask === undefined) return size.h;
     return size.flex ? clamp(size.ask, size.flex.min, size.flex.max) : size.ask;
 };
-
-export const cellWidth = (state: RowsState, cell: string[], cols = Infinity): number =>
-    Math.max(...cell.map((id) => Math.min(state.size[id].w, cols)));
-
-export const rowWidth = (state: RowsState, row: string[][], cols = Infinity): number =>
-    row.reduce((sum, cell) => sum + cellWidth(state, cell, cols), 0) + GAP * (row.length - 1);
 
 export const readingOrder = (rows: string[][][]): string[] => rows.flat(2);
 
@@ -303,61 +328,132 @@ export const rowsFromRects = (
     return { rows, size, drawn: {} };
 };
 
-// Places one card in the last row holding a card of its turn. It goes beside
-// the row's cells while it fits, or under the small cards beside a tall card
-// while the stack stays within the tall card's height, and otherwise in a new
-// row after it. A card of a turn not on the board takes a new row directly
-// after the row of the turn's anchor card (`anchor`), and at the end when the
-// anchor is absent or not on the board, as a card with no turn does.
-// Mutates `rows`.
-const placeOne = (
+// The row a new card goes to is the last one holding a card of its turn, else
+// the row of the card its turn was asked about (`anchor`), else the last.
+const hostRow = (
     rows: string[][][],
-    state: RowsState,
-    card: ArrivingCard,
+    { turn }: ArrivingCard,
     ctx: ArriveContext,
     anchor?: string,
-) => {
-    const { id, turn, w, h } = card;
+): number => {
     const own =
         turn === undefined
             ? -1
             : rows.findLastIndex((row) =>
                   row.some((cell) => cell.some((o) => ctx.turnOf(o) === turn)),
               );
-    if (own < 0) {
-        const after =
-            anchor === undefined
-                ? -1
-                : rows.findIndex((row) => row.some((c) => c.includes(anchor)));
-        if (after < 0) rows.push([[id]]);
-        else rows.splice(after + 1, 0, [[id]]);
-        return;
-    }
-    const last = rows[own];
-    if (card.small && last.length >= 2) {
-        const stack = last[last.length - 1];
-        const beside = last[last.length - 2];
-        if (beside.length === 1 && !ctx.small(beside[0]) && stack.every(ctx.small)) {
-            const stackH = stack.reduce((sum, o) => sum + state.size[o].h + GAP, 0) + h;
-            const stackW = cellWidth(state, stack);
-            const widened = rowWidth(state, last) - stackW + Math.max(stackW, w);
-            if (stackH <= state.size[beside[0]].h && widened <= ctx.cols) {
-                stack.push(id);
-                return;
-            }
+    if (own >= 0) return own;
+    const asked =
+        anchor === undefined ? -1 : rows.findIndex((row) => row.some((c) => c.includes(anchor)));
+    return asked >= 0 ? asked : rows.length - 1;
+};
+
+// Whether the reader widened a card of the line. A card after the first cell
+// may have closed the line when it arrived, and a key number or a note under a
+// chart or table takes the stack's width, so each counts only past the widest
+// width arrival gives it.
+const readerWidened = (line: LineGeom, ctx: ArriveContext): boolean =>
+    line.cells.some((cell, i) => {
+        const mixed = cell.cards.some(({ id }) => !ctx.small(id));
+        return cell.cards.some(({ id, w }) => {
+            const widths = ctx.widths?.(id);
+            const stacked = mixed && ctx.small(id);
+            return !!widths && w > (i > 0 || stacked ? widths.max : widths.start);
+        });
+    });
+
+// Joins a card to the last line of row `at` as drawn at `ctx.cols`, and returns
+// the size it takes there, or null when the line has no place for it. A key
+// number or a note goes under the line's last cell when the stack stays within
+// a taller chart or table of the line. It takes the width of a stack of such
+// cards, and under a chart or table the widest that fits. Any card goes beside
+// the last cell when it fits at its narrowest. When no other card can follow it there,
+// it widens toward LINE_END, unless the added width would make the line
+// taller. A line the reader widened takes no card, so that it does not wrap on
+// a narrower board. Mutates `rows`.
+const joinRow = (
+    rows: string[][][],
+    state: RowsState,
+    card: ArrivingCard,
+    ctx: ArriveContext,
+    at: number,
+): { w: number; h: number } | null => {
+    const { id, small, w, h, sizing } = card;
+    const sizeAt = (width: number) => ({
+        w: width,
+        h: sizing && width !== w ? sizing.heightAt(width) : h,
+    });
+    const row = rows[at];
+    const line = row && geometry(withRows(state, [row]), ctx.cols, false).rows[0].lines.at(-1);
+
+    if (!line || readerWidened(line, ctx)) return null;
+
+    const last = line.cells[line.cells.length - 1];
+    const used = last.x + last.w;
+    const isStack = (cell: CellGeom) => cell.cards.every((o) => ctx.small(o.id));
+
+    if (small) {
+        const width = isStack(last) ? last.w : Math.min(last.w, sizing?.max ?? w);
+        const size = sizing ? sizeAt(width) : { w, h };
+        const suits = sizing
+            ? width >= sizing.min && width <= sizing.max
+            : last.x + Math.max(last.w, w) <= ctx.cols;
+        const tall = Math.max(
+            line.top,
+            ...line.cells.filter((cell) => !isStack(cell)).map(bottomOf),
+        );
+        if (suits && bottomOf(last) + GAP + size.h <= tall) {
+            row[row.length - 1].push(id);
+            return size;
         }
     }
-    if (rowWidth(state, last) + GAP + w <= ctx.cols) {
-        last.push([id]);
-        return;
-    }
-    rows.splice(own + 1, 0, [[id]]);
+
+    const room = ctx.cols - used - GAP;
+    if (room < (sizing?.min ?? w)) return null;
+
+    row.push([id]);
+    const size = sizeAt(Math.min(w, room));
+    const end = used + GAP + size.w;
+    if (!sizing || ctx.cols - end >= LEAST_ROOM || end >= LINE_END - 1) return size;
+    const wide = sizeAt(Math.min(sizing.max, room, size.w + LINE_END - end));
+    return wide.h <= Math.max(size.h, line.bottom - line.top) ? wide : size;
+};
+
+// Places a card and returns the size it takes. It joins the last line of row
+// `host`, else that of the row below, else it opens a row between the two. The
+// row below is left out once `host` holds a card of the turn, so that no other
+// question's card stands between two of one answer. No other card changes
+// size, row or order. Mutates `rows`.
+const placeIn = (
+    rows: string[][][],
+    state: RowsState,
+    card: ArrivingCard,
+    ctx: ArriveContext,
+    host: number,
+    anchor?: string,
+): { w: number; h: number } => {
+    const ids = rows[host]?.flat() ?? [];
+    const belowAsked =
+        !BESIDE_ASKED_CARD &&
+        anchor !== undefined &&
+        ids.includes(anchor) &&
+        !ids.some((o) => ctx.turnOf(o) === card.turn);
+    const holdsOwn = card.turn !== undefined && ids.some((o) => ctx.turnOf(o) === card.turn);
+    const joined =
+        (belowAsked ? null : joinRow(rows, state, card, ctx, host)) ??
+        (holdsOwn ? null : joinRow(rows, state, card, ctx, host + 1));
+
+    if (joined) return joined;
+
+    rows.splice(host + 1, 0, [[card.id]]);
+    return { w: card.w, h: card.h };
 };
 
 /**
- * Lands new cards. Cards already on the board are skipped. `anchors` names,
- * by turn, the card a turn was asked about: a turn with no card on the board
- * starts its first row after that card's row (placeOne).
+ * Lands new cards one by one, so cards arriving together land as they would
+ * singly. Cards already on the board are skipped. `anchors` names, by turn,
+ * the card a turn was asked about, whose row a turn with no card on the board
+ * goes to (hostRow).
  */
 export const arrive = (
     state: RowsState,
@@ -371,19 +467,66 @@ export const arrive = (
         cols: ctx.cols,
         turnOf: (id) => (batch.has(id) ? batch.get(id)?.turn : ctx.turnOf(id)),
         small: (id) => batch.get(id)?.small ?? ctx.small(id),
+        widths: ctx.widths,
+        outline: ctx.outline,
     };
     for (const card of cards) {
         if (next.size[card.id]) continue;
-        next.size[card.id] = { w: card.w, h: card.h };
-        placeOne(
-            next.rows,
-            next,
-            card,
-            local,
-            card.turn === undefined ? undefined : anchors?.[card.turn],
-        );
+        const anchor = card.turn === undefined ? undefined : anchors?.[card.turn];
+        const host = hostRow(next.rows, card, local, anchor);
+        next.size[card.id] = placeIn(next.rows, next, card, local, host, anchor);
     }
     return next;
+};
+
+/**
+ * Puts `card` in the place of the outline `from`, moving no landed card
+ * sideways. With `keepsWidth` (a card of the outline's kind) it takes the
+ * outline's width and its own height there, unless it needs more width. A card
+ * of another width takes its own start size in the place. Where that would
+ * overflow the line and the outline is the last of its row, the outline leaves
+ * and the card is placed again from that row. A chart or table that comes for
+ * a key number's or a note's outline leaves a stack in the same way, since
+ * arrival stacks no chart or table under a card. While a landed card
+ * shares the outline's cell or follows it in the row, the cell's width holds,
+ * so a card that would change it, by taking another width or by leaving the
+ * stack, keeps the outline's place and width.
+ */
+export const replaceOutline = (
+    state: RowsState,
+    from: string,
+    card: ArrivingCard,
+    ctx: ArriveContext,
+    { keepsWidth, anchor }: { keepsWidth: boolean; anchor?: string },
+): RowsState => {
+    const at = locate(state.rows, from);
+    if (!at || state.size[card.id]) return remove(state, from);
+    const { w } = state.size[from];
+    const { sizing } = card;
+    const row = state.rows[at.r];
+    const mates = row[at.c].filter((id) => id !== from);
+    const pinned = [...mates, ...row.slice(at.c + 1).flat()].some((id) => !ctx.outline?.(id));
+    const placeAgain = () => {
+        const next = remove(state, from);
+        const size = placeIn(next.rows, next, card, ctx, at.r, anchor);
+        return { ...next, size: { ...next.size, [card.id]: size } };
+    };
+
+    const leavesStack = mates.length > 0 && !card.small && ctx.small(from);
+    if (leavesStack && (!pinned || mates.some((id) => state.size[id].w >= w))) {
+        return placeAgain();
+    }
+    if (keepsWidth && sizing && w >= sizing.min) {
+        return rename(state, from, card.id, { w, h: sizing.heightAt(w) });
+    }
+    if (pinned) {
+        const size = { w, h: sizing && w !== card.w ? sizing.heightAt(w) : card.h };
+        return rename(state, from, card.id, w === card.w ? size : { ...size, held: true });
+    }
+    const { col } = rectsOf(withRows(state, [row]), ctx.cols).rects[from];
+    return col + card.w <= ctx.cols || row.flat().at(-1) !== from
+        ? rename(state, from, card.id, { w: card.w, h: card.h })
+        : placeAgain();
 };
 
 /**
@@ -415,7 +558,8 @@ export const gather = (
     const local: ArriveContext = { cols: ctx.cols, small: ctx.small, turnOf: () => 0 };
     for (const id of order) {
         const { w, h } = state.size[id];
-        placeOne(group, state, { id, turn: 0, w, h, small: ctx.small(id) }, local);
+        const card = { id, turn: 0, w, h, small: ctx.small(id) };
+        placeIn(group, state, card, local, group.length - 1);
     }
     const rows = left.toSpliced(at, 0, ...group).filter((row) => row.length);
     return withRows(state, rows);
@@ -429,6 +573,7 @@ const sameSize = (a: CardSize, b: CardSize) =>
     a.saved === b.saved &&
     a.padFromSaved === b.padFromSaved &&
     a.shaped === b.shaped &&
+    a.held === b.held &&
     a.flex?.min === b.flex?.min &&
     a.flex?.max === b.flex?.max &&
     a.flex?.ideal === b.flex?.ideal &&
@@ -460,12 +605,11 @@ const withoutDrawn = (state: RowsState, id: string): RowsState => {
  * Takes a card's measurement. A report at a width other than the card's own
  * is display only, kept whole in `drawn`. A report at the card's own width
  * means it is drawn at that width, and drops the `drawn` one. A shape card
- * takes the reported height, and its open ask
- * closes on the first settled report that echoes it. A content card takes
- * the reported height plus its pad, within `flex.max`. A loaded pad, or for
- * a key number from a save without pads its loaded height, sets the pad at
- * the first settled report. Until then an unsettled report leaves a loaded
- * height in place.
+ * takes the reported height, and its open ask closes on the first settled
+ * report that echoes it. A content card takes the reported height plus its
+ * pad, within `flex.max`. A loaded pad, or for a key number from a save
+ * without pads its loaded height, sets the pad at the first settled report.
+ * Until then an unsettled report leaves a loaded height in place.
  */
 export const fit = (state: RowsState, id: string, report: FitReport): RowsState => {
     const size = state.size[id];
@@ -479,6 +623,7 @@ export const fit = (state: RowsState, id: string, report: FitReport): RowsState 
     const { rows, settled, shaped, flex } = report;
     const holdsSaved = size.saved !== undefined && !settled;
     const next: CardSize = { w: size.w, h: size.h, flex, shaped };
+    if (size.held) next.held = true;
     if (holdsSaved) {
         next.saved = size.saved;
         if (size.padFromSaved) next.padFromSaved = true;
@@ -534,6 +679,7 @@ export const setWidth = (state: RowsState, id: string, w: number): RowsState => 
     const next: CardSize = { ...size, w: Math.round(w) };
     delete next.pad;
     delete next.ask;
+    if (next.w !== size.w) delete next.held;
     const sized = withSize(state, id, next);
     const report = state.drawn[id];
     if (next.w === size.w || report?.width !== next.w) return sized;
@@ -576,7 +722,9 @@ const restoredSize = (now: CardSize, before: CardSize): CardSize => {
  * back the height its earlier shape gave. A card removed since
  * stays removed. A card added since keeps its place after the card before it
  * in reading order: in that card's stack, beside its cell, or in a new row
- * after its row, as it sits in `now`.
+ * after its row, as it sits in `now`. A card that takes its earlier width back
+ * takes back its earlier `drawn` report too, unless it has sent a later one.
+ * It may be drawn at the width it has now, and then it does not report again.
  */
 export const restoreChoices = (now: RowsState, before: RowsState): RowsState => {
     const rows = before.rows
@@ -607,7 +755,12 @@ export const restoreChoices = (now: RowsState, before: RowsState): RowsState => 
             return [id, earlier ? restoredSize(s, earlier) : s];
         }),
     );
-    return { rows, size, drawn: now.drawn };
+    const drawn = { ...now.drawn };
+    for (const [id, { w }] of Object.entries(now.size)) {
+        const earlier = before.drawn[id];
+        if (earlier && before.size[id] && before.size[id].w !== w) drawn[id] ??= earlier;
+    }
+    return { rows, size, drawn };
 };
 
 export const remove = (state: RowsState, id: string): RowsState => {
@@ -620,21 +773,22 @@ export const remove = (state: RowsState, id: string): RowsState => {
 
 /**
  * Puts `to` in the place of `from`, at its width and height, or at `size`.
- * At its own size a pad the reader set comes with it, and the first fit of
- * `to` holds the pad within the band `to` reports.
+ * At its own size a pad the reader set and a held width come with it, and the
+ * first fit of `to` holds the pad within the band `to` reports.
  */
 export const rename = (
     state: RowsState,
     from: string,
     to: string,
-    size: { w: number; h: number } | null = null,
+    size: Pick<CardSize, 'w' | 'h' | 'held'> | null = null,
 ): RowsState => {
     const was = state.size[from];
     if (!was || from === to) return state;
     if (state.size[to]) return remove(state, from);
     const gone = remove(state, from);
-    const { w, h } = size ?? was;
+    const { w, h, held } = size ?? was;
     const next: CardSize = { w, h };
+    if (held) next.held = true;
     if (!size && was.pad) next.pad = was.pad;
     return {
         rows: state.rows.map((row) => row.map((cell) => cell.map((id) => (id === from ? to : id)))),
@@ -647,12 +801,28 @@ type CellGeom = { index: number; x: number; w: number; cards: (Rect & { id: stri
 type LineGeom = { top: number; bottom: number; cells: CellGeom[] };
 type RowGeom = { top: number; bottom: number; lines: LineGeom[] };
 
+const bottomOf = ({ cards }: CellGeom): number => {
+    const { row, h } = cards[cards.length - 1];
+    return row + h;
+};
+
 // The rows at `cols`, split into lines and cells. `logical` measures each
 // card by its saved height, ignoring asks and drawn heights.
-const geometry = (state: RowsState, cols: number, logical: boolean) => {
+// `fills` names the cards drawn at the full `cols`, each on a line of its own.
+const geometry = (
+    state: RowsState,
+    cols: number,
+    logical: boolean,
+    fills: (id: string) => boolean = () => false,
+) => {
+    const widthOf = (id: string) => (fills(id) ? cols : Math.min(state.size[id].w, cols));
     const heightOf = (id: string) => {
         const size = state.size[id];
         if (logical) return size.h;
+        if (size.w < cols && fills(id)) {
+            const report = state.drawn[id];
+            return report?.width === cols ? report.rows : shownHeight(size);
+        }
         if (size.w > cols) return state.drawn[id]?.rows ?? shownHeight(size);
         return shownHeight(size);
     };
@@ -664,7 +834,7 @@ const geometry = (state: RowsState, cols: number, logical: boolean) => {
         let line: LineGeom | null = null;
         let x = 0;
         row.forEach((cell, ci) => {
-            const width = cellWidth(state, cell, cols);
+            const width = Math.max(...cell.map(widthOf));
             if (line && x + width > cols) {
                 y = line.bottom + GAP;
                 line = null;
@@ -677,7 +847,7 @@ const geometry = (state: RowsState, cols: number, logical: boolean) => {
             let cy = line.top;
             const cards = cell.map((id) => {
                 const h = heightOf(id);
-                const rect = { id, col: x, row: cy, w: Math.min(state.size[id].w, cols), h };
+                const rect = { id, col: x, row: cy, w: widthOf(id), h };
                 cy += h + GAP;
                 return rect;
             });
@@ -715,12 +885,28 @@ export const oneColumn = (state: RowsState): RowsState =>
     );
 
 /**
- * Every card's rect as drawn at `cols`, and the height of the sheet. With
- * `column` each card takes a line of its own (oneColumn) at its width
- * clamped to `cols`.
+ * Whether the board is drawn in one column (oneColumn). A function also names
+ * the cards that fill the column, whatever their own width.
  */
-export const rectsOf = (state: RowsState, cols: number, { column = false } = {}) => {
-    const { rows, height } = geometry(column ? oneColumn(state) : state, cols, false);
+export type Column = boolean | ((id: string) => boolean);
+
+/**
+ * Every card's rect as drawn at `cols`, and the height of the sheet. With
+ * `column` each card takes a line of its own (oneColumn), at its width
+ * clamped to `cols` or, when `column` names it, at `cols`. A card drawn wider
+ * than its own width takes the height it last reported there.
+ */
+export const rectsOf = (
+    state: RowsState,
+    cols: number,
+    { column = false }: { column?: Column } = {},
+) => {
+    const { rows, height } = geometry(
+        column ? oneColumn(state) : state,
+        cols,
+        false,
+        typeof column === 'function' ? column : undefined,
+    );
     return { rects: rectsFrom(rows), height };
 };
 
@@ -861,7 +1047,7 @@ const orderTarget = (state: RowsState, id: string, index: number): DropTarget | 
  * drag, so the pointer crosses the middle of each card it passes, whatever
  * the heights, and a point inside the card's own place leaves it there. The
  * target stays `prev` until the pointer is `DEEP` cells past the middle of a
- * card, as in dragTarget.
+ * card, as in dragTarget. `column` is the column as drawn (Column).
  */
 export const columnTarget = (
     state: RowsState,
@@ -869,9 +1055,10 @@ export const columnTarget = (
     point: Point,
     prev: DropTarget | null,
     cols: number,
+    column: Column = true,
 ): DropTarget | null => {
     if (!state.size[id]) return null;
-    const { rects } = rectsOf(state, cols, { column: true });
+    const { rects } = rectsOf(state, cols, { column });
     const others = readingOrder(state.rows).filter((other) => other !== id);
     const placeAt = (row: number) =>
         others.filter((other) => rects[other].row + rects[other].h / 2 < row).length;

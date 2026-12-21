@@ -16,7 +16,6 @@ import type { Page } from 'playwright-core';
 import { withComing, withExpected } from './coming.ts';
 import { openStudio, playTurn, type Session, settle } from './page.ts';
 import {
-    chartCanvas,
     clean,
     created,
     onCanvas,
@@ -25,7 +24,13 @@ import {
     visible,
     within,
 } from './regressions.ts';
-import { type Frame, loadScenario, type Scenario } from './scenario.ts';
+import {
+    type Frame,
+    loadScenario,
+    type Manifest,
+    manifestAfter,
+    type Scenario,
+} from './scenario.ts';
 
 const SHOW_MS = 10_000;
 
@@ -67,6 +72,7 @@ const ghosts = (page: Page) =>
                 label: ghost.querySelector('[class*="comingKind"]')?.textContent ?? '',
                 left: Math.round(box.left - board.left),
                 top: Math.round(box.top - board.top),
+                width: Math.round(box.width),
                 height: Math.round(box.height),
             };
         }),
@@ -85,8 +91,33 @@ const placeOf = (page: Page, id: string) =>
         return {
             left: Math.round(box.left - board.left),
             top: Math.round(box.top - board.top),
+            width: Math.round(box.width),
             height: Math.round(box.height),
         };
+    }, id);
+
+// Whether key number `id`'s caption or source takes more than one line, or its
+// source leaves the Built with mark no room beside it.
+const footWraps = (page: Page, id: string) =>
+    page.evaluate((card) => {
+        const lines = (element: Element) => {
+            const range = document.createRange();
+
+            range.selectNodeContents(element);
+
+            return new Set([...range.getClientRects()].map((box) => Math.round(box.bottom))).size;
+        };
+
+        const find = (name: string) =>
+            document.querySelector(`[data-card-id="${card}"] [class*="${name}"]`);
+        const source = find('creditName');
+        const mark = find('builtWith');
+        const drops =
+            !!source &&
+            !!mark &&
+            mark.getBoundingClientRect().top >= source.getBoundingClientRect().bottom;
+
+        return drops || [find('keyContext'), source].some((text) => !!text && lines(text) > 1);
     }, id);
 
 // Counts every placeholder the page ever draws, from now on.
@@ -170,35 +201,64 @@ const restedView = async (page: Page) => {
     }
 };
 
-// `five` asked on the canvas `chart` left, expecting a first card of `size`.
+// `chart` with a second copy of its card, so that the canvas it leaves has no
+// room beside its cards.
+const twoCharts = (): Scenario => {
+    const chart = loadScenario('chart');
+    const [segment] = chart.turns[0]!.segments;
+    const copy = <T>(one: T): T =>
+        JSON.parse(JSON.stringify(one).replaceAll(CHART, `${CHART}_copy`)) as T;
+
+    segment!.frames = segment!.frames
+        .flatMap((frame) => (created(frame) ? [frame, copy(frame)] : [frame]))
+        .map((frame, seq) => {
+            const manifest = (frame.manifest ?? frame.composition) as Manifest | undefined;
+
+            manifest?.blocks.push(...copy(manifest.blocks));
+
+            return { ...frame, seq };
+        });
+
+    return chart;
+};
+
+const canvasAfter = ({ turns }: Scenario): Manifest =>
+    manifestAfter(
+        turns.flatMap((turn) => turn.segments.flatMap((segment) => segment.frames)),
+        null,
+    )!;
+
+// `five` asked on the canvas `charts` left, expecting a first card of `size`.
 // It opens on a search, or on `opensOn` (withExpected).
 export const followUp = (
     size: 'chart' | 'key_number',
     opensOn?: string | readonly string[],
+    charts = twoCharts(),
 ): Scenario => {
-    const chart = loadScenario('chart');
-
     return withExpected(
         withComing({
-            ...chart,
+            ...charts,
             name: 'chart-five',
-            turns: [...chart.turns, onCanvas(loadScenario('five').turns[0]!, chartCanvas())],
+            turns: [...charts.turns, onCanvas(loadScenario('five').turns[0]!, canvasAfter(charts))],
         }),
         size,
         opensOn,
     );
 };
 
-// `words`, which draws nothing, asked on the canvas `chart` left, expecting a
+// `words`, which draws nothing, asked on the canvas `twoCharts` left, expecting a
 // chart. Its first tool is `opensOn`, or it runs none (null).
 export const undrawn = (opensOn: string | null = 'search'): Scenario => {
-    const chart = loadScenario('chart');
+    const charts = twoCharts();
 
     return withExpected(
         {
-            ...chart,
+            ...charts,
             name: 'chart-words',
-            turns: [...chart.turns, onCanvas(loadScenario('words').turns[0]!, chartCanvas())],
+            turns: [
+                ...charts.turns,
+                onCanvas(loadScenario('words').turns[0]!, canvasAfter(charts)),
+            ],
         },
         'chart',
         opensOn,
@@ -230,7 +290,7 @@ export const EIGHT_LAST = 'cmp_replay_eight_c7';
  *  run first. */
 export const todayView: { eight?: Awaited<ReturnType<typeof canvasView>> } = {};
 
-// A question on the canvas `chart` left whose expected card never comes. Its
+// A question on the canvas `twoCharts` left whose expected card never comes. Its
 // first tool is `opensOn`, or it runs none (null). The outline scrolls the
 // view, unless the turn runs no search or the window is tall enough to show
 // it (`unmoved`). The view starts at `from`. `meanwhile` runs while the
@@ -309,7 +369,7 @@ const noCard = (
         if (view === 'stays') assert.notEqual(left, before);
 
         assert.deepEqual(await placeOf(page, CHART), stood);
-        assert.equal((await shownCards(page)).length, 1);
+        assert.equal((await shownCards(page)).length, 2);
         clean(session);
     },
 });
@@ -359,10 +419,12 @@ export const PLACEHOLDERS: Regression[] = [
     },
     {
         // The running line's placeholders show, each card lands where its
-        // placeholder stood, and none is left once the turn ends. A key
-        // number's placeholder holds the rows its title needs and the card
-        // lands no taller, since both of five's key numbers have a one-line
-        // caption and source (src/lib/studio/statFit.ts states the rule).
+        // placeholder stood, at its width, and none is left once the turn
+        // ends. A key number's placeholder holds one line each of caption and
+        // source (src/lib/studio/statFit.ts states the rule), so the card lands
+        // a row taller where one of them wraps or the Built with mark drops
+        // under the source, and the rows under it move down by as much as the
+        // rows above them grew.
         name: 'each card lands in its placeholder and none is left',
         layout: 'prompt',
         scenario: () => withComing(loadScenario('five')),
@@ -391,20 +453,46 @@ export const PLACEHOLDERS: Regression[] = [
                     ]),
             );
 
-            for (const [index, ghost] of stood.entries()) {
-                const place = await placeOf(page, FIVE[index]!);
+            // A cell is 20 px at a 16 px root (useGridCell).
+            const cell = await page.evaluate(
+                () => (parseFloat(getComputedStyle(document.documentElement).fontSize) * 20) / 16,
+            );
+            const landed = await Promise.all(
+                stood.map(async (ghost, index) => ({
+                    ghost,
+                    place: (await placeOf(page, FIVE[index]!))!,
+                    wraps: await footWraps(page, FIVE[index]!),
+                })),
+            );
+            // Each row of placeholders, by its top, and the rows its cards grew by.
+            const grown = [...new Set(stood.map((ghost) => ghost.top))].map((top) => {
+                const row = landed.filter(({ ghost }) => ghost.top === top);
+                const tallest = (heights: number[]) => Math.max(...heights);
 
-                assert.deepEqual(
-                    { left: place?.left, top: place?.top },
-                    { left: ghost.left, top: ghost.top },
+                return {
+                    top,
+                    by:
+                        tallest(row.map(({ place }) => place.height)) -
+                        tallest(row.map(({ ghost }) => ghost.height)),
+                };
+            });
+
+            for (const { ghost, place, wraps } of landed) {
+                const shift = grown
+                    .filter((row) => row.top < ghost.top)
+                    .reduce((sum, row) => sum + row.by, 0);
+                const taller = place.height - ghost.height;
+                const spare = kinds.get(ghost.id) === 'stat_card' && wraps ? cell : 0;
+
+                assert.deepEqual([place.left, place.width], [ghost.left, ghost.width], ghost.id);
+                assert.ok(
+                    Math.abs(place.top - ghost.top - shift) <= 1,
+                    `${ghost.id} stood at ${ghost.top} px, its card at ${place.top}, shift ${shift}`,
                 );
-
-                if (kinds.get(ghost.id) === 'stat_card') {
-                    assert.ok(
-                        place && place.height <= ghost.height,
-                        `${ghost.id} held ${ghost.height} px and its card took ${place?.height}`,
-                    );
-                }
+                assert.ok(
+                    taller <= spare + 1,
+                    `${ghost.id} held ${ghost.height} px and its card took ${place.height}`,
+                );
             }
 
             await noGhosts(page);
@@ -538,6 +626,55 @@ export const PLACEHOLDERS: Regression[] = [
             const place = await placeOf(page, FIVE[0]!);
 
             assert.deepEqual([place?.left, place?.top], [outline.left, outline.top]);
+            await noGhosts(page);
+            clean(session);
+        },
+    },
+    {
+        // Beside a lone chart the outline is in sight, so the search leaves the
+        // view where it is, a little below the sheet's top. The window is short
+        // enough for the sheet to scroll and tall enough to show the chart.
+        name: 'an expected card beside the only chart moves neither it nor the view',
+        layout: 'prompt',
+        scenario: () => followUp('chart', undefined, loadScenario('chart')),
+        run: async (session) => {
+            const { page } = session;
+            const from = 20;
+
+            await page.setViewportSize({ width: 1440, height: 740 });
+            await playTurn(session, 1);
+            await still(page);
+
+            await page.evaluate((top) => {
+                document.querySelector(
+                    '[data-board-foot]',
+                )!.parentElement!.parentElement!.scrollTop = top;
+            }, from);
+            assert.equal(await scrollTop(page), from);
+
+            const stood = await placeOf(page, CHART);
+            const { release, played } = await heldAtDrawing(session, 2);
+
+            await restedView(page);
+
+            const [outline, ...others] = await ghosts(page);
+
+            assert.deepEqual([outline?.id, others.length], ['expected', 0]);
+            assert.ok(stood && outline);
+            assert.equal(outline.top, stood.top);
+            assert.ok(outline.left >= stood.left + stood.width);
+            assert.deepEqual(await placeOf(page, CHART), stood);
+            assert.equal(await scrollTop(page), from);
+
+            release();
+            await within('the turn', played, 40_000);
+            await settle(page);
+            await still(page);
+
+            const place = await placeOf(page, FIVE[0]!);
+
+            assert.deepEqual([place?.left, place?.top], [outline.left, outline.top]);
+            assert.deepEqual(await placeOf(page, CHART), stood);
             await noGhosts(page);
             clean(session);
         },

@@ -12,7 +12,7 @@ import {
     snapWidth,
     widthRange,
 } from './layout';
-import { type RowsState, setHeight, setWidth, shownHeight } from './rows';
+import { type Column, type RowsState, setHeight, setWidth, shownHeight } from './rows';
 
 import type { Widget } from '@/lib/chat/widgets';
 import { estimatedRows } from '@/lib/studio/chartFit';
@@ -28,7 +28,9 @@ import { estimatedRows } from '@/lib/studio/chartFit';
  * a pad. A table of more than three rows turns it into the rows it shows.
  * A shorter table, a note and a sparkline resize in width alone. Like a drag,
  * holding the grip near the top or bottom edge auto-scrolls the sheet, and
- * the scrolled distance counts toward the resize (its own rAF loop).
+ * the scrolled distance counts toward the resize (its own rAF loop). A card
+ * that fills a phone's one column has no grip, since it is drawn at the
+ * column's width whatever its own.
  */
 type UseCardResizeArgs = {
     boardRef: RefObject<HTMLDivElement | null>;
@@ -39,6 +41,8 @@ type UseCardResizeArgs = {
     update: (change: (rows: RowsState) => RowsState) => void;
     // The sheet's height in cells, frozen as its floor while a grip is held.
     height: number;
+    // The column as drawn (Column), which names the cards that fill it.
+    column?: Column;
 };
 
 // `noted` marks a card that holds a saved note, whose grip stops at the
@@ -90,7 +94,9 @@ export const useCardResize = ({
     cols,
     update,
     height,
+    column = false,
 }: UseCardResizeArgs) => {
+    const canResize = (id: string) => typeof column !== 'function' || !column(id);
     const startRef = useRef<{
         id: string;
         card: ResizeCard;
@@ -256,5 +262,15 @@ export const useCardResize = ({
         setFloor(null);
     };
 
-    return { floor, startResize, moveResize, endResize };
+    // A grip that leaves the page under the pointer, as its card does or as a
+    // turned phone draws its card across the column, sends no release.
+    useEffect(() => {
+        const id = startRef.current?.id;
+
+        if (id !== undefined && (!rows.size[id] || !canResize(id))) {
+            endResize();
+        }
+    });
+
+    return { floor, canResize, startResize, moveResize, endResize };
 };

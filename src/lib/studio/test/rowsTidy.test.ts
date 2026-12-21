@@ -8,7 +8,7 @@ import {
     type RowsState,
     shownHeight,
 } from '../../../components/organisms/Studio/canvas/rows.ts';
-import { KEY_NUMBER_ONE_LINE_W } from '../../../components/organisms/Studio/canvas/layout.ts';
+import { KEY_NUMBER_START_W } from '../../../components/organisms/Studio/canvas/layout.ts';
 import {
     levelRows,
     readyRows,
@@ -27,20 +27,21 @@ const RANGES = {
     note: { min: 10, max: 24 },
 };
 type Kind = keyof typeof RANGES;
-// The narrowest width Tidy squeezes each kind to, as `tidyFloor` gives it.
-const floorOf = (kind: Kind) => (kind === 'key' ? KEY_NUMBER_ONE_LINE_W : RANGES[kind].min);
+// The narrowest width Tidy gives each kind, as `tidyFloor` gives it.
+const floorOf = (kind: Kind) => (kind === 'key' ? KEY_NUMBER_START_W : RANGES[kind].min);
 
-// A card spec: [id, kind, w, h]. A line chart narrower than its minimum is a
-// sparkline.
-type Spec = [string, Kind, number, number];
+// A card spec: [id, kind, start, h, w]. The card starts at `start` cells, is
+// estimated to need `h` rows at every width, and stands `w` wide, its start
+// width when left out. A line chart narrower than its minimum is a sparkline.
+type Spec = [id: string, kind: Kind, start: number, h: number, w?: number];
 
 function board(rows: Spec[][][]): { state: RowsState; ctx: (cols: number) => TidyContext } {
-    const kinds: Record<string, Kind> = {};
+    const specs: Record<string, { kind: Kind; start: number; h: number }> = {};
     const size: Record<string, CardSize> = {};
     const order = rows.map((row) =>
         row.map((cell) =>
-            cell.map(([id, kind, w, h]) => {
-                kinds[id] = kind;
+            cell.map(([id, kind, start, h, w = start]) => {
+                specs[id] = { kind, start, h };
                 size[id] = { w, h };
                 return id;
             }),
@@ -49,10 +50,12 @@ function board(rows: Spec[][][]): { state: RowsState; ctx: (cols: number) => Tid
     const state: RowsState = { rows: order, size, drawn: {} };
     const ctx = (cols: number): TidyContext => ({
         cols,
-        widthRange: (id) => RANGES[kinds[id]],
-        floor: (id) => floorOf(kinds[id]),
-        small: (id) => kinds[id] === 'key' || kinds[id] === 'note',
-        sparkline: (id) => kinds[id] === 'line' && state.size[id].w < RANGES.line.min,
+        small: (id) => specs[id].kind === 'key' || specs[id].kind === 'note',
+        sizing: (id) => {
+            const { kind, start, h } = specs[id];
+            if (kind === 'line' && state.size[id].w < RANGES.line.min) return null;
+            return { start, min: floorOf(kind), max: RANGES[kind].max, heightAt: () => h };
+        },
     });
     return { state, ctx };
 }
@@ -72,12 +75,13 @@ function seeded(seed: number) {
     };
 }
 
+// Each kind's start widths and heights. A width of 10 is a sparkline's.
 const KINDS: { kind: Kind; w: [number, number]; h: [number, number] }[] = [
     { kind: 'line', w: [16, 34], h: [10, 20] },
     { kind: 'line', w: [10, 10], h: [5, 6] },
     { kind: 'bars', w: [16, 34], h: [10, 20] },
     { kind: 'table', w: [16, 34], h: [6, 16] },
-    { kind: 'key', w: [12, 26], h: [8, 10] },
+    { kind: 'key', w: [14, 26], h: [8, 10] },
     { kind: 'note', w: [10, 24], h: [5, 8] },
 ];
 
@@ -89,7 +93,8 @@ function randomBoard(seed: number) {
         Array.from({ length: between([1, 4]) }, () =>
             Array.from({ length: random() < 0.2 ? 2 : 1 }, (): Spec => {
                 const { kind, w, h } = KINDS[Math.floor(random() * KINDS.length)];
-                return [`c${n++}`, kind, between(w), between(h)];
+                // The reader may have sized the card since it started.
+                return [`c${n++}`, kind, between(w), between(h), between(w)];
             }),
         ),
     );
@@ -97,15 +102,29 @@ function randomBoard(seed: number) {
 }
 
 // Tidies at `cols` and checks what holds on every board: reading order is
-// kept, the cards of each row share a row after (rows only merge whole),
-// and a second press returns its input.
+// kept, each row of several cells fits one line, each card stays within 85% to
+// 150% of its start width and its kind's range, and a second press returns its
+// input.
 function tidied(state: RowsState, ctx: TidyContext, label = '') {
     const next = tidyWidths(state, ctx);
     assert.deepEqual(readingOrder(next.rows), readingOrder(state.rows), label);
-    const rowOf = new Map(next.rows.flatMap((r, i) => r.flat().map((id) => [id, i] as const)));
-    for (const r of state.rows) {
-        const at = new Set(r.flat().map((id) => rowOf.get(id)));
-        assert.equal(at.size, 1, `${label}: row ${r.flat().join(',')} regrouped`);
+    for (const r of next.rows) {
+        const { rects } = rectsOf({ ...next, rows: [r] }, ctx.cols);
+        const tops = r.map(([first]) => rects[first].row);
+        assert.ok(
+            tops.every((top) => top === 0),
+            `${label}: row ${r.flat().join(',')} wraps`,
+        );
+    }
+    for (const [id, { w }] of Object.entries(next.size)) {
+        const sizing = ctx.sizing(id);
+        if (!sizing) {
+            assert.equal(w, state.size[id].w, `${label}: ${id} keeps its width`);
+            continue;
+        }
+        const { start, min, max } = sizing;
+        assert.ok(w >= Math.max(min, 0.85 * start), `${label}: ${id} at ${w} from ${start}`);
+        assert.ok(w <= Math.min(max, 1.5 * start), `${label}: ${id} at ${w} from ${start}`);
     }
     assert.equal(tidyWidths(next, ctx), next, `${label}: idempotent`);
     return next;
@@ -123,13 +142,18 @@ describe('tidyWidths over random boards', () => {
 });
 
 describe('tidyWidths', () => {
-    test('a key number the reader narrowed keeps its width', () => {
-        // The key number would have to take 13 cells for the rows to merge.
-        const { state, ctx } = board([[[['a', 'line', 16, 10]]], [[['k', 'key', 14, 9]]]]);
-        const next = tidied(state, ctx(30));
-        assert.equal(next.size.k.w, 14);
-        assert.equal(next.rows.length, 2);
-    });
+    const sizedByReader: { name: string; w: number }[] = [
+        { name: 'widened', w: 26 },
+        { name: 'narrowed', w: 12 },
+    ];
+    for (const { name, w } of sizedByReader) {
+        test(`a key number the reader ${name} is sized from its start width`, () => {
+            const { state, ctx } = board([[[['a', 'line', 22, 14]]], [[['k', 'key', 14, 9, w]]]]);
+            const next = tidied(state, ctx(40));
+            assert.deepEqual(next.rows, [[['a'], ['k']]]);
+            assert.deepEqual(widths(next), [24, 15]);
+        });
+    }
 
     test('a changed width clears the pad and the ask', () => {
         const { state, ctx } = row(['a', 'key', 18, 9], ['b', 'key', 18, 9]);
@@ -149,15 +173,21 @@ describe('tidyWidths', () => {
             expect: [[['a'], ['b']]],
         },
         {
-            name: 'a row that does not wholly fit is not split to fill the row above',
-            rows: [[[['a', 'key', 20, 9]]], [[['b', 'key', 20, 9]], [['c', 'key', 20, 9]]]],
-            cols: 54,
-            expect: [[['a']], [['b'], ['c']]],
+            name: 'a row is split to fill the row above',
+            rows: [
+                [[['a', 'line', 22, 14]]],
+                [[['b', 'line', 22, 14]], [['c', 'line', 22, 14]], [['d', 'line', 22, 14]]],
+            ],
+            cols: 46,
+            expect: [
+                [['a'], ['b']],
+                [['c'], ['d']],
+            ],
         },
         {
             name: 'small cards after a tall card fold into a stack within its height plus one row',
             rows: [[[['ch', 'line', 26, 18]], [['n1', 'note', 10, 9]], [['n2', 'note', 10, 9]]]],
-            cols: 54,
+            cols: 46,
             expect: [[['ch'], ['n1', 'n2']]],
         },
         {
@@ -167,20 +197,26 @@ describe('tidyWidths', () => {
             expect: [[['ch'], ['n1'], ['n2']]],
         },
         {
-            name: 'small cards with no tall card before them stay separate cells',
-            rows: [[[['n1', 'note', 10, 9]], [['n2', 'note', 10, 9]], [['ch', 'line', 26, 18]]]],
-            cols: 54,
-            expect: [[['n1'], ['n2'], ['ch']]],
+            name: 'small cards before a tall card stack beside it when the line is full',
+            rows: [[[['n1', 'note', 14, 8]], [['k', 'key', 14, 9]]], [[['ch', 'line', 26, 18]]]],
+            cols: 46,
+            expect: [[['n1', 'k'], ['ch']]],
+        },
+        {
+            name: 'small cards after a tall card stack beside it when the line is full',
+            rows: [[[['ch', 'line', 26, 18]]], [[['n1', 'note', 14, 8]], [['k', 'key', 14, 9]]]],
+            cols: 46,
+            expect: [[['ch'], ['n1', 'k']]],
         },
         {
             // 26 + 1 + 26 is 7 over 46; a 15% squeeze frees 3 per card.
-            name: 'a row that wraps at the view width stays one row',
+            name: 'a row that wraps at the view width becomes a row for each line',
             rows: [[[['a', 'line', 26, 18]], [['b', 'line', 26, 18]]]],
             cols: 46,
-            expect: [[['a'], ['b']]],
+            expect: [[['a']], [['b']]],
         },
         {
-            name: 'a wrapped row folds small cards only beside a tall card on their line',
+            name: 'a wrapped row stacks small cards beside the tall card on their line',
             rows: [
                 [
                     [['ch', 'line', 30, 18]],
@@ -190,7 +226,7 @@ describe('tidyWidths', () => {
                 ],
             ],
             cols: 44,
-            expect: [[['ch'], ['d'], ['n1'], ['n2']]],
+            expect: [[['ch']], [['d'], ['n1', 'n2']]],
         },
     ];
     for (const { name, rows, cols, expect } of structures) {
@@ -200,16 +236,20 @@ describe('tidyWidths', () => {
         });
     }
 
-    test('a row tidied while it wraps draws side by side at a wider view', () => {
+    test('a board tidied at a narrow view packs again at a wider one', () => {
         const { state, ctx } = row(['a', 'line', 26, 18], ['b', 'line', 26, 18]);
-        const next = tidied(state, ctx(46));
-        assert.equal(next, state);
-        const { rects } = rectsOf(next, 54);
-        assert.equal(rects.a.row, rects.b.row);
-        assert.equal(rects.b.col, 27);
+        const narrow = tidied(state, ctx(44));
+        assert.deepEqual(narrow.rows, [[['a']], [['b']]]);
+        assert.deepEqual(tidied(narrow, ctx(54)).rows, [[['a'], ['b']]]);
     });
 
-    const wrapped: { name: string; cols: number; specs: Spec[]; widths: number[] }[] = [
+    const wrapped: {
+        name: string;
+        cols: number;
+        specs: Spec[];
+        rows: string[][][];
+        widths: number[];
+    }[] = [
         {
             name: 'a wrapped row within the squeeze comes back onto one line',
             cols: 46,
@@ -217,6 +257,7 @@ describe('tidyWidths', () => {
                 ['a', 'line', 24, 12],
                 ['b', 'line', 24, 12],
             ],
+            rows: [[['a'], ['b']]],
             widths: [22, 23],
         },
         {
@@ -228,14 +269,18 @@ describe('tidyWidths', () => {
                 ['c', 'line', 20, 12],
                 ['d', 'line', 20, 12],
             ],
+            rows: [
+                [['a'], ['b']],
+                [['c'], ['d']],
+            ],
             widths: [22, 21, 22, 21],
         },
     ];
-    for (const { name, cols, specs, widths: expected } of wrapped) {
+    for (const { name, cols, specs, rows, widths: expected } of wrapped) {
         test(name, () => {
             const { state, ctx } = row(...specs);
             const next = tidied(state, ctx(cols));
-            assert.deepEqual(next.rows, [specs.map(([id]) => [id])]);
+            assert.deepEqual(next.rows, rows);
             assert.deepEqual(widths(next), expected);
         });
     }
@@ -245,18 +290,18 @@ describe('tidyWidths', () => {
             [
                 [['b', 'bars', 26, 20]],
                 [
-                    ['t', 'table', 22, 12],
+                    ['k', 'key', 18, 9],
                     ['n', 'note', 14, 6],
                 ],
             ],
         ]);
-        const next = tidied(state, ctx(80));
-        assert.equal(next.size.n.w, next.size.t.w);
+        const next = tidied(state, ctx(46));
+        assert.equal(next.size.n.w, next.size.k.w);
     });
 
     const justified: { name: string; cols: number; specs: Spec[]; widths: number[] }[] = [
         {
-            name: 'a row within 35% ends flush, shared by width with the largest remainder first',
+            name: 'a row ends flush, shared by width with the largest remainder first',
             cols: 54,
             specs: [
                 ['b', 'bars', 26, 17],
@@ -274,13 +319,13 @@ describe('tidyWidths', () => {
             widths: [27, 27],
         },
         {
-            name: 'a row 16 cells short of 41 (39%) is left as it is',
+            name: 'a row 16 cells short of 41 (39%) ends flush',
             cols: 57,
             specs: [
                 ['a', 'line', 20, 12],
                 ['b', 'line', 20, 12],
             ],
-            widths: [20, 20],
+            widths: [28, 28],
         },
         {
             name: 'growth stops at 150% and at the maximum, and a row they can fill ends flush',
@@ -301,10 +346,10 @@ describe('tidyWidths', () => {
             widths: [16, 24],
         },
         {
-            name: 'a one-cell row is not widened',
+            name: 'a lone card is widened to the view',
             cols: 32,
             specs: [['a', 'line', 30, 19]],
-            widths: [30],
+            widths: [32],
         },
         {
             name: 'a sparkline keeps its width while its neighbours fill the row',

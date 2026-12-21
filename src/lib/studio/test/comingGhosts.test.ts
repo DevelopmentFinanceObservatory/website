@@ -7,23 +7,26 @@ import {
     ghostSpan,
     titledGhosts,
 } from '../../../components/organisms/Studio/canvas/comingGhosts.ts';
+import { resolveCardView, spawnSpan } from '../../../components/organisms/Studio/canvas/layout.ts';
+import type { Widget } from '../../chat/widgets.ts';
 
 describe('footprints', () => {
-    // A key number's placeholder holds the rows its title wraps to, as the
-    // landed card measures them at 20 cells wide with a one-line caption and
-    // source: one title line takes eight rows and three take ten.
-    const titles: [string, number][] = [
-        ['GDP', 8],
-        ['Domestic general government health expenditure share of general', 9],
-        [
-            'Domestic general government health expenditure share of general government expenditure in Kenya, 2023',
-            10,
-        ],
+    // A key number's placeholder holds the size its card starts at: 14 cells
+    // wide, or 18 when the title would wrap the card more than a row taller.
+    const long =
+        'Total official development assistance disbursements to sub-Saharan Africa from Development Assistance Committee countries, constant 2023 US dollars, excluding in-donor refugee costs';
+    const titles: [title: string, w: number, h: number][] = [
+        ['GDP', 14, 8],
+        ['Domestic general government health expenditure share of general', 14, 10],
+        [long, 18, 11],
     ];
 
-    for (const [title, rows] of titles) {
-        it(`holds ${rows} rows for a key number titled "${title.slice(0, 24)}…"`, () => {
-            assert.deepEqual(ghostSpan({ type: 'stat_card', title }), { w: 20, h: rows });
+    for (const [title, w, h] of titles) {
+        it(`holds ${w} by ${h} cells for a key number titled "${title.slice(0, 24)}…", as its card does`, () => {
+            const card: Widget = { kind: 'key_number', id: 'k', label: title, value: '5' };
+
+            assert.deepEqual(ghostSpan({ type: 'stat_card', title }), { w, h });
+            assert.deepEqual(spawnSpan(card, resolveCardView(card, undefined)), { w, h });
         });
     }
 });

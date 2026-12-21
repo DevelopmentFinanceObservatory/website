@@ -3,7 +3,7 @@ import type { Widget } from '../../../../lib/chat/widgets.ts';
 import type { ComingCard } from '../../../../lib/studio/comingCards.ts';
 import { estimatedRows } from '../../../../lib/studio/chartFit.ts';
 import { keyNumberRows } from '../../../../lib/studio/statFit.ts';
-import { clamp, SPAN_DEFAULT, SPAN_MAX, SPAN_MIN } from './layout.ts';
+import { arrivalWidths, clamp, keyNumberSpan, SPAN_DEFAULT, SPAN_MAX, SPAN_MIN } from './layout.ts';
 
 /**
  * The placeholders of the cards a running turn has announced: the footprint
@@ -27,29 +27,41 @@ export const kindOf = (type: ComingType): Widget['kind'] =>
 // A chart's height is not known before its data arrives. A placeholder takes
 // the height a fresh card of one series spawns at (spawnSpan's estimate), so a
 // line chart lands close to its placeholder.
-const CHART_ROWS = clamp(
-    estimatedRows({ categories: [], horizontal: false, series: [] }, true, SPAN_DEFAULT.chart.w),
-    SPAN_MIN.chart.h,
-    SPAN_MAX.chart.h,
-);
+const chartRows = (w: number) =>
+    clamp(
+        estimatedRows({ categories: [], horizontal: false, series: [] }, true, w),
+        SPAN_MIN.chart.h,
+        SPAN_MAX.chart.h,
+    );
 
-/** The footprint, in cells, of a placeholder. A key number holds the rows
- *  its announced title needs (statFit.ts states what else moves it). */
-export const ghostSpan = ({
-    type,
-    title,
-}: Pick<Coming, 'type' | 'title'>): { w: number; h: number } => {
-    const kind = kindOf(type);
-    const { w, h } = SPAN_DEFAULT[kind];
-    const rows =
-        kind === 'chart'
-            ? CHART_ROWS
-            : type === 'stat_card'
-              ? keyNumberRows({ title, widthCells: w })
-              : h;
+type Announced = Pick<Coming, 'type' | 'title'>;
 
-    return { w, h: type === null ? Math.min(rows, PLANNED_ROWS_MAX) : rows };
+// The rows a placeholder holds at `w` cells.
+const ghostRows = ({ type, title }: Announced, w: number): number => {
+    if (type === 'stat_card') {
+        return keyNumberRows({ title, widthCells: w });
+    }
+
+    const rows = kindOf(type) === 'chart' ? chartRows(w) : SPAN_DEFAULT.table.h;
+
+    return type === null ? Math.min(rows, PLANNED_ROWS_MAX) : rows;
 };
+
+/** The footprint, in cells, of a placeholder. A key number holds the size a
+ *  card of its announced title starts at (statFit.ts states what else moves
+ *  it). */
+export const ghostSpan = (ghost: Announced): { w: number; h: number } => {
+    const { w } =
+        ghost.type === 'stat_card' ? keyNumberSpan(ghost.title) : SPAN_DEFAULT[kindOf(ghost.type)];
+
+    return { w, h: ghostRows(ghost, w) };
+};
+
+/** The widths a placeholder may take as it arrives, and its height at each. */
+export const ghostSizing = (ghost: Announced) => ({
+    ...arrivalWidths(kindOf(ghost.type), ghostSpan(ghost).w),
+    heightAt: (w: number) => ghostRows(ghost, w),
+});
 
 // The kind's name as the session panel shows it.
 const KIND_WORDS: Record<Exclude<ComingType, null>, string> = {

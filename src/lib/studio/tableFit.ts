@@ -62,9 +62,10 @@ const CARD_BORDER = 1;
 const CARD_PADDING = 16;
 const CARD_GAP = 16;
 
-// The head: the title beside the pin and kebab (two 16 px icons, pulled 8 px
-// into the padding, 12 px apart from the title), which set its least height.
-const ACTIONS_WIDTH = 30;
+// The head holds the title beside the download, pin and kebab buttons (20, 16
+// and 20 px wide, 1 px apart, pulled 8 px into the padding, 12 px apart from
+// the title), which set its least height.
+const ACTIONS_WIDTH = 50;
 const TITLE_GAP = 12;
 const HEAD_MIN = 20;
 
@@ -140,8 +141,16 @@ export const textWidth = (text: string, weight: Weight, size: number): number =>
 };
 
 /** The lines `text` breaks into at spaces within `width` px. A word wider
- *  than the width takes a line of its own. Blank text takes no line. */
-export const wrappedLines = (text: string, width: number, weight: Weight, size: number): number => {
+ *  than the width starts a line of its own. It stays whole there, or with
+ *  `breaks` set to `anywhere`, as `overflow-wrap: anywhere` does, runs on over
+ *  as many lines as it fills. Blank text takes no line. */
+export const wrappedLines = (
+    text: string,
+    width: number,
+    weight: Weight,
+    size: number,
+    breaks: 'spaces' | 'anywhere' = 'spaces',
+): number => {
     const words = text.split(/\s+/).filter(Boolean);
     const space = textWidth(' ', weight, size);
     let lines = 0;
@@ -155,6 +164,21 @@ export const wrappedLines = (text: string, width: number, weight: Weight, size: 
         } else {
             lines += 1;
             line = wide;
+        }
+
+        if (breaks === 'anywhere' && wide > width) {
+            line = 0;
+
+            for (const char of word) {
+                const step = textWidth(char, weight, size);
+
+                if (line > 0 && line + step > width) {
+                    lines += 1;
+                    line = 0;
+                }
+
+                line += step;
+            }
         }
     }
 
@@ -190,7 +214,7 @@ const headerBox = (label: string): { width: number; lines: number } => {
 // The table's natural width in px: each column as wide as its widest cell
 // (body cells bold but the first, on one line) or its header label. The
 // first column's body labels stop at ROW_LABEL_MAX.
-const tableWidthPx = (view: TableView): number =>
+const measuredWidthPx = (view: TableView): number =>
     view.columns.reduce((sum, label, index) => {
         const widest = Math.max(
             0,
@@ -203,10 +227,25 @@ const tableWidthPx = (view: TableView): number =>
         return sum + Math.max(body, headerBox(label).width) + 2 * CELL_PAD_X;
     }, 0);
 
+// Each display table's natural width, measured once, since a table's height is
+// asked for at many widths.
+const naturalWidths = new WeakMap<TableView, number>();
+
+const tableWidthPx = (view: TableView): number => {
+    let width = naturalWidths.get(view);
+
+    if (width === undefined) {
+        width = measuredWidthPx(view);
+        naturalWidths.set(view, width);
+    }
+
+    return width;
+};
+
 /** A card's border and padding on both sides, in px. */
 export const CARD_INSET = 2 * (CARD_BORDER + CARD_PADDING);
 
-/** The px a card's head takes: the title wrapped beside the pin and kebab,
+/** The px a card's head takes: the title wrapped beside the actions,
  *  no wider than `titleMax`, or the actions' own height when that is taller.
  *  `inner` is the card's width inside its border and padding. */
 export const headPx = (title: string, inner: number, titleMax = Infinity): number =>
