@@ -88,9 +88,11 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * skips the key check and the count. Cloudflare's cache skips such a call by
  * the same test (dfo-infra, infra/stacks/edge/cloudflare_rules.tf). Any other
  * answer keeps the upstream's Cache-Control, or `no-cache` when it sends
- * none. One a shared cache may store (sharedCacheable) adds Authorization
- * and X-API-Key to its Vary and drops its X-RateLimit-* headers, since every
- * later reader would get them (cacheForCaller).
+ * none, and adds Authorization and X-API-Key to its Vary unless it is
+ * `no-store`, so no cache, a browser's private one included, answers a keyed
+ * call from a keyless copy (cacheForCaller). One a shared cache may store
+ * (sharedCacheable) drops its X-RateLimit-* headers, since every later reader
+ * would get them.
  *
  * The first chunk of a body is read before the response goes out, so a body
  * that fails before its first byte is answered with a logged 502 problem
@@ -122,7 +124,8 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * same handlers (next.config.ts), so both addresses answer alike.
  *   /mcp, /mcp/*                   → STUDIO_API_BASE/mcp/ (dfo-ai's combined
  *                                    MCP server), MCP_API_TOKEN, x-dfo-caller
- *   /mcp/presentation/theme-*.css  → STUDIO_API_BASE, no token (forwardAsset)
+ *   /mcp/presentation/theme-*.css, prefab-<version>/*, fonts/*
+ *                                  → STUDIO_API_BASE, no token (forwardAsset)
  *
  * The public MCP URL is `/mcp`. Next redirects `/mcp/` to `/mcp` with a 308,
  * which keeps the method and body, so a client that follows redirects works
@@ -336,14 +339,25 @@ const KEYED_CACHE = 'private, no-store';
 const CREDENTIAL_VARY = ['Authorization', 'X-API-Key'];
 
 /** Whether a call carries a credential header, whatever its value. */
-const carriesCredential = (headers: Headers): boolean =>
+export const carriesCredential = (headers: Headers): boolean =>
     headers.has('authorization') || headers.has(API_KEY_HEADER);
+
+const directivesOf = (cacheControl: string | null): Set<string> =>
+    new Set(
+        (cacheControl ?? '').split(',').map((part) => part.split('=')[0]!.trim().toLowerCase()),
+    );
+
+/**
+ * Whether any cache, a browser's private one included, may store an answer
+ * that has `cacheControl`. An answer with none is the proxy's own refusal,
+ * since a relayed answer gets `no-cache` at least.
+ */
+const anyCacheable = (cacheControl: string | null): boolean =>
+    cacheControl !== null && !directivesOf(cacheControl).has('no-store');
 
 /** Whether a shared cache may store an answer that has `cacheControl`. */
 export const sharedCacheable = (cacheControl: string | null): boolean => {
-    const directives = new Set(
-        (cacheControl ?? '').split(',').map((part) => part.split('=')[0]!.trim().toLowerCase()),
-    );
+    const directives = directivesOf(cacheControl);
 
     if (directives.has('no-store') || directives.has('private')) {
         return false;
@@ -380,13 +394,13 @@ export const cacheForCaller = (request: Headers, response: Headers): boolean => 
         return false;
     }
 
-    if (!sharedCacheable(response.get('cache-control'))) {
-        return false;
+    const cacheControl = response.get('cache-control');
+
+    if (anyCacheable(cacheControl)) {
+        appendVary(response, CREDENTIAL_VARY);
     }
 
-    appendVary(response, CREDENTIAL_VARY);
-
-    return true;
+    return sharedCacheable(cacheControl);
 };
 
 /**
@@ -537,7 +551,7 @@ export const forward = async (req: NextRequest, options: ForwardOptions): Promis
     const answer = await relay(req, options);
 
     // The rule changes nothing, so the answer goes out as it is.
-    if (!carriesCredential(req.headers) && !sharedCacheable(answer.headers.get('cache-control'))) {
+    if (!carriesCredential(req.headers) && !anyCacheable(answer.headers.get('cache-control'))) {
         return answer;
     }
 
