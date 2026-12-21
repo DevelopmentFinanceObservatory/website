@@ -41,6 +41,7 @@ import {
     calloutChoices,
     candidateCards,
     editKindOf,
+    emptyFilterNote,
     looseMatch,
     measureMenu,
     noDataCallout,
@@ -408,20 +409,29 @@ test('Why rows: unique keys, no loose_match, and words for a warning with no det
     assert.equal(rows[2]?.text, 'Some new code');
 });
 
-test("a warning the contract does not list reads as its code, never as the engine's detail", () => {
-    const detail =
-        'Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.';
+test('a warning whose code the page does not know shows its detail', () => {
+    const detail = 'Three series were cut to their latest ten years.';
     const rows = whyRows({
         index: 0,
         status: 'no_data',
         refusal: { code: 'variable_not_resolved', action: 'fix' },
-        warnings: [{ code: 'skills_not_matchable', severity: 'warn', detail }],
+        warnings: [{ code: 'observations_series_truncated', severity: 'warn', detail }],
     } as Part);
 
     assert.deepEqual(
         rows.map((row) => [row.key, row.text]),
-        [['warning:skills_not_matchable', 'Skills not matchable']],
+        [['warning:observations_series_truncated', detail]],
     );
+});
+
+test('a filter that leaves no row says so only once every page is read', () => {
+    const page = { next: null, loadingMore: false };
+
+    assert.equal(emptyFilterNote([], page), 'no_match');
+    assert.equal(emptyFilterNote([], { next: 'p2', loadingMore: true }), 'reading');
+    // A page that failed may hold the option.
+    assert.equal(emptyFilterNote([], { next: 'p2', loadingMore: false }), null);
+    assert.equal(emptyFilterNote(['Uganda'], page), null);
 });
 
 test('Why rows list the axes a definite part leaves open, then its licence', () => {

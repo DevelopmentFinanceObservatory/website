@@ -38,7 +38,8 @@ const DRAWING = {
     latest_periods: null,
 };
 
-test('a legacy drawing reads the first-party route once, with no redirect, and keeps the original revision', async () => {
+test('a legacy drawing reads the first-party route once, with no redirect, and keeps the original revision', async (t) => {
+    const errors = t.mock.method(console, 'error', () => {});
     let originalRevision = 3;
     const calls: string[] = [];
     const backend = {
@@ -64,9 +65,31 @@ test('a legacy drawing reads the first-party route once, with no redirect, and k
 
     originalRevision = 2;
     assert.equal(await readLegacyDrawing(backend, ID, 3), null);
+    assert.deepEqual(
+        errors.mock.calls.map((call) => call.arguments[1]),
+        [{ component: ID, status: 200, code: 'backend_invalid' }],
+    );
     // An 8-character share id names no card, so nothing is read.
     assert.equal(await readLegacyDrawing(backend, 'Abcd1234'), null);
     assert.deepEqual(calls, [`/internal/presentation/components/${ID}/legacy?revision=3`]);
+});
+
+test('a refused legacy drawing logs its status and code, and a card with no component logs none', async (t) => {
+    const errors = t.mock.method(console, 'error', () => {});
+
+    for (const [status, code, logged] of [
+        [401, 'unauthenticated', [{ component: ID, status: 401, code: 'unauthenticated' }]],
+        [404, 'not_found', []],
+    ] as const) {
+        const fetchImpl = async () => problemReply(status, code);
+
+        assert.equal(await readLegacyDrawing({ base: APIS, fetch: fetchImpl }, ID, 3), null);
+        assert.deepEqual(
+            errors.mock.calls.map((call) => call.arguments[1]),
+            logged,
+        );
+        errors.mock.resetCalls();
+    }
 });
 
 test('legacy period reads keep the exact saved revision when its compatibility view is missing', async () => {

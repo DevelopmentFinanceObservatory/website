@@ -5,6 +5,7 @@
  * The run type-checks the project, so this file takes several seconds.
  */
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -55,6 +56,30 @@ test('a module that reads dfo-apis calls no fetch directly', async () => {
         'apisFetch',
         'Math.random() > 1 ? a : b',
     ]);
-    // A module that reads the site's own routes alone is outside the rule.
+    // A module the configuration names is outside the rule.
     assert.deepEqual(await refused(source, 'src/lib/search/searchClient.ts'), []);
+});
+
+test('the rule covers every module of src, db and scripts, components included', async () => {
+    const source = 'export const read = () => fetch("/v2");';
+
+    for (const file of [
+        'src/app/v2/[[...path]]/route.ts',
+        'src/components/organisms/DataSearch/v2/VersionPanel.tsx',
+        'db/card-cite-backfill.ts',
+        'scripts/open-pool.ts',
+    ]) {
+        assert.ok(existsSync(`${cwd}${file}`), file);
+        assert.deepEqual(await refused(source, file), ['fetch'], file);
+    }
+});
+
+test("a call that names the site's /api routes passes, and one that names another does not", async () => {
+    const source = [
+        'const base = "https://apis.test";',
+        'export const own = (id: string) => [fetch("/api/share"), fetch(`/api/share/${id}`), fetch(`${base}/api/share/${id}`)];',
+        'export const other = (id: string) => [fetch(`${base}/v2/${id}`), fetch(`${base}${id}`), fetch(id)];',
+    ].join('\n');
+
+    assert.deepEqual(await refused(source), ['fetch', 'fetch', 'fetch']);
 });

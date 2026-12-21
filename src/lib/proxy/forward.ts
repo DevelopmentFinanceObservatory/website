@@ -3,7 +3,8 @@ import 'server-only';
 import type { NextRequest } from 'next/server';
 
 import { apisCall } from '@/lib/apis/call';
-import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
+import { apisFetch, apisFirstPartyFetch, ApisProofError, ApisRedirectError } from '@/lib/apisAuth';
+import { asRecord } from '@/lib/asRecord';
 import { keyDb } from '@/lib/db';
 
 import { hasValidTag, tagSecrets } from '@/lib/auth/keyTag';
@@ -345,6 +346,14 @@ const sessionId = async (sessionUser: () => Promise<string | null>): Promise<str
         clearTimeout(timer);
     }
 };
+
+// The visitor sees a refused first-party read as the card's failure alone, so the log names its
+// cause: a wrong proof and an unset one among them.
+const logFirstPartyFailure = (
+    target: string,
+    { status, code }: { status?: number; code?: unknown },
+): void =>
+    console.error('first-party read failed', { path: new URL(target).pathname, status, code });
 
 // Whether `target` is on dfo-apis, read from SEARCH_API_BASE at call time as
 // src/lib/apisAuth reads it.
@@ -700,12 +709,31 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
                 signal: call.signal,
             } as RequestInit,
         );
-    } catch {
+    } catch (error) {
+        if (options.firstParty && !req.signal.aborted) {
+            const refused = error instanceof ApisProofError || error instanceof ApisRedirectError;
+
+            logFirstPartyFailure(options.target, {
+                code: refused ? error.code : 'backend_unreachable',
+            });
+        }
+
         // No response, so the upstream is taken not to have received the
         // call: a connection reset after the body went out reads the same.
         return own(unreachableProblem(options.unreachable, limitHeaders));
     } finally {
         clearTimeout(headersTimer);
+    }
+
+    if (options.firstParty && !upstream.ok) {
+        const code = asRecord(
+            await upstream
+                .clone()
+                .json()
+                .catch(() => null),
+        )?.code;
+
+        logFirstPartyFailure(options.target, { status: upstream.status, code });
     }
 
     // The upstream answered `status`, so it received the call, and the

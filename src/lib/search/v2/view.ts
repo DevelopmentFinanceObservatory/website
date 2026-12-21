@@ -580,6 +580,15 @@ export const pickerOptions = (
         .toSorted((a, b) => Number(b.current) - Number(a.current));
 };
 
+/** What a picker says when its filter leaves none of its rows: `reading` while
+ *  the rest of its pages are read, `no_match` once every page is, and nothing
+ *  while a page is unread, since the option may be on it. */
+export const emptyFilterNote = (
+    shown: readonly unknown[],
+    { next, loadingMore }: { next: string | null; loadingMore: boolean },
+): 'reading' | 'no_match' | null =>
+    shown.length > 0 ? null : loadingMore ? 'reading' : next === null ? 'no_match' : null;
+
 // ---------------------------------------------------------------------------
 // Unit picker (route 7 axis=currency and axis=base_year)
 // ---------------------------------------------------------------------------
@@ -1054,14 +1063,12 @@ const codeWords = (code: string): string => {
     return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** A warning's line, then the members it names. A code the contract lists
- *  (WARNING_TEXT) reads its detail, or the code's text; any other code is an
- *  engine diagnostic whose detail is written for developers, such as
- *  skills_not_matchable's, so it reads as the code in words. */
+/** A warning's line, then the members it names. A warning reads its detail,
+ *  whether or not the page knows its code; one with none reads the code's text
+ *  (WARNING_TEXT), or the code in words. */
 export const warningText = (warning: Warning): string => {
     const members = labelsOf(warning.params?.members);
-    const known = WARNING_TEXT[warning.code];
-    const text = known ? (warning.detail ?? known) : codeWords(warning.code);
+    const text = warning.detail ?? WARNING_TEXT[warning.code] ?? codeWords(warning.code);
 
     return members.length > 0 ? `${text} (${members.join(', ')})` : text;
 };

@@ -1,6 +1,6 @@
 import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
-import { type ComponentBackend } from './client.ts';
+import { type ComponentBackend, ComponentError, logDrawingFailure, refusal } from './client.ts';
 import { COMPONENT_ID, legacyDrawingPath } from './paths.ts';
 
 const CARD_ID = /^cmp_[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -10,7 +10,9 @@ const CARD_ID = /^cmp_[0-9A-HJKMNP-TV-Z]{26}$/;
  * card format: `GET /internal/presentation/components/{id}/legacy`, which takes
  * the comp_ id or the card's cmp_ id and answers with no redirect. The route
  * is first-party, so `backend.fetch` must carry the proof (`apisFirstPartyFetch`).
- * Null on any refusal, and for a body that names another card or revision.
+ * Null on any refusal, and for a body that names another card or revision. A
+ * read that fails logs its status and code, save a 404: the card maps to no
+ * component, and the caller reads its v1 drawing.
  */
 export const readLegacyDrawing = async (
     backend: ComponentBackend,
@@ -41,22 +43,30 @@ export const readLegacyDrawing = async (
             },
         );
 
-        if (!response.ok) {
+        if (response.status === 404) {
             await response.body?.cancel();
 
             return null;
         }
 
-        const body = asRecord(await response.json());
+        if (!response.ok) throw await refusal(response);
 
-        return body &&
-            (canonical || body.component_id === id) &&
-            (revision === undefined || canonical || body.revision === revision) &&
-            asRecord(body.resolved_payload) &&
-            asRecord(body.fact_summary)
-            ? body
-            : null;
-    } catch {
+        const body = asRecord(await response.json().catch(() => null));
+
+        if (
+            !body ||
+            (!canonical && body.component_id !== id) ||
+            (!canonical && revision !== undefined && body.revision !== revision) ||
+            !asRecord(body.resolved_payload) ||
+            !asRecord(body.fact_summary)
+        ) {
+            throw new ComponentError('backend_invalid', response.status);
+        }
+
+        return body;
+    } catch (error) {
+        logDrawingFailure(id, error);
+
         return null;
     }
 };

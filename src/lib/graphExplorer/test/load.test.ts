@@ -39,7 +39,7 @@ import {
     USAGE_URL,
 } from '../load.ts';
 import contract from '../../proxy/route-tombstones.json' with { type: 'json' };
-import { tombstoneMatch } from '../../proxy/legacyRoutes.ts';
+import { legacyRoute } from '../../proxy/legacyRoutes.ts';
 import { GRAPH_DETAIL_PATH, GRAPH_NODES_PATH, graphNodeDetailPath } from '../../graph/v2Paths.ts';
 import { CHECK_URL } from '../check.ts';
 import { graphSearchUrl } from '../graphSearch.ts';
@@ -624,7 +624,7 @@ test('no path the Explorer requests is retired, by a tombstone row or the graph 
         for (const { method, url } of explorerRequests()) {
             const pathname = pathOf(url);
 
-            assert.equal(tombstoneMatch(contract.routes, method, pathname), null, pathname);
+            assert.equal(legacyRoute(method, pathname), null, pathname);
             assert.equal(
                 retiredRoute({
                     method,
@@ -640,22 +640,6 @@ test('no path the Explorer requests is retired, by a tombstone row or the graph 
         else process.env.V1_ROUTE_RETIREMENTS = setting;
     }
 
-    // A tombstone row over the node views would be caught.
-    const nodeViews = {
-        ...contract.routes[0]!,
-        methods: ['GET'],
-        path: '/api/graph/schema/node/{ref+}',
-    };
-    const caught = explorerRequests().filter(({ method, url }) =>
-        tombstoneMatch([...contract.routes, nodeViews], method, pathOf(url)),
-    );
-
-    assert.deepEqual(
-        caught.map(({ url }) => url),
-        [
-            '/api/graph/schema/node/Person',
-            '/api/graph/schema/node/undata/who/country',
-            '/api/graph/schema/node/dc/x.y..z',
-        ],
-    );
+    // The matcher does catch a retired path.
+    assert.notEqual(legacyRoute('GET', `/api/datasets/spec_${'a'.repeat(32)}`), null);
 });

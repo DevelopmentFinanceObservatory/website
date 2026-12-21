@@ -49,6 +49,7 @@ import {
     type PickerRole,
     pickerClearAction,
     pickerCurrent,
+    emptyFilterNote,
     pickerOptions,
     pickerRole,
     previewTable,
@@ -197,8 +198,7 @@ const RolePicker = ({
     const showFilter = shouldShowOptionFilter(rows.length);
     const shown = showFilter ? filterOptionsByQuery(rows, filter, (row) => row.label) : rows;
     const clearAction = pickerClearAction(picker.clear);
-    // A filter reads every page (readAll) before it can say no option matches.
-    const filtering = showFilter && filter.trim() !== '' && picker.loadingMore;
+    const note = emptyFilterNote(shown, picker);
 
     return (
         <SlotMenu
@@ -274,12 +274,12 @@ const RolePicker = ({
                                 </OptionRow>
                             </DropdownMenu.Item>
                         ))}
-                        {shown.length === 0 && filtering && (
+                        {note === 'reading' && (
                             <p className={styles.slotNote} role="status">
                                 Checking every {singular}…
                             </p>
                         )}
-                        {shown.length === 0 && !filtering && <NoFilterMatch />}
+                        {note === 'no_match' && <NoFilterMatch />}
                     </div>
                 </>
             )}
@@ -307,7 +307,7 @@ const RolePicker = ({
 const PRICE_SWITCH: Record<UnitPrices, string> = { current: 'Current', constant: 'Constant' };
 
 /**
- * One currency's base years at constant prices: route 7's `role=base_year`
+ * One currency's base years at constant prices: route 7's `axis=base_year`
  * for the currency, read when the list opens, each row posting the edit
  * route 7 gives for that year. Back returns to the currencies.
  */
@@ -389,7 +389,7 @@ const BaseYearList = ({
 };
 
 /**
- * A unit token's picker: the currencies route 7 (`role=currency`) lists
+ * A unit token's picker: the currencies route 7 (`axis=currency`) lists
  * for the part's dataset, read when the menu opens, at the price basis the
  * switch shows. A currency row posts the edit route 7 gives for it at that
  * basis; the unit in force shows checked, and one route 7 gives no edit
@@ -509,7 +509,9 @@ const CurrencyPicker = ({
                                 </OptionRow>
                             </DropdownMenu.Item>
                         ))}
-                        {rows.length > 0 && shown.length === 0 && <NoFilterMatch />}
+                        {rows.length > 0 && emptyFilterNote(shown, picker) === 'no_match' && (
+                            <NoFilterMatch />
+                        )}
                     </div>
                     {rows.length === 0 && !picker.next && (
                         <p className={styles.slotNote}>

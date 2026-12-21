@@ -528,6 +528,7 @@ export const meteredBackend = (
     const fetch: typeof globalThis.fetch = async (input, init) => {
         stats.requests += 1;
 
+        // eslint-disable-next-line dfo/apis-call -- a fetch of its own, which its readers call through apisCall
         const res = await backend.fetch(input, init);
 
         if (!res.body || NULL_BODY.has(res.status)) {

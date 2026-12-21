@@ -25,22 +25,45 @@ const eslintConfig = defineConfig([
     "prototypes/dist/**",
     "prototypes/node_modules/**",
   ]),
-  // The modules that read dfo-apis' /v2, /v and /internal routes, and any added beside them. The
-  // ignored ones read the site's own /api routes, dfo-apis' v1 routes, or storage.
+  // Every module receives dfo-apis' replies through apisCall (src/lib/apis/call.ts), so a test run
+  // checks them. Each module ignored here makes no call to /v2, /v or /internal.
   {
-    files: [
-      "src/lib/{auth,components,proxy,search,sources}/**/*.ts",
-      "src/lib/apisAuth.ts",
-      "src/lib/studio/liveBackend.ts",
-    ],
+    files: ["{src,db,scripts}/**/*.{ts,tsx}"],
     ignores: [
       "**/test/**",
-      "src/lib/proxy/datasetReads.ts",
+      // The seam itself.
+      "src/lib/apis/call.ts",
+      // dfo-apis' v1 routes, health and OpenAPI document.
+      "db/share-migrate.ts",
+      "scripts/backfill-card-refs.ts",
+      "scripts/share-migration-round-trip.ts",
+      "src/lib/chat/apisShares.ts",
+      "src/lib/docs/reference/served.ts",
       "src/lib/search/catalogueLoader.ts",
       "src/lib/search/operationPoll.ts",
-      "src/lib/search/registerDefinitions.ts",
       "src/lib/search/searchClient.ts",
-      "src/lib/search/storedFile.ts",
+      // The site's own /api routes and pages.
+      "src/components/organisms/ApiKeys/accountApi.ts",
+      "src/components/organisms/DocsShell/DocsPageActions.tsx",
+      "src/components/organisms/DocsShell/DocsSearchBox.tsx",
+      "src/components/organisms/GraphExplorer/useGraphSearch.ts",
+      "src/hooks/useEmbedFallback.ts",
+      "src/hooks/useLibraryEnabled.ts",
+      "src/lib/chat/historyClient.ts",
+      "src/lib/graphExplorer/load.ts",
+      "src/lib/library/client.ts",
+      "src/lib/studio/cardDownload.ts",
+      "src/lib/studio/dataAvailability.ts",
+      "src/lib/studio/liveCards.ts",
+      "src/lib/studio/shareDialog.ts",
+      // Storage, the metadata server and other services.
+      "src/app/api/monitoring/route.ts",
+      "src/lib/docs/source/bucket.ts",
+      "src/lib/events/posthog.ts",
+      "src/lib/feedback/slack.ts",
+      "src/lib/googleIdToken.ts",
+      "src/lib/proxy/datasetReads.ts",
+      "src/lib/tokens/issue.ts",
     ],
     plugins: { dfo: dfoPlugin },
     languageOptions: { parserOptions: { projectService: true } },

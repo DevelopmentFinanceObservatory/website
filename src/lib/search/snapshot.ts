@@ -243,11 +243,14 @@ export const citeDownloadedVersion = async ({
         return;
     }
 
+    const body = JSON.stringify({
+        kind: 'citation',
+        source: { dataset: facts.dataset.id, version: facts.id },
+    } satisfies ComponentCreateRequest);
+    // The key is the body's own digest: a retry repeats it, and no other body reuses it.
     const headers = new Headers({
         'content-type': 'application/json',
-        'idempotency-key': createHash('sha256')
-            .update(`${facts.dataset.id}/${facts.id}`)
-            .digest('base64url'),
+        'idempotency-key': createHash('sha256').update(body).digest('base64url'),
     });
 
     nameCaller?.(headers);
@@ -259,10 +262,7 @@ export const citeDownloadedVersion = async ({
         cache: 'no-store',
         redirect: 'error',
         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
-        body: JSON.stringify({
-            kind: 'citation',
-            source: { dataset: facts.dataset.id, version: facts.id },
-        } satisfies ComponentCreateRequest),
+        body,
     });
 
     await citation.body?.cancel();

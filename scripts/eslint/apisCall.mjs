@@ -6,10 +6,18 @@
  * whatever its name. It reads the callee's type, so it needs type information. A fetch is a
  * function that takes a string URL first and promises an object with `status`, `ok` and `json`.
  * A function the same file defines is no fetch of its own, since the calls in its body are
- * checked, and neither is an imported one that takes a URL and no request options.
+ * checked, and neither is an imported one that takes a URL and no request options. A call whose
+ * address starts with `/api/`, alone or after a leading base, reaches no contract path and passes.
  *
- * It cannot see a call through a value typed `any`, or through `.call`, `.apply` or
- * `Reflect.apply`.
+ * It covers the .ts and .tsx modules of src, db and scripts, tests aside, less the ones
+ * eslint.config.mjs names. It cannot see:
+ *
+ * - a call in one of those named modules, a .mjs script, motion-kit or prototypes;
+ * - a call through a value typed `any`, or through `.call`, `.apply` or `Reflect.apply`;
+ * - a fetch that takes a `URL` alone, or whose reply type lacks `ok`, `status` or `json`, as
+ *   undici's `request` does;
+ * - an imported helper that takes a URL and no request options, where the module that defines it
+ *   is not linted.
  */
 import ts from 'typescript';
 
@@ -58,6 +66,17 @@ const isOwnFunction = (checker, callee) => {
     );
 };
 
+// Whether the call names one of the site's own `/api/` routes or a v1 route on its face: a string
+// or template that starts with `/api/`, or a template with it after a leading base.
+const namesApiRoute = ([url]) => {
+    if (url?.type === 'Literal') return String(url.value).startsWith('/api/');
+    if (url?.type !== 'TemplateLiteral') return false;
+
+    const [head, next] = url.quasis.map(({ value }) => value.cooked);
+
+    return (head || next || '').startsWith('/api/');
+};
+
 const apisCall = {
     meta: {
         type: 'problem',
@@ -78,6 +97,7 @@ const apisCall = {
                 const callee = esTreeNodeToTSNodeMap.get(node.callee);
 
                 if (
+                    !namesApiRoute(node.arguments) &&
                     isFetch(checker, checker.getTypeAtLocation(callee)) &&
                     !isOwnFunction(checker, callee)
                 ) {

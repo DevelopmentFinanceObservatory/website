@@ -18,10 +18,10 @@ const capture = /^\{(dataset|version|ops|ocv|revision|id2?|digest|ref)(\+)?\}$/;
 
 type Pattern = { row: Row; pattern: string[] };
 
-const patternsOf = (routes: readonly Row[]): Pattern[] =>
-    routes.map((row) => ({ row, pattern: row.path.slice('/api/'.length).split('/') }));
-
-const rows = patternsOf(contract.routes);
+const rows: Pattern[] = contract.routes.map((row) => ({
+    row,
+    pattern: row.path.slice('/api/'.length).split('/'),
+}));
 
 const pathParts = (path: string): string[] | null => {
     const prefix = path.startsWith('/api/v1/') ? '/api/v1/' : '/api/';
@@ -71,26 +71,15 @@ const matches = (pattern: string[], parts: string[]): ReadonlyMap<string, string
 
 export type LegacyRoute = { row: Row; captures: ReadonlyMap<string, string> };
 
-/** The tombstone row of `routes` that `method` and `pathname` match, as
- *  legacyRoute matches the contract's own table. */
-export const tombstoneMatch = (
-    routes: readonly Row[],
-    method: string,
-    pathname: string,
-): LegacyRoute | null => match(patternsOf(routes), method, pathname);
-
+/** The tombstone row that `method` and `pathname` match. */
 export function legacyRoute(method: string, pathname: string): LegacyRoute | null {
-    return match(rows, method, pathname);
-}
-
-function match(patterns: readonly Pattern[], method: string, pathname: string): LegacyRoute | null {
     const parts = pathParts(pathname);
 
     if (parts === null) return null;
 
     const verb = method === 'HEAD' ? 'GET' : method;
 
-    for (const { row, pattern } of patterns) {
+    for (const { row, pattern } of rows) {
         if (!row.methods.includes(verb) || row.except_last?.includes(parts.at(-1) ?? '')) {
             continue;
         }

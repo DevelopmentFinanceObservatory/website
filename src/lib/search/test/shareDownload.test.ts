@@ -646,10 +646,16 @@ test('with the setting on, a /v2 part reads its facts, then answers the CSV link
 test('a /v2 part serves the file stored under its digest, before and after the bundle is ready', async () => {
     const csv = { href: `${V2_VERSION}/data?format=csv`, sha256: 'c5'.repeat(32), state: 'stored' };
     const bundle = { href: `${V2_VERSION}/data?format=bundle` };
+    // Listed first with a digest of its own, so only the digest asked for picks the CSV.
+    const parquet = {
+        href: `${V2_VERSION}/data?format=parquet`,
+        sha256: 'a1'.repeat(32),
+        state: 'stored',
+    };
 
     for (const files of [
-        { bundle: { ...bundle, state: 'pending' }, csv },
-        { bundle: { ...bundle, state: 'stored' }, csv },
+        { parquet, bundle: { ...bundle, state: 'pending' }, csv },
+        { parquet, bundle: { ...bundle, state: 'stored' }, csv },
     ]) {
         const { calls, fetchImpl } = versionPath({ files });
 

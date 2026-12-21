@@ -111,9 +111,9 @@ const ROUTE_CACHE: [method: string, path: RegExp, value: string][] = [
 ];
 
 /**
- * Fills in the headers dfo-apis sends on every reply of a route, where a double left them out:
- * Cache-Control, Retry-After on a 429 or 503, and a zero Retry-After on a 202. A double that names its own value keeps it.
- * A redirect and a refusal are no-store on every route.
+ * Fills in the Cache-Control dfo-apis sends on every reply of a route, where a double left it out.
+ * A redirect and a refusal are no-store on every route. A double names every other header itself,
+ * Retry-After and Location among them, so the reply check sees one it forgets.
  */
 export const apisHeaders = (method: string, url: string | URL, reply: Response): Response => {
     const { pathname } = new URL(url, 'https://apis.test');
@@ -125,10 +125,6 @@ export const apisHeaders = (method: string, url: string | URL, reply: Response):
 
     try {
         if (!headers.has('cache-control')) headers.set('cache-control', routed ?? CACHE.noStore);
-        if ((status === 429 || status === 503) && !headers.has('retry-after')) {
-            headers.set('retry-after', '30');
-        }
-        if (status === 202 && !headers.has('retry-after')) headers.set('retry-after', '0');
     } catch {
         // A reply fetch made itself has immutable headers; it is checked as sent.
     }
@@ -139,7 +135,7 @@ export const apisHeaders = (method: string, url: string | URL, reply: Response):
 type FetchLike = (input: never, init: never) => Promise<Response>;
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-/** `fetchImpl` answering as dfo-apis does, with the standing headers `apisHeaders` fills in. */
+/** `fetchImpl` answering as dfo-apis does, with the Cache-Control `apisHeaders` fills in. */
 export function apisReplies(fetchImpl: Fetch): Fetch;
 export function apisReplies<F extends FetchLike>(fetchImpl: F): F;
 export function apisReplies(fetchImpl: FetchLike): FetchLike {
@@ -150,20 +146,6 @@ export function apisReplies(fetchImpl: FetchLike): FetchLike {
             (init as RequestInit | undefined)?.method ??
             (request instanceof Request ? request.method : 'GET');
 
-        const reply = apisHeaders(method, url, await fetchImpl(input, init));
-
-        // A 201 names what it made in Location: the dataset or component its body names.
-        if (reply.status === 201 && !reply.headers.has('location')) {
-            const made = (await reply
-                .clone()
-                .json()
-                .catch(() => ({}))) as { id?: unknown };
-            const { pathname } = new URL(url, 'https://apis.test');
-
-            if (typeof made.id === 'string')
-                reply.headers.set('location', `${pathname}/${made.id}`);
-        }
-
-        return reply;
+        return apisHeaders(method, url, await fetchImpl(input, init));
     };
 }

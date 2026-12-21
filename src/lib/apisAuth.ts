@@ -16,11 +16,8 @@
  * proofs those routes take: the live-refresh principal (`LIVE_REFRESH_PRINCIPAL`)
  * in `x-dfo-principal`, and on Cloud Run the raw ID token in
  * X-DFO-Service-Token. It goes only to the apis origin and is refused when it
- * can send neither proof. It follows one redirect: a component drawing's 308,
- * which an old component id answers, to a path under `/internal/presentation/`
- * of the same origin, as a new request with its own proof. Any other redirect
- * fails, on a drawing with an ApisRedirectError. Only server code calls it: a
- * browser has neither variable.
+ * can send neither proof. It follows no redirect: one is refused with an
+ * ApisRedirectError. Only server code calls it: a browser has neither variable.
  *
  * The token never leaves the apis origin. A tokened request that follows
  * redirects (the default) is sent with `redirect: 'manual'` and followed here,
@@ -70,8 +67,6 @@ const CREDENTIAL_HEADERS = [
     LEGACY_PRINCIPAL_HEADER,
     'authorization',
 ];
-const COMPONENT_DRAWING = /^\/internal\/presentation\/components\/[^/]+\/drawing$/;
-const FIRST_PARTY_DRAWINGS = '/internal/presentation/';
 const LEGACY_SERVICE_WRITE = /^\/api\/datasets\/(?:frames\/refresh|[^/]+\/[^/]+\/pin)$/;
 
 type Minted = { token: string; refreshAt: number; expiresAt: number };
@@ -80,10 +75,16 @@ type Minted = { token: string; refreshAt: number; expiresAt: number };
 // identity, `firstParty` that and the live-refresh principal.
 type Proof = 'service' | 'firstParty';
 
-/** A redirect of a component drawing that `apisFirstPartyFetch` does not follow. */
+/** A redirect that answered a first-party read, which `apisFirstPartyFetch` refuses. */
 export class ApisRedirectError extends Error {
     override name = 'ApisRedirectError';
     readonly code = 'redirect_refused';
+}
+
+/** A first-party read left unsent because the server holds no proof to send. */
+export class ApisProofError extends Error {
+    override name = 'ApisProofError';
+    readonly code = 'proof_unset';
 }
 
 const urlOf = (input: string | URL | Request): string =>
@@ -92,33 +93,6 @@ const urlOf = (input: string | URL | Request): string =>
 // The origin of an absolute URL, or null for a relative path, which only the
 // browser sends (to the site's own proxy).
 const originOf = (url: string): string | null => (URL.canParse(url) ? new URL(url).origin : null);
-
-const isDrawingRead = (input: string | URL | Request, init: RequestInit | undefined): boolean => {
-    const url = urlOf(input);
-    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
-
-    return (
-        method.toUpperCase() === 'GET' &&
-        URL.canParse(url) &&
-        COMPONENT_DRAWING.test(new URL(url).pathname)
-    );
-};
-
-/** Where the 308 of the drawing at `url` leads. Throws for any other redirect. */
-const drawingTarget = (res: Response, url: string): string => {
-    const location = res.headers.get('location');
-    const target = location && URL.canParse(location, url) ? new URL(location, url) : null;
-
-    if (
-        res.status !== 308 ||
-        target?.origin !== new URL(url).origin ||
-        !target.pathname.startsWith(FIRST_PARTY_DRAWINGS)
-    ) {
-        throw new ApisRedirectError(`apis auth: a component drawing's ${res.status} is refused`);
-    }
-
-    return target.href;
-};
 
 /**
  * Builds the wrapper over `fetchImpl`, which also carries the metadata call.
@@ -229,13 +203,21 @@ export const createApisFetch = ({
         }
     };
 
-    // One request, with the proof made for its own URL. `proofRedirect` is the redirect mode of
-    // a request that carries a service or first-party proof.
-    const send = async (
+    // A first-party read's reply, a redirect refused.
+    const sendFirstParty = async (...args: Parameters<Fetch>): Promise<Response> => {
+        const res = await apisCall(fetchImpl, ...args);
+
+        if (!REDIRECT_STATUSES.has(res.status)) return res;
+
+        await res.body?.cancel();
+
+        throw new ApisRedirectError(`apis auth: a first-party read's ${res.status} is refused`);
+    };
+
+    return async (
         input: Parameters<Fetch>[0],
-        init: RequestInit | undefined,
-        proof: Proof | undefined,
-        proofRedirect: 'error' | 'manual' = 'error',
+        init?: RequestInit,
+        proof?: Proof,
     ): Promise<Response> => {
         const url = urlOf(input);
         const audience =
@@ -254,14 +236,16 @@ export const createApisFetch = ({
             }
 
             if (!principal && audience === null) {
-                throw new Error('apis auth: no first-party proof, LIVE_REFRESH_PRINCIPAL is unset');
+                throw new ApisProofError(
+                    'apis auth: no first-party proof, LIVE_REFRESH_PRINCIPAL is unset',
+                );
             }
 
             headers.delete(LEGACY_PRINCIPAL_HEADER);
             if (principal) headers.set(LEGACY_PRINCIPAL_HEADER, principal);
 
             if (audience === null) {
-                return apisCall(fetchImpl, input, { ...init, headers, redirect: proofRedirect });
+                return sendFirstParty(input, { ...init, headers, redirect: 'manual' });
             }
         }
 
@@ -287,8 +271,12 @@ export const createApisFetch = ({
             headers.set(SERVICE_TOKEN_HEADER, token);
         }
 
+        if (firstParty) {
+            return sendFirstParty(input, { ...init, headers, redirect: 'manual' });
+        }
+
         if (serviceWork) {
-            return apisCall(fetchImpl, input, { ...init, headers, redirect: proofRedirect });
+            return apisCall(fetchImpl, input, { ...init, headers, redirect: 'error' });
         }
 
         const redirect = init?.redirect ?? (input instanceof Request ? input.redirect : 'follow');
@@ -296,38 +284,6 @@ export const createApisFetch = ({
         return redirect === 'follow'
             ? sendFollowing(input, init, headers, audience)
             : apisCall(fetchImpl, input, { ...init, headers });
-    };
-
-    return async (
-        input: Parameters<Fetch>[0],
-        init?: RequestInit,
-        proof?: Proof,
-    ): Promise<Response> => {
-        if (proof !== 'firstParty' || !isDrawingRead(input, init)) {
-            return send(input, init, proof);
-        }
-
-        const res = await send(input, init, proof, 'manual');
-
-        if (!REDIRECT_STATUSES.has(res.status)) return res;
-
-        await res.body?.cancel();
-
-        const headers = init?.headers ?? (input instanceof Request ? input.headers : undefined);
-        const drawn = await send(
-            drawingTarget(res, urlOf(input)),
-            { ...init, headers },
-            proof,
-            'manual',
-        );
-
-        if (REDIRECT_STATUSES.has(drawn.status)) {
-            await drawn.body?.cancel();
-
-            throw new ApisRedirectError('apis auth: a component drawing redirected twice');
-        }
-
-        return drawn;
     };
 };
 
@@ -341,8 +297,9 @@ export const apisServiceFetch: Fetch = (input, init) =>
     // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
     fetchWithIdentity(input, init, 'service');
 
-/** A server call to an apis `/internal/*` route, with the first-party proof
- *  it takes. Redirects are refused, save the one 308 of a component drawing. */
+/** A server call to the apis origin with the first-party proof its `/internal/*`
+ *  routes take. The origin is checked and the path is the caller's to choose. A
+ *  redirect is refused with an ApisRedirectError. */
 export const apisFirstPartyFetch: Fetch = (input, init) =>
     // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
     fetchWithIdentity(input, init, 'firstParty');

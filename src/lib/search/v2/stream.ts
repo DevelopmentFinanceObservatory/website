@@ -30,6 +30,7 @@ import {
     SEARCH_BASE,
 } from '../searchClient.ts';
 
+import { isProblem } from './problem.ts';
 import type {
     Answer,
     AnswerEvent,
@@ -114,9 +115,6 @@ const EVENT_NAMES: ReadonlySet<string> = new Set(ANSWER_EVENT_NAMES);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const isProblem = (value: unknown): value is Problem =>
-    isObject(value) && typeof value.code === 'string' && typeof value.action === 'string';
 
 // The checks a reader needs to act on an event: a part's index, an answer's
 // parts, an interpretation's parts, a problem's code and action. The

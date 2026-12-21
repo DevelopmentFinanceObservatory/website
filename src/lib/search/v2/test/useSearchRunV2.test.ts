@@ -40,6 +40,7 @@ import { answerEvents, generatedAnswer, sseFrame } from './fixtures/streams.ts';
 import { recordedAnswer, recordedExchanges, recordedOptions } from './recordedJourney.ts';
 import { assertSchema, fixtureAsk, fixtureEdit } from './runFixtures.ts';
 import { apisHeaders, problemBody, versionFacts } from '../../../test/contractBodies.ts';
+import { contractExempt } from '../../../test/contractReplies.ts';
 
 const REPO = join(import.meta.dirname, '../../../../..');
 
@@ -415,6 +416,40 @@ test('a preview whose version is building waits the Retry-After, then follows th
     hook.unmount();
 });
 
+test('a job whose result is no version fails the preview, and its link is not read', async () => {
+    const id = 'spec_0123456789abcdef0123456789abcdef';
+    const sent = scriptFetch((request) =>
+        isVersionRequest(request)
+            ? pending('0')
+            : contractExempt(
+                  json({
+                      id: JOB_ID,
+                      status: 'succeeded',
+                      done: true,
+                      result: {
+                          kind: 'export',
+                          version: VERSION,
+                          href: `/v2/datasets/${id}/versions/${VERSION}`,
+                          files: {},
+                      },
+                  }),
+                  'a result kind the contract does not list',
+              ),
+    );
+    const hook = renderHook(() => useSearchRunV2());
+
+    mock.timers.enable({ apis: ['setTimeout'] });
+    hook.result().preview(id);
+    await hook.settle();
+    mock.timers.tick(PREVIEW_RETRY_MS);
+    await hook.settle();
+    mock.timers.reset();
+
+    assert.equal(hook.result().previews[id]?.phase, 'failed');
+    assert.equal(sent.length, 2);
+    hook.unmount();
+});
+
 test('a preview asked again while its job is pending joins the job and posts no new version request', async () => {
     const id = 'spec_0123456789abcdef0123456789abcdef';
     let failJobRead = true;
@@ -602,6 +637,17 @@ test("a preview of a replaced run that fails leaves the current run's preview al
     await hook.settle();
     assert.equal(versions.length, 2);
     hook.unmount();
+});
+
+test('failureOf passes on the problem document of a refused version request', () => {
+    const problem = problemBody(422, 'too_many_rows', {
+        next: [{ method: 'GET', href: '/v2/datasets/spec_a' }],
+    });
+
+    assert.deepEqual(
+        failureOf(Object.assign(new Error('Too many.'), { status: 422, code: 'x', problem })),
+        { kind: 'problem', problem, status: 422 },
+    );
 });
 
 test('failureOf keeps the status and code of a refusal with no problem document', () => {

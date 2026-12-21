@@ -14,9 +14,11 @@
  */
 
 import { apisCall, globalFetch } from '../apis/call.ts';
+import { asRecord } from '../asRecord.ts';
 
 import type { OperationProgress } from './operationPoll.ts';
-import type { FileDigest, Job, VersionFacts } from './v2/types.ts';
+import { isProblem } from './v2/problem.ts';
+import type { FileDigest, Job, Problem, VersionFacts } from './v2/types.ts';
 
 export type { VersionFacts };
 
@@ -136,9 +138,15 @@ export const fileFor = (
 
 /** A refusal on the version path: the problem's `code`, `status` and
  *  `detail` as the message, read as downloadFailureMessage reads any
- *  Datasets refusal. A file not written yet also carries `retryAfter`, the
- *  seconds to wait as a `Retry-After` value. */
-export type VersionPathError = Error & { status: number; code: string | null; retryAfter?: string };
+ *  Datasets refusal. A refusal the API sent as a problem document carries it
+ *  whole as `problem`, with its `action` and `next`. A file not written yet
+ *  also carries `retryAfter`, the seconds to wait as a `Retry-After` value. */
+export type VersionPathError = Error & {
+    status: number;
+    code: string | null;
+    problem?: Problem;
+    retryAfter?: string;
+};
 
 const refusal = (body: unknown, status: number): VersionPathError => {
     const record = (body ?? {}) as { code?: unknown; detail?: unknown; title?: unknown };
@@ -152,7 +160,39 @@ const refusal = (body: unknown, status: number): VersionPathError => {
     return Object.assign(new Error(message), {
         status,
         code: typeof record.code === 'string' ? record.code : null,
+        ...(isProblem(body) ? { problem: body } : {}),
     });
+};
+
+/** A 2xx reply whose body is not what its route answers. */
+const unreadable = (what: string, status: number): VersionPathError =>
+    Object.assign(new Error(`${what} answered ${status} with a body the site cannot read.`), {
+        status,
+        code: null,
+    });
+
+const isFacts = (value: unknown): value is VersionFacts => {
+    const facts = asRecord(value);
+
+    return typeof facts?.id === 'string' && typeof asRecord(facts.dataset)?.id === 'string';
+};
+
+const isJob = (value: unknown): value is Job => typeof asRecord(value)?.done === 'boolean';
+
+// The origin a path of the site's own resolves on, where `base` names none.
+const PAGE_ORIGIN = 'https://page.invalid';
+
+/** The address that opens the file at `href`, a path on the `/v2` at `base` or
+ *  an http(s) URL. Null for any other: `javascript:`, or `//host`, which reads
+ *  as a path and leaves the site. */
+export const openableFile = (href: string, base = ''): string | null => {
+    if (/^https?:\/\//i.test(href)) return URL.canParse(href) ? href : null;
+
+    return href.startsWith('/') &&
+        URL.canParse(href, PAGE_ORIGIN) &&
+        new URL(href, PAGE_ORIGIN).origin === PAGE_ORIGIN
+        ? `${base}${href}`
+        : null;
 };
 
 /** A file listed and not yet written: 503 with the contract's `file_pending`
@@ -194,12 +234,24 @@ const download = (
         throw absentRefusal(found.name);
     }
 
+    const open = openableFile(found.file.href, base);
+
+    if (open === null) {
+        throw Object.assign(
+            new Error(`The link to this version's ${found.name} file is not valid.`),
+            {
+                status: 502,
+                code: null,
+            },
+        ) satisfies VersionPathError;
+    }
+
     return {
         version: facts.id,
         dataset: facts.dataset.id,
         name: found.name,
         file: found.file,
-        open: `${base}${found.file.href}`,
+        open,
         keep: keepDigest(facts),
     };
 };
@@ -283,10 +335,14 @@ export async function requestVersionFacts(
             throw refusal(body, requested.status);
         }
 
-        return body as VersionFacts;
+        if (!isFacts(body)) throw unreadable('The version request', requested.status);
+
+        return body;
     }
 
-    let job = body as Job;
+    if (!isJob(body)) throw unreadable('The version request', requested.status);
+
+    let job = body;
     const jobHref = requested.headers.get('location');
 
     if (!jobHref) {
@@ -342,7 +398,9 @@ export async function requestVersionFacts(
                 throw refusal(jobRead.body, jobRead.res.status);
             }
 
-            job = jobRead.body as Job;
+            if (!isJob(jobRead.body)) throw unreadable('The job read', jobRead.res.status);
+
+            job = jobRead.body;
 
             if (!job.done && now() - started < JOB_READ_PAUSE_MS) {
                 await sleep(JOB_READ_PAUSE_MS);
@@ -357,12 +415,13 @@ export async function requestVersionFacts(
             throw refusal(problem, problem?.status ?? 500);
         }
 
-        const factsRead = await read(result.href);
-        const facts = factsRead.body as VersionFacts | null;
+        // A result of another kind names no version, so its link is not followed.
+        if (result.kind !== 'version') throw unreadable('The job read', 200);
 
-        if (!factsRead.res.ok || !facts) {
-            throw refusal(facts, factsRead.res.status);
-        }
+        const { res, body: facts } = await read(result.href);
+
+        if (!res.ok) throw refusal(facts, res.status);
+        if (!isFacts(facts)) throw unreadable('The version read', res.status);
 
         return facts;
     } finally {

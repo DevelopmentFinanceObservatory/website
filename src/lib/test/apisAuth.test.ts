@@ -15,6 +15,7 @@ import {
     SERVICE_TOKEN_HEADER,
 } from '../apisAuth.ts';
 import { METADATA_IDENTITY_URL } from '../googleIdToken.ts';
+import { CACHE, problemReply } from './contractBodies.ts';
 import { contractExempt } from './contractReplies.ts';
 
 const APIS = 'https://apis.example.org';
@@ -81,7 +82,7 @@ const stubbed = ({
                 redirect: init?.redirect,
             });
 
-            return contractExempt(respond(url), 'a bare reply, for the request it answers');
+            return respond(url);
         },
     });
 
@@ -238,15 +239,18 @@ test('direct workload calls send service identity without legacy credentials and
     assert.equal(sent.length, 1);
 });
 
-test('a first-party read sends the live-refresh principal and the service token, and refuses redirects', async () => {
-    const LEGACY = `${APIS}/internal/presentation/components/comp_1/legacy?revision=1`;
+const LEGACY = `${APIS}/internal/presentation/components/comp_1/legacy?revision=1`;
+const missing = () => problemReply(404, 'not_found');
+
+test('a first-party read sends the live-refresh principal and the service token, to the apis origin alone', async () => {
     const { apisFetch, sent } = stubbed({
         env: { ...ON_CLOUD_RUN, LIVE_REFRESH_PRINCIPAL: ' refresh-secret ' },
+        respond: missing,
     });
 
     await apisFetch(LEGACY, { headers: { 'x-dfo-principal': 'caller-supplied' } }, 'firstParty');
 
-    assert.equal(sent[0]!.redirect, 'error');
+    assert.equal(sent[0]!.redirect, 'manual');
     assert.equal(sent[0]!.headers.get('x-dfo-principal'), 'refresh-secret');
     assert.equal(
         sent[0]!.headers.get(SERVICE_TOKEN_HEADER),
@@ -256,77 +260,48 @@ test('a first-party read sends the live-refresh principal and the service token,
     assert.equal(sent.length, 1);
 });
 
-const drawingAt = (id: string) =>
-    `${APIS}/internal/presentation/components/${id}/drawing?revision=1`;
-
-test('a first-party drawing follows one 308 on its origin, with a proof made for the new request', async () => {
-    for (const env of [
-        { ...ON_CLOUD_RUN, LIVE_REFRESH_PRINCIPAL: 'refresh-secret' },
-        { SEARCH_API_BASE: APIS, LIVE_REFRESH_PRINCIPAL: 'refresh-secret' },
-    ]) {
-        const { apisFetch, sent } = stubbed({
-            env,
-            respond: (url) =>
-                url === drawingAt('cmp_1')
-                    ? redirectTo(drawingAt('comp_1').slice(APIS.length), 308)
-                    : new Response('drawn'),
+test('a redirect of a first-party read is refused, and never followed', async () => {
+    const drawing = `${APIS}/internal/presentation/components/cmp_1/drawing?revision=1`;
+    const redirect = (status: number) =>
+        new Response(null, {
+            status,
+            headers: { location: `${APIS}/internal/x`, 'cache-control': CACHE.noStore },
         });
-        const res = await apisFetch(
-            drawingAt('cmp_1'),
-            { headers: { authorization: 'Bearer owner', 'x-dfo-principal': 'caller-supplied' } },
-            'firstParty',
-        );
 
-        assert.equal(await res.text(), 'drawn');
-        assert.deepEqual(
-            sent.map(({ url }) => url),
-            [drawingAt('cmp_1'), drawingAt('comp_1')],
-        );
-        assert.equal(sent[1]!.headers.get('x-dfo-principal'), 'refresh-secret');
-        assert.equal(sent[1]!.headers.get('authorization'), 'Bearer owner');
-        assert.equal(
-            sent[1]!.headers.get(SERVICE_TOKEN_HEADER),
-            sent[1]!.headers.get(APIS_AUTH_HEADER)?.slice(7) ?? null,
-        );
+    for (const env of [ON_CLOUD_RUN, { SEARCH_API_BASE: APIS }]) {
+        for (const respond of [
+            () => redirect(308),
+            () => contractExempt(redirect(302), 'a drawing declares no 302'),
+        ]) {
+            const { apisFetch, sent } = stubbed({
+                env: { ...env, LIVE_REFRESH_PRINCIPAL: 'refresh-secret' },
+                respond,
+            });
+
+            await assert.rejects(apisFetch(drawing, {}, 'firstParty'), {
+                code: 'redirect_refused',
+            });
+            assert.equal(sent.length, 1);
+        }
     }
 });
 
-for (const [label, location, status, requests] of [
-    ['to another origin', drawingAt('comp_1').replace(APIS, STUDIO), 308, 1],
-    ['to another path', '/internal/graph/nodes', 308, 1],
-    ['out of its path', '/internal/presentation/../graph/nodes', 308, 1],
-    ['with another status', drawingAt('comp_1'), 302, 1],
-    ['a second time', drawingAt('comp_1'), 308, 2],
-] as const) {
-    test(`a first-party drawing redirected ${label} is refused`, async () => {
-        const { apisFetch, sent } = stubbed({
-            env: { ...ON_CLOUD_RUN, LIVE_REFRESH_PRINCIPAL: 'refresh-secret' },
-            respond: () => redirectTo(location, status),
-        });
-
-        await assert.rejects(apisFetch(drawingAt('cmp_1'), {}, 'firstParty'), {
-            code: 'redirect_refused',
-        });
-        assert.equal(sent.length, requests);
-    });
-}
-
 test('off Cloud Run a first-party read sends the principal alone, and with neither proof is unsent', async () => {
-    const LEGACY = `${APIS}/internal/presentation/components/comp_1/legacy`;
     const local = stubbed({
         env: { SEARCH_API_BASE: APIS, LIVE_REFRESH_PRINCIPAL: 'refresh-secret' },
+        respond: missing,
     });
 
     await local.apisFetch(LEGACY, {}, 'firstParty');
 
     assert.equal(local.mints.length, 0);
-    assert.equal(local.sent[0]!.redirect, 'error');
+    assert.equal(local.sent[0]!.redirect, 'manual');
     assert.equal(local.sent[0]!.headers.get('x-dfo-principal'), 'refresh-secret');
     assert.equal(local.sent[0]!.headers.get(SERVICE_TOKEN_HEADER), null);
 
     const bare = stubbed({ env: { SEARCH_API_BASE: APIS } });
 
-    await assert.rejects(bare.apisFetch(LEGACY, {}, 'firstParty'), /LIVE_REFRESH_PRINCIPAL/);
+    await assert.rejects(bare.apisFetch(LEGACY, {}, 'firstParty'), { code: 'proof_unset' });
     assert.equal(bare.sent.length, 0);
 });
 

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { createApisFetch } from '../apisAuth.ts';
 import {
+    type Component,
     componentOf,
     mutatePage,
     readComponent,
@@ -22,6 +23,7 @@ import { contractExempt } from './contractReplies.ts';
 const APIS = 'https://apis.example.org';
 const ID = 'comp_00000000000000000000000001';
 const ITEM = 'comp_00000000000000000000000002';
+const LAST = 'comp_00000000000000000000000003';
 const LEGACY = 'Abcd1234';
 const SOURCE = { dataset: { id: 'spec_00000000000000000000000000000061' } };
 /** One frame row of `stat_var` `sv`, and the CSV a slot of such rows serves. */
@@ -105,9 +107,16 @@ test('a component page reads ordered items, version history, and only its checke
     assert.equal(item.rowsHref, `/v2/components/${ITEM}?format=csv`);
 });
 
-/** The first-party drawing of the line chart `id` at `revision`, saved as 212.4 in 2020.
- *  `drawnRevision` is the revision the drawing inside it names. */
-const drawingReply = (id: string, revision: number, drawnRevision = revision): Response => {
+const CV_1 = 'cv_00000000000000000000000000000001';
+const CV_2 = 'cv_00000000000000000000000000000002';
+
+/** The first-party drawing of the line chart `id` at `revision`, drawn on `version`, whose one
+ *  value is 212.4 in 2020. `drawnRevision` is the revision the drawing inside it names. */
+const drawingReply = (
+    id: string,
+    revision: number,
+    { drawnRevision = revision, version = CV_1 }: { drawnRevision?: number; version?: string } = {},
+): Response => {
     const drawing = JSON.parse(
         readFileSync(
             new URL(
@@ -124,6 +133,7 @@ const drawingReply = (id: string, revision: number, drawnRevision = revision): R
             id,
             revision,
             kind: 'line',
+            drawn_on: { version },
             payload: {
                 rows: [row(212.4)],
                 chart: {
@@ -149,92 +159,163 @@ const drawingReply = (id: string, revision: number, drawnRevision = revision): R
     );
 };
 
-test('a native chart comes from the first-party drawing of its revision, with the visitor token', async () => {
-    const child = { ...COMPONENT, id: ITEM, kind: 'line', items: undefined, live: undefined };
-    let reply = drawingReply(ITEM, 1);
+/** A page's line card on `version`: live, refreshed onto it, or fixed to it. */
+const lineItem = (id: string, version: string, live: boolean) => ({
+    ...COMPONENT,
+    id,
+    kind: 'line',
+    source: { ...SOURCE, ...(live ? {} : { version }) },
+    drawn_on: { version, ...(live ? { since: COMPONENT.created_at } : {}) },
+    payload: { rows: [row(212.4)] },
+});
+
+/** A backend answering each drawing read by `answer`, with the paths read. */
+const drawingBackend = (answer: (url: URL) => Response | Promise<Response>) => {
     const calls: { path: string; authorization: string | null }[] = [];
-    const backend = {
-        base: APIS,
-        fetch: async (target: string | URL | Request, init?: RequestInit) => {
-            const url = new URL(String(target));
 
-            calls.push({
-                path: url.pathname + url.search,
-                authorization: new Headers(init?.headers).get('authorization'),
-            });
+    return {
+        calls,
+        backend: {
+            base: APIS,
+            fetch: async (target: string | URL | Request, init?: RequestInit) => {
+                const url = new URL(String(target));
 
-            return reply;
+                calls.push({
+                    path: url.pathname + url.search,
+                    authorization: new Headers(init?.headers).get('authorization'),
+                });
+
+                return answer(url);
+            },
         },
     };
-    // The public read carries no drawing, so it shows none.
-    const page = componentOf({
-        ...PAYLOAD,
-        items: [{ ...child, payload: { rows: [row(212.4)] } }],
-    });
-    assert.ok(page);
-    assert.equal((page.items[0] as { chart: unknown }).chart, null);
+};
 
-    const drawn = await withCharts(backend, page, 'owner');
-    const card = drawn.items[0];
-    assert.ok(card && typeof card !== 'string');
-    assert.deepEqual(calls, [
-        {
-            path: `/internal/presentation/components/${ITEM}/drawing?revision=1`,
-            authorization: 'Bearer owner',
-        },
-    ]);
-    assert.equal(drawn.chart, null);
-    assert.equal(card.chart?.chartType, 'line');
-    assert.equal(card.chart?.series[0]?.values[0], 212.4);
-    assert.equal(card.chart?.source, 'OECD');
+const itemOf = (page: Component | null): Component => {
+    const item = page?.items[0];
 
-    // Neither the reply nor the drawing inside it may be of another revision.
-    for (const other of [drawingReply(ITEM, 2, 1), drawingReply(ITEM, 1, 2)]) {
-        reply = other;
-        assert.equal(await readComponentChart(backend, card), null);
+    assert.ok(item && typeof item !== 'string');
+
+    return item;
+};
+
+test('a native chart comes from the first-party drawing, of a fixed card’s revision or a live card’s latest version', async (t) => {
+    const errors = t.mock.method(console, 'error', () => {});
+    const drawing = `/internal/presentation/components/${ITEM}/drawing`;
+    // The live card was made on CV_1 and has refreshed to CV_2. dfo-apis draws a named revision on
+    // the version it was made on.
+    const { backend, calls } = drawingBackend((url) =>
+        drawingReply(ITEM, 1, { version: url.searchParams.has('revision') ? CV_1 : CV_2 }),
+    );
+
+    for (const [live, version, path] of [
+        [false, CV_1, `${drawing}?revision=1`],
+        [true, CV_2, drawing],
+    ] as const) {
+        const page = componentOf({ ...PAYLOAD, items: [lineItem(ITEM, version, live)] });
+
+        assert.ok(page);
+        // The public read carries no drawing, so it shows none.
+        assert.equal(itemOf(page).chart, null);
+
+        const drawn = await withCharts(backend, page, 'owner');
+        const { chart } = itemOf(drawn);
+
+        assert.deepEqual(calls.splice(0), [{ path, authorization: 'Bearer owner' }]);
+        assert.equal(drawn.chart, null);
+        assert.equal(chart?.chartType, 'line');
+        assert.equal(chart?.series[0]?.values[0], 212.4);
+        assert.equal(chart?.source, 'OECD');
+    }
+
+    assert.equal(errors.mock.callCount(), 0);
+});
+
+test('a drawing read that fails, or draws another card, revision or version, shows no chart and logs once', async (t) => {
+    const errors = t.mock.method(console, 'error', () => {});
+    const card = itemOf(componentOf({ ...PAYLOAD, items: [lineItem(ITEM, CV_2, true)] }));
+    const firstParty = (env: Record<string, string>, reply: () => Response) => {
+        const send = createApisFetch({
+            env: { SEARCH_API_BASE: APIS, ...env },
+            fetchImpl: async () => reply(),
+        });
+
+        return ((input: string | URL, init?: RequestInit) =>
+            send(input, init, 'firstParty')) as typeof fetch;
+    };
+    const answering = (reply: () => Response) => async () => reply();
+    const redirect = () =>
+        new Response(null, {
+            status: 308,
+            headers: { location: '/x', 'cache-control': CACHE.noStore },
+        });
+
+    for (const [fetchImpl, status, code] of [
+        [answering(() => drawingReply(LAST, 1, { version: CV_2 })), 200, 'backend_invalid'],
+        [
+            answering(() => drawingReply(ITEM, 2, { version: CV_2, drawnRevision: 1 })),
+            200,
+            'backend_invalid',
+        ],
+        [
+            answering(() => drawingReply(ITEM, 1, { version: CV_2, drawnRevision: 2 })),
+            200,
+            'backend_invalid',
+        ],
+        [answering(() => drawingReply(ITEM, 1, { version: CV_1 })), 200, 'drawn_version_changed'],
+        [answering(() => problemReply(401, 'unauthenticated')), 401, 'unauthenticated'],
+        [
+            async () => {
+                throw new TypeError('fetch failed');
+            },
+            undefined,
+            'backend_unreachable',
+        ],
+        [
+            firstParty({ LIVE_REFRESH_PRINCIPAL: 'refresh-secret' }, redirect),
+            undefined,
+            'redirect_refused',
+        ],
+        [firstParty({}, redirect), undefined, 'proof_unset'],
+    ] as const) {
+        assert.equal(await readComponentChart({ base: APIS, fetch: fetchImpl }, card), null, code);
+        assert.deepEqual(
+            errors.mock.calls.map((call) => call.arguments[1]),
+            [{ component: ITEM, status, code }],
+        );
+        errors.mock.resetCalls();
     }
 });
 
-test('an old component id draws its chart through the drawing route’s 308', async (t) => {
-    const errors = t.mock.method(console, 'error', () => {});
-    const old = { ...COMPONENT, id: LEGACY, revision: 9, kind: 'line' as const };
-    const drawing = (id: string, revision: number) =>
-        `/internal/presentation/components/${id}/drawing?revision=${revision}`;
-    let location = drawing(ITEM, 2);
-    const sent: string[] = [];
-    const firstParty = createApisFetch({
-        env: { SEARCH_API_BASE: APIS, LIVE_REFRESH_PRINCIPAL: 'refresh-secret' },
-        fetchImpl: async (input) => {
-            const url = String(input);
+test('a page reads its charts three at a time, each into its own place', async () => {
+    const ids = Array.from({ length: 7 }, (_, index) => `comp_0000000000000000000000001${index}`);
+    let open = 0;
+    let most = 0;
+    const { backend, calls } = drawingBackend(async (url) => {
+        most = Math.max(most, ++open);
+        await setImmediate();
+        open--;
 
-            sent.push(url);
-
-            return url.endsWith(drawing(ITEM, 2))
-                ? drawingReply(ITEM, 2)
-                : new Response(null, {
-                      status: 308,
-                      headers: { location, 'cache-control': CACHE.noStore },
-                  });
-        },
+        return drawingReply(url.pathname.split('/')[4]!, 1);
     });
-    const backend = {
-        base: APIS,
-        fetch: ((input: string | URL, init?: RequestInit) =>
-            firstParty(input, init, 'firstParty')) as typeof fetch,
-    };
-    const chart = await readComponentChart(backend, old);
-
-    assert.equal(chart?.series[0]?.values[0], 212.4);
-    assert.deepEqual(sent, [`${APIS}${drawing(LEGACY, 9)}`, `${APIS}${drawing(ITEM, 2)}`]);
-    assert.equal(errors.mock.callCount(), 0);
-
-    // A redirect the site does not follow leaves the card without a chart, and logs its code.
-    location = `https://elsewhere.example.org${drawing(ITEM, 2)}`;
-    assert.equal(await readComponentChart(backend, old), null);
-    assert.deepEqual(errors.mock.calls.at(-1)?.arguments[1], {
-        component: LEGACY,
-        code: 'redirect_refused',
+    const page = componentOf({
+        ...PAYLOAD,
+        items: [
+            ...ids.map((id) => lineItem(id, CV_1, false)),
+            { ...COMPONENT, id: ITEM, kind: 'note', text: 'Notes' },
+        ],
     });
+
+    assert.ok(page);
+
+    const drawn = await withCharts(backend, page);
+
+    assert.equal(most, 3);
+    assert.equal(calls.length, ids.length);
+    assert.deepEqual(
+        drawn.items.map((item) => typeof item !== 'string' && item.chart !== null),
+        [...ids.map(() => true), false],
+    );
 });
 
 test('make-fixed reads one strong validator before sending one merge patch', async () => {

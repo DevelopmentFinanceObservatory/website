@@ -64,7 +64,7 @@ import {
     routeMoveV2,
 } from './run.ts';
 import { AnswerStreamError, resolveStreamV2 } from './stream.ts';
-import type { Action, AnswerRequest, Edit, SpecId } from './types.ts';
+import type { Action, AnswerRequest, Edit, Problem, SpecId } from './types.ts';
 
 /** The longest a preview's version request and rows read take together. */
 export const PREVIEW_DEADLINE_MS = 10_000;
@@ -115,7 +115,9 @@ const errorMessage = (error: unknown): string =>
 
 /** A refusal on the version path (versionRequest.ts's VersionPathError):
  *  an Error with the HTTP status and the problem's code. */
-const isStatusError = (error: unknown): error is Error & { status: number; code: unknown } =>
+const isStatusError = (
+    error: unknown,
+): error is Error & { status: number; code: unknown; problem?: Problem } =>
     error instanceof Error && 'status' in error && typeof error.status === 'number';
 
 /** The action a problem carrying only a status and code asks of the reader. */
@@ -145,7 +147,9 @@ export const failureOf = (error: unknown): RunFailure => {
     }
 
     if (isStatusError(error)) {
-        const { status, code } = error;
+        const { status, code, problem } = error;
+
+        if (problem) return { kind: 'problem', problem, status };
 
         return typeof code === 'string' && code
             ? {

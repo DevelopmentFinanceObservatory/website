@@ -1,7 +1,7 @@
 import '../../../../lib/test/serverModules.ts';
 
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, verify } from 'node:crypto';
+import { createHash, generateKeyPairSync, verify } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 import {
@@ -48,6 +48,7 @@ test('bundle pin cites with the website credential, after matching the stored di
     let createStatus = 201;
     let retention: 'temporary' | 'permanent' = 'temporary';
     const keys: (string | null)[] = [];
+    const bodies: string[] = [];
 
     t.mock.method(
         globalThis,
@@ -95,6 +96,7 @@ test('bundle pin cites with the website credential, after matching the stored di
             assert.ok(header && claims && signature);
             assert.equal(headers.has('x-dfo-principal'), false);
             keys.push(headers.get('idempotency-key'));
+            bodies.push(String(init?.body));
             assert.equal(
                 verify(
                     'sha256',
@@ -153,7 +155,7 @@ test('bundle pin cites with the website credential, after matching the stored di
     assert.deepEqual(calls, [FACTS, '/v2/components']);
     // The retry repeats the first try's create.
     assert.equal(keys.length, 2);
-    assert.match(keys[0]!, /^[A-Za-z0-9_-]{16,128}$/);
+    assert.equal(keys[0], createHash('sha256').update(bodies[0]!).digest('base64url'));
     assert.equal(keys[1], keys[0]);
 
     // A refused credential is logged as such and left for a later download.

@@ -11,8 +11,14 @@
  * JSON body (`application/json` or any `+json` type) against its schema under
  * JSON Schema 2020-12, and the declared response headers: present when the
  * contract marks them `required`, and matching their schema when present. A
- * `default` response covers statuses of 400 and above only. Bodies of other
- * media types are left unchecked.
+ * `default` response covers statuses of 400 and above only. A path in scope
+ * that no template matches is a violation at any status.
+ *
+ * It leaves unchecked the query string, bodies of other media types, a body
+ * whose read fails, and every event of an event stream, `POST
+ * /v2/search/resolve`'s answers among them: the contract gives
+ * `text/event-stream` no schema but a string. It checks nothing of
+ * `/internal/components/*` or of any other path out of scope.
  *
  * The check runs where the code under test receives a reply. `apisCall`
  * (src/lib/apis/call.ts) hands every reply of the modules that read dfo-apis
@@ -31,6 +37,7 @@
  * reported as `needless_exemption`.
  */
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { appendFileSync, readFileSync } from 'node:fs';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
@@ -248,9 +255,7 @@ export const check = (
     const template = matchTemplate(path);
 
     if (template === null) {
-        return status === 404 || status === 405 || !inScope(path)
-            ? []
-            : [found('', 'undeclared_path', `no template matches ${path}`)];
+        return inScope(path) ? [found('', 'undeclared_path', `no template matches ${path}`)] : [];
     }
 
     const item = contract().document.paths[template] as Json;
@@ -541,7 +546,7 @@ const judge = (
 // body whose read fails, which the code under test meets itself.
 const bodyOf = async (reply: Response): Promise<string | null> => {
     if (reply.body === null) return '';
-    if (reply.bodyUsed || mediaOf(reply.headers) === 'text/event-stream') return null;
+    if (mediaOf(reply.headers) === 'text/event-stream') return null;
 
     return reply
         .clone()
@@ -559,6 +564,14 @@ const checkReply = async (method: string, url: string, reply: Response): Promise
     if (!covers(reason) || !inScope(path)) return;
 
     const { status, headers } = reply;
+
+    if (reply.bodyUsed) {
+        const detail = 'the body was read before the call that receives it, so it goes unchecked';
+
+        settle([{ operation: '', method, path, status, kind: 'body_used', detail }], reason);
+
+        return;
+    }
 
     // `fetch` names the URL of a reply it made; a constructed Response has none.
     if (reply.url === '') {
@@ -580,37 +593,41 @@ const checkReply = async (method: string, url: string, reply: Response): Promise
     settle(head, reason);
 };
 
-// The replies checked so far. A wrapper's last reply reaches its caller's `apisCall` as well, whose
-// arguments may name another path than the one that answered, so the innermost call's check stands.
-const seen = new WeakSet<Response>();
+// The replies checked within the call being made. A wrapper's last reply reaches its caller's
+// `apisCall` as well, whose arguments may name another path than the one that answered, so the
+// innermost call's check stands for the calls around it, and for no other call.
+const nested = new AsyncLocalStorage<Set<unknown>>();
 
-/** The observer replyCheck.ts installs in `apisCall`: `checkReply` on a call's arguments, once for
- *  a reply. */
-export const observeReply: CallObserver = async ([input, init], reply) => {
+/** The observer replyCheck.ts installs in `apisCall`: `checkReply` on a call's arguments and its
+ *  reply, unless a call made inside it checked that reply. */
+export const observeReply: CallObserver = async ([input, init], send) => {
     const request = input instanceof Request ? input : null;
     const url = request?.url ?? String(input);
     const method = (init as RequestInit | undefined)?.method ?? request?.method ?? 'GET';
+    const around = nested.getStore();
+    const within = new Set<unknown>();
+    const reply = await nested.run(within, send);
+
+    around?.add(reply);
+
+    if (within.has(reply)) return reply;
 
     if (reply instanceof Response) {
-        if (seen.has(reply)) return;
-
-        seen.add(reply);
-
-        return checkReply(method, url, reply);
+        await checkReply(method, url, reply);
+    } else if (mode() !== 'off' && inScope(pathOf(url))) {
+        settle([
+            {
+                operation: '',
+                method,
+                path: pathOf(url),
+                status: 0,
+                kind: 'not_a_response',
+                detail: 'the double is no Response, so nothing of it can be checked',
+            },
+        ]);
     }
 
-    if (mode() === 'off' || !inScope(pathOf(url))) return;
-
-    settle([
-        {
-            operation: '',
-            method,
-            path: pathOf(url),
-            status: 0,
-            kind: 'not_a_response',
-            detail: 'the double is no Response, so nothing of it can be checked',
-        },
-    ]);
+    return reply;
 };
 
 /** `handler` with every reply it writes to a v2 path checked when it ends, for a server whose

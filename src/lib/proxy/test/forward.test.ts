@@ -125,6 +125,10 @@ const upstream = createServer((req, res) => {
             res.flushHeaders();
             held.set(req.url, res);
             break;
+        case '/internal/x?revision=1':
+            res.writeHead(401, { 'content-type': 'application/problem+json' });
+            res.end('{"code":"unauthenticated"}');
+            break;
         default:
             res.writeHead(404).end();
     }
@@ -472,5 +476,37 @@ test("forward: the proxy's own 429 and 502 to a public Graph read carry CORS", a
     for (const res of [await graphRefused('/gzip'), await graphRefused('/variables', 'POST')]) {
         assert.equal(res.status, 429);
         assert.equal(res.headers.get('access-control-allow-origin'), null);
+    }
+});
+
+test('forward: a first-party read that fails logs its status and code, and an unset proof is a 502', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const { LIVE_REFRESH_PRINCIPAL } = process.env;
+
+    t.after(() => {
+        if (LIVE_REFRESH_PRINCIPAL === undefined) delete process.env.LIVE_REFRESH_PRINCIPAL;
+        else process.env.LIVE_REFRESH_PRINCIPAL = LIVE_REFRESH_PRINCIPAL;
+    });
+
+    for (const [principal, status, line] of [
+        [undefined, 502, { status: undefined, code: 'proof_unset' }],
+        ['wrong', 401, { status: 401, code: 'unauthenticated' }],
+    ] as const) {
+        if (principal) process.env.LIVE_REFRESH_PRINCIPAL = principal;
+        else delete process.env.LIVE_REFRESH_PRINCIPAL;
+
+        const res = await forward(new Request('http://site.test/api/v1/x') as NextRequest, {
+            target: `${base}/internal/x?revision=1`,
+            unreachable: 'The component drawing is unreachable.',
+            firstParty: true,
+        });
+
+        assert.equal(res.status, status);
+        await res.body?.cancel();
+        assert.deepEqual(
+            logged.mock.calls.map((entry) => entry.arguments[1]),
+            [{ path: '/internal/x', ...line }],
+        );
+        logged.mock.resetCalls();
     }
 });

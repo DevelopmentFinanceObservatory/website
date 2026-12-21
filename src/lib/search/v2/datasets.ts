@@ -25,6 +25,7 @@
 import { apisCall, globalFetch } from '../../apis/call.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 
+import { isProblem } from './problem.ts';
 import type { StoredDataset } from './run.ts';
 import type {
     ConversionPrices,
@@ -58,12 +59,6 @@ export class DatasetsRequestError extends Error {
         this.problem = problem;
     }
 }
-
-const isProblem = (value: unknown): value is Problem =>
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as Record<string, unknown>).code === 'string' &&
-    typeof (value as Record<string, unknown>).action === 'string';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -429,10 +424,10 @@ export const readPreviewJob = async (
     }
 
     if (isRecord(job.result)) {
-        const { version, href } = job.result;
+        const { kind, version, href } = job.result;
         const named = typeof href === 'string' ? VERSION_HREF.exec(href)?.[1] : undefined;
 
-        if (typeof version !== 'string' || version === '') {
+        if (kind !== 'version' || typeof version !== 'string' || version === '') {
             throw new DatasetsRequestError(
                 'The job read answered a version the page cannot read.',
                 response.status,

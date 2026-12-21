@@ -27,6 +27,7 @@ import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import {
     fileReady,
+    openableFile,
     requestVersionFacts,
     requestVersionFile,
     type RequestVersionOptions,
@@ -238,7 +239,11 @@ export const openVersion = async (
                 throw error;
             }
 
-            throw new DatasetsRequestError((error as Error).message, refused.status, null);
+            throw new DatasetsRequestError(
+                (error as Error).message,
+                refused.status,
+                refused.problem ?? null,
+            );
         })) as OpenedFacts;
 
         return { target, dataset: facts.dataset.id, facts, latestInstead };
@@ -296,7 +301,8 @@ export type VersionDownloadLink = {
  * The download links of a version: each file the facts list, at the route
  * 11 address they give, which answers 302 to a signed storage URL. A file
  * is ready by fileReady, the rule fileFor reads by. A file still being
- * written keeps its link, marked pending, so the sheet lists it.
+ * written keeps its link, marked pending, so the sheet lists it. A link that
+ * is no path or http(s) URL (openableFile) is left out.
  * Every CSV and Excel file holds every enrichment column, so a link names a
  * format and nothing else.
  */
@@ -304,7 +310,9 @@ export const versionDownloads = (facts: Pick<OpenedFacts, 'files'>): VersionDown
     DOWNLOAD_FORMATS.flatMap(({ format, label }) => {
         const file = facts.files?.[format];
 
-        return file?.href ? [{ format, label, href: file.href, pending: !fileReady(file) }] : [];
+        const href = file?.href ? openableFile(file.href) : null;
+
+        return file && href ? [{ format, label, href, pending: !fileReady(file) }] : [];
     });
 
 const valueFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });

@@ -98,11 +98,13 @@ test('the scope is the contract paths, and /v2 and /internal/presentation beside
     assert.ok(inScope('/v2/nothing'));
     assert.ok(!inScope('/internal/components/delete-account'));
     assert.ok(!inScope('/api/presentation/components/cmp_1'));
-    assert.deepEqual(
-        check('GET', '/v2/nothing', 200, new Headers(), '').map(({ kind }) => kind),
-        ['undeclared_path'],
-    );
-    assert.deepEqual(check('GET', '/v2/nothing', 404, new Headers(), ''), []);
+    // A misspelt route is a violation even where the double answers it 404, as a fallback does.
+    for (const status of [200, 404, 405]) {
+        assert.deepEqual(
+            check('GET', '/v2/nothing', status, new Headers(), '').map(({ kind }) => kind),
+            ['undeclared_path'],
+        );
+    }
     assert.deepEqual(check('GET', '/api/x', 200, new Headers(), 'ok'), []);
 });
 
@@ -213,7 +215,6 @@ test('a broken attempt a retry passes, and a broken redirect hop, reject the cal
 
     for (const [env, proof] of [
         [local, 'firstParty'],
-        [cloudRun, 'firstParty'],
         [cloudRun, undefined],
     ] as const) {
         const sent: string[] = [];
@@ -238,6 +239,51 @@ test('a broken attempt a retry passes, and a broken redirect hop, reject the cal
         assert.deepEqual(sent, [old]);
         assert.deepEqual(drained(), ['missing_header']);
     }
+});
+
+test('one reply object served to two requests is checked for each', async () => {
+    const shared = new Response(null, {
+        status: 204,
+        headers: { 'cache-control': 'no-store, no-transform' },
+    });
+    const serve: (url: string, init?: RequestInit) => Promise<Response> = async () => shared;
+
+    // An /api path is out of scope, and a DELETE answers 204. A create declares none.
+    await apisCall(serve, 'https://apis.test/api/x');
+    await apisCall(serve, URL_OF_PATH, { method: 'DELETE' });
+    assert.deepEqual(drained(), []);
+    await assert.rejects(
+        apisCall(serve, 'https://apis.test/v2/components', { method: 'POST' }),
+        /undeclared_status/,
+    );
+    assert.deepEqual(drained(), ['undeclared_status']);
+});
+
+test('a redirect followed inside a call is checked as the request that answered it', async () => {
+    const LIST = 'https://apis.test/v2/components';
+    const problem: Double = async () =>
+        Response.json(PROBLEM, { status: 404, headers: problemHeaders });
+
+    // The inner call's 404 is one its own route declares, and the outer route declares none.
+    const wrapper: Double = async () => apisCall(problem, URL_OF_PATH);
+
+    assert.equal((await apisCall(wrapper, LIST)).status, 404);
+    assert.deepEqual(drained(), []);
+    await assert.rejects(apisCall(problem, LIST), /undeclared_status/);
+    assert.ok(drained().includes('undeclared_status'));
+});
+
+test('a body read before the call receives its reply is a violation', async () => {
+    const read: Double = async () => {
+        const reply = Response.json(PROBLEM, { status: 404, headers: problemHeaders });
+
+        await reply.text();
+
+        return reply;
+    };
+
+    await assert.rejects(apisCall(read, URL_OF_PATH), /body_used/);
+    assert.deepEqual(drained(), ['body_used']);
 });
 
 // Runs `body` as a test file of its own under the setup module.

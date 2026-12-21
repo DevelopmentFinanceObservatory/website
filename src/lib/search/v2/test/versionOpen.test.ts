@@ -179,16 +179,23 @@ test('a dataset with no version opens its latest on route 8, and a refusal rejec
     );
     assert.deepEqual(latest.calls, [`POST /v2/datasets/${SPEC}/versions`]);
 
-    const gone = api(() => json(410, problemBody(410, 'version_withdrawn')));
+    const refused = problemBody(422, 'too_many_rows');
+    const gone = problemBody(410, 'version_withdrawn');
 
-    await assert.rejects(
-        openVersion(
-            { partIndex: 0, dataset: SPEC, version: CV, question: null },
-            { base: '', fetchImpl: gone.fetchImpl },
-        ),
-        (error: { status?: number; problem?: { code?: string } }) =>
-            error.status === 410 && error.problem?.code === 'version_withdrawn',
-    );
+    for (const [version, status, problem] of [
+        [CV, 410, gone],
+        [null, 422, refused],
+    ] as const) {
+        const { fetchImpl } = api(() => json(status, problem));
+
+        await assert.rejects(
+            openVersion(
+                { partIndex: 0, dataset: SPEC, version, question: null },
+                { base: '', fetchImpl },
+            ),
+            { status, problem },
+        );
+    }
 });
 
 test('a version offers each stored file at its route 11 link, with no column choice', () => {
@@ -218,6 +225,17 @@ test('a version offers each stored file at its route 11 link, with no column cho
             pending: true,
         },
     ]);
+});
+
+test('a version offers no file whose link is no path or http address', () => {
+    const { csv, xlsx } = files(SPEC, CV);
+
+    assert.deepEqual(
+        versionDownloads({
+            files: { csv, xlsx: { ...xlsx, href: '//host.test/x' } },
+        }).map(({ format }) => format),
+        ['csv'],
+    );
 });
 
 test("a part's download requests the latest version and opens the file the facts list", async () => {

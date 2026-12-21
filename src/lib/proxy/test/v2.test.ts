@@ -69,6 +69,12 @@ const SPENT = {
 // `upstreamHeaders` to add headers to the upstream's answer.
 const seen: { method: string; url: string; headers: IncomingHttpHeaders }[] = [];
 let upstreamHeaders: Record<string, string> = {};
+const QUEUED_ELSEWHERE = new Set([
+    '/v2/search/resolve',
+    '/v2/graph/node',
+    '/v2/components',
+    '/v2/jobs/job_1',
+]);
 const upstream = createServer((req, res) => {
     seen.push({ method: req.method ?? '', url: req.url ?? '', headers: req.headers });
 
@@ -135,10 +141,19 @@ const upstream = createServer((req, res) => {
         return;
     }
 
-    // The version request's queued job answers every other route too, to test what the gateway
-    // relays, which no route's own shape bears on.
-    if (!/^\/v2\/datasets\/[^/]+\/versions$/.test(req.url ?? '')) {
-        contractExempt(res, 'one queued job stands in for every route the relay tests send');
+    if (req.url === '/v2/datasets/spec_a/options') {
+        res.writeHead(200, {
+            'content-type': 'application/json',
+            'cache-control': CACHE.short,
+            ...upstreamHeaders,
+        }).end('{"items":[],"partial":false}');
+        return;
+    }
+
+    // The version request's queued job answers these routes too, to test what the gateway relays,
+    // which no route's own shape bears on.
+    if (QUEUED_ELSEWHERE.has(req.url ?? '')) {
+        contractExempt(res, 'a queued job, which this route never answers');
     }
 
     res.writeHead(202, {
@@ -672,16 +687,16 @@ test('/v2: the gateway passes exactly this header table', async () => {
     );
 
     fresh('true');
-    // An answer a cache may keep, so the gateway adds to its Vary.
-    upstreamHeaders = { 'cache-control': CACHE.short, ...V2_HEADER_TABLE.down };
-
-    const response = await call('/datasets/spec_a/options', V2_HEADER_TABLE.up, 'GET');
+    await call('/datasets/spec_a/versions', V2_HEADER_TABLE.up);
 
     for (const [name, value] of Object.entries(V2_HEADER_TABLE.up)) {
         assert.equal(seen[0]!.headers[name], value, `up: ${name}`);
     }
 
-    // The added names are the credential headers.
+    // An answer a cache may keep, so the gateway adds the credential headers to its Vary.
+    upstreamHeaders = V2_HEADER_TABLE.down;
+
+    const response = await call('/datasets/spec_a/options', {}, 'GET');
     const down = { ...V2_HEADER_TABLE.down, vary: 'Origin, Authorization, X-API-Key' };
 
     for (const [name, value] of Object.entries(down)) {

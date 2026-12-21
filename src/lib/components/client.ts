@@ -1,5 +1,5 @@
 import { apisCall } from '../apis/call.ts';
-import { ApisRedirectError } from '../apisAuth.ts';
+import { ApisProofError, ApisRedirectError } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import type { ChartWidget } from '../chat/widgets.ts';
 import { isFrameRow } from '../search/v2/datasets.ts';
@@ -34,18 +34,15 @@ export type Component = {
     live: boolean | null;
     rows: FrameRow[];
     /** A line or bar card's drawing, which only the first-party drawing route
-     *  serves (`withDrawings`). Null from every other read. */
+     *  serves (`withCharts`). Null from every other read. */
     chart: ChartWidget | null;
-    /** How to cite a citation's version, as the API words it. */
+    /** The link a citation's version is cited by. */
     citeAs: string | null;
     rowsHref: string | null;
     versionDataHref: string | null;
-    /** A citation's version facts. */
-    versionHref: string | null;
     imageHref: string | null;
 };
 
-const VERSION = /^\/v2\/datasets\/spec_[a-z0-9]+\/versions\/cv_[a-z0-9]+$/;
 const VERSION_DATA = /^\/v2\/datasets\/spec_[a-z0-9]+\/versions\/cv_[a-z0-9]+\/data\?format=csv$/;
 const ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 const STRONG_ETAG = /^"[^"\x00-\x20\x7f]+"$/;
@@ -137,12 +134,22 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
             typeof links?.version_data === 'string' && VERSION_DATA.test(links.version_data)
                 ? links.version_data
                 : null,
-        versionHref:
-            typeof links?.version === 'string' && VERSION.test(links.version)
-                ? links.version
-                : null,
         imageHref: links?.image === `${path}?format=png` ? links.image : null,
     };
+};
+
+/** The code of a call that got no reply the site takes. */
+const unsentCode = (error: unknown): string =>
+    error instanceof ApisRedirectError || error instanceof ApisProofError
+        ? error.code
+        : 'backend_unreachable';
+
+/** Logs one drawing read of `component` that failed: its code, and the status of a reply. */
+export const logDrawingFailure = (component: string, error: unknown): void => {
+    const { code, status } =
+        error instanceof ComponentError ? error : new ComponentError(unsentCode(error));
+
+    console.error('component drawing failed', { component, status, code });
 };
 
 const send = async (
@@ -168,13 +175,11 @@ const send = async (
         ...init,
         headers,
     }).catch((error: unknown) => {
-        throw new ComponentError(
-            error instanceof ApisRedirectError ? error.code : 'backend_unreachable',
-        );
+        throw new ComponentError(unsentCode(error));
     });
 };
 
-const refusal = async (res: Response): Promise<ComponentError> => {
+export const refusal = async (res: Response): Promise<ComponentError> => {
     const body = asRecord(await res.json().catch(() => null));
     const code = body?.code;
 
@@ -230,71 +235,94 @@ export const readComponent = async (
     return { component: await readBody(res, id), etag: res.headers.get('etag') };
 };
 
+const drawsChart = ({ kind }: Pick<Component, 'kind'>): boolean =>
+    kind === 'line' || kind === 'bar';
+
 /**
- * A line or bar card's chart, drawn on its recorded version by the
- * first-party `GET /internal/presentation/components/{id}/drawing?revision=N`.
- * `backend.fetch` must carry the site's proof (`apisFirstPartyFetch`). The
- * route honours the visitor `token`, so an owner reads an unpublished card.
- * An old id answers through the route's 308, so its drawing is of the card and
- * revision the old ones map to. Null for every other kind, on any refusal, and
- * for a drawing of another card or revision. A read that fails before a reply,
- * a refused redirect included, logs its code.
+ * A line or bar card's chart from the first-party
+ * `GET /internal/presentation/components/{id}/drawing`. `backend.fetch` must
+ * carry the site's proof (`apisFirstPartyFetch`). The route honours the
+ * visitor `token`, so an owner reads an unpublished card. A live card names no
+ * revision, which draws the version it shows now: `?revision=N` draws the one
+ * that revision recorded, older once the card has refreshed. A fixed card
+ * names its revision. Null for every other kind, on any refusal, and for a
+ * drawing of another card, revision or version than `card` shows. A read that
+ * yields no chart logs its status and code.
  */
 export const readComponentChart = async (
     backend: ComponentBackend,
-    card: Pick<Component, 'id' | 'revision' | 'kind'>,
+    card: Pick<Component, 'id' | 'revision' | 'kind' | 'drawnVersion' | 'since'>,
     token?: string,
 ): Promise<ChartWidget | null> => {
-    const old = legacyComponentId(card.id);
+    if (!drawsChart(card) || !COMPONENT_ID.test(card.id)) return null;
 
-    if ((card.kind !== 'line' && card.kind !== 'bar') || (!old && !COMPONENT_ID.test(card.id))) {
+    // `since` dates the version a live card shows, and only a live card has it.
+    const query = card.since === null ? `?revision=${card.revision}` : '';
+
+    try {
+        const res = await send(backend, `${componentDrawingPath(card.id)}${query}`, {}, token);
+
+        if (!res.ok) throw await refusal(res);
+
+        const body = asRecord(await res.json().catch(() => null));
+
+        if (body?.id !== card.id || body.revision !== card.revision) {
+            throw new ComponentError('backend_invalid', res.status);
+        }
+
+        // The card refreshed between its read and this one, so its rows are of another version.
+        if (text(asRecord(body.drawn_on)?.version) !== card.drawnVersion) {
+            throw new ComponentError('drawn_version_changed', res.status);
+        }
+
+        const chart = shareChartOf(
+            card.id,
+            card.revision,
+            card.kind,
+            asRecord(body.payload)?.chart,
+        );
+
+        if (!chart) throw new ComponentError('backend_invalid', res.status);
+
+        return chart;
+    } catch (error) {
+        logDrawingFailure(card.id, error);
+
         return null;
     }
-
-    const res = await send(
-        backend,
-        `${componentDrawingPath(card.id)}?revision=${card.revision}`,
-        {},
-        token,
-    ).catch((error: ComponentError) => {
-        console.error('component drawing failed', { component: card.id, code: error.code });
-
-        return null;
-    });
-
-    if (!res?.ok) {
-        await res?.body?.cancel();
-
-        return null;
-    }
-
-    const body = asRecord(await res.json().catch(() => null));
-    const { id, revision } = old
-        ? { id: text(body?.id) ?? '', revision: Number(body?.revision) }
-        : card;
-
-    return COMPONENT_ID.test(id) && body?.id === id && body.revision === revision
-        ? shareChartOf(id, revision, card.kind, asRecord(body.payload)?.chart)
-        : null;
 };
 
+// A page view's chart reads count against the one allowance every visitor shares.
+const CHART_READ_CONCURRENCY = 3;
+
 /** `component` and its expanded items with each line or bar card's chart
- *  (`readComponentChart`), read together: a page holds 24 items at most. */
+ *  (`readComponentChart`), read CHART_READ_CONCURRENCY at a time. */
 export const withCharts = async (
     backend: ComponentBackend,
     component: Component,
     token?: string,
 ): Promise<Component> => {
-    const draw = async (card: Component): Promise<Component> => ({
-        ...card,
-        chart: await readComponentChart(backend, card, token),
-    });
-    const [drawn, items] = await Promise.all([
-        draw(component),
-        Promise.all(component.items.map((item) => (typeof item === 'string' ? item : draw(item)))),
-    ]);
+    const cards = [component, ...component.items].filter(
+        (card): card is Component => typeof card !== 'string' && drawsChart(card),
+    );
+    const charts = new Map<Component, ChartWidget | null>();
 
-    return { ...drawn, items };
+    for (let start = 0; start < cards.length; start += CHART_READ_CONCURRENCY) {
+        await Promise.all(
+            cards
+                .slice(start, start + CHART_READ_CONCURRENCY)
+                .map(async (card) =>
+                    charts.set(card, await readComponentChart(backend, card, token)),
+                ),
+        );
+    }
+
+    const drawn = (card: Component): Component => ({ ...card, chart: charts.get(card) ?? null });
+
+    return {
+        ...drawn(component),
+        items: component.items.map((item) => (typeof item === 'string' ? item : drawn(item))),
+    };
 };
 
 /** A checked same-origin alias published by the current component map. */

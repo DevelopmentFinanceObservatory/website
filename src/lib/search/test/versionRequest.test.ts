@@ -16,6 +16,7 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { CACHE, problemBody, versionFacts } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
+import type { VersionPathError } from '../versionRequest.ts';
 
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
 process.env.TRUSTED_PROXY_HOPS = '0';
@@ -23,7 +24,7 @@ process.env.TRUSTED_PROXY_HOPS = '0';
 const { accessDeps } = await import('../../proxy/forward.ts');
 const { NextRequest } = await import('next/server.js');
 const V2 = await import('../../../app/v2/[[...path]]/route.ts');
-const { fileFor, fileReady, requestVersionFacts, requestVersionFile } =
+const { fileFor, fileReady, openableFile, requestVersionFacts, requestVersionFile } =
     await import('../versionRequest.ts');
 
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
@@ -53,6 +54,10 @@ const facts = (fileList: Record<string, unknown>) =>
 let mode: 'build' | 'stored' | 'refused' | 'no-location' = 'build';
 let jobOutcome: 'succeeded' | 'failed' | 'cancelled' = 'succeeded';
 let jobReads = 0;
+const jobProblem = problemBody(422, 'population_empty', {
+    detail: 'No rows.',
+    next: [{ method: 'GET', href: `/v2/datasets/${SPEC}` }],
+});
 // The files a stored version's facts list (route 8's 200).
 let storedFiles: Record<string, unknown> = files('stored');
 // The files a built version's facts list (route 10, after a job).
@@ -128,7 +133,7 @@ const upstream = createServer((req, res) => {
                 id: JOB,
                 status: jobOutcome,
                 done: true,
-                problem: problemBody(422, 'population_empty', { detail: 'No rows.' }),
+                problem: jobProblem,
             });
         }
 
@@ -341,6 +346,95 @@ test('a 202 without a Location reads no job', async () => {
         code: null,
     });
     assert.equal(jobReads, 0);
+});
+
+test('a refusal carries the problem the API sent, its action and next with it', async () => {
+    fresh();
+    jobOutcome = 'failed';
+
+    await assert.rejects(
+        requestVersionFacts(SPEC, { fetchImpl: throughGateway, sleep: noSleep }),
+        ({ problem }: VersionPathError) => {
+            assert.deepEqual(problem, jobProblem);
+
+            return true;
+        },
+    );
+});
+
+test('a reply whose body the site cannot read refuses with its status, at every step', async () => {
+    const reply = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+        contractExempt(
+            Response.json(body, { status, headers }),
+            'a body no route answers proves the client refuses it',
+        );
+    const accepted = (body: unknown) => reply(202, body, { location: `/v2/jobs/${JOB}` });
+    const running = { id: JOB, status: 'queued', done: false };
+    const result = { kind: 'version', version: CV, href: VERSION, files: files() };
+
+    for (const [replies, status, what] of [
+        [[reply(200, null)], 200, 'The version request'],
+        [[reply(200, { id: CV })], 200, 'The version request'],
+        [[accepted(null)], 202, 'The version request'],
+        [[accepted(running), reply(200, null)], 200, 'The job read'],
+        // A result of another kind has a link that is no version's, so it is not followed.
+        [
+            [accepted(running), reply(200, { done: true, result: { ...result, kind: 'export' } })],
+            200,
+            'The job read',
+        ],
+        [
+            [accepted(running), reply(200, { done: true, result }), reply(200, null)],
+            200,
+            'The version read',
+        ],
+    ] as const) {
+        const left: Response[] = [...replies];
+
+        await assert.rejects(
+            requestVersionFacts(SPEC, { fetchImpl: async () => left.shift()!, sleep: noSleep }),
+            { status, code: null, message: new RegExp(`^${what}`) },
+        );
+        assert.equal(left.length, 0);
+    }
+});
+
+test('a file opens at a path of the site or an http address, and at no other link', async () => {
+    const { href } = files().csv;
+
+    assert.equal(openableFile(href), href);
+    assert.equal(openableFile(href, 'https://engine.test'), `https://engine.test${href}`);
+    assert.equal(openableFile(STORAGE, 'https://engine.test'), STORAGE);
+    assert.equal(openableFile('http://apis.test/v2/x'), 'http://apis.test/v2/x');
+
+    for (const link of [
+        'javascript:alert(1)',
+        'JavaScript:alert(1)',
+        'data:text/html,x',
+        '//host.test/v2/x',
+        '/\\host.test/v2/x',
+        '/\t/host.test/v2/x',
+        'https://',
+        'v2/x',
+        '',
+    ]) {
+        assert.equal(openableFile(link), null, link);
+    }
+
+    for (const link of ['javascript:alert(1)', '//host.test/v2/x']) {
+        fresh();
+        mode = 'stored';
+        storedFiles = { csv: { ...files().csv, href: link } };
+
+        await assert.rejects(
+            requestVersionFile(
+                SPEC,
+                { format: 'csv', bundle: false },
+                { fetchImpl: throughGateway },
+            ),
+            { status: 502, code: null },
+        );
+    }
 });
 
 test('fileFor names the bundle only for CSV with the bundle chosen, else the chosen format', () => {
