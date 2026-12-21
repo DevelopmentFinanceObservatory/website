@@ -127,15 +127,16 @@ export const proxy = (request: NextRequest) => {
 
 /**
  * Pages only: the first entry skips /api, /mcp, /openapi.json, /codes,
- * /embed and /prototypes (served by the prototypes Worker), each as a whole
- * path segment, so /apiary or /codes-of-conduct would still match. It also
- * skips Next's own files and any path ending in a file extension of either
- * case. /data and /graph-explorer are listed on their own as well, so their
- * handling never rests on the first entry.
+ * /embed, /prototypes (served by the prototypes Worker), and the CMS's images
+ * and link-preview cards, which are cached publicly and so carry no visitor
+ * cookie. Each is a whole path segment, so /apiary or /codes-of-conduct
+ * would still match. It also skips Next's own files and any path ending in a
+ * file extension of either case. /data and /graph-explorer are listed on
+ * their own as well, so their handling never rests on the first entry.
  */
 export const config = {
     matcher: [
-        '/((?!(?:api|mcp|openapi\\.json|codes|embed|prototypes)(?:/|$)|_next/|.*\\.[a-zA-Z0-9]+$).*)',
+        '/((?!(?:api|mcp|openapi\\.json|codes|embed|prototypes|cms-images|page-card)(?:/|$)|_next/|.*\\.[a-zA-Z0-9]+$).*)',
         '/data',
         '/graph-explorer',
         '/graph-explorer/:path*',

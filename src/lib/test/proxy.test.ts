@@ -44,12 +44,13 @@ test('the matcher runs on pages', () => {
         '/embedding-guide',
         '/mcpherson',
         '/prototypes-archive',
+        '/page-cards',
     ]) {
         assert.equal(matches(path), true, path);
     }
 });
 
-test('the matcher skips the API, embeds, prototypes, static files and Next files', () => {
+test('the matcher skips the API, embeds, prototypes, CMS images and cards, static files and Next files', () => {
     for (const path of [
         '/api/v1/search/catalogue',
         '/api/auth/session',
@@ -60,6 +61,8 @@ test('the matcher skips the API, embeds, prototypes, static files and Next files
         '/embed/abc',
         '/prototypes',
         '/prototypes/debt',
+        '/cms-images/ef2c48a6c161235d540ea3c2b2a783a98b4e28a2-280x397',
+        '/page-card/about',
         '/api',
         '/codes',
         '/favicon.ico',
