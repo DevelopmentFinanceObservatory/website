@@ -7,6 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { apisReplies } from '../../../test/contractBodies.ts';
+import { contractExempt } from '../../../test/contractReplies.ts';
 import {
     DatasetsRequestError,
     optionsHref,
@@ -317,7 +319,16 @@ test('addresses: route 7 and route 11 take their parameters in the query', () =>
 });
 
 /** A fetch that answers every request with `body` as JSON, status 200. */
-const answering = (body: unknown) => async () => Response.json(body);
+const answering = (body: unknown) => {
+    const answer: (url: string, init?: RequestInit) => Promise<Response> = async () =>
+        Response.json(body);
+
+    return apisReplies(answer);
+};
+
+/** A fetch whose `body` the contract refuses, to prove a read rejects it. */
+const malformed = (body: unknown) => async (url: string, init?: RequestInit) =>
+    contractExempt(await answering(body)(url, init), 'a malformed body proves the read rejects it');
 
 const rejectsUnreadable = async (read: Promise<unknown>) =>
     assert.rejects(read, (error: unknown) => {
@@ -334,23 +345,23 @@ for (const [name, body] of [
     ['no items', { partial: false, next_page_token: 'p2' }],
 ] as const) {
     test(`datasets: a 2xx body of ${name} is unreadable to every read that expects a page`, async () => {
-        await rejectsUnreadable(readRows('spec_a', 'cv_b', { fetchImpl: answering(body) }));
+        await rejectsUnreadable(readRows('spec_a', 'cv_b', { fetchImpl: malformed(body) }));
         await rejectsUnreadable(
-            readOptions('spec_a', 'recipient', undefined, { fetchImpl: answering(body) }),
+            readOptions('spec_a', 'recipient', undefined, { fetchImpl: malformed(body) }),
         );
     });
 }
 
 test('datasets: an options page with no partial member is unreadable', async () => {
     await rejectsUnreadable(
-        readOptions('spec_a', 'recipient', undefined, { fetchImpl: answering({ items: [] }) }),
+        readOptions('spec_a', 'recipient', undefined, { fetchImpl: malformed({ items: [] }) }),
     );
 });
 
 test('datasets: an option without an id or label is unreadable', async () => {
     await rejectsUnreadable(
         readOptions('spec_a', 'recipient', undefined, {
-            fetchImpl: answering({ partial: false, items: [{ label: 'Kenya' }] }),
+            fetchImpl: malformed({ partial: false, items: [{ label: 'Kenya' }] }),
         }),
     );
 });
@@ -363,12 +374,12 @@ test('datasets: a currency whose price basis has no coverage years or no active 
 
     await rejectsUnreadable(
         readOptions('spec_a', 'currency', undefined, {
-            fetchImpl: answering(currency({ coverage: { from: 2000 } })),
+            fetchImpl: malformed(currency({ coverage: { from: 2000 } })),
         }),
     );
     await rejectsUnreadable(
         readOptions('spec_a', 'currency', undefined, {
-            fetchImpl: answering(currency({ coverage: { from: 2000, to: 2024 } })),
+            fetchImpl: malformed(currency({ coverage: { from: 2000, to: 2024 } })),
         }),
     );
     const page = await readOptions('spec_a', 'currency', undefined, {
@@ -380,8 +391,8 @@ test('datasets: a currency whose price basis has no coverage years or no active 
 });
 
 test('datasets: route 5 answering null, or an id that is not a string, is unreadable', async () => {
-    await rejectsUnreadable(postEdit(fixtureEdit(), { fetchImpl: answering(null) }));
-    await rejectsUnreadable(postEdit(fixtureEdit(), { fetchImpl: answering({ id: 7 }) }));
+    await rejectsUnreadable(postEdit(fixtureEdit(), { fetchImpl: malformed(null) }));
+    await rejectsUnreadable(postEdit(fixtureEdit(), { fetchImpl: malformed({ id: 7 }) }));
 });
 
 test('an ask on one part answers that part and keeps every other part', () => {

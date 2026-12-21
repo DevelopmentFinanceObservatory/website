@@ -13,6 +13,8 @@
  * No DOM or Node dependency, so `node --test` imports it directly.
  */
 
+import { apisCall, globalFetch } from '../apis/call.ts';
+
 import type { OperationProgress } from './operationPoll.ts';
 import type { FileDigest, Job, VersionFacts } from './v2/types.ts';
 
@@ -257,13 +259,14 @@ export async function requestVersionFacts(
         base = '',
         signal,
         onProgress,
-        fetchImpl = (url, init) => fetch(url, init),
+        fetchImpl = globalFetch,
         sleep = defaultSleep,
         now = Date.now,
         deadlineMs = JOB_DEADLINE_MS,
     }: RequestVersionOptions = {},
 ): Promise<VersionFacts> {
-    const requested = await fetchImpl(
+    const requested = await apisCall(
+        fetchImpl,
         `${base}/v2/datasets/${encodeURIComponent(specId)}/versions`,
         {
             method: 'POST',
@@ -308,7 +311,7 @@ export async function requestVersionFacts(
         }
 
         try {
-            const res = await fetchImpl(`${base}${url}`, { ...init, signal: bounded });
+            const res = await apisCall(fetchImpl, `${base}${url}`, { ...init, signal: bounded });
             const readBody = await json(res);
 
             if (expiry.signal.aborted || now() > deadline) {

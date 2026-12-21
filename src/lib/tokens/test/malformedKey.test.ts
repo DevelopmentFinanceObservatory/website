@@ -7,6 +7,7 @@ import '../../test/serverModules.ts';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
+import { apisReplies, versionFacts } from '../../test/contractBodies.ts';
 
 const SECRET = 'SECRETSECRETSECRET';
 // The first fails in JSON.parse, whose message quotes it, the second in
@@ -77,8 +78,8 @@ const callers: Record<string, () => Promise<string>> = {
         answerOf(
             await pin.POST(
                 request('/api/download-pin', {
-                    specId: 'spec_a111',
-                    contentVersion: 'cv_b111',
+                    specId: 'spec_a1110000000000000000000000000000',
+                    contentVersion: 'cv_b1110000000000000000000000000000',
                     keep: `sha256:${DIGEST}`,
                 }),
             ),
@@ -154,15 +155,24 @@ for (const [caller, call] of Object.entries(callers)) {
 
         // The download pin reads its version before it mints. Nothing else is
         // sent without a token.
-        t.mock.method(globalThis, 'fetch', async (url: string | URL) => {
-            assert.equal(new URL(url).pathname, '/v2/datasets/spec_a111/versions/cv_b111');
+        t.mock.method(
+            globalThis,
+            'fetch',
+            apisReplies(async (url: string | URL) => {
+                assert.equal(
+                    new URL(url).pathname,
+                    '/v2/datasets/spec_a1110000000000000000000000000000/versions/cv_b1110000000000000000000000000000',
+                );
 
-            return Response.json({
-                id: 'cv_b111',
-                dataset: { id: 'spec_a111' },
-                files: { csv: { sha256: DIGEST } },
-            });
-        });
+                return Response.json(
+                    versionFacts({
+                        id: 'cv_b1110000000000000000000000000000',
+                        dataset: 'spec_a1110000000000000000000000000000',
+                        files: { csv: { href: 'csv', sha256: DIGEST } },
+                    }),
+                );
+            }),
+        );
 
         for (const key of KEYS) {
             process.env.DFO_TOKEN_SIGNING_KEY = key;

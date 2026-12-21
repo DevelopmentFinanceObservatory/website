@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import { componentJson, problemReply } from './contractBodies.ts';
 
 const PAGE = 'comp_00000000000000000000000001';
 const APIS = 'http://apis.test';
@@ -58,7 +59,7 @@ test('an owner withdraws and fixes a component page while new pages are paused',
 
         return method === 'DELETE'
             ? new Response(null, { status: 204 })
-            : Response.json(
+            : componentJson(
                   {
                       id: PAGE,
                       kind: 'page',
@@ -68,7 +69,7 @@ test('an owner withdraws and fixes a component page while new pages are paused',
                       items: [],
                       live: false,
                   },
-                  { headers: { etag: '"one"' } },
+                  { headers: { etag: '"6f6e65"' } },
               );
     });
 
@@ -103,7 +104,10 @@ test('an owner withdraws and fixes a component page while new pages are paused',
 test('a retried submit makes one page, and two shares of the same cards make two', async (t) => {
     const card = 'comp_0000000000000000000000000C';
     const stamped = { created_at: '2026-12-17T00:00:00Z', published: true, revision: 1 };
-    const source = { dataset: { id: 'spec_a' }, version: 'cv_a' };
+    const source = {
+        dataset: { id: 'spec_00000000000000000000000000000061' },
+        version: 'cv_00000000000000000000000000000061',
+    };
     type Made = {
         id: string;
         kind: string;
@@ -130,13 +134,13 @@ test('a retried submit makes one page, and two shares of the same cards make two
             const earlier = byKey.get(key);
 
             if (!/^[A-Za-z0-9_-]{16,128}$/.test(key)) {
-                return Response.json({ code: 'request_invalid' }, { status: 400 });
+                return problemReply(400, 'request_invalid');
             }
 
             if (earlier) {
                 return earlier.body === body
-                    ? Response.json(made.get(earlier.id))
-                    : Response.json({ code: 'idempotency_key_reused' }, { status: 422 });
+                    ? componentJson(made.get(earlier.id))
+                    : problemReply(422, 'idempotency_key_reused');
             }
 
             const id = `comp_${String(made.size).padStart(26, '0')}`;
@@ -153,7 +157,7 @@ test('a retried submit makes one page, and two shares of the same cards make two
                 id,
             });
 
-            return Response.json(made.get(id), { status: 201 });
+            return componentJson(made.get(id), { status: 201 });
         }
 
         const id = pathname.split('/').at(-1)!;
@@ -161,7 +165,7 @@ test('a retried submit makes one page, and two shares of the same cards make two
 
         if (init?.method === 'PATCH') {
             if (sent.published && failPublish) {
-                return Response.json({ code: 'service_unavailable' }, { status: 503 });
+                return problemReply(503, 'service_unavailable');
             }
 
             made.set(id, {
@@ -170,10 +174,10 @@ test('a retried submit makes one page, and two shares of the same cards make two
                 ...(sent.fix ? { live: false } : { published: true }),
             });
 
-            return Response.json(made.get(id));
+            return componentJson(made.get(id));
         }
 
-        return Response.json(
+        return componentJson(
             {
                 ...found,
                 ...(new URL(input).searchParams.has('expand') && {

@@ -23,6 +23,7 @@ import {
     type LiveArtifact,
 } from '../library-share-check.ts';
 import { createTestDatabase } from './harness.ts';
+import { apisReplies } from '../../src/lib/test/contractBodies.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 const APIS = 'https://apis.example';
@@ -119,7 +120,7 @@ const backendOf = (answers: Answers = {}) => {
     const backend: SharesBackend = {
         base: APIS,
         nameCaller: () => {},
-        fetch: async (input, init) => {
+        fetch: apisReplies(async (input, init) => {
             if (init?.signal?.aborted) {
                 throw init.signal.reason;
             }
@@ -143,7 +144,7 @@ const backendOf = (answers: Answers = {}) => {
             }
 
             return answer;
-        },
+        }),
     };
 
     return { backend, reads: () => [...reads] };
@@ -1022,7 +1023,7 @@ test('a native Library page validates the expanded component rows and reports an
     const backend: SharesBackend = {
         base: APIS,
         nameCaller: () => {},
-        fetch: async (target) => {
+        fetch: apisReplies(async (target) => {
             assert.equal(String(target), `${APIS}/v2/components/${id}?expand=items`);
 
             return Response.json({
@@ -1040,7 +1041,10 @@ test('a native Library page validates the expanded component rows and reports an
                                         ...stamped,
                                         id: item,
                                         kind: 'table',
-                                        drawn_on: { version: 'cv_a', since: stamped.created_at },
+                                        drawn_on: {
+                                            version: 'cv_00000000000000000000000000000061',
+                                            since: stamped.created_at,
+                                        },
                                         payload: {
                                             rows: [
                                                 { stat_var: 'sv', time_period: '2020', value: 1 },
@@ -1050,7 +1054,7 @@ test('a native Library page validates the expanded component rows and reports an
                               : item,
                       ],
             });
-        },
+        }),
     };
 
     const artifact = { ...ARTIFACT, shareId: id };

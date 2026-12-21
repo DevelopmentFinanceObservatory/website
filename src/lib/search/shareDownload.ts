@@ -37,6 +37,8 @@
 
 import type { OperationResource, ProblemDetails } from '@developmentfinance/client/wire';
 
+import { apisCall } from '../apis/call.ts';
+
 import { datasetsFetch } from './datasetsFetch.ts';
 import { DEFAULT_DOWNLOAD_CHOICES } from './downloadOptions.ts';
 import {
@@ -498,7 +500,7 @@ export const serveLiveDownload = async ({
         });
 
     try {
-        const res = await fetchImpl(`${base}${target.path}`, {
+        const res = await apisCall(fetchImpl, `${base}${target.path}`, {
             cache: 'no-store',
             signal: withTimeout(signal, DEFINITION_TIMEOUT_MS),
         }).catch((error: unknown) => {
@@ -608,7 +610,7 @@ const awaitOperation = async ({
             { ...operation, poll: pollUrl },
             {
                 fetchImpl: (_path, attempt) =>
-                    fetchImpl(pollUrl, {
+                    apisCall(fetchImpl, pollUrl, {
                         cache: 'no-store',
                         signal: withTimeout(attempt, POLL_TIMEOUT_MS),
                     }),
@@ -678,7 +680,7 @@ const versionReader =
         log: (message: string, fields: Record<string, unknown>) => void,
     ): VersionRead =>
     (path, init = {}) =>
-        fetchImpl(`${base}${path}`, {
+        apisCall(fetchImpl, `${base}${path}`, {
             cache: 'no-store',
             signal: withTimeout(signal, VERSION_READ_TIMEOUT_MS),
             ...init,

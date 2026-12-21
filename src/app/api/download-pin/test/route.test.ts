@@ -4,9 +4,15 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import {
+    apisReplies,
+    componentJson,
+    problemReply,
+    versionFacts,
+} from '../../../../lib/test/contractBodies.ts';
 
-const DATASET = 'spec_a111';
-const VERSION = 'cv_b111';
+const DATASET = 'spec_a1110000000000000000000000000000';
+const VERSION = 'cv_b1110000000000000000000000000000';
 const DIGEST = 'a4'.repeat(32);
 const BASE = 'http://127.0.0.1:29997';
 const FACTS = `/v2/datasets/${DATASET}/versions/${VERSION}`;
@@ -43,57 +49,79 @@ test('bundle pin cites with the website credential, after matching the stored di
     let retention: 'temporary' | 'permanent' = 'temporary';
     const keys: (string | null)[] = [];
 
-    t.mock.method(globalThis, 'fetch', async (url: string | URL, init?: RequestInit) => {
-        const { origin, pathname } = new URL(url);
+    t.mock.method(
+        globalThis,
+        'fetch',
+        apisReplies(async (url: string | URL, init?: RequestInit) => {
+            const { origin, pathname } = new URL(url);
 
-        assert.equal(origin, BASE);
-        calls.push(pathname);
+            assert.equal(origin, BASE);
+            calls.push(pathname);
 
-        if (pathname === FACTS) {
-            assert.equal(new Headers(init?.headers).get('authorization'), null);
+            if (pathname === FACTS) {
+                assert.equal(new Headers(init?.headers).get('authorization'), null);
 
-            return Response.json({
-                id: VERSION,
-                dataset: { id: DATASET, href: `/v2/datasets/${DATASET}` },
-                files: {
-                    csv: { href: `${FACTS}/data?format=csv`, sha256: DIGEST, state: 'stored' },
-                },
-                retention,
-                ...(retention === 'temporary' ? { expires_at: '2027-01-17T00:00:00Z' } : {}),
+                return Response.json(
+                    versionFacts({
+                        id: VERSION,
+                        dataset: DATASET,
+                        files: {
+                            csv: {
+                                href: `${FACTS}/data?format=csv`,
+                                sha256: DIGEST,
+                                state: 'stored',
+                            },
+                        },
+                        retention,
+                        ...(retention === 'temporary'
+                            ? { expires_at: '2027-01-17T00:00:00Z' }
+                            : {}),
+                    }),
+                );
+            }
+
+            assert.equal(pathname, '/v2/components');
+            assert.equal(init?.method, 'POST');
+            assert.deepEqual(JSON.parse(String(init?.body)), {
+                kind: 'citation',
+                source: { dataset: DATASET, version: VERSION },
             });
-        }
 
-        assert.equal(pathname, '/v2/components');
-        assert.equal(init?.method, 'POST');
-        assert.deepEqual(JSON.parse(String(init?.body)), {
-            kind: 'citation',
-            source: { dataset: DATASET, version: VERSION },
-        });
+            const headers = new Headers(init?.headers);
+            const [header, claims, signature] = (headers.get('authorization') ?? '')
+                .slice(7)
+                .split('.');
 
-        const headers = new Headers(init?.headers);
-        const [header, claims, signature] = (headers.get('authorization') ?? '')
-            .slice(7)
-            .split('.');
+            assert.ok(header && claims && signature);
+            assert.equal(headers.has('x-dfo-principal'), false);
+            keys.push(headers.get('idempotency-key'));
+            assert.equal(
+                verify(
+                    'sha256',
+                    Buffer.from(`${header}.${claims}`),
+                    { key: publicKey, dsaEncoding: 'ieee-p1363' },
+                    Buffer.from(signature, 'base64url'),
+                ),
+                true,
+            );
+            const token = JSON.parse(Buffer.from(claims, 'base64url').toString());
+            assert.equal(token.sub, 'website');
+            assert.equal(token.tier, 'first-party');
+            assert.equal(token.scope, 'components');
 
-        assert.ok(header && claims && signature);
-        assert.equal(headers.has('x-dfo-principal'), false);
-        keys.push(headers.get('idempotency-key'));
-        assert.equal(
-            verify(
-                'sha256',
-                Buffer.from(`${header}.${claims}`),
-                { key: publicKey, dsaEncoding: 'ieee-p1363' },
-                Buffer.from(signature, 'base64url'),
-            ),
-            true,
-        );
-        const token = JSON.parse(Buffer.from(claims, 'base64url').toString());
-        assert.equal(token.sub, 'website');
-        assert.equal(token.tier, 'first-party');
-        assert.equal(token.scope, 'components');
-
-        return new Response(null, { status: createStatus });
-    });
+            return createStatus === 201
+                ? componentJson(
+                      {
+                          id: 'comp_01J00000000000000000000001',
+                          kind: 'citation',
+                          revision: 1,
+                          source: { dataset: { id: DATASET }, version: VERSION },
+                      },
+                      { status: 201 },
+                  )
+                : problemReply(createStatus, 'service_unavailable');
+        }),
+    );
 
     const pin = (digest = DIGEST) =>
         POST(

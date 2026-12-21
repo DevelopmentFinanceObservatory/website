@@ -29,6 +29,7 @@ import {
     streamFixtures,
     TRACE_ID,
 } from './fixtures/streams.ts';
+import { apisHeaders, versionFacts } from '../../../test/contractBodies.ts';
 
 const REPO = join(import.meta.dirname, '../../../../..');
 
@@ -83,28 +84,35 @@ const VERSION = 'cv_0123456789abcdef0123456789abcdef';
 const scriptFetch = (transcriptFor: (body: Record<string, unknown>) => BodyInit) => {
     const bodies: Record<string, unknown>[] = [];
 
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-        const url = new URL(String(input), 'https://site.test');
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+        apisHeaders(
+            init?.method ?? 'GET',
+            String(input),
+            await (async (): Promise<Response> => {
+                const url = new URL(String(input), 'https://site.test');
 
-        if (url.pathname === '/v2/search/resolve') {
-            const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-            bodies.push(body);
+                if (url.pathname === '/v2/search/resolve') {
+                    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+                    bodies.push(body);
 
-            return new Response(transcriptFor(body), {
-                headers: { 'content-type': 'text/event-stream' },
-            });
-        }
+                    return new Response(transcriptFor(body), {
+                        headers: { 'content-type': 'text/event-stream' },
+                    });
+                }
 
-        const versions = /^\/v2\/datasets\/([^/]+)\/versions$/.exec(url.pathname);
+                const versions = /^\/v2\/datasets\/([^/]+)\/versions$/.exec(url.pathname);
 
-        if (versions) {
-            return json({ id: VERSION, dataset: decodeURIComponent(versions[1]!), files: {} });
-        }
+                if (versions) {
+                    return json(
+                        versionFacts({ id: VERSION, dataset: decodeURIComponent(versions[1]!) }),
+                    );
+                }
 
-        if (url.pathname.endsWith('/data')) return json({ items: [] });
+                if (url.pathname.endsWith('/data')) return json({ items: [] });
 
-        throw new Error(`unscripted ${url.pathname}`);
-    }) as typeof fetch;
+                throw new Error(`unscripted ${url.pathname}`);
+            })(),
+        )) as typeof fetch;
 
     return bodies;
 };

@@ -7,14 +7,17 @@ import {
     MAX_NODE_BATCH,
     RETRY_DELAY_MS,
     type GraphRequest,
-    type GraphResponse,
 } from '../graphReads.ts';
+import { apisReplies } from '../../test/contractBodies.ts';
 
-const response = (status: number, body: unknown = null): GraphResponse => ({
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-});
+// A real Response, so the reply check reads its status, type and body.
+const response = (status: number, body: unknown = null): Response =>
+    Response.json(body, {
+        status,
+        headers: {
+            'content-type': status >= 400 ? 'application/problem+json' : 'application/json',
+        },
+    });
 
 // A fetch that answers each URL from its own list of outcomes in turn (an
 // Error stands for a failed request) and records every call.
@@ -215,11 +218,12 @@ test('v2 batches slash-delimited ids in one GET and returns each description in 
     const calls: string[] = [];
     const { readNode } = graphReader({
         v2: true,
-        fetchImpl: async (url, init) => {
+        fetchImpl: apisReplies(async (url: string, init?: GraphRequest) => {
             calls.push(url);
 
             assert.equal(init, undefined);
             return response(200, {
+                mode: 'batch',
                 items: [
                     {
                         id: 'country/KEN',
@@ -231,7 +235,7 @@ test('v2 batches slash-delimited ids in one GET and returns each description in 
                     { id: 'dc/missing', status: 'not_held' },
                 ],
             });
-        },
+        }),
     });
 
     assert.deepEqual(await Promise.all([readNode('country/KEN'), readNode('dc/missing')]), [

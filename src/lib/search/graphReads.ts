@@ -21,6 +21,7 @@
  * This module has no DOM dependency, so `node --test` can import it directly.
  */
 
+import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 import { GRAPH_NODES_PATH } from '../graph/v2Paths.ts';
 import type { GraphNode, NodeEntry, NodesRequest } from '../graph/wire.ts';
@@ -163,7 +164,7 @@ export function graphReader({
         (cache.get(url) ??
             remember(
                 url,
-                load(() => fetchImpl(url)),
+                load(() => apisCall(fetchImpl, url)),
             )) as Promise<T | null>;
 
     // Node reads asked for in the same tick wait here and go out together,
@@ -176,8 +177,8 @@ export function graphReader({
         const ids = new URLSearchParams(chunk.map((id) => ['id', id]));
         const nodes = load(() =>
             v2
-                ? fetchImpl(`${GRAPH_NODES_PATH}?${ids}`)
-                : fetchImpl(NODES_URL, {
+                ? apisCall(fetchImpl, `${GRAPH_NODES_PATH}?${ids}`)
+                : apisCall(fetchImpl, NODES_URL, {
                       method: 'POST',
                       headers: { 'content-type': 'application/json' },
                       body,

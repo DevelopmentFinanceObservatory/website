@@ -20,6 +20,8 @@ import {
     type ShareDownload,
     shareDownloadReader,
 } from '../shareDownload.ts';
+import { apisReplies, problemReply, versionFacts } from '../../test/contractBodies.ts';
+import { contractExempt } from '../../test/contractReplies.ts';
 
 const ref = (
     partIndex: number,
@@ -528,24 +530,28 @@ const versionPath = ({
         },
     } as Record<string, object>,
     data = () => new Response(null, { status: 302, headers: { location: STORAGE } }),
+    exempt,
 }: {
     factsStatus?: number;
     files?: Record<string, object>;
     data?: () => Response;
+    exempt?: string;
 } = {}) => {
     const calls: { url: string; redirect: RequestRedirect | undefined }[] = [];
-    const fetchImpl = (async (url: string, init: RequestInit = {}) => {
+    const fetchImpl = apisReplies((async (url: string, init: RequestInit = {}) => {
         calls.push({ url, redirect: init.redirect });
 
-        return url === `https://api${V2_VERSION}`
-            ? json(
-                  factsStatus,
-                  factsStatus === 200
-                      ? { id: V2_CV, dataset: { id: V2_SPEC }, files }
-                      : { code: 'gone' },
-              )
-            : data();
-    }) as typeof fetch;
+        if (url !== `https://api${V2_VERSION}`) {
+            return data();
+        }
+
+        const reply =
+            factsStatus === 200
+                ? json(200, versionFacts({ id: V2_CV, dataset: V2_SPEC, files }))
+                : problemReply(factsStatus, 'version_expired');
+
+        return exempt ? contractExempt(reply, exempt) : reply;
+    }) as typeof fetch);
 
     return { calls, fetchImpl };
 };
@@ -639,7 +645,7 @@ test('with the setting on, a /v2 part reads its facts, then answers the CSV link
 
 test('a /v2 part serves the file stored under its digest, before and after the bundle is ready', async () => {
     const csv = { href: `${V2_VERSION}/data?format=csv`, sha256: 'c5'.repeat(32), state: 'stored' };
-    const bundle = { href: `${V2_VERSION}/data?format=bundle`, sha256: 'b0'.repeat(32) };
+    const bundle = { href: `${V2_VERSION}/data?format=bundle` };
 
     for (const files of [
         { bundle: { ...bundle, state: 'pending' }, csv },
@@ -656,10 +662,12 @@ test('a /v2 part serves the file stored under its digest, before and after the b
 test('a /v2 file not written yet answers 503 with the Retry-After route 11 names', async () => {
     const { fetchImpl } = versionPath({
         data: () =>
-            new Response(JSON.stringify({ code: 'service_unavailable', cause: 'file_pending' }), {
-                status: 503,
-                headers: { 'Retry-After': '7' },
-            }),
+            problemReply(
+                503,
+                'service_unavailable',
+                { cause: 'file_pending' },
+                { 'Retry-After': '7', 'Cache-Control': 'no-store' },
+            ),
     });
     const answer = await serveVersion(fetchImpl);
 
@@ -675,7 +683,7 @@ test('a /v2 version listing nothing under the digest answers 502, its pending fi
         versionPath({
             files: {
                 parquet: { href: `${V2_VERSION}/data?format=parquet`, sha256: 'a1'.repeat(32) },
-                bundle: { href: `${V2_VERSION}/data?format=bundle`, sha256: 'b0'.repeat(32) },
+                bundle: { href: `${V2_VERSION}/data?format=bundle` },
             },
         }).fetchImpl,
     );
@@ -687,7 +695,10 @@ test('a /v2 version listing nothing under the digest answers 502, its pending fi
     logged.mock.resetCalls();
 
     const linkless = await serveVersion(
-        versionPath({ files: { csv: { sha256: 'c5'.repeat(32) } } }).fetchImpl,
+        versionPath({
+            files: { csv: { sha256: 'c5'.repeat(32) } },
+            exempt: 'the facts list a file with no href to prove the site refuses a broken route 10 with 502',
+        }).fetchImpl,
     );
 
     assert.equal(linkless.kind === 'reply' && linkless.status, 502);
@@ -718,16 +729,16 @@ test('a /v2 version listing nothing under the digest answers 502, its pending fi
 // answers its facts, and route 11 answers 302 to storage.
 const latestPath = (files: Record<string, object>) => {
     const calls: { url: string; method: string; redirect: RequestRedirect | undefined }[] = [];
-    const fetchImpl = (async (url: string, init: RequestInit = {}) => {
+    const fetchImpl = apisReplies((async (url: string, init: RequestInit = {}) => {
         calls.push({ url, method: init.method ?? 'GET', redirect: init.redirect });
 
         if (url === 'https://api/v2/datasets/spec_old/versions') {
             // fetch follows a 308 and keeps the POST; the facts name the new dataset.
-            return json(200, { id: V2_CV, dataset: { id: V2_SPEC }, files });
+            return json(200, versionFacts({ id: V2_CV, dataset: V2_SPEC, files }));
         }
 
         return new Response(null, { status: 302, headers: { location: STORAGE } });
-    }) as typeof fetch;
+    }) as typeof fetch);
 
     return { calls, fetchImpl };
 };
@@ -755,8 +766,8 @@ test('with the v2 search on, a live link reads the latest version and answers it
 });
 
 test('a live link whose dataset route 8 does not know answers 404', async () => {
-    const fetchImpl = (async () =>
-        json(404, { code: 'dataset_unknown', action: 'fix' })) as unknown as typeof fetch;
+    const fetchImpl = apisReplies((async () =>
+        problemReply(404, 'dataset_unknown')) as unknown as typeof fetch);
     const answer = await serveLatestVersionDownload({
         base: 'https://api',
         specId: 'spec_gone',

@@ -14,6 +14,8 @@ import { once } from 'node:events';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
+import { CACHE, problemBody, versionFacts } from '../../test/contractBodies.ts';
+import { contractExempt } from '../../test/contractReplies.ts';
 
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
 process.env.TRUSTED_PROXY_HOPS = '0';
@@ -37,15 +39,14 @@ const files = (state: 'stored' | 'pending' = 'stored') => ({
     parquet: { href: `${VERSION}/data?format=parquet`, bytes: 21, state: 'stored' },
 });
 
-const facts = (fileList: Record<string, unknown>) => ({
-    id: CV,
-    dataset: DATASET_REF,
-    built_at: '2026-12-18T00:00:00Z',
-    rows_sha256: 'ab'.repeat(32),
-    retention: 'temporary',
-    expires_at: '2027-01-17T00:00:00Z',
-    files: fileList,
-});
+const facts = (fileList: Record<string, unknown>) =>
+    versionFacts({
+        id: CV,
+        dataset: SPEC,
+        retention: 'temporary',
+        expires_at: '2027-01-17T00:00:00Z',
+        files: fileList,
+    });
 
 // The mock dfo-apis. `mode` picks route 8's answer; the job reads answer
 // running once, then the outcome `jobOutcome` names.
@@ -56,6 +57,7 @@ let jobReads = 0;
 let storedFiles: Record<string, unknown> = files('stored');
 // The files a built version's facts list (route 10, after a job).
 let builtFiles: Record<string, unknown> = files();
+const NO_LOCATION = 'a 202 with no Location proves the client refuses a job it cannot follow';
 // Where the csv link (route 11) redirects.
 let csvLocation = STORAGE;
 const seen: { method: string; url: string; headers: IncomingHttpHeaders; body: string }[] = [];
@@ -69,22 +71,34 @@ const upstream = createServer((req, res) => {
 
         const json = (status: number, value: unknown, headers: Record<string, string> = {}) =>
             res
-                .writeHead(status, { 'content-type': 'application/json', ...headers })
+                .writeHead(status, {
+                    'content-type': status >= 400 ? 'application/problem+json' : 'application/json',
+                    // Route 10's facts are short-cached; every other reply here is no-store.
+                    'cache-control': req.url === VERSION ? CACHE.short : CACHE.noStore,
+                    ...headers,
+                })
                 .end(JSON.stringify(value));
 
         if (req.method === 'POST' && req.url === `/v2/datasets/${SPEC}/versions`) {
             if (mode === 'refused') {
-                return json(422, { code: 'too_many_rows', detail: 'Too many rows.' });
+                return json(422, problemBody(422, 'too_many_rows', { detail: 'Too many rows.' }));
             }
 
             if (mode === 'stored') {
                 return json(200, facts(storedFiles), { 'content-location': VERSION });
             }
 
+            if (mode === 'no-location') {
+                contractExempt(res, NO_LOCATION);
+            }
+
             return json(
                 202,
                 { id: JOB, status: 'queued', done: false, dataset: DATASET_REF },
-                mode === 'no-location' ? {} : { location: `/v2/jobs/${JOB}`, 'retry-after': '3' },
+                {
+                    'retry-after': '3',
+                    ...(mode === 'no-location' ? {} : { location: `/v2/jobs/${JOB}` }),
+                },
             );
         }
 
@@ -114,12 +128,7 @@ const upstream = createServer((req, res) => {
                 id: JOB,
                 status: jobOutcome,
                 done: true,
-                problem: {
-                    type: 'https://developmentfinance.org/problems/population_empty',
-                    status: 422,
-                    code: 'population_empty',
-                    detail: 'No rows.',
-                },
+                problem: problemBody(422, 'population_empty', { detail: 'No rows.' }),
             });
         }
 
@@ -137,7 +146,7 @@ const upstream = createServer((req, res) => {
                 .end();
         }
 
-        return json(404, { code: 'not_found' });
+        return json(404, problemBody(404, 'not_found'));
     });
 });
 
@@ -323,7 +332,11 @@ test('a 202 without a Location reads no job', async () => {
     fresh();
     mode = 'no-location';
 
-    await assert.rejects(requestVersionFacts(SPEC, { fetchImpl: throughGateway, sleep: noSleep }), {
+    // The gateway makes a reply of its own from the upstream's, so it is marked too.
+    const fetchImpl = async (url: string, init?: RequestInit) =>
+        contractExempt(await throughGateway(url, init), NO_LOCATION);
+
+    await assert.rejects(requestVersionFacts(SPEC, { fetchImpl, sleep: noSleep }), {
         status: 202,
         code: null,
     });
@@ -488,14 +501,24 @@ test('a format the version does not list refuses 422 format_unavailable, with no
 
 // A job read that never answers until its signal aborts, as a stalled
 // gateway would; the version request before it answers 202 at once.
+const queued = (): Response =>
+    Response.json(
+        { id: JOB, status: 'queued', done: false },
+        {
+            status: 202,
+            headers: {
+                location: `/v2/jobs/${JOB}`,
+                'retry-after': '0',
+                'cache-control': CACHE.noStore,
+            },
+        },
+    );
+
 const stalledJobRead =
     (signals: AbortSignal[]) =>
-    async (url: string, init: RequestInit = {}) => {
+    async (url: string, init: RequestInit = {}): Promise<Response> => {
         if (url.endsWith('/versions')) {
-            return Response.json(
-                { id: JOB, status: 'queued', done: false },
-                { status: 202, headers: { location: `/v2/jobs/${JOB}` } },
-            );
+            return queued();
         }
 
         signals.push(init.signal!);
@@ -527,21 +550,21 @@ test('a job read that answers succeeded past the deadline is refused job_deadlin
         reads.push(url);
 
         if (url.endsWith('/versions')) {
-            return Response.json(
-                { id: JOB, status: 'queued', done: false },
-                { status: 202, headers: { location: `/v2/jobs/${JOB}` } },
-            );
+            return queued();
         }
 
         // The read takes longer than the whole deadline.
         clock += 2_000;
 
-        return Response.json({
-            id: JOB,
-            status: 'succeeded',
-            done: true,
-            result: { kind: 'version', version: CV, href: VERSION, files: files() },
-        });
+        return Response.json(
+            {
+                id: JOB,
+                status: 'succeeded',
+                done: true,
+                result: { kind: 'version', version: CV, href: VERSION, files: files() },
+            },
+            { headers: { 'cache-control': CACHE.noStore } },
+        );
     };
 
     await assert.rejects(

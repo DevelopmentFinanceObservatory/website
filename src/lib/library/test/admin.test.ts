@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { applyMigrations } from '../../../../db/apply-migrations.ts';
 import { user } from '../../../../db/schema.ts';
 import { createTestDatabase } from '../../../../db/test/harness.ts';
+import { componentJson } from '../../test/contractBodies.ts';
 
 // Types only: the modules load after ../../test/serverModules.ts below.
 import type { LibraryAdminDeps, LibraryStore } from '../admin.ts';
@@ -460,7 +461,10 @@ test('library admin handlers', async (t) => {
                 id: 'comp_0000000000000000000000000C',
                 kind: 'line',
                 title: 'Chart native',
-                source: { dataset: { id: 'spec_a' }, version: 'cv_a' },
+                source: {
+                    dataset: { id: `spec_${'a'.repeat(32)}` },
+                    version: `cv_${'a'.repeat(32)}`,
+                },
             };
             const copy = { ...card, id: 'comp_0000000000000000000000000D' };
             const pages = new Map<string, string>();
@@ -477,16 +481,18 @@ test('library admin handlers', async (t) => {
                     return new Response(null, { status: 204 });
                 }
 
-                if (id === card.id) return Response.json(card);
-                if (sent?.kind === 'line') return Response.json(copy);
+                if (id === card.id) return componentJson(card);
+                if (sent?.kind === 'line') return componentJson(copy, { status: 201 });
 
                 const key = new Headers(init?.headers).get('idempotency-key');
 
-                if (key && !pages.has(key)) {
+                const made = key !== null && !pages.has(key);
+
+                if (made) {
                     pages.set(key, `comp_${String(pages.size + 1).padStart(26, '0')}`);
                 }
 
-                return Response.json(
+                return componentJson(
                     {
                         ...stamped,
                         id: key ? pages.get(key) : id,
@@ -495,7 +501,7 @@ test('library admin handlers', async (t) => {
                         live: false,
                         items: [copy],
                     },
-                    { headers: { etag: '"one"' } },
+                    { status: made ? 201 : 200, headers: { etag: '"0e"' } },
                 );
             };
             const publish = (key: string, patch: Partial<LibraryStore> = {}) => {

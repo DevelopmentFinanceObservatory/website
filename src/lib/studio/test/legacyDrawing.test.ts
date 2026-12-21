@@ -3,18 +3,39 @@ import test from 'node:test';
 
 import { readLegacyDrawing } from '../../components/legacyDrawing.ts';
 import { readPeriodMode } from '../liveBackend.ts';
+import { apisReplies, problemReply } from '../../test/contractBodies.ts';
 
 const APIS = 'https://apis.example.org';
 const ID = 'cmp_00000000000000000000000002';
 const TARGET = 'comp_00000000000000000000000002';
+const FRAME = { spec_id: 'spec_a', content_version: 'cv_a' };
 const DRAWING = {
     component_id: ID,
     revision: 3,
-    resolved_payload: { component: { type: 'table' } },
-    fact_summary: { series: [] },
+    resolved_payload: {
+        component_id: ID,
+        revision: 3,
+        component: { type: 'table' },
+        provenance: { inputs: [FRAME] },
+    },
+    fact_summary: {
+        changed: [],
+        series: [],
+        series_cut: 0,
+        window: null,
+        unit: null,
+        change: null,
+        source_refs: null,
+        order: null,
+        defaults: [],
+    },
     catalog_version: 'release',
-    stored_intent: { frame_ref: { spec_id: 'spec_a', content_version: 'cv_a' }, type: 'table' },
+    stored_intent: { frame_ref: FRAME, type: 'table' },
     period_mode: 'fixed',
+    period_start: null,
+    period_end: null,
+    period_grain: null,
+    latest_periods: null,
 };
 
 test('a legacy drawing reads the first-party route once, with no redirect, and keeps the original revision', async () => {
@@ -22,7 +43,7 @@ test('a legacy drawing reads the first-party route once, with no redirect, and k
     const calls: string[] = [];
     const backend = {
         base: APIS,
-        fetch: async (url: string | URL | Request, init?: RequestInit) => {
+        fetch: apisReplies(async (url: string | URL | Request, init?: RequestInit) => {
             const path = new URL(String(url));
 
             assert.equal(path.origin, APIS);
@@ -30,7 +51,7 @@ test('a legacy drawing reads the first-party route once, with no redirect, and k
             calls.push(path.pathname + path.search);
 
             return Response.json({ ...DRAWING, revision: originalRevision });
-        },
+        }),
     };
 
     assert.deepEqual(await readLegacyDrawing(backend, ID, 3), DRAWING);
@@ -55,16 +76,16 @@ test('legacy period reads keep the exact saved revision when its compatibility v
 
     process.env.V2_COMPONENTS_ENABLED = 'true';
 
-    const read = async (url: string | URL | Request) => {
+    const read = apisReplies(async (url: string | URL | Request) => {
         const pathname = new URL(String(url)).pathname;
         calls.push(pathname);
 
         if (pathname.startsWith('/internal/')) {
-            return available ? Response.json(DRAWING) : new Response(null, { status: 404 });
+            return available ? Response.json(DRAWING) : problemReply(404, 'not_found');
         }
 
         return Response.json({ period_mode: 'rolling' });
-    };
+    });
     const backend = { apisBase: APIS, fetch: read, firstPartyFetch: read };
 
     assert.equal(await readPeriodMode(backend, ref), 'fixed');

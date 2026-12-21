@@ -22,6 +22,7 @@
  * No database or path-alias dependency, so `node --test` imports it directly.
  */
 
+import { apisCall } from '../apis/call.ts';
 import { apisFirstPartyFetch } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import type { CardRef, FrameRef } from '../chat/widgets.ts';
@@ -166,7 +167,7 @@ const send = async (backend: LiveBackend, url: string): Promise<Response> => {
     let res: Response;
 
     try {
-        res = await backend.fetch(url, {
+        res = await apisCall(backend.fetch, url, {
             cache: 'no-store',
             redirect: 'manual',
             signal: backend.signal,

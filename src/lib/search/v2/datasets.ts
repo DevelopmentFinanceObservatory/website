@@ -22,6 +22,7 @@
  * No DOM or Node dependency, so `node --test` imports it directly.
  */
 
+import { apisCall, globalFetch } from '../../apis/call.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 
 import type { StoredDataset } from './run.ts';
@@ -207,14 +208,12 @@ const readJson = async <T>(
     return body;
 };
 
-const defaultFetch: Fetch = (url, init) => fetch(url, init);
-
 /** Route 5: store `edit` and answer the edited dataset. */
 export const postEdit = async (
     edit: Edit,
-    { signal, fetchImpl = defaultFetch }: DatasetsRequestOptions = {},
+    { signal, fetchImpl = globalFetch }: DatasetsRequestOptions = {},
 ): Promise<StoredDataset> => {
-    const response = await fetchImpl(`${SEARCH_BASE}${DATASETS_PATH}`, {
+    const response = await apisCall(fetchImpl, `${SEARCH_BASE}${DATASETS_PATH}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(edit),
@@ -270,9 +269,10 @@ export const readOptionsPage = async (
     dataset: SpecId,
     axis: string,
     pageToken: string | undefined,
-    { signal, fetchImpl = defaultFetch, currency }: OptionsReadOptions = {},
+    { signal, fetchImpl = globalFetch, currency }: OptionsReadOptions = {},
 ): Promise<OptionsRead> => {
-    const response = await fetchImpl(
+    const response = await apisCall(
+        fetchImpl,
         `${SEARCH_BASE}${optionsHref(dataset, axis, pageToken, currency)}`,
         { signal },
     );
@@ -303,9 +303,11 @@ export const rowsHref = (dataset: SpecId, version: string): string =>
 export const readRows = async (
     dataset: SpecId,
     version: string,
-    { signal, fetchImpl = defaultFetch }: DatasetsRequestOptions = {},
+    { signal, fetchImpl = globalFetch }: DatasetsRequestOptions = {},
 ): Promise<RowPage> => {
-    const response = await fetchImpl(`${SEARCH_BASE}${rowsHref(dataset, version)}`, { signal });
+    const response = await apisCall(fetchImpl, `${SEARCH_BASE}${rowsHref(dataset, version)}`, {
+        signal,
+    });
 
     return readJson(response, 'The rows read', isRowPage, signal);
 };
@@ -365,9 +367,10 @@ const jobPathOf = (response: Response, body: unknown): string | null => {
  */
 export const requestPreviewVersion = async (
     dataset: SpecId,
-    { signal, fetchImpl = defaultFetch }: DatasetsRequestOptions = {},
+    { signal, fetchImpl = globalFetch }: DatasetsRequestOptions = {},
 ): Promise<PreviewVersion> => {
-    const response = await fetchImpl(
+    const response = await apisCall(
+        fetchImpl,
         `${SEARCH_BASE}${DATASETS_PATH}/${encodeURIComponent(dataset)}/versions`,
         {
             method: 'POST',
@@ -413,9 +416,12 @@ const isJob = (value: unknown): value is Record<string, unknown> =>
  *  DatasetsRequestError carrying its problem. */
 export const readPreviewJob = async (
     path: string,
-    { signal, fetchImpl = defaultFetch }: DatasetsRequestOptions = {},
+    { signal, fetchImpl = globalFetch }: DatasetsRequestOptions = {},
 ): Promise<PreviewJob> => {
-    const response = await fetchImpl(`${SEARCH_BASE}${path}`, { cache: 'no-store', signal });
+    const response = await apisCall(fetchImpl, `${SEARCH_BASE}${path}`, {
+        cache: 'no-store',
+        signal,
+    });
     const job = await readJson(response, 'The job read', isJob, signal);
 
     if (!job.done) {

@@ -21,6 +21,7 @@
  * included, rejects with an AnswerStreamError.
  */
 
+import { apisCall } from '../../apis/call.ts';
 import {
     DEFAULT_STALL_TIMEOUT_MS,
     FrameTooLongError,
@@ -364,7 +365,7 @@ export const resolveStreamV2 = async (
     request: AnswerRequest,
     { signal, ...options }: ResolveStreamV2Options = {},
 ): Promise<AnswerStreamOutcome> => {
-    const response = await fetch(`${SEARCH_BASE}${ANSWER_PATH}`, {
+    const response = await apisCall(fetch, `${SEARCH_BASE}${ANSWER_PATH}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify(request),

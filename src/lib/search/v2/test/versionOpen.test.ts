@@ -21,6 +21,7 @@ import {
     versionShareBody,
     type OpenedShare,
 } from '../versionOpen.ts';
+import { apisReplies, problemBody, versionFacts } from '../../../test/contractBodies.ts';
 
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
 const NEW_SPEC = 'spec_fedcba9876543210fedcba9876543210';
@@ -30,10 +31,11 @@ const NEW_CV = 'cv_fedcba9876543210fedcba9876543210';
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(body), {
         status,
-        headers: { 'Content-Type': 'application/json', ...headers },
+        headers: {
+            'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json',
+            ...headers,
+        },
     });
-
-const ref = (id: string) => ({ id, href: `/v2/datasets/${id}` });
 
 const files = (dataset: string, version: string) => ({
     csv: {
@@ -57,13 +59,13 @@ const files = (dataset: string, version: string) => ({
 /** A scripted API: each request's method and URL, answered by `answer`. */
 const api = (answer: (method: string, url: string) => Response) => {
     const calls: string[] = [];
-    const fetchImpl = async (url: string, init: RequestInit = {}) => {
+    const fetchImpl = apisReplies(async (url: string, init: RequestInit = {}) => {
         const method = init.method ?? 'GET';
 
         calls.push(`${method} ${url}`);
 
         return answer(method, url);
-    };
+    });
 
     return { calls, fetchImpl };
 };
@@ -128,7 +130,7 @@ test('a snapshot share opens the version each part stored, a live share the late
 test('a version opens on route 10, and the facts name its dataset after a 308', async () => {
     const { calls, fetchImpl } = api(() =>
         // fetch has followed the id map's 308 to the kept version.
-        json(200, { id: NEW_CV, dataset: ref(NEW_SPEC), sentence: 'Aid to Chad.' }),
+        json(200, versionFacts({ id: NEW_CV, dataset: NEW_SPEC, sentence: 'Aid to Chad.' })),
     );
     const opened = await openVersion(
         { partIndex: 0, dataset: SPEC, version: CV, question: null },
@@ -144,12 +146,16 @@ test('a version opens on route 10, and the facts name its dataset after a 308', 
 test('an old version the id map keeps no copy of opens the latest of the dataset its 404 names', async () => {
     const { calls, fetchImpl } = api((method) =>
         method === 'GET'
-            ? json(404, {
-                  code: 'not_found',
-                  action: 'fix',
-                  next: [{ method: 'GET', href: `/v2/datasets/${NEW_SPEC}` }],
-              })
-            : json(200, { id: NEW_CV, dataset: ref(NEW_SPEC), files: files(NEW_SPEC, NEW_CV) }),
+            ? json(
+                  404,
+                  problemBody(404, 'not_found', {
+                      next: [{ method: 'GET', href: `/v2/datasets/${NEW_SPEC}` }],
+                  }),
+              )
+            : json(
+                  200,
+                  versionFacts({ id: NEW_CV, dataset: NEW_SPEC, files: files(NEW_SPEC, NEW_CV) }),
+              ),
     );
     const opened = await openVersion(
         { partIndex: 0, dataset: SPEC, version: CV, question: 'aid' },
@@ -165,7 +171,7 @@ test('an old version the id map keeps no copy of opens the latest of the dataset
 });
 
 test('a dataset with no version opens its latest on route 8, and a refusal rejects', async () => {
-    const latest = api(() => json(200, { id: CV, dataset: ref(SPEC) }));
+    const latest = api(() => json(200, versionFacts({ id: CV, dataset: SPEC })));
 
     await openVersion(
         { partIndex: 0, dataset: SPEC, version: null, question: null },
@@ -173,7 +179,7 @@ test('a dataset with no version opens its latest on route 8, and a refusal rejec
     );
     assert.deepEqual(latest.calls, [`POST /v2/datasets/${SPEC}/versions`]);
 
-    const gone = api(() => json(410, { code: 'version_withdrawn', action: 'stop' }));
+    const gone = api(() => json(410, problemBody(410, 'version_withdrawn')));
 
     await assert.rejects(
         openVersion(
@@ -216,7 +222,7 @@ test('a version offers each stored file at its route 11 link, with no column cho
 
 test("a part's download requests the latest version and opens the file the facts list", async () => {
     const { calls, fetchImpl } = api(() =>
-        json(200, { id: CV, dataset: ref(SPEC), files: files(SPEC, CV) }),
+        json(200, versionFacts({ id: CV, dataset: SPEC, files: files(SPEC, CV) })),
     );
 
     assert.equal(

@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { NextRequest } from 'next/server';
 
+import { apisCall } from '@/lib/apis/call';
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import { keyDb } from '@/lib/db';
 
@@ -683,18 +684,22 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     req.signal.addEventListener('abort', leave, { once: true });
 
     try {
-        upstream = await (options.firstParty ? apisFirstPartyFetch : apisFetch)(options.target, {
-            method: req.method,
-            headers,
-            body: hasBody ? (options.body ?? req.body) : undefined,
-            // A streamed request body needs this in Node's fetch.
-            ...(streamed ? { duplex: 'half' } : {}),
-            cache: 'no-store',
-            redirect: 'manual',
-            // A client that leaves takes the upstream call with it, a body
-            // that has gone quiet included.
-            signal: call.signal,
-        } as RequestInit);
+        upstream = await apisCall(
+            options.firstParty ? apisFirstPartyFetch : apisFetch,
+            options.target,
+            {
+                method: req.method,
+                headers,
+                body: hasBody ? (options.body ?? req.body) : undefined,
+                // A streamed request body needs this in Node's fetch.
+                ...(streamed ? { duplex: 'half' } : {}),
+                cache: 'no-store',
+                redirect: 'manual',
+                // A client that leaves takes the upstream call with it, a body
+                // that has gone quiet included.
+                signal: call.signal,
+            } as RequestInit,
+        );
     } catch {
         // No response, so the upstream is taken not to have received the
         // call: a connection reset after the body went out reads the same.
@@ -828,7 +833,7 @@ export const forwardAsset = async (req: NextRequest, target: string): Promise<Re
     let upstream: Response;
 
     try {
-        upstream = await fetch(target, {
+        upstream = await apisCall(fetch, target, {
             headers,
             cache: 'no-store',
             redirect: 'manual',

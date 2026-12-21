@@ -1,3 +1,5 @@
+import { apisCall } from '../apis/call.ts';
+import { ApisRedirectError } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import type { ChartWidget } from '../chat/widgets.ts';
 import { isFrameRow } from '../search/v2/datasets.ts';
@@ -156,20 +158,20 @@ const send = async (
 
     if (token) headers.set('authorization', `Bearer ${token}`);
 
-    return backend
-        .fetch(new URL(path, backend.base), {
-            cache: 'no-store',
-            redirect: 'manual',
-            signal: AbortSignal.any([
-                AbortSignal.timeout(30_000),
-                ...(backend.signal ? [backend.signal] : []),
-            ]),
-            ...init,
-            headers,
-        })
-        .catch(() => {
-            throw new ComponentError('backend_unreachable');
-        });
+    return apisCall(backend.fetch, new URL(path, backend.base), {
+        cache: 'no-store',
+        redirect: 'manual',
+        signal: AbortSignal.any([
+            AbortSignal.timeout(30_000),
+            ...(backend.signal ? [backend.signal] : []),
+        ]),
+        ...init,
+        headers,
+    }).catch((error: unknown) => {
+        throw new ComponentError(
+            error instanceof ApisRedirectError ? error.code : 'backend_unreachable',
+        );
+    });
 };
 
 const refusal = async (res: Response): Promise<ComponentError> => {
@@ -233,22 +235,32 @@ export const readComponent = async (
  * first-party `GET /internal/presentation/components/{id}/drawing?revision=N`.
  * `backend.fetch` must carry the site's proof (`apisFirstPartyFetch`). The
  * route honours the visitor `token`, so an owner reads an unpublished card.
- * Null for every other kind, on any refusal, and for a drawing of another
- * card or revision.
+ * An old id answers through the route's 308, so its drawing is of the card and
+ * revision the old ones map to. Null for every other kind, on any refusal, and
+ * for a drawing of another card or revision. A read that fails before a reply,
+ * a refused redirect included, logs its code.
  */
 export const readComponentChart = async (
     backend: ComponentBackend,
     card: Pick<Component, 'id' | 'revision' | 'kind'>,
     token?: string,
 ): Promise<ChartWidget | null> => {
-    if ((card.kind !== 'line' && card.kind !== 'bar') || !COMPONENT_ID.test(card.id)) return null;
+    const old = legacyComponentId(card.id);
+
+    if ((card.kind !== 'line' && card.kind !== 'bar') || (!old && !COMPONENT_ID.test(card.id))) {
+        return null;
+    }
 
     const res = await send(
         backend,
         `${componentDrawingPath(card.id)}?revision=${card.revision}`,
         {},
         token,
-    ).catch(() => null);
+    ).catch((error: ComponentError) => {
+        console.error('component drawing failed', { component: card.id, code: error.code });
+
+        return null;
+    });
 
     if (!res?.ok) {
         await res?.body?.cancel();
@@ -257,9 +269,12 @@ export const readComponentChart = async (
     }
 
     const body = asRecord(await res.json().catch(() => null));
+    const { id, revision } = old
+        ? { id: text(body?.id) ?? '', revision: Number(body?.revision) }
+        : card;
 
-    return body?.id === card.id && body.revision === card.revision
-        ? shareChartOf(card.id, card.revision, card.kind, asRecord(body.payload)?.chart)
+    return COMPONENT_ID.test(id) && body?.id === id && body.revision === revision
+        ? shareChartOf(id, revision, card.kind, asRecord(body.payload)?.chart)
         : null;
 };
 

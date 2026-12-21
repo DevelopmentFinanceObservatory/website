@@ -22,6 +22,7 @@
  * No DOM or Node dependency, so `node --test` imports it directly.
  */
 
+import { apisCall, globalFetch } from '../../apis/call.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import {
@@ -222,12 +223,7 @@ const readProblem = async (response: Response): Promise<Problem | null> => {
  */
 export const openVersion = async (
     target: VersionTarget,
-    {
-        base = SEARCH_BASE,
-        signal,
-        fetchImpl = (url, init) => fetch(url, init),
-        ...wait
-    }: OpenVersionOptions = {},
+    { base = SEARCH_BASE, signal, fetchImpl = globalFetch, ...wait }: OpenVersionOptions = {},
 ): Promise<OpenedVersion> => {
     const latest = async (dataset: string, latestInstead: boolean): Promise<OpenedVersion> => {
         const facts = (await requestVersionFacts(dataset, {
@@ -252,9 +248,13 @@ export const openVersion = async (
         return latest(target.dataset, false);
     }
 
-    const response = await fetchImpl(`${base}${versionHref(target.dataset, target.version)}`, {
-        signal,
-    });
+    const response = await apisCall(
+        fetchImpl,
+        `${base}${versionHref(target.dataset, target.version)}`,
+        {
+            signal,
+        },
+    );
 
     if (response.ok) {
         const facts = (await response.json()) as OpenedFacts;
@@ -410,10 +410,10 @@ export const versionShareBody = (
  *  (`frame_unavailable:expired`), which shareFailureText words. */
 export const postVersionShare = async (
     body: ReturnType<typeof versionShareBody>,
-    fetchImpl: Fetch = (url, init) => fetch(url, init),
+    fetchImpl: Fetch = globalFetch,
 ): Promise<{ id: string } | { refused: string | null }> => {
     try {
-        const res = await fetchImpl('/api/share', {
+        const res = await apisCall(fetchImpl, '/api/share', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),

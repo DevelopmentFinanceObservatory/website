@@ -39,6 +39,7 @@ import {
 import { answerEvents, generatedAnswer, sseFrame } from './fixtures/streams.ts';
 import { recordedAnswer, recordedExchanges, recordedOptions } from './recordedJourney.ts';
 import { assertSchema, fixtureAsk, fixtureEdit } from './runFixtures.ts';
+import { apisHeaders, problemBody, versionFacts } from '../../../test/contractBodies.ts';
 
 const REPO = join(import.meta.dirname, '../../../../..');
 
@@ -124,27 +125,35 @@ const openStream = (signal: AbortSignal | null | undefined) => {
 
 type Stream = ReturnType<typeof openStream>;
 
-const json = (body: unknown, status = 200) =>
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(body), {
         status,
-        headers: { 'content-type': 'application/json' },
+        headers: {
+            'content-type': status >= 400 ? 'application/problem+json' : 'application/json',
+            ...headers,
+        },
     });
 
 /** Script `fetch`: every request is recorded and answered by `answer`. */
 const scriptFetch = (answer: (sent: Sent, init: RequestInit | undefined) => Response) => {
     const sent: Sent[] = [];
 
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-        const request: Sent = {
-            method: init?.method ?? 'GET',
-            url: new URL(String(input), 'https://site.test'),
-            body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
-            headers: new Headers(init?.headers),
-            signal: init?.signal ?? null,
-        };
-        sent.push(request);
-        return answer(request, init);
-    }) as typeof fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+        apisHeaders(
+            init?.method ?? 'GET',
+            String(input),
+            await (async (): Promise<Response> => {
+                const request: Sent = {
+                    method: init?.method ?? 'GET',
+                    url: new URL(String(input), 'https://site.test'),
+                    body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+                    headers: new Headers(init?.headers),
+                    signal: init?.signal ?? null,
+                };
+                sent.push(request);
+                return answer(request, init);
+            })(),
+        )) as typeof fetch;
 
     return sent;
 };
@@ -267,11 +276,7 @@ const versionPath = (request: Sent): Response | null => {
     const match = /^\/v2\/datasets\/([^/]+)\/versions$/.exec(request.url.pathname);
     if (request.method === 'POST' && match) {
         assertSchema('VersionRequest', request.body);
-        return json({
-            id: VERSION,
-            dataset: { id: decodeURIComponent(match[1]!) },
-            files: {},
-        });
+        return json(versionFacts({ id: VERSION, dataset: decodeURIComponent(match[1]!) }));
     }
     if (request.url.pathname.endsWith(`/versions/${VERSION}/data`)) {
         assert.equal(request.url.searchParams.get('format'), 'json');
@@ -329,10 +334,11 @@ test("an answer reads no rows; preview reads a dataset's rows once, when asked",
     hook.unmount();
 });
 
-const JOB = '/v2/jobs/job_1';
+const JOB_ID = 'job_01J0000000000000000000000A';
+const JOB = `/v2/jobs/${JOB_ID}`;
 
 const pending = (retryAfter: string) =>
-    new Response(JSON.stringify({ id: 'job_1', status: 'queued' }), {
+    new Response(JSON.stringify({ id: JOB_ID, status: 'queued', done: false }), {
         status: 202,
         headers: {
             'content-type': 'application/json',
@@ -351,16 +357,18 @@ test('a preview whose version is building waits the Retry-After, then follows th
         if (request.url.pathname === JOB) {
             reads += 1;
             return reads === 1
-                ? new Response(JSON.stringify({ id: 'job_1', status: 'running', done: false }), {
+                ? new Response(JSON.stringify({ id: JOB_ID, status: 'running', done: false }), {
                       headers: { 'content-type': 'application/json', 'retry-after': '0' },
                   })
                 : json({
-                      id: 'job_1',
+                      id: JOB_ID,
                       status: 'succeeded',
                       done: true,
                       result: {
+                          kind: 'version',
                           version: VERSION,
                           href: `/v2/datasets/${mapped}/versions/${VERSION}`,
+                          files: {},
                       },
                   });
         }
@@ -418,10 +426,15 @@ test('a preview asked again while its job is pending joins the job and posts no 
                 throw new TypeError('network down');
             }
             return json({
-                id: 'job_1',
+                id: JOB_ID,
                 status: 'succeeded',
                 done: true,
-                result: { version: VERSION },
+                result: {
+                    kind: 'version',
+                    version: VERSION,
+                    href: `/v2/datasets/${id}/versions/${VERSION}`,
+                    files: {},
+                },
             });
         }
         const response = versionPath(request);
@@ -456,10 +469,10 @@ test('a preview whose job failed is asked of route 8 again', async () => {
         }
         if (request.url.pathname === JOB) {
             return json({
-                id: 'job_1',
+                id: JOB_ID,
                 status: 'failed',
                 done: true,
-                problem: { code: 'build_failed', action: 'retry', status: 500 },
+                problem: problemBody(500, 'build_failed'),
             });
         }
         const response = versionPath(request);
@@ -504,17 +517,22 @@ test('a part action at an index leaves a preview in flight to finish', async () 
     const id = part.dataset.id;
     const version = deferred();
 
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-        const url = new URL(String(input), 'https://site.test');
-        if (url.pathname === '/v2/search/resolve') {
-            const body = answerEvents(answer).map(sseFrame).join('');
-            return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
-        }
-        if (url.pathname.endsWith('/versions') && init?.method === 'POST') {
-            return version.promise;
-        }
-        return json(ROWS);
-    }) as typeof fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+        apisHeaders(
+            init?.method ?? 'GET',
+            String(input),
+            await (async (): Promise<Response> => {
+                const url = new URL(String(input), 'https://site.test');
+                if (url.pathname === '/v2/search/resolve') {
+                    const body = answerEvents(answer).map(sseFrame).join('');
+                    return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+                }
+                if (url.pathname.endsWith('/versions') && init?.method === 'POST') {
+                    return version.promise;
+                }
+                return json(ROWS);
+            })(),
+        )) as typeof fetch;
     const hook = renderHook(() => useSearchRunV2());
 
     hook.result().run('question');
@@ -527,7 +545,7 @@ test('a part action at an index leaves a preview in flight to finish', async () 
     await hook.settle();
     assert.equal(hook.result().previews[id]?.phase, 'loading');
 
-    version.release(json({ id: VERSION, dataset: { id }, files: {} }));
+    version.release(json(versionFacts({ id: VERSION, dataset: id })));
     await hook.settle();
     assert.deepEqual(hook.result().previews[id], {
         phase: 'ready',
@@ -545,17 +563,22 @@ test("a preview of a replaced run that fails leaves the current run's preview al
     const id = part.dataset.id;
     const versions: ReturnType<typeof deferred>[] = [];
 
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-        const url = new URL(String(input), 'https://site.test');
-        if (url.pathname === '/v2/search/resolve') {
-            const body = answerEvents(answer).map(sseFrame).join('');
-            return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
-        }
-        assert.equal(init?.method, 'POST');
-        const version = deferred();
-        versions.push(version);
-        return version.promise;
-    }) as typeof fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+        apisHeaders(
+            init?.method ?? 'GET',
+            String(input),
+            await (async (): Promise<Response> => {
+                const url = new URL(String(input), 'https://site.test');
+                if (url.pathname === '/v2/search/resolve') {
+                    const body = answerEvents(answer).map(sseFrame).join('');
+                    return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+                }
+                assert.equal(init?.method, 'POST');
+                const version = deferred();
+                versions.push(version);
+                return version.promise;
+            })(),
+        )) as typeof fetch;
     const hook = renderHook(() => useSearchRunV2());
 
     hook.result().run('first');
@@ -570,7 +593,7 @@ test("a preview of a replaced run that fails leaves the current run's preview al
     assert.equal(versions.length, 2);
 
     // The first run's read settles late, with a refusal.
-    versions[0]!.release(json({ code: 'internal_error', action: 'retry', status: 500 }, 500));
+    versions[0]!.release(json(problemBody(500, 'internal_error'), 500));
     await hook.settle();
     assert.equal(hook.result().previews[id]?.phase, 'loading');
 
@@ -672,7 +695,9 @@ test('edit posts the edit to route 5, then asks route 4 for the stored dataset',
         (body) => ((body as { base?: string }).base ? single : twoParts),
         (request) =>
             request.method === 'POST' && request.url.pathname === '/v2/datasets'
-                ? json({ id: stored, sentence: 'Edited.' }, 201)
+                ? json({ id: stored, sentence: 'Edited.' }, 201, {
+                      location: `/v2/datasets/${stored}`,
+                  })
                 : versionPath(request),
     );
     const hook = renderHook(() => useSearchRunV2());
@@ -693,7 +718,7 @@ test('edit posts the edit to route 5, then asks route 4 for the stored dataset',
 });
 
 test('an edit route 5 refuses fails that part with the problem', async () => {
-    const problem = { title: 'Invalid', status: 400, code: 'request_invalid', action: 'fix' };
+    const problem = problemBody(400, 'request_invalid', { title: 'Invalid' });
     scriptAnswers(
         () => twoParts,
         (request) =>
@@ -726,7 +751,7 @@ test('options reads route 7 once per dataset, role and page, and only when asked
         assert.match(request.url.pathname, /^\/v2\/datasets\/[^/]+\/options$/);
         if (failNext) {
             failNext = false;
-            return json({ code: 'upstream_unavailable', action: 'retry', status: 503 }, 503);
+            return json(problemBody(503, 'upstream_unavailable'), 503);
         }
         return json(page);
     });
@@ -882,12 +907,9 @@ const scriptOptions = (extra: (request: Sent) => Response | null = () => null) =
             if (script.fail) {
                 script.fail = false;
                 return json(
-                    {
-                        code: 'upstream_unavailable',
-                        action: 'retry',
-                        status: 503,
+                    problemBody(503, 'upstream_unavailable', {
                         detail: 'The graph did not answer.',
-                    },
+                    }),
                     503,
                 );
             }
@@ -1045,7 +1067,9 @@ test('a pick posts route 5 the edit that binds the role to that option', async (
     const stored = 'spec_0123456789abcdef0123456789abcdef';
     const { sent } = scriptOptions((request) => {
         if (request.method === 'POST' && request.url.pathname === '/v2/datasets') {
-            return json({ id: stored, sentence: 'Edited.' }, 201);
+            return json({ id: stored, sentence: 'Edited.' }, 201, {
+                location: `/v2/datasets/${stored}`,
+            });
         }
         if (request.url.pathname === '/v2/search/resolve') {
             const body = answerEvents(single).map(sseFrame).join('');
@@ -1137,7 +1161,10 @@ test("a constraint slot's picker lists route 7's recorded codes and posts the pi
         }
         if (request.method === 'POST' && pathname === '/v2/datasets') {
             posted.push(String(init?.body));
-            return json(stored.response, stored.status);
+            // The recording keeps the body and status; route 5 names the stored dataset in Location.
+            return json(stored.response, stored.status, {
+                location: `/v2/datasets/${(stored.response as { id: string }).id}`,
+            });
         }
         if (pathname === '/v2/search/resolve') {
             const answer = (request.body as { base?: string }).base ? health : base;
@@ -1319,7 +1346,9 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
             );
         }
         if (request.method === 'POST' && request.url.pathname === '/v2/datasets') {
-            return json({ id: 'spec_0123456789abcdef0123456789abcdef' }, 201);
+            return json({ id: 'spec_0123456789abcdef0123456789abcdef' }, 201, {
+                location: '/v2/datasets/spec_0123456789abcdef0123456789abcdef',
+            });
         }
         if (request.url.pathname === '/v2/search/resolve') {
             return new Response(answerEvents(single).map(sseFrame).join(''), {

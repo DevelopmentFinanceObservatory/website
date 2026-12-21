@@ -3,6 +3,7 @@ import '../../../lib/test/serverModules.ts';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import { apisReplies, problemReply } from '../../../lib/test/contractBodies.ts';
 
 const APIS = 'http://127.0.0.1:29996';
 const SHARE = 'Abcd1234';
@@ -35,22 +36,26 @@ const request = (pathname: string, method = 'GET') =>
         },
     });
 
-const gone = (code = 'component_withdrawn') => Response.json({ code }, { status: 410 });
+const gone = (code = 'component_withdrawn') => problemReply(410, code);
 
 test('a withdrawn alias blocks cached page, embed and slot responses without redirects', async (t) => {
     process.env.V2_COMPONENTS_ENABLED = 'true';
     delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
     const seen: string[] = [];
-    t.mock.method(globalThis, 'fetch', async (input: string | URL, init: RequestInit) => {
-        const url = new URL(input);
-        assert.equal(url.origin, APIS);
-        assert.equal(init?.cache, 'no-store');
-        assert.equal(init?.redirect, 'manual');
-        assert.equal(new Headers(init.headers).get('if-none-match'), null);
-        assert.equal(new Headers(init.headers).get('if-modified-since'), null);
-        seen.push(url.pathname);
-        return url.pathname === ALIAS ? gone() : new Response('Cached legacy data');
-    });
+    t.mock.method(
+        globalThis,
+        'fetch',
+        apisReplies(async (input: string | URL, init: RequestInit) => {
+            const url = new URL(input);
+            assert.equal(url.origin, APIS);
+            assert.equal(init?.cache, 'no-store');
+            assert.equal(init?.redirect, 'manual');
+            assert.equal(new Headers(init.headers).get('if-none-match'), null);
+            assert.equal(new Headers(init.headers).get('if-modified-since'), null);
+            seen.push(url.pathname);
+            return url.pathname === ALIAS ? gone() : new Response('Cached legacy data');
+        }),
+    );
     const reads = [
         [`/s/${SHARE}`, 'GET', 'html'],
         [`/s/%41${SHARE.slice(1)}?_rsc=held`, 'GET', 'html'],
@@ -98,31 +103,38 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
     let alias = () => gone();
     let target = () => gone();
     const calls: string[] = [];
-    t.mock.method(globalThis, 'fetch', async (input: string | URL) => {
-        const path = new URL(input).pathname;
-        calls.push(path);
-        if (path === ALIAS) return alias();
-        if (path === PAGE) return target();
-        assert.equal(path, `/api/presentation/shares/${SHARE}`);
-        return Response.json({
-            id: SHARE,
-            title: 'Cached legacy share',
-            kind: 'canvas',
-            mode: 'snapshot',
-            revision: 1,
-            created_at: '2026-12-17T00:00:00Z',
-            slots: [
-                {
-                    slot: 1,
-                    card: {
-                        component_id: 'cmp_00000000000000000000000002',
-                        revision: 1,
-                        frame: { spec_id: 'spec_a', content_version: 'cv_a' },
+    t.mock.method(
+        globalThis,
+        'fetch',
+        apisReplies(async (input: string | URL) => {
+            const path = new URL(input).pathname;
+            calls.push(path);
+            if (path === ALIAS) return alias();
+            if (path === PAGE) return target();
+            assert.equal(path, `/api/presentation/shares/${SHARE}`);
+            return Response.json({
+                id: SHARE,
+                title: 'Cached legacy share',
+                kind: 'canvas',
+                mode: 'snapshot',
+                revision: 1,
+                created_at: '2026-12-17T00:00:00Z',
+                slots: [
+                    {
+                        slot: 1,
+                        card: {
+                            component_id: 'cmp_00000000000000000000000002',
+                            revision: 1,
+                            frame: {
+                                spec_id: 'spec_00000000000000000000000000000061',
+                                content_version: 'cv_00000000000000000000000000000061',
+                            },
+                        },
                     },
-                },
-            ],
-        });
-    });
+                ],
+            });
+        }),
+    );
 
     assert.equal((await proxy(request(`/s/${SHARE}`))).status, 410);
     assert.deepEqual(calls.splice(0), [ALIAS]);
@@ -132,7 +144,7 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
     target = () => gone('version_expired');
     assert.equal(next(await proxy(request(`/s/${SHARE}`))), true);
     assert.deepEqual(calls.splice(0), [ALIAS, PAGE]);
-    alias = () => new Response(null, { status: 404 });
+    alias = () => problemReply(404, 'not_found');
     assert.equal(next(await proxy(request(`/s/${SHARE}?held=1`))), true);
     assert.deepEqual(calls.splice(0), [ALIAS]);
     logged.mock.resetCalls();

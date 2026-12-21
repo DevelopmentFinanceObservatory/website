@@ -1,3 +1,4 @@
+import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 import { SHARE_ID, readShare, type ShareRecord, type SharesBackend } from '../chat/apisShares.ts';
 import type { FrameRef } from '../chat/widgets.ts';
@@ -89,7 +90,7 @@ const equivalentFrame = async (
 
     if (old === canonical) return true;
 
-    const response = await backend.fetch(new URL(old, backend.base), {
+    const response = await apisCall(backend.fetch, new URL(old, backend.base), {
         cache: 'no-store',
         redirect: 'manual',
         signal: backend.signal,

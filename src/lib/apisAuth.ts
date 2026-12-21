@@ -15,9 +15,12 @@
  * A first-party read of `/internal/*` (`apisFirstPartyFetch`) carries both
  * proofs those routes take: the live-refresh principal (`LIVE_REFRESH_PRINCIPAL`)
  * in `x-dfo-principal`, and on Cloud Run the raw ID token in
- * X-DFO-Service-Token. It goes only to the apis origin, follows no redirect,
- * and is refused when it can send neither proof. Only server code calls it:
- * a browser has neither variable.
+ * X-DFO-Service-Token. It goes only to the apis origin and is refused when it
+ * can send neither proof. It follows one redirect: a component drawing's 308,
+ * which an old component id answers, to a path under `/internal/presentation/`
+ * of the same origin, as a new request with its own proof. Any other redirect
+ * fails, on a drawing with an ApisRedirectError. Only server code calls it: a
+ * browser has neither variable.
  *
  * The token never leaves the apis origin. A tokened request that follows
  * redirects (the default) is sent with `redirect: 'manual'` and followed here,
@@ -41,6 +44,7 @@
  * neither variable, so it sends every request as given).
  */
 
+import { apisCall, globalFetch } from './apis/call.ts';
 import { mintIdToken, type Fetch } from './googleIdToken.ts';
 import { searchApiBase } from './searchApi.ts';
 
@@ -66,6 +70,8 @@ const CREDENTIAL_HEADERS = [
     LEGACY_PRINCIPAL_HEADER,
     'authorization',
 ];
+const COMPONENT_DRAWING = /^\/internal\/presentation\/components\/[^/]+\/drawing$/;
+const FIRST_PARTY_DRAWINGS = '/internal/presentation/';
 const LEGACY_SERVICE_WRITE = /^\/api\/datasets\/(?:frames\/refresh|[^/]+\/[^/]+\/pin)$/;
 
 type Minted = { token: string; refreshAt: number; expiresAt: number };
@@ -74,6 +80,12 @@ type Minted = { token: string; refreshAt: number; expiresAt: number };
 // identity, `firstParty` that and the live-refresh principal.
 type Proof = 'service' | 'firstParty';
 
+/** A redirect of a component drawing that `apisFirstPartyFetch` does not follow. */
+export class ApisRedirectError extends Error {
+    override name = 'ApisRedirectError';
+    readonly code = 'redirect_refused';
+}
+
 const urlOf = (input: string | URL | Request): string =>
     input instanceof Request ? input.url : String(input);
 
@@ -81,12 +93,39 @@ const urlOf = (input: string | URL | Request): string =>
 // browser sends (to the site's own proxy).
 const originOf = (url: string): string | null => (URL.canParse(url) ? new URL(url).origin : null);
 
+const isDrawingRead = (input: string | URL | Request, init: RequestInit | undefined): boolean => {
+    const url = urlOf(input);
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+
+    return (
+        method.toUpperCase() === 'GET' &&
+        URL.canParse(url) &&
+        COMPONENT_DRAWING.test(new URL(url).pathname)
+    );
+};
+
+/** Where the 308 of the drawing at `url` leads. Throws for any other redirect. */
+const drawingTarget = (res: Response, url: string): string => {
+    const location = res.headers.get('location');
+    const target = location && URL.canParse(location, url) ? new URL(location, url) : null;
+
+    if (
+        res.status !== 308 ||
+        target?.origin !== new URL(url).origin ||
+        !target.pathname.startsWith(FIRST_PARTY_DRAWINGS)
+    ) {
+        throw new ApisRedirectError(`apis auth: a component drawing's ${res.status} is refused`);
+    }
+
+    return target.href;
+};
+
 /**
  * Builds the wrapper over `fetchImpl`, which also carries the metadata call.
  * `env` is read on every request; `now` and `log` exist for tests.
  */
 export const createApisFetch = ({
-    fetchImpl = (input, init) => fetch(input, init),
+    fetchImpl = globalFetch,
     env = globalThis.process?.env ?? {},
     now = Date.now,
     log = console.error,
@@ -155,7 +194,7 @@ export const createApisFetch = ({
         let url = urlOf(input);
         let method = init?.method ?? (input instanceof Request ? input.method : 'GET');
         let body = init?.body;
-        let res = await fetchImpl(input, { ...init, headers, redirect: 'manual' });
+        let res = await apisCall(fetchImpl, input, { ...init, headers, redirect: 'manual' });
 
         for (let hops = 0; ; hops++) {
             const location = res.headers.get('location');
@@ -180,14 +219,23 @@ export const createApisFetch = ({
                 CREDENTIAL_HEADERS.forEach((name) => headers.delete(name));
             }
 
-            res = await fetchImpl(url, { ...init, method, headers, body, redirect: 'manual' });
+            res = await apisCall(fetchImpl, url, {
+                ...init,
+                method,
+                headers,
+                body,
+                redirect: 'manual',
+            });
         }
     };
 
-    return async (
+    // One request, with the proof made for its own URL. `proofRedirect` is the redirect mode of
+    // a request that carries a service or first-party proof.
+    const send = async (
         input: Parameters<Fetch>[0],
-        init?: RequestInit,
-        proof?: Proof,
+        init: RequestInit | undefined,
+        proof: Proof | undefined,
+        proofRedirect: 'error' | 'manual' = 'error',
     ): Promise<Response> => {
         const url = urlOf(input);
         const audience =
@@ -213,7 +261,7 @@ export const createApisFetch = ({
             if (principal) headers.set(LEGACY_PRINCIPAL_HEADER, principal);
 
             if (audience === null) {
-                return fetchImpl(input, { ...init, headers, redirect: 'error' });
+                return apisCall(fetchImpl, input, { ...init, headers, redirect: proofRedirect });
             }
         }
 
@@ -222,7 +270,7 @@ export const createApisFetch = ({
                 throw new Error('apis auth: service identity requires the Cloud Run apis origin');
             }
 
-            return fetchImpl(input, init);
+            return apisCall(fetchImpl, input, init);
         }
 
         const token = await tokenFor(audience);
@@ -240,14 +288,46 @@ export const createApisFetch = ({
         }
 
         if (serviceWork) {
-            return fetchImpl(input, { ...init, headers, redirect: 'error' });
+            return apisCall(fetchImpl, input, { ...init, headers, redirect: proofRedirect });
         }
 
         const redirect = init?.redirect ?? (input instanceof Request ? input.redirect : 'follow');
 
         return redirect === 'follow'
             ? sendFollowing(input, init, headers, audience)
-            : fetchImpl(input, { ...init, headers });
+            : apisCall(fetchImpl, input, { ...init, headers });
+    };
+
+    return async (
+        input: Parameters<Fetch>[0],
+        init?: RequestInit,
+        proof?: Proof,
+    ): Promise<Response> => {
+        if (proof !== 'firstParty' || !isDrawingRead(input, init)) {
+            return send(input, init, proof);
+        }
+
+        const res = await send(input, init, proof, 'manual');
+
+        if (!REDIRECT_STATUSES.has(res.status)) return res;
+
+        await res.body?.cancel();
+
+        const headers = init?.headers ?? (input instanceof Request ? input.headers : undefined);
+        const drawn = await send(
+            drawingTarget(res, urlOf(input)),
+            { ...init, headers },
+            proof,
+            'manual',
+        );
+
+        if (REDIRECT_STATUSES.has(drawn.status)) {
+            await drawn.body?.cancel();
+
+            throw new ApisRedirectError('apis auth: a component drawing redirected twice');
+        }
+
+        return drawn;
     };
 };
 
@@ -257,9 +337,12 @@ const fetchWithIdentity = createApisFetch();
 export const apisFetch: Fetch = fetchWithIdentity;
 
 /** A workload-authenticated server call to apis, with redirects refused. */
-export const apisServiceFetch: Fetch = (input, init) => fetchWithIdentity(input, init, 'service');
+export const apisServiceFetch: Fetch = (input, init) =>
+    // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
+    fetchWithIdentity(input, init, 'service');
 
 /** A server call to an apis `/internal/*` route, with the first-party proof
- *  it takes and redirects refused. */
+ *  it takes. Redirects are refused, save the one 308 of a component drawing. */
 export const apisFirstPartyFetch: Fetch = (input, init) =>
+    // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
     fetchWithIdentity(input, init, 'firstParty');

@@ -1,3 +1,4 @@
+import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 import { type ComponentBackend } from './client.ts';
 import { COMPONENT_ID, legacyDrawingPath } from './paths.ts';
@@ -26,7 +27,8 @@ export const readLegacyDrawing = async (
     const query = revision === undefined ? '' : `?revision=${revision}`;
 
     try {
-        const response = await backend.fetch(
+        const response = await apisCall(
+            backend.fetch,
             new URL(`${legacyDrawingPath(id)}${query}`, backend.base),
             {
                 cache: 'no-store',

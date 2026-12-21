@@ -25,6 +25,7 @@
 
 import type { ProblemDetails } from '@developmentfinance/client/wire';
 
+import { apisCall } from '../apis/call.ts';
 import { apisFetch, type Fetch } from '../apisAuth.ts';
 
 export type { Fetch };
@@ -125,7 +126,7 @@ export const retryingFetch = ({
         const repeatable = isRepeatable(input, init);
 
         for (let retry = 0; ; retry++) {
-            const res = await fetchImpl(input, init);
+            const res = await apisCall(fetchImpl, input, init);
 
             if (!repeatable || retry === MAX_RETRIES || !(await isRetryableRefusal(res))) {
                 return res;

@@ -23,6 +23,8 @@ import type {
     ProblemDetails,
 } from '@developmentfinance/client/wire';
 
+import { apisCall } from '../apis/call.ts';
+
 import { datasetsFetch } from './datasetsFetch.ts';
 import { operationPath, pollOperation } from './operationPoll.ts';
 import type { ComponentCreateRequest, VersionFacts } from './v2/types.ts';
@@ -100,7 +102,7 @@ const poster =
         body: unknown,
         { headers = {}, timeoutMs }: { headers?: Record<string, string>; timeoutMs: number },
     ) => {
-        const res = await fetchImpl(`${base}${path}`, {
+        const res = await apisCall(fetchImpl, `${base}${path}`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', ...headers },
             body: JSON.stringify(body),
@@ -215,7 +217,7 @@ export const citeDownloadedVersion = async ({
     fetchImpl = datasetsFetch,
 }: Omit<PinOptions, 'principal'> & { mintToken: () => string }): Promise<void> => {
     const path = `/v2/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(contentVersion)}`;
-    const res = await fetchImpl(new URL(path, base), {
+    const res = await apisCall(fetchImpl, new URL(path, base), {
         headers: { accept: 'application/json' },
         cache: 'no-store',
         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
@@ -251,7 +253,7 @@ export const citeDownloadedVersion = async ({
     nameCaller?.(headers);
     headers.set('authorization', `Bearer ${mintToken()}`);
 
-    const citation = await fetchImpl(new URL('/v2/components', base), {
+    const citation = await apisCall(fetchImpl, new URL('/v2/components', base), {
         method: 'POST',
         headers,
         cache: 'no-store',
@@ -351,7 +353,7 @@ export const captureSnapshot = async ({
             { ...operation, poll: pollPath },
             {
                 fetchImpl: () =>
-                    fetchImpl(`${base}${pollPath}`, {
+                    apisCall(fetchImpl, `${base}${pollPath}`, {
                         cache: 'no-store',
                         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
                     }),
@@ -495,7 +497,7 @@ export const pinVersionFrame = async ({
     ...capture
 }: FramePinOptions): Promise<'already_pinned' | 'pinned' | 'minted'> => {
     const { base, specId, principal, fetchImpl = datasetsFetch } = capture;
-    const res = await fetchImpl(`${base}${versionPath(specId, contentVersion)}`, {
+    const res = await apisCall(fetchImpl, `${base}${versionPath(specId, contentVersion)}`, {
         cache: 'no-store',
         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
     });
