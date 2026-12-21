@@ -3,16 +3,29 @@
  * contract's placeholder members added (coming.ts). The Prompt layout draws
  * each placeholder (`data-coming`) from its drawing line's running frame
  * until its card lands in its place, the line closes or the stream ends.
- * The classic layout draws none and behaves as it does without the members.
+ * An expected card's outline stands in the last row, without a label, from the
+ * question's opening line until the first card takes its place or the first of
+ * the turn's tools ends with no `search` or `fetch` started, which alone move
+ * the view to it. The classic layout draws neither and behaves as it does without the
+ * members.
  */
 import assert from 'node:assert/strict';
 
 import type { Page } from 'playwright-core';
 
-import { withComing } from './coming.ts';
+import { withComing, withExpected } from './coming.ts';
 import { openStudio, playTurn, type Session, settle } from './page.ts';
-import { clean, created, type Regression, shownCards, visible, within } from './regressions.ts';
-import { loadScenario } from './scenario.ts';
+import {
+    chartCanvas,
+    clean,
+    created,
+    onCanvas,
+    type Regression,
+    shownCards,
+    visible,
+    within,
+} from './regressions.ts';
+import { type Frame, loadScenario, type Scenario } from './scenario.ts';
 
 const SHOW_MS = 10_000;
 
@@ -120,6 +133,80 @@ const heldAtFirstCard = async (session: Session, atHold: () => Promise<void>) =>
     await settle(session.page);
 };
 
+// Sends turn `at` and holds its stream before the first drawing line, with every
+// earlier line closed. Resolves with the way to let the rest go and the turn.
+const heldAtDrawing = async (session: Session, at = 1) => {
+    const held = new Promise((resolve) => session.player.once('held', resolve));
+    const release = session.player.holdNext((frame: Frame) => Array.isArray(frame.coming));
+    const played = playTurn(session, at);
+
+    // A stopped turn is not awaited, so its end is no fault here.
+    played.catch(() => {});
+    await within('the drawing line held', held);
+    await settle(session.page);
+    await still(session.page);
+
+    return { release, played };
+};
+
+// What the canvas tells assistive technology of the cards on their way.
+const statusWords = (page: Page) => page.locator('[class*="comingStatus"]').textContent();
+
+const scrollTop = (page: Page) =>
+    page.evaluate(
+        () => document.querySelector('[data-board-foot]')!.parentElement!.parentElement!.scrollTop,
+    );
+
+// Waits until the view has held still for 300 ms. It glides by script, which
+// getAnimations() does not see.
+const restedView = async (page: Page) => {
+    await settle(page);
+
+    let last = -1;
+
+    for (let top = await scrollTop(page); top !== last; top = await scrollTop(page)) {
+        last = top;
+        await page.waitForTimeout(300);
+    }
+};
+
+// `five` asked on the canvas `chart` left, expecting a first card of `size`.
+// It opens on a search, or on `opensOn` (withExpected).
+export const followUp = (
+    size: 'chart' | 'key_number',
+    opensOn?: string | readonly string[],
+): Scenario => {
+    const chart = loadScenario('chart');
+
+    return withExpected(
+        withComing({
+            ...chart,
+            name: 'chart-five',
+            turns: [...chart.turns, onCanvas(loadScenario('five').turns[0]!, chartCanvas())],
+        }),
+        size,
+        opensOn,
+    );
+};
+
+// `words`, which draws nothing, asked on the canvas `chart` left, expecting a
+// chart. Its first tool is `opensOn`, or it runs none (null).
+export const undrawn = (opensOn: string | null = 'search'): Scenario => {
+    const chart = loadScenario('chart');
+
+    return withExpected(
+        {
+            ...chart,
+            name: 'chart-words',
+            turns: [...chart.turns, onCanvas(loadScenario('words').turns[0]!, chartCanvas())],
+        },
+        'chart',
+        opensOn,
+    );
+};
+
+const CHART = 'cmp_replay_chart_c1';
+
 const FIVE = ['cmp_replay_five_c1', 'cmp_replay_five_c2', 'cmp_replay_five_c3'];
 
 // The scroll position of the classic canvas, and whether card `id` is in view.
@@ -142,6 +229,90 @@ export const EIGHT_LAST = 'cmp_replay_eight_c7';
  *  "eight plays on classic" leaves it; read anew when that test did not
  *  run first. */
 export const todayView: { eight?: Awaited<ReturnType<typeof canvasView>> } = {};
+
+// A question on the canvas `chart` left whose expected card never comes. Its
+// first tool is `opensOn`, or it runs none (null). The outline scrolls the
+// view, unless the turn runs no search or the window is tall enough to show
+// it (`unmoved`). The view starts at `from`. `meanwhile` runs while the
+// outline stands, and the turn then ends, or is stopped. The view then goes
+// `back` to where it was, or `stays`.
+const noCard = (
+    name: string,
+    {
+        view,
+        height = 900,
+        from = 0,
+        stop = false,
+        opensOn,
+        meanwhile,
+    }: {
+        view: 'back' | 'stays' | 'unmoved';
+        height?: number;
+        from?: number;
+        stop?: boolean;
+        opensOn?: string | null;
+        meanwhile?: (page: Page) => Promise<void>;
+    },
+): Regression => ({
+    name,
+    layout: 'prompt',
+    scenario: () => undrawn(opensOn),
+    run: async (session) => {
+        const { page, player } = session;
+
+        await page.setViewportSize({ width: 1440, height });
+
+        await playTurn(session, 1);
+        await still(page);
+        await page.evaluate((top) => {
+            document.querySelector('[data-board-foot]')!.parentElement!.parentElement!.scrollTop =
+                top;
+        }, from);
+
+        const stood = await placeOf(page, CHART);
+        const before = await scrollTop(page);
+
+        assert.equal(before, from);
+
+        const held = new Promise((resolve) => player.once('held', resolve));
+        const release = player.holdNext((frame) => frame.event === 'done');
+        const played = playTurn(session, 2);
+
+        played.catch(() => {});
+        await within('the end held', held);
+        await restedView(page);
+        assert.deepEqual(
+            (await ghosts(page)).map((ghost) => ghost.id),
+            ['expected'],
+        );
+
+        const moved = await scrollTop(page);
+
+        assert.equal(moved > before, view !== 'unmoved');
+        await meanwhile?.(page);
+        await restedView(page);
+
+        const left = await scrollTop(page);
+
+        if (stop) {
+            await page.getByRole('button', { name: 'Stop', exact: true }).click();
+        } else {
+            release();
+            await within('the turn', played);
+        }
+
+        await noGhosts(page);
+        await restedView(page);
+        assert.equal(await scrollTop(page), view === 'back' ? before : left);
+
+        // A view that stays is one that going back would have moved.
+        if (view === 'stays') assert.notEqual(left, before);
+
+        assert.deepEqual(await placeOf(page, CHART), stood);
+        assert.equal((await shownCards(page)).length, 1);
+        clean(session);
+    },
+});
 
 export const PLACEHOLDERS: Regression[] = [
     {
@@ -255,6 +426,254 @@ export const PLACEHOLDERS: Regression[] = [
             assert.equal((await ghosts(page)).length, 3);
             await page.getByRole('button', { name: 'Stop', exact: true }).click();
             await settle(page);
+            await noGhosts(page);
+            clean(session);
+        },
+    },
+    {
+        // The outline outlives the line that carried it, with no label and
+        // nothing announced, and the first card lands where it stood.
+        name: 'an expected card is outlined without words and the first card takes its place',
+        layout: 'prompt',
+        scenario: () => withExpected(withComing(loadScenario('five')), 'key_number'),
+        run: async (session) => {
+            const { page } = session;
+            const { release, played } = await heldAtDrawing(session);
+            const [outline, ...others] = await ghosts(page);
+
+            assert.deepEqual([outline?.id, outline?.label, others.length], ['expected', '', 0]);
+            assert.equal(await page.locator('[data-coming]').textContent(), '');
+            assert.equal(await statusWords(page), '');
+            release();
+            await within('the turn', played, 40_000);
+            await settle(page);
+            await still(page);
+
+            const place = await placeOf(page, FIVE[0]!);
+
+            assert.deepEqual(
+                { left: place?.left, top: place?.top },
+                { left: outline?.left, top: outline?.top },
+            );
+            await noGhosts(page);
+            clean(session);
+        },
+    },
+    {
+        name: 'Stop leaves no expected card’s outline',
+        layout: 'prompt',
+        scenario: () => withExpected(withComing(loadScenario('five')), 'chart'),
+        run: async (session) => {
+            const { page } = session;
+
+            await heldAtDrawing(session);
+            assert.equal((await ghosts(page)).length, 1);
+            await page.getByRole('button', { name: 'Stop', exact: true }).click();
+            await settle(page);
+            await noGhosts(page);
+            clean(session);
+        },
+    },
+    {
+        // Below a card, the outline scrolls into view once. The announced
+        // cards take its place with the view left where it is, and the card
+        // above keeps its place throughout.
+        name: 'an expected card is outlined below the canvas’s cards and moves none of them',
+        layout: 'prompt',
+        scenario: () => followUp('chart'),
+        run: async (session) => {
+            const { page, player } = session;
+
+            await playTurn(session, 1);
+            await still(page);
+
+            const stood = await placeOf(page, CHART);
+            const before = await scrollTop(page);
+            const { release, played } = await heldAtDrawing(session, 2);
+            const [outline, ...others] = await ghosts(page);
+
+            assert.deepEqual([outline?.id, outline?.label, others.length], ['expected', '', 0]);
+            assert.ok(stood && outline && outline.top >= stood.top + stood.height);
+            assert.deepEqual(await placeOf(page, CHART), stood);
+            assert.ok((await scrollTop(page)) > before, 'the view goes to the outline');
+
+            // A view moved without the reader's hand shows whether the batch
+            // moves it again.
+            await page.evaluate(() => {
+                document.querySelector(
+                    '[data-board-foot]',
+                )!.parentElement!.parentElement!.scrollTop = 0;
+            });
+
+            const held = new Promise((resolve) => player.once('held', resolve));
+            const go = player.holdNext(created);
+
+            release();
+            await within('the first card held', held);
+            await settle(page);
+            await still(page);
+
+            // The outline fades out before it leaves the page.
+            await page.waitForFunction(
+                () => !document.querySelector('[data-coming="expected"]'),
+                null,
+                { timeout: LEAVE_MS },
+            );
+
+            const announced = await ghosts(page);
+
+            assert.deepEqual(
+                announced.map((ghost) => ghost.id),
+                ['s13.0', 's13.1', 's13.2'],
+            );
+            assert.deepEqual([announced[0]!.left, announced[0]!.top], [outline.left, outline.top]);
+            assert.deepEqual(await placeOf(page, CHART), stood);
+            assert.equal(await scrollTop(page), 0);
+            go();
+            await within('the turn', played, 40_000);
+            await settle(page);
+            await still(page);
+            assert.deepEqual(await placeOf(page, CHART), stood);
+
+            const place = await placeOf(page, FIVE[0]!);
+
+            assert.deepEqual([place?.left, place?.top], [outline.left, outline.top]);
+            await noGhosts(page);
+            clean(session);
+        },
+    },
+    {
+        // A window tall enough for the outline and too short for the three
+        // cards that follow it.
+        name: 'the cards after an expected card that moved no view are brought into view',
+        layout: 'prompt',
+        scenario: () => followUp('chart'),
+        run: async (session) => {
+            const { page, player } = session;
+
+            await page.setViewportSize({ width: 1440, height: 1250 });
+            await playTurn(session, 1);
+
+            const { release } = await heldAtDrawing(session, 2);
+
+            await restedView(page);
+            assert.equal((await ghosts(page)).length, 1);
+            assert.equal(await scrollTop(page), 0);
+
+            const held = new Promise((resolve) => player.once('held', resolve));
+
+            player.holdNext(created);
+            release();
+            await within('the first card held', held);
+            await restedView(page);
+            assert.ok((await scrollTop(page)) > 0);
+            clean(session);
+        },
+    },
+    noCard('an expected card that never comes gives back the view it took', { view: 'back' }),
+    noCard('Stop gives back the view an expected card took', { view: 'back', stop: true }),
+    noCard('an expected card that never comes leaves a view the reader scrolled', {
+        view: 'stays',
+        meanwhile: async (page) => {
+            await page.mouse.move(700, 300);
+            await page.mouse.wheel(0, -120);
+        },
+    }),
+    noCard('an expected card that never comes leaves a view the reader jumped to a card', {
+        view: 'stays',
+        // The jump goes to the chart's top, so the view starts below it.
+        height: 600,
+        from: 60,
+        // The session panel's row for the card.
+        meanwhile: (page) =>
+            page
+                .locator('button:not([data-card-select])')
+                .filter({ hasText: /^Gross disbursements to Nigeria/, visible: true })
+                .first()
+                .click(),
+    }),
+    noCard('an expected card in view moves nothing when it never comes', {
+        view: 'unmoved',
+        height: 1500,
+    }),
+    noCard('an expected card of a turn that runs no tool moves nothing', {
+        view: 'unmoved',
+        opensOn: null,
+    }),
+    {
+        // The view waits for the search, and the recall that starts ahead of it
+        // in the same response leaves the outline standing.
+        name: 'an expected card takes the view once a search starts',
+        layout: 'prompt',
+        scenario: () => followUp('chart', ['recall', 'search']),
+        run: async (session) => {
+            const { page, player } = session;
+
+            await playTurn(session, 1);
+            await still(page);
+
+            const held = new Promise((resolve) => player.once('held', resolve));
+            const search = player.holdNext((frame) => !!frame.tool);
+            const played = playTurn(session, 2);
+
+            played.catch(() => {});
+            await within('the first tool line held', held);
+            await restedView(page);
+            assert.deepEqual(
+                (await ghosts(page)).map((ghost) => ghost.id),
+                ['expected'],
+            );
+            assert.equal(await scrollTop(page), 0);
+
+            const drawing = new Promise((resolve) => player.once('held', resolve));
+
+            player.holdNext((frame) => Array.isArray(frame.coming));
+            search();
+            await within('the drawing line held', drawing);
+            await restedView(page);
+            assert.equal((await ghosts(page)).length, 1);
+            assert.ok((await scrollTop(page)) > 0);
+            clean(session);
+        },
+    },
+    {
+        // The reader is asking about a card on show. The outline goes with the
+        // view untouched, and cards announced later come as they do without it.
+        name: 'an expected card ends when the turn opens on another tool, and its cards still come into view',
+        layout: 'prompt',
+        scenario: () => followUp('chart', 'recall'),
+        run: async (session) => {
+            const { page, player } = session;
+
+            await playTurn(session, 1);
+            await still(page);
+
+            const stood = await placeOf(page, CHART);
+
+            await countGhosts(page);
+
+            const { release, played } = await heldAtDrawing(session, 2);
+
+            await noGhosts(page);
+            await restedView(page);
+            assert.equal(await ghostsSeen(page), 1, 'the outline stood before the tool line');
+            assert.equal(await scrollTop(page), 0);
+
+            const held = new Promise((resolve) => player.once('held', resolve));
+            const go = player.holdNext(created);
+
+            release();
+            await within('the first card held', held);
+            await restedView(page);
+            assert.deepEqual(
+                (await ghosts(page)).map((ghost) => ghost.id),
+                ['s13.0', 's13.1', 's13.2'],
+            );
+            assert.ok((await scrollTop(page)) > 0, 'the announced cards come into view');
+            go();
+            await within('the turn', played, 40_000);
+            await still(page);
+            assert.deepEqual(await placeOf(page, CHART), stood);
             await noGhosts(page);
             clean(session);
         },

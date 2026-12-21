@@ -19,6 +19,7 @@ import {
     comingAfter,
     comingCards,
     comingEnded,
+    comingStopped,
     type ComingState,
     NO_COMING,
     placeholderOf,
@@ -1868,7 +1869,7 @@ export const useChat = (
                 carryOut(action);
                 // A stopped turn draws no more cards, so their places go at
                 // the Stop, before the stream itself ends.
-                takeComing(comingEnded(comingRef.current));
+                takeComing(comingStopped(comingRef.current, turn));
 
                 if (onEnd) {
                     if (action.abort === 'now') {

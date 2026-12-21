@@ -113,7 +113,23 @@ const glideMs = (scroller: HTMLElement): number => {
 const SETTLE_FRAMES = 3;
 const SETTLE_MAX_MS = 400;
 
-const gliding = new WeakMap<HTMLElement, () => void>();
+// Each scroller's running glide: how to stop it and the scroll it heads for.
+const gliding = new WeakMap<HTMLElement, { stop: () => void; top: number }>();
+
+/** A move of the view: the scroll it has put the view at so far, and whether
+ *  the view still stands there, which is false once anything else scrolled
+ *  it. */
+export type Glide = { top: () => number; holds: () => boolean };
+
+/** Where the view comes to rest: the target of a running glide, held inside
+ *  the scroll range, and otherwise the scroll it has. */
+export const restingTop = (scroller: HTMLElement): number => {
+    const glide = gliding.get(scroller);
+
+    return glide
+        ? Math.max(0, Math.min(glide.top, scroller.scrollHeight - scroller.clientHeight))
+        : scroller.scrollTop;
+};
 
 /**
  * Scrolls the view to `left` and `top` the way the studio moves things: one
@@ -122,16 +138,23 @@ const gliding = new WeakMap<HTMLElement, () => void>();
  * running one, and a wheel, touch, key or press from the reader ends it.
  * The target is held inside the scroll range as the range changes.
  */
-export const scrollView = (scroller: HTMLElement, options: ScrollToOptions): void => {
-    gliding.get(scroller)?.();
+export const scrollView = (scroller: HTMLElement, options: ScrollToOptions): Glide => {
+    gliding.get(scroller)?.stop();
     gliding.delete(scroller);
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Read back after each scroll, since the browser holds it in range.
+    let put = scroller.scrollTop;
+    const glide: Glide = {
+        top: () => put,
+        holds: () => Math.abs(scroller.scrollTop - put) < 1,
+    };
 
     if (options.behavior === 'instant') {
         scroller.scrollTo({ ...options, behavior: 'auto' });
+        put = scroller.scrollTop;
 
-        return;
+        return glide;
     }
 
     const fromLeft = scroller.scrollLeft;
@@ -146,7 +169,7 @@ export const scrollView = (scroller: HTMLElement, options: ScrollToOptions): voi
         cancelAnimationFrame(frame);
         events.forEach((name) => scroller.removeEventListener(name, stop));
 
-        if (gliding.get(scroller) === stop) {
+        if (gliding.get(scroller)?.stop === stop) {
             gliding.delete(scroller);
         }
     };
@@ -177,6 +200,7 @@ export const scrollView = (scroller: HTMLElement, options: ScrollToOptions): voi
             top: fromTop + (Math.min(toTop, maxTop) - fromTop) * eased,
             behavior: 'auto',
         });
+        put = scroller.scrollTop;
 
         if (progress < 1) {
             frame = requestAnimationFrame(step);
@@ -186,6 +210,8 @@ export const scrollView = (scroller: HTMLElement, options: ScrollToOptions): voi
     };
 
     events.forEach((name) => scroller.addEventListener(name, stop, { passive: true }));
-    gliding.set(scroller, stop);
+    gliding.set(scroller, { stop, top: toTop });
     frame = requestAnimationFrame(step);
+
+    return glide;
 };

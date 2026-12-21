@@ -450,6 +450,164 @@ test('a turn whose placeholders change ids in one update keeps its place', async
     hook.unmount();
 });
 
+// The outline of turn 2's expected chart, and the state a line announcing
+// `entries` leaves in its place. The harness's line announces a key number,
+// then a line chart.
+const guess = () =>
+    comingAfter(NO_COMING, read<StudioFrame>('event-25-activity-step-expected-card.json'), 2);
+const batch = (entries: unknown[]) =>
+    shown(comingAfter(guess(), { ...line, coming: entries } as StudioFrame, 2));
+const [stat1, chart1] = (line as unknown as { coming: unknown[] }).coming;
+
+test("an expected card's outline and what takes its place move no card on the canvas", async () => {
+    const note: Widget = { kind: 'text', id: 'text-1', title: 'Note', body: '' };
+    const held = [card('a', 1), card('b', 1), note];
+    const outline = 'coming:2:expected';
+    const cases: {
+        name: string;
+        change: Partial<Props>;
+        row: string[][] | null;
+        sameSize?: boolean;
+    }[] = [
+        {
+            name: 'a chart as expected',
+            change: { coming: batch([chart1]) },
+            row: [['coming:2:s1.1']],
+            sameSize: true,
+        },
+        {
+            name: 'a key number instead',
+            change: { coming: batch([stat1]) },
+            row: [['coming:2:s1.0']],
+            sameSize: false,
+        },
+        {
+            name: 'two cards',
+            change: { coming: batch([chart1, stat1]) },
+            row: [['coming:2:s1.1'], ['coming:2:s1.0']],
+            sameSize: true,
+        },
+        {
+            name: 'a card no line announced',
+            change: { widgets: [...held, card('c', 2)], coming: [] },
+            row: [['c']],
+        },
+        { name: 'no card', change: { coming: [] }, row: null },
+    ];
+
+    for (const { name, change, row, sameSize } of cases) {
+        const props: Props = { widgets: held, coming: [] };
+        const hook = ghostBoard(props);
+        const places = () =>
+            held.map(({ id }) => {
+                const { col, row: top, w, h } = hook.result().slots.slots[id]!;
+
+                return [id, col, top, w, h];
+            });
+
+        await hook.settle();
+
+        const before = places();
+        const rows = hook.result().slots.rows.rows;
+
+        props.coming = shown(guess());
+        hook.result().bump(1);
+        await hook.settle();
+        assert.deepEqual(hook.result().slots.rows.rows, [...rows, [[outline]]], name);
+        assert.deepEqual(places(), before, name);
+
+        const stood = hook.result().slots.ghosts[0]!;
+
+        assert.ok(stood.expected, name);
+        Object.assign(props, change);
+        hook.result().bump(2);
+        await hook.settle();
+        assert.deepEqual(hook.result().slots.rows.rows, row ? [...rows, row] : rows, name);
+        assert.deepEqual(places(), before, name);
+
+        const { ghosts, slots, claimed } = hook.result().slots;
+
+        // The outline fades, and the first card stands at its corner.
+        assert.deepEqual(
+            ghosts.filter((ghost) => ghost.leaving).map(({ id, expected }) => [id, expected]),
+            [['expected', true]],
+            name,
+        );
+
+        if (row) {
+            const first = row[0]![0]!;
+            const at = slots[first] ?? ghosts.find((ghost) => ghost.key === first)!;
+
+            assert.deepEqual([at.col, at.row], [stood.col, stood.row], name);
+
+            if (sameSize !== undefined) {
+                assert.equal(at.w === stood.w && at.h === stood.h, sameSize, name);
+            }
+        }
+
+        assert.deepEqual([...claimed], row?.[0]?.[0] === 'c' ? ['c'] : [], name);
+        hook.unmount();
+    }
+});
+
+test('a question asked about a card with rows below it gets no outline, and its cards arrive as without one', async () => {
+    const widgets = [
+        card('a', 1),
+        { kind: 'text', id: 'text-1', title: 'Note', body: '' } as Widget,
+    ];
+    const rowsOf = async (anchor: string) => {
+        const props: Props = { widgets, coming: [], anchors: { 2: anchor } };
+        const hook = ghostBoard(props);
+
+        await hook.settle();
+        props.coming = shown(guess());
+        hook.result().bump(1);
+        await hook.settle();
+
+        const expecting = hook.result().slots.rows.rows;
+
+        props.coming = batch([stat1]);
+        hook.result().bump(2);
+        await hook.settle();
+
+        const announcing = hook.result().slots.rows.rows;
+
+        hook.unmount();
+
+        return { expecting, announcing };
+    };
+
+    assert.deepEqual(await rowsOf('a'), {
+        expecting: [[['a']], [['text-1']]],
+        announcing: [[['a']], [['coming:2:s1.0']], [['text-1']]],
+    });
+    assert.deepEqual(await rowsOf('text-1'), {
+        expecting: [[['a']], [['text-1']], [['coming:2:expected']]],
+        announcing: [[['a']], [['text-1']], [['coming:2:s1.0']]],
+    });
+});
+
+test('an outline left out when it came stays out once the rows below its card go', async () => {
+    const props: Props = {
+        widgets: [card('a', 1), card('b', 3)],
+        coming: shown(guess()),
+        anchors: { 2: 'a' },
+    };
+    const hook = ghostBoard(props);
+
+    await hook.settle();
+    assert.deepEqual(hook.result().slots.rows.rows, [[['a']], [['b']]]);
+    props.widgets = [card('a', 1)];
+    hook.result().bump(1);
+    await hook.settle();
+    assert.deepEqual(hook.result().slots.rows.rows, [[['a']]]);
+    props.coming = batch([stat1]);
+    hook.result().bump(2);
+    await hook.settle();
+    assert.deepEqual(hook.result().slots.rows.rows, [[['a']], [['coming:2:s1.0']]]);
+    hook.unmount();
+});
+
 test("a turn's placeholders start after the card it was asked about, through its replacement and a plan's approval", async () => {
     // Turn 2 asks about `a`, which a card change then redraws as `a2`.
     const note: Widget = { kind: 'text', id: 'text-1', title: 'Note', body: '' };

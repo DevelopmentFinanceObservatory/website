@@ -89,7 +89,8 @@ type UseSlotsArgs = {
     onShapesRestore?: (shapes: CardShapes) => void;
     // The cards a running turn has announced (comingCards.ts). Each stands
     // in the rows as a card of its turn until the card that names it lands
-    // in its place.
+    // in its place. An expected one stands only in the last row, decided
+    // once, when it comes.
     coming?: readonly Coming[];
     // The card each turn was asked about, by turn. A turn with no card or
     // placeholder on the board starts after the row of that card, or of the
@@ -98,14 +99,18 @@ type UseSlotsArgs = {
 };
 
 /** A placeholder as the board draws it: its rect, its id in the rows
- *  (`key`), and whether it is fading (under the card that took its place, or
- *  where it stood). */
+ *  (`key`), whether it outlines a card the answer is only expected to draw
+ *  (`expected`) and, if so, whether its turn looks for data (`sought`,
+ *  comingCards.ts), and whether it is fading (under the card that took its
+ *  place, or where it stood). */
 export type GhostSlot = Rect & {
     id: string;
     key: string;
     turn: number;
     type: ComingType;
     title: string;
+    expected: boolean;
+    sought: boolean;
     leaving: boolean;
 };
 
@@ -151,6 +156,9 @@ type Board = {
     // The placeholders standing in the rows, by their rows id (ghostKey).
     // The rows engine holds them as cards with no widget.
     ghosts: Record<string, Coming>;
+    // The expected cards left out when they came, by the rows id they would
+    // stand under, while `coming` lists them.
+    refused: ReadonlySet<string>;
     // The placeholders fading, by their rows id.
     ghostsLeaving: Record<string, GhostLeaving>;
     // The cards that took their placeholder's place in the board's last
@@ -179,6 +187,7 @@ const EMPTY_BOARD: Board = {
     nextZ: 1,
     leaving: {},
     ghosts: {},
+    refused: NONE_CLAIMED,
     ghostsLeaving: {},
     claimed: NONE_CLAIMED,
     redrawn: NONE_CLAIMED,
@@ -320,8 +329,14 @@ const standingSave = (
     };
 };
 
+// Whether `key`, just arrived in `rows`, left every other card where it was.
+// A card in the last row has none after it to push down.
+const movesNoCard = (rows: RowsState, key: string): boolean =>
+    !!rows.rows.at(-1)?.some((cell) => cell.includes(key));
+
 // Feeds the widgets on the canvas to the rows: replacements take their old
 // card's place, a card that names a standing placeholder takes its place,
+// the first card of a turn that announced none takes its expected card's,
 // cards gone leave, a new save loads, the rest and new placeholders arrive,
 // and placeholders that left `coming` leave. Arriving before the departed
 // placeholders leave keeps a turn whose placeholder ids change in one
@@ -373,8 +388,14 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     // its place: at its width and height when the kinds match, and at its
     // own spawn size otherwise, which its first fit then corrects. A card
     // that redrew a card in that card's place leaves the placeholder where
-    // it stood. A card naming one the board does not hold arrives as any
-    // card does.
+    // it stood. A card that names none the board holds takes the place of
+    // its turn's expected card, which its arrival ended, in the same way, and
+    // with no such outline arrives as any card does.
+    const listed = new Set(coming.map(keyOf));
+    const expectedKey = (turn: number) =>
+        Object.keys(ghosts).find(
+            (key) => ghosts[key].expected && ghosts[key].turn === turn && !listed.has(key),
+        );
     const named = new Set<string>();
     const claimed: string[] = [];
     const redrawn: string[] = [];
@@ -384,18 +405,23 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         const id = placeholderOf(widget);
         const turn = turns[widget.id];
 
-        if (!id || turn === undefined) {
+        if (turn === undefined) {
             continue;
         }
 
-        const key = ghostKey(turn, id);
+        const own = id ? ghostKey(turn, id) : undefined;
+
+        if (own) {
+            named.add(own);
+        }
+
+        const key = own && ghosts[own] ? own : expectedKey(turn);
+
+        if (!key || !rows.size[key]) {
+            continue;
+        }
+
         const ghost = ghosts[key];
-
-        named.add(key);
-
-        if (!ghost || !rows.size[key]) {
-            continue;
-        }
 
         if (rows.size[widget.id]) {
             if (replaced.has(widget.id)) {
@@ -498,7 +524,6 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         });
 
     // Placeholders that left `coming` with no card fade where they stood.
-    const listed = new Set(coming.map(keyOf));
     const departed = Object.keys(ghosts).filter((key) => !listed.has(key));
     const last = departed.length ? rectsOf(rows, cols, { column }).rects : {};
     const leave = (key: string) => {
@@ -513,6 +538,8 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     // the same update, so the turn keeps its place. The others arrive after
     // the new cards, as cards of their turn. One whose card is on the canvas
     // already is not drawn again.
+    const guesses: Coming[] = [];
+
     for (const ghost of coming) {
         const key = keyOf(ghost);
 
@@ -526,6 +553,11 @@ const sync = (prev: Board, args: SyncArgs): Board => {
                 ghostsChanged = true;
             }
 
+            continue;
+        }
+
+        if (ghost.expected) {
+            guesses.push(ghost);
             continue;
         }
 
@@ -554,6 +586,38 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     if (arriving.length) {
         rows = arrive(rows, arriving, ctx, standingAnchors(anchors, rows, replacedIds));
     }
+
+    // An expected card may never be drawn, so its outline stands only where
+    // it moves no card (movesNoCard). After a card that has rows below it,
+    // none shows, also once those rows have gone.
+    const refused = new Set([...prev.refused].filter((key) => listed.has(key)));
+
+    for (const ghost of guesses) {
+        const key = keyOf(ghost);
+
+        if (refused.has(key)) {
+            continue;
+        }
+
+        const seated = arrive(
+            rows,
+            [{ id: key, turn: ghost.turn, small: ghostSmall(ghost), ...ghostSpan(ghost) }],
+            ctx,
+            standingAnchors(anchors, rows, replacedIds),
+        );
+
+        if (movesNoCard(seated, key)) {
+            rows = seated;
+            ghosts[key] = ghost;
+            delete ghostsLeaving[key];
+            ghostsChanged = true;
+        } else {
+            refused.add(key);
+        }
+    }
+
+    const sameRefused =
+        refused.size === prev.refused.size && [...refused].every((key) => prev.refused.has(key));
 
     // The rest of the departed leave last, so a turn they shared with new
     // placeholders or cards always has a member, and their rows close.
@@ -585,7 +649,14 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         Object.keys(leaving).length === Object.keys(prev.leaving).length &&
         Object.keys(leaving).every((id) => leaving[id] === prev.leaving[id]);
 
-    if (rows === prev.rows && sameWidgets && sameLeaving && !ghostsChanged && !loading) {
+    if (
+        rows === prev.rows &&
+        sameWidgets &&
+        sameLeaving &&
+        sameRefused &&
+        !ghostsChanged &&
+        !loading
+    ) {
         return prev;
     }
 
@@ -596,6 +667,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         nextZ,
         leaving,
         ghosts: ghostsChanged ? ghosts : prev.ghosts,
+        refused: sameRefused ? prev.refused : refused,
         ghostsLeaving: ghostsChanged ? ghostsLeaving : prev.ghostsLeaving,
         claimed: claimed.length ? new Set(claimed) : NONE_CLAIMED,
         redrawn: redrawn.length ? new Set(redrawn) : NONE_CLAIMED,
@@ -746,6 +818,8 @@ export const useSlots = ({
                     turn: ghost.turn,
                     type: ghost.type,
                     title: ghost.title,
+                    expected: !!ghost.expected,
+                    sought: !!ghost.sought,
                     leaving: false,
                 });
             }
@@ -759,6 +833,8 @@ export const useSlots = ({
                 turn: ghost.turn,
                 type: ghost.type,
                 title: ghost.title,
+                expected: !!ghost.expected,
+                sought: !!ghost.sought,
                 leaving: true,
             });
         }

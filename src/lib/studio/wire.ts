@@ -750,6 +750,10 @@ export type ActivityStepFrame = {
     // On the running line of a drawing call: the cards it is about to draw,
     // in its order (comingEntriesOf narrows it).
     coming?: ComingEntry[] | null;
+    // On a running line before any card is announced: the size of the card
+    // the answer is likely to draw first, `chart` or `key_number`
+    // (comingAfter narrows it).
+    expected_card?: string | null;
 };
 
 /** A card a drawing call announces: its placeholder's id

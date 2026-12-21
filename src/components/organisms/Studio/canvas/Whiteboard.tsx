@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
 import BeaconLayer from './BeaconLayer';
 import { computeBeacons } from './beacons';
 import { arrivalBlock, BLOCK_INSET, questionTurn, replyBlockTop, revealOffset } from './blocks';
-import { scrollerOf, scrollView } from './board';
+import { restingTop, scrollerOf, scrollView } from './board';
 import { DRAG_THRESHOLD, selectionAfter, type SelectTarget, selectTarget } from './cardPress';
 import CardBody from './cards/CardBody';
 import type { CardExtras } from './cards/types';
@@ -29,6 +29,7 @@ import {
     type Rect,
     resolveCardView,
 } from './layout';
+import { createOutlineView } from './outlineView';
 import ReadableImage, { type ReadableImageRequest } from './ReadableImage';
 import { moveTo, rectsOf, step } from './rows';
 import { useArrivals } from './useArrivals';
@@ -579,6 +580,8 @@ const Whiteboard = ({
             events.forEach((name) => scroller.removeEventListener(name, mark, { capture: true }));
     }, [dockAware]);
 
+    const [outlineView] = useState(createOutlineView);
+
     // A batch of placeholders brings the view to the first of them once, as
     // a new answer's first card does, unless the reader has used the canvas
     // since the question went. The cards that take their places move nothing.
@@ -602,7 +605,9 @@ const Whiteboard = ({
             Object.values(slots).some(
                 (slot) => !slot.leaving && questionTurn(slot.widget) === first.turn,
             ) ||
-            ghosts.some((ghost) => ghost.turn === first.turn && !batch.has(ghost.key)) ||
+            ghosts.some(
+                (ghost) => !ghost.expected && ghost.turn === first.turn && !batch.has(ghost.key),
+            ) ||
             anchored(first.turn);
         const top = Math.min(
             ...fresh.filter((ghost) => ghost.turn === first.turn).map((ghost) => ghost.row),
@@ -610,14 +615,63 @@ const Whiteboard = ({
         const target = revealRect(first, scroller, onShow ? undefined : rowToTop(top));
 
         if (target) {
-            scrollView(scroller, target);
+            // Where the view was heading, when the outline cuts a glide short.
+            const from = restingTop(scroller);
+            const glide = scrollView(scroller, target);
+
+            if (first.expected) {
+                outlineView.moved({ from, cols: viewCols, at: performance.now(), glide });
+            }
         }
+    });
+
+    // Whether turn `turn` has a card on the board.
+    const landed = (turn: number) =>
+        Object.values(slots).some((slot) => !slot.leaving && questionTurn(slot.widget) === turn);
+
+    // An expected card's outline whose turn ends or pauses with no card gives
+    // back the view it took. It waits for the turn's end because a created
+    // card reaches the canvas after its outline goes. It reads the props,
+    // which the board follows some frames later.
+    const giveViewBack = useEffectEvent((ended: number) => {
+        const scroller = scrollerOf(boardRef);
+        const top = outlineView.ended(ended, initialLayout, {
+            drew:
+                widgets.some((widget) => questionTurn(widget) === ended) ||
+                !!coming?.some((card) => card.turn === ended),
+            readerAt: readerAt.current,
+            cols: viewCols,
+        });
+
+        if (scroller && top !== null) {
+            scrollView(scroller, { top, behavior: scrollBehavior() });
+        }
+    });
+
+    // A batch of placeholders moves the view, except one that takes the place
+    // of an outline the view went to.
+    const followGhosts = useEffectEvent((fresh: readonly GhostSlot[]) => {
+        const [first] = fresh;
+
+        if (first?.expected) {
+            outlineView.stand(first.turn, initialLayout);
+        } else if (
+            first &&
+            outlineView.replaced(first.turn, initialLayout) &&
+            !landed(first.turn)
+        ) {
+            return;
+        }
+
+        showGhosts(fresh);
     });
 
     // Each batch of placeholders that appears is announced once. A batch is
     // the placeholders standing that the board did not hold standing before,
     // by rows id, which holds the turn. A placeholder that leaves is
-    // forgotten, so the same id standing again later is a batch again.
+    // forgotten, so the same id standing again later is a batch again. An
+    // expected card's outline is a guess. It counts once its turn looks for
+    // data, so until then it moves nothing, and it is not announced.
     const seenGhosts = useRef<Set<string>>(new Set());
     const noticeTimer = useRef(0);
     // The words for the latest batch, and the placeholders standing when it
@@ -628,7 +682,9 @@ const Whiteboard = ({
     const [notice, setNotice] = useState<{ words: string; keys: ReadonlySet<string> } | null>(null);
 
     useEffect(() => {
-        const standing = ghosts.filter((ghost) => !ghost.leaving);
+        const standing = ghosts.filter(
+            (ghost) => !ghost.leaving && (!ghost.expected || ghost.sought),
+        );
         const keys = new Set(standing.map((ghost) => ghost.key));
         const fresh = standing.filter((ghost) => !seenGhosts.current.has(ghost.key));
 
@@ -646,9 +702,15 @@ const Whiteboard = ({
             seenGhosts.current.add(ghost.key);
         }
 
-        showGhosts(fresh);
+        followGhosts(fresh);
 
-        const words = comingNotice(fresh);
+        const announced = fresh.filter((ghost) => !ghost.expected);
+
+        if (announced.length === 0) {
+            return;
+        }
+
+        const words = comingNotice(announced);
 
         window.clearTimeout(noticeTimer.current);
         noticeTimer.current = window.setTimeout(() => setNotice({ words, keys }), NOTICE_GAP_MS);
@@ -788,6 +850,7 @@ const Whiteboard = ({
             const inner = requestAnimationFrame(() => {
                 frames.delete(inner);
                 showReply(before);
+                giveViewBack(ended);
 
                 if (started !== null && markedTurn.current === started) {
                     turnStart.current = liveIds();
@@ -811,6 +874,8 @@ const Whiteboard = ({
     // canvas's width, and the committed columns follow once the width holds
     // (useBoardView).
     const revealHeld = useEffectEvent(() => {
+        outlineView.jumped();
+
         const slot = heldId ? slots[heldId] : undefined;
         const scroller = scrollerOf(boardRef);
 
@@ -859,6 +924,8 @@ const Whiteboard = ({
 
     const flyTo = (cy: number) => {
         const scroller = scrollerOf(boardRef);
+
+        outlineView.jumped();
 
         // The Prompt canvas moves on its one glide, which also honours
         // reduced motion.
@@ -929,7 +996,7 @@ const Whiteboard = ({
     const dimKind = filter ? FILTER_KIND[filter] : undefined;
     const beacons = computeBeacons({ slots, view, origin, CELL, f, dimKind, views, titleOf });
     const liveCount = Object.values(slots).filter((other) => !other.leaving).length;
-    const standingGhosts = ghosts.filter((ghost) => !ghost.leaving);
+    const standingGhosts = ghosts.filter((ghost) => !ghost.leaving && !ghost.expected);
     const titledIds = titledGhosts(standingGhosts);
     const sheetHeight =
         origin.y + (Math.max(height, preview?.height ?? 0, resizing.floor ?? 0) + GAP) * CELL;
@@ -1080,7 +1147,8 @@ const Whiteboard = ({
                 the rows, moving with them, at the size their cards will take.
                 They take no pointer, focus or menu, and the status below
                 announces each batch once. One whose card landed fades under
-                it. */}
+                it. An expected card's outline has no label and no
+                announcement. */}
             {ghosts.map((ghost) => {
                 // A standing outline parts around a held card as the cards do.
                 const at = (!ghost.leaving && preview?.rects[ghost.key]) || ghost;
@@ -1097,12 +1165,14 @@ const Whiteboard = ({
                         aria-hidden="true"
                         data-coming={ghost.id}
                     >
-                        <p className={styles.comingLabel}>
-                            <span className={styles.comingKind}>{ghostLabel(ghost.type)}</span>
-                            {ghost.title && titledIds.has(ghost.id) && (
-                                <span className={styles.comingTitle}>{ghost.title}</span>
-                            )}
-                        </p>
+                        {!ghost.expected && (
+                            <p className={styles.comingLabel}>
+                                <span className={styles.comingKind}>{ghostLabel(ghost.type)}</span>
+                                {ghost.title && titledIds.has(ghost.id) && (
+                                    <span className={styles.comingTitle}>{ghost.title}</span>
+                                )}
+                            </p>
+                        )}
                     </div>
                 );
             })}

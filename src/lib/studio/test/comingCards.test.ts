@@ -8,6 +8,7 @@ import {
     comingCards,
     comingEnded,
     comingEntriesOf,
+    comingStopped,
     type ComingState,
     NO_COMING,
     NONE_COMING,
@@ -82,6 +83,127 @@ test('an announced entry of another type, or without an id or a title, is droppe
         ['a.1'],
     );
     assert.deepEqual(comingEntriesOf(null), []);
+});
+
+// The harness's second running frame of the open line s3, expecting a chart.
+const expecting = read<ActivityStepFrame>('event-25-activity-step-expected-card.json');
+const expected = () => comingAfter(NO_COMING, expecting, 2);
+
+test('an expected card is outlined by a value the page knows, beside no other placeholder', () => {
+    const outlined = (value: unknown) =>
+        comingAfter(
+            NO_COMING,
+            { ...expecting, expected_card: value } as ActivityStepFrame,
+            2,
+        ).announced.map(({ id, type, title, expected: guess }) => [id, type, title, guess]);
+
+    assert.deepEqual(outlined('chart'), [['expected', 'line_chart', '', true]]);
+    assert.deepEqual(outlined('key_number'), [['expected', 'stat_card', '', true]]);
+
+    for (const value of ['line_chart', 'table', '', 1, null, undefined]) {
+        assert.deepEqual(outlined(value), [], String(value));
+    }
+
+    // Sent again, beside announced cards or while a plan runs, it adds nothing.
+    const held = expected();
+    const announced = after([line]);
+
+    assert.equal(comingAfter(held, expecting, 2), held);
+    assert.equal(comingAfter(announced, expecting, 2), announced);
+
+    const running = after([read<StudioFrame>('event-16-plan-approved.json')]);
+
+    assert.equal(comingAfter(running, expecting, 2), running);
+});
+
+test('an expected card outlives its line and ends at the first announced batch, any created card or the stream’s end', () => {
+    const held = expected();
+
+    assert.equal(after([step('complete', expecting.step_id)], held), held);
+    assert.equal(after([step('running', 's4'), step('failed', 's4')], held), held);
+    assert.deepEqual(ids(after([line], held)), ['s1.0', 's1.1']);
+
+    const endings: StudioFrame[] = [
+        created,
+        { ...created, created_from: { step_id: 's9' } },
+        read('event-14-elicitation-questions.json'),
+        read('event-03-plan-proposed.json'),
+        { event: 'done', seq: 10 } as StudioFrame,
+        { event: 'error', seq: 10 } as StudioFrame,
+    ];
+
+    for (const frame of endings) {
+        assert.deepEqual(ids(after([frame], held)), [], frame.event);
+    }
+
+    // A turn that announced or created a card takes no other, sent again once
+    // its line has closed, and neither does one the reader stopped. The next
+    // turn does.
+    for (const settled of [
+        after([line, step('complete')], held),
+        after([created], held),
+        comingStopped(held, 2),
+    ]) {
+        assert.deepEqual(ids(after([expecting], settled)), []);
+        assert.deepEqual(ids(comingAfter(settled, expecting, 3)), ['expected']);
+    }
+
+    assert.deepEqual(ids(comingEnded(held)), []);
+});
+
+test('the tools a turn opens on keep its expected card when one is a search or a fetch, and end it otherwise', () => {
+    const tool = (name: string | null, status: ActivityStepFrame['status'] = 'running') =>
+        ({ ...step(status, 's8'), tool: name }) as ActivityStepFrame;
+    const held = expected();
+    const sought = (state: ComingState) => state.announced.map((card) => !!card.sought);
+
+    assert.deepEqual(sought(held), [false]);
+
+    // A line with no tool decides nothing, and nor does one that only closes.
+    for (const frame of [tool(null), tool('recall', 'complete'), tool('search', 'failed')]) {
+        assert.equal(after([frame], held), held);
+    }
+
+    for (const name of ['search', 'fetch']) {
+        const looking = after([tool(name)], held);
+
+        assert.deepEqual(sought(looking), [true], name);
+        assert.equal(after([tool('search'), tool('recall'), tool('fetch')], looking), looking);
+    }
+
+    // The datasets a question brings come as a line that only closes, which
+    // ends no opening, also beside a tool that runs.
+    const seeds = { ...step('complete', 's7'), tool: 'receive_seeds' } as ActivityStepFrame;
+
+    assert.deepEqual(sought(after([seeds, tool('fetch')], held)), [true]);
+    assert.deepEqual(sought(after([tool('recall'), seeds, tool('fetch')], held)), [true]);
+
+    // Run together, they keep it wherever the search stands among them.
+    for (const name of ['recall', 'sources']) {
+        const opening = after([tool(name)], held);
+
+        assert.deepEqual(sought(opening), [false], name);
+
+        const both = after([tool('search')], opening);
+
+        assert.deepEqual(sought(both), [true], name);
+        assert.equal(after([tool(name, 'complete'), tool('search', 'complete')], both), both);
+    }
+
+    for (const name of ['recall', 'sources', 'explain_dfo', 'Search']) {
+        const opening = after([tool(name)], held);
+
+        assert.deepEqual(sought(opening), [false], name);
+        assert.deepEqual(ids(after([tool(name, 'failed')], opening)), [], name);
+
+        const ended = after([tool(name, 'complete')], opening);
+
+        assert.deepEqual(ids(ended), [], name);
+        // Neither the field sent again nor a later search brings it back.
+        assert.deepEqual(ids(after([tool('search'), expecting], ended)), [], name);
+        assert.deepEqual(ids(after([line], ended)), ['s1.0', 's1.1'], name);
+        assert.deepEqual(ids(comingAfter(ended, expecting, 3)), ['expected'], name);
+    }
 });
 
 // The recorded plan run's approval stream (e2e/studio-replay/fixtures/
