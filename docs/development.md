@@ -137,7 +137,7 @@ An empty dataset takes the copy file with `pnpm exec sanity dataset import ../sr
 
 For preview, set `SANITY_READ_TOKEN` in `.env.local` to a token with the Viewer role, and `SANITY_STUDIO_PREVIEW_URL=http://localhost:3000` in `cms/.env`, and restart both. The Studio then has the Presentation tool, which opens the site in draft mode beside the document.
 
-A new or changed field takes its schema in `cms/schemaTypes/`, its reader in `src/lib/cms/content.ts`, and the copy file, in one pull request. `node --test src/lib/cms/test/*.test.ts` runs the readers' tests, and `just cms` typechecks the Studio, validates its schema, and builds it. [Editable copy from Sanity](#editable-copy-from-sanity) describes the deployed setup, `docs/design/cms.md` the design, and `docs/editing.md` the editors' side.
+A new or changed field takes its schema in `cms/schemaTypes/`, its reader in `src/lib/cms/content.ts`, and the copy file, in one pull request. The reader applies each rule the Studio has, and a comment says why where it is looser. Before it merges, `pnpm exec sanity documents validate -y --level error --dataset <dataset>` from `cms/` reports no error for `development` and for `production` (`docs/design/cms.md`, "Rollout and rollback"). `node --test src/lib/cms/test/*.test.ts` runs the readers' tests, and `just cms` typechecks the Studio, validates its schema, and builds it. [Editable copy from Sanity](#editable-copy-from-sanity) describes the deployed setup, `docs/design/cms.md` the design, and `docs/editing.md` the editors' side.
 
 ## just
 

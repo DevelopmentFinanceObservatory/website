@@ -397,7 +397,9 @@ export const queryUrl = (
 const EMAIL = /^[^\s@<>"?#%&:,;]+@[^\s@<>"?#%&:,;]+\.[^\s@<>"?#%&:,;]+$/;
 
 /** The trimmed string, or null when it holds no letter or digit, is too
- *  long, or is another type. */
+ *  long, or is another type. The length is counted trimmed, since the page
+ *  draws the string trimmed, where the Studio's `max()` counts the spaces
+ *  around it too. */
 export const text = (value: unknown, max: number): string | null => {
     if (typeof value !== 'string') {
         return null;
@@ -931,7 +933,10 @@ const shows = (spans: Span[]): boolean =>
 /**
  * Portable Text blocks as paragraphs of runs of text (spansOf), without a
  * paragraph that shows nothing. Refused when none shows anything, or when
- * the blocks hold more than `max` characters (textLength).
+ * the blocks hold more than `max` characters (textLength). The Studio takes
+ * the Normal style alone in these fields, with links and no lists or bold,
+ * and a block written with more through Sanity's API is read as plain text,
+ * since its words read the same without the formatting.
  */
 const paragraphs = (raw: unknown, field: string, max: number): Span[][] => {
     const shown = list(raw, field, 1, Number.POSITIVE_INFINITY)
@@ -1239,7 +1244,9 @@ const navLinks = (raw: unknown, field: string, max: number, maxLabel: number): N
 /**
  * A group of the navigation. A group needs a label and, unless it lists the
  * docs, one link. A group in the header needs a link the header shows, which
- * is a link marked for it that does not lead to the Library.
+ * is a link marked for it that does not lead to the Library. A group that
+ * lists the docs leaves its links unread, where the Studio checks them
+ * hidden, since the site sets that group's links and draws none of its own.
  */
 const navGroup = (raw: unknown, field: string, index: number): NavGroup => {
     const group = fields(raw, field);
