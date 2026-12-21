@@ -42,6 +42,8 @@ export const publication = defineType({
             rows: 6,
             validation: (rule) => rule.required().max(LIMITS.summary).custom(filled),
         }),
+        // Required here, while the site's reader takes a publication without a
+        // cover, since the copy file holds no images.
         imageField({
             name: 'cover',
             title: 'Cover',

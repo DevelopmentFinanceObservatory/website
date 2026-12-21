@@ -23,6 +23,7 @@ import {
 } from '../content.ts';
 
 import { createCmsCopy } from '../copy.ts';
+import { SITE_NAME } from '../../site.ts';
 import { cmsConfig, cmsSetting, startingFile } from '../setting.ts';
 
 const { cardHeadline, loadPageCopy, loadSiteCopy, siteCard, startCmsCopy } =
@@ -130,19 +131,37 @@ test("a link preview's card is named by the share image's text, else by its page
         );
 
         assert.deepEqual(cardsOn(edited), [
-            {
-                url: '/opengraph-image',
-                alt: 'Development Finance Observatory: Aid and debt in one place',
-            },
+            { url: '/page-card/home', alt: `${SITE_NAME}: Aid and debt in one place` },
             {
                 url: '/page-card/about',
-                alt: 'Development Finance Observatory: A shared platform for development finance data',
+                alt: `${SITE_NAME}: A shared platform for development finance data`,
             },
-            { url: '/page-card/data', alt: 'Development Finance Observatory: Find the money' },
+            { url: '/page-card/data', alt: `${SITE_NAME}: Find the money` },
         ]);
         assert.deepEqual(cardHeadline('data'), ['Find the money']);
         assert.equal(cardHeadline('nowhere'), null);
         assert.equal(cardHeadline('constructor'), null);
+
+        // While the Library is closed its card is the home page's, and the
+        // alternative text says so.
+        const library = () => [siteCard('library').alt, cardHeadline('library')];
+        const open = process.env.LIBRARY_ENABLED;
+
+        try {
+            delete process.env.LIBRARY_ENABLED;
+            assert.deepEqual(library(), [
+                `${SITE_NAME}: Aid and debt in one place`,
+                ['Aid and debt', 'in one place'],
+            ]);
+            process.env.LIBRARY_ENABLED = 'true';
+            assert.deepEqual(library(), [`${SITE_NAME}: Library`, ['Library']]);
+        } finally {
+            if (open === undefined) {
+                delete process.env.LIBRARY_ENABLED;
+            } else {
+                process.env.LIBRARY_ENABLED = open;
+            }
+        }
 
         const shared = edited.map((document) =>
             document._id === 'siteSettings'

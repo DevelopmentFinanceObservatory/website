@@ -19,10 +19,7 @@ const named = (rule: ImageRule): string => {
 };
 
 /** The smallest raster upload `rule` takes, in words. */
-const smallest = (rule: ImageRule): string =>
-    rule.fit === 'cover'
-        ? `at least ${rule.width} × ${rule.height} pixels`
-        : `at least ${rule.width} pixels wide or ${rule.height} pixels high`;
+const smallest = (rule: ImageRule): string => `at least ${rule.width} × ${rule.height} pixels`;
 
 /** What the Studio says about an image the site's reader refuses. A missing
  *  alternative text is left to its own field. */
@@ -55,9 +52,8 @@ const problem = (value: unknown, rule: ImageRule): true | string => {
 /**
  * An image field drawn in the box `rule` names. The editor crops the upload
  * and marks its hotspot, and the site cuts the box out of the crop around the
- * hotspot, or for a `contain` image shows the whole crop. The validation is the site's
- * own reader (`readImage`), so the Studio refuses what the site would. A
- * field the site may show without its image is `optional`.
+ * hotspot. The validation is the site's own reader (`readImage`), so the
+ * Studio refuses what the site would. An `optional` field publishes empty.
  */
 export const imageField = ({
     name,
@@ -77,13 +73,9 @@ export const imageField = ({
         ? `${named(rule)}, ${rule.formats.includes('svg') ? 'a raster image ' : ''}${smallest(rule)}.`
         : `${named(rule)}.`;
     const crop = [
-        rule.fit === 'cover'
-            ? 'Mark the hotspot on what must stay in view.'
-            : 'The image shows whole, so the hotspot does nothing. Crop away any margin.',
+        'Mark the hotspot on what must stay in view.',
         rule.formats.includes('svg')
-            ? rule.fit === 'cover'
-                ? "An SVG shows whole, without its crop, so it needs the box's proportions."
-                : 'An SVG shows whole, without its crop.'
+            ? "An SVG shows whole, without its crop, so it needs the box's proportions."
             : '',
     ].join(' ');
 
@@ -93,8 +85,6 @@ export const imageField = ({
         description: [description, sizes, crop].filter(Boolean).join(' '),
         type: 'image',
         options: {
-            // Sanity's crop comes with the hotspot. A `contain` image uses
-            // the crop alone.
             hotspot: true,
             accept: rule.formats.map((format) => FORMATS[format]?.media).join(','),
         },

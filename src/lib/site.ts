@@ -45,10 +45,10 @@ export const CARD_TYPE = 'image/png';
 
 export type Card = { url: string; width: number; height: number; type: string; alt?: string };
 
-/** The site's own card, served by app/opengraph-image.tsx. Its alternative
- *  text follows the copy, so pages take the card from `siteCard` in
- *  src/lib/cms/loader.ts. */
-export const SITE_CARD: Card = { url: '/opengraph-image', ...CARD_SIZE, type: CARD_TYPE };
+/** The site's own card, under the home page's headline, served by
+ *  app/page-card/[page]. Its alternative text follows the copy, so pages take
+ *  the card from `siteCard` in src/lib/cms/loader.ts. */
+export const SITE_CARD: Card = { url: '/page-card/home', ...CARD_SIZE, type: CARD_TYPE };
 
 /**
  * The Open Graph tags of a page that names itself. Next replaces a

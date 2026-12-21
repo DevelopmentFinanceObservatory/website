@@ -18,7 +18,7 @@ export const copyStatus = async (copy: CmsCopy): Promise<CmsCopyStatus> => {
     return copy.status();
 };
 
-export const isGoodCopy = (status: CmsCopyStatus): boolean =>
+const isGoodCopy = (status: CmsCopyStatus): boolean =>
     status.last_read !== 'failed' && status.refused.length === 0;
 
 export const createCmsCopyHandler =

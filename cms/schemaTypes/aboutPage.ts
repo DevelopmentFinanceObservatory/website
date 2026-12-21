@@ -108,9 +108,9 @@ export const aboutPage = defineType({
                             description:
                                 'The publisher the figure comes from, a link to the data, and the day the data describes, shown under the text.',
                             type: 'object',
-                            // A warning, which leaves Publish open: the seed
-                            // holds no sources, and the site shows a figure
-                            // without one. `required()`, even as a warning,
+                            // A warning, which leaves Publish open, since the
+                            // seed holds no sources and the site shows a
+                            // figure without one. `required()`, even as a warning,
                             // checks the empty source's own fields and holds
                             // Publish back.
                             validation: (rule) =>

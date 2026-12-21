@@ -243,9 +243,12 @@ export const draftCopies = (published: Copies, drafts: unknown[]): DraftCopy => 
 
 /** The path and query of the page `address` names, an address or a path, for
  *  the preview routes' redirects, with one leading slash, so it cannot name
- *  another host. */
+ *  another host. An address that names no path, such as `mailto:`, or that
+ *  does not parse leads home. */
 export const sitePath = (address: string | null | undefined): string => {
-    const page = new URL(address ?? '/', 'http://site');
+    const page = URL.parse(address ?? '/', 'http://site');
 
-    return `${page.pathname.replace(/^\/+/, '/')}${page.search}`;
+    return page?.pathname.startsWith('/')
+        ? `${page.pathname.replace(/^\/+/, '/')}${page.search}`
+        : '/';
 };

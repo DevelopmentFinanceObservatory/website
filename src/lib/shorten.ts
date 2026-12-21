@@ -1,4 +1,4 @@
-/** Text cut to fit the link-preview cards (app/opengraph-image routes). */
+/** Text cut to fit the link-preview cards (the opengraph-image and card routes). */
 
 /** At most `max` characters, cut at a word break when one is near. */
 export const shorten = (text: string, max: number): string => {

@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
 
-import SiteOpenGraphImage from '@/app/opengraph-image';
 import { cardFonts } from '@/lib/cardFonts';
+import { siteShareCard } from '@/lib/cms/shareCard';
 import { kindLabel } from '@/lib/library/artifact';
 import { libraryEnabled } from '@/lib/library/enabled';
 import { artifactBySlug } from '@/lib/library/store';
@@ -47,7 +47,7 @@ const LibraryOpenGraphImage = async ({ params }: { params: Promise<{ slug: strin
     const found = libraryEnabled() ? await lookUp((await params).slug) : null;
 
     if (found?.status !== 'published') {
-        const fallback = await SiteOpenGraphImage();
+        const fallback = await siteShareCard();
 
         fallback.headers.set('Cache-Control', CACHE_CONTROL);
 

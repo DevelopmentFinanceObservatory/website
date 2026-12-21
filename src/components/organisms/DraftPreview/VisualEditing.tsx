@@ -11,7 +11,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { type ComponentProps, useEffect, useMemo, useState } from 'react';
 
 // The root layout imports this module on every page, so the overlay's code
-// is a chunk of its own, which a page loads in the Studio alone: in its frame
+// is a chunk of its own, which a page loads in the Studio alone, in its frame
 // or in the window it opens. Elsewhere a click on a text would open its field
 // at an address of this site.
 const Overlay = dynamic<ComponentProps<typeof SanityOverlay>>(

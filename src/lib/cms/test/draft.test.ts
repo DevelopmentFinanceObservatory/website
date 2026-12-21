@@ -209,6 +209,9 @@ test('the preview routes redirect to a path of this site', () => {
         ['https://elsewhere.example/data', '/data'],
         ['https://developmentfinance.org//elsewhere.example/a', '/elsewhere.example/a'],
         ['//elsewhere.example/a', '/a'],
+        ['javascript:alert(1)', '/'],
+        ['mailto:editor@example.org', '/'],
+        ['http://[', '/'],
         ['/about?sanity-preview-perspective=drafts', '/about?sanity-preview-perspective=drafts'],
         [null, '/'],
     ] as const) {

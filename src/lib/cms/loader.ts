@@ -28,6 +28,7 @@ import { perspectiveCookieName } from '@sanity/preview-url-secret/constants';
 import { cookies, draftMode } from 'next/headers.js';
 import { cache } from 'react';
 
+import { libraryEnabled } from '../library/enabled.ts';
 import { type Card, SITE_CARD, SITE_NAME } from '../site.ts';
 
 import { cdnImageUrl, documentsOf, IMAGE_PATH, type SiteCopy, siteCopyOf } from './content.ts';
@@ -149,10 +150,19 @@ const headlines = (copy: SiteCopy) => ({
 /** A page whose link preview shows a card under its own headline. */
 export type CardPage = keyof ReturnType<typeof headlines>;
 
+// The page whose headline the card of `page` shows. While LIBRARY_ENABLED is
+// off the Library's card is the site's, as an artifact's is, so the image
+// says nothing the page would not.
+const drawn = <Page extends string>(page: Page): Page | 'home' =>
+    page === 'library' && !libraryEnabled() ? 'home' : page;
+
 /** The headline of the card src/app/page-card/[page] draws for `page`, or
  *  null for a name that is not a CardPage. */
-export const cardHeadline = (page: string): readonly string[] | null =>
-    Object.entries(headlines(loadSiteCopy())).find(([name]) => name === page)?.[1] ?? null;
+export const cardHeadline = (page: string): readonly string[] | null => {
+    const all = new Map(Object.entries(headlines(loadSiteCopy())));
+
+    return all.has(page) ? (all.get(drawn(page)) ?? null) : null;
+};
 
 /**
  * The card a page shows in a link preview, with the alternative text of
@@ -165,10 +175,8 @@ export const siteCard = (page: CardPage = 'home'): Card => {
 
     return {
         ...SITE_CARD,
-        // The home page's card is the site's (src/app/opengraph-image.tsx),
-        // which every page that names no card of its own shows.
-        url: page === 'home' ? SITE_CARD.url : `/page-card/${page}`,
-        alt: copy.shareImage?.alt ?? `${SITE_NAME}: ${headlines(copy)[page].join(' ')}`,
+        url: `/page-card/${page}`,
+        alt: copy.shareImage?.alt ?? `${SITE_NAME}: ${headlines(copy)[drawn(page)].join(' ')}`,
     };
 };
 
@@ -178,8 +186,8 @@ const SHARE_IMAGE_TIMEOUT_MS = 5_000;
 /**
  * The site settings' share image as a PNG from Sanity's CDN, at the link
  * preview's size, or null without one, without a project, or when the CDN
- * does not answer with a PNG in time. A link preview is fetched by the
- * service that shows it, not by a visitor's browser, so the server asks
+ * does not answer with a PNG in time. The service that shows a link preview
+ * fetches its image, and a visitor's browser never does, so the server asks
  * Sanity's CDN itself, for shareCard.tsx.
  */
 export const loadShareImage = async (): Promise<ArrayBuffer | null> => {

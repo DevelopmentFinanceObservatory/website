@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
 
-import SiteOpenGraphImage from '@/app/opengraph-image';
 import { cardFonts } from '@/lib/cardFonts';
+import { siteShareCard } from '@/lib/cms/shareCard';
 import { docsCard } from '@/lib/docs/card';
 import { REVALIDATE_SECONDS } from '@/lib/share/readBudgets';
 import { CARD_SIZE, SITE_ORIGIN } from '@/lib/site';
@@ -29,7 +29,7 @@ export const GET = async (
     const card = await docsCard((await params).slug ?? []);
 
     if (!card) {
-        const fallback = await SiteOpenGraphImage();
+        const fallback = await siteShareCard();
 
         // Uncached, so a card that falls back during a corpus outage is drawn
         // again on the next fetch of the same versioned URL.

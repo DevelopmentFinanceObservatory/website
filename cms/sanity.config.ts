@@ -4,8 +4,8 @@ import { structureTool } from 'sanity/structure';
 
 import { schemaTypes, SINGLETONS } from './schemaTypes';
 
-// The Studio has no default project or dataset: one that guessed would let
-// editors publish to a dataset the site does not read.
+// The Studio has no default project or dataset, since one that guessed
+// would let editors publish to a dataset the site does not read.
 const projectId = process.env.SANITY_STUDIO_PROJECT_ID;
 const dataset = process.env.SANITY_STUDIO_DATASET;
 

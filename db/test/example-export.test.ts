@@ -19,8 +19,7 @@ const COPY_FILE = fileURLToPath(
     new URL('../../src/lib/cms/test/fixtures/copy.ndjson', import.meta.url),
 );
 
-// The prompts of the copy file, which production offered before the CMS
-// held them.
+// The prompts of the copy file, the same prompts the Studio page offers.
 const PROMPTS = await offeredPrompts({ CMS_COPY_FILE: COPY_FILE });
 
 test('the prompts offered are those of the Studio page, from Sanity with a project, else from the copy', async () => {

@@ -5,10 +5,11 @@ import { ImageResponse } from 'next/og';
 import { cardFonts } from '../cardFonts.ts';
 import { REVALIDATE_SECONDS } from '../share/readBudgets.ts';
 import { CARD_SIZE, CARD_TYPE } from '../site.ts';
-import { loadShareImage } from './loader.ts';
+import { loadShareImage, loadSiteCopy } from './loader.ts';
 
-// ImageResponse defaults to a one-year immutable cache, but the image changes
-// with the site settings and the og:image URL does not.
+// The image changes with the copy and the site settings under the same
+// og:image URL, so a shared cache keeps it as long as the site's other shared
+// reads.
 const CACHE_CONTROL = `public, max-age=${REVALIDATE_SECONDS}, must-revalidate`;
 
 /**
@@ -83,3 +84,7 @@ export const shareCard = async (headline: readonly string[]): Promise<Response> 
 
     return card;
 };
+
+/** The site's card, under the home page's headline, which a page that names
+ *  no card of its own shows (`siteCard` in src/lib/cms/loader.ts). */
+export const siteShareCard = (): Promise<Response> => shareCard(loadSiteCopy().home.hero.lines);

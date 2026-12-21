@@ -146,7 +146,7 @@ export type RoadmapCopy = HeadedPageCopy & {
 };
 
 /** The labels of each group of the Library's interface, by key. */
-export const LIBRARY_LABELS = {
+const LIBRARY_LABELS = {
     filters: ['types', 'topics', 'sources', 'statuses'],
     columns: ['title', 'topics', 'sources', 'status'],
     sections: ['artifact', 'findings', 'sources', 'method'],
@@ -210,7 +210,7 @@ export type SiteCopy = {
     contactHeading: string;
     contactLabel: string;
     /** The image a link to a page without its own shows, or null for the
-     *  card the site draws (src/app/opengraph-image.tsx). */
+     *  card the site draws (src/lib/cms/shareCard.tsx). */
     shareImage: SiteImage | null;
 };
 
@@ -447,7 +447,7 @@ export const outward = (value: unknown): string | null => {
  * them, by a quarter of an em at 660 pixels with a 15-pixel scrollbar, and
  * the bounds allow for one of 17 pixels.
  */
-export const HERO_ROW = { desktop: 10, tablet: 7.15, phone: 7.4 };
+const HERO_ROW = { desktop: 10, tablet: 7.15, phone: 7.4 };
 
 // Outfit ExtraBold's advance of each character from space to tilde, U+0020
 // to U+007E, in thousandths of an em, as Chrome measures it, and of the
@@ -645,24 +645,21 @@ export const textLength = (blocks: unknown): number =>
 /**
  * What an image field takes: the box the site draws it in, in pixels at the
  * largest size the site draws it, the formats it takes as Sanity names them,
- * whether it carries alternative text, and how the image meets the box. A
- * `cover` image fills the box and is cut to its ratio, as a photograph is.
- * A `contain` image shows whole, as large as fits in the box, as a logo
- * does. The image of a field without alternative text only decorates.
+ * and whether it carries alternative text. The image fills the box and is
+ * cut to its ratio. The image of a field without alternative text only
+ * decorates.
  */
 export type ImageRule = {
     width: number;
     height: number;
     formats: readonly string[];
     alt: boolean;
-    fit: 'cover' | 'contain';
 };
 
-/** An image as a page draws it: its address on this site, its size, and
- *  its alternative text, empty for an image that only decorates. A `cover`
- *  image has the box's size and a `contain` image its own, scaled to fit the
- *  box. A raster image arrives cut and scaled, and an SVG as uploaded, for
- *  the page to fit into that size. */
+/** An image as a page draws it: its address on this site, the box's size,
+ *  and its alternative text, empty for an image that only decorates. A
+ *  raster image arrives cut and scaled, and an SVG as uploaded, for the page
+ *  to fit into that size. */
 export type SiteImage = { src: string; width: number; height: number; alt: string };
 
 /** The path the site serves Sanity's images from (src/app/cms-images), so a
@@ -671,7 +668,7 @@ export const IMAGE_PATH = '/cms-images';
 
 /** The raster formats an image field may take, as Sanity names them. A
  *  field may take `svg` as well. */
-export const RASTER_FORMATS: readonly string[] = ['jpg', 'png', 'webp'];
+const RASTER_FORMATS: readonly string[] = ['jpg', 'png', 'webp'];
 
 /** A publication's cover, filling its box of 280 by 400 at three times the
  *  page's scale. */
@@ -680,7 +677,6 @@ export const PUBLICATION_COVER: ImageRule = {
     height: 1200,
     formats: [...RASTER_FORMATS, 'svg'],
     alt: false,
-    fit: 'cover',
 };
 
 /** The image a link to the site shows where the page has none of its own,
@@ -691,7 +687,6 @@ export const SHARE_IMAGE: ImageRule = {
     height: 630,
     formats: RASTER_FORMATS,
     alt: true,
-    fit: 'cover',
 };
 
 /** An uploaded image: its file on Sanity's CDN, its size, and its format. */
@@ -1098,11 +1093,10 @@ const fraction = (value: unknown, field: string): number =>
 
 /**
  * An image field: an upload of a format `rule` takes, its crop and hotspot,
- * and its alternative text. A `cover` image is cut from the crop at the
+ * and its alternative text. A raster image is cut from the crop at the
  * box's ratio, as large as the crop allows, and centred on the hotspot as
- * far as the crop allows, or on the crop without one. A `contain` image is
- * the whole crop, scaled to fit the box. A crop that would have to be
- * enlarged is refused, so the site never shows an image enlarged.
+ * far as the crop allows, or on the crop without one. A crop that would have
+ * to be enlarged is refused, so the site never shows an image enlarged.
  */
 const image = (raw: unknown, field: string, rule: ImageRule): SiteImage => {
     const value = fields(raw, field);
@@ -1115,30 +1109,16 @@ const image = (raw: unknown, field: string, rule: ImageRule): SiteImage => {
     }
 
     const alt = (): string => (rule.alt ? string(value.alt, `${field}.alt`, LIMITS.alt) : '');
-    // How much an image `width` by `height` is scaled to fit the box.
-    const fit = (width: number, height: number): number =>
-        Math.min(rule.width / width, rule.height / height);
-    const fitted = (width: number, height: number) => ({
-        width: Math.max(1, Math.round(width * fit(width, height))),
-        height: Math.max(1, Math.round(height * fit(width, height))),
-    });
     const box = { width: rule.width, height: rule.height };
 
     // Sanity serves an SVG as uploaded, whatever the query, and it scales
-    // to any size. One that fills its box needs the box's shape, within 2%.
+    // to any size. It fills its box, so it needs the box's shape, within 2%.
     if (asset.format === 'svg') {
-        if (
-            rule.fit === 'cover' &&
-            Math.abs((asset.width * rule.height) / (asset.height * rule.width) - 1) > 0.02
-        ) {
+        if (Math.abs((asset.width * rule.height) / (asset.height * rule.width) - 1) > 0.02) {
             refuse(`${field}.asset`, 'wrong-shape');
         }
 
-        return {
-            src: `${IMAGE_PATH}/${asset.file}`,
-            ...(rule.fit === 'cover' ? box : fitted(asset.width, asset.height)),
-            alt: alt(),
-        };
+        return { src: `${IMAGE_PATH}/${asset.file}`, ...box, alt: alt() };
     }
 
     const crop: Record<string, unknown> = absent(value.crop)
@@ -1153,23 +1133,6 @@ const image = (raw: unknown, field: string, rule: ImageRule): SiteImage => {
 
     if (cropWidth < 1 || cropHeight < 1) {
         refuse(`${field}.crop`, 'malformed');
-    }
-
-    if (rule.fit === 'contain') {
-        if (fit(cropWidth, cropHeight) > 1) {
-            const whole = fit(asset.width, asset.height) <= 1;
-
-            refuse(whole ? `${field}.crop` : `${field}.asset`, 'too-small');
-        }
-
-        const size = fitted(cropWidth, cropHeight);
-        const rect = { x: left, y: top, width: cropWidth, height: cropHeight };
-
-        return {
-            src: `${IMAGE_PATH}/${asset.file}${rectQuery(rect, size.width)}`,
-            ...size,
-            alt: alt(),
-        };
     }
 
     const hotspot = absent(value.hotspot) ? null : fields(value.hotspot, `${field}.hotspot`);
@@ -1321,8 +1284,8 @@ const aboutStat = (raw: unknown, field: string): AboutStat => {
     const value = string(stat.value, `${field}.value`, LIMITS.statValue);
     const description = string(stat.description, `${field}.description`, LIMITS.panelText);
 
-    // Optional until both datasets hold it, so a figure without a source
-    // passes.
+    // A figure without a source is a warning in the Studio, which leaves
+    // Publish open, and the page draws the figure without one.
     if (absent(stat.source)) {
         return { value, description, source: null };
     }
@@ -1522,8 +1485,9 @@ const ITEM_READERS: {
         ),
         date: day(document.date, 'date'),
         summary: string(document.summary, 'summary', LIMITS.summary),
-        // Optional until both datasets hold the covers, which the copy file
-        // cannot carry.
+        // The copy file carries no images, so a publication from it, or from
+        // a dataset seeded with it, has no cover, and the page draws an empty
+        // box in its place.
         cover: absent(document.cover) ? null : image(document.cover, 'cover', PUBLICATION_COVER),
         href: address(document.href, 'href', outward),
         order: orderOf(document),

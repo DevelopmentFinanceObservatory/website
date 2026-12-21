@@ -73,8 +73,8 @@ export async function register(): Promise<void> {
     try {
         // Reads Sanity beside the docs load below, so a new instance answers
         // its first request with Sanity's copy. The read gives up after
-        // DOCS_LOAD_WAIT_MS, not the 3 s of a later read, because the docs
-        // load holds the event loop for seconds and a timer that fires
+        // DOCS_LOAD_WAIT_MS, longer than the 3 s of a later read, because the
+        // docs load holds the event loop for seconds and a timer that fires
         // meanwhile would abort an answer that has arrived. A read that fails
         // or times out logs cms_copy_read_failed and leaves the instance on
         // the copy it started from, and the first render a minute after the

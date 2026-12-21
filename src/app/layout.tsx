@@ -20,8 +20,8 @@ import '@/styles/main.scss';
 
 // Link previews need absolute image URLs, so the base is the production
 // origin (lib/site.ts). Without it Next writes localhost. Pages that set no
-// openGraph of their own inherit this card, which app/opengraph-image.tsx
-// serves, named here so its alternative text follows the copy. A page that
+// openGraph of their own, the 404 page included, inherit this card, the home
+// page's, named here so its alternative text follows the copy. A page that
 // sets no title or no description of its own takes the one in the CMS's site
 // settings.
 export const generateMetadata = (): Metadata => {

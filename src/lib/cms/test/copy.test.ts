@@ -14,6 +14,7 @@ import {
     getOutsideNext,
     MAX_ANSWER_BYTES,
     READ_INTERVAL_MS,
+    READ_TIMEOUT_MS,
 } from '../copy.ts';
 import { copyStatus, createCmsCopyHandler } from '../copyStatus.ts';
 
@@ -316,7 +317,7 @@ test(
 
         assert.deepEqual(
             timeout.mock.calls.map(({ arguments: [ms] }) => ms),
-            [3000],
+            [READ_TIMEOUT_MS],
         );
         timer.abort(new DOMException('The operation timed out', 'TimeoutError'));
         await read;

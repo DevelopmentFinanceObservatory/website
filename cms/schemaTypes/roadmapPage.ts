@@ -32,7 +32,7 @@ const track = (name: string, title: string) =>
 /** The Roadmap, at /data/roadmap: the heading, introduction, and metadata,
  *  and the words of the request form on each track. The roadmap's releases
  *  come from the docs corpus, and the requests people send reach the DFO
- *  team, not the CMS. */
+ *  team. */
 export const roadmapPage = headedPage({
     name: 'roadmapPage',
     title: 'Roadmap page',
