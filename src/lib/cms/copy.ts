@@ -219,7 +219,6 @@ export const createCmsCopy = ({
         libraryPage: start('libraryPage'),
         navigation: start('navigation'),
         siteSettings: start('siteSettings'),
-        partner: startItems('partner'),
         publication: startItems('publication'),
     };
     let readAt = Number.NEGATIVE_INFINITY;
@@ -337,7 +336,6 @@ export const createCmsCopy = ({
                 libraryPage: take('libraryPage', answer, refusals),
                 navigation: take('navigation', answer, refusals),
                 siteSettings: take('siteSettings', answer, refusals),
-                partner: takeItems('partner', answer, refusals),
                 publication: takeItems('publication', answer, refusals),
             };
             const changed = [
@@ -423,7 +421,6 @@ export const createCmsCopy = ({
             libraryPage: live.libraryPage.copy,
             navigation: live.navigation.copy,
             siteSettings: live.siteSettings.copy,
-            partner: [...live.partner.values()].map((entry) => entry.copy),
             publication: [...live.publication.values()].map((entry) => entry.copy),
         };
     };

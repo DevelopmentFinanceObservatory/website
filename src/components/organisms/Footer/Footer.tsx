@@ -1,9 +1,8 @@
 'use client';
 
 import classNames from 'classnames';
-import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { type CSSProperties, useCallback, useRef } from 'react';
+import { useCallback, useRef } from 'react';
 
 import styles from './Footer.module.scss';
 
@@ -26,7 +25,7 @@ import WorldMap from '@/components/atoms/WorldMap/WorldMap';
 /** The footer's copy from the CMS. */
 export type FooterCopy = Pick<
     SiteCopy,
-    'nav' | 'attribution' | 'contactEmail' | 'contactHeading' | 'contactLabel' | 'partners'
+    'nav' | 'attribution' | 'contactEmail' | 'contactHeading' | 'contactLabel'
 >;
 
 const Footer = ({ copy }: { copy: FooterCopy }) => {
@@ -109,32 +108,6 @@ const Footer = ({ copy }: { copy: FooterCopy }) => {
                     <p className={styles.attributionText} data-reveal="text" style={revealIndex(0)}>
                         <CmsText spans={copy.attribution} />
                     </p>
-                    {copy.partners.length > 0 && (
-                        <ul className={styles.funders} data-reveal style={revealIndex(1)}>
-                            {copy.partners.map(({ key, href, logo }) => (
-                                <li key={key}>
-                                    <a href={href} target="_blank" rel="noopener noreferrer">
-                                        {/* unoptimized: /cms-images serves it cut and
-                                            scaled by Sanity, and the optimiser
-                                            refuses SVG. */}
-                                        <Image
-                                            src={logo.src}
-                                            alt={logo.alt}
-                                            width={logo.width}
-                                            height={logo.height}
-                                            style={
-                                                {
-                                                    '--logo-width': logo.width,
-                                                    '--logo-height': logo.height,
-                                                } as CSSProperties
-                                            }
-                                            unoptimized
-                                        />
-                                    </a>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
                 </div>
             </div>
             <div className={styles.right}>

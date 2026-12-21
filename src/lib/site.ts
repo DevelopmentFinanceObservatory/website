@@ -45,26 +45,24 @@ export const CARD_TYPE = 'image/png';
 
 export type Card = { url: string; width: number; height: number; type: string; alt?: string };
 
-/** The site's own card, drawn by app/opengraph-image.tsx. */
-export const SITE_CARD: Card = {
-    url: '/opengraph-image',
-    ...CARD_SIZE,
-    type: CARD_TYPE,
-    alt: 'Development Finance Observatory: Development Finance Data. Simplified.',
-};
+/** The site's own card, served by app/opengraph-image.tsx. Its alternative
+ *  text follows the copy, so pages take the card from `siteCard` in
+ *  src/lib/cms/loader.ts. */
+export const SITE_CARD: Card = { url: '/opengraph-image', ...CARD_SIZE, type: CARD_TYPE };
 
 /**
  * The Open Graph tags of a page that names itself. Next replaces a
  * segment's `openGraph` whole, so a page that sets one would drop the root
  * layout's site name and card; these keep the site name and show `image`,
- * the site's card unless the page names another. A route with an
- * `opengraph-image` file of its own passes null, since Next reads the file
- * only when the page's `openGraph` has no `images`.
+ * the site's card (`siteCard` in src/lib/cms/loader.ts) unless the page
+ * names another. A route with an `opengraph-image` file of its own passes
+ * null, since Next reads the file only when the page's `openGraph` has no
+ * `images`.
  */
 export const pageOpenGraph = ({
     title,
     description,
-    image = SITE_CARD,
+    image,
     url,
     publishedTime,
     authors,
@@ -72,7 +70,7 @@ export const pageOpenGraph = ({
     title: string;
     /** Left out when undefined, so the page never borrows the site's. */
     description?: string;
-    image?: Card | null;
+    image: Card | null;
     url?: string;
     publishedTime?: string;
     authors?: string[];

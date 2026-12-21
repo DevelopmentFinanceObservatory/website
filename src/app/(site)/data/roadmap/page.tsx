@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 
 import Roadmap from '@/components/organisms/Roadmap/Roadmap';
 import RoadmapUnavailable from '@/components/organisms/Roadmap/RoadmapUnavailable';
-import { loadSiteCopy } from '@/lib/cms/loader';
+import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import {
     findRelease,
     RELEASED_MARKDOWN_PATH,
@@ -29,7 +29,11 @@ export const generateMetadata = async ({ searchParams }: RoadmapPageProps): Prom
         description: seo.description,
         alternates: { canonical: ROADMAP_PATH, types },
         openGraph: {
-            ...pageOpenGraph({ title: SITE_NAME, description: seo.description }),
+            ...pageOpenGraph({
+                title: SITE_NAME,
+                description: seo.description,
+                image: siteCard(),
+            }),
             type: 'website',
         },
     };
@@ -56,7 +60,7 @@ export const generateMetadata = async ({ searchParams }: RoadmapPageProps): Prom
             canonical: releaseHref(found.track.id, found.entry.id),
             types,
         },
-        openGraph: pageOpenGraph({ title, description }),
+        openGraph: pageOpenGraph({ title, description, image: siteCard() }),
     };
 };
 

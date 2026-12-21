@@ -56,7 +56,6 @@ test('with no project id the site serves the copy file it starts from', () => {
             libraryPage: fileCopyOf('libraryPage'),
             navigation: fileCopyOf('navigation'),
             siteSettings: fileCopyOf('siteSettings'),
-            partner: [],
             publication: itemsOf(fileDocuments, 'publication').map((document) => {
                 const read = readItem('publication', document);
 

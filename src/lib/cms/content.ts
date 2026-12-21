@@ -1,8 +1,8 @@
 /**
  * The editable copy of the site and the checks a Sanity document passes
  * before the site shows it. The site reads eleven documents, each with one
- * reader (`readDocument`), and every funder's and publication's document,
- * each through the reader of its collection (`readItem`). A reader returns the copy, or refuses
+ * reader (`readDocument`), and every publication's document, through the
+ * reader of its collection (`readItem`). A reader returns the copy, or refuses
  * the whole document and names the first field that fails and why, so a
  * document shows as an editor published it or not at all. The copy file
  * (src/lib/cms/test/fixtures/copy.ndjson) holds a version of each that
@@ -96,10 +96,6 @@ export type AboutCopy = {
     stats: AboutStat[];
     audiences: AudienceCard[];
 };
-
-/** A funder: its name, which is also its logo's alternative text, its
- *  logo, and the address its logo leads to. `key` is its document's id. */
-export type Partner = { key: string; name: string; logo: SiteImage; href: string; order: number };
 
 /** A publication: its title, its authors, the day it came out
  *  (YYYY-MM-DD), its summary, its cover, or null while the dataset holds
@@ -207,8 +203,6 @@ export type SiteCopy = {
     /** The image a link to a page without its own shows, or null for the
      *  card the site draws (src/app/opengraph-image.tsx). */
     shareImage: SiteImage | null;
-    /** The funders, in their order. */
-    partners: Partner[];
 };
 
 /** The ids of the documents the site reads, which are also their types. */
@@ -230,19 +224,18 @@ export type DocumentId = (typeof DOCUMENT_IDS)[number];
 
 /** The types the site reads every published document of, each a
  *  collection an editor adds to and deletes from. */
-export const COLLECTION_TYPES = ['partner', 'publication'] as const;
+export const COLLECTION_TYPES = ['publication'] as const;
 
 export type CollectionType = (typeof COLLECTION_TYPES)[number];
 
 /** The fewest items of each collection that must pass for a build. The
  *  Publications page shows nothing but its heading without one. */
 export const COLLECTION_MINIMUM: { [Type in CollectionType]: number } = {
-    partner: 0,
     publication: 1,
 };
 
 /** A collection's item as its reader returns it. */
-export type Items = { partner: Partner; publication: Publication };
+export type Items = { publication: Publication };
 
 /** Each document's copy as its reader returns it, and each collection's
  *  items in no order. */
@@ -313,11 +306,8 @@ export const LIMITS = {
     seoDescription: 300,
     attribution: 600,
     email: 120,
-    /** An image's alternative text, and a funder's name. */
+    /** An image's alternative text. */
     alt: 150,
-    /** The funders the footer shows. Its left column has a fixed height on
-     *  desktop, and two wide logos fill a row. */
-    partners: 6,
     /** The About page's sections, figures, and audience cards, one for each
      *  place its layout has. */
     aboutSections: 5,
@@ -588,17 +578,6 @@ export const IMAGE_PATH = '/cms-images';
  *  field may take `svg` as well. */
 export const RASTER_FORMATS: readonly string[] = ['jpg', 'png', 'webp'];
 
-/** A funder's logo, drawn whole on the footer's dark ground in a format
- *  that keeps transparency, in a box of 160 by 40 at three times the
- *  footer's scale. */
-export const PARTNER_LOGO: ImageRule = {
-    width: 480,
-    height: 120,
-    formats: ['png', 'webp', 'svg'],
-    alt: false,
-    fit: 'contain',
-};
-
 /** A publication's cover, filling its box of 280 by 400 at three times the
  *  page's scale. */
 export const PUBLICATION_COVER: ImageRule = {
@@ -610,13 +589,13 @@ export const PUBLICATION_COVER: ImageRule = {
 };
 
 /** The image a link to the site shows where the page has none of its own,
- *  at the size the link previews of Slack, LinkedIn, and X draw. Link
- *  previews draw no SVG. */
+ *  at the size the link previews of Slack, LinkedIn, and X draw, with the
+ *  alternative text they pass on. Link previews draw no SVG. */
 export const SHARE_IMAGE: ImageRule = {
     width: 1200,
     height: 630,
     formats: RASTER_FORMATS,
-    alt: false,
+    alt: true,
     fit: 'cover',
 };
 
@@ -1378,17 +1357,6 @@ const orderOf = (document: Record<string, unknown>): number =>
 const ITEM_READERS: {
     [Type in CollectionType]: (document: Record<string, unknown>) => Items[Type];
 } = {
-    partner: (document) => {
-        const name = string(document.name, 'name', LIMITS.alt);
-
-        return {
-            key: idOf(document),
-            name,
-            logo: { ...image(document.logo, 'logo', PARTNER_LOGO), alt: name },
-            href: address(document.href, 'href', outward),
-            order: orderOf(document),
-        };
-    },
     publication: (document) => ({
         key: idOf(document),
         title: string(document.title, 'title', LIMITS.publicationTitle),
@@ -1457,8 +1425,7 @@ export const itemsOf = (
 
 /** The site's copy from the eleven documents' copies and the collections, with
  *  every contact link and the AI policy's contact runs on the contact email
- *  of the settings, the first funders the footer has room for, in their
- *  order, then by name, and the publications in their order, then by title. */
+ *  of the settings, and the publications in their order, then by title. */
 export const siteCopyOf = ({
     homePage,
     aboutPage,
@@ -1471,7 +1438,6 @@ export const siteCopyOf = ({
     libraryPage,
     navigation,
     siteSettings,
-    partner,
     publication,
 }: Copies): SiteCopy => {
     const contact = <Entry extends NavLink>(entry: Entry): Entry =>
@@ -1506,9 +1472,6 @@ export const siteCopyOf = ({
             legal: navigation.legal.map(contact),
         },
         ...siteSettings,
-        partners: [...partner]
-            .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
-            .slice(0, LIMITS.partners),
         publicationsPage,
         studio: studioPage,
         dataPage,

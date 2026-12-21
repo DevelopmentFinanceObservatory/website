@@ -7,7 +7,7 @@
 import type { Metadata } from 'next';
 
 import type { Seo } from './cms/content.ts';
-import { pageOpenGraph } from './site.ts';
+import { type Card, pageOpenGraph } from './site.ts';
 
 /**
  * The routes kept out of search results, each with everything under it:
@@ -52,14 +52,18 @@ export const dataPageRobots = (query: DataPageQuery): Metadata['robots'] =>
     query.spec === undefined && query.share === undefined ? undefined : NOINDEX;
 
 /** The metadata for /data, with the CMS's title and description
- *  (`dataPage.seo`) and the robots rule for its URL. */
-export const dataPageMetadata = (query: DataPageQuery, { title, description }: Seo): Metadata => {
+ *  (`dataPage.seo`), the site's card, and the robots rule for its URL. */
+export const dataPageMetadata = (
+    query: DataPageQuery,
+    { title, description }: Seo,
+    card: Card,
+): Metadata => {
     const robots = dataPageRobots(query);
 
     return {
         title,
         description,
-        openGraph: pageOpenGraph({ title: 'Data', description }),
+        openGraph: pageOpenGraph({ title: 'Data', description, image: card }),
         ...(robots && { robots }),
     };
 };

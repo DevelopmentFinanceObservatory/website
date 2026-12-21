@@ -16,7 +16,6 @@ export {
     isLibraryHref,
     LIMITS,
     link,
-    PARTNER_LOGO,
     path,
     PUBLICATION_COVER,
     policyListFault,

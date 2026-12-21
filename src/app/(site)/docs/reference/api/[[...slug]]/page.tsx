@@ -8,6 +8,7 @@ import DocsPageActions from '@/components/organisms/DocsShell/DocsPageActions';
 import DocsPageFooter from '@/components/organisms/DocsShell/DocsPageFooter';
 import DocsShell from '@/components/organisms/DocsShell/DocsShell';
 import { asRecord } from '@/lib/asRecord';
+import { siteCard } from '@/lib/cms/loader';
 import { docsNavTree } from '@/lib/docs/layout/navTree';
 import {
     API_REFERENCE_DESCRIPTION,
@@ -57,6 +58,7 @@ export const generateMetadata = async ({ params }: ApiPageProps): Promise<Metada
                 title: API_REFERENCE_TITLE,
                 description: API_REFERENCE_DESCRIPTION,
                 url: `${await requestOrigin()}${INDEX_URL}`,
+                image: siteCard(),
             }),
         };
     }
@@ -78,6 +80,7 @@ export const generateMetadata = async ({ params }: ApiPageProps): Promise<Metada
             title: pageTitle(page),
             description: page.data.description,
             url: `${await requestOrigin()}${page.url}`,
+            image: siteCard(),
         }),
     };
 };

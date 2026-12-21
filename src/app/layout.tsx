@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 
 import Analytics from '@/components/atoms/Analytics/Analytics';
 import PageView from '@/components/atoms/PageView/PageView';
-import { loadSiteCopy } from '@/lib/cms/loader';
+import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import { SITE_NAME, SITE_ORIGIN } from '@/lib/site';
 
 import '@fontsource/outfit/300.css';
@@ -18,8 +18,8 @@ import '@/styles/main.scss';
 
 // Link previews need absolute image URLs, so the base is the production
 // origin (lib/site.ts). Without it Next writes localhost. Pages that set no
-// openGraph of their own inherit this card, and the image is
-// app/opengraph-image.tsx. A page that sets no title or no description of
+// openGraph of their own inherit this card, which app/opengraph-image.tsx
+// serves, named here so its alternative text follows the copy. A page that sets no title or no description of
 // its own takes the one in the CMS's site settings, or these while the
 // settings hold none.
 const DEFAULT_SEO = {
@@ -35,7 +35,13 @@ export const generateMetadata = (): Metadata => {
         metadataBase: new URL(SITE_ORIGIN),
         title,
         description,
-        openGraph: { type: 'website', siteName: SITE_NAME, title: SITE_NAME, description },
+        openGraph: {
+            type: 'website',
+            siteName: SITE_NAME,
+            title: SITE_NAME,
+            description,
+            images: siteCard(),
+        },
         // X reads the Open Graph tags; this only picks its large-image layout.
         twitter: { card: 'summary_large_image' },
     };

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Suspense } from 'react';
 
 import Sources from '@/components/organisms/Sources/Sources';
-import { loadSiteCopy } from '@/lib/cms/loader';
+import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import { pageOpenGraph, SITE_NAME } from '@/lib/site';
 import { loadSources } from '@/lib/sources/graph';
 
@@ -14,7 +14,10 @@ export const generateMetadata = (): Metadata => {
     return {
         title,
         description,
-        openGraph: { ...pageOpenGraph({ title: SITE_NAME, description }), type: 'website' },
+        openGraph: {
+            ...pageOpenGraph({ title: SITE_NAME, description, image: siteCard() }),
+            type: 'website',
+        },
     };
 };
 

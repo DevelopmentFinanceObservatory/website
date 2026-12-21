@@ -41,8 +41,7 @@ export default defineConfig({
                                 .child(S.document().schemaType(type).documentId(type)),
                         ),
                         S.divider(),
-                        // The collections, which an editor adds to and deletes from.
-                        S.documentTypeListItem('partner').title('Funders'),
+                        // A collection, which an editor adds to and deletes from.
                         S.documentTypeListItem('publication').title('Publications'),
                     ]),
         }),

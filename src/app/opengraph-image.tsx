@@ -3,9 +3,10 @@ import { ImageResponse } from 'next/og';
 import { cardFonts } from '@/lib/cardFonts';
 import { loadShareImage } from '@/lib/cms/loader';
 import { REVALIDATE_SECONDS } from '@/lib/share/readBudgets';
-import { CARD_SIZE, CARD_TYPE, SITE_CARD } from '@/lib/site';
+import { CARD_SIZE, CARD_TYPE } from '@/lib/site';
 
-export const alt = SITE_CARD.alt;
+// The alternative text follows the copy, so the pages name it (`siteCard`
+// in src/lib/cms/loader.ts).
 export const size = CARD_SIZE;
 export const contentType = CARD_TYPE;
 

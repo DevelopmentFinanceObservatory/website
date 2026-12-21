@@ -22,6 +22,8 @@ import path from 'node:path';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants.js';
 import { cache } from 'react';
 
+import { type Card, SITE_CARD } from '../site.ts';
+
 import { cdnImageUrl, documentsOf, IMAGE_PATH, type SiteCopy, siteCopyOf } from './content.ts';
 import { type CmsCopy, type CmsCopyStatus, createCmsCopy } from './copy.ts';
 import { copyStatus } from './copyStatus.ts';
@@ -74,6 +76,20 @@ export const cmsCopyStatus = (): Promise<CmsCopyStatus> => copyStatus(cmsCopy())
  * and the page of one render share a single copy.
  */
 export const loadSiteCopy = cache((): SiteCopy => siteCopyOf(cmsCopy().current()));
+
+/**
+ * The card a page without an image of its own shows in a link preview
+ * (src/app/opengraph-image.tsx), with the alternative text of what it
+ * serves: the share image of the site settings, or the card it draws. While
+ * Sanity's CDN fails to serve a share image the route draws the card, under
+ * the share image's text.
+ */
+export const siteCard = (): Card => ({
+    ...SITE_CARD,
+    alt:
+        loadSiteCopy().shareImage?.alt ??
+        'Development Finance Observatory: Development Finance Data. Simplified.',
+});
 
 // How long Sanity's CDN has to answer with the whole share image.
 const SHARE_IMAGE_TIMEOUT_MS = 5_000;

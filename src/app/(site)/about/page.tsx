@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 import About from '@/components/organisms/About/About';
-import { loadSiteCopy } from '@/lib/cms/loader';
+import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import { pageOpenGraph, SITE_NAME } from '@/lib/site';
 
 // Next replaces a segment's `openGraph` whole, so pageOpenGraph restates the
@@ -12,7 +12,10 @@ export const generateMetadata = (): Metadata => {
     return {
         title,
         description,
-        openGraph: { ...pageOpenGraph({ title: SITE_NAME, description }), type: 'website' },
+        openGraph: {
+            ...pageOpenGraph({ title: SITE_NAME, description, image: siteCard() }),
+            type: 'website',
+        },
     };
 };
 

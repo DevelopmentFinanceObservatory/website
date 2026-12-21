@@ -113,7 +113,6 @@ test('every document of the copy file passes its reader', () => {
         libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
-        partner: [],
         publication: fileItemsOf('publication'),
     });
 
@@ -534,7 +533,6 @@ test('the AI policy reads headings, bullets, and bold, and writes in the contact
             'siteSettings',
             withField('siteSettings', 'contactEmail', 'press@one.org'),
         ),
-        partner: [],
         publication: [],
     });
 
@@ -733,7 +731,6 @@ test('a contact link writes to the contact email of the settings', () => {
             'siteSettings',
             withField('siteSettings', 'contactEmail', 'press@one.org'),
         ),
-        partner: [],
         publication: [],
     });
 
@@ -778,68 +775,6 @@ test('an address leads to the Library whatever its query, fragment or host spell
         ['https://example.org/library', false],
     ] as const) {
         assert.equal(isLibraryHref(href), library, href);
-    }
-});
-
-const LOGO = {
-    _type: 'image',
-    asset: {
-        _type: 'reference',
-        _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-960x240-png',
-    },
-};
-
-const funder = (fields: Record<string, unknown> = {}) => ({
-    _id: 'partner-a',
-    _type: 'partner',
-    name: 'A Foundation',
-    logo: LOGO,
-    href: 'https://a.example.org/',
-    order: 1,
-    ...fields,
-});
-
-test('a funder reads with its logo whole, named by the funder', () => {
-    assert.deepEqual(readItem('partner', funder({ name: ' A Foundation ' })), {
-        ok: true,
-        copy: {
-            key: 'partner-a',
-            name: 'A Foundation',
-            logo: {
-                src: '/cms-images/f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-960x240.png?rect=0,0,960,240&w=480',
-                width: 480,
-                height: 120,
-                alt: 'A Foundation',
-            },
-            href: 'https://a.example.org/',
-            order: 1,
-        },
-    });
-});
-
-test('a funder without a name, a logo it can show, an outside address, or an order is refused', () => {
-    const cases: [Record<string, unknown>, Refusal][] = [
-        [{ name: undefined }, { field: 'name', reason: 'missing' }],
-        [{ name: 'x'.repeat(LIMITS.alt + 1) }, { field: 'name', reason: 'too-long' }],
-        [{ logo: undefined }, { field: 'logo', reason: 'missing' }],
-        [
-            {
-                logo: {
-                    asset: { _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-960x240-jpg' },
-                },
-            },
-            { field: 'logo.asset', reason: 'not-allowed' },
-        ],
-        [{ href: 'http://a.example.org/' }, { field: 'href', reason: 'not-allowed' }],
-        [{ href: undefined }, { field: 'href', reason: 'missing' }],
-        [{ order: undefined }, { field: 'order', reason: 'missing' }],
-        [{ order: '1' }, { field: 'order', reason: 'malformed' }],
-    ];
-
-    for (const [fields, refusal] of cases) {
-        const read = readItem('partner', funder(fields));
-
-        assert.deepEqual(read.ok ? null : read.refusal, refusal, JSON.stringify(fields));
     }
 });
 
@@ -921,14 +856,7 @@ test('a publication without a title, authors, a real day, a summary, a cover it 
     }
 });
 
-test('the funders and the publications show in their order, then by name or title', () => {
-    const read = (fields: Record<string, unknown>) => {
-        const item = readItem('partner', funder(fields));
-
-        assert.ok(item.ok);
-
-        return item.copy;
-    };
+test('the publications show in their order, then by title', () => {
     const readPublication = (fields: Record<string, unknown>) => {
         const item = readItem('publication', publication(fields));
 
@@ -948,11 +876,6 @@ test('the funders and the publications show in their order, then by name or titl
         libraryPage: copyOf('libraryPage', documentOf(documents, 'libraryPage')),
         navigation: copyOf('navigation', documentOf(documents, 'navigation')),
         siteSettings: copyOf('siteSettings', documentOf(documents, 'siteSettings')),
-        partner: [
-            read({ _id: 'c', name: 'C', order: 2 }),
-            read({ _id: 'b', name: 'B', order: 1 }),
-            read({ _id: 'a', name: 'A', order: 1 }),
-        ],
         publication: [
             readPublication({ _id: 'c', title: 'C', order: 2 }),
             readPublication({ _id: 'b', title: 'B', order: 1 }),
@@ -961,39 +884,43 @@ test('the funders and the publications show in their order, then by name or titl
     });
 
     assert.deepEqual(
-        copy.partners.map(({ key }) => key),
-        ['a', 'b', 'c'],
-    );
-    assert.deepEqual(
         copy.publications.map(({ key }) => key),
         ['a', 'b', 'c'],
     );
 });
 
-test('the settings hold an optional share image, cut to the link preview', () => {
+test('the settings hold an optional share image, cut to the link preview and described', () => {
+    const shareImage = {
+        _type: 'image',
+        asset: { _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-2400x1260-jpg' },
+        alt: ' People at a market ',
+    };
+
     assert.equal(copyOf('siteSettings', documentOf(documents, 'siteSettings')).shareImage, null);
     assert.deepEqual(
-        copyOf(
-            'siteSettings',
-            withField('siteSettings', 'shareImage', {
-                _type: 'image',
-                asset: { _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-2400x1260-jpg' },
-            }),
-        ).shareImage,
+        copyOf('siteSettings', withField('siteSettings', 'shareImage', shareImage)).shareImage,
         {
             src: '/cms-images/f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-2400x1260.jpg?rect=0,0,2400,1260&w=1200',
             width: 1200,
             height: 630,
-            alt: '',
+            alt: 'People at a market',
         },
     );
     assert.deepEqual(
         refusalOf(
             'siteSettings',
             withField('siteSettings', 'shareImage', {
+                ...shareImage,
                 asset: { _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-800x420-jpg' },
             }),
         ),
         { field: 'shareImage.asset', reason: 'too-small' },
+    );
+    assert.deepEqual(
+        refusalOf(
+            'siteSettings',
+            withField('siteSettings', 'shareImage', { ...shareImage, alt: ' ' }),
+        ),
+        { field: 'shareImage.alt', reason: 'missing' },
     );
 });

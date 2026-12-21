@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import CmsText from '@/components/atoms/CmsText/CmsText';
 import Policy from '@/components/organisms/Policy/Policy';
 import type { PolicyBlock } from '@/lib/cms/content';
-import { loadSiteCopy } from '@/lib/cms/loader';
+import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import { pageOpenGraph, SITE_NAME } from '@/lib/site';
 
 // Next replaces a segment's `openGraph` whole, so pageOpenGraph restates the
@@ -14,7 +14,10 @@ export const generateMetadata = (): Metadata => {
     return {
         title,
         description,
-        openGraph: { ...pageOpenGraph({ title: SITE_NAME, description }), type: 'website' },
+        openGraph: {
+            ...pageOpenGraph({ title: SITE_NAME, description, image: siteCard() }),
+            type: 'website',
+        },
     };
 };
 

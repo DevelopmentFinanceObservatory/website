@@ -45,23 +45,16 @@ test('no snapshot without a setting, a good answer, and every document passing',
     await assert.rejects(snapshotOf(SANITY, answering(200, { result: SINGLETONS })));
 });
 
-test('a snapshot holds every funder that passes, and leaves out and logs a refused one', async () => {
-    const funder = (fields: Record<string, unknown> = {}) => ({
-        _id: 'partner-a',
-        _type: 'partner',
-        name: 'A',
-        logo: {
-            _type: 'image',
-            asset: { _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-960x240-png' },
-        },
-        href: 'https://a.example.org/',
-        order: 1,
+test('a snapshot holds every publication that passes, and leaves out and logs a refused one', async () => {
+    const publication = (fields: Record<string, unknown> = {}) => ({
+        ...ITEMS[0],
+        _id: 'publication-c',
         ...fields,
     });
 
     assert.deepEqual(
-        documentsOf(await snapshotOf(SANITY, answering(200, { result: [...FILE, funder()] }))),
-        [...SINGLETONS, funder(), ...ITEMS],
+        documentsOf(await snapshotOf(SANITY, answering(200, { result: [...FILE, publication()] }))),
+        [...FILE, publication()],
     );
     const warned: string[] = [];
 
@@ -69,11 +62,13 @@ test('a snapshot holds every funder that passes, and leaves out and logs a refus
         documentsOf(
             await snapshotOf(
                 SANITY,
-                answering(200, { result: [...FILE, funder({ name: '' })] }),
+                answering(200, { result: [...FILE, publication({ title: '' })] }),
                 (line) => warned.push(line),
             ),
         ),
         FILE,
     );
-    assert.deepEqual(warned, ['cms: partner partner-a is refused at name (missing), left out']);
+    assert.deepEqual(warned, [
+        'cms: publication publication-c is refused at title (missing), left out',
+    ]);
 });

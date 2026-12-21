@@ -102,13 +102,16 @@ test('/data says noindex in its headers exactly where its metadata does', () => 
 });
 
 test('a page that names itself keeps the site name and shows the site card', () => {
-    assert.deepEqual(pageOpenGraph({ title: 'About', description: 'Who we are.' }), {
-        type: 'article',
-        siteName: SITE_NAME,
-        title: 'About',
-        description: 'Who we are.',
-        images: SITE_CARD,
-    });
+    assert.deepEqual(
+        pageOpenGraph({ title: 'About', description: 'Who we are.', image: SITE_CARD }),
+        {
+            type: 'article',
+            siteName: SITE_NAME,
+            title: 'About',
+            description: 'Who we are.',
+            images: SITE_CARD,
+        },
+    );
     assert.equal('images' in pageOpenGraph({ title: 'A', description: 'B', image: null }), false);
 });
 
@@ -149,7 +152,7 @@ test('version links and search shares are unlisted, and every other render is li
 test('every render of /data is the Data page, robots-marked per URL', () => {
     const unlisted = { index: false, follow: false };
     const seo = { title: 'Data page', description: 'Find data.' };
-    const data = dataPageMetadata({}, seo);
+    const data = dataPageMetadata({}, seo, SITE_CARD);
 
     assert.equal(data.title, 'Data page');
     assert.equal(data.description, 'Find data.');
@@ -158,7 +161,7 @@ test('every render of /data is the Data page, robots-marked per URL', () => {
     assert.equal(data.robots, undefined);
 
     for (const query of [{ share: 'bbbbbbbb' }, { spec: 'x', share: 'bbbbbbbb' }]) {
-        assert.deepEqual(dataPageMetadata(query, seo), { ...data, robots: unlisted });
+        assert.deepEqual(dataPageMetadata(query, seo, SITE_CARD), { ...data, robots: unlisted });
     }
 });
 

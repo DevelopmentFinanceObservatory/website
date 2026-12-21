@@ -8,10 +8,9 @@
  * src/lib/cms/content.ts), so the file holds a copy the site shows. It holds
  * no image, since an image's asset lives in its own dataset and a site
  * without a project serves none, so it leaves out each image field, and the
- * reader then checks the document without them. The items of each
- * collection follow, by id, each that passes its reader (`readItem`)
- * without its images: the publications, and none of the funders, whose
- * logo is required. The file is also the seed of an empty dataset, and
+ * reader then checks the document without them. The publications follow,
+ * by id, each that passes its reader (`readItem`) without its cover. The
+ * file is also the seed of an empty dataset, and
  * `--missing` leaves a document that already exists untouched:
  *
  *   (cd cms && pnpm exec sanity dataset import ../src/lib/cms/test/fixtures/copy.ndjson --dataset <dataset> --missing)

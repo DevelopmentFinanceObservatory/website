@@ -6,7 +6,6 @@ import { libraryPage } from './libraryPage';
 import { hero } from './modules/hero';
 import { seo } from './modules/seo';
 import { navigation } from './navigation';
-import { partner } from './partner';
 import { publication } from './publication';
 import { roadmapPage } from './roadmapPage';
 import { siteSettings } from './siteSettings';
@@ -26,7 +25,6 @@ export const schemaTypes = [
     libraryPage,
     navigation,
     siteSettings,
-    partner,
     publication,
     hero,
     seo,

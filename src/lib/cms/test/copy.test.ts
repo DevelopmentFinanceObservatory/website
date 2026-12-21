@@ -488,44 +488,42 @@ test('a read that puts no document live leaves the source as the copy started', 
     );
 });
 
-/** A funder's document at revision `rev`. */
-const funder = (id: string, rev: string, fields: Record<string, unknown> = {}): Doc => ({
+/** A publication's document at revision `rev`, titled by its id. */
+const publication = (id: string, rev: string, fields: Record<string, unknown> = {}): Doc => ({
+    ...(FILE as Doc[]).find(({ _type }) => _type === 'publication'),
     _id: id,
-    _type: 'partner',
     _rev: rev,
-    name: id,
-    logo: {
-        _type: 'image',
-        asset: { _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-960x240-png' },
-    },
-    href: 'https://funder.example.org/',
-    order: 1,
+    title: id,
     ...fields,
 });
 
-test('the funders come and go with the answer, each refused on its own', async () => {
-    let documents: Doc[] = [...published('r1', 'Headline'), funder('a', 'a1'), funder('b', 'b1')];
+/** The copy file's pages at revision `rev`, without its publications. */
+const pages = (rev: string): Doc[] =>
+    published(rev, 'Headline').filter(({ _type }) => _type !== 'publication');
+
+test('the publications come and go with the answer, each refused on its own', async () => {
+    let documents: Doc[] = [...pages('r1'), publication('a', 'a1'), publication('b', 'b1')];
     const { copy, tick, lines } = setup(async () => answer(documents));
-    const funders = () =>
+    const publications = () =>
         copy
             .current()
-            .partner.map(({ key, name }) => `${key}:${name}`)
+            .publication.map(({ key, title }) => `${key}:${title}`)
             .sort();
 
     await copy.read();
-    assert.deepEqual(funders(), ['a:a', 'b:b']);
+    assert.deepEqual(publications(), ['a:a', 'b:b']);
 
     // `a` is refused and keeps its last version, the new `c` is refused and
     // stays off, and `b`, deleted, leaves.
     documents = [
-        ...published('r1', 'Headline'),
-        funder('a', 'a2', { name: 'A edited', href: 'http://funder.example.org/' }),
-        funder('c', 'c1', { order: undefined }),
+        ...pages('r1'),
+        publication('a', 'a2', { title: 'A edited', href: 'http://data.one.org/' }),
+        publication('c', 'c1', { order: undefined }),
     ];
     tick(READ_INTERVAL_MS);
     await copy.read();
 
-    assert.deepEqual(funders(), ['a:a']);
+    assert.deepEqual(publications(), ['a:a']);
     assert.deepEqual(
         copy.status().refused.map(({ document, rev, field }) => [document, rev, field]),
         [
@@ -547,27 +545,28 @@ test('the funders come and go with the answer, each refused on its own', async (
         ['b'],
     );
 
-    documents = [...published('r1', 'Headline'), funder('a', 'a3', { name: 'A fixed' })];
+    documents = [...pages('r1'), publication('a', 'a3', { title: 'A fixed' })];
     tick(READ_INTERVAL_MS);
     await copy.read();
-    assert.deepEqual(funders(), ['a:A fixed']);
+    assert.deepEqual(publications(), ['a:A fixed']);
     assert.deepEqual(copy.status().refused, []);
 });
 
-test('the copy starts with the funders it is given, and a refused one stops it', () => {
+test('the copy starts with the publications it is given, and a refused one stops it', () => {
     const start = (documents: unknown[]) =>
         createCmsCopy({ documents, startedFrom: 'file', sanity: null });
 
     assert.deepEqual(
-        start([...FILE, funder('a', 'a1')])
+        start([...FILE, publication('a', 'a1')])
             .current()
-            .partner.map(({ key }) => key),
-        ['a'],
+            .publication.map(({ key }) => key)
+            .sort(),
+        ['a', 'publication-great-reversal', 'publication-priced-out'],
     );
     assert.throws(
-        () => start([...FILE, funder('a', 'a1', { logo: undefined })]),
+        () => start([...FILE, publication('a', 'a1', { href: undefined })]),
         (error: Error) => {
-            assert.deepEqual(error.cause, { document: 'a', field: 'logo', reason: 'missing' });
+            assert.deepEqual(error.cause, { document: 'a', field: 'href', reason: 'missing' });
 
             return true;
         },
