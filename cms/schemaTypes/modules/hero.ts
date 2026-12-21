@@ -9,6 +9,7 @@ import {
     target,
     websiteNotLibrary,
 } from '../limits';
+import { HeroTargetInput } from '../pageInput';
 
 /** The hero rule of the page document a field sits in (HERO_PAGES). */
 const ruleOf = (document: { _type?: unknown } | undefined) =>
@@ -119,24 +120,24 @@ export const hero = defineType({
         defineField({
             name: 'scrollLabel',
             title: 'Button label',
-            description: 'The button scrolls to the first section of the page.',
+            description: 'The words on the button under the headline.',
             type: 'string',
             validation: (rule) => rule.required().max(LIMITS.label).custom(filled),
         }),
         defineField({
             name: 'scrollHref',
             title: 'Button target',
-            description: '#content scrolls to the first section, and /data is a page of the site.',
+            description: 'The first section of this page, or another page of the site.',
             type: 'string',
+            components: { input: HeroTargetInput },
             validation: (rule) =>
-                rule.required().custom((href, context) => {
-                    const anchors = ruleOf(context.document)?.anchors ?? [];
-                    const page = anchors.length > 0 ? `${anchors.join(' or ')}, or ` : '';
-
-                    return target(href, anchors) !== null
-                        ? true
-                        : `Write ${page}a path such as /data with no #. The Library and other websites are not targets.`;
-                }),
+                rule
+                    .required()
+                    .custom((href, context) =>
+                        target(href, ruleOf(context.document)?.anchors ?? []) !== null
+                            ? true
+                            : 'Pick a target from the list.',
+                    ),
         }),
         defineField({
             name: 'credit',

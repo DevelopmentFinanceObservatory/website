@@ -6,7 +6,7 @@
  */
 import type { Metadata } from 'next';
 
-import type { Seo } from './cms/content.ts';
+import type { Seo, StudioCopy } from './cms/content.ts';
 import { type Card, pageOpenGraph } from './site.ts';
 
 /**
@@ -52,7 +52,7 @@ export const dataPageRobots = (query: DataPageQuery): Metadata['robots'] =>
     query.spec === undefined && query.share === undefined ? undefined : NOINDEX;
 
 /** The metadata for /data, with the CMS's title and description
- *  (`dataPage.seo`), the site's card, and the robots rule for its URL. */
+ *  (`dataPage.seo`), the page's card, and the robots rule for its URL. */
 export const dataPageMetadata = (
     query: DataPageQuery,
     { title, description }: Seo,
@@ -91,3 +91,19 @@ export const dataPageQuery = (params: URLSearchParams): DataPageQuery => {
  */
 export const dataPageNoindex = (params: URLSearchParams): boolean =>
     dataPageRobots(dataPageQuery(params)) !== undefined;
+
+/** The metadata of /studio and a conversation opened in it, which search
+ *  engines leave out. A link to either shows the landing's tab title and,
+ *  as the Studio has no description of its own, its introduction. */
+export const studioMetadata = (
+    { tabTitle, lead }: Pick<StudioCopy, 'tabTitle' | 'lead'>,
+    card: Card,
+): Metadata => ({
+    title: tabTitle,
+    description: lead,
+    openGraph: {
+        ...pageOpenGraph({ title: tabTitle, description: lead, image: card }),
+        type: 'website',
+    },
+    robots: { index: false, follow: false },
+});

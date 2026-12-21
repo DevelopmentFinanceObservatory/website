@@ -71,23 +71,62 @@ export const startCmsCopy = (timeoutMs: number): Promise<void> => cmsCopy().read
 export const cmsCopyStatus = (): Promise<CmsCopyStatus> => copyStatus(cmsCopy());
 
 /**
+ * Ends a production server that has no copy to start from. Next answers
+ * every request with 500 after register() throws, so the server exits, and
+ * the revision fails to start. It sits here, outside src/instrumentation.ts,
+ * whose edge build flags a call to process.exit.
+ */
+export const exitWithoutCopy = (error: unknown): never => {
+    console.error(error);
+
+    return process.exit(1);
+};
+
+/**
  * The site's copy as this process holds it. It throws when the file it
  * starts from is missing or refused. `cache` makes the header, the footer
  * and the page of one render share a single copy.
  */
 export const loadSiteCopy = cache((): SiteCopy => siteCopyOf(cmsCopy().current()));
 
-/**
- * The card a page without an image of its own shows in a link preview
- * (src/app/opengraph-image.tsx), with the alternative text of what it
- * serves: the share image of the site settings, or the card it draws. While
- * Sanity's CDN fails to serve a share image the route draws the card, under
- * the share image's text.
- */
-export const siteCard = (): Card => {
-    const { shareImage, home } = loadSiteCopy();
+// The headline each page's card shows (shareCard.tsx): the hero of Home and
+// About, and the heading of each other page whose copy the CMS holds.
+const headlines = (copy: SiteCopy) => ({
+    home: copy.home.hero.lines,
+    about: copy.about.hero.lines,
+    publications: [copy.publicationsPage.title],
+    'ai-policy': [copy.aiPolicy.title],
+    data: [copy.dataPage.title],
+    sources: [copy.sourcesPage.title],
+    roadmap: [copy.roadmapPage.title],
+    library: [copy.library.title],
+    studio: [copy.studio.title],
+});
 
-    return { ...SITE_CARD, alt: shareImage?.alt ?? `${SITE_NAME}: ${home.hero.lines.join(' ')}` };
+/** A page whose link preview shows a card under its own headline. */
+export type CardPage = keyof ReturnType<typeof headlines>;
+
+/** The headline of the card src/app/page-card/[page] draws for `page`, or
+ *  null for a name that is not a CardPage. */
+export const cardHeadline = (page: string): readonly string[] | null =>
+    Object.entries(headlines(loadSiteCopy())).find(([name]) => name === page)?.[1] ?? null;
+
+/**
+ * The card a page shows in a link preview, with the alternative text of
+ * what it serves: the share image of the site settings, or the card drawn
+ * under the headline of `page`. While Sanity's CDN fails to serve a share
+ * image the route draws the card, under the share image's text.
+ */
+export const siteCard = (page: CardPage = 'home'): Card => {
+    const copy = loadSiteCopy();
+
+    return {
+        ...SITE_CARD,
+        // The home page's card is the site's (src/app/opengraph-image.tsx),
+        // which every page that names no card of its own shows.
+        url: page === 'home' ? SITE_CARD.url : `/page-card/${page}`,
+        alt: copy.shareImage?.alt ?? `${SITE_NAME}: ${headlines(copy)[page].join(' ')}`,
+    };
 };
 
 // How long Sanity's CDN has to answer with the whole share image.
@@ -98,7 +137,7 @@ const SHARE_IMAGE_TIMEOUT_MS = 5_000;
  * preview's size, or null without one, without a project, or when the CDN
  * does not answer with a PNG in time. A link preview is fetched by the
  * service that shows it, not by a visitor's browser, so the server asks
- * Sanity's CDN itself, for src/app/opengraph-image.tsx.
+ * Sanity's CDN itself, for shareCard.tsx.
  */
 export const loadShareImage = async (): Promise<ArrayBuffer | null> => {
     const image = cmsCopy().current().siteSettings.shareImage;

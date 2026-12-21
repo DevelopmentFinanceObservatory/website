@@ -15,7 +15,7 @@ export const generateMetadata = (): Metadata => {
         title,
         description,
         openGraph: {
-            ...pageOpenGraph({ title: SITE_NAME, description, image: siteCard() }),
+            ...pageOpenGraph({ title: SITE_NAME, description, image: siteCard('sources') }),
             type: 'website',
         },
     };

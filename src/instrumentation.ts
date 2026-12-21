@@ -67,7 +67,7 @@ export async function register(): Promise<void> {
         console.warn(error instanceof Error ? error.message : String(error));
     }
 
-    const { startCmsCopy } = await import('./lib/cms/loader');
+    const { exitWithoutCopy, startCmsCopy } = await import('./lib/cms/loader');
     let cmsRead: Promise<void> | undefined;
 
     try {
@@ -82,12 +82,10 @@ export async function register(): Promise<void> {
         cmsRead = startCmsCopy(DOCS_LOAD_WAIT_MS);
     } catch (error) {
         // Without a copy to start from (the snapshot pnpm build writes, or
-        // CMS_COPY_FILE) every page fails. Next answers every request with
-        // 500 after register() throws, so a production server exits, and
-        // the revision fails to start. In dev each page shows the same error.
+        // CMS_COPY_FILE) every page fails, so a production server exits. In
+        // dev each page shows the same error.
         if (process.env.NODE_ENV === 'production') {
-            console.error(error);
-            process.exit(1);
+            exitWithoutCopy(error);
         }
 
         console.warn(error instanceof Error ? error.message : String(error));

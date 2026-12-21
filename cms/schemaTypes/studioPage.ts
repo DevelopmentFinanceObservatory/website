@@ -14,7 +14,7 @@ export const studioPage = defineType({
             name: 'tabTitle',
             title: 'Tab title',
             description:
-                "The title of /studio and of a conversation opened in it, in the browser's tab and history. A shared or embedded canvas takes its own title. Search engines leave the Studio out, so it has no description.",
+                "The title of /studio and of a conversation opened in it, in the browser's tab and history and in a link's preview. A shared or embedded canvas takes its own title.",
             type: 'string',
             validation: (rule) => rule.required().max(LIMITS.seoTitle).custom(filled),
         }),
@@ -34,6 +34,8 @@ export const studioPage = defineType({
         defineField({
             name: 'lead',
             title: 'Introduction',
+            description:
+                'Shown under the heading, and in the preview of a link to /studio, since search engines leave the Studio out and it has no description of its own.',
             type: 'text',
             rows: 3,
             validation: (rule) => rule.required().max(LIMITS.studioLead).custom(filled),

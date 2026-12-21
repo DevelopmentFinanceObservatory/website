@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { SITE_ORIGIN } from '../../site.ts';
@@ -17,6 +17,7 @@ import {
     readDocument,
     readItem,
     type Refusal,
+    SITE_PAGES,
     sitePathOf,
     siteCopyOf,
 } from '../content.ts';
@@ -389,13 +390,10 @@ const REFUSALS: [DocumentId, string, unknown, string, Refusal['reason']][] = [
     ],
     // The Library shows in a group alone, where the footer gates it.
     ['navigation', 'headerButtons[0].href', '/library', 'headerButtons[0].href', 'not-allowed'],
-    [
-        'navigation',
-        'legalLinks[1].href',
-        '/library?type=chart',
-        'legalLinks[1].href',
-        'not-allowed',
-    ],
+    ['navigation', 'legalLinks[1].href', '/library', 'legalLinks[1].href', 'not-allowed'],
+    // A page link names a page of SITE_PAGES as the Studio lists it.
+    ['navigation', 'headerButtons[0].href', '/nowhere', 'headerButtons[0].href', 'not-allowed'],
+    ['navigation', 'headerButtons[0].href', '/data?x=1', 'headerButtons[0].href', 'not-allowed'],
 
     ['siteSettings', 'attribution', [], 'attribution', 'missing'],
     ['siteSettings', 'attribution', 'text', 'attribution', 'malformed'],
@@ -625,8 +623,8 @@ test('the AI policy reads headings, bullets, and bold, and writes in the contact
     ]);
 });
 
-test('the hero button leads to an anchor its page holds or a path, and nothing else', () => {
-    for (const kept of ['#content', '/data', '/data/sources?x=a%20b']) {
+test('the hero button leads to an anchor its page holds or a page of the site, and nothing else', () => {
+    for (const kept of ['#content', '/data', '/']) {
         assert.equal(
             copyOf('homePage', withField('homePage', 'hero.scrollHref', kept)).hero.scrollHref,
             kept,
@@ -641,13 +639,14 @@ test('the hero button leads to an anchor its page holds or a path, and nothing e
         '#top',
         '/#top',
         '/data?x=1#top',
+        // Only the pages of SITE_PAGES, as the Studio lists them.
+        '/data/sources?x=a%20b',
+        '/data/',
+        '/nowhere',
         '//evil.example',
-        '/a b',
+        '/library',
         // A browser asks for /library, which the hero button may not lead to.
         '/data/../library',
-        '/data/%2e%2e/library',
-        '/./library',
-        '/%6cibrary',
         // Another website opens in a new tab, under a downward arrow.
         'https://data.one.org/report',
         'javascript:alert(1)',
@@ -772,10 +771,23 @@ test('a docs group has no links of its own, and a group may link to the Library'
 
     const library = copyOf(
         'navigation',
-        withField('navigation', 'groups[0].links[3].href', '/library?type=chart'),
+        withField('navigation', 'groups[0].links[3].href', ' /library '),
     );
 
-    assert.equal(library.groups[0]?.links[3]?.href, '/library?type=chart');
+    assert.equal(library.groups[0]?.links[3]?.href, '/library');
+});
+
+test('each page an editor may link to is a route of the site', () => {
+    const app = new URL('../../../app/', import.meta.url);
+
+    for (const { path } of SITE_PAGES) {
+        const routes = [`.${path}/page.tsx`, `./(site)${path}/page.tsx`];
+
+        assert.ok(
+            routes.some((route) => existsSync(new URL(route, app))),
+            path,
+        );
+    }
 });
 
 test('a contact link writes to the contact email of the settings', () => {

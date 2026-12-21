@@ -32,7 +32,7 @@ export const generateMetadata = async ({ searchParams }: RoadmapPageProps): Prom
             ...pageOpenGraph({
                 title: SITE_NAME,
                 description: seo.description,
-                image: siteCard(),
+                image: siteCard('roadmap'),
             }),
             type: 'website',
         },
@@ -60,7 +60,7 @@ export const generateMetadata = async ({ searchParams }: RoadmapPageProps): Prom
             canonical: releaseHref(found.track.id, found.entry.id),
             types,
         },
-        openGraph: pageOpenGraph({ title, description, image: siteCard() }),
+        openGraph: pageOpenGraph({ title, description, image: siteCard('roadmap') }),
     };
 };
 

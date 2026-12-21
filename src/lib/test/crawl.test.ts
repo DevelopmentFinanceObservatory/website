@@ -17,6 +17,7 @@ import {
     dataPageRobots,
     NOINDEX_ROUTES,
     noindexHeaders,
+    studioMetadata,
 } from '../crawl.ts';
 import { pageOpenGraph, SITE_CARD, SITE_NAME } from '../site.ts';
 import { sitemapPaths } from '../sitemap.ts';
@@ -163,6 +164,16 @@ test('every render of /data is the Data page, robots-marked per URL', () => {
     for (const query of [{ share: 'bbbbbbbb' }, { spec: 'x', share: 'bbbbbbbb' }]) {
         assert.deepEqual(dataPageMetadata(query, seo, SITE_CARD), { ...data, robots: unlisted });
     }
+});
+
+test('a link to the Studio previews its tab title and introduction, and stays out of search', () => {
+    const studio = studioMetadata({ tabTitle: 'DFO Studio', lead: 'Ask the data.' }, SITE_CARD);
+
+    assert.equal(studio.title, 'DFO Studio');
+    assert.equal(studio.description, 'Ask the data.');
+    assert.equal(studio.openGraph?.title, 'DFO Studio');
+    assert.equal(studio.openGraph?.description, 'Ask the data.');
+    assert.deepEqual(studio.robots, { index: false, follow: false });
 });
 
 test('the sitemap lists docs, About and source pages', () => {

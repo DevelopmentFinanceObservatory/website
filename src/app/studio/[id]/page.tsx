@@ -3,14 +3,13 @@ import { cookies } from 'next/headers';
 
 import Studio from '@/components/organisms/Studio/Studio';
 import { getSession } from '@/lib/auth/session';
-import { loadSiteCopy } from '@/lib/cms/loader';
+import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
+import { studioMetadata } from '@/lib/crawl';
 import { pickExamples } from '@/lib/studio/examples';
 import { pageVariant, promptEnabled, VARIANT_COOKIE } from '@/lib/studio/variant';
 
-export const generateMetadata = (): Metadata => ({
-    title: loadSiteCopy().studio.tabTitle,
-    robots: { index: false, follow: false },
-});
+export const generateMetadata = (): Metadata =>
+    studioMetadata(loadSiteCopy().studio, siteCard('studio'));
 
 // A conversation's own URL — the Studio opens straight on it (a refresh, a
 // link, a fresh fork). A guest has nothing saved, so lands on the landing.

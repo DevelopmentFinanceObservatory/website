@@ -24,13 +24,13 @@ export type HeroCopy = {
      *  shows them (HERO_PAGES). */
     description?: string;
     scrollLabel: string;
-    /** Where the button leads: an anchor of the page or a path of the site. */
+    /** Where the button leads: an anchor of the page or a page of the site. */
     scrollHref: string;
     credit?: { label: string; href: string };
 };
 
-/** A link of the menus. `href` is a path of the site, an https address, or a
- *  mailto address. `key` is the entry's Sanity `_key`. */
+/** A link of the menus. `href` is the path of a page of the site
+ *  (SITE_PAGES), an https address, or a mailto address. `key` is the entry's Sanity `_key`. */
 export type NavLink = { key: string; label: string; href: string };
 
 /**
@@ -524,10 +524,9 @@ export const heroRuleOf = (type: string): HeroRule | null =>
     Object.hasOwn(HERO_PAGES, type) ? HERO_PAGES[type as keyof typeof HERO_PAGES] : null;
 
 /** Where a hero's button may lead: one of its page's anchors, since a button
- *  to an anchor the page does not hold does nothing, or a path of the site
- *  without a fragment, other than the Library. The button draws a downward
- *  arrow, which does not fit a link that opens another website in a new
- *  tab. */
+ *  to an anchor the page does not hold does nothing, or a page of the site
+ *  other than the Library. The button draws a downward arrow, which does
+ *  not fit a link that opens another website in a new tab. */
 export const target = (value: unknown, anchors: readonly string[]): string | null => {
     const written = typeof value === 'string' ? value.trim() : '';
 
@@ -535,28 +534,33 @@ export const target = (value: unknown, anchors: readonly string[]): string | nul
         return anchors.includes(written) ? written : null;
     }
 
-    const read = path(written);
+    const page = sitePage(written);
 
-    return read && !read.includes('#') && !isLibraryHref(read) ? read : null;
+    return page && !isLibraryHref(page) ? page : null;
 };
 
-/** A path of the site as written, or null: one leading slash, then no
- *  space, quote, angle bracket or backslash. `//host` is another site. A
- *  browser resolves a `.` or `..` segment before it asks, and the server
- *  decodes `%6c` to `l` before it matches a route, so a path that holds
- *  either names another page, and the checks on a path would miss it. */
-export const path = (value: unknown): string | null => {
+/** The pages of the site an editor's link may lead to, in the order the
+ *  Studio lists them. A page for one item, such as a source or an artifact,
+ *  is reached from its list, and a path the site serves no page at leads to
+ *  the 404 page. Each path names a route under src/app. */
+export const SITE_PAGES = [
+    { path: '/', title: 'Home' },
+    { path: '/about', title: 'About' },
+    { path: '/about/publications', title: 'Publications' },
+    { path: '/ai-policy', title: 'AI policy' },
+    { path: '/data', title: 'Data' },
+    { path: '/data/sources', title: 'Sources' },
+    { path: '/data/roadmap', title: 'Roadmap' },
+    { path: '/library', title: 'Library' },
+    { path: '/studio', title: 'Studio' },
+    { path: '/docs', title: 'Docs' },
+] as const;
+
+/** The path of a page of SITE_PAGES as written, or null. */
+export const sitePage = (value: unknown): string | null => {
     const written = typeof value === 'string' ? value.trim() : '';
 
-    if (written.length > LIMITS.href || !/^\/(?!\/)[^\s<>"\\]*$/.test(written)) {
-        return null;
-    }
-
-    const pathname = written.split(/[?#]/)[0] ?? '';
-
-    return !pathname.includes('%') && new URL(written, 'https://site.invalid').pathname === pathname
-        ? written
-        : null;
+    return SITE_PAGES.some((page) => page.path === written) ? written : null;
 };
 
 /** A plain address with one `@` and a dotted host, or null. The characters
@@ -1217,7 +1221,7 @@ const navLink = (
             : item.kind === 'url'
               ? address(item.href, `${field}.href`, link)
               : item.kind === 'page'
-                ? address(item.href, `${field}.href`, path)
+                ? address(item.href, `${field}.href`, sitePage)
                 : refuse(`${field}.kind`, absent(item.kind) ? 'missing' : 'malformed');
 
     if (!inGroup && isLibraryHref(href)) {

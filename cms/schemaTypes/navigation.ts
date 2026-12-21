@@ -1,6 +1,7 @@
 import { defineArrayMember, defineField, defineType } from 'sanity';
 
-import { filled, isLibraryHref, LIMITS, path, website } from './limits';
+import { filled, isLibraryHref, LIMITS, sitePage, website } from './limits';
+import { linkAddressInput } from './pageInput';
 
 type LinkValue = { kind?: string; href?: string; label?: string; header?: boolean };
 type GroupValue = { header?: boolean; docs?: boolean; links?: LinkValue[] };
@@ -26,8 +27,8 @@ const address = (
         if (valid !== true) {
             return valid;
         }
-    } else if (path(href) === null) {
-        return 'Write a path of the site, such as /data/sources.';
+    } else if (sitePage(href) === null) {
+        return 'Pick a page of the site from the list.';
     }
 
     return inGroup || !isLibraryHref(href.trim())
@@ -62,8 +63,9 @@ const linkFields = (inGroup: boolean, maxLabel: number) => [
         name: 'href',
         title: 'Address',
         description:
-            'A path such as /data/sources for a page of the site, or a full https:// address.',
+            'A page of the site, picked from the list, or the full https:// address of another website.',
         type: 'string',
+        components: { input: linkAddressInput(inGroup) },
         hidden: ({ parent }) => (parent as LinkValue | undefined)?.kind === 'contact',
         validation: (rule) =>
             rule.custom((href, context) =>

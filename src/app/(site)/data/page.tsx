@@ -17,7 +17,7 @@ type DataPageProps = { searchParams: Promise<Record<string, string | string[] | 
 
 // Version links and search shares are unlisted (dataPageMetadata).
 export const generateMetadata = async ({ searchParams }: DataPageProps): Promise<Metadata> =>
-    dataPageMetadata(await searchParams, loadSiteCopy().dataPage.seo, siteCard());
+    dataPageMetadata(await searchParams, loadSiteCopy().dataPage.seo, siteCard('data'));
 
 // The catalogue comes from the server, so the stat tiles and the starting
 // point render with no search call. DataSearch has no Suspense

@@ -27,7 +27,7 @@ export const generateMetadata = async (): Promise<Metadata> => {
         title,
         description,
         alternates: { canonical: '/library' },
-        openGraph: pageOpenGraph({ title: 'Library', description, image: siteCard() }),
+        openGraph: pageOpenGraph({ title: 'Library', description, image: siteCard('library') }),
         ...(view === 'preview' && { robots: { index: false, follow: false } }),
     };
 };
