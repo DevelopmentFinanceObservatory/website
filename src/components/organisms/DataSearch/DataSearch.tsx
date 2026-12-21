@@ -45,12 +45,8 @@ import DataPrompt from '@/components/molecules/DataPrompt/DataPrompt';
 import StatTiles from '@/components/molecules/StatTiles/StatTiles';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
-import {
-    catalogueChips,
-    catalogueTiles,
-    STARTING_POINT_QUERY,
-    type SearchCatalogue,
-} from '@/lib/search/catalogue';
+import type { DataPageCopy } from '@/lib/cms/content';
+import { catalogueTiles, STARTING_POINT_QUERY, type SearchCatalogue } from '@/lib/search/catalogue';
 import { localShortDateText } from '@/lib/sources/updateDates';
 import { decodePermalinkState, encodePermalinkState } from '@/lib/search/permalink';
 import { track } from '@/lib/events/client';
@@ -206,6 +202,7 @@ const routingOffHere = (query: string): boolean =>
 
 const DataSearch = ({
     intro,
+    suggestions,
     catalogue,
     guest,
     studioRouting,
@@ -213,6 +210,9 @@ const DataSearch = ({
     // The heading and the sentence under it, beside the figures under the
     // idle prompt, from the CMS (`dataPage`).
     intro: { title: string; lead: string };
+    // The searches offered under the idle prompt, and their label, which
+    // the examples of an answer use too, from the CMS (`dataPage`).
+    suggestions: DataPageCopy['suggestions'];
     catalogue: SearchCatalogue | null;
     // The server's STUDIO_ROUTING_ENABLED setting. Off, no run sends
     // `studio_routing`, so the search API never routes.
@@ -1364,7 +1364,7 @@ const DataSearch = ({
                         <DataPrompt
                             key={promptEpoch}
                             initial={prefill}
-                            suggestions={catalogueChips(catalogue)}
+                            suggestions={suggestions}
                             suggestionsHidden={typing}
                             onSubmit={submitQuery}
                             onChange={setDraft}
@@ -1509,6 +1509,7 @@ const DataSearch = ({
                                 <SearchAnswer
                                     answer={answer}
                                     catalogue={catalogue}
+                                    tryLabel={suggestions.label}
                                     onRun={(text) => submitQuery(text, 'example')}
                                     onStartNew={startNew}
                                     onShowCatalogue={() =>

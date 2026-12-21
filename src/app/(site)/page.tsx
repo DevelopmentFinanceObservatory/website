@@ -31,7 +31,8 @@ export const generateMetadata = (): Metadata => {
 
 const Home = async () => {
     const catalogue = await loadSearchCatalogue();
-    const { hero } = loadSiteCopy().home;
+    const { home, dataPage } = loadSiteCopy();
+    const { hero } = home;
 
     return (
         <main>
@@ -44,7 +45,7 @@ const Home = async () => {
                 credit={hero.credit}
             />
             <CreateCanvas />
-            <DownloadDataset catalogue={catalogue} />
+            <DownloadDataset catalogue={catalogue} suggestions={dataPage.suggestions} />
             <BuildTools />
             {/* "Get inspired by what others are building" is out until there
                 is real work to show: the component stays in

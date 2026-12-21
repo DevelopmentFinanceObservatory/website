@@ -1,6 +1,6 @@
-import { defineField, defineType, type FieldDefinition } from 'sanity';
+import { defineArrayMember, defineField, defineType, type FieldDefinition } from 'sanity';
 
-import { filled, LIMITS } from './limits';
+import { filled, LIMITS, writtenOnce } from './limits';
 
 /** A page whose editable copy is a heading, the sentence under it, its
  *  title and description, and the `more` fields after them. */
@@ -62,10 +62,46 @@ export const sourcesPage = headedPage({
     place: 'The heading and introduction above the sources at /data/sources.',
 });
 
-/** The Data page, at /data. Its example searches come from the search
- *  catalogue, which checks that each one finds data. */
+/** The Data page, at /data, and the searches suggested under its prompt and
+ *  the home page's. */
 export const dataPage = headedPage({
     name: 'dataPage',
     title: 'Data page',
     place: 'The heading and introduction beside the figures under the search box at /data.',
+    more: [
+        defineField({
+            name: 'suggestions',
+            title: 'Suggested searches',
+            description:
+                "The searches offered under the search box at /data and in the home page's Download a Dataset section, in this order. A click runs one as written.",
+            type: 'object',
+            validation: (rule) => rule.required(),
+            fields: [
+                defineField({
+                    name: 'label',
+                    title: 'Label',
+                    description: 'The word before the searches.',
+                    type: 'string',
+                    validation: (rule) =>
+                        rule.required().max(LIMITS.suggestionsLabel).custom(filled),
+                }),
+                defineField({
+                    name: 'queries',
+                    title: 'Searches',
+                    description:
+                        'Run each one at /data before you publish it, and again after the data changes, so that it finds data. Without any, the row is left out.',
+                    type: 'array',
+                    of: [
+                        defineArrayMember({
+                            type: 'string',
+                            validation: (rule) =>
+                                rule.required().max(LIMITS.suggestion).custom(filled),
+                        }),
+                    ],
+                    validation: (rule) =>
+                        rule.max(LIMITS.suggestions).custom(writtenOnce('Write each search once.')),
+                }),
+            ],
+        }),
+    ],
 });

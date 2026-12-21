@@ -8,9 +8,10 @@ import styles from './DataPrompt.module.scss';
 import TryChips from '@/components/molecules/TryChips/TryChips';
 import { useGrowFallback } from '@/hooks/useGrowFallback';
 import { revealIndex } from '@/hooks/useReveal';
+import type { DataPageCopy } from '@/lib/cms/content';
 
 export type DataPromptProps = {
-    suggestions?: string[];
+    suggestions?: DataPageCopy['suggestions'];
     suggestionsHidden?: boolean;
     // `via` says whether the text was typed or a suggestion chip was picked.
     onSubmit?: (query: string, via: 'typed' | 'example') => void;
@@ -27,7 +28,7 @@ export type DataPromptProps = {
 };
 
 // The "Describe your data..." ghost input with the caret bar and the optional
-// "Try" suggestion chips (TryChips). Colors ride on tokens, so it works on light and dark
+// suggestion chips (TryChips). Colors ride on tokens, so it works on light and dark
 // sections alike (override --prompt-* on an ancestor to re-theme).
 const DataPrompt = ({
     suggestions,
@@ -120,9 +121,10 @@ const DataPrompt = ({
                 />
             </form>
             <span className={styles.rule} aria-hidden="true" />
-            {suggestions && suggestions.length > 0 && (
+            {suggestions && suggestions.queries.length > 0 && (
                 <TryChips
-                    examples={suggestions}
+                    label={suggestions.label}
+                    examples={suggestions.queries}
                     onPick={(text) => submit(text, 'example')}
                     hidden={suggestionsHidden}
                     className={styles.try}

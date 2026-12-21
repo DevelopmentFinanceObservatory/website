@@ -33,6 +33,16 @@ export const filled = (value: string | undefined): true | string =>
         ? true
         : 'Write at least one letter or digit.';
 
+/** A validation for a list the site reads with each item written once,
+ *  compared trimmed. An item not yet typed in has no string to compare. */
+export const writtenOnce =
+    (message: string) =>
+    (items: (string | undefined)[] | undefined): true | string => {
+        const typed = (items ?? []).flatMap((item) => (item === undefined ? [] : [item.trim()]));
+
+        return new Set(typed).size === typed.length ? true : message;
+    };
+
 /** A validation for an address of another website: https, with a host and
  *  no credentials, as the site's `link` reads it. */
 export const website = (value: string | undefined): true | string =>

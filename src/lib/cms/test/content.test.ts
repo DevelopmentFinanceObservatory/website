@@ -296,6 +296,39 @@ const REFUSALS: [DocumentId, string, unknown, string, Refusal['reason']][] = [
         'request.aiTools.ask',
         'too-long',
     ],
+    ['dataPage', 'title', ' ', 'title', 'missing'],
+    ['dataPage', 'suggestions', undefined, 'suggestions', 'missing'],
+    [
+        'dataPage',
+        'suggestions.label',
+        long(LIMITS.suggestionsLabel),
+        'suggestions.label',
+        'too-long',
+    ],
+    [
+        'dataPage',
+        'suggestions.queries',
+        Array.from({ length: LIMITS.suggestions + 1 }, (_, index) => `Search ${index}`),
+        'suggestions.queries',
+        'too-many',
+    ],
+    [
+        'dataPage',
+        'suggestions.queries[1]',
+        long(LIMITS.suggestion),
+        'suggestions.queries[1]',
+        'too-long',
+    ],
+    // A page keys the chips by their text.
+    [
+        'dataPage',
+        'suggestions.queries',
+        ['Aid to Kenya', ' Aid to Kenya '],
+        'suggestions.queries[1]',
+        'not-allowed',
+    ],
+    ['sourcesPage', 'lead', long(LIMITS.pageLead), 'lead', 'too-long'],
+    ['sourcesPage', 'seo.description', undefined, 'seo.description', 'missing'],
 
     ['navigation', 'groups', [], 'groups', 'missing'],
     ['navigation', 'groups[0].label', '', 'groups[0].label', 'missing'],
@@ -887,6 +920,27 @@ test('the publications show in their order, then by title', () => {
         copy.publications.map(({ key }) => key),
         ['a', 'b', 'c'],
     );
+});
+
+test('the Data page offers its suggested searches in order, and none from an empty list', () => {
+    assert.deepEqual(copyOf('dataPage', documentOf(documents, 'dataPage')).suggestions, {
+        label: 'Try',
+        queries: [
+            'Emergency response aid to Somalia',
+            'PPG external debt service of Mozambique',
+            "Rwanda's GDP per capita",
+            'Life expectancy in Kenya',
+            'GDP growth in Nigeria',
+        ],
+    });
+
+    for (const queries of [[], undefined]) {
+        assert.deepEqual(
+            copyOf('dataPage', withField('dataPage', 'suggestions.queries', queries)).suggestions
+                .queries,
+            [],
+        );
+    }
 });
 
 test('the settings hold an optional share image, cut to the link preview and described', () => {

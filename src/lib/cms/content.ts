@@ -116,6 +116,10 @@ export type Publication = {
  *  as the Publications, Data, and Sources pages hold them. */
 export type HeadedPageCopy = { title: string; lead: string; seo: Seo };
 
+/** The Data page's copy, and the searches suggested under its prompt and
+ *  the home page's, each run as written, behind their label. */
+export type DataPageCopy = HeadedPageCopy & { suggestions: { label: string; queries: string[] } };
+
 /** What the Roadmap's request form says on one track: the bar's second
  *  line, the dialog's title, what it asks for, and the field's
  *  placeholder. */
@@ -184,7 +188,7 @@ export type SiteCopy = {
     aiPolicy: AiPolicyCopy;
     publicationsPage: HeadedPageCopy;
     studio: StudioCopy;
-    dataPage: HeadedPageCopy;
+    dataPage: DataPageCopy;
     sourcesPage: HeadedPageCopy;
     roadmapPage: RoadmapCopy;
     library: LibraryCopy;
@@ -245,7 +249,7 @@ export type Copies = {
     aiPolicyPage: AiPolicyCopy;
     publicationsPage: HeadedPageCopy;
     studioPage: StudioCopy;
-    dataPage: HeadedPageCopy;
+    dataPage: DataPageCopy;
     sourcesPage: HeadedPageCopy;
     roadmapPage: RoadmapCopy;
     libraryPage: LibraryCopy;
@@ -342,6 +346,11 @@ export const LIMITS = {
     promptsShown: 3,
     prompts: 20,
     prompt: 100,
+    /** The searches suggested under the data prompt, and the label before
+     *  them. */
+    suggestions: 10,
+    suggestion: 60,
+    suggestionsLabel: 16,
     /** The Studio landing's introduction under its heading. */
     studioLead: 300,
     /** What a guest reads past the free prompts. */
@@ -717,6 +726,23 @@ const list = (value: unknown, field: string, min: number, max: number): unknown[
         : value.length > max
           ? refuse(field, 'too-many')
           : value;
+};
+
+/** A list of `min` to `max` strings of up to `length` characters, each
+ *  once, since a page keys them by their text. */
+const strings = (
+    value: unknown,
+    field: string,
+    min: number,
+    max: number,
+    length: number,
+): string[] => {
+    const read = list(value, field, min, max).map((item, index) =>
+        string(item, `${field}[${index}]`, length),
+    );
+    const repeat = read.findIndex((item, index) => read.indexOf(item) !== index);
+
+    return repeat === -1 ? read : refuse(`${field}[${repeat}]`, 'not-allowed');
 };
 
 /** An address field that `check` allows. */
@@ -1237,22 +1263,40 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
         const eyebrow = string(document.eyebrow, 'eyebrow', LIMITS.eyebrow);
         const title = string(document.title, 'title', LIMITS.pageTitle);
         const lead = string(document.lead, 'lead', LIMITS.studioLead);
-        const prompts = list(document.prompts, 'prompts', LIMITS.promptsShown, LIMITS.prompts).map(
-            (prompt, index) => string(prompt, `prompts[${index}]`, LIMITS.prompt),
+        const prompts = strings(
+            document.prompts,
+            'prompts',
+            LIMITS.promptsShown,
+            LIMITS.prompts,
+            LIMITS.prompt,
         );
-        const repeat = prompts.findIndex((prompt, index) => prompts.indexOf(prompt) !== index);
-
-        if (repeat !== -1) {
-            refuse(`prompts[${repeat}]`, 'not-allowed');
-        }
-
         const guestLimit = string(document.guestLimit, 'guestLimit', LIMITS.guestLimit);
         const fault = countFault(guestLimit);
 
         return fault ? refuse('guestLimit', fault) : { eyebrow, title, lead, prompts, guestLimit };
     },
     publicationsPage: headedPage,
-    dataPage: headedPage,
+    dataPage: (document) => {
+        const page = headedPage(document);
+        const suggestions = fields(document.suggestions, 'suggestions');
+
+        return {
+            ...page,
+            suggestions: {
+                label: string(suggestions.label, 'suggestions.label', LIMITS.suggestionsLabel),
+                // The Studio may unset a list whose last item is removed.
+                queries: absent(suggestions.queries)
+                    ? []
+                    : strings(
+                          suggestions.queries,
+                          'suggestions.queries',
+                          0,
+                          LIMITS.suggestions,
+                          LIMITS.suggestion,
+                      ),
+            },
+        };
+    },
     sourcesPage: headedPage,
     roadmapPage: (document) => {
         const page = headedPage(document);

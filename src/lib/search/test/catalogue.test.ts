@@ -3,7 +3,6 @@ import test from 'node:test';
 
 import {
     aidLine,
-    catalogueChips,
     catalogueTiles,
     declinedExamples,
     parseCatalogue,
@@ -110,19 +109,6 @@ test('parseCatalogue refuses a whole body missing indicators or datasets', () =>
 
         assert.equal(parseCatalogue({ ...wholeCatalogueBody, counts }), null, field);
     }
-});
-
-test('catalogueChips offers every example', () => {
-    assert.deepEqual(catalogueChips(whole), [
-        'Health aid to Ethiopia',
-        'Humanitarian aid from Germany',
-        'Debt service paid by Ghana',
-        'Population of Kenya',
-    ]);
-});
-
-test('catalogueChips offers no chips without a catalogue', () => {
-    assert.deepEqual(catalogueChips(null), []);
 });
 
 test('scopeLine counts publishers and countries for the whole catalogue', () => {

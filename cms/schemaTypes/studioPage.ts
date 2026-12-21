@@ -1,6 +1,6 @@
 import { defineArrayMember, defineField, defineType } from 'sanity';
 
-import { COUNT_TOKEN, countFault, filled, LIMITS } from './limits';
+import { COUNT_TOKEN, countFault, filled, LIMITS, writtenOnce } from './limits';
 
 /** The Studio landing, at /studio: its eyebrow, heading, and introduction,
  *  the pool of example prompts a visit draws from, and the message a guest
@@ -46,14 +46,7 @@ export const studioPage = defineType({
                     .required()
                     .min(LIMITS.promptsShown)
                     .max(LIMITS.prompts)
-                    // The site compares the prompts trimmed.
-                    // An item not yet typed in has no string to compare.
-                    .custom((prompts: (string | undefined)[] | undefined) =>
-                        new Set((prompts ?? []).map((prompt) => prompt?.trim())).size ===
-                        (prompts ?? []).length
-                            ? true
-                            : 'Write each prompt once.',
-                    ),
+                    .custom(writtenOnce('Write each prompt once.')),
         }),
         defineField({
             name: 'guestLimit',
