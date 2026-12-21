@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from 'next';
+import { draftMode } from 'next/headers';
 
 import Analytics from '@/components/atoms/Analytics/Analytics';
 import PageView from '@/components/atoms/PageView/PageView';
+import DraftPreview from '@/components/organisms/DraftPreview/DraftPreview';
 import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import { SITE_NAME, SITE_ORIGIN } from '@/lib/site';
 
@@ -56,13 +58,18 @@ export const viewport: Viewport = {
     themeColor: '#f6f6e8',
 };
 
-const RootLayout = ({ children }: Readonly<{ children: React.ReactNode }>) => {
+// Draft mode, which the Studio's preview turns on (src/app/api/cms/preview),
+// renders each page on each request. A prerender sees it off.
+const RootLayout = async ({ children }: Readonly<{ children: React.ReactNode }>) => {
+    const { isEnabled: previewing } = await draftMode();
+
     return (
         <html lang="en">
             <body className="page">
                 <Analytics />
                 <PageView />
                 {children}
+                {previewing && <DraftPreview />}
             </body>
         </html>
     );

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 
 import Roadmap from '@/components/organisms/Roadmap/Roadmap';
 import RoadmapUnavailable from '@/components/organisms/Roadmap/RoadmapUnavailable';
-import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
+import { loadPageCopy, loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import {
     findRelease,
     RELEASED_MARKDOWN_PATH,
@@ -69,7 +69,7 @@ export const dynamic = 'force-dynamic';
 
 const RoadmapPage = async () => {
     const roadmap = await servedRoadmap();
-    const { title, lead, request } = loadSiteCopy().roadmapPage;
+    const { title, lead, request } = (await loadPageCopy()).roadmapPage;
 
     return (
         <main>

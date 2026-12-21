@@ -4,7 +4,7 @@ import { cookies } from 'next/headers';
 import RouteMove from '@/components/atoms/RouteMove/RouteMove';
 import Studio from '@/components/organisms/Studio/Studio';
 import { getSession } from '@/lib/auth/session';
-import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
+import { loadPageCopy, loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import { studioMetadata } from '@/lib/crawl';
 import { pickExamples } from '@/lib/studio/examples';
 import { pageVariant, promptEnabled, VARIANT_COOKIE } from '@/lib/studio/variant';
@@ -22,7 +22,7 @@ const StudioPage = async () => {
         promptEnabled(process.env.STUDIO_PROMPT_ENABLED),
     );
 
-    const { prompts, ...copy } = loadSiteCopy().studio;
+    const { prompts, ...copy } = (await loadPageCopy()).studio;
 
     return (
         <RouteMove layer="sheet">

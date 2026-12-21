@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 
 import DataSearch from '@/components/organisms/DataSearch/DataSearch';
 import { getSession } from '@/lib/auth/session';
-import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
+import { loadPageCopy, loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import { dataPageMetadata } from '@/lib/crawl';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
 import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
@@ -30,7 +30,7 @@ const DataPage = async () => {
         loadSearchCatalogue(),
         visitorIsGuest(getSession),
     ]);
-    const { title, lead, suggestions, stats } = loadSiteCopy().dataPage;
+    const { title, lead, suggestions, stats } = (await loadPageCopy()).dataPage;
 
     return (
         <main>

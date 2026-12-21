@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 import Publications from '@/components/organisms/Publications/Publications';
-import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
+import { loadPageCopy, loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import { pageOpenGraph, SITE_NAME } from '@/lib/site';
 
 // Next replaces a segment's `openGraph` whole, so pageOpenGraph restates the
@@ -19,8 +19,8 @@ export const generateMetadata = (): Metadata => {
     };
 };
 
-const PublicationsPage = () => {
-    const { publicationsPage, publications } = loadSiteCopy();
+const PublicationsPage = async () => {
+    const { publicationsPage, publications } = await loadPageCopy();
 
     return (
         <main>

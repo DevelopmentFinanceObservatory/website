@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Suspense } from 'react';
 
 import Sources from '@/components/organisms/Sources/Sources';
-import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
+import { loadPageCopy, loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import { pageOpenGraph, SITE_NAME } from '@/lib/site';
 import { loadSources } from '@/lib/sources/graph';
 
@@ -32,7 +32,7 @@ export const dynamic = 'force-dynamic';
 // Suspense: the filters read the URL (useSearchParams).
 const SourcesPage = async () => {
     const sources = await loadSources();
-    const { title, lead } = loadSiteCopy().sourcesPage;
+    const { title, lead } = (await loadPageCopy()).sourcesPage;
 
     return (
         <main>

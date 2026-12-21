@@ -4,7 +4,7 @@ import BuildTools from '@/components/organisms/BuildTools/BuildTools';
 import CreateCanvas from '@/components/organisms/CreateCanvas/CreateCanvas';
 import DownloadDataset from '@/components/organisms/DownloadDataset/DownloadDataset';
 import Hero from '@/components/organisms/Hero/Hero';
-import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
+import { loadPageCopy, loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
 import { pageOpenGraph, SITE_NAME } from '@/lib/site';
 
@@ -31,7 +31,7 @@ export const generateMetadata = (): Metadata => {
 
 const Home = async () => {
     const catalogue = await loadSearchCatalogue();
-    const { home, dataPage } = loadSiteCopy();
+    const { home, dataPage } = await loadPageCopy();
     const { hero } = home;
 
     return (

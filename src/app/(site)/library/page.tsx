@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import Library from '@/components/organisms/Library/Library';
-import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
+import { loadPageCopy, loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import { libraryView } from '@/lib/library/server';
 import { listArtifacts } from '@/lib/library/store';
 import { NOT_FOUND_METADATA, pageOpenGraph } from '@/lib/site';
@@ -49,7 +49,7 @@ const LibraryPage = async () => {
 
     return (
         <main>
-            <Library artifacts={await listed()} copy={loadSiteCopy().library} />
+            <Library artifacts={await listed()} copy={(await loadPageCopy()).library} />
         </main>
     );
 };

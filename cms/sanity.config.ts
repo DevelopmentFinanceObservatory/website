@@ -1,4 +1,5 @@
 import { defineConfig } from 'sanity';
+import { defineDocuments, presentationTool } from 'sanity/presentation';
 import { structureTool } from 'sanity/structure';
 
 import { schemaTypes, SINGLETONS } from './schemaTypes';
@@ -12,7 +13,25 @@ if (!projectId || !dataset) {
     throw new Error('Set SANITY_STUDIO_PROJECT_ID and SANITY_STUDIO_DATASET (cms/.env.example).');
 }
 
+// The site the Presentation tool shows beside a document, such as
+// http://localhost:3000. A Studio built without it has no Presentation tool.
+const previewUrl = process.env.SANITY_STUDIO_PREVIEW_URL;
+
 const singletonTypes = new Set<string>(SINGLETONS.map(({ type }) => type));
+
+// The document each page of the site shows, which the Presentation tool opens
+// beside the page. The menus and the site settings are on every page.
+const PAGE_DOCUMENTS = defineDocuments([
+    { route: '/', type: 'homePage' },
+    { route: '/about', type: 'aboutPage' },
+    { route: '/about/publications', type: 'publicationsPage' },
+    { route: '/ai-policy', type: 'aiPolicyPage' },
+    { route: '/data', type: 'dataPage' },
+    { route: '/data/sources', type: 'sourcesPage' },
+    { route: '/data/roadmap', type: 'roadmapPage' },
+    { route: ['/library', '/library/:slug'], type: 'libraryPage' },
+    { route: ['/studio', '/studio/:id'], type: 'studioPage' },
+]);
 
 // A singleton is one document with a fixed id, which the site reads by that
 // id. These are the actions that would leave it without the document or with
@@ -45,6 +64,20 @@ export default defineConfig({
                         S.documentTypeListItem('publication').title('Publications'),
                     ]),
         }),
+        // The site in draft mode beside the document (docs/design/cms.md,
+        // decision 10). The tool writes a secret into the dataset, which
+        // /api/cms/preview checks before it turns draft mode on.
+        ...(previewUrl
+            ? [
+                  presentationTool({
+                      previewUrl: {
+                          initial: previewUrl,
+                          previewMode: { enable: '/api/cms/preview', shareAccess: false },
+                      },
+                      resolve: { mainDocuments: PAGE_DOCUMENTS },
+                  }),
+              ]
+            : []),
     ],
     schema: {
         types: schemaTypes,

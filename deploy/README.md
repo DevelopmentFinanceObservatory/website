@@ -241,6 +241,7 @@ vars, so the `infra` foundation outputs slot into both repos the same way.
 | `SANITY_DATASET`                  | var    | `development` (dev), `production` (production)                                              | infra                                           |
 | `SANITY_STUDIO_APP_ID`            | var    | The app id the environment's first Studio deploy printed                                    | a Sanity Administrator                          |
 | `SANITY_AUTH_TOKEN`               | secret | A Sanity token with the Deploy Studio role                                                  | a Sanity Administrator                          |
+| `SANITY_STUDIO_PREVIEW_URL`       | var    | `https://developmentfinance.org` (production), optional                                     | infra                                           |
 
 The service names above are the ones infra defines; whatever appears in
 its `website` stack outputs goes in this var verbatim.
@@ -254,7 +255,10 @@ same dataset (`cms/`) to the deployment `SANITY_STUDIO_APP_ID` names, with
 credentials, and in production it waits for the release reviewers as the
 site's job does. They approve or reject it, since the next production deploy
 queues behind a run that waits. The first deploy of each Studio is an Administrator's, by
-hand (`docs/design/cms.md`, "Rollout and rollback").
+hand (`docs/design/cms.md`, "Rollout and rollback"). With
+`SANITY_STUDIO_PREVIEW_URL` set, the Studio has the Presentation tool, which
+shows that site in draft mode, and the website service needs the secret
+`SANITY_READ_TOKEN`, a Sanity token with the Viewer role.
 
 ### Studio examples
 
@@ -331,6 +335,7 @@ The app defines the definitive contract once it exists. Known so far:
 | `ADMIN_EMAILS`                           | Comma-separated emails, matched case-insensitively against a signed-in user with a verified email, who may open `/admin/api-keys` (every account's keys, quotas and limits; create and delete). Everyone else gets a 404; unset or empty means no admins; secret set by infra                |
 | `LIBRARY_ENABLED`                        | Exactly `true` makes the Library public; any other value, or none, limits `/library` and its footer link to Library admins (`ADMIN_EMAILS`), who see it unindexed; plain env var set by the infra repository's `library_enabled`                                                             |
 | `SANITY_PROJECT_ID`, `SANITY_DATASET`    | The Sanity project and dataset the site reads its editable copy from (`src/lib/cms`); unset project, the site makes no request to Sanity and serves the copy in its image; the dataset is `production` when unset; plain env vars set by infra, read once per process, and image build args (see "GitHub vars and secrets")                               |
+| `SANITY_READ_TOKEN`                      | A Sanity token with the Viewer role, for the Studio's Presentation tool: `/api/cms/preview` checks its secret with it, and pages in draft mode read the drafts with it; unset, the site turns no draft mode on; a secret set by infra                                                                                                                     |
 | `TYPESAFE_API_KEY`                       | TypeSafe API key for the Library's evergreen check on each publish and text edit (`src/lib/library/evergreen.ts`). Unset, each publish and text edit answers 503 and logs `library_evergreen_unavailable` with cause `missing_key`, and the rest of the site works; secret set by infra      |
 | `OPENAI_APPS_CHALLENGE`                  | OpenAI's domain-verification token; `/.well-known/openai-apps-challenge` serves it as plain text, 404 while unset                                                                                                                                                                            |
 | `TRUSTED_PROXY_HOPS`                     | Which `X-Forwarded-For` entry is the client, counted from the right; keys the `/api` and `/mcp` limits, the guest Studio allowance and the caller digest; default 0 (Cloud Run's); +1 per load balancer                                                                                      |

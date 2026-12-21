@@ -12,6 +12,10 @@
  *
  * A server reads Sanity once at startup too (`startCmsCopy`). `next build`
  * renders from the snapshot and asks Sanity nothing.
+ *
+ * A page's own copy comes through `loadPageCopy`, which in draft mode reads
+ * the drafts on each render (draft.ts). Metadata and link previews read the
+ * published copy (`loadSiteCopy`), since a preview shows the page.
  */
 
 import 'server-only';
@@ -20,6 +24,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { PHASE_PRODUCTION_BUILD } from 'next/constants.js';
+import { perspectiveCookieName } from '@sanity/preview-url-secret/constants';
+import { cookies, draftMode } from 'next/headers.js';
 import { cache } from 'react';
 
 import { type Card, SITE_CARD, SITE_NAME } from '../site.ts';
@@ -27,6 +33,7 @@ import { type Card, SITE_CARD, SITE_NAME } from '../site.ts';
 import { cdnImageUrl, documentsOf, IMAGE_PATH, type SiteCopy, siteCopyOf } from './content.ts';
 import { type CmsCopy, type CmsCopyStatus, createCmsCopy } from './copy.ts';
 import { copyStatus } from './copyStatus.ts';
+import { type DraftCopy, draftClient, draftCopies, perspectiveOf, readDrafts } from './draft.ts';
 import { cmsConfig, COPY_FILE, SNAPSHOT_FILE, startingFile } from './setting.ts';
 
 // Next bundles each route apart, and each bundle loads its own copy of this
@@ -88,6 +95,42 @@ export const exitWithoutCopy = (error: unknown): never => {
  * and the page of one render share a single copy.
  */
 export const loadSiteCopy = cache((): SiteCopy => siteCopyOf(cmsCopy().current()));
+
+/**
+ * The copy of this render: the copy in memory, or in draft mode with
+ * SANITY_READ_TOKEN set, the drafts (draft.ts). A read of the drafts that
+ * fails logs `cms_draft_read_failed` and gives the copy in memory.
+ */
+export const loadDraft = cache(async (): Promise<DraftCopy> => {
+    const copies = cmsCopy().current();
+    const client = draftClient(cmsConfig());
+
+    if (!client || !(await draftMode()).isEnabled) {
+        return { copies, refused: [], unread: false };
+    }
+
+    const perspective = perspectiveOf((await cookies()).get(perspectiveCookieName)?.value);
+
+    try {
+        return draftCopies(copies, await readDrafts(client, perspective));
+    } catch (error) {
+        console.warn(
+            JSON.stringify({
+                severity: 'WARNING',
+                message: 'cms_draft_read_failed',
+                reason: error instanceof Error ? error.message : String(error),
+            }),
+        );
+
+        return { copies, refused: [], unread: true };
+    }
+});
+
+/** The copy a page and its header and footer show (`loadDraft`). It throws
+ *  as `loadSiteCopy` does. */
+export const loadPageCopy = cache(async (): Promise<SiteCopy> =>
+    siteCopyOf((await loadDraft()).copies),
+);
 
 // The headline each page's card shows (shareCard.tsx): the hero of Home and
 // About, and the heading of each other page whose copy the CMS holds.

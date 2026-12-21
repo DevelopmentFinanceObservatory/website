@@ -25,7 +25,8 @@ import {
 import { createCmsCopy } from '../copy.ts';
 import { cmsConfig, cmsSetting, startingFile } from '../setting.ts';
 
-const { cardHeadline, loadSiteCopy, siteCard, startCmsCopy } = await import('../loader.ts');
+const { cardHeadline, loadPageCopy, loadSiteCopy, siteCard, startCmsCopy } =
+    await import('../loader.ts');
 
 const fileDocuments = documentsOf(
     readFileSync(new URL('fixtures/copy.ndjson', import.meta.url), 'utf8'),
@@ -39,9 +40,12 @@ const fileCopyOf = <Id extends DocumentId>(id: Id): Copies[Id] => {
     return read.copy;
 };
 
-test('with no project id the site serves the copy file it starts from', () => {
+test('with no project id the site serves the copy file it starts from', async () => {
     delete process.env.SANITY_PROJECT_ID;
     delete process.env.CMS_COPY_FILE;
+
+    // Without a project the pages read no draft mode, which throws outside a request.
+    assert.deepEqual(await loadPageCopy(), loadSiteCopy());
 
     assert.deepEqual(
         loadSiteCopy(),

@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import CmsText from '@/components/atoms/CmsText/CmsText';
 import Policy from '@/components/organisms/Policy/Policy';
 import type { PolicyBlock } from '@/lib/cms/content';
-import { loadSiteCopy, siteCard } from '@/lib/cms/loader';
+import { loadPageCopy, loadSiteCopy, siteCard } from '@/lib/cms/loader';
 import { pageOpenGraph, SITE_NAME } from '@/lib/site';
 
 // Next replaces a segment's `openGraph` whole, so pageOpenGraph restates the
@@ -62,8 +62,8 @@ const PolicyBody = ({ blocks }: { blocks: PolicyBlock[] }) =>
             ),
         );
 
-const AiPolicyPage = () => {
-    const { title, updated, body } = loadSiteCopy().aiPolicy;
+const AiPolicyPage = async () => {
+    const { title, updated, body } = (await loadPageCopy()).aiPolicy;
 
     return (
         <main>

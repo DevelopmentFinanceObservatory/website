@@ -380,7 +380,7 @@ export const LIMITS = {
 export const SITE_COPY_QUERY = `*[_id in ${JSON.stringify(DOCUMENT_IDS)} || _type in ${JSON.stringify(COLLECTION_TYPES)}]`;
 
 // The API version is a date Sanity keeps answering as it did on that day.
-const API_VERSION = 'v2025-02-19';
+export const API_VERSION = 'v2025-02-19';
 
 /** The query's address on the live API, for the published documents. The
  *  API CDN is left out because it can answer with a document as it was
