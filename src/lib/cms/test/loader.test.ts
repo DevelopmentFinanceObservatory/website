@@ -22,9 +22,10 @@ import {
     type DocumentId,
 } from '../content.ts';
 
+import { createCmsCopy } from '../copy.ts';
 import { cmsConfig, cmsSetting, startingFile } from '../setting.ts';
 
-const { loadSiteCopy, startCmsCopy } = await import('../loader.ts');
+const { loadSiteCopy, siteCard, startCmsCopy } = await import('../loader.ts');
 
 const fileDocuments = documentsOf(
     readFileSync(new URL('fixtures/copy.ndjson', import.meta.url), 'utf8'),
@@ -87,6 +88,51 @@ test('a process with no copy to start from throws at startup', () => {
             process.env.CMS_COPY_FILE = copyFile;
         }
 
+        Reflect.set(globalThis, key, held);
+    }
+});
+
+test("the link preview's card is named by the share image's text, else by the home page's headline", () => {
+    const key = Symbol.for('dfo.cms.copy');
+    const held: unknown = Reflect.get(globalThis, key);
+    const edit = (id: string, fields: (document: Record<string, unknown>) => object) =>
+        (fileDocuments as Record<string, unknown>[]).map((document) =>
+            document._id === id ? { ...document, ...fields(document) } : document,
+        );
+    const altOn = (documents: unknown[]) => {
+        Reflect.set(
+            globalThis,
+            key,
+            createCmsCopy({ documents, startedFrom: 'file', sanity: null }),
+        );
+
+        return siteCard().alt;
+    };
+
+    try {
+        const edited = edit('homePage', ({ hero }) => ({
+            hero: { ...(hero as object), lines: ['Aid and debt', 'in one place'] },
+        }));
+
+        assert.equal(altOn(edited), 'Development Finance Observatory: Aid and debt in one place');
+
+        const shared = edited.map((document) =>
+            document._id === 'siteSettings'
+                ? {
+                      ...document,
+                      shareImage: {
+                          _type: 'image',
+                          asset: {
+                              _ref: 'image-f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-2400x1260-jpg',
+                          },
+                          alt: 'People at a market',
+                      },
+                  }
+                : document,
+        );
+
+        assert.equal(altOn(shared), 'People at a market');
+    } finally {
         Reflect.set(globalThis, key, held);
     }
 });

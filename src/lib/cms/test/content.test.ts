@@ -9,6 +9,7 @@ import {
     type DocumentId,
     documentOf,
     documentsOf,
+    headlineWidth,
     isLibraryHref,
     type Items,
     itemsOf,
@@ -154,6 +155,14 @@ const REFUSALS: [DocumentId, string, unknown, string, Refusal['reason']][] = [
         'hero.phoneLines[0]',
         'too-long',
     ],
+    // Lines within the letter limits that are too wide. The first two take
+    // a third row on a desktop, the word runs past a tablet, the no-break
+    // space makes one word of two, and the phone's line runs past a phone.
+    ['homePage', 'hero.lines[0]', 'Women Win With Money', 'hero.lines[0]', 'too-long'],
+    ['homePage', 'hero.lines[1]', 'DEVELOPMENT FINANCES', 'hero.lines[1]', 'too-long'],
+    ['aboutPage', 'hero.lines[2]', 'Internationalisation', 'hero.lines[2]', 'too-long'],
+    ['homePage', 'hero.lines[0]', 'WWWW\u00a0WWWW', 'hero.lines[0]', 'too-long'],
+    ['homePage', 'hero.phoneLines[0]', 'WOMEN WIN MONEY!', 'hero.phoneLines[0]', 'too-long'],
     ['homePage', 'hero.description', long(LIMITS.description), 'hero.description', 'too-long'],
     ['homePage', 'hero.description', '', 'hero.description', 'missing'],
     ['homePage', 'hero.scrollLabel', long(LIMITS.label), 'hero.scrollLabel', 'too-long'],
@@ -327,6 +336,9 @@ const REFUSALS: [DocumentId, string, unknown, string, Refusal['reason']][] = [
         'suggestions.queries[1]',
         'not-allowed',
     ],
+    ['dataPage', 'stats', undefined, 'stats', 'missing'],
+    ['dataPage', 'stats.indicators', long(LIMITS.uiLabel), 'stats.indicators', 'too-long'],
+    ['dataPage', 'stats.publishers', ' ', 'stats.publishers', 'missing'],
     ['sourcesPage', 'lead', long(LIMITS.pageLead), 'lead', 'too-long'],
     ['sourcesPage', 'seo.description', undefined, 'seo.description', 'missing'],
 
@@ -452,6 +464,32 @@ test('a refusal names the first field that fails, in the order the Studio lists 
         field: 'hero.lines[0]',
         reason: 'too-long',
     });
+
+    const data = withField('dataPage', 'stats', undefined) as { suggestions: { label: string } };
+
+    data.suggestions.label = '';
+    assert.deepEqual(refusalOf('dataPage', data), {
+        field: 'suggestions.label',
+        reason: 'missing',
+    });
+});
+
+test("the headline's width follows the site's type, a little wide", () => {
+    // Widths of the headline's type in Chrome, in ems.
+    const measured = {
+        'Development Finance': 9.394,
+        'Data. Simplified.': 7.27,
+        'Women Win With Money': 10.574,
+        'DEVELOPMENT FINANCES': 11.998,
+        'A shared platform': 7.848,
+    };
+
+    for (const [line, width] of Object.entries(measured)) {
+        assert.ok(headlineWidth(line) >= width, line);
+        assert.ok(headlineWidth(line) - width < 0.15, line);
+    }
+
+    assert.equal(headlineWidth('Développement'), headlineWidth('Developpement'));
 });
 
 test('a navigation with more groups than the footer or the header holds is refused', () => {

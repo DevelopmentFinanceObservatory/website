@@ -118,7 +118,10 @@ export type HeadedPageCopy = { title: string; lead: string; seo: Seo };
 
 /** The Data page's copy, and the searches suggested under its prompt and
  *  the home page's, each run as written, behind their label. */
-export type DataPageCopy = HeadedPageCopy & { suggestions: { label: string; queries: string[] } };
+export type DataPageCopy = HeadedPageCopy & {
+    suggestions: { label: string; queries: string[] };
+    stats: { indicators: string; publishers: string };
+};
 
 /** What the Roadmap's request form says on one track: the bar's second
  *  line, the dialog's title, what it asks for, and the field's
@@ -280,10 +283,9 @@ export type Read<T> = { ok: true; copy: T } | { ok: false; refusal: Refusal };
  * The hero's panel has a fixed height on desktop, measured at 1440 by 900 and
  * 1280 by 720: two rows of headline fit above an introduction of five lines,
  * and a third row or a longer introduction is cut off at the top. A hero
- * without an introduction holds three rows (HERO_PAGES). A line of `heroLine`
- * average letters stays on one row there, and a line of wide ones can wrap.
- * On a tablet and a phone the panel grows with its text, so the phone's own
- * lines have looser bounds.
+ * without an introduction holds three rows (HERO_PAGES). How many letters a
+ * row holds depends on the letters, so a line is measured as well
+ * (`headlineMisfit`), and `heroLine` and `heroPhoneLine` bound the count.
  */
 export const LIMITS = {
     heroLine: 20,
@@ -427,6 +429,78 @@ export const outward = (value: unknown): string | null => {
     const address = link(value);
 
     return address && !isLibraryHref(address) ? address : null;
+};
+
+/**
+ * The width of a row of the hero's headline, in ems of its type, a little
+ * under the narrowest measured on the site from 1024 to 1920 pixels wide,
+ * from 660 to 1023, and from 320 to 659. A desktop panel holds only its
+ * rows, so each line of `lines` fits a desktop row. A tablet's panel grows
+ * with the headline, which breaks a line between its words, so each word
+ * fits a tablet's row. A phone shows `phoneLines` one to a row, or breaks
+ * `lines` as a tablet does. The tablet's and the phone's rows are a share of
+ * the window, so a browser that draws a scrollbar beside the page narrows
+ * them, by a quarter of an em at 660 pixels with a 15-pixel scrollbar, and
+ * the bounds allow for one of 17 pixels.
+ */
+export const HERO_ROW = { desktop: 10, tablet: 7.15, phone: 7.4 };
+
+// Outfit ExtraBold's advance of each character from space to tilde, U+0020
+// to U+007E, in thousandths of an em, as Chrome measures it, and of the
+// punctuation an editor's keyboard adds.
+const OUTFIT_ADVANCES = [
+    185, 297, 471, 673, 613, 698, 701, 254, 315, 315, 489, 571, 287, 463, 304, 376, 671, 390, 576,
+    569, 613, 568, 579, 530, 569, 579, 300, 286, 571, 571, 571, 496, 766, 742, 650, 692, 761, 627,
+    602, 791, 739, 305, 550, 721, 567, 866, 748, 812, 640, 819, 663, 596, 649, 708, 722, 1012, 724,
+    694, 617, 352, 376, 352, 474, 517, 338, 603, 603, 501, 603, 554, 452, 588, 583, 275, 288, 563,
+    276, 879, 583, 582, 603, 603, 453, 471, 410, 550, 550, 800, 550, 541, 495, 349, 308, 349, 571,
+];
+const OUTFIT_PUNCTUATION: Record<string, number> = {
+    '‘': 266,
+    '’': 266,
+    '“': 502,
+    '”': 502,
+    '–': 576,
+    '—': 870,
+    '…': 874,
+};
+// W, the widest letter the table holds.
+const OUTFIT_WIDEST = 1012;
+
+const advance = (character: string): number => {
+    const code = character.normalize('NFD').codePointAt(0) ?? 0;
+
+    return code >= 0x20 && code <= 0x7e
+        ? (OUTFIT_ADVANCES[code - 0x20] ?? OUTFIT_WIDEST)
+        : (OUTFIT_PUNCTUATION[character] ?? OUTFIT_WIDEST);
+};
+
+/** How wide `text` sets in the hero's headline, in ems. Each character's
+ *  advance counts, narrowed by the headline's letter spacing of -0.04em.
+ *  Kerning only narrows a line, so it is left out. A letter with an accent
+ *  counts as the letter without it, and a character the table lacks as W. */
+export const headlineWidth = (text: string): number =>
+    [...text].reduce((sum, character) => sum + advance(character) - 40, 0) / 1000;
+
+/** The screen whose row a line of the hero's headline does not fit, or
+ *  null when it fits. A line of `lines` (`wide`) is measured against a
+ *  desktop's row and its words against a tablet's, and a line of
+ *  `phoneLines` against a phone's. A word runs to a space the browser
+ *  breaks a line at, so a no-break space joins two words into one. */
+export const headlineMisfit = (line: string, wide: boolean): keyof typeof HERO_ROW | null => {
+    if (!wide) {
+        return headlineWidth(line) > HERO_ROW.phone ? 'phone' : null;
+    }
+
+    if (headlineWidth(line) > HERO_ROW.desktop) {
+        return 'desktop';
+    }
+
+    return line
+        .split(/[^\S\u00a0\u2007\u202f]+/)
+        .some((word) => headlineWidth(word) > HERO_ROW.tablet)
+        ? 'tablet'
+        : null;
 };
 
 /** How a page draws the hero module: the anchors its button may lead to,
@@ -923,7 +997,16 @@ const policyBody = (raw: unknown, field: string): PolicyBlock[] => {
 /** The hero module of a page document, read by its page's rule. */
 const hero = (raw: unknown, field: string, rule: HeroRule): HeroCopy => {
     const hero = fields(raw, field);
-    const wide = lines(hero.lines, `${field}.lines`, rule.lines, LIMITS.heroLine);
+    // Each line on its row, as headlineMisfit measures it.
+    const fitted = (read: string[], at: string, wide: boolean): string[] =>
+        read.map((line, index) =>
+            headlineMisfit(line, wide) ? refuse(`${at}[${index}]`, 'too-long') : line,
+        );
+    const wide = fitted(
+        lines(hero.lines, `${field}.lines`, rule.lines, LIMITS.heroLine),
+        `${field}.lines`,
+        true,
+    );
     const phone = hero.phoneLines;
     // Read in the order the Studio lists the fields, so the refusal names
     // the first one that fails.
@@ -931,7 +1014,11 @@ const hero = (raw: unknown, field: string, rule: HeroRule): HeroCopy => {
         absent(phone) || (Array.isArray(phone) && phone.length === 0)
             ? // A headline without its own phone breaking is drawn as the wide one.
               wide
-            : lines(phone, `${field}.phoneLines`, LIMITS.heroPhoneLines, LIMITS.heroPhoneLine);
+            : fitted(
+                  lines(phone, `${field}.phoneLines`, LIMITS.heroPhoneLines, LIMITS.heroPhoneLine),
+                  `${field}.phoneLines`,
+                  false,
+              );
     // A hero that shows no introduction leaves the field and the credit
     // line unread, so a value left from another page does not refuse it.
     const description = rule.introduction
@@ -1278,22 +1365,30 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
     publicationsPage: headedPage,
     dataPage: (document) => {
         const page = headedPage(document);
-        const suggestions = fields(document.suggestions, 'suggestions');
+        // Read in the order the Studio lists the fields, so the refusal
+        // names the first one that fails.
+        const offered = fields(document.suggestions, 'suggestions');
+        const suggestions = {
+            label: string(offered.label, 'suggestions.label', LIMITS.suggestionsLabel),
+            // The Studio may unset a list whose last item is removed.
+            queries: absent(offered.queries)
+                ? []
+                : strings(
+                      offered.queries,
+                      'suggestions.queries',
+                      0,
+                      LIMITS.suggestions,
+                      LIMITS.suggestion,
+                  ),
+        };
+        const stats = fields(document.stats, 'stats');
 
         return {
             ...page,
-            suggestions: {
-                label: string(suggestions.label, 'suggestions.label', LIMITS.suggestionsLabel),
-                // The Studio may unset a list whose last item is removed.
-                queries: absent(suggestions.queries)
-                    ? []
-                    : strings(
-                          suggestions.queries,
-                          'suggestions.queries',
-                          0,
-                          LIMITS.suggestions,
-                          LIMITS.suggestion,
-                      ),
+            suggestions,
+            stats: {
+                indicators: string(stats.indicators, 'stats.indicators', LIMITS.uiLabel),
+                publishers: string(stats.publishers, 'stats.publishers', LIMITS.uiLabel),
             },
         };
     },

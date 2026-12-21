@@ -233,23 +233,24 @@ export function aidLine(aid: AidCounts | null): string | null {
     return aid.years ? `${parties}, from ${aid.years.first} to ${aid.years.last}.` : `${parties}.`;
 }
 
-/** The stat tiles: indicators, then publishers or source datasets, or none
- *  without a catalogue. /data and the homepage show publishers, because
- *  beside the box that offers to build a dataset a count of datasets reads
- *  as the number of tables a reader can make. The Studio landing's data
- *  drawer shows datasets, which its publisher list breaks down. */
+/** The stat tiles: indicators, then publishers or source datasets, under
+ *  `labels`, or none without a catalogue. /data and the homepage show
+ *  publishers, under the Data page's labels from the CMS, because beside
+ *  the box that offers to build a dataset a count of datasets reads as the
+ *  number of tables a reader can make. The Studio landing's data drawer
+ *  shows datasets, which its publisher list breaks down. */
 export function catalogueTiles(
     catalogue: Pick<SearchCatalogue, 'counts'> | null,
-    second: 'publishers' | 'datasets',
+    labels: { indicators: string } & ({ publishers: string } | { datasets: string }),
 ): { value: string; label: string }[] {
     if (!catalogue) {
         return [];
     }
 
     return [
-        { value: roundedCount(catalogue.counts.indicators), label: 'Indicators' },
-        second === 'publishers'
-            ? { value: formatCount(catalogue.counts.publishers), label: 'Publishers' }
-            : { value: formatCount(catalogue.counts.datasets), label: 'Datasets' },
+        { value: roundedCount(catalogue.counts.indicators), label: labels.indicators },
+        'publishers' in labels
+            ? { value: formatCount(catalogue.counts.publishers), label: labels.publishers }
+            : { value: formatCount(catalogue.counts.datasets), label: labels.datasets },
     ];
 }

@@ -103,5 +103,29 @@ export const dataPage = headedPage({
                 }),
             ],
         }),
+        defineField({
+            name: 'stats',
+            title: 'Figure labels',
+            description:
+                "The words under the catalogue's two figures beside the search box at /data and in the home page's Download a Dataset section. The figures come from the data.",
+            type: 'object',
+            validation: (rule) => rule.required(),
+            fields: [
+                defineField({
+                    name: 'indicators',
+                    title: 'Indicators',
+                    description: 'Under the number of indicators.',
+                    type: 'string',
+                    validation: (rule) => rule.required().max(LIMITS.uiLabel).custom(filled),
+                }),
+                defineField({
+                    name: 'publishers',
+                    title: 'Publishers',
+                    description: 'Under the number of publishers.',
+                    type: 'string',
+                    validation: (rule) => rule.required().max(LIMITS.uiLabel).custom(filled),
+                }),
+            ],
+        }),
     ],
 });

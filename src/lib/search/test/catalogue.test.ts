@@ -174,16 +174,19 @@ test('aidLine gives the donors, recipients and years, and stops where the counts
     assert.equal(aidLine(null), null);
 });
 
-test('catalogueTiles shows indicators beside publishers or datasets, or nothing without a catalogue', () => {
-    assert.deepEqual(catalogueTiles(whole, 'publishers'), [
-        { value: '100K+', label: 'Indicators' },
-        { value: '40', label: 'Publishers' },
+test('catalogueTiles shows indicators beside publishers or datasets under their labels, or nothing without a catalogue', () => {
+    assert.deepEqual(catalogueTiles(whole, { indicators: 'Series', publishers: 'Sources' }), [
+        { value: '100K+', label: 'Series' },
+        { value: '40', label: 'Sources' },
     ]);
-    assert.deepEqual(catalogueTiles(whole, 'datasets'), [
+    assert.deepEqual(catalogueTiles(whole, { indicators: 'Indicators', datasets: 'Datasets' }), [
         { value: '100K+', label: 'Indicators' },
         { value: '90', label: 'Datasets' },
     ]);
-    assert.deepEqual(catalogueTiles(null, 'publishers'), []);
+    assert.deepEqual(
+        catalogueTiles(null, { indicators: 'Indicators', publishers: 'Publishers' }),
+        [],
+    );
 });
 
 for (const [count, shown] of [

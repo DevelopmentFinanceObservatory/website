@@ -45,7 +45,11 @@ const Home = async () => {
                 credit={hero.credit}
             />
             <CreateCanvas />
-            <DownloadDataset catalogue={catalogue} suggestions={dataPage.suggestions} />
+            <DownloadDataset
+                catalogue={catalogue}
+                suggestions={dataPage.suggestions}
+                stats={dataPage.stats}
+            />
             <BuildTools />
             {/* "Get inspired by what others are building" is out until there
                 is real work to show: the component stays in

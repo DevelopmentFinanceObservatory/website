@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
 
 import { cardFonts } from '@/lib/cardFonts';
-import { loadShareImage } from '@/lib/cms/loader';
+import { loadShareImage, loadSiteCopy } from '@/lib/cms/loader';
 import { REVALIDATE_SECONDS } from '@/lib/share/readBudgets';
 import { CARD_SIZE, CARD_TYPE } from '@/lib/site';
 
@@ -21,9 +21,10 @@ const CACHE_CONTROL = `public, max-age=${REVALIDATE_SECONDS}, must-revalidate`;
 /**
  * The image every page without its own shows when its link is pasted: the
  * share image of the site settings, or the card the site draws, the DFO mark
- * over the full name and the hero's line, on the site's ground. Slack shows
- * the card as a thumbnail cropped to the centre 630px square, so everything
- * sits centred inside that square.
+ * over the full name and the home page's headline, on the site's ground.
+ * The headline is read per request, so the card says what the page does.
+ * Slack shows the card as a thumbnail cropped to the centre 630px square,
+ * so everything sits centred inside that square, the headline wrapped.
  */
 const OpenGraphImage = async (): Promise<Response> => {
     const shared = await loadShareImage();
@@ -69,8 +70,17 @@ const OpenGraphImage = async (): Promise<Response> => {
             >
                 Development Finance Observatory
             </div>
-            <div style={{ display: 'flex', marginTop: 20, fontSize: 28, color: '#5e5e52' }}>
-                Development Finance Data. Simplified.
+            <div
+                style={{
+                    display: 'flex',
+                    marginTop: 20,
+                    maxWidth: 560,
+                    textAlign: 'center',
+                    fontSize: 28,
+                    color: '#5e5e52',
+                }}
+            >
+                {loadSiteCopy().home.hero.lines.join(' ')}
             </div>
         </div>,
         { ...size, fonts: await cardFonts() },

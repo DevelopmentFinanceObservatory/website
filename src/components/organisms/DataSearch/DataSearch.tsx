@@ -203,6 +203,7 @@ const routingOffHere = (query: string): boolean =>
 const DataSearch = ({
     intro,
     suggestions,
+    stats,
     catalogue,
     guest,
     studioRouting,
@@ -213,6 +214,8 @@ const DataSearch = ({
     // The searches offered under the idle prompt, and their label, which
     // the examples of an answer use too, from the CMS (`dataPage`).
     suggestions: DataPageCopy['suggestions'];
+    // The labels of the figures under the idle prompt, from the CMS.
+    stats: DataPageCopy['stats'];
     catalogue: SearchCatalogue | null;
     // The server's STUDIO_ROUTING_ENABLED setting. Off, no run sends
     // `studio_routing`, so the search API never routes.
@@ -1225,7 +1228,7 @@ const DataSearch = ({
             : refusalVersion
               ? 'This version of the dataset is no longer available.'
               : 'This dataset is not available.';
-    const tiles = catalogueTiles(catalogue, 'publishers');
+    const tiles = catalogueTiles(catalogue, stats);
 
     // The one preview table's rows: every definite part, in part order, spec
     // deduped by spec_id (a folded part shares its representative's spec_id

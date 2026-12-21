@@ -11,6 +11,7 @@ export {
     DATE_TOKEN,
     email,
     HERO_PAGES,
+    headlineMisfit,
     heroRuleOf,
     type ImageRule,
     isLibraryHref,

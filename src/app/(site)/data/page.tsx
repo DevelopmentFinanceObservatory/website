@@ -30,13 +30,14 @@ const DataPage = async () => {
         loadSearchCatalogue(),
         visitorIsGuest(getSession),
     ]);
-    const { title, lead, suggestions } = loadSiteCopy().dataPage;
+    const { title, lead, suggestions, stats } = loadSiteCopy().dataPage;
 
     return (
         <main>
             <DataSearch
                 intro={{ title, lead }}
                 suggestions={suggestions}
+                stats={stats}
                 catalogue={catalogue}
                 guest={guest}
                 studioRouting={studioRoutingEnabled()}

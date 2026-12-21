@@ -1,13 +1,32 @@
 import { defineArrayMember, defineField, defineType } from 'sanity';
 
-import { filled, HERO_PAGES, heroRuleOf, LIMITS, target, websiteNotLibrary } from '../limits';
+import {
+    filled,
+    HERO_PAGES,
+    headlineMisfit,
+    heroRuleOf,
+    LIMITS,
+    target,
+    websiteNotLibrary,
+} from '../limits';
 
 /** The hero rule of the page document a field sits in (HERO_PAGES). */
 const ruleOf = (document: { _type?: unknown } | undefined) =>
     typeof document?._type === 'string' ? heroRuleOf(document._type) : null;
 
+// What the Studio says about a line of the hero's headline that does not
+// fit its row (headlineMisfit).
+const MISFIT = {
+    desktop:
+        'This line is wider than a row of the panel on a desktop screen, so the headline would take another row and lose its top. Shorten it, or use narrower letters.',
+    tablet: 'A word of this line is wider than a tablet screen and would run past the panel. Use a shorter word.',
+    phone: 'This line is wider than a phone screen. Shorten it, or carry a word to the next line.',
+};
+
 /** A headline as one entry per line. `maxLines` is a number, or the number
- *  for the type of the document the field sits in. */
+ *  for the type of the document the field sits in. A hero's headline also
+ *  measures each line against its row, `wide` for the lines desktop and
+ *  tablet show and not for a phone's. */
 export const headline = (
     name: string,
     title: string,
@@ -15,6 +34,7 @@ export const headline = (
     maxLines: number | ((type: unknown) => number),
     maxLength: number,
     required: boolean,
+    wide?: boolean,
 ) =>
     defineField({
         name,
@@ -24,7 +44,20 @@ export const headline = (
         of: [
             defineArrayMember({
                 type: 'string',
-                validation: (rule) => rule.required().max(maxLength).custom(filled),
+                validation: (rule) =>
+                    rule
+                        .required()
+                        .max(maxLength)
+                        .custom(filled)
+                        .custom((line: string | undefined) => {
+                            const misfit =
+                                wide === undefined
+                                    ? null
+                                    : // The site measures the line trimmed.
+                                      headlineMisfit((line ?? '').trim(), wide);
+
+                            return misfit ? MISFIT[misfit] : true;
+                        }),
             }),
         ],
         validation: (rule) =>
@@ -48,17 +81,19 @@ export const hero = defineType({
         headline(
             'lines',
             'Headline',
-            `One entry per line of up to ${LIMITS.heroLine} characters, as desktop and tablet show it. The home page's hero holds ${HERO_PAGES.homePage.lines} lines above its introduction, and About's holds ${HERO_PAGES.aboutPage.lines}. A longer headline is cut off at the top. A phone shows the lines of the next field, so change both.`,
+            `One entry per line, as desktop and tablet show it. Each line fits one row of the panel on a desktop screen, about ${LIMITS.heroLine} letters and fewer of the wide ones such as W and M, and a tablet breaks a line between its words. The home page's hero holds ${HERO_PAGES.homePage.lines} lines above its introduction, and About's holds ${HERO_PAGES.aboutPage.lines}. A phone shows the lines of the next field, so change both.`,
             (type) => (typeof type === 'string' ? (heroRuleOf(type)?.lines ?? 0) : 0),
             LIMITS.heroLine,
+            true,
             true,
         ),
         headline(
             'phoneLines',
             'Headline on a phone',
-            `The same headline broken for a narrow screen, up to ${LIMITS.heroPhoneLines} lines of ${LIMITS.heroPhoneLine} characters. Leave empty to reuse the lines above.`,
+            `The same headline broken for a phone, up to ${LIMITS.heroPhoneLines} lines, each of which fits a phone screen's row, about ${LIMITS.heroPhoneLine} letters. Leave empty to have a phone break the lines above between their words.`,
             LIMITS.heroPhoneLines,
             LIMITS.heroPhoneLine,
+            false,
             false,
         ),
         defineField({

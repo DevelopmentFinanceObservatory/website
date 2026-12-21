@@ -18,19 +18,21 @@ import { handoffHref } from '@/lib/search/searchEvents';
 
 // `catalogue` is the search catalogue the homepage loaded on the server, or
 // null: its counts are the tiles and the indicator figure in the
-// description. The chips are the Data page's suggested searches, from the
+// description. The chips and the tiles' labels are the Data page's, from the
 // CMS.
 const DownloadDataset = ({
     catalogue,
     suggestions,
+    stats,
 }: {
     catalogue: SearchCatalogue | null;
     suggestions: DataPageCopy['suggestions'];
+    stats: DataPageCopy['stats'];
 }) => {
     const router = useRouter();
     const sectionRef = useReveal<HTMLElement>();
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const tiles = catalogueTiles(catalogue, 'publishers');
+    const tiles = catalogueTiles(catalogue, stats);
     const reducedMotion = usePrefersReducedMotion();
 
     // The net reads the motion preference itself when it starts (a still

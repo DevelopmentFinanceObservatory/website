@@ -22,7 +22,7 @@ import path from 'node:path';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants.js';
 import { cache } from 'react';
 
-import { type Card, SITE_CARD } from '../site.ts';
+import { type Card, SITE_CARD, SITE_NAME } from '../site.ts';
 
 import { cdnImageUrl, documentsOf, IMAGE_PATH, type SiteCopy, siteCopyOf } from './content.ts';
 import { type CmsCopy, type CmsCopyStatus, createCmsCopy } from './copy.ts';
@@ -84,12 +84,11 @@ export const loadSiteCopy = cache((): SiteCopy => siteCopyOf(cmsCopy().current()
  * Sanity's CDN fails to serve a share image the route draws the card, under
  * the share image's text.
  */
-export const siteCard = (): Card => ({
-    ...SITE_CARD,
-    alt:
-        loadSiteCopy().shareImage?.alt ??
-        'Development Finance Observatory: Development Finance Data. Simplified.',
-});
+export const siteCard = (): Card => {
+    const { shareImage, home } = loadSiteCopy();
+
+    return { ...SITE_CARD, alt: shareImage?.alt ?? `${SITE_NAME}: ${home.hero.lines.join(' ')}` };
+};
 
 // How long Sanity's CDN has to answer with the whole share image.
 const SHARE_IMAGE_TIMEOUT_MS = 5_000;
