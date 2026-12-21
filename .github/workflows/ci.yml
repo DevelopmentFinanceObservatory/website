@@ -281,6 +281,43 @@ jobs:
             - name: Smoke test bundles
               run: scripts/check-bundles.sh
 
+    # The Sanity Studio in cms/ is a package of its own, with its own lockfile,
+    # which the jobs above leave out. Its build bakes in a project and a
+    # dataset and asks Sanity nothing, so it builds against placeholders.
+    cms:
+        if: github.event.pull_request.draft != true
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: cms
+        env:
+            SANITY_STUDIO_PROJECT_ID: ci
+            SANITY_STUDIO_DATASET: ci
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 26
+                  cache: pnpm
+                  cache-dependency-path: cms/pnpm-lock.yaml
+
+            - name: Install
+              run: pnpm install --frozen-lockfile
+
+            - name: Typecheck
+              run: pnpm typecheck
+
+            - name: Validate the schema
+              run: pnpm exec sanity schema validate
+
+            - name: Build
+              run: pnpm exec sanity build --yes
+
     # actionlint (with shellcheck over every run block) and zizmor read the
     # files under .github only. The actionlint image is pinned by digest
     # and zizmor by release. zizmor runs offline, so the gate depends on
@@ -307,7 +344,7 @@ jobs:
     # it fails when any job it needs failed, was cancelled or was skipped. needs.replay.result covers every shard.
     ci:
         if: always() && github.event.pull_request.draft != true
-        needs: [static, test, replay, bundles, workflow-lint]
+        needs: [static, test, replay, bundles, cms, workflow-lint]
         runs-on: ubuntu-latest
         steps:
             - name: Every job passed

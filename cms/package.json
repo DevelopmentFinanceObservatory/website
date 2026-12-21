@@ -1,6 +1,7 @@
 {
     "name": "dfo-cms-studio",
     "private": true,
+    "packageManager": "pnpm@10.34.9",
     "type": "module",
     "scripts": {
         "dev": "sanity dev",

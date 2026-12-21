@@ -1,0 +1,13 @@
+# pnpm settings for the Studio, a project of its own with its own lockfile.
+# Without this file pnpm run in cms/ finds the site's pnpm-workspace.yaml one
+# level up and installs the site. The supply-chain rules are the site's, and
+# cms/package.json pins the pnpm the site's package.json pins, so a bump
+# changes both.
+minimumReleaseAge: 4320
+minimumReleaseAgeExclude: []
+
+trustPolicy: no-downgrade
+
+blockExoticSubdeps: true
+
+strictDepBuilds: true

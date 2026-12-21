@@ -5,10 +5,11 @@ name: Build, migrate and deploy
 # from that environment's vars and secrets, so the steps are identical in
 # both and only the environment differs.
 #
-# This workflow only swaps the image on a Cloud Run service and migration
-# Job that already exist. infra owns creating and configuring both. See
-# deploy/README.md for the division of responsibility and the vars and
-# secrets each environment needs.
+# The `deploy` job swaps the image on a Cloud Run service and migration Job
+# that already exist, and infra owns creating and configuring both. The
+# `studio` job then deploys the Sanity Studio to a Studio deployment that
+# already exists in Sanity. See deploy/README.md for the division of
+# responsibility and the vars and secrets each environment needs.
 #
 # The service moves to an image only after the migration Job has run to
 # completion on that same image. The job builds and pushes the SHA-tagged
@@ -249,3 +250,61 @@ jobs:
             --region="$REGION" \
             --project="$PROJECT_ID" \
             --quiet
+
+  # The Sanity Studio of the environment's dataset (cms/), deployed once the
+  # service runs the new image, so editors publish against the schema the
+  # site reads. It updates the deployment SANITY_STUDIO_APP_ID names, which an
+  # Administrator's first deploy made. A job of its own, so the Studio's
+  # dependencies run without the deployer's Google credentials and a missing
+  # Studio setting stops no site deploy. In production the release reviewers
+  # approve or reject it as well, since deploy-prod.yml queues the next
+  # release behind a run that waits.
+  studio:
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: cms
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the environment is configured
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          SANITY_PROJECT_ID: ${{ vars.SANITY_PROJECT_ID }}
+          SANITY_DATASET: ${{ vars.SANITY_DATASET }}
+          SANITY_STUDIO_APP_ID: ${{ vars.SANITY_STUDIO_APP_ID }}
+          SANITY_AUTH_TOKEN: ${{ secrets.SANITY_AUTH_TOKEN }}
+        run: |
+          missing=""
+          for v in SANITY_PROJECT_ID SANITY_DATASET SANITY_STUDIO_APP_ID SANITY_AUTH_TOKEN; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::The '$ENVIRONMENT' GitHub Environment is missing:$missing -- see deploy/README.md for who provides each."
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # No dependency cache in a deploy, where a poisoned cache would ship.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Deploy the Sanity Studio
+        env:
+          SANITY_STUDIO_PROJECT_ID: ${{ vars.SANITY_PROJECT_ID }}
+          SANITY_STUDIO_DATASET: ${{ vars.SANITY_DATASET }}
+          SANITY_STUDIO_APP_ID: ${{ vars.SANITY_STUDIO_APP_ID }}
+          SANITY_AUTH_TOKEN: ${{ secrets.SANITY_AUTH_TOKEN }}
+        run: pnpm exec sanity deploy --yes

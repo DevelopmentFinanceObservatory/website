@@ -416,6 +416,16 @@ bundles:
     pnpm build:backfill-card-cites
     scripts/check-bundles.sh
 
+# The Sanity Studio in cms/ is a package of its own, with its own lockfile,
+# which lint and typecheck leave out. Its build bakes in a project and a
+# dataset and asks Sanity nothing, so it builds against placeholders.
+#
+# Typecheck, validate and build the Sanity Studio
+cms:
+    cd cms && pnpm install --frozen-lockfile && pnpm typecheck
+    cd cms && SANITY_STUDIO_PROJECT_ID=ci SANITY_STUDIO_DATASET=ci pnpm exec sanity schema validate
+    cd cms && SANITY_STUDIO_PROJECT_ID=ci SANITY_STUDIO_DATASET=ci pnpm exec sanity build --yes
+
 # Checks vendor/developmentfinance-client.provenance.json against the commit
 # that vendored the tarball (see "API client package" in docs/development.md).
 #
@@ -436,7 +446,7 @@ workflow-lint:
 # `just check` skips.
 #
 # Run the CI checks one after another
-check: check-client-provenance lint typecheck test build studio-replay bundles workflow-lint
+check: check-client-provenance lint typecheck test build studio-replay bundles cms workflow-lint
 
 # ── Container ──────────────────────────────────────────
 

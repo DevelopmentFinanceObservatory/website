@@ -239,13 +239,22 @@ vars, so the `infra` foundation outputs slot into both repos the same way.
 | `LIBRARY_SHARE_CHECK_JOB_WEBSITE` | var    | `dfo-dev-website-staging-library-share-check` (dev)                                         | infra (Library share check Cloud Run Job)       |
 | `SANITY_PROJECT_ID`               | var    | The Sanity project's id, the value the service has                                          | infra                                           |
 | `SANITY_DATASET`                  | var    | `development` (dev), `production` (production)                                              | infra                                           |
+| `SANITY_STUDIO_APP_ID`            | var    | The app id the environment's first Studio deploy printed                                    | a Sanity Administrator                          |
+| `SANITY_AUTH_TOKEN`               | secret | A Sanity token with the Deploy Studio role                                                  | a Sanity Administrator                          |
 
 The service names above are the ones infra defines; whatever appears in
 its `website` stack outputs goes in this var verbatim.
 
 The image build snapshots the site's copy from the dataset `SANITY_PROJECT_ID`
 and `SANITY_DATASET` name (`scripts/cms-snapshot.ts`), so a deploy fails while
-Sanity does not answer or refuses a document, and is run again.
+Sanity does not answer or refuses a document, and is run again. Once the
+service runs the new image, the `studio` job deploys the Sanity Studio of the
+same dataset (`cms/`) to the deployment `SANITY_STUDIO_APP_ID` names, with
+`SANITY_AUTH_TOKEN`, and fails without either. It runs without the Google
+credentials, and in production it waits for the release reviewers as the
+site's job does. They approve or reject it, since the next production deploy
+queues behind a run that waits. The first deploy of each Studio is an Administrator's, by
+hand (`docs/design/cms.md`, "Rollout and rollback").
 
 ### Studio examples
 

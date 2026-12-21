@@ -124,15 +124,15 @@ wraps the pnpm scripts (listed under Scripts) plus the container and deploy
 workflows. `just` with no arguments lists everything. Install it with
 `brew install just` if you don't have it.
 
-| Section               | Recipes                                                                                              |
-| --------------------- | ---------------------------------------------------------------------------------------------------- |
-| Setup & Configuration | `setup`, `env`                                                                                       |
-| Development           | `dev`, `stack`, `mail-cert`, `start`, `optimize-svg`                                                 |
-| Database              | `db-up`, `db-migrate`, `db-reset`, `db-generate`                                                     |
-| Quality               | `lint`, `format`, `typecheck`, `test`, `build`, `studio-replay`, `bundles`, `workflow-lint`, `check` |
-| Container             | `docker-build`, `run-local`, `clean`                                                                 |
-| Diagnostics           | `status`, `doctor`, `logs`, `deployed`                                                               |
-| Deploy config         | `set-dev-deploy-vars`                                                                                |
+| Section               | Recipes                                                                                                     |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Setup & Configuration | `setup`, `env`                                                                                              |
+| Development           | `dev`, `stack`, `mail-cert`, `start`, `optimize-svg`                                                        |
+| Database              | `db-up`, `db-migrate`, `db-reset`, `db-generate`                                                            |
+| Quality               | `lint`, `format`, `typecheck`, `test`, `build`, `studio-replay`, `bundles`, `cms`, `workflow-lint`, `check` |
+| Container             | `docker-build`, `run-local`, `clean`                                                                        |
+| Diagnostics           | `status`, `doctor`, `logs`, `deployed`                                                                      |
+| Deploy config         | `set-dev-deploy-vars`                                                                                       |
 
 Run `just <recipe>` to see what each one does, or `just --list` for the
 one-line descriptions.
@@ -271,7 +271,7 @@ Changing any of these is fine if the workflows and `deploy/Dockerfile` change in
 - pnpm is the package manager, with a committed `pnpm-lock.yaml` and a `packageManager` field in `package.json`. The pnpm setup in `ci.yml` reads its version from that field and fails without it.
 - TypeScript runs in strict mode on the Next.js App Router.
 - `package.json` defines `lint`, `typecheck`, `test` and `build` scripts, which `ci.yml` runs.
-- `ci.yml` runs on every ready pull request, and `deploy.yml` calls it on every push to `dev`. It runs five jobs in parallel, each on its own checkout and install: `static` (client provenance, ESLint, Stylelint, typecheck), `test` (`pnpm test` against a Postgres service), `replay` (two shards, each building the site and playing half the Studio replay tests, with the first also checking the docs URLs), `bundles` (the five `db/` bundle builds and `scripts/check-bundles.sh`), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). The `ci` job passes only when every other job succeeds, and it is the check the branch rulesets require. `just check` runs the same steps one after another, except the docs URL check.
+- `ci.yml` runs on every ready pull request, and `deploy.yml` calls it on every push to `dev`. It runs six jobs in parallel, each on its own checkout and install: `static` (client provenance, ESLint, Stylelint, typecheck), `test` (`pnpm test` against a Postgres service), `replay` (two shards, each building the site and playing half the Studio replay tests, with the first also checking the docs URLs), `bundles` (the five `db/` bundle builds and `scripts/check-bundles.sh`), `cms` (the Sanity Studio's typecheck, schema validation, and build, against a placeholder project and dataset), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). The `ci` job passes only when every other job succeeds, and it is the check the branch rulesets require. `just check` runs the same steps one after another, except the docs URL check.
 - `deploy.yml` deploys to the dev service once `ci` passes, when the push changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`.
 - `next.config.ts` sets `output: 'standalone'`, so `deploy/Dockerfile` can copy the standalone server into the runtime image.
 
@@ -288,7 +288,7 @@ Changing any of these is fine if the workflows and `deploy/Dockerfile` change in
 
 ## Deployed services
 
-The services run in the `dev-fin-observatory` GCP project, region `northamerica-northeast1`. GitHub Actions builds the `dfo-website` image and updates the Cloud Run dev service after `ci` passes on a push to `dev` that changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`. `infra` owns the Cloud Run service definition (service account, scaling, secrets, environment variables). This repository's CI only swaps images onto the service `infra` defined. `just deployed` prints the live service's URL, revision and image, and `just logs` tails its logs.
+The services run in the `dev-fin-observatory` GCP project, region `northamerica-northeast1`. GitHub Actions builds the `dfo-website` image and updates the Cloud Run dev service after `ci` passes on a push to `dev` that changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`. `infra` owns the Cloud Run service definition (service account, scaling, secrets, environment variables). This repository's CI only swaps images onto the service `infra` defined, and deploys the Sanity Studio to Sanity. `just deployed` prints the live service's URL, revision and image, and `just logs` tails its logs.
 
 The `apis`, `ai` and `dcp` repositories run their own dev services. `apis` and `ai` return 404 at the root and serve Swagger UI at `/docs`. `deploy/README.md` lists the GitHub variables, secrets and GCP prerequisites.
 
