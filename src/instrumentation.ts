@@ -82,10 +82,12 @@ export async function register(): Promise<void> {
         cmsRead = startCmsCopy(DOCS_LOAD_WAIT_MS);
     } catch (error) {
         // Without a copy to start from (the snapshot pnpm build writes, or
-        // CMS_COPY_FILE) every page fails, so a production server refuses to
-        // start. In dev each page shows the same error.
+        // CMS_COPY_FILE) every page fails. Next answers every request with
+        // 500 after register() throws, so a production server exits, and
+        // the revision fails to start. In dev each page shows the same error.
         if (process.env.NODE_ENV === 'production') {
-            throw error;
+            console.error(error);
+            process.exit(1);
         }
 
         console.warn(error instanceof Error ? error.message : String(error));

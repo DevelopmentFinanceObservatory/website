@@ -9,8 +9,9 @@
  * no image, since an image's asset lives in its own dataset and a site
  * without a project serves none, so it leaves out each image field, and the
  * reader then checks the document without them. The publications follow,
- * by id, each that passes its reader (`readItem`) without its cover. The
- * file is also the seed of an empty dataset, and
+ * by id, each that passes its reader (`readItem`) without its cover, and a
+ * collection with fewer than a build needs (`COLLECTION_MINIMUM`) leaves the
+ * file as it was. The file is also the seed of an empty dataset, and
  * `--missing` leaves a document that already exists untouched:
  *
  *   (cd cms && pnpm exec sanity dataset import ../src/lib/cms/test/fixtures/copy.ndjson --dataset <dataset> --missing)
@@ -19,6 +20,7 @@
 import { writeFileSync } from 'node:fs';
 
 import {
+    COLLECTION_MINIMUM,
     COLLECTION_TYPES,
     DOCUMENT_IDS,
     documentOf,
@@ -77,6 +79,7 @@ const documentCount = lines.length;
 
 for (const type of COLLECTION_TYPES) {
     const items = itemsOf(documents, type).sort((a, b) => a._id.localeCompare(b._id));
+    const before = lines.length;
 
     for (const item of items) {
         const kept = keptOf(item);
@@ -89,6 +92,13 @@ for (const type of COLLECTION_TYPES) {
                 `${type} ${item._id} is left out at ${read.refusal.field} (${read.refusal.reason})`,
             );
         }
+    }
+
+    if (lines.length - before < COLLECTION_MINIMUM[type]) {
+        console.error(
+            `${type}: ${lines.length - before} pass, and a build needs ${COLLECTION_MINIMUM[type]}`,
+        );
+        process.exit(1);
     }
 }
 

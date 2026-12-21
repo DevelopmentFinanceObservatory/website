@@ -162,7 +162,7 @@ test('the CMS is off unless the project id is one Sanity could have issued', () 
     assert.equal(url.searchParams.get('perspective'), 'published');
 });
 
-test('a build starts from the snapshot, and a server from CMS_COPY_FILE before it', () => {
+test('a build starts from the snapshot, and a server from CMS_COPY_FILE before it unless a project is set', () => {
     const snapshot = path.resolve('.cms-snapshot/copy.ndjson');
     const copyFile = path.resolve('src/lib/cms/test/fixtures/copy.ndjson');
 
@@ -171,6 +171,14 @@ test('a build starts from the snapshot, and a server from CMS_COPY_FILE before i
         snapshot,
     );
     assert.equal(startingFile({ NODE_ENV: 'production', CMS_COPY_FILE: '/a.ndjson' }), '/a.ndjson');
+    assert.equal(
+        startingFile({
+            NODE_ENV: 'production',
+            CMS_COPY_FILE: '/a.ndjson',
+            SANITY_PROJECT_ID: 'abc123',
+        }),
+        snapshot,
+    );
     assert.equal(startingFile({ NODE_ENV: 'production' }), snapshot);
     assert.equal(startingFile({ NODE_ENV: 'development' }), copyFile);
     assert.equal(startingFile({ CMS_COPY_FILE: ' ' }), copyFile);

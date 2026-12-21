@@ -7,10 +7,10 @@ import { loadSiteCopy } from '@/lib/cms/loader';
 import { pickExamples } from '@/lib/studio/examples';
 import { pageVariant, promptEnabled, VARIANT_COOKIE } from '@/lib/studio/variant';
 
-export const metadata: Metadata = {
-    title: 'DFO Studio',
+export const generateMetadata = (): Metadata => ({
+    title: loadSiteCopy().studio.tabTitle,
     robots: { index: false, follow: false },
-};
+});
 
 // A conversation's own URL — the Studio opens straight on it (a refresh, a
 // link, a fresh fork). A guest has nothing saved, so lands on the landing.

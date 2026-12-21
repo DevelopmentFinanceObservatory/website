@@ -11,6 +11,14 @@ export const studioPage = defineType({
     type: 'document',
     fields: [
         defineField({
+            name: 'tabTitle',
+            title: 'Tab title',
+            description:
+                "The title of /studio and of a conversation opened in it, in the browser's tab and history. A shared or embedded canvas takes its own title. Search engines leave the Studio out, so it has no description.",
+            type: 'string',
+            validation: (rule) => rule.required().max(LIMITS.seoTitle).custom(filled),
+        }),
+        defineField({
             name: 'eyebrow',
             title: 'Eyebrow',
             description: 'The line above the heading.',

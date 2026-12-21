@@ -19,17 +19,11 @@ import '@/styles/main.scss';
 // Link previews need absolute image URLs, so the base is the production
 // origin (lib/site.ts). Without it Next writes localhost. Pages that set no
 // openGraph of their own inherit this card, which app/opengraph-image.tsx
-// serves, named here so its alternative text follows the copy. A page that sets no title or no description of
-// its own takes the one in the CMS's site settings, or these while the
-// settings hold none.
-const DEFAULT_SEO = {
-    title: 'DFO — Development Finance Observatory',
-    description:
-        'The Development Finance Observatory integrates aid, debt, climate and health finance, domestic budgets, and remittances into a single open platform, where every number is traceable to its source.',
-};
-
+// serves, named here so its alternative text follows the copy. A page that
+// sets no title or no description of its own takes the one in the CMS's site
+// settings.
 export const generateMetadata = (): Metadata => {
-    const { title, description } = loadSiteCopy().seo ?? DEFAULT_SEO;
+    const { title, description } = loadSiteCopy().seo;
 
     return {
         metadataBase: new URL(SITE_ORIGIN),

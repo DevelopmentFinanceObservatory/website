@@ -1,6 +1,5 @@
 import { get as httpGet, type IncomingMessage } from 'node:http';
 import { get as httpsGet } from 'node:https';
-import { text } from 'node:stream/consumers';
 
 import {
     COLLECTION_MINIMUM,
@@ -16,7 +15,6 @@ import {
     type Read,
     readDocument,
     readItem,
-    type Refusal,
     SITE_COPY_QUERY,
 } from './content.ts';
 import type { CmsConfig } from './setting.ts';
@@ -83,12 +81,12 @@ export type CmsCopyStatus = {
     age_seconds: number | null;
     /** How the last read ended, or null before one (and with no project). */
     last_read: 'ok' | 'failed' | null;
-    /** Why the last read failed, or null when it did not. */
-    read_error: string | null;
-    /** The documents the last read that succeeded refused or missed, by
-     *  id, each kept at its last version that passed or, for an item of a
-     *  collection without one, off the site. */
-    refused: ({ document: string; rev: string | null } & Refusal)[];
+    /** The ids of the documents the last read that succeeded refused or
+     *  missed, each kept at its last version that passed or, for an item of
+     *  a collection without one, off the site. The route is public, so the
+     *  reason for a failed read and each refusal's field and revision are
+     *  in the logs alone (`cms_copy_read_failed`, `cms_copy_refused`). */
+    refused: string[];
 };
 
 export type CmsCopyOptions = {
@@ -128,15 +126,34 @@ const logLine = (line: Record<string, unknown>) => {
     }
 };
 
+// The copy's answer is tens of kilobytes, so a body past this is not the
+// copy, and the read gives up on it before it fills the instance's memory.
+export const MAX_ANSWER_BYTES = 2_000_000;
+
 /** A GET through `node:https` (or `node:http`, for a local server), which
- *  Next does not patch, answered as a `Response`. */
+ *  Next does not patch, answered as a `Response`. It rejects on a body over
+ *  MAX_ANSWER_BYTES. */
 export const getOutsideNext = (url: string, { signal }: RequestInit): Promise<Response> =>
     new Promise<IncomingMessage>((resolve, reject) => {
         const get = url.startsWith('https:') ? httpsGet : httpGet;
 
         get(url, { signal: signal ?? undefined }, resolve).on('error', reject);
     }).then(async (res) => {
-        const body = await text(res);
+        const chunks: Buffer[] = [];
+        let size = 0;
+
+        for await (const chunk of res as AsyncIterable<Buffer>) {
+            size += chunk.length;
+
+            if (size > MAX_ANSWER_BYTES) {
+                res.destroy();
+                throw new Error(`Sanity answered with more than ${MAX_ANSWER_BYTES} bytes`);
+            }
+
+            chunks.push(chunk);
+        }
+
+        const body = Buffer.concat(chunks).toString('utf8');
 
         // A Response with one of these statuses takes no body.
         return new Response(res.statusCode === 204 || res.statusCode === 304 ? null : body, {
@@ -228,7 +245,6 @@ export const createCmsCopy = ({
     let fromSanity = false;
     let okAt: number | null = null;
     let lastRead: CmsCopyStatus['last_read'] = null;
-    let readError: string | null = null;
     let refused: CmsCopyStatus['refused'] = [];
 
     /** Document `id` of a read's answer when it passes, else `before`,
@@ -246,7 +262,7 @@ export const createCmsCopy = ({
             return { copy: read.copy, rev };
         }
 
-        refusals.push({ document: id, rev, ...read.refusal });
+        refusals.push(id);
         log({
             severity: 'ERROR',
             message: 'cms_copy_refused',
@@ -347,17 +363,19 @@ export const createCmsCopy = ({
                     ),
                 ),
             ];
-            // Each document the answer holds either passed or was refused.
-            const answered =
-                DOCUMENT_IDS.length +
-                COLLECTION_TYPES.reduce((sum, type) => sum + itemsOf(answer, type).length, 0);
+            // A document that passed is a new entry, and a refused one
+            // keeps its live entry.
+            const installed =
+                DOCUMENT_IDS.some((id) => next[id] !== live[id]) ||
+                COLLECTION_TYPES.some((type) =>
+                    [...next[type]].some(([id, entry]) => entry !== live[type].get(id)),
+                );
 
             live = next;
             refused = refusals;
-            fromSanity ||= refusals.length < answered;
+            fromSanity ||= installed;
             okAt = readAt;
             lastRead = 'ok';
-            readError = null;
 
             if (changed.length > 0) {
                 log({
@@ -369,11 +387,10 @@ export const createCmsCopy = ({
             }
         } catch (error) {
             lastRead = 'failed';
-            readError = error instanceof Error ? error.message : String(error);
             log({
                 severity: 'WARNING',
                 message: 'cms_copy_read_failed',
-                reason: readError,
+                reason: error instanceof Error ? error.message : String(error),
                 read_ms: now() - readAt,
             });
         }
@@ -400,7 +417,6 @@ export const createCmsCopy = ({
         read_at: okAt === null ? null : new Date(okAt).toISOString(),
         age_seconds: okAt === null ? null : Math.floor((now() - okAt) / 1000),
         last_read: lastRead,
-        read_error: readError,
         refused,
     });
 

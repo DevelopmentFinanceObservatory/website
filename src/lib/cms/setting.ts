@@ -66,9 +66,12 @@ export const CMS_UNCONFIGURED = `set a well-formed SANITY_PROJECT_ID, or CMS_COP
 
 /**
  * The file a process's copy starts from, resolved against the working
- * directory. `next build` takes the snapshot alone. A server takes
- * `CMS_COPY_FILE` when it is set, else the snapshot in production and the
- * copy file in the repository under `next dev` and `node --test`.
+ * directory. `next build` takes the snapshot alone. A server without a
+ * Sanity project takes `CMS_COPY_FILE` when it is set, and otherwise a
+ * server takes the snapshot in production and the copy file in the
+ * repository under `next dev` and `node --test`. With a project, the copy
+ * file `just` exports for every recipe is left aside, so a production
+ * server starts from the snapshot of the dataset it reads.
  */
 export const startingFile = (env: Record<string, string | undefined> = process.env): string => {
     if (env.NEXT_PHASE === 'phase-production-build') {
@@ -76,6 +79,7 @@ export const startingFile = (env: Record<string, string | undefined> = process.e
     }
 
     const fallback = env.NODE_ENV === 'production' ? SNAPSHOT_FILE : COPY_FILE;
+    const file = cmsConfig(env) ? undefined : env.CMS_COPY_FILE?.trim();
 
-    return path.resolve(env.CMS_COPY_FILE?.trim() || fallback);
+    return path.resolve(file || fallback);
 };

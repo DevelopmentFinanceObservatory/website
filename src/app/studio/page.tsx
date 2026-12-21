@@ -8,10 +8,10 @@ import { loadSiteCopy } from '@/lib/cms/loader';
 import { pickExamples } from '@/lib/studio/examples';
 import { pageVariant, promptEnabled, VARIANT_COOKIE } from '@/lib/studio/variant';
 
-export const metadata: Metadata = {
-    title: 'DFO Studio',
+export const generateMetadata = (): Metadata => ({
+    title: loadSiteCopy().studio.tabTitle,
     robots: { index: false, follow: false },
-};
+});
 
 // Open to everyone; a guest gets a few free prompts and no history. The
 // session read makes this a per-request render, so each visit draws its own

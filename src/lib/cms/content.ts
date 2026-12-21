@@ -177,6 +177,8 @@ export type LibraryCopy = HeadedPageCopy & {
  *  example prompts it draws from, and what a guest reads once the free
  *  prompts are spent, with `{count}` where the number goes. */
 export type StudioCopy = {
+    /** The browser tab's title on /studio and a conversation's page. */
+    tabTitle: string;
     eyebrow: string;
     title: string;
     lead: string;
@@ -198,8 +200,8 @@ export type SiteCopy = {
     /** The publications, in their order. */
     publications: Publication[];
     /** The title of a page that sets none of its own, and the description
-     *  of one that sets none, or null while the settings hold none. */
-    seo: Seo | null;
+     *  of one that sets none. */
+    seo: Seo;
     nav: Navigation;
     /** The footer's funder statement. */
     attribution: Span[];
@@ -570,14 +572,18 @@ export const email = (value: unknown): string | null => {
 // content.ts has no imports, so it holds its own copy.
 const SITE_HOST = 'developmentfinance.org';
 
+// Next redirects a path with a trailing slash to the path without it, so
+// both name one page.
+const pageOf = (pathname: string): string => pathname.replace(/(?<=.)\/+$/, '');
+
 /**
- * The page of this site an address leads to, without its query or fragment:
- * the path of a path, the decoded path of an https address on the site's own
- * host, and null for any other address.
+ * The page of this site an address leads to, without its query, fragment,
+ * or trailing slash: the path of a path, the decoded path of an https
+ * address on the site's own host, and null for any other address.
  */
 export const sitePathOf = (href: string): string | null => {
     if (href.startsWith('/')) {
-        return href.split(/[?#]/)[0] ?? '';
+        return pageOf(href.split(/[?#]/)[0] ?? '');
     }
 
     if (!URL.canParse(href)) {
@@ -594,9 +600,9 @@ export const sitePathOf = (href: string): string | null => {
 
     // The server decodes `%6c` to `l` before it matches a route.
     try {
-        return decodeURIComponent(pathname);
+        return pageOf(decodeURIComponent(pathname));
     } catch {
-        return pathname;
+        return pageOf(pathname);
     }
 };
 
@@ -1347,6 +1353,7 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
         seo: seo(document.seo, 'seo'),
     }),
     studioPage: (document) => {
+        const tabTitle = string(document.tabTitle, 'tabTitle', LIMITS.seoTitle);
         const eyebrow = string(document.eyebrow, 'eyebrow', LIMITS.eyebrow);
         const title = string(document.title, 'title', LIMITS.pageTitle);
         const lead = string(document.lead, 'lead', LIMITS.studioLead);
@@ -1360,7 +1367,9 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
         const guestLimit = string(document.guestLimit, 'guestLimit', LIMITS.guestLimit);
         const fault = countFault(guestLimit);
 
-        return fault ? refuse('guestLimit', fault) : { eyebrow, title, lead, prompts, guestLimit };
+        return fault
+            ? refuse('guestLimit', fault)
+            : { tabTitle, eyebrow, title, lead, prompts, guestLimit };
     },
     publicationsPage: headedPage,
     dataPage: (document) => {
@@ -1474,9 +1483,7 @@ const READERS: { [Id in DocumentId]: (document: Record<string, unknown>) => Copi
             refuse('contactEmail', blank(document.contactEmail) ? 'missing' : 'malformed'),
         contactHeading: string(document.contactHeading, 'contactHeading', LIMITS.contactHeading),
         contactLabel: string(document.contactLabel, 'contactLabel', LIMITS.navLabel),
-        // Optional until both datasets hold it, so a settings document
-        // published before the field existed still passes.
-        seo: absent(document.seo) ? null : seo(document.seo, 'seo'),
+        seo: seo(document.seo, 'seo'),
         // Optional, so a link preview falls back to the card the site draws.
         shareImage: absent(document.shareImage)
             ? null

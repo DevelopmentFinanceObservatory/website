@@ -8,7 +8,13 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 
 import { DOCUMENT_IDS, documentsOf } from '../content.ts';
-import { type CmsCopyOptions, createCmsCopy, getOutsideNext, READ_INTERVAL_MS } from '../copy.ts';
+import {
+    type CmsCopyOptions,
+    createCmsCopy,
+    getOutsideNext,
+    MAX_ANSWER_BYTES,
+    READ_INTERVAL_MS,
+} from '../copy.ts';
 import { copyStatus, createCmsCopyHandler } from '../copyStatus.ts';
 
 const FILE = documentsOf(readFileSync(new URL('fixtures/copy.ndjson', import.meta.url), 'utf8'));
@@ -330,11 +336,18 @@ test('a read takes the timeout it is given', async (t) => {
     );
 });
 
-test('getOutsideNext answers with the status and body, and gives up when its signal aborts', async (t) => {
+test('getOutsideNext answers with the status and body, and gives up when its signal aborts or the body is too large', async (t) => {
     const server = createServer((req, res) => {
         if (req.url === '/hang') {
             res.writeHead(200);
             res.write('{"result":');
+
+            return;
+        }
+
+        if (req.url === '/large') {
+            res.writeHead(200);
+            res.end('x'.repeat(MAX_ANSWER_BYTES + 1));
 
             return;
         }
@@ -358,6 +371,7 @@ test('getOutsideNext answers with the status and body, and gives up when its sig
 
     setTimeout(() => timer.abort(new Error('timed out')), 50);
     await assert.rejects(read);
+    await assert.rejects(getOutsideNext(`http://127.0.0.1:${port}/large`, {}));
     server.closeAllConnections();
 });
 
@@ -387,7 +401,6 @@ test('the status reports the starting copy, then each read of Sanity and its age
         read_at: null,
         age_seconds: null,
         last_read: null,
-        read_error: null,
         refused: [],
     });
 
@@ -400,7 +413,6 @@ test('the status reports the starting copy, then each read of Sanity and its age
             read_at: new Date(1_000_000).toISOString(),
             age_seconds: 0,
             last_read: 'ok',
-            read_error: null,
             refused: [],
         },
     });
@@ -420,7 +432,6 @@ test('the status reports the starting copy, then each read of Sanity and its age
             read_at: new Date(1_000_000).toISOString(),
             age_seconds: 60,
             last_read: 'failed',
-            read_error: 'fetch failed',
             refused: [],
         },
     });
@@ -439,10 +450,7 @@ test('the status lists the documents the last read refused, until one passes', a
             read_at: new Date(1_000_000).toISOString(),
             age_seconds: 0,
             last_read: 'ok',
-            read_error: null,
-            refused: [
-                { document: 'homePage', rev: 'r2', field: 'hero.lines[0]', reason: 'too-long' },
-            ],
+            refused: ['homePage'],
         },
     });
 
@@ -467,7 +475,6 @@ test('with no project the status reports the starting copy and answers 200', asy
             read_at: null,
             age_seconds: null,
             last_read: null,
-            read_error: null,
             refused: [],
         },
     });
@@ -482,10 +489,22 @@ test('a read that puts no document live leaves the source as the copy started', 
 
     assert.equal(status, 503);
     assert.equal(body.source, 'file');
-    assert.deepEqual(
-        (body.refused as { document: string }[]).map(({ document }) => document),
-        [...DOCUMENT_IDS, 'publication-great-reversal', 'publication-priced-out'],
+    assert.deepEqual(body.refused, [
+        ...DOCUMENT_IDS,
+        'publication-great-reversal',
+        'publication-priced-out',
+    ]);
+});
+
+test('a read that puts one document live reports Sanity, whatever else it refuses', async () => {
+    const { copy } = setup(async () =>
+        answer(published('r2', 'Edited').filter(({ _id }) => _id === 'homePage')),
     );
+    const { body } = await probe(copy);
+
+    assert.equal(body.source, 'sanity');
+    assert.deepEqual(body.refused, [...DOCUMENT_IDS.slice(1), 'publication']);
+    assert.deepEqual(copy.current().homePage.hero.lines, ['Edited']);
 });
 
 /** A publication's document at revision `rev`, titled by its id. */
@@ -524,13 +543,7 @@ test('the publications come and go with the answer, each refused on its own', as
     await copy.read();
 
     assert.deepEqual(publications(), ['a:a']);
-    assert.deepEqual(
-        copy.status().refused.map(({ document, rev, field }) => [document, rev, field]),
-        [
-            ['a', 'a2', 'href'],
-            ['c', 'c1', 'order'],
-        ],
-    );
+    assert.deepEqual(copy.status().refused, ['a', 'c']);
     assert.deepEqual(
         lines
             .filter(({ message }) => message === 'cms_copy_refused')

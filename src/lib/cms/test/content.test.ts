@@ -251,6 +251,8 @@ const REFUSALS: [DocumentId, string, unknown, string, Refusal['reason']][] = [
     ['publicationsPage', 'lead', '  ', 'lead', 'missing'],
     ['publicationsPage', 'lead', long(LIMITS.pageLead), 'lead', 'too-long'],
     ['publicationsPage', 'seo', undefined, 'seo', 'missing'],
+    ['studioPage', 'tabTitle', undefined, 'tabTitle', 'missing'],
+    ['studioPage', 'tabTitle', long(LIMITS.seoTitle), 'tabTitle', 'too-long'],
     ['studioPage', 'eyebrow', long(LIMITS.eyebrow), 'eyebrow', 'too-long'],
     ['studioPage', 'lead', '  ', 'lead', 'missing'],
     // A visit shows three prompts, so the pool holds at least three.
@@ -410,6 +412,7 @@ const REFUSALS: [DocumentId, string, unknown, string, Refusal['reason']][] = [
     ['siteSettings', 'contactLabel', long(LIMITS.navLabel), 'contactLabel', 'too-long'],
     ['siteSettings', 'contactLabel', '', 'contactLabel', 'missing'],
     ['siteSettings', 'contactEmail', '  ', 'contactEmail', 'missing'],
+    ['siteSettings', 'seo', undefined, 'seo', 'missing'],
     ['siteSettings', 'seo', 'text', 'seo', 'malformed'],
     ['siteSettings', 'seo.title', undefined, 'seo.title', 'missing'],
     ['homePage', 'hero.scrollHref', '   ', 'hero.scrollHref', 'missing'],
@@ -775,17 +778,6 @@ test('a docs group has no links of its own, and a group may link to the Library'
     assert.equal(library.groups[0]?.links[3]?.href, '/library?type=chart');
 });
 
-test('the settings take a default title and description, and pass without them', () => {
-    const settings = documentOf(documents, 'siteSettings') as Record<string, unknown>;
-    const without = { ...settings, seo: undefined };
-
-    assert.equal(
-        copyOf('siteSettings', settings).seo?.title,
-        'DFO — Development Finance Observatory',
-    );
-    assert.equal(copyOf('siteSettings', without).seo, null);
-});
-
 test('a contact link writes to the contact email of the settings', () => {
     const copy = siteCopyOf({
         homePage: copyOf('homePage', documentOf(documents, 'homePage')),
@@ -820,6 +812,10 @@ test('an address names a page of the site by its path alone', () => {
         ['/about#team', '/about'],
         ['/data?country=KE', '/data'],
         [`${SITE_ORIGIN}/about?x=1#team`, '/about'],
+        ['/data/sources/', '/data/sources'],
+        [`${SITE_ORIGIN}/data/`, '/data'],
+        ['/', '/'],
+        [`${SITE_ORIGIN}/`, '/'],
         ['https://data.one.org/about', null],
         ['mailto:data@one.org', null],
         ['#content', null],
