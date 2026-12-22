@@ -112,8 +112,9 @@ const NO_ANSWER = new Set(['backend_unreachable', 'backend_timeout']);
 
 // The failure a failed load (`failedLoad`, `readSlotTarget`) stands for, at
 // the read `at`. A read is made again when it met no answer, a 429, a
-// refusal dfo-apis marks `retryable`, or a 5xx with no problem document of
-// dfo-apis' own, such as a gateway's.
+// refusal dfo-apis marks `retryable`, a card other than the one its record
+// pins, or a 5xx with no problem document of dfo-apis' own, such as a
+// gateway's.
 const loadFailure = (load: FailedLoad, at: ReadAt): Failure => {
     const status = load.status ?? null;
     const noAnswer = status === null && NO_ANSWER.has(load.code);
