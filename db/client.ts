@@ -18,9 +18,14 @@ const KEPT = [
     'routine',
 ];
 
-// No such table, no such column, permission denied: Postgres names the object
-// in its message alone, and quotes no value there.
-const NAMED_IN_MESSAGE = ['42P01', '42703', '42501'];
+// Postgres names a missing table or column, and what a role may not use, in its
+// message alone. The name is no stored value when Postgres points at it in the
+// statement (`position`) or refuses an object it has found (`aclcheck_error`).
+// Without those it can be a param, as in `select $1::regclass`.
+const namesObject = ({ code, position, routine }: pg.DatabaseError): boolean =>
+    code === '42P01' || code === '42703'
+        ? position !== undefined
+        : code === '42501' && /^aclcheck_error/.test(routine ?? '');
 
 const NAMES = ['schema', 'table', 'column', 'constraint'] as const;
 
@@ -41,7 +46,7 @@ const dropValues = (error: pg.DatabaseError): void => {
         writable: true,
         value: [
             `Postgres error ${error.code}`,
-            ...(NAMED_IN_MESSAGE.includes(error.code ?? '') ? [message] : []),
+            ...(namesObject(error) ? [message] : []),
             ...NAMES.flatMap((name) => (error[name] ? [`${name} "${error[name]}"`] : [])),
         ].join(', '),
     });
