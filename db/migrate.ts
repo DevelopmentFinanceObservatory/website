@@ -1,8 +1,7 @@
 import path from 'node:path';
-import { applyMigrations } from './apply-migrations.ts';
-import { buildMigratorPool, readMigratorEnv } from './connection.ts';
-import { runJob, settings } from './job-errors.ts';
-import { syncWebmailDomains } from './webmail-domains.ts';
+import { applyMigrations } from './apply-migrations';
+import { buildMigratorPool, readMigratorEnv } from './connection';
+import { syncWebmailDomains } from './webmail-domains';
 
 // Resolved from cwd, not `__dirname`. The compiled bundle
 // (dist/migrate.cjs) and the migrations directory (db/migrations) are
@@ -12,7 +11,7 @@ import { syncWebmailDomains } from './webmail-domains.ts';
 const MIGRATIONS_FOLDER = path.resolve(process.cwd(), 'db/migrations');
 
 async function main(): Promise<void> {
-    const env = settings(readMigratorEnv);
+    const env = readMigratorEnv();
     const { pool, connector } = await buildMigratorPool(env);
 
     try {
@@ -33,4 +32,7 @@ async function main(): Promise<void> {
     }
 }
 
-void runJob(main);
+main().catch((error: unknown) => {
+    console.error('ERROR:', error instanceof Error ? error.stack : error);
+    process.exitCode = 1;
+});

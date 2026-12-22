@@ -20,7 +20,6 @@ import {
     slotTargetOf,
 } from '../src/lib/share/cardLoad.ts';
 import { type PageCard, shownPageCards } from '../src/lib/studio/slotCards.ts';
-import { describeFailure, failureLine, ReportedError } from './job-errors.ts';
 import { libraryArtifact } from './schema.ts';
 
 /**
@@ -752,12 +751,9 @@ export const beforeDeadline = <T>(work: Promise<T>, deadline: AbortSignal): Prom
     new Promise<T>((resolve, reject) => {
         const stop = () =>
             reject(
-                Object.assign(
-                    new ReportedError('the run reached its deadline before its reads began'),
-                    {
-                        code: 'run_deadline',
-                    },
-                ),
+                Object.assign(new Error('the run reached its deadline before its reads began'), {
+                    code: 'run_deadline',
+                }),
             );
 
         if (deadline.aborted) {
@@ -768,26 +764,11 @@ export const beforeDeadline = <T>(work: Promise<T>, deadline: AbortSignal): Prom
         void work.then(resolve, reject).finally(() => deadline.removeEventListener('abort', stop));
     });
 
-/** The `FAILURE_EVENT` line of a run that cannot run: class `check_failed`,
- *  the error's code or class, and in `failure` what a job may print of it. */
-export const checkFailedLine = (error: unknown): string => {
-    const failure = describeFailure(error);
-
-    return JSON.stringify({
-        severity: 'ERROR',
-        event: FAILURE_EVENT,
-        message: `${FAILURE_EVENT}: the check could not run`,
-        class: 'check_failed',
-        code: typeof failure.code === 'string' ? failure.code : failure.type,
-        detail: failureLine(error),
-        failure,
-    });
-};
-
 /**
  * Run `check`, the whole run, and give its exit code. A run that fails
  * before it can count its artifacts (no settings, no database, a fault of
- * the check) logs its `checkFailedLine`, so the same alert fires, and gives 1.
+ * the check) logs one `FAILURE_EVENT` line with class `check_failed` and the
+ * error's code, so the same alert fires, and gives 1.
  */
 export const guardCheck = async (
     check: () => Promise<0 | 1>,
@@ -796,7 +777,23 @@ export const guardCheck = async (
     try {
         return await check();
     } catch (error) {
-        log(checkFailedLine(error));
+        const code = asRecord(error)?.['code'];
+
+        log(
+            JSON.stringify({
+                severity: 'ERROR',
+                event: FAILURE_EVENT,
+                message: `${FAILURE_EVENT}: the check could not run`,
+                class: 'check_failed',
+                code:
+                    typeof code === 'string'
+                        ? code
+                        : error instanceof Error
+                          ? error.name
+                          : 'unknown',
+                detail: error instanceof Error ? error.message : String(error),
+            }),
+        );
 
         return 1;
     }

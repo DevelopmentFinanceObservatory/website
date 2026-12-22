@@ -2,7 +2,6 @@ import { ImageResponse } from 'next/og';
 
 import SiteOpenGraphImage from '@/app/opengraph-image';
 import { cardFonts } from '@/lib/cardFonts';
-import { failureLine } from '@/lib/failure';
 import { kindLabel } from '@/lib/library/artifact';
 import { libraryEnabled } from '@/lib/library/enabled';
 import { artifactBySlug } from '@/lib/library/store';
@@ -29,7 +28,7 @@ const lookUp = async (slug: string) => {
     try {
         return await artifactBySlug(slug);
     } catch (error) {
-        console.error('library_preview_lookup_failed', { slug, error: failureLine(error) });
+        console.error('library_preview_lookup_failed', { slug, error: String(error) });
 
         return null;
     }

@@ -304,7 +304,7 @@ test('account deletion and the components in dfo-apis', async (t) => {
             try {
                 assert.equal((await remove('later001')).status, 503);
                 assert.deepEqual(logged.mock.calls.at(-1)?.arguments.slice(1), [
-                    { cause: 'DrizzleQueryError from DatabaseError code 42P01' },
+                    { cause: 'DrizzleQueryError', code: '42P01' },
                 ]);
             } finally {
                 await admin.query('alter table hidden rename to component_accounts_served');

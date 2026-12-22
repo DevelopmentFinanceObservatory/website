@@ -33,7 +33,6 @@ import {
     type SourceEvent,
     type Warehouse,
 } from '../event-export.ts';
-import { failureLine, ReportedError } from '../job-errors.ts';
 import { EXPORT_READER_ROLE } from '../local-roles.ts';
 import { shareCopyProps } from '../../src/lib/events/shareCopy.ts';
 import { LAYOUT_EVENT_NAMES } from '../../src/lib/events/studioLayoutEvents.ts';
@@ -1018,11 +1017,11 @@ const fakeWarehouse = (
         },
         async replaceDay(day, file) {
             if (throwLoad.includes(day)) {
-                throw new ReportedError('load client failed');
+                throw new Error('load client failed');
             }
 
             if (failLoad.includes(day)) {
-                return { outcome: 'kept', error: new ReportedError('load job failed') };
+                return { outcome: 'kept', error: new Error('load job failed') };
             }
 
             calls.push(`replace ${day}`);
@@ -1893,7 +1892,7 @@ test(
         assert.equal(error.cause, failure);
         assert.deepEqual(
             [error.events, error.accounts],
-            [`failed: ${failureLine(failure)}`, 'the start'],
+            [`failed: ${failure.message}`, 'the start'],
         );
     },
 );
@@ -2085,7 +2084,7 @@ test("runAndExit names a failed phase's error once, in that phase's line", async
 
     assert.ok(error instanceof ExportJobError);
     assert.equal(error.cause, failure);
-    assert.equal(error.events, `failed: ${failureLine(failure)}`);
+    assert.equal(error.events, `failed: ${failure.message}`);
     assert.deepEqual(error.faults, []);
 });
 

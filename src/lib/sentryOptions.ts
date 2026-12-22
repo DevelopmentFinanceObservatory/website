@@ -10,21 +10,8 @@
  * `beforeSend` sees only errors, so the headers are dropped at the
  * integration. The user agent alone is put back, since it helps triage and
  * holds no secret.
- *
- * The values a database error quotes stay off too (src/lib/failure.ts), in
- * the reported error, in its causes, and in the console line Sentry keeps
- * beside it as a breadcrumb.
  */
-import type {
-    Breadcrumb,
-    BreadcrumbHint,
-    ErrorEvent,
-    Event,
-    EventHint,
-    requestDataIntegration,
-} from '@sentry/nextjs';
-
-import { failureLine, quotesValues } from './failure.ts';
+import type { Event, requestDataIntegration } from '@sentry/nextjs';
 
 type Integration = Omit<ReturnType<typeof requestDataIntegration>, 'name'> & { name: string };
 
@@ -59,50 +46,11 @@ export const userAgentIntegration = (): Integration => ({
     },
 });
 
-/** Puts failureLine in place of every message of an error that can quote a
- *  value. The types and frames stay, so events still group. */
-const withoutValues = (event: ErrorEvent, { originalException }: EventHint): ErrorEvent => {
-    if (quotesValues(originalException)) {
-        for (const exception of event.exception?.values ?? []) {
-            exception.value = failureLine(originalException);
-        }
-    }
-
-    return event;
-};
-
-// Whether a console argument is such an error or an object that holds one.
-const holdsValues = (logged: unknown): boolean =>
-    quotesValues(logged) ||
-    (typeof logged === 'object' &&
-        logged !== null &&
-        Object.values(logged).some((value) => quotesValues(value)));
-
-/** Does the same for a console line that was given such an error. */
-const breadcrumbWithoutValues = (breadcrumb: Breadcrumb, hint?: BreadcrumbHint): Breadcrumb => {
-    const input: unknown = hint?.input;
-
-    if (!Array.isArray(input) || !input.some(holdsValues)) {
-        return breadcrumb;
-    }
-
-    return {
-        ...breadcrumb,
-        message: input
-            .filter((value) => typeof value === 'string' || value instanceof Error)
-            .map((value) => (typeof value === 'string' ? value : failureLine(value)))
-            .join(' '),
-        data: { logger: 'console' },
-    };
-};
-
 export const sentryOptions = (sentry: SentryRuntime, env: NodeJS.ProcessEnv = process.env) => ({
     dsn: env.SENTRY_DSN ?? env.NEXT_PUBLIC_SENTRY_DSN,
     environment: env.NEXT_PUBLIC_SENTRY_ENVIRONMENT ?? env.NODE_ENV,
     tracesSampleRate: 0.1,
     sendDefaultPii: false,
-    beforeSend: withoutValues,
-    beforeBreadcrumb: breadcrumbWithoutValues,
     integrations: [
         sentry.requestDataIntegration({ include: { headers: false } }),
         userAgentIntegration(),

@@ -77,11 +77,7 @@ test('migration 0005 creates a feedback table the runtime role can write', async
                     999,
                     'forged id',
                 ]),
-            (error: unknown) => {
-                // Postgres 18 words this "cannot insert a non-DEFAULT value into column"; older majors name GENERATED ALWAYS or say "can only be updated to DEFAULT".
-                assert.match(String(error), /GENERATED ALWAYS|non-DEFAULT value|DEFAULT/i);
-                return true;
-            },
+            { code: '428C9' },
         );
     });
 });

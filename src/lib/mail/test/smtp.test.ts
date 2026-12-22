@@ -101,7 +101,7 @@ test('a refusal is logged by its code and command, without the address it quotes
         ]) {
             const text = format(await send().catch((error: unknown) => error));
 
-            assert.match(text, /mail not sent: Error code \w+, SMTP 554/);
+            assert.match(text, /mail not sent: Error, code \w+, SMTP 554/);
             assert.ok(!text.includes(address), text);
         }
     } finally {

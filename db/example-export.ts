@@ -187,8 +187,7 @@ export const pgExportLock =
                 await client.query('select pg_advisory_unlock($1)', [EXAMPLE_LOCK_KEY]);
             }
         } catch (error) {
-            failure =
-                error instanceof Error ? error : new Error('the merge failed', { cause: error });
+            failure = error instanceof Error ? error : new Error(String(error));
             throw error;
         } finally {
             // A connection whose statement failed is destroyed, not reused.

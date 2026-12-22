@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { inspect } from 'node:util';
 
 import { applyMigrations } from '../apply-migrations.ts';
-import { failureText } from '../job-errors.ts';
 import { createTestDatabase } from './harness.ts';
 
 const BREAK = '\n--> statement-breakpoint\n';
@@ -50,7 +50,7 @@ test('a failed migration is named by file and statement, without its query', asy
     const cases: { files: Record<string, string[]>; place: RegExp }[] = [
         {
             files: { '0000_a': [create, REFUSED, 'select 1'] },
-            place: /^\w+: migration failed: 0000_a\.sql, statement 2 of 3$/m,
+            place: /: migration failed: 0000_a\.sql, statement 2 of 3$/m,
         },
         {
             files: { '0000_a': [create], '0001_b': [REFUSED], '0002_c': ['select 1', REFUSED] },
@@ -58,7 +58,7 @@ test('a failed migration is named by file and statement, without its query', asy
         },
         {
             files: { '0000_a': [closeBook] },
-            place: /^\w+: migration failed at a statement no migration file holds$/m,
+            place: /: migration failed at a statement no migration file holds$/m,
         },
     ];
 
@@ -74,10 +74,10 @@ test('a failed migration is named by file and statement, without its query', asy
             () => assert.fail('the migration applied'),
             (reason: unknown) => reason,
         );
-        const text = failureText(error);
+        const text = inspect(error);
 
         assert.match(text, place);
-        assert.match(text, /DatabaseError code 23514/);
+        assert.match(text, /Postgres error 23514/);
         assert.doesNotMatch(text, /ana@example|insert into|alter table/);
     }
 });

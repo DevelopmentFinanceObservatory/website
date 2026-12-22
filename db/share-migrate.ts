@@ -3,7 +3,6 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { apisFetch, type Fetch } from '../src/lib/apisAuth.ts';
 import { holdShareToken, putShareToken, readShareToken } from '../src/lib/chat/shareTokens.ts';
-import { codeOr, failureLine } from './job-errors.ts';
 import { placeShare, type ExportLine, type StoredShare } from './share-export.ts';
 
 /**
@@ -82,7 +81,11 @@ export const importOverHttp =
         }
 
         // The answer's own words can quote the share, so its code stands for them.
-        return { code: codeOr(problem.code, `http_${response.status}`) };
+        const { code } = problem;
+
+        return {
+            code: typeof code === 'string' && /^\w+$/.test(code) ? code : `http_${response.status}`,
+        };
     };
 
 /** A fresh write token: `shw_` and 16 random bytes as 22 base64url
@@ -122,7 +125,7 @@ export const migrateShare = async (
             return {
                 id,
                 code: 'unreachable',
-                detail: failureLine(error),
+                detail: error instanceof Error ? error.message : String(error),
             };
         }
     };

@@ -22,7 +22,6 @@ import path from 'node:path';
 
 import { drizzle } from 'drizzle-orm/node-postgres';
 
-import { codeOr, ReportedError, runJob } from '../db/job-errors.ts';
 import { readShares } from '../db/share-export.ts';
 import { importOverHttp, migrateShares } from '../db/share-migrate.ts';
 import { openPool } from './open-pool.ts';
@@ -76,9 +75,7 @@ const makeCard = async (type: string, title: string, frame: Frame): Promise<Card
     const body = (await response.json()) as CardRef & { code?: string };
 
     if (!response.ok) {
-        throw new ReportedError(
-            `card create answered ${response.status} ${codeOr(body.code, 'with no code')}`,
-        );
+        throw new Error(`card create answered ${response.status} ${body.code}`);
     }
 
     return { component_id: body.component_id, revision: body.revision };
@@ -172,7 +169,7 @@ const importPrincipal = async (apisDir: string): Promise<string> => {
     const principal = /^PRESENTATION_SHARE_IMPORT_PRINCIPAL=(.+)$/m.exec(env)?.[1]?.trim();
 
     if (!principal) {
-        throw new ReportedError('the local stack sets no PRESENTATION_SHARE_IMPORT_PRINCIPAL');
+        throw new Error('the local stack sets no PRESENTATION_SHARE_IMPORT_PRINCIPAL');
     }
 
     return principal;
@@ -200,7 +197,7 @@ const main = async (): Promise<void> => {
             const reading = readings.find((r) => r.name === name);
 
             if (!reading) {
-                throw new ReportedError(`the local stack seeded no ${name}`);
+                throw new Error(`the local stack seeded no ${name}`);
             }
 
             return reading;
@@ -623,4 +620,7 @@ const main = async (): Promise<void> => {
     process.exitCode = failures ? 1 : 0;
 };
 
-void runJob(main);
+main().catch((error: unknown) => {
+    console.error('ERROR:', error instanceof Error ? error.stack : error);
+    process.exitCode = 1;
+});

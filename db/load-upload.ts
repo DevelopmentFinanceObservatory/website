@@ -5,8 +5,6 @@ import { Writable } from 'node:stream';
 
 import type { Job, JobLoadMetadata, Table } from '@google-cloud/bigquery';
 
-import { ReportedError } from './job-errors.ts';
-
 /**
  * A load job's `configuration.load`, its destination table aside: the keys
  * the client takes beside it for the job itself, or as an alias, are left out.
@@ -31,12 +29,52 @@ export const uploadUrl = (table: Table): URL =>
         `${table.bigQuery.apiEndpoint}/upload/bigquery/v2/projects/${encodeURIComponent(table.dataset.projectId)}/jobs?uploadType=multipart`,
     );
 
-/** A refusal of the insert, with BigQuery's HTTP status as `code`, as the
- *  client's ApiError. BigQuery's own words can quote the row, so they are left out. */
-const refusal = (status: number): Error =>
-    Object.assign(new ReportedError(`BigQuery answered the upload with HTTP ${status}`), {
-        code: status,
-    });
+type ErrorList = { errors?: unknown } | null | undefined;
+
+const reasonsOf = (list: ErrorList): string[] => [
+    ...new Set(
+        (Array.isArray(list?.errors) ? list.errors : []).flatMap((entry: unknown) => {
+            const { reason } = Object(entry) as { reason?: unknown };
+
+            return typeof reason === 'string' && /^\w{1,64}$/.test(reason) ? [reason] : [];
+        }),
+    ),
+];
+
+/** BigQuery's answer as an error, by its HTTP status, kept in `code` as the
+ *  client's ApiError has it, and its reason words. BigQuery's own message can
+ *  quote a row, so it is left out. */
+const refusal = (status: number | undefined, list: ErrorList): Error =>
+    Object.assign(
+        new Error(
+            [
+                status === undefined
+                    ? 'BigQuery refused the job'
+                    : `BigQuery answered with HTTP ${status}`,
+                ...reasonsOf(list),
+            ].join(', '),
+        ),
+        { code: status },
+    );
+
+/** The refusal an error of the client's stands for, or the error itself when
+ *  BigQuery answered nothing. */
+export const withoutRows = (error: unknown): unknown => {
+    const { code, errors, response } = Object(error) as Record<string, unknown>;
+
+    return Array.isArray(errors) || response
+        ? refusal(typeof code === 'number' ? code : undefined, { errors })
+        : error;
+};
+
+const refusalOf = (status: number, body: string): Error => {
+    try {
+        return refusal(status, (JSON.parse(body) as { error?: ErrorList } | null)?.error);
+    } catch {
+        // A body that is not JSON gives no reason.
+        return refusal(status, null);
+    }
+};
 
 /**
  * The stream of one load's file, sent as BigQuery's multipart upload: the
@@ -118,7 +156,7 @@ export const loadUpload = ({ table, metadata, jobId, headers }: LoadRequest): Wr
             const status = response.statusCode ?? 0;
 
             if (status < 200 || status >= 300) {
-                stream.destroy(refusal(status));
+                stream.destroy(refusalOf(status, body));
                 return;
             }
 
@@ -131,7 +169,7 @@ export const loadUpload = ({ table, metadata, jobId, headers }: LoadRequest): Wr
             }
 
             if (reference?.jobId === undefined) {
-                stream.destroy(new ReportedError('BigQuery answered the upload with no job'));
+                stream.destroy(new Error('BigQuery answered the upload with no job'));
                 return;
             }
 

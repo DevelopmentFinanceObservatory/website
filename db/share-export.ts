@@ -6,7 +6,6 @@ import type { ShareMode } from '../src/lib/chat/shareMode.ts';
 import { slotCanvas, viewerCopy, type ShareSlot } from '../src/lib/chat/sharePayload.ts';
 import type { ShareKind } from '../src/lib/chat/sharePrune.ts';
 import { userSubject } from '../src/lib/tokens/subject.ts';
-import { printableId } from './job-errors.ts';
 
 /**
  * The share export: every row of `share` as the lines docs/share-export.md
@@ -137,7 +136,7 @@ const placeStudio = (
 
     if ('unslotted' in slotted) {
         return {
-            refusal: `live card ${printableId(slotted.unslotted[0])} has no component ref in dfo-apis' form`,
+            refusal: `a live card has no component ref in dfo-apis' form`,
         };
     }
 

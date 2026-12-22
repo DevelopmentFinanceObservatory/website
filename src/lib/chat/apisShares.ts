@@ -1,5 +1,4 @@
 import { asRecord } from '../asRecord.ts';
-import { failureLine, messageOrFailure } from '../failure.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { SHARE_CALL_DEADLINE_MS } from '../share/readBudgets.ts';
 import type { ShareMode } from './shareMode.ts';
@@ -624,7 +623,7 @@ export const createOwnedShare = async (
     const removed = await takeDown(backend, id, writeToken)
         .then(() => 'deleted')
         .catch((refusal: unknown) =>
-            refusal instanceof SharesError ? refusal.code : messageOrFailure(refusal),
+            refusal instanceof SharesError ? refusal.code : String(refusal),
         );
 
     console.error('share: the write token was not kept, so the share was taken down', {
@@ -633,7 +632,7 @@ export const createOwnedShare = async (
         error:
             kept === false
                 ? "another user holds its write token, or the maker's account is going"
-                : failureLine(kept),
+                : String(kept),
     });
 
     if (removed !== 'deleted' && removed !== 'not_found') {
@@ -642,7 +641,7 @@ export const createOwnedShare = async (
                 console.error('share_cleanup_not_recorded', {
                     share: id,
                     reason: removed,
-                    error: failureLine(error),
+                    error: String(error),
                 });
             },
         );
@@ -792,7 +791,7 @@ export const takeDownUserShares = async (
     } catch (error) {
         await unfenceShareTokens(db, { userId, fence }).catch((cause: unknown) => {
             console.error('share: the account stays fenced after its deletion stopped', {
-                cause: failureLine(cause),
+                cause: String(cause),
             });
         });
 

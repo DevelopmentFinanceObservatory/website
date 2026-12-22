@@ -21,6 +21,7 @@ import {
 } from '../bounded.ts';
 import { type LoadRequest, loadUpload } from '../load-upload.ts';
 import { createTestDatabase } from './harness.ts';
+import { withoutRows } from '../load-upload.ts';
 
 type JobState = { status: { state: string; errorResult?: { reason: string } } };
 
@@ -1184,4 +1185,24 @@ test('an export pool stops a statement on the server at its bound', async (t) =>
 
     // query_canceled comes from the server. The Job's own timer, 5 s later, carries no code.
     await assert.rejects(exportDb(pool).query('SELECT pg_sleep(1)'), { code: '57014' });
+});
+
+test("BigQuery's refusal keeps its status and reasons, and none of its words", () => {
+    const words = 'Error while reading data: ana@example.org';
+    const refused = Object.assign(new Error(words), {
+        code: 400,
+        errors: [
+            { reason: 'invalid', message: words },
+            { reason: 'invalid', message: words },
+            { reason: words },
+        ],
+    });
+    const error = withoutRows(refused) as Error & { code?: number };
+
+    assert.equal(error.message, 'BigQuery answered with HTTP 400, invalid');
+    assert.equal(error.code, 400);
+
+    const lost = new Error('connect ECONNREFUSED');
+
+    assert.equal(withoutRows(lost), lost);
 });

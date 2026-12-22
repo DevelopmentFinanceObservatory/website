@@ -1,11 +1,13 @@
 import nodemailer, { type SendMailOptions, type Transporter } from 'nodemailer';
 
-import { codeOr, failureLine } from '../failure.ts';
 import { mailTransport } from './settings.ts';
 import { sesTransport, type SesDeps } from './ses.ts';
 import { transportOptions } from './smtp.ts';
 
 type Env = Record<string, string | undefined>;
+
+const wordOf = (value: unknown): string | undefined =>
+    typeof value === 'string' && /^\w{1,64}$/.test(value) ? value : undefined;
 
 /**
  * A send that failed, by the class and code of the transport's error and the
@@ -26,13 +28,14 @@ class MailError extends Error {
 
         super(
             [
-                `mail not sent: ${failureLine(error)}`,
+                `mail not sent: ${wordOf(name) ?? 'Error'}`,
+                ...(wordOf(code) === undefined ? [] : [`code ${wordOf(code)}`]),
                 ...(reply === undefined ? [] : [`SMTP ${reply}`]),
                 ...(verb === undefined ? [] : [`at ${verb}`]),
             ].join(', '),
         );
-        this.name = name === 'Error' ? 'MailError' : codeOr(name, 'MailError');
-        this.code = codeOr(code, undefined);
+        this.name = name === 'Error' ? 'MailError' : (wordOf(name) ?? 'MailError');
+        this.code = wordOf(code);
         this.responseCode = reply;
         this.command = verb;
     }

@@ -57,3 +57,9 @@ overrides:
     # drizzle-kit 0.31 loads @esbuild-kit/core-utils, which pins esbuild
     # ~0.18.20 (GHSA-67mh-4wv8-2f99). It calls only esbuild's transform API.
     'esbuild@<0.25.0': ^0.25.0
+
+# drizzle-orm puts a failed query's params, which are stored values, in its
+# error. The patch leaves them out. The key names one version, so installing
+# another fails until the patch is made for it.
+patchedDependencies:
+    drizzle-orm@0.45.2: patches/drizzle-orm@0.45.2.patch

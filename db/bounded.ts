@@ -14,8 +14,13 @@ import {
 import type { Pool } from 'pg';
 
 import { buildRuntimePool } from './connection.ts';
-import { failureLine, ReportedError } from './job-errors.ts';
-import { type LoadConfiguration, type LoadRequest, loadUpload, uploadUrl } from './load-upload.ts';
+import {
+    type LoadConfiguration,
+    type LoadRequest,
+    loadUpload,
+    uploadUrl,
+    withoutRows,
+} from './load-upload.ts';
 
 /**
  * The export Job's clients (db/export-events.ts), every call on them bounded
@@ -175,6 +180,9 @@ export const within = async <T>(work: Promise<T>, ms: number): Promise<T | typeo
     }
 };
 
+const messageOf = (error: unknown): string =>
+    error instanceof Error ? error.message : String(error);
+
 /** The HTTP status a client error carries, as the BigQuery client's ApiError `code`. */
 const httpStatus = (error: unknown): number | undefined =>
     typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'number'
@@ -291,7 +299,7 @@ const cancelJob = async (job: Job, ms: number): Promise<{ answer: string; absent
     const answer = await within(
         job.cancel().then(
             () => null,
-            (error: unknown) => ({ error }),
+            (error: unknown) => ({ error: withoutRows(error) }),
         ),
         ms,
     );
@@ -305,7 +313,7 @@ const cancelJob = async (job: Job, ms: number): Promise<{ answer: string; absent
     }
 
     return {
-        answer: `cancel refused: ${failureLine(answer.error)}`,
+        answer: `cancel refused: ${messageOf(answer.error)}`,
         absent: httpStatus(answer.error) === 404,
     };
 };
@@ -406,9 +414,7 @@ export const loadWithin = async ({
         if (authorised === TIMED_OUT) {
             return {
                 outcome: 'kept',
-                error: new ReportedError(
-                    `load not sent: no credentials after ${timeoutMs / 1000} s`,
-                ),
+                error: new Error(`load not sent: no credentials after ${timeoutMs / 1000} s`),
             };
         }
 
@@ -416,7 +422,7 @@ export const loadWithin = async ({
     } catch (error) {
         return {
             outcome: 'kept',
-            error: new ReportedError(`load not sent: ${failureLine(error)}`, { cause: error }),
+            error: new Error(`load not sent: ${messageOf(error)}`, { cause: error }),
         };
     }
 
@@ -439,7 +445,7 @@ export const loadWithin = async ({
             // The upload emits `complete` once the job is DONE without an
             // error, and fails on a job DONE with one.
             upload.on('complete', () => resolve());
-            upload.on('error', reject);
+            upload.on('error', (error) => reject(withoutRows(error)));
         });
 
         source.pipe(upload);
@@ -468,7 +474,7 @@ export const loadWithin = async ({
                 if (!sourceEnded) {
                     return {
                         outcome: 'kept',
-                        error: new ReportedError(
+                        error: new Error(
                             `upload ran past ${timeoutMs / 1000} s and was aborted before its body ended`,
                         ),
                     };
@@ -481,14 +487,12 @@ export const loadWithin = async ({
 
             const kept = (): Load => ({
                 outcome: 'kept',
-                error: new ReportedError(`load failed: ${failureLine(error)}`, { cause: error }),
+                error: new Error(`load failed: ${messageOf(error)}`, { cause: error }),
             });
             // A job read DONE with an error, which its error names.
             const keptJob = (): Load => ({
                 outcome: 'kept',
-                error: new ReportedError(`load failed: ${failureLine(error)}, ${named}`, {
-                    cause: error,
-                }),
+                error: new Error(`load failed: ${messageOf(error)}, ${named}`, { cause: error }),
             });
 
             // An incomplete or unconnected request, or one refused for its
@@ -537,20 +541,16 @@ export const loadWithin = async ({
             ? `upload ran past ${timeoutMs / 1000} s and was aborted after its body ended`
             : failure === undefined
               ? `load ran past ${timeoutMs / 1000} s`
-              : `load failed: ${failureLine(failure.error)}, its job unconfirmed after ${timeoutMs / 1000} s`;
+              : `load failed: ${messageOf(failure.error)}, its job unconfirmed after ${timeoutMs / 1000} s`;
         return {
             outcome,
-            error: new ReportedError(`${ended}, ${cancel.answer}, ${named}`, {
-                cause: failure?.error,
-            }),
+            error: new Error(`${ended}, ${cancel.answer}, ${named}`, { cause: failure?.error }),
         };
     } catch (error) {
         // A fault once the request may have started, which can have created the job.
         return {
             outcome: 'unknown',
-            error: new ReportedError(`load failed: ${failureLine(error)}, ${named}`, {
-                cause: error,
-            }),
+            error: new Error(`load failed: ${messageOf(error)}, ${named}`, { cause: error }),
         };
     }
 };
@@ -565,7 +565,7 @@ export const settleLoad = async (load: () => Promise<Load>): Promise<Load> => {
     } catch (error) {
         return {
             outcome: 'unknown',
-            error: new ReportedError(`load failed: ${failureLine(error)}`, { cause: error }),
+            error: new Error(`load failed: ${messageOf(error)}`, { cause: error }),
         };
     }
 };
@@ -608,10 +608,13 @@ export const exportBigQuery = async ({
     callMs?: number;
 }): Promise<ExportBigQuery> => {
     const call = async <T>(work: Promise<T>): Promise<T> => {
-        const result = await within(work, callMs);
+        const answered = work.catch((error: unknown) => {
+            throw withoutRows(error);
+        });
+        const result = await within(answered, callMs);
 
         if (result === TIMED_OUT) {
-            throw new ReportedError(`a BigQuery call ran past ${callMs / 1000} s`);
+            throw new Error(`a BigQuery call ran past ${callMs / 1000} s`);
         }
 
         return result;
@@ -621,7 +624,7 @@ export const exportBigQuery = async ({
         location ?? (await call(bigquery.dataset(datasetId).getMetadata()))[0].location;
 
     if (!datasetLocation) {
-        throw new ReportedError(
+        throw new Error(
             `no location for the dataset ${datasetId}: EXPORT_BQ_LOCATION is unset and the dataset names none`,
         );
     }

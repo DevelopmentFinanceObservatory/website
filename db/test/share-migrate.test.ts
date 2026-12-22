@@ -106,13 +106,13 @@ test("an owned share keeps one token and sends its digest under the owner's lock
 
     // The call fails: the token is kept, and a run again sends its digest.
     const down = route(async () => {
-        throw Object.assign(new TypeError('connect'), { code: 'ECONNREFUSED' });
+        throw new Error('connect ECONNREFUSED');
     });
 
     assert.deepEqual(await migrateShare(db, search('Owned001', 'owner'), down.importShare), {
         id: 'Owned001',
         code: 'unreachable',
-        detail: 'TypeError code ECONNREFUSED',
+        detail: 'connect ECONNREFUSED',
     });
 
     const token = await tokenOf('Owned001');

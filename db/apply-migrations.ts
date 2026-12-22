@@ -5,7 +5,6 @@ import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import type { Pool, PoolClient } from 'pg';
-import { ReportedError } from './job-errors.ts';
 
 // Matches the character set the `dataset_store` migrator (dfo-apis)
 // validates substitutions against. A Postgres role name can be an
@@ -54,12 +53,12 @@ const MIGRATION_LOCK_KEY = 4148185744282626;
 const MIGRATION_LOCK_RETRY_ATTEMPTS = 10;
 const MIGRATION_LOCK_RETRY_DELAY_MS = 500;
 
-export class MigrationTemplateError extends ReportedError {}
+export class MigrationTemplateError extends Error {}
 
-export class MigrationLockError extends ReportedError {}
+export class MigrationLockError extends Error {}
 
 /** A statement Postgres refused, named by its place in the migration files. */
-export class MigrationStatementError extends ReportedError {}
+export class MigrationStatementError extends Error {}
 
 function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -224,7 +223,9 @@ export async function applyMigrations(pool: Pool, options: ApplyMigrationsOption
         });
     } catch (error) {
         if (error instanceof DrizzleQueryError) {
-            throw new MigrationStatementError(placeOf(error.query, scratchDir), { cause: error });
+            throw new MigrationStatementError(placeOf(error.query, scratchDir), {
+                cause: error.cause,
+            });
         }
 
         throw error;

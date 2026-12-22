@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from 'drizzle-orm';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
@@ -6,7 +7,6 @@ import { nextCookies } from 'better-auth/next-js';
 import { counterDb, db } from '@/lib/db';
 import * as schema from '../../../db/schema';
 import { API_KEY_PATHS, apiKeyPlugin } from '@/lib/auth/apiKeyOptions';
-import { authErrors } from '@/lib/auth/authErrors';
 import { CLIENT_IP_HEADER } from '@/lib/auth/clientIp';
 import { TOKEN_PATHS } from '@/lib/auth/closedPaths';
 import { takeCodeAllowance } from '@/lib/auth/codeLimit';
@@ -17,7 +17,6 @@ import { SharesError } from '@/lib/chat/apisShares';
 import { takeDownSharesOf } from '@/lib/chat/shareStore';
 import { CODE_SIGN_IN_PATH, emailSignInOptions } from '@/lib/auth/emailSignInOptions';
 import { track, userWho } from '@/lib/events/track';
-import { failureLine } from '@/lib/failure';
 import { sendMail } from '@/lib/mail/send';
 
 /** The sign-in providers, in the order the login page lists them. */
@@ -43,7 +42,7 @@ export const providersEnabled: Provider[] = [
 ];
 
 // What the log says of a deletion that stopped. The message of a failed query
-// holds its parameters, so any other error is logged as failureLine has it.
+// holds its parameters, so only the database's error code is kept.
 const deletionFailure = (error: unknown): { cause: string; status?: number; code?: string } => {
     if (error instanceof SharesError) return { cause: error.code };
 
@@ -51,7 +50,16 @@ const deletionFailure = (error: unknown): { cause: string; status?: number; code
         return { cause: error.name, status: error.status, code: error.code };
     }
 
-    return { cause: failureLine(error) };
+    if (error instanceof DrizzleQueryError) {
+        const { cause } = error;
+
+        return {
+            cause: 'DrizzleQueryError',
+            code: cause && 'code' in cause ? String(cause.code) : undefined,
+        };
+    }
+
+    return { cause: String(error) };
 };
 
 const emailConfig = emailSignInConfig(process.env);
@@ -85,7 +93,6 @@ export const auth = betterAuth({
     database: drizzleAdapter(db, { provider: 'pg', schema }),
     baseURL: process.env.BETTER_AUTH_URL,
     secret: process.env.BETTER_AUTH_SECRET,
-    onAPIError: authErrors,
     // Sign-in from a LAN device in dev (see DEV_ORIGINS in next.config): the
     // request origin isn't the baseURL, so it has to be trusted explicitly.
     trustedOrigins: (process.env.DEV_ORIGINS ?? '')
@@ -145,9 +152,10 @@ export const auth = betterAuth({
                 try {
                     await takeDownSharesOf(request?.headers ?? new Headers(), doomed.id);
                 } catch (error) {
-                    console.error('auth: account deletion stopped, shares not removed', {
-                        ...deletionFailure(error),
-                    });
+                    console.error(
+                        'auth: account deletion stopped, shares not removed',
+                        deletionFailure(error),
+                    );
 
                     throw new APIError('SERVICE_UNAVAILABLE', {
                         code: 'SHARES_NOT_REMOVED',

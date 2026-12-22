@@ -392,14 +392,14 @@ test('a share the export cannot place is refused with its reason', () => {
         [{ mode: 'pinned' }, 'mode is not live or snapshot'],
         [{ kind: 'conversation', mode: 'live' }, 'a conversation share cannot be live'],
         [{ data: { widgets: [] } }, 'data has no widgets, pinnedIds and removedIds arrays'],
-        [{ data: canvas([table('c1', 1)]) }, "live card c1 has no component ref in dfo-apis' form"],
+        [{ data: canvas([table('c1', 1)]) }, "a live card has no component ref in dfo-apis' form"],
         [
             {
                 data: canvas([
                     table('c1', 1, { ref: { component_id: '../x', revision: 1 }, frame: FRAME }),
                 ]),
             },
-            "live card c1 has no component ref in dfo-apis' form",
+            "a live card has no component ref in dfo-apis' form",
         ],
         [
             {
