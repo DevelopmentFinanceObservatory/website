@@ -9,6 +9,7 @@ import {
     createOwnedShare,
     ownerShareWrite,
     takeDownUserShares,
+    type CheckedShare,
     type SharesBackend,
 } from '../../src/lib/chat/apisShares.ts';
 import { putShareToken, readShareToken } from '../../src/lib/chat/shareTokens.ts';
@@ -74,7 +75,13 @@ test('owner writes to shares held in dfo-apis', async (t) => {
         { id: 'other', name: 'X', email: 'x@one.org' },
     ]);
 
-    const body = { kind: 'canvas' as const, latest: true, title: 'T', cards: [], payload: {} };
+    const body = {
+        kind: 'canvas',
+        latest: true,
+        title: 'T',
+        cards: [],
+        payload: {},
+    } as unknown as CheckedShare;
     const cleanups = async () =>
         (
             await database

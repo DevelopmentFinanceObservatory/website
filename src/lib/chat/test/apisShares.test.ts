@@ -9,7 +9,7 @@ import {
     readSlotCard,
     readSlotFile,
     SharesError,
-    type CreateShareBody,
+    type CheckedShare,
     type SharesBackend,
 } from '../apisShares.ts';
 import type { ShareTokenDb } from '../shareTokens.ts';
@@ -80,13 +80,13 @@ const CREATED = (call: Call) =>
         { status: 201 },
     );
 
-const CREATE_BODY: CreateShareBody = {
+const CREATE_BODY = {
     kind: 'card',
     latest: false,
     title: 'T',
     cards: [{ component_id: 'cmp_a', revision: 2 }],
     payload: null,
-};
+} as unknown as CheckedShare;
 
 // The fence read of an account no deletion holds: its user row comes back.
 const unfencedSelect = () => ({
@@ -104,7 +104,7 @@ test('a create names the caller, sends the body under a minted token, and return
         title: `  ${'t'.repeat(400)}`,
         cards: [{ component_id: 'cmp_a', revision: 2 }],
         payload: { widgets: [] },
-    });
+    } as unknown as CheckedShare);
     const [call] = calls;
     const { write_token: token, ...body } = call?.body as Record<string, unknown>;
 
@@ -274,7 +274,7 @@ test("a refusal throws dfo-apis' code, retryable and Retry-After", async () => {
         title: 'T',
         cards: [],
         payload: null,
-    }).catch((error: unknown) => error);
+    } as unknown as CheckedShare).catch((error: unknown) => error);
 
     assert.ok(refused instanceof SharesError);
     assert.equal(refused.code, 'allowance_exhausted');

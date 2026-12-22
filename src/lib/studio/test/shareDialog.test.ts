@@ -145,7 +145,7 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
                 code: 'share_cards_refused',
                 retryable: false,
                 cards: [
-                    { cause: 'rows', id: 'cmp_b', title: 'Debt service' },
+                    { cause: 'rows', id: 'cmp_b', title: 'Debt service', offCanvas: true },
                     { cause: 'a later cause', id: 'cmp_c', title: 'Aid' },
                 ],
             },
@@ -153,7 +153,7 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
                 refusal: {
                     code: 'share_cards_refused',
                     cards: [
-                        { cause: 'rows', title: 'Debt service' },
+                        { cause: 'rows', title: 'Debt service', offCanvas: true },
                         { cause: 'refused', title: 'Aid' },
                     ],
                 },

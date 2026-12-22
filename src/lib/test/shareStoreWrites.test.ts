@@ -6,9 +6,9 @@
 import './serverModules.ts';
 
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { registerHooks } from 'node:module';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import {
     CACHE,
     COMPONENT_BASE,
@@ -16,6 +16,10 @@ import {
     datasetRef,
     problemReply,
 } from './contractBodies.ts';
+import type { SharesError } from '../chat/apisShares.ts';
+import type { SavedConversation } from '../chat/history.ts';
+import type { StudioShareRequest } from '../chat/shareMode.ts';
+import type { LibraryAdminDeps } from '../library/admin.ts';
 
 const PAGE = 'comp_00000000000000000000000001';
 const APIS = 'http://apis.test';
@@ -51,7 +55,11 @@ process.env.V2_VISITOR_TOKENS_ENABLED = 'true';
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
 delete process.env.V2_COMPONENT_SHARE_WRITES_ENABLED;
 
-const { makeShare, writeOwnShare } = await import('../chat/shareStore.ts');
+const { makeShare, sharesBackendFor, slotDepsFor, writeOwnShare } =
+    await import('../chat/shareStore.ts');
+const { buildStudioShare } = await import('../chat/studioShare.ts');
+const { makeStudioShare } = await import('../chat/makeStudioShare.ts');
+const { publish } = await import('../library/admin.ts');
 const { GUEST_COOKIE, issueGuestCookie } = await import('../tokens/guest.ts');
 
 test('an owner withdraws and fixes a component page while new pages are paused', async (t) => {
@@ -265,77 +273,180 @@ test('a retried submit makes one page, and two shares of the same cards make two
     assert.equal(pages(), 5);
 });
 
-test('a snapshot that stores the values of v2 cards is made only when dfo-apis serves each card', async (t) => {
-    const refs = ['comp_0000000000000000000000000A', 'comp_0000000000000000000000000B'];
-    const saved = {
+const V1 = 'cmp_1';
+const SERVED = 'comp_0000000000000000000000000A';
+const WITHDRAWN = 'comp_0000000000000000000000000B';
+const chartOf = (id: string, component_id: string) => ({
+    kind: 'chart',
+    id,
+    turn: 1,
+    chartType: 'line',
+    title: 'Aid',
+    categories: ['2024'],
+    series: [{ label: 'Kenya', values: [1] }],
+    ref: { component_id, revision: 1 },
+});
+
+// A canvas of two cards side by side, which no component page holds, so a snapshot stores both.
+const boardOf = (first: string, removedIds: string[] = []) =>
+    ({
         id: 'conv',
         sessionId: null,
-        componentRefs: [],
         title: 'T',
         updatedAt: 1,
         messages: [],
         activity: [],
         turnCount: 1,
-        pinnedIds: ['c0', 'c1'],
-        removedIds: [],
+        pinnedIds: [],
+        removedIds,
         layout: {},
+        order: [[['first'], ['second']]],
         textCards: [],
-        widgets: refs.map((component_id, at) => ({
-            kind: 'chart',
-            id: `c${at}`,
-            turn: 1,
-            chartType: 'line',
-            title: 'Aid',
-            categories: ['2024'],
-            series: [{ label: 'Kenya', values: [1] }],
-            ref: { component_id, revision: 1 },
-        })),
+        widgets: [chartOf('first', first), chartOf('second', WITHDRAWN)],
+    }) as unknown as SavedConversation;
+
+type Way = StudioShareRequest['kind'] | 'library';
+
+/** Shares a snapshot of `saved` as its route does, and answers the refusal's code, or null. */
+const shareAs = async (way: Way, saved: SavedConversation): Promise<string | null> => {
+    if (way === 'library') {
+        const answer = await publish(
+            new Request('https://site.test/api/library/artifacts', {
+                method: 'POST',
+                headers: { host: 'site.test', origin: 'https://site.test' },
+                body: JSON.stringify({
+                    publishKey: randomUUID(),
+                    title: 'Aid',
+                    description: 'Aid.',
+                    topics: ['Health'],
+                    share: { kind: 'canvas', mode: 'snapshot', conversation: saved },
+                }),
+            }),
+            {
+                user: async () => ({ id: 'admin', email: 'a@one.org', emailVerified: true }),
+                store: {
+                    publishTarget: async () => ({ earlier: null, slugHeld: false }),
+                    listTopics: async () => ['Health'],
+                },
+                shares: sharesBackendFor,
+            } as unknown as LibraryAdminDeps,
+        );
+
+        if (answer.ok) return null;
+
+        const { code, pointer } = await answer.json();
+
+        // A refusal of the publish body itself, which never reached a share.
+        assert.equal(pointer, undefined);
+
+        return code;
+    }
+
+    const request = {
+        // A page cannot keep a card's size, so a card share stores the card.
+        saved: way === 'card' ? { ...saved, ratios: { second: 2 } } : saved,
+        kind: way,
+        cardId: 'second',
+        mode: 'snapshot' as const,
     };
-    const calls: string[] = [];
-    let second: () => Response;
+    const share = await buildStudioShare(slotDepsFor(new Headers()), request);
+
+    assert.ok(!(share instanceof Response));
+
+    return makeStudioShare(request, share, (body) => makeShare(new Headers(), null, body)).then(
+        () => null,
+        (error: SharesError) => error.code,
+    );
+};
+
+/** dfo-apis, which serves SERVED at revision 2 and earlier and answers for WITHDRAWN with
+ *  `withdrawn`. `writes` lists the creates it was sent, and `reads` the component reads. */
+const serveCards = (t: TestContext, withdrawn: () => Response) => {
+    const writes: string[] = [];
+    const reads: string[] = [];
 
     t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
-        const { pathname } = new URL(input);
-        const id = pathname.split('/').at(-1);
+        const url = new URL(input);
 
-        calls.push(init?.method ?? 'GET');
+        if (init?.method === 'POST') {
+            writes.push(url.pathname);
 
-        return id === refs[1]
-            ? second()
-            : componentJson({ ...COMPONENT_BASE, id: refs[0], kind: 'line' });
+            return url.pathname === '/api/presentation/shares'
+                ? Response.json({
+                      id: 'Ab3dEf7h',
+                      write_token: JSON.parse(String(init.body)).write_token,
+                  })
+                : problemReply(422, 'request_invalid');
+        }
+
+        reads.push(`${url.pathname}${url.search}`);
+
+        return url.pathname.endsWith(WITHDRAWN)
+            ? withdrawn()
+            : componentJson({
+                  ...COMPONENT_BASE,
+                  id: SERVED,
+                  kind: 'line',
+                  revision: Number(url.searchParams.get('revision') ?? 2),
+              });
     });
+    t.mock.method(console, 'error', () => {});
     Object.assign(process.env, {
+        ADMIN_EMAILS: 'a@one.org',
         V2_COMPONENTS_ENABLED: 'true',
         V2_COMPONENT_SHARE_WRITES_ENABLED: 'true',
     });
     t.after(() => {
+        delete process.env.ADMIN_EMAILS;
         delete process.env.V2_COMPONENTS_ENABLED;
         delete process.env.V2_COMPONENT_SHARE_WRITES_ENABLED;
     });
 
-    for (const kind of ['conversation', 'canvas'] as const) {
-        const make = () =>
-            makeShare(new Headers(), null, {
-                kind,
-                latest: false,
-                title: 'T',
-                cards: [],
-                payload: saved,
-            });
+    return { writes, reads };
+};
 
-        second = () => problemReply(410, 'component_withdrawn');
-        await assert.rejects(make(), {
-            code: 'share_cards_refused',
-            cards: [{ cause: 'unavailable', id: 'c1' }],
-        });
+for (const [way, cards, place, code] of [
+    ['canvas', 'v2', 'on', 'share_cards_refused'],
+    ['canvas', 'mixed', 'on', 'share_cards_refused'],
+    ['card', 'v2', 'on', 'share_cards_refused'],
+    ['card', 'v2', 'off', 'share_cards_refused'],
+    ['conversation', 'v2', 'on', 'share_cards_refused'],
+    ['conversation', 'v2', 'off', 'share_cards_refused'],
+    ['conversation', 'mixed', 'on', 'share_cards_refused'],
+    ['conversation', 'mixed', 'off', 'share_cards_refused'],
+    ['library', 'v2', 'on', 'share_cards_refused'],
+    // An artifact needs a slot for each card, which v1 and v2 cards cannot share.
+    ['library', 'mixed', 'on', 'request_invalid'],
+] as const) {
+    test(`a ${way} share of ${cards} cards, one withdrawn and ${place} the canvas, creates nothing`, async (t) => {
+        const { writes } = serveCards(t, () => problemReply(410, 'component_withdrawn'));
+        const saved = boardOf(cards === 'v2' ? SERVED : V1, place === 'off' ? ['second'] : []);
 
-        second = () => problemReply(503, 'service_unavailable');
-        await assert.rejects(make(), { code: 'service_unavailable', retryable: true });
-        assert.deepEqual(calls.splice(0), ['GET', 'GET', 'GET', 'GET'], kind);
+        assert.equal(await shareAs(way, saved), code);
+        assert.deepEqual(writes, []);
+    });
+}
 
-        // Served, so the share is made.
-        second = () => componentJson({ ...COMPONENT_BASE, id: refs[1], kind: 'line' });
-        await make().catch(() => undefined);
-        assert.deepEqual(calls.splice(0), ['GET', 'GET', 'POST'], kind);
-    }
+test('a canvas share leaves out a withdrawn card that is off the canvas', async (t) => {
+    const { writes } = serveCards(t, () => problemReply(410, 'component_withdrawn'));
+
+    assert.equal(await shareAs('canvas', boardOf(V1, ['second'])), null);
+    assert.deepEqual(writes, ['/api/presentation/shares']);
+});
+
+test('a stored card is read at the revision it names, so a copy of an older one is stored', async (t) => {
+    const { writes, reads } = serveCards(t, () =>
+        componentJson({ ...COMPONENT_BASE, id: WITHDRAWN, kind: 'line' }),
+    );
+
+    assert.equal(await shareAs('canvas', boardOf(SERVED)), null);
+    assert.ok(reads.includes(`/v2/components/${SERVED}?revision=1`));
+    assert.deepEqual(writes, ['/api/presentation/shares']);
+});
+
+test('a stored card dfo-apis cannot read now can be shared later, and creates nothing', async (t) => {
+    const { writes } = serveCards(t, () => problemReply(503, 'service_unavailable'));
+
+    assert.equal(await shareAs('conversation', boardOf(SERVED)), 'service_unavailable');
+    assert.deepEqual(writes, []);
 });

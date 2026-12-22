@@ -149,6 +149,16 @@ export type CreateShareBody = {
     answer?: ShareAnswer;
 };
 
+/** A search share. It names datasets and versions, and holds no card. */
+export type SearchShareBody = CreateShareBody & { kind: 'search' };
+
+declare const CHECKED: unique symbol;
+
+/** The body of a Studio share whose stored cards dfo-apis has served.
+ *  `storeStudioShare` (storeStudioShare.ts) alone makes one, so no other code
+ *  creates a stored share from a Studio payload. */
+export type CheckedShare = CreateShareBody & { readonly [CHECKED]: true };
+
 export const SHARE_ID = /^[A-Za-z0-9]{8}$/;
 
 const WRITE_TOKEN_HEADER = 'x-dfo-write-token';
@@ -385,7 +395,7 @@ const isRetryableCreate = (error: unknown): boolean =>
  *  made one. Returns the share's id and the write token dfo-apis answers. */
 export const createShare = async (
     backend: SharesBackend,
-    { kind, latest, title, cards, payload, answer }: CreateShareBody,
+    { kind, latest, title, cards, payload, answer }: SearchShareBody | CheckedShare,
 ): Promise<{ id: string; writeToken: string }> => {
     const writeToken = mintWriteToken();
     const request = {
@@ -598,7 +608,7 @@ export const keepForCleanup = async (
 export const createOwnedShare = async (
     { db, backend }: { db: ShareTokenDb; backend: SharesBackend },
     userId: string | null,
-    body: CreateShareBody,
+    body: SearchShareBody | CheckedShare,
 ): Promise<{ id: string }> => {
     // The fenced token insert below still guards a deletion that starts
     // after this read.

@@ -612,7 +612,7 @@ test('native shares reject omitted cards and what a page cannot hold before a wr
     }
     // A refusal of a card names it, whether its read says so or finds none.
     for (const [status, code, cause] of [
-        [422, 'binding_invalid', 'no_rows'],
+        [422, 'binding_invalid', 'refused'],
         [410, 'component_withdrawn', 'unavailable'],
     ] as const) {
         await assert.rejects(
@@ -774,7 +774,7 @@ test('a share refused at its third card withdraws the two copies it made and nam
     t.mock.method(console, 'error', () => {});
 
     const ids = [6, 7, 8].map((at) => `comp_${String(at).padStart(26, '0')}`);
-    const share = async (status: number, code: string) => {
+    const share = async (refuse: () => Response) => {
         const live = new Set<string>();
         const backend = {
             base: APIS,
@@ -782,7 +782,7 @@ test('a share refused at its third card withdraws the two copies it made and nam
                 const id = new URL(String(input)).pathname.split('/').at(-1)!;
 
                 if (init?.method === 'POST') {
-                    if (live.size === 2) return problemReply(status, code);
+                    if (live.size === 2) return refuse();
 
                     const copy = `comp_${String(live.size + 20).padStart(26, '0')}`;
 
@@ -833,18 +833,31 @@ test('a share refused at its third card withdraws the two copies it made and nam
         return { error, left: live.size };
     };
 
-    const refused = await share(422, 'select_limit_exceeded');
+    const refused = await share(() => problemReply(422, 'select_limit_exceeded'));
 
     assert.ok(refused.error instanceof CardsRefusedError);
     assert.deepEqual(refused.error.cards, [{ cause: 'rows', id: 'c2' }]);
     assert.equal(refused.left, 0);
 
     // A retry finishes this one with the copies it finds.
-    const busy = await share(503, 'service_unavailable');
+    const busy = await share(() => problemReply(503, 'service_unavailable'));
 
     assert.ok(busy.error instanceof SharesError);
     assert.deepEqual([busy.error.code, busy.error.retryable], ['service_unavailable', true]);
     assert.equal(busy.left, 2);
+
+    // So does one whose third create was made and answered with a body that was cut off.
+    const cut = await share(() =>
+        Object.assign(componentJson({ ...COMPONENT, id: ID, kind: 'line' }, { status: 201 }), {
+            json: async () => {
+                throw new DOMException('The call timed out.', 'TimeoutError');
+            },
+        }),
+    );
+
+    assert.ok(cut.error instanceof SharesError);
+    assert.deepEqual([cut.error.code, cut.error.retryable], ['backend_invalid', true]);
+    assert.equal(cut.left, 2);
 });
 
 test('a retitled, noted chart shown as a table is shared as a table that holds them', async () => {

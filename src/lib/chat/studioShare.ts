@@ -17,7 +17,11 @@ import { readBoundedText } from '@/lib/proxy/boundedBody';
 import { asRecord } from '@/lib/asRecord';
 import { PAGE_LIMITS_CODE, type PageLimit } from '@/lib/components/pageLimits';
 import { COMPONENT_ID } from '@/lib/components/paths';
-import { CARDS_REFUSED_CODE, type RefusedCard } from '@/lib/components/refusedCards';
+import {
+    CARDS_REFUSED_CODE,
+    type NamedRefusal,
+    type RefusedCard,
+} from '@/lib/components/refusedCards';
 import {
     COMPONENT_PAGE_OVERRIDES,
     componentPageDraft,
@@ -73,16 +77,26 @@ const cardTitles = (saved: SavedConversation): ((id: string) => string) => {
     return (id) => titles.get(id) || 'Untitled';
 };
 
-/** The 422 that refuses a share dfo-apis refuses for `cards`. */
-const cardsRefusedProblem = (saved: SavedConversation, cards: RefusedCard[]): Response => {
-    const titleOf = cardTitles(saved);
+/** The 422 that refuses the share `request` asks for when dfo-apis refuses `cards`. */
+const cardsRefusedProblem = (
+    { saved, kind, cardId }: StudioShareRequest,
+    cards: RefusedCard[],
+): Response => {
+    const titleOf = cardTitles(pruneForShare(saved, kind, cardId));
+    const shown = new Set(savedCanvasWidgetsOf(saved).map(({ id }) => id));
+    const named = ({ cause, id }: RefusedCard): RefusedCard & NamedRefusal => ({
+        cause: cause === 'changed' && saved.localIds?.includes(id) ? 'copy_changed' : cause,
+        id,
+        title: titleOf(id),
+        ...(kind === 'conversation' && !shown.has(id) && { offCanvas: true }),
+    });
 
     return problem({
         status: 422,
         code: CARDS_REFUSED_CODE,
-        detail: 'Some cards of this canvas cannot be shared.',
+        detail: 'Some of the cards cannot be shared.',
         retryable: false,
-        extra: { cards: cards.map((card) => ({ ...card, title: titleOf(card.id) })) },
+        extra: { cards: cards.map(named) },
     });
 };
 
@@ -112,16 +126,16 @@ const pageLimitsProblem = (saved: SavedConversation, limits: PageLimit[]): Respo
 /** What a route answers when the create of the Studio share `request` asks for is refused with
  *  `error`: `sharesRefusal`, the page limits only the components' own text shows, or the cards
  *  dfo-apis refuses. */
-export const studioShareRefusal = (
-    { saved, kind, cardId }: StudioShareRequest,
-    error: SharesError,
-): Response => {
+export const studioShareRefusal = (request: StudioShareRequest, error: SharesError): Response => {
     if (error instanceof PageLimitsError) {
-        return pageLimitsProblem(pruneForShare(saved, kind, cardId), error.limits);
+        return pageLimitsProblem(
+            pruneForShare(request.saved, request.kind, request.cardId),
+            error.limits,
+        );
     }
 
     return error instanceof CardsRefusedError
-        ? cardsRefusedProblem(pruneForShare(saved, kind, cardId), error.cards)
+        ? cardsRefusedProblem(request, error.cards)
         : sharesRefusal(error);
 };
 
@@ -171,10 +185,11 @@ const inDefaultColumn = (saved: SavedConversation): boolean => {
  * which names each part, and a snapshot is made with every card stored in its
  * payload, which keeps them all. So is a snapshot of cards side by side or of
  * another width than they start with, since a page shows one plain column.
- * `stored: false` refuses a snapshot a page cannot hold too, for a caller that
- * needs a slot for each card. The stored form of a card is a canvas of one
- * card, since a card share takes a slot. `makeShare` reads each component
- * a share shows from its stored values before it makes the share.
+ * A snapshot that no page can be made of, such as one of v1 and v2 cards, is
+ * stored whole as well. `stored: false` refuses all of these, for a caller
+ * that needs a slot for each card. The stored form of a card is a canvas of
+ * one card, since a card share takes a slot. `storeStudioShare` reads each
+ * component whose values a share stores before the share is made.
  */
 export const buildStudioShare = async (
     deps: SlotDeps,
@@ -205,6 +220,14 @@ export const buildStudioShare = async (
     if (hasNative && (share.kind === 'conversation' || !native)) {
         if (share.latest || share.kind === 'card') {
             return requestInvalidProblem('This share needs components from the same API.');
+        }
+
+        if (!storable) {
+            return requestInvalidProblem(
+                nativeCards(share.cards)
+                    ? 'These cards cannot be published at the moment.'
+                    : 'These cards cannot be published together. Publish one card at a time.',
+            );
         }
 
         const stored = studioShareBody({ ...request, maxSlots: 0 });

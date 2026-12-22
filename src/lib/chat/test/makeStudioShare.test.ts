@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createShare, SharesError } from '../apisShares.ts';
+import { type CheckedShare, createShare, SharesError } from '../apisShares.ts';
 import type { SavedConversation } from '../history.ts';
 import { makeStudioShare } from '../makeStudioShare.ts';
 import { studioShareBody } from '../sharePayload.ts';
@@ -70,7 +70,9 @@ test('a snapshot whose frames expired is made again with every card stored', asy
 
         assert.ok(!('unslotted' in share));
 
-        const created = await makeStudioShare(request, share, (body) => createShare(backend, body));
+        const created = await makeStudioShare(request, share, (body) =>
+            createShare(backend, body as unknown as CheckedShare),
+        );
 
         assert.equal(created.id, 'Ab3dEf7h', kind);
         assert.equal(bodies.length, 2, kind);
@@ -101,7 +103,7 @@ test('a share refused for any reason but an expired frame is not made again', as
         assert.ok(!('unslotted' in share));
 
         const refused = await makeStudioShare(request, share, (body) =>
-            createShare(backend, body),
+            createShare(backend, body as unknown as CheckedShare),
         ).catch((error: unknown) => error);
 
         assert.ok(refused instanceof SharesError, name);

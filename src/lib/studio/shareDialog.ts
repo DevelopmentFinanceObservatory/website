@@ -312,7 +312,7 @@ export const openShareLink = async (
 
 // A component page's one layout, whatever the canvas looks like.
 const PAGE_LAYOUT =
-    "The page shows one column, each card at the page's own width, in the site's own theme.";
+    "The page shows one column, each card at the page's own width, in the Observatory's theme.";
 const LIVE_DATA =
     'Each data card shows the latest data whenever the link opens, and your titles, notes and text stay as written.';
 

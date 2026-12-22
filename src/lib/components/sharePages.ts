@@ -375,7 +375,7 @@ const isAsAsked = (made: Component, asked: Draft): boolean =>
 /** The codes that refuse one card. Any other refuses the caller, whichever card is asked for. */
 const CARD_CAUSES: Readonly<Record<string, RefusedCause>> = {
     select_limit_exceeded: 'rows',
-    binding_invalid: 'no_rows',
+    binding_invalid: 'refused',
     dataset_unknown: 'unavailable',
     version_expired: 'unavailable',
     version_withdrawn: 'unavailable',
@@ -402,12 +402,9 @@ const matchesPage = (page: Component, expected: readonly Component[], latest: bo
         );
     });
 
-const boundedBy = (backend: ComponentBackend): ComponentBackend => ({
+const boundedBy = (backend: ComponentBackend, ms = 10_000): ComponentBackend => ({
     ...backend,
-    signal: AbortSignal.any([
-        AbortSignal.timeout(10_000),
-        ...(backend.signal ? [backend.signal] : []),
-    ]),
+    signal: AbortSignal.any([AbortSignal.timeout(ms), ...(backend.signal ? [backend.signal] : [])]),
 });
 
 /** `items` through `run`, SHARE_READ_CONCURRENCY at a time, in order. */
@@ -426,41 +423,51 @@ const inGroups = async <Item, Result>(
     return results;
 };
 
+/** `error`, or for a reply the site cannot read, such as one cut off by the deadline, an error a
+ *  retry can outlive. */
+const resumable = (error: unknown): unknown =>
+    error instanceof ComponentError && error.code === 'backend_invalid'
+        ? new ComponentError(error.code, error.status, true)
+        : error;
+
 /** A card to read: its component, and its id on the canvas when it has one. */
 type CardToRead = { ref: CardRef; id?: string };
 
+/** A card whose values a share stores. A malformed ref can name no revision. */
+type StoredCard = { ref: { component_id: string; revision?: number }; id: string };
+
 /**
- * The components `cards` draw, each published and at the revision its card names. The ones
- * dfo-apis refuses, or holds at another revision, are thrown together as a `CardsRefusedError`. A
- * read that gets no answer, or one the site cannot read, throws an error a retry can outlive.
+ * The components `cards` draw, each published. The ones dfo-apis refuses are thrown together as a
+ * `CardsRefusedError`, with, for a page (`stored` false), the ones it holds at another revision
+ * than the card names, since a page shows the current one. For cards a share stores, the revision
+ * the card names is read. A read that gets no answer, or one the site cannot read, throws an error
+ * a retry can outlive.
  */
 const readOriginals = async (
     backend: ComponentBackend,
-    cards: readonly CardToRead[],
-    token?: string,
+    cards: readonly (CardToRead | StoredCard)[],
+    { token, stored = false }: { token?: string; stored?: boolean },
 ): Promise<Component[]> => {
     const reads = await inGroups(
         cards,
         async ({ ref, id }): Promise<Component | { refused: RefusedCause; id?: string }> => {
-            const read = await readComponent(backend, ref.component_id, { token }).catch(
-                (error: unknown) => {
-                    const cause = cardCause(error);
+            const read = await readComponent(backend, ref.component_id, {
+                token,
+                revision: stored ? ref.revision : undefined,
+            }).catch((error: unknown) => {
+                const cause = cardCause(error);
 
-                    if (cause) return { cause };
-                    if (error instanceof ComponentError && error.code === 'backend_invalid') {
-                        throw new ComponentError(error.code, error.status, true);
-                    }
+                if (cause) return { cause };
 
-                    throw error;
-                },
-            );
+                throw resumable(error);
+            });
 
             if (read && 'cause' in read) return { refused: read.cause, id };
             if (!read?.component.published || read.component.kind === 'page') {
                 return { refused: 'unavailable', id };
             }
 
-            return read.component.revision === ref.revision
+            return stored || read.component.revision === ref.revision
                 ? read.component
                 : { refused: 'changed', id };
         },
@@ -478,38 +485,45 @@ const readOriginals = async (
     return reads.flatMap((read) => ('refused' in read ? [] : [read]));
 };
 
-/** The cards of v2 components among `widgets`, a share's shown cards, that no slot draws, so the
- *  share stores their values. */
-export const storedNativeCards = (widgets: readonly unknown[]): Required<CardToRead>[] =>
-    widgets.flatMap((raw) => {
-        const widget = asRecord(raw);
-        const ref = asRecord(widget?.ref);
+/** The cards of v2 components whose values the share payload `payload` holds, on the canvas or off
+ *  it. A card a slot draws keeps neither its values nor its ref (`slotCanvas`). */
+export const storedNativeCards = (payload: unknown): StoredCard[] => {
+    const widgets = asRecord(payload)?.widgets;
 
-        return typeof widget?.id === 'string' &&
-            widget.slot === undefined &&
-            typeof ref?.component_id === 'string' &&
-            COMPONENT_ID.test(ref.component_id) &&
-            typeof ref.revision === 'number'
+    return (Array.isArray(widgets) ? widgets : []).flatMap((raw): StoredCard[] => {
+        const widget = asRecord(raw);
+        const { component_id: component, revision } = asRecord(widget?.ref) ?? {};
+
+        return typeof component === 'string' && COMPONENT_ID.test(component)
             ? [
                   {
-                      id: widget.id,
-                      ref: { component_id: ref.component_id, revision: ref.revision },
+                      id: String(widget?.id),
+                      ref: {
+                          component_id: component,
+                          ...(typeof revision === 'number' && { revision }),
+                      },
                   },
               ]
             : [];
     });
+};
+
+// A chat can hold many more cards than a page.
+const STORED_READS_MS = 30_000;
 
 /** Reads the components of `cards`, whose values a share is to store, and throws unless dfo-apis
  *  serves each one (`readOriginals`). */
 export const checkStoredCards = async (
     backend: ComponentBackend,
-    cards: readonly Required<CardToRead>[],
+    cards: readonly StoredCard[],
     token?: string,
 ): Promise<void> => {
-    await readOriginals(boundedBy(backend), cards, token).catch(asSharesError);
+    await readOriginals(boundedBy(backend, STORED_READS_MS), cards, { token, stored: true }).catch(
+        asSharesError,
+    );
 };
 
-/** Withdraws the components `ids`, which a refused share made. It withdraws none when the share's
+/** Withdraws the components `ids`, which one call for a refused share made. It withdraws none when the share's
  *  page `pageId` is published, as another submit under the same key may have done. One that cannot
  *  be withdrawn is logged. */
 const withdrawCopies = async (
@@ -552,8 +566,10 @@ const canResume = (error: unknown): boolean =>
  * the same page, and a share submitted anew, which has another, gets a page
  * of its own (`creatorOf`).
  *
- * A share refused part-way withdraws what it made. One that a retry can
- * finish keeps it, and the retry's creates answer the same components.
+ * A share refused part-way withdraws what this call made. A copy that an
+ * earlier call under the same `action` made stays, since a page may show it.
+ * A share that a retry can finish keeps its copies, and the retry's creates
+ * answer the same components.
  */
 export const createComponentShare = async (
     backend: ComponentBackend,
@@ -582,7 +598,7 @@ export const createComponentShare = async (
         const originals = await readOriginals(
             bounded,
             body.cards.map((ref) => ({ ref, id: cardOf.get(ref.component_id) })),
-            token,
+            { token },
         );
         const byId = new Map(originals.map((component) => [component.id, component]));
         // Each item of the page in order: a component it holds as it is, or one to create.
@@ -680,7 +696,9 @@ export const createComponentShare = async (
         }
 
         return { id: page.id };
-    } catch (error) {
+    } catch (caught) {
+        const error = resumable(caught);
+
         if (made.length && !canResume(error)) await withdrawCopies(backend, made, token, pageId);
 
         return asSharesError(error);

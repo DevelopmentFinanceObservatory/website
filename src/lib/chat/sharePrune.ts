@@ -53,6 +53,9 @@ const savedFields = (saved: SavedConversation): SavedConversation =>
 const pick = <T>(record: Record<string, T> | undefined, ids: ReadonlySet<string>) =>
     Object.fromEntries(Object.entries(record ?? {}).filter(([id]) => ids.has(id)));
 
+// The members of `values` that are lists.
+const listsOf = <T>(values: T[][]): T[][] => values.filter((value) => Array.isArray(value));
+
 /**
  * `saved` with the cards `ids` and nothing of another card: no values, no
  * per-card record, and no list that names one. The cards are local, as a
@@ -82,9 +85,9 @@ const onlyCards = (saved: SavedConversation, ids: ReadonlySet<string>): SavedCon
         // The request's body is read with no check of its rows.
         ...(order && {
             order: Array.isArray(order)
-                ? order
+                ? listsOf(order)
                       .map((row) =>
-                          row
+                          listsOf(row)
                               .map((cell) => cell.filter((id) => ids.has(id)))
                               .filter((cell) => cell.length > 0),
                       )

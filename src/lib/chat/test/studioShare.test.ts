@@ -162,39 +162,51 @@ test('a snapshot is made of components only when its cards stand in the default 
     assert.equal(await cardsOf({ layout: { c1: rect, c2: { ...rect, row: 11, w: 30 } } }), 0);
 });
 
-test('an order that is no list is ignored', async () => {
+test('an order that is no list, or holds a member that is none, is ignored', async () => {
     for (const name of FLAGS) process.env[name] = 'true';
 
-    const share = await buildStudioShare(deps, {
-        saved: { ...saved, ratios: {}, order: {} } as unknown as SavedConversation,
-        kind: 'canvas',
-        cardId: undefined,
-        mode: 'snapshot',
-    });
-
-    assert.ok(!(share instanceof Response));
-    assert.equal(share.cards.length, 1);
-});
-
-test('a card dfo-apis refuses is named under the title its owner sees', async () => {
-    const answer = studioShareRefusal(
-        {
-            saved: { ...saved, titles: { c1: 'My title' } },
-            kind: 'conversation',
+    for (const order of [{}, [1], [[null]]]) {
+        const share = await buildStudioShare(deps, {
+            saved: { ...saved, ratios: {}, order } as unknown as SavedConversation,
+            kind: 'canvas',
             cardId: undefined,
             mode: 'snapshot',
-        },
-        new CardsRefusedError([{ cause: 'unavailable', id: 'c1' }]),
-    );
-    const { code, cards, retryable } = await answer.json();
+        });
 
-    assert.deepEqual(
-        [answer.status, code, cards, retryable],
-        [
-            422,
-            'share_cards_refused',
-            [{ cause: 'unavailable', id: 'c1', title: 'My title' }],
-            false,
-        ],
-    );
+        assert.ok(!(share instanceof Response));
+        assert.equal(share.cards.length, 1);
+    }
+});
+
+test('a refused card is named under its owner’s title, with whether it is off the canvas or a copy', async () => {
+    const refusal = async (
+        kind: 'conversation' | 'canvas',
+        cause: 'unavailable' | 'changed',
+        board: Partial<SavedConversation> = {},
+    ) => {
+        const answer = studioShareRefusal(
+            {
+                saved: { ...saved, titles: { c1: 'My title' }, ...board },
+                kind,
+                cardId: undefined,
+                mode: 'snapshot',
+            },
+            new CardsRefusedError([{ cause, id: 'c1' }]),
+        );
+        const { code, cards, retryable } = await answer.json();
+
+        assert.deepEqual([answer.status, code, retryable], [422, 'share_cards_refused', false]);
+
+        return cards;
+    };
+    const card = { cause: 'unavailable', id: 'c1', title: 'My title' };
+
+    assert.deepEqual(await refusal('conversation', 'unavailable'), [card]);
+    assert.deepEqual(await refusal('conversation', 'unavailable', { removedIds: ['c1'] }), [
+        { ...card, offCanvas: true },
+    ]);
+    assert.deepEqual(await refusal('canvas', 'changed'), [{ ...card, cause: 'changed' }]);
+    assert.deepEqual(await refusal('canvas', 'changed', { localIds: ['c1'] }), [
+        { ...card, cause: 'copy_changed' },
+    ]);
 });
