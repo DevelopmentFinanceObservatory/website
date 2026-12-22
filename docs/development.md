@@ -313,6 +313,42 @@ Run it dry first, which logs what a write would do and writes nothing, then with
 - On Cloud Run, as an execution of the Library share check Job, whose command is `node`, with its arguments overridden: `gcloud run jobs execute <library share check job> --region northamerica-northeast1 --wait --args=dist/backfill-card-cites.cjs`, then again with `--args=dist/backfill-card-cites.cjs,--write`. The Job holds the database settings and the service account that dfo-apis accepts.
 - Locally, with `DATABASE_URL` and a `SEARCH_API_BASE` that reaches dfo-apis through an authenticated proxy: `pnpm build:backfill-card-cites`, then `node dist/backfill-card-cites.cjs` and `node dist/backfill-card-cites.cjs --write`.
 
+### Identity reference collector
+
+`db/collect-identity-references.ts` (`node dist/collect-identity-references.cjs` in the image) writes the website's part of an identity snapshot, the JSON Lines file `scripts/identity_assemble.py` in dfo-apis joins with the parts of the other two services. It names every dataset (`spec_`) and computed frame (`ops_`) id the database stores, with the content version beside it where one is stated. `db/identity-references.ts` holds the extraction.
+
+- The references come from `share_ref`, `conversation.data` and `share.data`. A second query counts them by another route, and a difference stops the run.
+- Every column must be read by a source, declared in `UNREAD` with a reason, or of a type that cannot hold an id. A migration that adds any other column stops the run by name until the column is declared.
+- Each read and declared column is searched whole for ids and versions, in the database, and the part lists what no reference names, such as a link in a reply.
+
+The part's first line is its header, which names the release and the time the run started. Each reference line after it is one stored pair:
+
+- `key` is a random name for the line.
+- `source` is the source the pair came from.
+- `spec_id` is the dataset or computed frame id.
+- `content_version` is the version stored with the id, left out when none is.
+- `version_dropped` is true when the stored version does not fit the version grammar.
+- `definition` is the stored `share_ref.identity`, present only when it reads as an identity document.
+
+The last line is the trailer:
+
+- `counts` is the number of references each source holds, from the second query.
+- `collections` is how many of them name a collection (`col_`), per source.
+- `other_ids` is how many of them name nothing the id grammar knows, per source.
+- `schemas` lists the database schemas the run read.
+- `columns` says how each column was treated (`read`, `unread`, `type` or `ungranted`) and why.
+- `text_ids` gives, for each searched column, the distinct ids `found`, their `occurrences`, and in `unextracted` the ids no reference names.
+- `unextracted_versions` lists each version no reference names together with its id, as `<id>@<version>` where the text shows the id and as the version alone elsewhere. A version that stands alone counts as named when any reference has that version, whatever its id.
+- `version_columns` names, for each entry of `unextracted_versions`, the columns it was found in.
+- `usage_log` gives, for `event.props` alone, the count of ids recorded (`references`) and the `ids` and `versions` no reference names, which open nothing and so do not stop the assembly.
+- `definitions_withheld` lists the ids whose stored identity did not read as an identity document and was left out.
+- `read_at` is when the run began and finished reading.
+
+The run reads in one read-only transaction as the runtime role. It exits 0 when the part is written, and 1 when it is not, with nothing left at the output. An output that exists is refused. The log line names tables, columns, codes, counts and the ids of `definitions_withheld` alone.
+
+- On Cloud Run, as an execution of the Library share check Job with its arguments overridden: `gcloud run jobs execute <library share check job> --region northamerica-northeast1 --wait --args=dist/collect-identity-references.cjs,--release,<release>,--out,gs://<bucket>/<object>`. The Job's service account must be allowed to create objects in the bucket.
+- Locally, with `DATABASE_URL`: `pnpm build:collect-identity-references`, then `node dist/collect-identity-references.cjs --release <release> --out <path>`.
+
 ### Evergreen check
 
 A publish and an edit of a live artifact's text hold the text to the evergreen rule. A snapshot's data stays as published, so its text is not checked. The text says what the data measures and how to read it, and leaves the figures to the data, which refreshes after publication while the text stays as written. `src/lib/library/evergreen.ts` splits the title, description, section heading and section text into sentences and sends each sentence to TypeSafe's Jev model (`MODEL` in `src/lib/library/evergreenRule.ts`, pinned to a release) in a request of its own, up to `REQUEST_CONCURRENCY` (8) at once. A line ending in a colon and the list items after it that carry no full stop, `!` or `?` make one sentence, since an item such as "Norway" says nothing without the line that introduces it. The request's state holds the sentence and its part (`title`, `description`, `section heading` or `section text`) and nothing else. Five Nouls ask about it. `stale` asks whether a data refresh could make the sentence false or out of date. `value`, `ranking`, `change` and `period` ask whether it states a figure, an order, a movement or a dated result, each with structured criteria and examples, and the highest of them names the claim's kind. The criteria count text that names the kind of view without stating the result, such as "Latest data", "Top 10 recipients" or "Trend in aid to agriculture", as evergreen.

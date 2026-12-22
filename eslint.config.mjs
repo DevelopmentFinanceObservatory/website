@@ -57,6 +57,7 @@ const eslintConfig = defineConfig([
       "src/lib/studio/liveCards.ts",
       "src/lib/studio/shareDialog.ts",
       // Storage, the metadata server and other services.
+      "db/identity-references.ts",
       "src/app/api/monitoring/route.ts",
       "src/lib/docs/source/bucket.ts",
       "src/lib/events/posthog.ts",

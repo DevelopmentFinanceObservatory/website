@@ -62,6 +62,10 @@ RUN pnpm run build:check-library-shares
 # same reason.
 RUN pnpm run build:backfill-card-cites
 
+# The identity reference collector (db/collect-identity-references.ts), run
+# by hand and bundled the same way.
+RUN pnpm run build:collect-identity-references
+
 # node:26-slim
 FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime
 
@@ -115,6 +119,9 @@ COPY --from=builder --chown=app:app /app/dist/check-library-shares.cjs ./dist/ch
 # An execution of that Job with its arguments overridden runs the card
 # citation backfill bundle, which reads no file at runtime either.
 COPY --from=builder --chown=app:app /app/dist/backfill-card-cites.cjs ./dist/backfill-card-cites.cjs
+
+# So does the identity reference collector.
+COPY --from=builder --chown=app:app /app/dist/collect-identity-references.cjs ./dist/collect-identity-references.cjs
 
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
