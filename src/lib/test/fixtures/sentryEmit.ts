@@ -1,7 +1,6 @@
 /**
- * Sends two errors, one of them a failed query, and one transaction from a
- * keyed request through Sentry,
- * set up with the site's options and a fake transport, and prints every
+ * Sends an ordinary error, a failed query, a refusal of each kind of mail and
+ * one transaction from a keyed request through Sentry, set up with the site's options and a fake transport, and prints every
  * envelope it would have sent as JSON. Run in its own process per runtime by
  * src/lib/test/sentryHeaders.test.ts: plain `node` loads the Node SDK, and
  * `node --conditions=edge-light` loads the Edge one.
@@ -16,6 +15,10 @@ import { DatabaseError } from 'pg';
 
 import type * as SentryModule from '@sentry/nextjs';
 
+import { signInCodeMessage } from '../../auth/emailSignIn.ts';
+import { sendFeedbackEmail } from '../../feedback/mailer.ts';
+import { sendMail } from '../../mail/send.ts';
+import { refusingServer } from '../../mail/test/refusingServer.ts';
 import { sentryOptions } from '../../sentryOptions.ts';
 
 // Loaded with require, as Next's bundles do, so `--conditions=edge-light`
@@ -64,7 +67,21 @@ const refused = new DrizzleQueryError(
     ),
 );
 
-for (const error of [new Error('probe error'), refused]) {
+const address = process.env.PROBE_VALUE ?? '';
+const { env: smtp, close } = await refusingServer(address);
+
+Object.assign(process.env, smtp, { FEEDBACK_FROM: 'a@site.test', FEEDBACK_TO: 'b@site.test' });
+
+const mails = await Promise.allSettled([
+    sendFeedbackEmail({ message: 'hello', email: address, page: null }),
+    sendMail({ from: 'a@site.test', to: address, ...signInCodeMessage('123456') }),
+]);
+
+close();
+
+const refusals = mails.map((mail) => (mail.status === 'rejected' ? mail.reason : null));
+
+for (const error of [new Error('probe error'), refused, ...refusals]) {
     // stdout holds the envelopes alone, and Sentry records the line first.
     console.error(error);
     Sentry.captureRequestError(

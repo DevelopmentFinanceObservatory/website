@@ -47,6 +47,11 @@ for (const { name, conditions } of RUNTIMES) {
         assert.doesNotMatch(raw, /dfo_/);
         assert.ok(!raw.includes(VALUE), 'the failed query is sent without its params');
         assert.match(raw, /DatabaseError code 23505 table \\"user\\"/);
+        assert.equal(
+            raw.match(/"value":"mail not sent: [^"]*SMTP 554/g)?.length,
+            2,
+            'a refusal of each kind of mail is sent by its code',
+        );
         assert.match(raw, /"value":"probe error"/, 'another error keeps its message');
         assert.match(raw, /sentry-probe\/1/, 'the user agent is kept');
     });

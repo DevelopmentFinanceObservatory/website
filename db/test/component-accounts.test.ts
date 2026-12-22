@@ -72,7 +72,7 @@ test.after(async () => {
 
 test('account deletion and the components in dfo-apis', async (t) => {
     t.mock.method(console, 'warn', () => {});
-    t.mock.method(console, 'error', () => {});
+    const logged = t.mock.method(console, 'error', () => {});
 
     const db = drizzle(database.runtimePool());
     const admin = database.adminPool();
@@ -269,18 +269,25 @@ test('account deletion and the components in dfo-apis', async (t) => {
             await start('false');
             await account('later001');
 
-            for (const refuse of [
-                () => Response.json({ code: 'not_found' }, { status: 404 }),
-                () => {
-                    throw new Error('connection lost');
-                },
-            ]) {
+            for (const [refuse, status, code] of [
+                [() => Response.json({ code: 'not_found' }, { status: 404 }), 404, 'not_found'],
+                [
+                    () => {
+                        throw new Error('connection lost');
+                    },
+                    undefined,
+                    undefined,
+                ],
+            ] as const) {
                 components = refuse;
                 assert.deepEqual(await remove('later001'), {
                     status: 503,
                     code: 'SHARES_NOT_REMOVED',
                 });
                 assert.deepEqual([...new Set(calls)], [DELETE_COMPONENTS]);
+                assert.deepEqual(logged.mock.calls.at(-1)?.arguments.slice(1), [
+                    { cause: 'ComponentAccountError', status, code },
+                ]);
                 // The database keeps the row from any other delete too.
                 await assert.rejects(removeBySql('later001'), { code: '23001' });
                 assert.deepEqual(await kept('later001'), {
@@ -289,6 +296,18 @@ test('account deletion and the components in dfo-apis', async (t) => {
                     sessions: 1,
                     providers: 1,
                 });
+            }
+
+            // A failed query names no account in the log.
+            await admin.query('alter table component_accounts_served rename to hidden');
+
+            try {
+                assert.equal((await remove('later001')).status, 503);
+                assert.deepEqual(logged.mock.calls.at(-1)?.arguments.slice(1), [
+                    { cause: 'DrizzleQueryError from DatabaseError code 42P01' },
+                ]);
+            } finally {
+                await admin.query('alter table hidden rename to component_accounts_served');
             }
 
             components = () => Response.json({ withdrawn: 1, cancelled: 0 });

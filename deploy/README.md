@@ -240,7 +240,33 @@ gcloud run services update-traffic "$SERVICE_WEBSITE" --region "$REGION" --proje
 
 Traffic stays on that revision: later deploys create new revisions that serve nothing. To serve the newest one again, run the same command with `--to-latest` in place of `--to-revisions`. The database keeps its newest migrations either way.
 
-After a rollback to an image that does not write `user.components_deleted_at`, account deletion does not finish until a newer image serves again. This holds once the site has run with `V2_COMPONENT_ACCOUNTS_ENABLED` on: the `user_components_deleted` trigger then keeps every `user` row whose components the API has not confirmed deleted, because they would stay public. The older image removes the account's share links, sessions and linked sign-in providers before the database refuses, so the person sees an error and is signed out. They can sign in again by email code, or through a provider that verifies the same address, provided the account's own address was verified. For 15 minutes the account can make no new share link. When the older image runs with the setting on, it also asks the API to delete the account's components before the database refuses. The account's component pages are then withdrawn, and the account can never make another component, which includes a chart as well as a shared page.
+### Account deletion and older images
+
+In every environment, the first image that runs with `V2_COMPONENT_ACCOUNTS_ENABLED` on must be one that has migration `0036_component_accounts_served`. Its server adds the one row of `component_accounts_served` when it starts with the setting on. While that row exists, the `user_components_deleted` trigger refuses to delete a `user` row until `components_deleted_at` says that the API deleted the account's components. An older image does not add the row, so if one ran with the setting on first, an account deleted after the setting is turned off leaves its component pages public. In that case, add the row once the migration has run, before you turn the setting off or roll back:
+
+```sql
+insert into component_accounts_served default values on conflict do nothing;
+```
+
+After a rollback to an image that does not write `components_deleted_at`, account deletion does not finish until a newer image serves again. The older image removes the account's share links, sessions and linked sign-in providers before the database refuses. The person sees only "Something went wrong." and is signed out, and has to sign in and delete the account again once the newer image serves:
+
+- An email code opens the same account, whether or not its address was verified.
+- A provider opens the same account when it reports the account's address as verified and the account's own address is verified. Otherwise the sign-in is refused with `account_not_linked`, as for GitHub with an unverified address and Microsoft without a verified claim. The person needs an email code.
+- A provider whose address has changed since, such as a new address at GitHub, opens a new, empty account. The old one is reached by an email code to its old address.
+
+Someone who cannot read mail at the account's address and has no provider that qualifies needs an operator. The account can make no new v1 share link for 15 minutes after the refusal.
+
+With the setting on, the older image also asks the API to delete the account's components before the database refuses. The account's component pages are then withdrawn, and the account can never make another component, which includes a chart as well as a shared page.
+
+With the setting off, the older image asks for nothing. The account's component pages are public again when component pages are served, and stay public until the deletion is finished. Once the newer image serves, this query finds the accounts whose deletion was refused under either setting:
+
+```sql
+select id, deleting_at from "user"
+where deleting_at is not null and components_deleted_at is null
+order by deleting_at;
+```
+
+It also returns an account whose deletion is running at that moment.
 
 ## GitHub vars and secrets
 
