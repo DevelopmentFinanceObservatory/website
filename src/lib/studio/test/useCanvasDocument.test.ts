@@ -86,5 +86,13 @@ test('a typed name stands until the reader clears it, and the harness’s shows 
     await shows('Health aid to Kenya');
     await reopen('Health aid to Kenya');
     await shows('Health aid to Kenya');
+
+    // Each choice is later than the last, also when the clock went back.
+    const { typedAt = 0 } = hook.result().conversationTitle;
+
+    t.mock.method(Date, 'now', () => typedAt - 60_000);
+    hook.result().setConversationTitle('Mine');
+    await hook.settle();
+    assert.ok(hook.result().conversationTitle.typedAt! > typedAt);
     hook.unmount();
 });

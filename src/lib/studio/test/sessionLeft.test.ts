@@ -73,8 +73,9 @@ test('sessionRecap: a refunded prompt and its note stay out of the recap', () =>
         { role: 'bot', text: 'Health aid to Ghana rose.' },
         { role: 'user', text: 'and in 2021?', turn: 2, refunded: true },
         { role: 'bot', text: 'Studio is busy. Try again.' },
-        { role: 'user', text: 'and in Kenya?', turn: 3 },
+        { role: 'user', text: 'and in Kenya?\n(then: approve)', turn: 3 },
         { role: 'bot', text: 'Kenya fell.' },
+        { role: 'user', text: 'Count as grants', turn: 5, chip: true },
         {
             role: 'user',
             text: 'Change the years to 2015',

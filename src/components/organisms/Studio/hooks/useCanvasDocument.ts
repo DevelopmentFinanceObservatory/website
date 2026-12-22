@@ -132,7 +132,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     );
 
     // The reader's own name for the conversation, or null to go back to the
-    // harness's.
+    // harness's. The last choice counts, also after one from a device whose
+    // clock runs ahead.
     const setConversationTitle = useCallback(
         (text: string | null) =>
             setTitleState((prev) => ({
@@ -140,7 +141,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
                 conversationTitle: {
                     ...prev.conversationTitle,
                     typed: text ?? undefined,
-                    typedAt: Date.now(),
+                    typedAt: Math.max(Date.now(), (prev.conversationTitle.typedAt ?? 0) + 1),
                 },
             })),
         [],

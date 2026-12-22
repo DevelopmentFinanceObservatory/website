@@ -8,7 +8,13 @@ import type { ChatMessage, ChatState } from '@/components/organisms/Studio/hooks
 
 import { withoutCardOffers } from './cardUnit.ts';
 import { withoutChips } from './chips.ts';
-import { forkRecap, isPrompt, isRefundedPrompt, withSessionLeft } from './transcript.ts';
+import {
+    forkRecap,
+    isPrompt,
+    isRefundedPrompt,
+    withoutAnswers,
+    withSessionLeft,
+} from './transcript.ts';
 
 /**
  * The chat once its session is left: the transcript inherited from `turn`'s
@@ -77,9 +83,12 @@ export const sessionRecap = (
         : {
               text,
               questions: kept
-                  // A card change's words are the page's.
-                  .filter((message) => isPrompt(message) && !('edit' in message))
-                  .map((message) => message.text.trim())
+                  // A card change's words and a chip's are the page's.
+                  .filter(
+                      (message) =>
+                          isPrompt(message) && !('edit' in message) && !('chip' in message),
+                  )
+                  .map((message) => withoutAnswers(message.text).trim())
                   .filter(Boolean)
                   .slice(-RECAP_QUESTIONS),
           };

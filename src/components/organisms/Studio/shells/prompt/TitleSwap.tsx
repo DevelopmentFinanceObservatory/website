@@ -43,7 +43,7 @@ type Props = {
 };
 
 /** The title as drawn just before React commits a new one. */
-type Snapshot = { copy: HTMLElement; box: DOMRect; cut: boolean; pencil: DOMRect };
+type Snapshot = { copy: HTMLElement; box: DOMRect; whole: boolean; pencil: DOMRect };
 
 const changed = (from: Props, to: Props) => from.title !== to.title || from.editing !== to.editing;
 
@@ -88,6 +88,26 @@ const isCut = (text: HTMLElement) =>
     text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight + OVERHANG_PX;
 
 const wordsOf = (title: string) => title.split(/\s+/).filter(Boolean);
+
+/** Whether a word goes over two lines, as one with a hyphen may. */
+const breaksWord = (text: HTMLElement) => {
+    const node = text.firstChild;
+
+    if (!node) return false;
+
+    return [...(node.textContent ?? '').matchAll(/\S+/g)].some((word) => {
+        const range = document.createRange();
+
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+
+        return new Set([...range.getClientRects()].map((rect) => rect.top)).size > 1;
+    });
+};
+
+/** Whether the title shows in full with each word in one piece, so that its
+ *  words stand where they do in a copy that can move them. */
+const isWhole = (text: HTMLElement) => !isCut(text) && !breaksWord(text);
 
 /** Puts each word of the title `copy` in an element of its own. */
 const split = (copy: HTMLElement): HTMLElement[] => {
@@ -134,7 +154,7 @@ export class TitleSwap extends Component<Props> {
             ? {
                   copy: copyOf(text),
                   box: text.getBoundingClientRect(),
-                  cut: isCut(text),
+                  whole: isWhole(text),
                   pencil: pencil.getBoundingClientRect(),
               }
             : null;
@@ -157,7 +177,7 @@ export class TitleSwap extends Component<Props> {
         this.copies = [];
     }
 
-    private play({ copy: leaving, box, cut, pencil: from }: Snapshot, last: string) {
+    private play({ copy: leaving, box, whole, pencil: from }: Snapshot, last: string) {
         const text = this.props.textRef.current;
         const pencil = this.props.pencilRef.current;
         const bar = text?.parentElement;
@@ -171,7 +191,7 @@ export class TitleSwap extends Component<Props> {
         this.copies = [leaving, arriving];
 
         const kept =
-            cut || isCut(text) ? null : keptWords(wordsOf(last), wordsOf(this.props.title));
+            whole && isWhole(text) ? keptWords(wordsOf(last), wordsOf(this.props.title)) : null;
         const easing = getComputedStyle(text).getPropertyValue('--ws-ease').trim() || 'ease-out';
         let lasts: number;
 

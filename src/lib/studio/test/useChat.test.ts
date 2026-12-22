@@ -384,6 +384,49 @@ test('a resend answered as a conversation the harness lost leaves the session an
     page.unmount();
 });
 
+test('a conversation reopened without its session sends what the reader typed beside the recap, once', async (t) => {
+    const bodies: Record<string, unknown>[] = [];
+    const page = await reopen(
+        t,
+        {
+            sessionId: null,
+            messages: Array.from({ length: 12 }, (_, at) => [
+                { role: 'user' as const, text: `question ${at}`, turn: at + 1 },
+                { role: 'bot' as const, text: `reply ${at}` },
+            ]).flat(),
+            widgets: [],
+            turnCount: 12,
+        },
+        async (input, init) => {
+            if (!String(input).startsWith('/api/studio/turn')) {
+                return new Response('{}', { status: 404 });
+            }
+
+            bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+
+            return new Response('data: {"event":"done","seq":1,"trace_id":"t"}\n\n');
+        },
+    );
+
+    page.result().send('and in Kenya?');
+    await page.settle(60);
+    page.result().send('and in Mali?');
+    await page.settle(60);
+
+    assert.match(String(bodies[0]['message']), /reply 11[^]*and in Kenya\?$/);
+    assert.deepEqual(
+        bodies.map((body) => body['authored']),
+        [
+            {
+                message: 'and in Kenya?',
+                earlier: Array.from({ length: 10 }, (_, at) => `question ${at + 2}`),
+            },
+            undefined,
+        ],
+    );
+    page.unmount();
+});
+
 test('a picked example names its source on its own turn request alone, queued or not', async (t) => {
     const bodies: Record<string, unknown>[] = [];
     let endFirst = () => {};

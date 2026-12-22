@@ -285,6 +285,8 @@ export type ChatMessage =
           inherited?: true;
           unkeyed?: true;
           edit?: ChangeEdit;
+          // On a clicked `apply_choice` chip, whose words are the page's.
+          chip?: true;
       }
     | {
           role: 'bot';
@@ -2831,7 +2833,7 @@ export const useChat = (
             }
 
             const { turn, conversation } = startTurn(
-                { role: 'user', text: chipAction(chip) },
+                { role: 'user', text: chipAction(chip), chip: true },
                 chipLine(chip),
             );
 

@@ -87,5 +87,22 @@ test('a reopened board and its next save hold every part of the board', async (t
 
     hook.result().handleLayoutChange(board('b'));
     assert.deepEqual(saved(), board('b'));
+
+    // A name the reader chose is sent without the wait other changes have.
+    const sent: string[] = [];
+
+    t.mock.method(globalThis, 'fetch', async (_: unknown, init?: RequestInit) => {
+        sent.push((JSON.parse(String(init?.body)) as { title: string }).title);
+
+        return new Response('{}');
+    });
+    args.readOnly = false;
+    hook.rerender();
+    await hook.settle();
+    assert.deepEqual(sent, []);
+    args.doc = { conversationTitle: { typed: 'Mine', typedAt: 1 } } as Args['doc'];
+    hook.rerender();
+    await hook.settle();
+    assert.deepEqual(sent, ['Mine']);
     hook.unmount();
 });

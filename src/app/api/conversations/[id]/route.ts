@@ -50,7 +50,7 @@ export const PUT = async (request: Request, { params }: Params) => {
 
     if (!isSaveableConversation(id, body)) {
         return requestInvalidProblem(
-            `The body needs the conversation id from the path, a title, and a list of messages. Ids must be non-empty, at most ${MAX_CONVERSATION_ID_CHARS} characters, and free of control characters. saveWriter and saveSeq come together or not at all: saveWriter is 1 to ${MAX_SAVE_WRITER_CHARS} characters with no control characters, and saveSeq is a non-negative safe integer.`,
+            `The body needs the conversation id from the path, a title, and a list of messages. Ids must be non-empty, at most ${MAX_CONVERSATION_ID_CHARS} characters, and free of control characters. saveWriter and saveSeq come together or not at all: saveWriter is 1 to ${MAX_SAVE_WRITER_CHARS} characters with no control characters, and saveSeq is a non-negative safe integer. sessionTitle holds typed and written, both text, and typedAt, a non-negative number, each optional.`,
         );
     }
 
