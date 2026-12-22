@@ -31,6 +31,7 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     layout: true,
     order: true,
     pads: true,
+    mine: true,
     theme: true,
     views: true,
     ratios: true,
@@ -76,7 +77,7 @@ const onlyCards = (
     saved: SavedConversation,
     cards: readonly { id: string }[],
 ): SavedConversation => {
-    const { order, pads } = saved;
+    const { order, pads, mine } = saved;
     const kept = new Set<unknown>(cards);
     const ids = new Set(cards.map(({ id }) => id));
     const widgets = saved.widgets
@@ -118,6 +119,7 @@ const onlyCards = (
                 : undefined,
         }),
         ...(pads && { pads: pick(pads, ids) }),
+        ...(mine && { mine: pick(mine, ids) }),
         titles: pick(saved.titles, ids),
         notes: pick(saved.notes, ids),
         views: pick(saved.views, ids),

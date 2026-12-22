@@ -608,6 +608,7 @@ export const useStudio = ({
         initialLayout: sharedSaved?.layout,
         initialOrder: sharedSaved?.order,
         initialPads: sharedSaved?.pads,
+        initialMine: sharedSaved?.mine,
     });
     const { buildSnapshot } = save;
 
@@ -724,7 +725,7 @@ export const useStudio = ({
         window.history.replaceState(null, '', `/studio/${saved.id}`);
         saved.widgets.forEach((widget) => trackedCards.current.add(widget.id));
         logRefusedDescriptions(saved.widgets);
-        save.track(saved.id, saved.layout, saved.order, saved.pads);
+        save.track(saved.id, saved.layout, saved.order, saved.pads, saved.mine);
         doc.load(saved);
         setQuery(saved.title);
         chat.hydrate(saved);

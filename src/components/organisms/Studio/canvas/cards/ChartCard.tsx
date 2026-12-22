@@ -212,7 +212,6 @@ const ChartCard = ({
 
             const { chrome, plotWidth } = cardMetrics(card, plot, widthCells, cell);
             const metrics = { chrome, plotWidth, band: layout?.band ?? 0, cell };
-            const settled = !rows || !!layout?.settled;
             const sameWidth =
                 measuredWidthRef.current == null || measuredWidthRef.current === widthCells;
 
@@ -229,7 +228,7 @@ const ChartCard = ({
 
                 return {
                     rows: fit,
-                    settled,
+                    settled: true,
                     shaped: false,
                     flex: { min: fit, max: fit, ideal: fit },
                     asked: ask,
@@ -244,8 +243,7 @@ const ChartCard = ({
             if (ask != null) {
                 const target = shapeForRows(own, ask, metrics, floor);
 
-                // A ranking's band is a low reading until its layout settles.
-                if (settled && !sameShape(target, shape)) {
+                if (!sameShape(target, shape)) {
                     if (target.kind === 'ratio') {
                         onRatio?.(target.ratio);
                     } else if (target.kind === 'rows') {
@@ -260,7 +258,7 @@ const ChartCard = ({
                         cell,
                         shape: target,
                     }),
-                    settled,
+                    settled: true,
                     shaped: true,
                     flex,
                     asked: ask,
@@ -277,7 +275,7 @@ const ChartCard = ({
 
             return {
                 rows: Math.min(Math.max(fit, flex.min), flex.max),
-                settled,
+                settled: true,
                 shaped: true,
                 flex,
             };
@@ -350,8 +348,9 @@ const ChartCard = ({
                 spark,
                 onLayout,
                 onFocus: setFocusedSeries,
+                landsOn: line ? 'line' : widget.horizontal ? 'ranking' : undefined,
             }),
-        [widget, scale, theme, rows, fontsReady, showLegend, spark, onLayout],
+        [line, widget, scale, theme, rows, fontsReady, showLegend, spark, onLayout],
     );
     const barData = useMemo(
         () => ({

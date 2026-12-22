@@ -750,7 +750,13 @@ export type ActivityStepFrame = {
     // On the running line of a drawing call: the cards it is about to draw,
     // in its order (comingEntriesOf narrows it).
     coming?: ComingEntry[] | null;
+    // On a running line before any card is announced: the cards the answer
+    // is likely to draw, one to three in order (comingAfter narrows it).
+    expected_cards?: ExpectedCard[] | null;
 };
+
+/** A card an answer is likely to draw, before any line announces it. */
+export type ExpectedCard = { type: 'line_chart' | 'bar_chart' | 'stat_card' | 'table' };
 
 /** A card a drawing call announces: its placeholder's id
  *  (`<step_id>.<index>`), the type that lands, and its title as asked (the
