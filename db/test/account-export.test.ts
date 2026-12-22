@@ -5,7 +5,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import freeEmailDomains from 'free-email-domains';
-import { Pool } from 'pg';
+import { Pool } from '../client.ts';
 import {
     ACCOUNT_ORGANISATION_SCHEMA,
     ACCOUNT_SCHEMA,

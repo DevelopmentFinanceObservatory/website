@@ -44,6 +44,11 @@ const shareSearch = async (body: unknown, headers: Headers) => {
         // The platform refused the register/mint — say which, don't store a
         // link that can't open. The log names the datasets and the cause.
         const { message, cause } = error as Error;
+        const { code } = error as { code?: unknown };
+        // A code of the API's or of the capture, and no other error's words.
+        const refused = [code, message].find(
+            (word) => typeof word === 'string' && /^\w+$/.test(word),
+        );
 
         console.error('share: search share capture failed', {
             mode: request.mode,
@@ -58,7 +63,7 @@ const shareSearch = async (body: unknown, headers: Headers) => {
             detail: 'The data platform could not capture this result.',
             retryable: false,
             // The platform's own code, which the share box words for the viewer.
-            extra: { platform_code: message },
+            extra: { platform_code: refused ?? 'platform_refused' },
         });
     }
 

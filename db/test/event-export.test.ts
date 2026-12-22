@@ -5,7 +5,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Pool } from 'pg';
+import { Pool } from '../client.ts';
 import { AccountExportError, runAccountExport } from '../account-export.ts';
 import { applyMigrations } from '../apply-migrations.ts';
 import { type ExportBigQuery, type ExportDb, exportDb, type Load } from '../bounded.ts';
