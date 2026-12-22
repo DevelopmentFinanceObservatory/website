@@ -19,7 +19,7 @@ import type { ShareKind } from './sharePrune';
 import { ownsShare, shareTokensFenced } from './shareTokens';
 
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
-import { componentAccountsEnabled, syncComponentAccount } from '@/lib/auth/componentAccounts';
+import { deleteAccountComponents } from '@/lib/auth/componentAccounts';
 import { db } from '@/lib/db';
 import { ComponentError, mutatePage, readComponent, withCharts } from '@/lib/components/client';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
@@ -156,16 +156,14 @@ export const writeOwnShare = async (
     return ownerShareWrite({ db, backend, expire }, write);
 };
 
-/** Take down every share `userId` keeps a token for, before their account
- *  is deleted. Throws when one cannot be taken down. */
+/** Withdraw `userId`'s components, then take down every share they keep a
+ *  token for, before their account is deleted. Throws when either fails. */
 export const takeDownSharesOf = (incoming: Headers, userId: string): Promise<void> =>
     takeDownUserShares(
         {
             db,
             backend: sharesBackendFor(incoming),
-            finish: componentAccountsEnabled()
-                ? () => syncComponentAccount({ kind: 'delete-account', userId })
-                : undefined,
+            deleteComponents: () => deleteAccountComponents(db, userId),
         },
         userId,
     );

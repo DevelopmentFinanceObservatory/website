@@ -15,6 +15,7 @@ import test, { after, before } from 'node:test';
 
 import { componentRead, DATASET_FRAME } from '../../src/lib/studio/test/fixtures/component-read.ts';
 
+import { makeReader, type Reader } from './account.ts';
 import { startSite } from './site.ts';
 import {
     CACHE,
@@ -260,6 +261,8 @@ const routes = { skip: !FIRST_SHARD && 'the first shard runs it' };
 
 let off: Awaited<ReturnType<typeof startSite>>;
 let on: Awaited<ReturnType<typeof startSite>>;
+// The migrated database the server needs with component accounts on.
+let reader: Reader;
 
 before(async () => {
     if (!FIRST_SHARD) return;
@@ -283,13 +286,15 @@ before(async () => {
     const signing = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey;
 
     off = await startSite(undefined, base);
-    on = await startSite(undefined, {
+    reader = await makeReader();
+    on = await startSite(reader, {
         ...base,
         V2_VERSIONS_ENABLED: 'true',
         V2_COMPONENTS_ENABLED: 'true',
         V2_COMPONENT_SHARE_REDIRECTS_ENABLED: 'true',
         LIVE_REFRESH_PRINCIPAL: REFRESH_PRINCIPAL,
         V2_VISITOR_TOKENS_ENABLED: 'true',
+        V2_COMPONENT_ACCOUNTS_ENABLED: 'true',
         DFO_TOKEN_ISSUER: ORIGIN,
         DFO_TOKEN_SIGNING_KEY: JSON.stringify({
             ...signing.export({ format: 'jwk' }),
@@ -301,6 +306,7 @@ before(async () => {
 
 after(async () => {
     await Promise.all([off?.stop(), on?.stop()]);
+    await reader?.close();
     apis.closeAllConnections();
     apis.close();
 });
