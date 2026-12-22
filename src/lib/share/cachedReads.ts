@@ -325,10 +325,7 @@ export const cachedShareCards = async (
 
 /** `pending`, or a `backend_timeout` once `signal` aborts, while `pending`
  *  runs on under its own deadline to fill its cache entry. */
-export const untilAborted = <T>(
-    pending: Promise<T>,
-    signal: AbortSignal | undefined,
-): Promise<T> =>
+const untilAborted = <T>(pending: Promise<T>, signal: AbortSignal | undefined): Promise<T> =>
     signal
         ? new Promise<T>((resolve, reject) => {
               const abort = () => reject(new SharesError('backend_timeout', { retryable: true }));
@@ -356,10 +353,13 @@ const expireShare = (shareId: string): void => {
     }
 };
 
-// The share's cards read afresh, outside the cache, under
-// `FILL_DEADLINE_MS`: a share dfo-apis does not have, or an id outside the
-// share id pattern, gives a share of no cards.
-const freshShareCards = async (backend: SharesBackend, shareId: string): Promise<ShareCards> =>
+/** The share's cards read afresh, outside the cache, under
+ *  `FILL_DEADLINE_MS`: a share dfo-apis does not have, or an id outside the
+ *  share id pattern, gives a share of no cards. */
+export const freshShareCards = async (
+    backend: SharesBackend,
+    shareId: string,
+): Promise<ShareCards> =>
     (SHARE_ID.test(shareId) && (await readShareCards(filling(backend), shareId))) || noCards();
 
 /**

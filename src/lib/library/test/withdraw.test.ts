@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { withdraw, type WithdrawDeps, type WithdrawOutcome } from '../withdraw.ts';
+import { CACHE, COMPONENT_BASE, componentJson, problemReply } from '../../test/contractBodies.ts';
+import { takeDownShare, withdraw, type WithdrawDeps, type WithdrawOutcome } from '../withdraw.ts';
 
 const SHARE = { slug: 'health-oda', shareId: 'Share001', shareWriteToken: 'shw_1' };
 
@@ -149,4 +150,62 @@ test('two withdrawals at once both answer withdrawn', async () => {
     // Both read the share before either withdrew the row.
     assert.equal(takeDowns, 2);
     assert.deepEqual(row, WITHDRAWN);
+});
+
+// dfo-apis' DELETE reads no data, so it answers for a page whose data it withdrew.
+test("a page whose data dfo-apis withdrew is taken down by the admin's withdrawal", async () => {
+    const page = 'comp_00000000000000000000000001';
+    const item = 'comp_00000000000000000000000002';
+    const served = () =>
+        componentJson({ ...COMPONENT_BASE, id: page, kind: 'page', items: [item], live: true });
+
+    for (const [label, share, read, calls] of [
+        [
+            'a share withdrawn whole',
+            { shareId: 'Share001', writeToken: 'shw_1' },
+            () => problemReply(404, 'frame_unavailable'),
+            ['DELETE /api/presentation/shares/Share001'],
+        ],
+        [
+            'a page of withdrawn cards',
+            { shareId: page, writeToken: 'component-owner:admin' },
+            served,
+            [`GET /v2/components/${page}`, `DELETE /v2/components/${page}`],
+        ],
+        [
+            'a page withdrawn itself',
+            { shareId: page, writeToken: 'component-owner:admin' },
+            () => problemReply(410, 'component_withdrawn'),
+            [`GET /v2/components/${page}`],
+        ],
+    ] as const) {
+        const asked: string[] = [];
+        const backend = {
+            base: 'https://apis.example',
+            nameCaller: () => {},
+            fetch: async (input: string | URL | Request, init?: RequestInit) => {
+                const method = init?.method ?? 'GET';
+
+                asked.push(`${method} ${new URL(String(input)).pathname}`);
+
+                return method === 'DELETE'
+                    ? new Response(null, {
+                          status: 204,
+                          headers: { 'cache-control': CACHE.noStore },
+                      })
+                    : read();
+            },
+        };
+
+        assert.equal(
+            await takeDownShare(
+                () => backend,
+                share,
+                () => 'token',
+            ),
+            'done',
+            label,
+        );
+        assert.deepEqual(asked, calls, label);
+    }
 });

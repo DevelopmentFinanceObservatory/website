@@ -30,6 +30,7 @@ import {
     problemReply,
 } from './contractBodies.ts';
 import { contractExempt } from './contractReplies.ts';
+import { fakeClock } from './fakeClock.ts';
 import { lineDrawing } from './lineDrawing.ts';
 
 const APIS = 'https://apis.example.org';
@@ -534,6 +535,80 @@ test('a Library page is withdrawn with every data card it shows, and any other r
     await assert.rejects(readSharedComponent(backend, backend, ID, { byCards: true }), {
         status: 503,
     });
+});
+
+test('an item with no answer hides no other withdrawal of a Library page, and its reads end with the caller', async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const ids = Array.from({ length: 5 }, (_, n) => `comp_0000000000000000000000001${n}`);
+    const read = (item: (id: string) => Response | Promise<Response>, signal?: AbortSignal) => {
+        const { backend, calls } = drawingBackend((url) =>
+            url.pathname.endsWith(ID)
+                ? componentJson({ ...PAYLOAD, items: ids })
+                : item(url.pathname.split('/').at(-1)!),
+        );
+        const bounded = { ...backend, ...(signal && { signal }) };
+
+        return readSharedComponent(bounded, bounded, ID, { byCards: true }).then((shown) => ({
+            withdrawnItems: (shown as Component).withdrawnItems,
+            reads: calls.length - 1,
+        }));
+    };
+
+    assert.deepEqual(
+        await read((id) =>
+            id === ids[0]
+                ? problemReply(503, 'service_unavailable')
+                : problemReply(410, 'version_withdrawn'),
+        ),
+        { withdrawnItems: ids.slice(1), reads: 5 },
+    );
+
+    // The deadline comes while the second group is read.
+    const deadline = new AbortController();
+
+    assert.deepEqual(
+        await read((id) => {
+            if (id === ids[3]) deadline.abort(new DOMException('late', 'TimeoutError'));
+
+            return id === ids[3] || id === ids[4]
+                ? Promise.reject(new Error('late'))
+                : problemReply(410, 'version_withdrawn');
+        }, deadline.signal),
+        { withdrawnItems: ids.slice(0, 3), reads: 5 },
+    );
+});
+
+test('the check of a page of 24 withdrawn items has ten seconds, and leaves the page when they run out', async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const ids = Array.from({ length: 24 }, (_, n) => `comp_000000000000000000000000${n + 10}`);
+    const clock = fakeClock(t);
+
+    for (const [itemMs, withdrawn, elapsed] of [
+        [200, 'withdrawn', 1_600],
+        // Two groups of three end in time.
+        [4_000, ids.slice(0, 6), 10_000],
+    ] as const) {
+        const backend = {
+            base: APIS,
+            fetch: async (target: string | URL | Request, init?: RequestInit) =>
+                new URL(String(target)).pathname.endsWith(ID)
+                    ? componentJson({ ...PAYLOAD, items: ids })
+                    : clock.after(
+                          itemMs,
+                          () => problemReply(410, 'version_withdrawn'),
+                          init?.signal,
+                      ),
+        };
+        const read = await clock.run(readSharedComponent(backend, backend, ID, { byCards: true }));
+        const { value } = read;
+
+        assert.deepEqual(
+            [value === 'withdrawn' ? value : value?.withdrawnItems, read.elapsed],
+            [withdrawn, elapsed],
+        );
+    }
 });
 
 test('a page reads its charts three at a time, each into its own place', async () => {

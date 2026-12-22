@@ -67,30 +67,35 @@ export const getShare = cache(async (id: string): Promise<ShareRecord | null> =>
     readShare(sharesBackendFor(await headers()), id),
 );
 
-const readShared = cache(async (id: string, expand: boolean, byCards: boolean) => {
+const readShared = async (
+    id: string,
+    { deadlineMs, ...options }: { expand?: boolean; byCards?: boolean; deadlineMs?: number } = {},
+) => {
     if (!componentPagesEnabled() || !COMPONENT_ID.test(id)) return null;
 
-    const backend = sharesBackendFor(await headers());
+    const signal = deadlineMs === undefined ? undefined : AbortSignal.timeout(deadlineMs);
+    const backend = { ...sharesBackendFor(await headers()), signal };
 
-    return readSharedComponent(backend, { ...backend, fetch: apisFirstPartyFetch }, id, {
-        expand,
-        byCards,
-    });
-});
-
-/** A published v2 component page or card, deduplicated within the request. */
-export const getComponentShare = async (id: string) => {
-    const shared = await readShared(id, true, false);
-
-    return shared === 'withdrawn' ? null : shared;
+    return readSharedComponent(backend, { ...backend, fetch: apisFirstPartyFetch }, id, options);
 };
 
+/** A published v2 component page or card, deduplicated within the request. */
+export const getComponentShare = cache(async (id: string) => {
+    const shared = await readShared(id);
+
+    return shared === 'withdrawn' ? null : shared;
+});
+
 /** The component a Library artifact shows: `withdrawn` when dfo-apis says so of it or of
- *  every data card it shows, and null when it cannot be read for any other reason, a failed read included, so the
- *  artifact's page stays. */
-export const getLibraryComponent = async (id: string, { expand = true } = {}) => {
+ *  every data card it shows, and null when it cannot be read for any other reason, a failed read
+ *  included, so the artifact's page stays. With `deadlineMs`, all its reads end that long after the
+ *  first. */
+export const getLibraryComponent = async (
+    id: string,
+    options: { expand?: boolean; deadlineMs?: number } = {},
+) => {
     try {
-        return await readShared(id, expand, true);
+        return await readShared(id, { ...options, byCards: true });
     } catch (error) {
         console.error('library_component_unavailable', {
             component: id,

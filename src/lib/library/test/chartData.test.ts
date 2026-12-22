@@ -23,12 +23,7 @@ import { embedPinsOf, embedPinsOfQuery, hostEmbedPath } from '../../studio/embed
 import { cardsToFill, embedCardsOf } from '../../studio/liveCards.ts';
 import { readEmbedView } from '../../studio/slotCards.ts';
 import { shareCacheTag } from '../../share/cardLoad.ts';
-import {
-    everyCardWithdrawn,
-    libraryChartsOf,
-    libraryCsvResponse,
-    libraryPageData,
-} from '../chartData.ts';
+import { libraryChartsOf, libraryCsvResponse, libraryPageData } from '../chartData.ts';
 
 // The charts `libraryPageData` reads for a page that cites nothing.
 const pageCharts = async (
@@ -44,6 +39,9 @@ const artifact = {
     title: 'Health expenditure per capita',
     description: 'Health expenditure per person across three countries.',
     sources: [{ name: 'World Development Indicators', url: '/data/sources/wdi' }],
+    kind: 'canvas' as const,
+    cardCites: [],
+    cardDates: [],
 };
 const ORIGIN = 'https://developmentfinance.org';
 const CSV = '/library/health-expenditure/data.csv';
@@ -1944,133 +1942,224 @@ test('a page cuts a large table to its newest periods and links the whole frame'
     assert.equal(data.dataset.distribution.contentUrl, `${ORIGIN}${pinned(DATASET_FRAME)}`);
 });
 
-test('a share is withdrawn once dfo-apis withdrew every data card it shows, cached or not, and on no other answer', async () => {
-    const served = () => Response.json(slotBody('2023', 'unknown'));
-    const revoked = () =>
-        Response.json(
-            { code: 'frame_unavailable', cause: { code: 'revoked' }, retryable: false },
-            { status: 404 },
-        );
-    const missing = () =>
-        Response.json({ code: 'frame_expired', retryable: false }, { status: 410 });
-    const down = () =>
-        Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 });
-    const note = { id: 'note', kind: 'text', turn: 1, body: 'Words' };
-    const chart = (slot: number) => ({ id: `c${slot}`, kind: 'chart', turn: 1, slot: slot - 1 });
-    let answers: (() => Response)[] = [];
-    let reads = 0;
-    const shareOf = (kind: Shape['kind'], slots: number[], ...others: Record<string, unknown>[]) =>
-        shareBackend('live', { kind, slots, widgets: [...slots.map(chart), ...others] }, (n) => {
-            reads += 1;
-
-            return answers[n - 1]!();
-        });
-    const ask = async (shares: SharesBackend, ...next: (() => Response)[]) => {
-        answers = next;
-        reads = 0;
-
-        return everyCardWithdrawn(shares, artifact.shareId, { cites: 1 });
-    };
-
-    for (const [label, shares, count, after, expected, expectedReads] of [
-        ['a card', shareOf('card', [1]), 1, [revoked], true, 1],
-        ['one card and a note', shareOf('canvas', [1], note), 1, [revoked], true, 1],
-        ['every card', shareOf('canvas', [1, 2, 3]), 3, [revoked, revoked, revoked], true, 3],
-        ['the last card stands', shareOf('canvas', [1, 2]), 2, [revoked, served], false, 2],
-        ['the first card stands', shareOf('canvas', [1, 2]), 2, [served, revoked], false, 1],
-        ['a card past its keeping', shareOf('canvas', [1, 2]), 2, [revoked, missing], false, 2],
-    ] as const) {
-        nextCache.clear();
-        // The cards as an earlier view cached them.
-        assert.equal(await ask(shares, ...Array.from({ length: count }, () => served)), false);
-        assert.equal(await ask(shares, ...after), expected, label);
-        assert.equal(reads, expectedReads, label);
-    }
-
-    nextCache.clear();
-    assert.equal(await ask(shareOf('canvas', [1, 2]), revoked, down), null);
+const revoked = () =>
+    Response.json(
+        { code: 'frame_unavailable', cause: { code: 'revoked' }, retryable: false },
+        { status: 404 },
+    );
+const served = () => Response.json(slotBody('2023', 'unknown'));
+const down = () => Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 });
+const slotted = (slot: number) => ({ id: `c${slot}`, kind: 'chart', turn: 1, slot: slot - 1 });
+const stored = (id: string) => ({
+    ...countryTable('2023'),
+    id,
+    kind: 'table',
+    title: 'Kept',
+    turn: 1,
+});
+// A stored card as dfo-apis serves it once withdrawn.
+const notedAsGone = (id: string) => ({
+    id,
+    kind: 'text',
+    turn: 1,
+    title: 'Card withdrawn',
+    body: '',
 });
 
-test('a share is withdrawn when dfo-apis refuses it whole, or served its stored cards back as notes', async () => {
-    const asked = async (shares: SharesBackend, cites: number) => {
-        nextCache.clear();
-
-        return everyCardWithdrawn(shares, artifact.shareId, { cites });
+// A share whose record and slot answers a test changes between views, and the reads it got.
+const changing = () => {
+    const state = {
+        record: (): Shape | Response | Promise<Response> => assert.fail('no record'),
+        slot: (n: number): Response | Promise<Response> => assert.fail(`slot ${n} read`),
+        records: 0,
+        cards: 0,
     };
-    const refusing = (body: Record<string, unknown>, status: number): SharesBackend => ({
-        base: 'https://apis.example',
-        nameCaller: () => {},
-        fetch: async () => Response.json({ retryable: false, ...body }, { status }),
-    });
-    const notes = shareBackend(
-        'snapshot',
-        {
-            kind: 'canvas',
-            slots: [],
-            widgets: [{ id: 'gone', kind: 'text', turn: 1, title: 'Card withdrawn', body: '' }],
-        },
-        () => assert.fail('a note reads no slot'),
-    );
-
-    assert.equal(
-        await asked(refusing({ code: 'frame_unavailable', cause: { code: 'revoked' } }, 404), 1),
-        true,
-    );
-    assert.equal(await asked(refusing({ code: 'not_found' }, 404), 1), false);
-    assert.equal(
-        await asked(refusing({ code: 'service_unavailable', retryable: true }, 503), 1),
-        null,
-    );
-    assert.equal(await asked(notes, 1), true);
-    assert.equal(await asked(notes, 0), false);
-});
-
-test("each card's answer is its title or its withdrawal, and the share's saved title goes once dfo-apis leaves it out", async () => {
-    const revoked = () =>
-        Response.json(
-            { code: 'frame_unavailable', cause: { code: 'revoked' }, retryable: false },
-            { status: 404 },
-        );
-    const shape = (titles: Record<string, string>): Shape => ({
-        kind: 'canvas',
-        slots: [1, 2, 3],
-        widgets: [1, 2, 3].map((n) => ({ id: `c${n}`, kind: 'chart', turn: 1, slot: n - 1 })),
-        extra: { titles },
-    });
-    let served = shape({ c1: 'Ethiopia received 1913.2 million' });
-    let moved = false;
-    let records = 0;
     const shares: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: (input, init) => {
-            records += /\/shares\/[^/]+$/.test(new URL(String(input)).pathname) ? 1 : 0;
+        fetch: async (input, init) => {
+            const ofRecord = /\/shares\/[^/]+$/.test(new URL(String(input)).pathname);
 
-            return shareBackend('live', served, (n) =>
-                n === 2
-                    ? revoked()
-                    : n === 3
-                      ? Response.json({ code: 'service_unavailable' }, { status: 503 })
-                      : Response.json(
-                            moved
-                                ? slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME)
-                                : slotBody('2023', 'unknown'),
-                        ),
-            ).fetch(input, init);
+            state[ofRecord ? 'records' : 'cards'] += 1;
+
+            const record = ofRecord
+                ? await state.record()
+                : { kind: 'canvas' as const, slots: [], widgets: [] };
+
+            return record instanceof Response
+                ? record
+                : shareBackend('live', record, (n) => state.slot(n)).fetch(input, init);
         },
     };
-    const answered = async () => {
-        const { drawn } = await libraryPageData(shares, artifact, ORIGIN, null);
+    const view = async (
+        page: Partial<Parameters<typeof libraryPageData>[1]> = {},
+        options?: Parameters<typeof libraryPageData>[4],
+    ) => {
+        Object.assign(state, { records: 0, cards: 0 });
 
-        return [drawn.charts.map(({ id, title }) => [id, title]), drawn.withdrawn];
+        return libraryPageData(shares, { ...artifact, ...page }, ORIGIN, null, options);
     };
 
-    assert.deepEqual(await answered(), [[['c1', 'Ethiopia received 1913.2 million']], ['c2']]);
+    return { state, view };
+};
 
-    // The slot moves to corrected data within the life of the share's entry.
-    moved = true;
-    served = shape({});
-    records = 0;
-    assert.deepEqual(await answered(), [[['c1', describedChart.component.title.text]], ['c2']]);
-    assert.equal(records, 1);
+test('a share is withdrawn once dfo-apis withdrew every data card it shows, cached or not, and on no other answer', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+
+    const missing = () =>
+        Response.json({ code: 'frame_expired', retryable: false }, { status: 410 });
+    const unknown = () => Response.json({ code: 'not_found', retryable: false }, { status: 404 });
+    const note = { id: 'note', kind: 'text', turn: 1, body: 'Words' };
+
+    for (const [label, answers, expected, more = [], kind = 'canvas'] of [
+        ['a card', [revoked], true, [], 'card'],
+        ['one card and a note', [revoked], true, [note]],
+        ['every card', [revoked, revoked, revoked], true],
+        ['the last card stands', [revoked, served], false],
+        ['the first card stands', [served, revoked], false],
+        ['a card past its keeping', [revoked, missing], false],
+        ['a card dfo-apis does not know', [revoked, unknown], false],
+        ['a card with no answer', [revoked, down], false],
+    ] as [string, (() => Response)[], boolean, Record<string, unknown>[]?, Shape['kind']?][]) {
+        const { state, view } = changing();
+        const slots = answers.map((_, n) => n + 1);
+
+        nextCache.clear();
+        state.record = () => ({ kind, slots, widgets: [...slots.map(slotted), ...more] });
+        state.slot = (n) => answers[n - 1]!();
+        assert.equal((await view()).withdrawn, expected, `${label}, first view`);
+
+        nextCache.clear();
+        state.slot = served;
+        assert.equal((await view()).withdrawn, false, label);
+        // The cards as that view cached them.
+        state.slot = (n) => answers[n - 1]!();
+        assert.equal((await view()).withdrawn, expected, label);
+        assert.deepEqual([state.records, state.cards], [0, slots.length], label);
+    }
+});
+
+for (const count of [12, 24]) {
+    test(`a page of ${count} withdrawn cards is withdrawn on one read of each, though none answers before four are asked`, async () => {
+        const { state, view } = changing();
+        const slots = Array.from({ length: count }, (_, n) => n + 1);
+        let waiting: (() => void)[] = [];
+
+        state.record = () => ({ kind: 'canvas', slots, widgets: slots.map(slotted) });
+        state.slot = async () => {
+            await new Promise<void>((resolve) => {
+                waiting.push(resolve);
+
+                if (waiting.length === 4) {
+                    waiting.forEach((release) => release());
+                    waiting = [];
+                }
+            });
+
+            return revoked();
+        };
+
+        const { withdrawn, drawn } = await view();
+
+        assert.deepEqual([withdrawn, drawn.withdrawn.length], [true, count]);
+        assert.deepEqual([state.records, state.cards], [1, count]);
+    });
+}
+
+test('a share is withdrawn when dfo-apis refuses it whole, or serves its stored cards back as notes', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+
+    const { state, view } = changing();
+    const notes = () => ({ kind: 'canvas' as const, slots: [], widgets: [notedAsGone('gone')] });
+    const cite = { sources: ['OECD CRS'], title: 'Aid' };
+
+    for (const [label, record, page, expected] of [
+        ['refused as withdrawn', revoked, {}, true],
+        ['unknown', () => Response.json({ code: 'not_found' }, { status: 404 }), {}, false],
+        ['no answer', down, {}, false],
+        ['a canvas that cites a card', notes, { cardCites: [cite] }, true],
+        ['a canvas that dates a card', notes, { cardDates: [{}] as never }, true],
+        ['a chart', notes, { kind: 'chart' }, true],
+        ['a canvas published with notes alone', notes, {}, false],
+        ['a dataset', notes, { kind: 'data' }, false],
+    ] as [string, typeof state.record, Parameters<typeof view>[0], boolean][]) {
+        nextCache.clear();
+        state.record = record;
+        assert.equal((await view(page)).withdrawn, expected, label);
+    }
+});
+
+test('a stored card withdrawn after the record was cached is gone at the next view, and stands without an answer', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+
+    const cite = { cardCites: [{ sources: ['OECD CRS'], title: 'Aid', card: 'kept' }] };
+
+    for (const slots of [[], [1]]) {
+        const { state, view } = changing();
+        const shape = (card: Record<string, unknown>): Shape => ({
+            kind: 'canvas',
+            slots,
+            widgets: [...slots.map(slotted), card],
+        });
+
+        nextCache.clear();
+        state.record = () => shape(stored('kept'));
+        state.slot = revoked;
+        assert.equal((await view(cite)).withdrawn, false);
+
+        t.mock.timers.tick(1_000);
+        state.record = down;
+        assert.equal((await view(cite)).withdrawn, false);
+
+        state.record = () => shape(notedAsGone('kept'));
+
+        const { withdrawn, drawn } = await view(cite);
+
+        assert.deepEqual([withdrawn, drawn.dataIds.includes('kept')], [true, false]);
+        assert.equal(state.records, 1);
+    }
+});
+
+test("a card that moved keeps the share's saved title only on a record read for that view", async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+
+    const { state, view } = changing();
+    const typed = 'Ethiopia received 1913.2 million';
+    const own = describedChart.component.title.text;
+    const shape = (titles: Record<string, string>) => (): Shape => ({
+        kind: 'canvas',
+        slots: [1],
+        widgets: [slotted(1)],
+        extra: { titles },
+    });
+    const shown = async (deadlineMs?: number) => {
+        const { charts, drawn } = await view({}, { deadlineMs });
+
+        assert.equal(charts[0]?.title, drawn.charts[0]?.title);
+
+        return [drawn.charts[0]?.title, state.records];
+    };
+
+    state.record = shape({ c1: typed });
+    state.slot = served;
+    assert.deepEqual(await shown(), [typed, 1]);
+
+    // The card stands on the frame it was shared on.
+    t.mock.timers.tick(1_000);
+    assert.deepEqual(await shown(), [typed, 0]);
+
+    state.slot = () => Response.json(slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME));
+
+    // dfo-apis still gives the title, leaves it out, fails, and does not answer in time.
+    for (const [record, title, deadlineMs] of [
+        [shape({ c1: typed }), typed],
+        [shape({}), own],
+        [down, own],
+        [() => new Promise<Response>(() => {}), own, 100],
+    ] as [typeof state.record, string, number?][]) {
+        state.record = record;
+        assert.deepEqual(await shown(deadlineMs), [title, 1]);
+    }
 });

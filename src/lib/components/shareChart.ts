@@ -211,10 +211,14 @@ export const withCharts = async (
     );
 };
 
+// How long the reads of `withdrawnOf` may take together.
+const WITHDRAWN_CHECK_MS = 10_000;
+
 // What was withdrawn of page `component`, shown as `shown`: the items (`items`), and whether they
 // are every data card it shows (`every`). Notes do not count. dfo-apis serves a card it cannot show
-// as its id, whatever the cause, so only that card's own refusal tells. Without `all` the reads end
-// at the first card that stands. A read with no verdict ends them too.
+// as its id, whatever the cause, so only that card's own refusal tells, and a read with no verdict
+// counts as a card that stands, one not done in WITHDRAWN_CHECK_MS included. Without `all` the reads
+// end at the first that does.
 const withdrawnOf = async (
     backend: ComponentBackend,
     component: Component,
@@ -232,12 +236,13 @@ const withdrawnOf = async (
             : [],
     );
     let stands = shown.items.some((item) => typeof item !== 'string' && item.kind !== 'note');
-    const answered = await everyInThrees(
+    const deadline = AbortSignal.timeout(WITHDRAWN_CHECK_MS);
+    const asked = await everyInThrees(
         ids,
-        backend.signal,
+        backend.signal ? AbortSignal.any([deadline, backend.signal]) : deadline,
         async ({ id, drawingGone }, _, signal) => {
-            if (!drawingGone) {
-                try {
+            try {
+                if (!drawingGone) {
                     const read = await readComponent({ ...backend, signal }, id, {
                         throwWithdrawn: true,
                     });
@@ -247,17 +252,19 @@ const withdrawnOf = async (
                     stands = true;
 
                     return all;
-                } catch (error) {
-                    if (!isWithdrawal(error)) {
-                        if (!calledOff(signal)) {
-                            console.error('component_item_unavailable', {
-                                component: id,
-                                code: error instanceof ComponentError ? error.code : String(error),
-                            });
-                        }
-
-                        return false;
+                }
+            } catch (error) {
+                if (!isWithdrawal(error)) {
+                    if (!calledOff(signal)) {
+                        console.error('component_item_unavailable', {
+                            component: id,
+                            code: error instanceof ComponentError ? error.code : String(error),
+                        });
                     }
+
+                    stands = true;
+
+                    return all;
                 }
             }
 
@@ -267,7 +274,7 @@ const withdrawnOf = async (
         },
     );
 
-    return { items, every: answered && !stands && items.length > 0 };
+    return { items, every: asked && !stands && items.length > 0 };
 };
 
 /**

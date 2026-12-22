@@ -20,8 +20,9 @@ export type CardCitation = Pick<PanelCite, 'short' | 'full'> & { label: string |
 /** What dfo-apis answered for the cards the page shows: the share's data card
  *  ids in page order (`dataIds`, empty when the share was not read), each
  *  drawn card's id, title and the title its data is cited by (`citeTitleOf`),
- *  as served for this view, and the ids of the cards refused as withdrawn. A
- *  card in neither list got no verdict. */
+ *  as served for this view, and the ids of the cards refused as withdrawn, or
+ *  not known to stand, which are cited without a title. A card in neither list
+ *  got no verdict. */
 export type DrawnCards = {
     dataIds: readonly string[];
     charts: readonly { id: string; title: string; citeTitle: string | null }[];
@@ -30,11 +31,11 @@ export type DrawnCards = {
 
 /**
  * What `component`, an artifact's page or its one card, drew for the artifact's
- * citations `cardCites`. A page's items name no card of the artifact, and stand
- * in the order of the citations unless the page was arranged, so a citation is
- * matched to the item served under its title, and any left over by place.
- * Items and citations that differ in number are matched by title alone, and
- * then a withdrawn item takes the title of every citation left over.
+ * citations `cardCites`. A page's items name no card of the artifact, so a
+ * citation is matched to the item served under its title, and one citation and
+ * one item left over to each other. Any more left over cannot be told apart,
+ * and their citations take no title, as a withdrawn card's do, unless none of
+ * the items left had an answer.
  */
 export const componentCards = (
     component: Component | null,
@@ -80,22 +81,22 @@ export const componentCards = (
         return match;
     });
 
-    if (items.length === cardCites.length) {
-        const rest = [...left];
+    const open = matches.flatMap((match, place) => (match ? [] : [place]));
+    const rest = [...left];
 
-        matches.forEach((match, place) => {
-            matches[place] = match ?? rest.shift();
-        });
+    if (open.length === 1 && rest.length === 1) {
+        matches[open[0]] = rest[0];
     }
+
+    const unread =
+        rest.length >= open.length && rest.every((item) => !item.withdrawn && !item.drawn);
 
     return {
         dataIds,
         charts: matches.flatMap((match, place) =>
             match?.drawn ? [{ id: dataIds[place], ...match.drawn }] : [],
         ),
-        withdrawn: dataIds.filter(
-            (_, place) => (matches[place] ?? { withdrawn: gone.size > 0 }).withdrawn,
-        ),
+        withdrawn: dataIds.filter((_, place) => matches[place]?.withdrawn ?? !unread),
     };
 };
 

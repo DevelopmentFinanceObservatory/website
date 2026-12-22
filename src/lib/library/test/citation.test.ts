@@ -290,6 +290,12 @@ test("a component page's citations take the titles its cards are served with", (
 
     assert.deepEqual(answered(pageOf(['comp_a', ...rest], ['comp_a'])), [[debt, health], ['w1']]);
     assert.deepEqual(answered(pageOf(['comp_a', ...rest])), [[debt, health], []]);
+    // Two left over on each side cannot be told apart, so neither takes a title.
+    assert.deepEqual(
+        answered(pageOf([line('Aid received'), 'comp_a', line('Health')], ['comp_a'])),
+        [[health], ['w1', 'w2']],
+    );
+    assert.deepEqual(answered(pageOf(['comp_a', 'comp_b', line('Health')])), [[health], []]);
     // Items and citations differ in number, so the withdrawn one has no place.
     assert.deepEqual(answered(pageOf(['comp_a', line('Debt')], ['comp_a'])), [
         [debt],
