@@ -1,5 +1,14 @@
 import * as Sentry from '@sentry/nextjs';
 
+// The longest register() waits for the docs corpus to load, and the startup
+// read of the CMS copy runs inside the same wait. A load on
+// startup CPU takes 2 to 5 s. While register() waits, the startup probe keeps
+// the instance out of traffic, and during a scale-out Cloud Run queues
+// requests only for the greater of 10 s or 3.5 times the average startup
+// time, so 8 s leaves room for the rest of startup (the Cloud SQL connector)
+// inside that 10 s. A slower load continues after the server starts.
+const DOCS_LOAD_WAIT_MS = 8_000;
+
 /**
  * Runs once per server instance, before it serves its first request (see
  * node_modules/next/dist/docs/01-app/02-guides/instrumentation.md). This is
@@ -57,6 +66,63 @@ export async function register(): Promise<void> {
 
         console.warn(error instanceof Error ? error.message : String(error));
     }
+
+    const { exitWithoutCopy, startCmsCopy } = await import('./lib/cms/loader');
+    let cmsRead: Promise<void> | undefined;
+
+    try {
+        // Reads Sanity beside the docs load below, so a new instance answers
+        // its first request with Sanity's copy. The read gives up after
+        // DOCS_LOAD_WAIT_MS, longer than the 3 s of a later read, because the
+        // docs load holds the event loop for seconds and a timer that fires
+        // meanwhile would abort an answer that has arrived. A read that fails
+        // or times out logs cms_copy_read_failed and leaves the instance on
+        // the copy it started from, and the first render a minute after the
+        // read started reads again.
+        cmsRead = startCmsCopy(DOCS_LOAD_WAIT_MS);
+    } catch (error) {
+        // Without a copy to start from (the snapshot pnpm build writes, or
+        // CMS_COPY_FILE) every page fails, so a production server exits. In
+        // dev each page shows the same error.
+        if (process.env.NODE_ENV === 'production') {
+            exitWithoutCopy(error);
+        }
+
+        console.warn(error instanceof Error ? error.message : String(error));
+    }
+
+    const { DOCS_UNCONFIGURED, docsCorpusSetting } = await import('./lib/docs/source/setting');
+
+    if (!docsCorpusSetting()) {
+        // Without a corpus every docs route answers 503, so a production
+        // server refuses to start. In dev the rest of the site works.
+        if (process.env.NODE_ENV === 'production') {
+            throw new Error(DOCS_UNCONFIGURED);
+        }
+
+        console.warn(DOCS_UNCONFIGURED);
+    } else {
+        // Loads the served corpus and builds its search index before the
+        // server takes requests. Next opens the port first but holds every
+        // request until register() resolves, and the service's HTTP startup
+        // probe (dfo-infra, cloud-run-service startup_http_probe) passes
+        // only then, so the load runs on startup CPU rather than the
+        // throttled CPU of an idle instance (cpu_idle). The wait ends after
+        // DOCS_LOAD_WAIT_MS so a stalled bucket read cannot hold the
+        // instance out of traffic, and a failure or a timeout warns. After a
+        // timeout the load keeps running and the first docs request waits
+        // for it. After a failure with DOCS_BUCKET, docs requests answer 500
+        // until the pointer's 60 s check interval has passed, whether or not
+        // the bucket has recovered, and the first request after that loads
+        // again. After a failure with DOCS_CORPUS_DIR, the first docs request
+        // opens the directory again.
+        const { docsCorpus } = await import('./lib/docs/source/source');
+        const { awaitDocsWarmup } = await import('./lib/docs/source/warmup');
+
+        await awaitDocsWarmup(docsCorpus, DOCS_LOAD_WAIT_MS);
+    }
+
+    await cmsRead;
 
     const { tagSecrets } = await import('./lib/auth/keyTag');
     const { keysEnabled } = await import('./lib/proxy/keysSwitch');

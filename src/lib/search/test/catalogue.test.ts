@@ -3,7 +3,6 @@ import test from 'node:test';
 
 import {
     aidLine,
-    catalogueChips,
     catalogueTiles,
     declinedExamples,
     parseCatalogue,
@@ -112,19 +111,6 @@ test('parseCatalogue refuses a whole body missing indicators or datasets', () =>
     }
 });
 
-test('catalogueChips offers every example', () => {
-    assert.deepEqual(catalogueChips(whole), [
-        'Health aid to Ethiopia',
-        'Humanitarian aid from Germany',
-        'Debt service paid by Ghana',
-        'Population of Kenya',
-    ]);
-});
-
-test('catalogueChips offers no chips without a catalogue', () => {
-    assert.deepEqual(catalogueChips(null), []);
-});
-
 test('scopeLine counts publishers and countries for the whole catalogue', () => {
     assert.equal(
         scopeLine(whole.counts),
@@ -188,16 +174,19 @@ test('aidLine gives the donors, recipients and years, and stops where the counts
     assert.equal(aidLine(null), null);
 });
 
-test('catalogueTiles shows indicators beside publishers or datasets, or nothing without a catalogue', () => {
-    assert.deepEqual(catalogueTiles(whole, 'publishers'), [
-        { value: '100K+', label: 'Indicators' },
-        { value: '40', label: 'Publishers' },
+test('catalogueTiles shows indicators beside publishers or datasets under their labels, or nothing without a catalogue', () => {
+    assert.deepEqual(catalogueTiles(whole, { indicators: 'Series', publishers: 'Sources' }), [
+        { value: '100K+', label: 'Series' },
+        { value: '40', label: 'Sources' },
     ]);
-    assert.deepEqual(catalogueTiles(whole, 'datasets'), [
+    assert.deepEqual(catalogueTiles(whole, { indicators: 'Indicators', datasets: 'Datasets' }), [
         { value: '100K+', label: 'Indicators' },
         { value: '90', label: 'Datasets' },
     ]);
-    assert.deepEqual(catalogueTiles(null, 'publishers'), []);
+    assert.deepEqual(
+        catalogueTiles(null, { indicators: 'Indicators', publishers: 'Publishers' }),
+        [],
+    );
 });
 
 for (const [count, shown] of [

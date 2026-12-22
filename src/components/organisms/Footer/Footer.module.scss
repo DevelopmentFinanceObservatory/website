@@ -98,6 +98,10 @@
     flex: 1;
     flex-direction: column;
     justify-content: space-between;
+
+    // Lets the columns shrink to the room beside the CTA in place of
+    // running past the footer's edge, which hides what overflows.
+    min-width: 0;
 }
 
 .cta {
@@ -133,6 +137,12 @@
 
 .column {
     min-width: rem(100);
+
+    // Four groups of links up to the CMS's length shrink their columns
+    // below a label's width, and a phone's two columns share its width
+    // evenly, so a word longer than its column breaks.
+    overflow-wrap: anywhere;
+    hyphens: auto;
 }
 
 .columnTitle {

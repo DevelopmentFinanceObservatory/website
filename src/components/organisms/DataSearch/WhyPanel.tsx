@@ -171,7 +171,12 @@ const AboutSection = ({
         </dl>
         <NoteGroup
             title="Keep in mind"
-            notes={[...summary.notes, ...notes.variance, ...notes.unavailable]}
+            notes={[
+                ...summary.notes,
+                ...notes.variance,
+                ...notes.unavailable,
+                ...notes.statedChoices,
+            ]}
         />
         {summary.inside && <InsideGroup inside={summary.inside} />}
         {summary.sources.length > 0 && (

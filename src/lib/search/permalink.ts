@@ -122,14 +122,16 @@ export const encodePermalinkState = (state: PermalinkState): Promise<string> =>
 const isReplayableEditEntryKind = (kind: unknown): kind is PermalinkEdit['entry']['entry_kind'] =>
     kind === 'identity' || kind === 'parsed';
 
-/** An identity entry as the door takes it today. A link stored before the
- *  door derived membership from the identity also carries the base it was
- *  edited from and the StatVars it served, which the door refuses. The
- *  entry's `assumptions` echo survives as stored, [] included, when Search
- *  would take it. A list it would refuse is dropped, and
- *  `buildDatasetEntries` then echoes the reloaded definite part's own list,
- *  as it does for any edit. */
-const replayableEntry = (entry: PermalinkEdit['entry']): PermalinkEdit['entry'] => {
+/** An identity entry as a link stores it: the edit's identity, groups,
+ *  operations and assumptions. Its origin, asked and excluded sources are
+ *  left out, since the replay takes them from the reloaded part's own entry
+ *  (`buildReplayPlan`). A link stored before the door derived membership
+ *  from the identity also carries the base it was edited from and the
+ *  StatVars it served, which the door refuses. The entry's `assumptions`
+ *  echo survives as stored, [] included, when Search would take it. A list
+ *  it would refuse is dropped, and the replay then posts the reloaded part's
+ *  own list. */
+export const replayableEntry = (entry: PermalinkEdit['entry']): PermalinkEdit['entry'] => {
     if (entry.entry_kind !== 'identity') return entry;
 
     const { variable_text, identity, entity_groups, operations, assumptions } = entry;

@@ -1,0 +1,59 @@
+# pnpm settings for the site. There is no `packages` key, so the repository
+# root is the only project in this workspace.
+
+# Resolve only versions published at least three days (4320 minutes) ago, so a
+# compromised release is likely to be caught and pulled before it lands here.
+# A Dependabot security update to a release younger than three days fails to
+# install until the package is named in minimumReleaseAgeExclude, with a
+# comment giving the reason. Remove the entry once the release is three days
+# old.
+minimumReleaseAge: 4320
+minimumReleaseAgeExclude: []
+
+# Refuse a version whose publish provenance is weaker than an earlier version
+# of the same package had.
+trustPolicy: no-downgrade
+trustPolicyExclude:
+    # @types/node 22 pins undici-types ~6.21.0. Version 6.21.0 has no provenance
+    # attestation and an earlier undici-types release had one, so the policy
+    # rejects it. It is the only 6.21 release.
+    - undici-types@6.21.0
+
+# Transitive dependencies resolve from the registry only. Git and tarball
+# URLs are refused.
+blockExoticSubdeps: true
+
+# Fail the install when a dependency with a build script is missing from
+# allowBuilds, so a new install script needs a decision here.
+strictDepBuilds: true
+
+# No dependency's build script runs. Each one listed works without its script:
+allowBuilds:
+    # Prebuilt binary from an optional @parcel/watcher-<platform> package. The
+    # script compiles from source only when that binary is missing.
+    '@parcel/watcher': false
+    # Binary from an optional @sentry/cli-<platform> package. The script
+    # downloads one only when that package is missing.
+    '@sentry/cli': false
+    # Binary from an optional @esbuild/<platform> package. The script only
+    # swaps the JavaScript shim for the binary to save a process hop.
+    esbuild: false
+    # Free-domain list ships in the package. The script refreshes it from the
+    # network.
+    free-email-domains: false
+    # The script prints a warning for mismatched protobufjs CLI versions.
+    protobufjs: false
+    # Binary from an optional @unrs/resolver-binding-<platform> package. The
+    # script installs one only when that package is missing.
+    unrs-resolver: false
+
+# Each override forces a fixed version where no release of the parent
+# within its allowed range drops the vulnerable one.
+overrides:
+    # @sentry/nextjs 10 asks for glob ^13.0.6 (GHSA-3g3m-2fjr-6pw4,
+    # GHSA-qxr8-q827-836c), which also pulls minimatch 10 (GHSA-c859-jr93-m5j4).
+    # Sentry calls glob() with absolute, nodir and ignore, which glob 14 keeps.
+    'glob@>=9.0.0 <14.0.6': ^14.0.6
+    # drizzle-kit 0.31 loads @esbuild-kit/core-utils, which pins esbuild
+    # ~0.18.20 (GHSA-67mh-4wv8-2f99). It calls only esbuild's transform API.
+    'esbuild@<0.25.0': ^0.25.0

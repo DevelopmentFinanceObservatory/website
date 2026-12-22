@@ -5,13 +5,27 @@ import { link, LIMITS, outward } from '../../src/lib/cms/content.ts';
 // The site's own predicates, so the Studio refuses exactly what the site
 // would replace with its default.
 export {
-    attributionLength,
+    assetOf,
+    COUNT_TOKEN,
+    countFault,
+    DATE_TOKEN,
     email,
+    HERO_PAGES,
+    headlineMisfit,
+    heroRuleOf,
+    type ImageRule,
     isLibraryHref,
     LIMITS,
     link,
-    path,
+    PUBLICATION_COVER,
+    policyListFault,
+    readImage,
+    SHARE_IMAGE,
+    SITE_PAGES,
+    sitePage,
     target,
+    textLength,
+    tokenFault,
 } from '../../src/lib/cms/content.ts';
 
 /** A validation for a string that holds a letter or a digit. Sanity's own
@@ -20,6 +34,16 @@ export const filled = (value: string | undefined): true | string =>
     value !== undefined && /[\p{L}\p{N}]/u.test(value)
         ? true
         : 'Write at least one letter or digit.';
+
+/** A validation for a list the site reads with each item written once,
+ *  compared trimmed. An item not yet typed in has no string to compare. */
+export const writtenOnce =
+    (message: string) =>
+    (items: (string | undefined)[] | undefined): true | string => {
+        const typed = (items ?? []).flatMap((item) => (item === undefined ? [] : [item.trim()]));
+
+        return new Set(typed).size === typed.length ? true : message;
+    };
 
 /** A validation for an address of another website: https, with a host and
  *  no credentials, as the site's `link` reads it. */

@@ -1,5 +1,5 @@
 import type { DatasetEntriesOverride } from './datasetEntries';
-import type { PermalinkEdit } from './permalink';
+import { type PermalinkEdit, replayableEntry } from './permalink.ts';
 import type { DatasetResubmitEntry, Part } from './types';
 
 /** A later parsed/identity entry replaces an older record at the same
@@ -22,7 +22,7 @@ export function nextEditsByPart(
             next[index] = {
                 part: index,
                 variableText: basePhrases[index] ?? null,
-                entry,
+                entry: replayableEntry(entry),
             };
         } else {
             delete next[index];
@@ -31,6 +31,15 @@ export function nextEditsByPart(
 
     return next;
 }
+
+/** The entry a stored edit replays over `part`: a stored identity edit
+ *  laid over the reloaded part's own identity entry, so the replay keeps the
+ *  question's asked and excluded sources the API put on it; a parsed edit,
+ *  or one over a part with no identity entry, as stored. */
+const replayEntry = (edit: PermalinkEdit, part: Part): DatasetResubmitEntry =>
+    edit.entry.entry_kind === 'identity' && part.entry?.entry_kind === 'identity'
+        ? { ...part.entry, ...edit.entry }
+        : edit.entry;
 
 /** An edit whose part no longer asks the same variable is reported stale
  *  instead of applied. */
@@ -50,7 +59,7 @@ export function buildReplayPlan(
             continue;
         }
 
-        overrides.push({ index: edit.part, entry: edit.entry });
+        overrides.push({ index: edit.part, entry: replayEntry(edit, current) });
         touched.push(edit.part);
     }
 

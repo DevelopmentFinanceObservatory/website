@@ -3,13 +3,13 @@ import { cookies } from 'next/headers';
 
 import Studio from '@/components/organisms/Studio/Studio';
 import { getSession } from '@/lib/auth/session';
+import { loadPageCopy, loadSiteCopy, siteCard } from '@/lib/cms/loader';
+import { studioMetadata } from '@/lib/crawl';
 import { pickExamples } from '@/lib/studio/examples';
 import { pageVariant, promptEnabled, VARIANT_COOKIE } from '@/lib/studio/variant';
 
-export const metadata: Metadata = {
-    title: 'DFO Studio',
-    robots: { index: false, follow: false },
-};
+export const generateMetadata = (): Metadata =>
+    studioMetadata(loadSiteCopy().studio, siteCard('studio'));
 
 // A conversation's own URL — the Studio opens straight on it (a refresh, a
 // link, a fresh fork). A guest has nothing saved, so lands on the landing.
@@ -21,7 +21,17 @@ const StudioConversationPage = async ({ params }: { params: Promise<{ id: string
         promptEnabled(process.env.STUDIO_PROMPT_ENABLED),
     );
 
-    return <Studio openId={id} guest={!session} examples={pickExamples()} variant={variant} />;
+    const { prompts, ...copy } = (await loadPageCopy()).studio;
+
+    return (
+        <Studio
+            openId={id}
+            guest={!session}
+            copy={copy}
+            examples={pickExamples(prompts)}
+            variant={variant}
+        />
+    );
 };
 
 export default StudioConversationPage;

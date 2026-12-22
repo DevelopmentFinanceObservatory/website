@@ -3,6 +3,7 @@ import { asRecord } from '../asRecord.ts';
 import {
     type Assumption,
     type AssumptionKind,
+    type DatasetIdentityEntry,
     type DefiniteHydratedPart,
     type EntityGroup,
     type EntityRoleKey,
@@ -41,6 +42,10 @@ export type SearchSharePart = {
     // The canonical definition from the resolve response, which register
     // and mint take. Not stored, since the identity is enough to replay.
     definition: unknown;
+    // The part's own entry as the API gave it (`Part.entry`), which the
+    // replay posts so the shared answer keeps its origin and its question's
+    // exclusions. Null when the part has no identity entry.
+    entry?: DatasetIdentityEntry | null;
 };
 
 const SPEC_SHAPE = /^spec_[a-z0-9]+$/;
@@ -138,27 +143,45 @@ const isAssumption = (value: any): value is Assumption =>
 export const isAssumptions = (value: any): value is Assumption[] =>
     Array.isArray(value) && value.length <= ASSUMPTIONS_MAX && value.every(isAssumption);
 
+// An identity as a share stores it: an object. Search refuses an identity
+// that holds its groups, so a share storing one cannot open.
+const isShareIdentity = (value: any): boolean =>
+    !!value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    !Object.hasOwn(value, 'entity_groups');
+
+/** A part's entry as a share stores it: an identity entry whose identity,
+ *  groups and assumptions pass the checks a part's own do. Search checks the
+ *  rest when the share replays. */
+const isShareEntry = (value: any): value is DatasetIdentityEntry =>
+    asRecord(value) !== undefined &&
+    value.entry_kind === 'identity' &&
+    typeof value.variable_text === 'string' &&
+    isShareIdentity(value.identity) &&
+    (value.entity_groups == null || isEntityGroups(value.entity_groups)) &&
+    (value.assumptions == null || isAssumptions(value.assumptions));
+
 export const isSearchSharePart = (value: any): value is SearchSharePart =>
     !!value &&
     typeof value === 'object' &&
     Number.isInteger(value.partIndex) &&
     typeof value.specId === 'string' &&
     SPEC_SHAPE.test(value.specId) &&
-    !!value.identity &&
-    typeof value.identity === 'object' &&
-    // Search refuses an identity that holds its groups, so a share storing
-    // one cannot open.
-    !Object.hasOwn(value.identity, 'entity_groups') &&
+    isShareIdentity(value.identity) &&
     (value.entityGroups == null || isEntityGroups(value.entityGroups)) &&
     Array.isArray(value.operations) &&
     (value.assumptions == null || isAssumptions(value.assumptions)) &&
+    (value.entry == null || isShareEntry(value.entry)) &&
     !!value.definition &&
     typeof value.definition === 'object';
 
 /** The share part a definite part on screen posts: its Spec's identity, with
- *  the Spec's groups beside it, and the part's operations and assumptions. */
+ *  the Spec's groups beside it, the part's operations and assumptions, and
+ *  its own identity entry. */
 export const searchSharePart = (part: DefiniteHydratedPart): Required<SearchSharePart> => {
     const spec = part.hydratedSpec;
+    const entry = part.part?.entry;
 
     return {
         partIndex: part.index,
@@ -169,6 +192,7 @@ export const searchSharePart = (part: DefiniteHydratedPart): Required<SearchShar
         operations: part.part?.operations ?? [],
         assumptions: knownPart(part.part)?.assumptions ?? null,
         definition: spec.definition,
+        entry: entry?.entry_kind === 'identity' ? entry : null,
     };
 };
 

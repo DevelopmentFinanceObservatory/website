@@ -1,8 +1,9 @@
 /**
  * The search catalogue (`GET /api/search/catalogue`, and `?place=<dcid>` for
  * one country): the counts behind the scope line and the example sentences
- * the starting point, a declined answer and the idle prompt's chips offer.
- * Every example has been checked to resolve, so a click runs it as a search.
+ * the starting point and a declined answer offer. Every example has been
+ * checked to resolve, so a click runs it as a search. The idle prompt's
+ * chips are the Data page's suggested searches, from the CMS.
  *
  * The page reads the whole catalogue on the server (catalogueLoader.ts) and
  * a country's on the client (searchClient.ts's fetchSearchCatalogue). With
@@ -22,8 +23,9 @@ import type {
 export type CatalogueExample = CatalogueExampleSentence;
 
 /** What DFO holds as a whole. `indicators` counts the StatVars search can
- *  serve and `datasets` the source datasets behind them. */
-export type CatalogueCounts = Counts;
+ *  serve and `datasets` the source datasets behind them. The page shows no
+ *  split by origin, so it reads no `by_origin`. */
+export type CatalogueCounts = Omit<Counts, 'by_origin'>;
 
 /** The whole catalogue (`GET /api/search/catalogue`). */
 export type SearchCatalogue = Omit<CatalogueResponse, 'counts'> & { counts: CatalogueCounts };
@@ -157,11 +159,6 @@ export function parsePlaceCatalogue(body: unknown): PlaceCatalogue | null {
     );
 }
 
-/** The idle prompt's chips: every example. */
-export function catalogueChips(catalogue: SearchCatalogue | null): string[] {
-    return (catalogue?.examples ?? []).map((example) => example.text);
-}
-
 /** A count with thousands separators: 112,866. */
 export const formatCount = (value: number): string => value.toLocaleString('en-GB');
 
@@ -236,23 +233,24 @@ export function aidLine(aid: AidCounts | null): string | null {
     return aid.years ? `${parties}, from ${aid.years.first} to ${aid.years.last}.` : `${parties}.`;
 }
 
-/** The stat tiles: indicators, then publishers or source datasets, or none
- *  without a catalogue. /data and the homepage show publishers, because
- *  beside "Build a Dataset" a dataset count reads as the number of tables a
- *  reader can make. The Studio landing's data drawer shows datasets, which
- *  its publisher list breaks down. */
+/** The stat tiles: indicators, then publishers or source datasets, under
+ *  `labels`, or none without a catalogue. /data and the homepage show
+ *  publishers, under the Data page's labels from the CMS, because beside
+ *  the box that offers to build a dataset a count of datasets reads as the
+ *  number of tables a reader can make. The Studio landing's data drawer
+ *  shows datasets, which its publisher list breaks down. */
 export function catalogueTiles(
     catalogue: Pick<SearchCatalogue, 'counts'> | null,
-    second: 'publishers' | 'datasets',
+    labels: { indicators: string } & ({ publishers: string } | { datasets: string }),
 ): { value: string; label: string }[] {
     if (!catalogue) {
         return [];
     }
 
     return [
-        { value: roundedCount(catalogue.counts.indicators), label: 'Indicators' },
-        second === 'publishers'
-            ? { value: formatCount(catalogue.counts.publishers), label: 'Publishers' }
-            : { value: formatCount(catalogue.counts.datasets), label: 'Datasets' },
+        { value: roundedCount(catalogue.counts.indicators), label: labels.indicators },
+        'publishers' in labels
+            ? { value: formatCount(catalogue.counts.publishers), label: labels.publishers }
+            : { value: formatCount(catalogue.counts.datasets), label: labels.datasets },
     ];
 }

@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { dataPageNoindex, NOINDEX_HEADER } from '@/lib/crawl';
+import { docsCorpusSetting, docsUnconfiguredResponse } from '@/lib/docs/source/setting';
 import { isGraphExplorerPath, withRequestPath } from '@/lib/graphExplorer/signIn';
+import { isDocsPath, markdownTwinPath, prefersMarkdown } from '@/lib/proxy/markdownAccept';
 import { issueVisitorCookie, secureCookieFor } from '@/lib/proxy/visitor';
 import { variantRedirect } from '@/lib/studio/variant';
 
@@ -24,6 +26,40 @@ const dataPage = (request: NextRequest) => {
     return response;
 };
 
+/**
+ * A docs page answers HTML or its Markdown twin by `Accept`, and the proxy
+ * adds `Vary: Accept`. A GET or HEAD that prefers `text/markdown` is
+ * rewritten to the twin's URL (markdownTwinPath); that answer keeps the
+ * `Vary` and is `private, no-store`, so no cache serves it for the page.
+ * The HTML answer carries Next's own `Vary` list, which replaces the proxy's,
+ * and Next's `no-store`, so no shared cache keeps it either. With no docs
+ * corpus set, a corpus page answers 503 (docsUnconfiguredResponse).
+ */
+const docsPage = (request: NextRequest) => {
+    const twin = markdownTwinPath(request.nextUrl.pathname);
+
+    if (twin !== null && !docsCorpusSetting()) {
+        const unavailable = docsUnconfiguredResponse();
+
+        return new NextResponse(unavailable.body, unavailable);
+    }
+    const negotiated =
+        twin !== null &&
+        (request.method === 'GET' || request.method === 'HEAD') &&
+        prefersMarkdown(request.headers.get('accept'));
+    const response = negotiated
+        ? NextResponse.rewrite(new URL(twin, request.nextUrl))
+        : NextResponse.next();
+
+    response.headers.append('Vary', 'Accept');
+
+    if (negotiated) {
+        response.headers.set('Cache-Control', 'private, no-store');
+    }
+
+    return response;
+};
+
 const DATA_PATH = '/data';
 
 /**
@@ -31,7 +67,7 @@ const DATA_PATH = '/data';
  * without the parameter and sets the session cookie the page reads
  * (variantRedirect).
  */
-const studioVariant = (request: NextRequest) => {
+const layoutVariant = (request: NextRequest) => {
     const { pathname, search } = request.nextUrl;
     const redirect = variantRedirect(pathname, search, {
         secure: secureCookieFor(request.nextUrl),
@@ -56,7 +92,7 @@ const studioVariant = (request: NextRequest) => {
 
 const pageResponse = (request: NextRequest) => {
     const { pathname } = request.nextUrl;
-    const variant = studioVariant(request);
+    const variant = layoutVariant(request);
 
     if (variant) {
         return variant;
@@ -66,13 +102,17 @@ const pageResponse = (request: NextRequest) => {
         return graphExplorer(request);
     }
 
+    if (isDocsPath(pathname)) {
+        return docsPage(request);
+    }
+
     return pathname === DATA_PATH ? dataPage(request) : NextResponse.next();
 };
 
 /**
- * Every page request, document load or RSC fetch, gets its Studio variant,
- * Graph Explorer or /data handling, then a `dfo_v` visitor cookie when one is due
- * (issueVisitorCookie).
+ * Every page request, document load or RSC fetch, gets its Studio layout
+ * redirect, Graph Explorer, docs or /data handling, then a `dfo_v`
+ * visitor cookie when one is due (issueVisitorCookie).
  */
 export const proxy = (request: NextRequest) => {
     const response = pageResponse(request);
@@ -87,15 +127,16 @@ export const proxy = (request: NextRequest) => {
 
 /**
  * Pages only: the first entry skips /api, /mcp, /openapi.json, /codes,
- * /embed and /prototypes (served by the prototypes Worker), each as a whole
- * path segment, so /apiary or /codes-of-conduct would still match. It also
- * skips Next's own files and any path ending in a file extension of either
- * case. /data and /graph-explorer are listed on their own as well, so their
- * handling never rests on the first entry.
+ * /embed, /prototypes (served by the prototypes Worker), and the CMS's images
+ * and link-preview cards, which are cached publicly and so carry no visitor
+ * cookie. Each is a whole path segment, so /apiary or /codes-of-conduct
+ * would still match. It also skips Next's own files and any path ending in a
+ * file extension of either case. /data and /graph-explorer are listed on
+ * their own as well, so their handling never rests on the first entry.
  */
 export const config = {
     matcher: [
-        '/((?!(?:api|mcp|openapi\\.json|codes|embed|prototypes)(?:/|$)|_next/|.*\\.[a-zA-Z0-9]+$).*)',
+        '/((?!(?:api|mcp|openapi\\.json|codes|embed|prototypes|cms-images|page-card)(?:/|$)|_next/|.*\\.[a-zA-Z0-9]+$).*)',
         '/data',
         '/graph-explorer',
         '/graph-explorer/:path*',

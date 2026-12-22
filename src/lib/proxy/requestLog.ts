@@ -5,6 +5,7 @@ import { isBotAgent, requestAgent, type Agent } from '../bot.ts';
 import { LIMIT_TIER_HEADER, type LimitTier } from './access.ts';
 import { accountFor } from './account.ts';
 import { requestCaller } from './caller.ts';
+import { DOCS_PLAYGROUND_LOG_SOURCE, DOCS_PLAYGROUND_PATH } from './playground.ts';
 
 /**
  * One JSON line on stdout per visitor request, written when its response
@@ -30,11 +31,18 @@ import { requestCaller } from './caller.ts';
  * rate-limited call spent, `key`, `visitor` or `address`, read from the
  * response's x-dfo-limit-tier header (src/lib/proxy/access), and null for a
  * call nothing counted. The header is removed as the response head is
- * written, so it reaches no client or cache. The line holds no raw address,
- * query string, cookie, visitor id, auth header or user agent. A signed-in
- * user's request names no account here; see AccountLogEntry.
+ * written, so it reaches no client or cache. `source` is `docs_playground`
+ * for a call the docs API reference's playground sent through its route
+ * (src/lib/proxy/playground), whose `path` is that route's, and null for
+ * every other request. `playground_target` is the pathname of the call that
+ * route was asked to make, without its host or query string, and null on
+ * every other line. The line holds no raw address, query string, cookie,
+ * visitor id, auth header or user agent. A signed-in user's request names no
+ * account here; see AccountLogEntry.
  */
 export type RequestKind = 'page' | 'api' | 'rsc' | 'prefetch';
+
+export type RequestSource = typeof DOCS_PLAYGROUND_LOG_SOURCE;
 
 export type RequestLogEntry = {
     severity: 'INFO';
@@ -51,11 +59,18 @@ export type RequestLogEntry = {
     agent_name: string | null;
     prerender: boolean;
     tier: LimitTier | null;
+    source: RequestSource | null;
+    playground_target: string | null;
 };
 
 type ResponseMetadata = { status: number; finished: boolean; tier?: LimitTier | null };
 
-type RequestMetadata = { path: string; method: string; headers: Headers };
+type RequestMetadata = {
+    path: string;
+    method: string;
+    headers: Headers;
+    playgroundTarget?: string | null;
+};
 
 // Framework files and images and fonts by extension, outside API_PATHS.
 const STATIC_ASSET = /^\/_next\/|\.(?:png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf)$/i;
@@ -115,7 +130,7 @@ const classifyRequest = (
 
 /** The log entry for a logged request. */
 export const requestLogEntry = (
-    { path, method, headers }: RequestMetadata,
+    { path, method, headers, playgroundTarget = null }: RequestMetadata,
     caller: string | undefined,
     { status, finished, tier = null }: ResponseMetadata,
 ): RequestLogEntry => {
@@ -137,6 +152,8 @@ export const requestLogEntry = (
         agent_name: agentName,
         prerender,
         tier,
+        source: path === DOCS_PLAYGROUND_PATH ? DOCS_PLAYGROUND_LOG_SOURCE : null,
+        playground_target: path === DOCS_PLAYGROUND_PATH ? playgroundTarget : null,
     };
 };
 
@@ -290,6 +307,16 @@ const targetPath = (target: string): string => {
     }
 };
 
+// The longest target pathname a playground line records.
+const PLAYGROUND_TARGET_MAX = 200;
+
+// The pathname of the call a playground POST names in its `url` parameter.
+const playgroundTargetOf = (target: string): string | null => {
+    const url = URL.parse(new URL(`http://localhost${target}`).searchParams.get('url') ?? '');
+
+    return url ? url.pathname.slice(0, PLAYGROUND_TARGET_MAX) : null;
+};
+
 const requestHeaders = (request: IncomingMessage): Headers => {
     const headers = new Headers();
 
@@ -325,7 +352,13 @@ export const logRequest = (request: IncomingMessage, response: ResponseMetadata)
 
         const headers = requestHeaders(request);
         const entry = requestLogEntry(
-            { path, method: request.method ?? 'GET', headers },
+            {
+                path,
+                method: request.method ?? 'GET',
+                headers,
+                playgroundTarget:
+                    path === DOCS_PLAYGROUND_PATH ? playgroundTargetOf(request.url ?? '/') : null,
+            },
             requestCaller(headers),
             response,
         );

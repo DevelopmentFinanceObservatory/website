@@ -6,7 +6,8 @@
  */
 import type { Metadata } from 'next';
 
-import { pageOpenGraph } from './site.ts';
+import type { Seo, StudioCopy } from './cms/content.ts';
+import { type Card, pageOpenGraph } from './site.ts';
 
 /**
  * The routes kept out of search results, each with everything under it:
@@ -50,19 +51,19 @@ type DataPageQuery = Record<string, string | string[] | undefined>;
 export const dataPageRobots = (query: DataPageQuery): Metadata['robots'] =>
     query.spec === undefined && query.share === undefined ? undefined : NOINDEX;
 
-const DATA_TITLE = 'Data — DFO';
-
-const DATA_DESCRIPTION =
-    'Search aid, debt, climate and health finance data in plain language, and trace every number to its source.';
-
-/** The metadata for /data, with the robots rule for its URL. */
-export const dataPageMetadata = (query: DataPageQuery): Metadata => {
+/** The metadata for /data, with the CMS's title and description
+ *  (`dataPage.seo`), the page's card, and the robots rule for its URL. */
+export const dataPageMetadata = (
+    query: DataPageQuery,
+    { title, description }: Seo,
+    card: Card,
+): Metadata => {
     const robots = dataPageRobots(query);
 
     return {
-        title: DATA_TITLE,
-        description: DATA_DESCRIPTION,
-        openGraph: pageOpenGraph({ title: 'Data', description: DATA_DESCRIPTION }),
+        title,
+        description,
+        openGraph: pageOpenGraph({ title: 'Data', description, image: card }),
         ...(robots && { robots }),
     };
 };
@@ -90,3 +91,19 @@ export const dataPageQuery = (params: URLSearchParams): DataPageQuery => {
  */
 export const dataPageNoindex = (params: URLSearchParams): boolean =>
     dataPageRobots(dataPageQuery(params)) !== undefined;
+
+/** The metadata of /studio and a conversation opened in it, which search
+ *  engines leave out. A link to either shows the landing's tab title and,
+ *  as the Studio has no description of its own, its introduction. */
+export const studioMetadata = (
+    { tabTitle, lead }: Pick<StudioCopy, 'tabTitle' | 'lead'>,
+    card: Card,
+): Metadata => ({
+    title: tabTitle,
+    description: lead,
+    openGraph: {
+        ...pageOpenGraph({ title: tabTitle, description: lead, image: card }),
+        type: 'website',
+    },
+    robots: { index: false, follow: false },
+});

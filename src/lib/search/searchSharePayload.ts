@@ -25,6 +25,7 @@ type StoredPart = {
     artifact_digest: string | null;
     operations: SearchShareRef['operations'];
     assumptions: SearchShareRef['assumptions'];
+    entry: SearchShareRef['entry'];
 };
 
 export type Captured = { specId: string; contentVersion: string; artifactDigest: string };
@@ -46,6 +47,7 @@ export const searchSharePayload = (
         artifact_digest: captured?.artifactDigest ?? null,
         operations: part.operations,
         assumptions: part.assumptions ?? null,
+        entry: part.entry ?? null,
     })),
 });
 
@@ -72,6 +74,11 @@ const refOf = (raw: unknown): SearchShareRef | null => {
         assumptions: Array.isArray(part['assumptions'])
             ? (part['assumptions'] as SearchShareRef['assumptions'])
             : null,
+        // A share stored before shares kept the entry has none.
+        entry:
+            asRecord(part['entry'])?.['entry_kind'] === 'identity'
+                ? (part['entry'] as SearchShareRef['entry'])
+                : null,
         contentVersion: textOrNull(part['content_version']),
         artifactDigest: textOrNull(part['artifact_digest']),
     };

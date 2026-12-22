@@ -4,13 +4,17 @@
  * label goes up, and the public x-dfo-trace-id and x-dfo-commit come back;
  * credentials, the caller headers and the other `x-dfo-*` headers are never
  * copied, bar the write token a route asks for in PRESENTATION_HEADERS and
- * the turn index a Studio stream names (STUDIO_HEADERS).
+ * the turn index a Studio stream names (STUDIO_HEADERS). The Graph and
+ * Presentation routes carry the conditional and CORS headers both ways
+ * (CONDITIONAL_CORS_HEADERS), and a strong ETag on an encoded body goes back
+ * weak.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
     clientResponseHeaders,
+    CONDITIONAL_CORS_HEADERS,
     pick,
     PRESENTATION_HEADERS,
     STUDIO_HEADERS,
@@ -107,57 +111,73 @@ test('upstreamRequestHeaders: drops credentials, x-dfo-* and other headers', () 
     assert.deepEqual([...out], []);
 });
 
-test('upstreamRequestHeaders: carries the PRESENTATION_HEADERS a route asks for', () => {
-    const client = new Headers({
-        'x-dfo-write-token': 'shw_1',
-        'if-none-match': '"v1"',
-        origin: 'https://example.org',
-        'access-control-request-method': 'GET',
-        'access-control-request-headers': 'if-none-match',
-        'x-dfo-caller-principal': 'spoofed',
-    });
+const CONDITIONAL_CORS_REQUEST = {
+    'access-control-request-headers': 'if-none-match',
+    'access-control-request-method': 'GET',
+    'if-none-match': '"v1"',
+    origin: 'https://example.org',
+};
 
-    assert.deepEqual([...upstreamRequestHeaders(client)], []);
-    assert.deepEqual(
-        Object.fromEntries(
-            upstreamRequestHeaders(client, new Headers(), PRESENTATION_HEADERS.request),
-        ),
-        {
-            'access-control-request-headers': 'if-none-match',
-            'access-control-request-method': 'GET',
-            'if-none-match': '"v1"',
-            origin: 'https://example.org',
-            'x-dfo-write-token': 'shw_1',
-        },
-    );
-});
+const CONDITIONAL_CORS_RESPONSE = {
+    'access-control-allow-headers': 'if-none-match',
+    'access-control-allow-methods': 'GET',
+    'access-control-allow-origin': '*',
+    'access-control-expose-headers': 'etag, x-dfo-freshness, x-dfo-checked-at',
+    'access-control-max-age': '600',
+    etag: '"v1"',
+    vary: 'Origin',
+};
 
-test('clientResponseHeaders: carries the PRESENTATION_HEADERS a route asks for', () => {
-    const upstream = new Headers({
-        etag: '"v1"',
-        vary: 'Origin',
-        'access-control-allow-origin': '*',
-        'access-control-expose-headers': 'etag, x-dfo-freshness, x-dfo-checked-at',
-        'x-dfo-freshness': 'current',
-        'x-dfo-checked-at': '2026-10-29T09:00:00+00:00',
-        'x-dfo-write-token': 'shw_1',
-    });
-
-    assert.deepEqual([...clientResponseHeaders(upstream)], []);
-    assert.deepEqual(
-        Object.fromEntries(
-            clientResponseHeaders(upstream, new Headers(), PRESENTATION_HEADERS.response),
-        ),
-        {
-            'access-control-allow-origin': '*',
-            'access-control-expose-headers': 'etag, x-dfo-freshness, x-dfo-checked-at',
-            etag: '"v1"',
-            vary: 'Origin',
+// What each route's pass carries up and back, beyond the defaults.
+const PASSES = [
+    {
+        name: 'CONDITIONAL_CORS_HEADERS (Graph)',
+        pass: CONDITIONAL_CORS_HEADERS,
+        request: CONDITIONAL_CORS_REQUEST,
+        response: CONDITIONAL_CORS_RESPONSE,
+    },
+    {
+        name: 'PRESENTATION_HEADERS',
+        pass: PRESENTATION_HEADERS,
+        request: { ...CONDITIONAL_CORS_REQUEST, 'x-dfo-write-token': 'shw_1' },
+        response: {
+            ...CONDITIONAL_CORS_RESPONSE,
             'x-dfo-checked-at': '2026-10-29T09:00:00+00:00',
             'x-dfo-freshness': 'current',
         },
-    );
-});
+    },
+];
+
+for (const { name, pass, request, response } of PASSES) {
+    test(`upstreamRequestHeaders: carries the ${name} a route asks for`, () => {
+        const client = new Headers({
+            ...CONDITIONAL_CORS_REQUEST,
+            'x-dfo-write-token': 'shw_1',
+            'x-dfo-caller-principal': 'spoofed',
+        });
+
+        assert.deepEqual([...upstreamRequestHeaders(client)], []);
+        assert.deepEqual(
+            Object.fromEntries(upstreamRequestHeaders(client, new Headers(), pass.request)),
+            request,
+        );
+    });
+
+    test(`clientResponseHeaders: carries the ${name} a route asks for`, () => {
+        const upstream = new Headers({
+            ...CONDITIONAL_CORS_RESPONSE,
+            'x-dfo-freshness': 'current',
+            'x-dfo-checked-at': '2026-10-29T09:00:00+00:00',
+            'x-dfo-write-token': 'shw_1',
+        });
+
+        assert.deepEqual([...clientResponseHeaders(upstream)], []);
+        assert.deepEqual(
+            Object.fromEntries(clientResponseHeaders(upstream, new Headers(), pass.response)),
+            response,
+        );
+    });
+}
 
 test('clientResponseHeaders: carries the turn index a Studio stream names', () => {
     const upstream = new Headers({ 'x-dfo-turn-index': '4' });
@@ -299,3 +319,27 @@ test('clientResponseHeaders: leaves the content-length of an encoded body behind
         null,
     );
 });
+
+// [upstream ETag, content-encoding, the ETag the client gets]
+const ETAGS: [string, string | null, string][] = [
+    ['"v1"', null, '"v1"'],
+    ['"v1"', 'gzip', 'W/"v1"'],
+    ['W/"v1"', 'gzip', 'W/"v1"'],
+    ['W/"v1"', null, 'W/"v1"'],
+];
+
+for (const [etag, encoding, expected] of ETAGS) {
+    test(`clientResponseHeaders: ETag ${etag} with content-encoding ${encoding} goes back as ${expected}`, () => {
+        const upstream = new Headers({
+            etag,
+            ...(encoding ? { 'content-encoding': encoding } : {}),
+        });
+
+        assert.equal(
+            clientResponseHeaders(upstream, new Headers(), CONDITIONAL_CORS_HEADERS.response).get(
+                'etag',
+            ),
+            expected,
+        );
+    });
+}

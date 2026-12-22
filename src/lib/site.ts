@@ -43,36 +43,44 @@ export const siteHref = (path: string): string => SITE_LINK_ORIGIN + path;
 export const CARD_SIZE = { width: 1200, height: 630 };
 export const CARD_TYPE = 'image/png';
 
-type Card = { url: string; width: number; height: number; type: string; alt?: string };
+export type Card = { url: string; width: number; height: number; type: string; alt?: string };
 
-/** The site's own card, drawn by app/opengraph-image.tsx. */
-export const SITE_CARD: Card = {
-    url: '/opengraph-image',
-    ...CARD_SIZE,
-    type: CARD_TYPE,
-    alt: 'Development Finance Observatory: Development Finance Data. Simplified.',
-};
+/** The site's own card, under the home page's headline, served by
+ *  app/page-card/[page]. Its alternative text follows the copy, so pages take
+ *  the card from `siteCard` in src/lib/cms/loader.ts. */
+export const SITE_CARD: Card = { url: '/page-card/home', ...CARD_SIZE, type: CARD_TYPE };
 
 /**
  * The Open Graph tags of a page that names itself. Next replaces a
  * segment's `openGraph` whole, so a page that sets one would drop the root
  * layout's site name and card; these keep the site name and show `image`,
- * the site's card unless the page names another. A route with an
- * `opengraph-image` file of its own passes null, since Next reads the file
- * only when the page's `openGraph` has no `images`.
+ * the site's card (`siteCard` in src/lib/cms/loader.ts) unless the page
+ * names another. A route with an `opengraph-image` file of its own passes
+ * null, since Next reads the file only when the page's `openGraph` has no
+ * `images`.
  */
 export const pageOpenGraph = ({
     title,
     description,
-    image = SITE_CARD,
+    image,
+    url,
+    publishedTime,
+    authors,
 }: {
     title: string;
-    description: string;
-    image?: Card | null;
+    /** Left out when undefined, so the page never borrows the site's. */
+    description?: string;
+    image: Card | null;
+    url?: string;
+    publishedTime?: string;
+    authors?: string[];
 }): NonNullable<Metadata['openGraph']> => ({
     type: 'article',
     siteName: SITE_NAME,
     title,
-    description,
+    ...(description !== undefined && { description }),
+    ...(url !== undefined && { url }),
     ...(image && { images: image }),
+    ...(publishedTime !== undefined && { publishedTime }),
+    ...(authors !== undefined && { authors }),
 });

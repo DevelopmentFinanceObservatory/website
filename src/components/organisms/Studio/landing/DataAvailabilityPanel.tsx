@@ -47,7 +47,11 @@ const DataAvailabilityPanel = ({
 }: DataAvailabilityPanelProps) => {
     const read = counts.status === 'read' ? counts.value : null;
     const aid = aidLine(read?.aid ?? null);
-    const tiles = catalogueTiles(read && { counts: read }, 'datasets');
+    // The drawer's words stay with the Studio's controls, in code.
+    const tiles = catalogueTiles(read && { counts: read }, {
+        indicators: 'Indicators',
+        datasets: 'Datasets',
+    });
     const rows = sources.status === 'read' ? sources.value : [];
 
     return (

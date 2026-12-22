@@ -1,16 +1,27 @@
 import type { Metadata } from 'next';
 
 import About from '@/components/organisms/About/About';
+import { loadPageCopy, loadSiteCopy, siteCard } from '@/lib/cms/loader';
+import { pageOpenGraph, SITE_NAME } from '@/lib/site';
 
-export const metadata: Metadata = {
-    title: 'About — DFO',
-    description:
-        'The Development Finance Observatory is a shared platform bringing development finance data together in one place.',
+// Next replaces a segment's `openGraph` whole, so pageOpenGraph restates the
+// site's name and card beside the page's description, as on the home page.
+export const generateMetadata = (): Metadata => {
+    const { title, description } = loadSiteCopy().about.seo;
+
+    return {
+        title,
+        description,
+        openGraph: {
+            ...pageOpenGraph({ title: SITE_NAME, description, image: siteCard('about') }),
+            type: 'website',
+        },
+    };
 };
 
-const AboutPage = () => (
+const AboutPage = async () => (
     <main>
-        <About />
+        <About copy={(await loadPageCopy()).about} />
     </main>
 );
 

@@ -7,6 +7,7 @@ import ArrowDown from '@/assets/svg/arrow-down.svg';
 import ArrowSmall from '@/assets/svg/arrow-small.svg';
 import ArrowUpRight from '@/assets/svg/arrow-up-right.svg';
 import Ask from '@/assets/svg/ask.svg';
+import Book from '@/assets/svg/book.svg';
 import Bulb from '@/assets/svg/bulb.svg';
 import Canvas from '@/assets/svg/canvas.svg';
 import ChartBar from '@/assets/svg/chart-bar.svg';
@@ -55,6 +56,7 @@ export const icons = {
     'arrow-small': ArrowSmall,
     'arrow-up-right': ArrowUpRight,
     ask: Ask,
+    book: Book,
     bulb: Bulb,
     canvas: Canvas,
     'chart-bar': ChartBar,

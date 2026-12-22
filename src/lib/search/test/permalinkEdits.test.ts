@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { buildReplayPlan, nextEditsByPart } from '../permalinkEdits.ts';
 import type { PermalinkEdit } from '../permalink.ts';
-import type { DatasetResubmitEntry, Part } from '../types.ts';
+import type { DatasetIdentityEntry, DatasetResubmitEntry, Part, PartAsked } from '../types.ts';
 
 const identity: DatasetResubmitEntry = {
     entry_kind: 'identity',
@@ -38,8 +38,7 @@ const measureEdit: DatasetResubmitEntry = {
 
 // A year edit posted after `measureEdit` landed: editWindow's identity entry
 // carries the part's now-current `variable_text` ('GDP growth', the first
-// edit's own rewrite), same as any identity entry does. See
-// `identityEntryFor`, datasetEntries.ts.
+// edit's own rewrite), the part's own entry with its identity edited.
 const yearEdit: DatasetResubmitEntry = {
     entry_kind: 'identity',
     variable_text: 'GDP growth',
@@ -114,7 +113,7 @@ test("nextEditsByPart keeps the base run's phrase across a second edit on the sa
     const afterYear = nextEditsByPart(afterMeasure, [yearEdit], [0], ['population growth']);
 
     assert.equal(afterYear[0].variableText, 'population growth');
-    assert.equal(afterYear[0].entry, yearEdit);
+    assert.deepEqual(afterYear[0].entry, yearEdit);
 });
 
 test('buildReplayPlan replays an edit through the {index, entry} override the identity path uses -- a parsed edit or a typed measure-phrase edit alike', () => {
@@ -164,4 +163,37 @@ test('buildReplayPlan reports a stale edit whose part no longer asks the same va
 
     assert.deepEqual(plan.overrides, []);
     assert.deepEqual(plan.stale, [0]);
+});
+
+test("an identity edit is stored without the part's origin and asked, and replays over the reloaded part's own entry", () => {
+    const asked: PartAsked = { window: 'latest', excluded_datasets: ['dataset/IATI'] };
+    const posted: DatasetIdentityEntry = {
+        ...(yearEdit as DatasetIdentityEntry),
+        asked,
+        excluded_sources: ['provenance/IATI'],
+        origin: {
+            identity: (identity as DatasetIdentityEntry).identity,
+            asked,
+            offers: ['spec_crs'],
+        },
+    };
+    const reloaded: DatasetIdentityEntry = {
+        entry_kind: 'identity',
+        variable_text: 'population growth',
+        identity: {
+            ...(yearEdit as DatasetIdentityEntry).identity,
+            requested_window: { kind: 'latest' },
+        },
+        asked,
+        excluded_sources: ['provenance/IATI'],
+    };
+    const stored = nextEditsByPart({}, [posted], [0], ['population growth']);
+
+    assert.deepEqual(stored[0].entry, yearEdit);
+
+    const plan = buildReplayPlan(Object.values(stored), [
+        { ...part('population growth'), entry: reloaded } as Part,
+    ]);
+
+    assert.deepEqual(plan.overrides, [{ index: 0, entry: { ...reloaded, ...yearEdit } }]);
 });

@@ -3,7 +3,8 @@
 GitHub Actions in this repo builds the `dfo-website` image (the Next.js app
 in standalone output mode) and swaps it onto an existing Cloud Run service.
 It never creates or reconfigures a service. `deploy.yml` deploys dev
-on every push to `dev` that touches the image's inputs. `deploy-prod.yml`
+on every push to `dev` that changes a file outside `prototypes/` and
+`deploy-prototypes.yml`, once `ci.yml` passes on that commit. `deploy-prod.yml`
 deploys production on every push to `main` (or a manual dispatch from
 `main`). Both call `build-migrate-deploy.yml`, so dev and production run
 the same build, migration and deploy steps against their own GitHub
@@ -25,6 +26,27 @@ ${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/dfo-website:<tag>
 environment builds into its own Artifact Registry repo (`AR_REPO` in its
 GitHub Environment), and the migration Job and service are pointed at the
 pushed image's digest rather than the tag.
+
+## Image build
+
+`deploy/Dockerfile` builds from the repository root. `.dockerignore` keeps
+installs, build output, `.git`, `.claude`, env files, `docs/` and
+`prototypes/` out of the build context, which comes to about 30 MB.
+`scripts/`, `motion-kit/` and `e2e/` stay in it, because `next build`
+type-checks every file `tsconfig.json` includes.
+
+- Both stages start from `node:26-slim` pinned to its multi-arch index
+  digest. Take a new digest from the `Digest` line of
+  `docker buildx imagetools inspect node:26-slim`. A digest from
+  `docker images --digests` names one platform's image and fails on the
+  other.
+- The builder installs the pnpm version in `package.json`'s
+  `packageManager` field, and copies `pnpm-workspace.yaml` beside the
+  lockfile so the frozen install applies its overrides and build-script
+  settings.
+- `build-migrate-deploy.yml` reads and writes the layer cache in the
+  GitHub Actions cache under the `dfo-website` scope, with `mode=max` so
+  the dependency install layer is reused when only source files change.
 
 ## Schema migrations
 
@@ -83,6 +105,7 @@ The Job reads the database as its own IAM user, a member of the NOLOGIN role `we
 | `EXPORT_BQ_DATASET`                                      | The BigQuery dataset                                                                                                                                                        |
 | `EXPORT_BQ_LOCATION`                                     | The dataset's location (`EU`). Infra sets it. When it is unset, the Job reads the location from the dataset at start, one bounded call that fails both exports if it fails. |
 | `EXPORT_ID_HMAC_KEY`                                     | Key for the visitor and user id digests, `account_organisation`'s and `conversation`'s too                                                                                  |
+| `SANITY_PROJECT_ID`, `SANITY_DATASET`                    | The Sanity project and dataset the site reads its copy from, the values the service has, so the example export reads the published Studio page's prompts. Unset, it reads the snapshot in the image |
 
 Each run replaces every UTC day from the latest day in the table minus one through today, so a missed run is made up by the next one. When the table is empty or missing, the Job creates it and loads every day from the first event. The run also replaces every earlier day whose count of `event` rows differs from its partition's row count. It takes both counts per day up front: one `GROUP BY` over the whole `event` table in Postgres, and one query over the BigQuery table that counts each day's rows and finds its stale days (below). The window days load first, oldest first, then the earlier days, oldest first, so yesterday and today load before any backlog. Each day is read in pages, in `created_at` and id order with each page starting after the last row of the one before, and only with the prop keys `PROP_RULES` keeps. A page shorter than the page size ends the day's read. The pages go to a scratch file, then load into the day's partition (`event$YYYYMMDD`, `WRITE_TRUNCATE`, `ALLOW_FIELD_ADDITION`). A load adds a new NULLABLE column to the table, and fails on a new REQUIRED one, so `ExportField` in `db/event-export.ts` lets a column be REQUIRED only if the table was created with it.
 
@@ -95,6 +118,7 @@ A day whose read fails keeps its partition as it was. A day whose load fails is 
 Every call the Job makes has its own time bound, and a call past it fails its day or its phase:
 
 - a database connection, 30 seconds (`connectionTimeoutMillis`, `CONNECTION_TIMEOUT_MS` in `db/bounded.ts`);
+- the read of the Studio page from Sanity, 30 seconds (`SANITY_TIMEOUT_MS` in `db/example-export.ts`);
 - each database statement, a BEGIN or COMMIT included, on the Job's two pools (`exportPool` in `db/bounded.ts`): 5 minutes on the server for the event export's statements (`statement_timeout`, `EVENT_STATEMENT_MS` in `db/event-export.ts`) and 2 minutes for the account export's (`ACCOUNT_STATEMENT_MS` in `db/account-export.ts`), and 5 seconds more on the Job's side (`query_timeout`) for a connection that stalls where the server's timeout cannot reach it. Both bounds are set wide, with no measurement behind them, and each run logs how long the per-day count and each account read took;
 - a day's page queries, 90 seconds from the day's start, after which no page starts and the day fails;
 - a BigQuery query, 2 minutes on the server (`jobTimeoutMs`) and 5 seconds more on the Job's side, as for each table read or create (`exportBigQuery` in `db/bounded.ts`);
@@ -213,13 +237,32 @@ vars, so the `infra` foundation outputs slot into both repos the same way.
 | `EXPORT_JOB_WEBSITE`              | var    | `dfo-prod-website-export` (production only)                                                 | infra (event export Cloud Run Job)              |
 | `SHARE_MIGRATE_JOB_WEBSITE`       | var    | `dfo-dev-website-staging-share-migrate` (dev)                                               | infra (share migration Cloud Run Job)           |
 | `LIBRARY_SHARE_CHECK_JOB_WEBSITE` | var    | `dfo-dev-website-staging-library-share-check` (dev)                                         | infra (Library share check Cloud Run Job)       |
+| `SANITY_PROJECT_ID`               | var    | The Sanity project's id, the value the service has                                          | infra                                           |
+| `SANITY_DATASET`                  | var    | `development` (dev), `production` (production)                                              | infra                                           |
+| `SANITY_STUDIO_APP_ID`            | var    | The app id the environment's first Studio deploy printed                                    | a Sanity Administrator                          |
+| `SANITY_AUTH_TOKEN`               | secret | A Sanity token with the Deploy Studio role                                                  | a Sanity Administrator                          |
+| `SANITY_STUDIO_PREVIEW_URL`       | var    | `https://developmentfinance.org` (production), optional                                     | infra                                           |
 
 The service names above are the ones infra defines; whatever appears in
 its `website` stack outputs goes in this var verbatim.
 
+The image build snapshots the site's copy from the dataset `SANITY_PROJECT_ID`
+and `SANITY_DATASET` name (`scripts/cms-snapshot.ts`), so a deploy fails while
+Sanity does not answer or refuses a document, and is run again. Once the
+service runs the new image, the `studio` job deploys the Sanity Studio of the
+same dataset (`cms/`) to the deployment `SANITY_STUDIO_APP_ID` names, with
+`SANITY_AUTH_TOKEN`, and fails without either. It runs without the Google
+credentials, and in production it waits for the release reviewers as the
+site's job does. They approve or reject it, since the next production deploy
+queues behind a run that waits. The first deploy of each Studio is an Administrator's, by
+hand (`docs/design/cms.md`, "Rollout and rollback"). With
+`SANITY_STUDIO_PREVIEW_URL` set, the Studio has the Presentation tool, which
+shows that site in draft mode, and the website service needs the secret
+`SANITY_READ_TOKEN`, a Sanity token with the Viewer role.
+
 ### Studio examples
 
-Each run, as a phase of its own beside the event export, keeps the BigQuery table `studio_examples` (`db/example-export.ts`): one row per question the build offers as a pick, the Studio landing examples (`EXAMPLE_PROMPTS` in `src/lib/studio/examples.ts`) and the "What data is available?" question (`DATA_AVAILABILITY_PROMPT` in `src/lib/studio/examples.ts`). The run creates the table when it is missing, then sends one `MERGE` query, bounded as every BigQuery query is, that sets `last_seen_at` on each offered row and inserts a row for each new text. A text production offered before the export first ran (`OFFERED_BEFORE_EXPORT`) is inserted with the times of the releases that shipped and dropped it. Rows for texts a later build drops stay as they were. The run holds a Postgres advisory lock from the table check to the end of the merge, so a second execution waits for the first, up to five minutes, and finds its rows. Two overlapping merges would otherwise each insert the same new text. The merge runs at the same time as the event days. A failed merge fails the Job under its own `example export` step, and the event phase reports only events.
+Each run, as a phase of its own beside the event export, keeps the BigQuery table `studio_examples` (`db/example-export.ts`): one row per question production offers as a pick, the Studio landing examples (the published Studio page's `prompts`, read by `offeredPrompts`) and the "What data is available?" question (`DATA_AVAILABILITY_PROMPT` in `src/lib/studio/examples.ts`). The run creates the table when it is missing, then sends one `MERGE` query, bounded as every BigQuery query is, that sets `last_seen_at` on each offered row and inserts a row for each new text. A text production offered before the export first ran (`OFFERED_BEFORE_EXPORT`) is inserted with the times of the releases that shipped and dropped it. Rows for texts dropped from the pool stay as they were. The run reads the pool from Sanity when the Job has `SANITY_PROJECT_ID` (with `SANITY_DATASET`, `production` when unset), as the service does, and otherwise from the snapshot of the site's copy in its image, which holds the pool as the image was built, so an edit to the pool reaches the table at the next deploy. It fails on a failed read and on a Studio page its reader refuses. The run holds a Postgres advisory lock from the table check to the end of the merge, so a second execution waits for the first, up to five minutes, and finds its rows. Two overlapping merges would otherwise each insert the same new text. The merge runs at the same time as the event days. A failed merge fails the Job under its own `example export` step, and the event phase reports only events.
 
 | Column          | Type      | Value                                                                     |
 | --------------- | --------- | ------------------------------------------------------------------------- |
@@ -273,6 +316,7 @@ The app defines the definitive contract once it exists. Known so far:
 | `RATE_LIMIT_DATASETS`                    | Calls per window per address on the Datasets API's routes below `/api/v1/datasets/`, counted apart from `/api`; default 300                                                                                                                                                                  |
 | `RATE_LIMIT_PIN`                         | Calls per window per address on `/api/download-pin`; default 10                                                                                                                                                                                                                              |
 | `RATE_LIMIT_MCP`                         | Requests per window per address on `/mcp`; default 300, above `/api` because a vendor's address can carry many users                                                                                                                                                                         |
+| `RATE_LIMIT_PREFLIGHT`                   | CORS preflights (an `OPTIONS` with `Access-Control-Request-Method`) per window per address on every counted route together, counted apart from the calls they clear. Any other `OPTIONS` counts on its route's allowance; default 600                                                        |
 | `RATE_LIMIT_API_ANON`                    | Calls per window per address on `/api` from a caller with no valid `dfo_v` visitor cookie, while visitor limits are on; default 20. A caller with the cookie counts per visitor at `RATE_LIMIT_API`. The Datasets API's cookieless limit stays `RATE_LIMIT_DATASETS`                         |
 | `RATE_LIMIT_API_BACKSTOP`                | Anonymous calls per window per address on `/api` while visitor limits are on, with a visitor cookie or without; default 240                                                                                                                                                                  |
 | `RATE_LIMIT_DATASETS_BACKSTOP`           | The same for the Datasets API's routes; default 500                                                                                                                                                                                                                                          |
@@ -290,8 +334,8 @@ The app defines the definitive contract once it exists. Known so far:
 | `API_KEYS_MAX_PER_ACCOUNT`               | How many API keys one account may hold in the API keys panel; default 5. Housekeeping, not security, since limits are per account                                                                                                                                                            |
 | `ADMIN_EMAILS`                           | Comma-separated emails, matched case-insensitively against a signed-in user with a verified email, who may open `/admin/api-keys` (every account's keys, quotas and limits; create and delete). Everyone else gets a 404; unset or empty means no admins; secret set by infra                |
 | `LIBRARY_ENABLED`                        | Exactly `true` makes the Library public; any other value, or none, limits `/library` and its footer link to Library admins (`ADMIN_EMAILS`), who see it unindexed; plain env var set by the infra repository's `library_enabled`                                                             |
-| `SANITY_PROJECT_ID`, `SANITY_DATASET`    | The Sanity project and dataset the site reads its editable copy from (`src/lib/cms`); unset project, the site makes no request to Sanity and renders its built-in copy; the dataset is `production` when unset; plain env vars set by infra, read per request                                |
-| `SANITY_WEBHOOK_SECRET`                  | The secret Sanity's webhook signs its calls to `POST /api/cms/revalidate` with; unset, the route answers 404 and a publish shows within three minutes; secret reference set by infra                                                                                                         |
+| `SANITY_PROJECT_ID`, `SANITY_DATASET`    | The Sanity project and dataset the site reads its editable copy from (`src/lib/cms`); unset project, the site makes no request to Sanity and serves the copy in its image; the dataset is `production` when unset; plain env vars set by infra, read once per process, and image build args (see "GitHub vars and secrets")                               |
+| `SANITY_READ_TOKEN`                      | A Sanity token with the Viewer role, for the Studio's Presentation tool: `/api/cms/preview` checks its secret with it, and pages in draft mode read the drafts with it; unset, the site turns no draft mode on; a secret set by infra                                                                                                                     |
 | `TYPESAFE_API_KEY`                       | TypeSafe API key for the Library's evergreen check on each publish and text edit (`src/lib/library/evergreen.ts`). Unset, each publish and text edit answers 503 and logs `library_evergreen_unavailable` with cause `missing_key`, and the rest of the site works; secret set by infra      |
 | `OPENAI_APPS_CHALLENGE`                  | OpenAI's domain-verification token; `/.well-known/openai-apps-challenge` serves it as plain text, 404 while unset                                                                                                                                                                            |
 | `TRUSTED_PROXY_HOPS`                     | Which `X-Forwarded-For` entry is the client, counted from the right; keys the `/api` and `/mcp` limits, the guest Studio allowance and the caller digest; default 0 (Cloud Run's); +1 per load balancer                                                                                      |

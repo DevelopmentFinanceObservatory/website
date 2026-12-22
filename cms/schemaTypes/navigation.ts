@@ -1,6 +1,7 @@
 import { defineArrayMember, defineField, defineType } from 'sanity';
 
-import { filled, isLibraryHref, LIMITS, path, website } from './limits';
+import { filled, isLibraryHref, LIMITS, sitePage, website } from './limits';
+import { linkAddressInput } from './pageInput';
 
 type LinkValue = { kind?: string; href?: string; label?: string; header?: boolean };
 type GroupValue = { header?: boolean; docs?: boolean; links?: LinkValue[] };
@@ -26,11 +27,11 @@ const address = (
         if (valid !== true) {
             return valid;
         }
-    } else if (path(href) === null) {
-        return 'Write a path of the site, such as /data/sources.';
+    } else if (sitePage(href) === null) {
+        return 'Pick a page of the site from the list.';
     }
 
-    return inGroup || !isLibraryHref(href)
+    return inGroup || !isLibraryHref(href.trim())
         ? true
         : 'A link to the Library belongs in a group, where it shows only while the Library is open.';
 };
@@ -62,8 +63,9 @@ const linkFields = (inGroup: boolean, maxLabel: number) => [
         name: 'href',
         title: 'Address',
         description:
-            'A path such as /data/sources for a page of the site, or a full https:// address.',
+            'A page of the site, picked from the list, or the full https:// address of another website.',
         type: 'string',
+        components: { input: linkAddressInput(inGroup) },
         hidden: ({ parent }) => (parent as LinkValue | undefined)?.kind === 'contact',
         validation: (rule) =>
             rule.custom((href, context) =>
@@ -131,9 +133,9 @@ export const navigation = defineType({
                         }),
                         defineField({
                             name: 'docs',
-                            title: "List the documentation's sections",
+                            title: 'List the documentation',
                             description:
-                                'The links of this group then come from the documentation itself.',
+                                'The links of this group are then the areas of the documentation and its Connect page, which the website sets.',
                             type: 'boolean',
                             initialValue: false,
                         }),
@@ -160,11 +162,18 @@ export const navigation = defineType({
 
                                     // The header skips Library links, so a
                                     // header group needs another one.
+                                    // As the site reads a link: a contact
+                                    // link has no address, and an address is
+                                    // read trimmed.
                                     return !group.header ||
                                         all.some(
                                             (entry) =>
                                                 entry.header &&
-                                                !(entry.href && isLibraryHref(entry.href)),
+                                                (entry.kind === 'contact' ||
+                                                    !(
+                                                        entry.href &&
+                                                        isLibraryHref(entry.href.trim())
+                                                    )),
                                         )
                                         ? true
                                         : 'Mark one link to show in the header menu, or take the group out of the header.';

@@ -2,12 +2,23 @@ import type { Metadata } from 'next';
 import { Suspense } from 'react';
 
 import Sources from '@/components/organisms/Sources/Sources';
+import { loadPageCopy, loadSiteCopy, siteCard } from '@/lib/cms/loader';
+import { pageOpenGraph, SITE_NAME } from '@/lib/site';
 import { loadSources } from '@/lib/sources/graph';
 
-export const metadata: Metadata = {
-    title: 'Sources — DFO',
-    description:
-        'Where the DFO data comes from, how it was processed, and what to know before using it.',
+// Next replaces a segment's `openGraph` whole, so pageOpenGraph restates the
+// site's name and card beside the page's description, as on the home page.
+export const generateMetadata = (): Metadata => {
+    const { title, description } = loadSiteCopy().sourcesPage.seo;
+
+    return {
+        title,
+        description,
+        openGraph: {
+            ...pageOpenGraph({ title: SITE_NAME, description, image: siteCard('sources') }),
+            type: 'website',
+        },
+    };
 };
 
 // Rendered per request, so `next build` (CI, the Docker image) does not
@@ -21,11 +32,12 @@ export const dynamic = 'force-dynamic';
 // Suspense: the filters read the URL (useSearchParams).
 const SourcesPage = async () => {
     const sources = await loadSources();
+    const { title, lead } = (await loadPageCopy()).sourcesPage;
 
     return (
         <main>
             <Suspense fallback={null}>
-                <Sources sources={sources} />
+                <Sources sources={sources} intro={{ title, lead }} />
             </Suspense>
         </main>
     );

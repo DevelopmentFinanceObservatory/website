@@ -4,7 +4,6 @@ import test from 'node:test';
 import { studioHref } from '../../search/studioHandoff.ts';
 import {
     arrivalDraftHref,
-    EXAMPLE_PROMPTS,
     handoffPromptSource,
     pickExamples,
     questionParam,
@@ -13,12 +12,14 @@ import {
 } from '../examples.ts';
 
 test('pickExamples draws three distinct prompts from the pool', () => {
+    const pool = ['a', 'b', 'c', 'd', 'e', 'f'];
+
     for (let run = 0; run < 200; run++) {
-        const drawn = pickExamples();
+        const drawn = pickExamples(pool);
 
         assert.equal(drawn.length, 3);
         assert.equal(new Set(drawn).size, 3);
-        assert.ok(drawn.every((prompt) => (EXAMPLE_PROMPTS as readonly string[]).includes(prompt)));
+        assert.ok(drawn.every((prompt) => pool.includes(prompt)));
     }
 });
 

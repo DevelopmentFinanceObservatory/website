@@ -76,16 +76,20 @@ const AnswerActions = ({
     </div>
 );
 
-/** The examples as the landing's Try chips. A click runs the sentence. */
+/** The examples as the landing's chips, behind its label. A click runs the
+ *  sentence. */
 const AnswerExamples = ({
+    label,
     examples,
     onRun,
 }: {
+    label: string;
     examples: CatalogueExample[];
     onRun: (text: string) => void;
 }) =>
     examples.length > 0 ? (
         <TryChips
+            label={label}
             examples={examples.map((example) => example.text)}
             onPick={onRun}
             className={styles.answerTry}
@@ -95,11 +99,13 @@ const AnswerExamples = ({
 /** The starting point: what DFO holds and example sentences, for the whole
  *  catalogue or, with a place, for one country from `?place=`. */
 const StartingPoint = ({
+    tryLabel,
     catalogue,
     place,
     onRun,
     onStartNew,
 }: {
+    tryLabel: string;
     catalogue: SearchCatalogue | null;
     place: GraphRef | null;
     onRun: (text: string) => void;
@@ -128,19 +134,21 @@ const StartingPoint = ({
                     away={{ label: 'See every source', href: '/data/sources' }}
                 />
             </div>
-            <AnswerExamples examples={examples} onRun={onRun} />
+            <AnswerExamples label={tryLabel} examples={examples} onRun={onRun} />
         </>
     );
 };
 
 /** out_of_scope: the scope of DFO and three examples to run instead. */
 const OutOfScope = ({
+    tryLabel,
     catalogue,
     place,
     onRun,
     onStartNew,
     onShowCatalogue,
 }: {
+    tryLabel: string;
     catalogue: SearchCatalogue | null;
     place: string | null;
     onRun: (text: string) => void;
@@ -163,7 +171,7 @@ const OutOfScope = ({
                     away={{ label: 'See what data DFO holds', run: onShowCatalogue }}
                 />
             </div>
-            <AnswerExamples examples={examples} onRun={onRun} />
+            <AnswerExamples label={tryLabel} examples={examples} onRun={onRun} />
         </>
     );
 };
@@ -221,6 +229,7 @@ const RequiresAnalysis = ({
 const SearchAnswer = ({
     answer,
     catalogue,
+    tryLabel,
     onRun,
     onStartNew,
     onShowCatalogue,
@@ -229,6 +238,8 @@ const SearchAnswer = ({
 }: {
     answer: PartlessAnswer;
     catalogue: SearchCatalogue | null;
+    // The label of the landing's suggestions, before the examples.
+    tryLabel: string;
     // Runs an example sentence as a fresh search.
     onRun: (text: string) => void;
     // Returns to the landing with an empty, focused prompt.
@@ -246,6 +257,7 @@ const SearchAnswer = ({
     if (answer.kind === 'catalogue') {
         return (
             <StartingPoint
+                tryLabel={tryLabel}
                 catalogue={catalogue}
                 place={place}
                 onRun={onRun}
@@ -267,6 +279,7 @@ const SearchAnswer = ({
 
     return (
         <OutOfScope
+            tryLabel={tryLabel}
             catalogue={catalogue}
             place={place?.ref ?? null}
             onRun={onRun}

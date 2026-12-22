@@ -12,22 +12,27 @@ import SectionHeading from '@/components/molecules/SectionHeading/SectionHeading
 import StatTiles from '@/components/molecules/StatTiles/StatTiles';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
-import {
-    catalogueChips,
-    catalogueTiles,
-    roundedCount,
-    type SearchCatalogue,
-} from '@/lib/search/catalogue';
+import type { DataPageCopy } from '@/lib/cms/content';
+import { catalogueTiles, roundedCount, type SearchCatalogue } from '@/lib/search/catalogue';
 import { handoffHref } from '@/lib/search/searchEvents';
 
 // `catalogue` is the search catalogue the homepage loaded on the server, or
-// null: its examples are the chips, its counts the tiles and the indicator
-// figure in the description.
-const DownloadDataset = ({ catalogue }: { catalogue: SearchCatalogue | null }) => {
+// null: its counts are the tiles and the indicator figure in the
+// description. The chips and the tiles' labels are the Data page's, from the
+// CMS.
+const DownloadDataset = ({
+    catalogue,
+    suggestions,
+    stats,
+}: {
+    catalogue: SearchCatalogue | null;
+    suggestions: DataPageCopy['suggestions'];
+    stats: DataPageCopy['stats'];
+}) => {
     const router = useRouter();
     const sectionRef = useReveal<HTMLElement>();
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const tiles = catalogueTiles(catalogue, 'publishers');
+    const tiles = catalogueTiles(catalogue, stats);
     const reducedMotion = usePrefersReducedMotion();
 
     // The net reads the motion preference itself when it starts (a still
@@ -75,7 +80,7 @@ const DownloadDataset = ({ catalogue }: { catalogue: SearchCatalogue | null }) =
             </div>
             <div className={styles.prompt}>
                 <DataPrompt
-                    suggestions={catalogueChips(catalogue)}
+                    suggestions={suggestions}
                     onSubmit={(query, via) => router.push(handoffHref(query, via))}
                 />
             </div>

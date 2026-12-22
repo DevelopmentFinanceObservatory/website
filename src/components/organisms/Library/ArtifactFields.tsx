@@ -133,7 +133,8 @@ const AddTopic = ({
 const HINTS: Record<EvergreenField, string> = {
     title: 'Heads the page, the Library list and link previews.',
     description: 'Shown under the title, in the Library list and in link previews.',
-    contentTitle: 'Heads the text section below the artifact. Left empty, it reads “Key Findings”.',
+    contentTitle:
+        'Heads the text section below the artifact. Left empty, the page shows the findings heading set in the CMS.',
     content: 'The text section below the artifact, under the content title.',
 };
 

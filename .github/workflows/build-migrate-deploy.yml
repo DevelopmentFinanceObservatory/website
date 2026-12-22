@@ -5,10 +5,11 @@ name: Build, migrate and deploy
 # from that environment's vars and secrets, so the steps are identical in
 # both and only the environment differs.
 #
-# This workflow only swaps the image on a Cloud Run service and migration
-# Job that already exist. infra owns creating and configuring both. See
-# deploy/README.md for the division of responsibility and the vars and
-# secrets each environment needs.
+# The `deploy` job swaps the image on a Cloud Run service and migration Job
+# that already exist, and infra owns creating and configuring both. The
+# `studio` job then deploys the Sanity Studio to a Studio deployment that
+# already exists in Sanity. See deploy/README.md for the division of
+# responsibility and the vars and secrets each environment needs.
 #
 # The service moves to an image only after the migration Job has run to
 # completion on that same image. The job builds and pushes the SHA-tagged
@@ -35,7 +36,9 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # This check runs before authentication, so a missing var or secret
       # in the GitHub Environment fails here with a message naming what's
@@ -51,11 +54,13 @@ jobs:
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
           AR_REPO: ${{ vars.AR_REPO }}
+          SANITY_PROJECT_ID: ${{ vars.SANITY_PROJECT_ID }}
+          SANITY_DATASET: ${{ vars.SANITY_DATASET }}
           WIF_PROVIDER: ${{ secrets.WIF_PROVIDER }}
           WIF_SA: ${{ secrets.WIF_SA }}
         run: |
           missing=""
-          for v in SERVICE_WEBSITE MIGRATE_JOB_WEBSITE SHARE_MIGRATE_JOB_WEBSITE LIBRARY_SHARE_CHECK_JOB_WEBSITE REGION PROJECT_ID AR_REPO WIF_PROVIDER WIF_SA; do
+          for v in SERVICE_WEBSITE MIGRATE_JOB_WEBSITE SHARE_MIGRATE_JOB_WEBSITE LIBRARY_SHARE_CHECK_JOB_WEBSITE REGION PROJECT_ID AR_REPO SANITY_PROJECT_ID SANITY_DATASET WIF_PROVIDER WIF_SA; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then
@@ -64,17 +69,17 @@ jobs:
           fi
 
       - id: auth
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
           service_account: ${{ secrets.WIF_SA }}
           token_format: access_token
 
-      - uses: google-github-actions/setup-gcloud@v3
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ vars.REGION }}-docker.pkg.dev
           username: oauth2accesstoken
@@ -82,17 +87,35 @@ jobs:
 
       - name: Resolve image ref
         id: target
+        env:
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          AR_REPO: ${{ vars.AR_REPO }}
+          SHA: ${{ github.sha }}
         run: |
-          image="${{ vars.REGION }}-docker.pkg.dev/${{ vars.PROJECT_ID }}/${{ vars.AR_REPO }}/dfo-website:${{ github.sha }}"
+          image="$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/dfo-website:$SHA"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/build-push-action@v7
+      # Layers cache in the GitHub Actions cache under one scope, shared by
+      # dev and production deploys. mode=max keeps the builder stage's
+      # layers too, so a source-only change reuses the dependency install.
+      # The build snapshots the site's copy from the environment's Sanity
+      # dataset (scripts/cms-snapshot.ts) and fails when it cannot. The run's
+      # id and attempt make each run take its own snapshot, where a cached
+      # build layer would carry an earlier one.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build
         with:
           context: .
           file: deploy/Dockerfile
           push: true
           tags: ${{ steps.target.outputs.image }}
+          build-args: |
+            SANITY_PROJECT_ID=${{ vars.SANITY_PROJECT_ID }}
+            SANITY_DATASET=${{ vars.SANITY_DATASET }}
+            CMS_SNAPSHOT_RUN=${{ github.run_id }}-${{ github.run_attempt }}
+          cache-from: type=gha,scope=dfo-website
+          cache-to: type=gha,mode=max,scope=dfo-website
 
       # The Job and service updates below pin to the digest this push just
       # produced, not to the mutable `:${{ github.sha }}` tag, so the
@@ -109,8 +132,13 @@ jobs:
       # this back to the tag.
       - name: Resolve pinned image ref
         id: pinned
+        env:
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          AR_REPO: ${{ vars.AR_REPO }}
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          image="${{ vars.REGION }}-docker.pkg.dev/${{ vars.PROJECT_ID }}/${{ vars.AR_REPO }}/dfo-website@${{ steps.build.outputs.digest }}"
+          image="$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/dfo-website@$DIGEST"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
       # The migration Job's `command` override to `node dist/migrate.cjs`
@@ -121,18 +149,27 @@ jobs:
       # the Job's image in Terraform keeps this update from reading as
       # drift between deploys.
       - name: Point the migration job at the new image
+        env:
+          JOB: ${{ vars.MIGRATE_JOB_WEBSITE }}
+          IMAGE: ${{ steps.pinned.outputs.image }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: |
-          gcloud run jobs update "${{ vars.MIGRATE_JOB_WEBSITE }}" \
-            --image="${{ steps.pinned.outputs.image }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
+          gcloud run jobs update "$JOB" \
+            --image="$IMAGE" \
+            --region="$REGION" \
+            --project="$PROJECT_ID" \
             --quiet
 
       - name: Run the migration job
+        env:
+          JOB: ${{ vars.MIGRATE_JOB_WEBSITE }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: |
-          gcloud run jobs execute "${{ vars.MIGRATE_JOB_WEBSITE }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
+          gcloud run jobs execute "$JOB" \
+            --region="$REGION" \
+            --project="$PROJECT_ID" \
             --wait
 
       # Image-only update against the service infra already defined,
@@ -142,11 +179,16 @@ jobs:
       # once the migration job above has exited 0, so the service never
       # serves an image ahead of the schema it expects.
       - name: Point Cloud Run at the new image
+        env:
+          SERVICE: ${{ vars.SERVICE_WEBSITE }}
+          IMAGE: ${{ steps.pinned.outputs.image }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: |
-          gcloud run services update "${{ vars.SERVICE_WEBSITE }}" \
-            --image="${{ steps.pinned.outputs.image }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
+          gcloud run services update "$SERVICE" \
+            --image="$IMAGE" \
+            --region="$REGION" \
+            --project="$PROJECT_ID" \
             --quiet
 
       # The share migration Job (db/migrate-shares.ts, `node
@@ -155,11 +197,16 @@ jobs:
       # it; this step only points it at the new image, as for the migration
       # Job above. infra defines the Job, its identity and its settings.
       - name: Point the share migration job at the new image
+        env:
+          JOB: ${{ vars.SHARE_MIGRATE_JOB_WEBSITE }}
+          IMAGE: ${{ steps.pinned.outputs.image }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: |
-          gcloud run jobs update "${{ vars.SHARE_MIGRATE_JOB_WEBSITE }}" \
-            --image="${{ steps.pinned.outputs.image }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
+          gcloud run jobs update "$JOB" \
+            --image="$IMAGE" \
+            --region="$REGION" \
+            --project="$PROJECT_ID" \
             --quiet
 
       # The event export Job (db/export-events.ts, `node
@@ -169,11 +216,16 @@ jobs:
       # EXPORT_JOB_WEBSITE only there, so dev skips this step.
       - name: Point the event export job at the new image
         if: vars.EXPORT_JOB_WEBSITE != ''
+        env:
+          JOB: ${{ vars.EXPORT_JOB_WEBSITE }}
+          IMAGE: ${{ steps.pinned.outputs.image }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: |
-          gcloud run jobs update "${{ vars.EXPORT_JOB_WEBSITE }}" \
-            --image="${{ steps.pinned.outputs.image }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
+          gcloud run jobs update "$JOB" \
+            --image="$IMAGE" \
+            --region="$REGION" \
+            --project="$PROJECT_ID" \
             --quiet
 
       # The Library share check Job (db/check-library-shares.ts, `node
@@ -184,6 +236,9 @@ jobs:
       # the Job on an older image, so the step fails on one.
       - name: Point the Library share check job at the new image
         env:
+          IMAGE: ${{ steps.pinned.outputs.image }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
           JOB: ${{ vars.LIBRARY_SHARE_CHECK_JOB_WEBSITE }}
         run: |
           if [ -z "$JOB" ]; then
@@ -191,7 +246,67 @@ jobs:
             exit 1
           fi
           gcloud run jobs update "$JOB" \
-            --image="${{ steps.pinned.outputs.image }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
+            --image="$IMAGE" \
+            --region="$REGION" \
+            --project="$PROJECT_ID" \
             --quiet
+
+  # The Sanity Studio of the environment's dataset (cms/), deployed once the
+  # service runs the new image, so editors publish against the schema the
+  # site reads. It updates the deployment SANITY_STUDIO_APP_ID names, which an
+  # Administrator's first deploy made. A job of its own, so the Studio's
+  # dependencies run without the deployer's Google credentials and a missing
+  # Studio setting stops no site deploy. In production the release reviewers
+  # approve or reject it as well, since deploy-prod.yml queues the next
+  # release behind a run that waits.
+  studio:
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: cms
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the environment is configured
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          SANITY_PROJECT_ID: ${{ vars.SANITY_PROJECT_ID }}
+          SANITY_DATASET: ${{ vars.SANITY_DATASET }}
+          SANITY_STUDIO_APP_ID: ${{ vars.SANITY_STUDIO_APP_ID }}
+          SANITY_AUTH_TOKEN: ${{ secrets.SANITY_AUTH_TOKEN }}
+        run: |
+          missing=""
+          for v in SANITY_PROJECT_ID SANITY_DATASET SANITY_STUDIO_APP_ID SANITY_AUTH_TOKEN; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::The '$ENVIRONMENT' GitHub Environment is missing:$missing -- see deploy/README.md for who provides each."
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # No dependency cache in a deploy, where a poisoned cache would ship.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Deploy the Sanity Studio
+        env:
+          SANITY_STUDIO_PROJECT_ID: ${{ vars.SANITY_PROJECT_ID }}
+          SANITY_STUDIO_DATASET: ${{ vars.SANITY_DATASET }}
+          SANITY_STUDIO_APP_ID: ${{ vars.SANITY_STUDIO_APP_ID }}
+          # The site the Presentation tool shows. Unset, the Studio has none.
+          SANITY_STUDIO_PREVIEW_URL: ${{ vars.SANITY_STUDIO_PREVIEW_URL }}
+          SANITY_AUTH_TOKEN: ${{ secrets.SANITY_AUTH_TOKEN }}
+        run: pnpm exec sanity deploy --yes

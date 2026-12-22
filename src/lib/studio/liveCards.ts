@@ -574,7 +574,17 @@ export const refreshLiveCards = async (
  * summary's `unit` takes, so it passes through as dfo-apis gave it.
  */
 export const factsOf = (
-    { component_id, revision, payload, fact_summary: facts }: LiveCard,
+    {
+        component_id,
+        revision,
+        payload,
+        fact_summary: facts,
+        period_mode,
+        period_start,
+        period_end,
+        latest_periods,
+        period_grain,
+    }: LiveCard,
     description: Description | undefined,
 ): FactSummary => {
     // A described card names its sources in its description; its
@@ -596,6 +606,10 @@ export const factsOf = (
             indicator_count: indicators.size,
         },
         window: facts.window,
+        ...(period_mode !== undefined && { period_mode }),
+        ...(period_start !== undefined && period_end !== undefined && { period_start, period_end }),
+        ...(latest_periods !== undefined && { latest_periods }),
+        ...(period_grain !== undefined && { period_grain }),
         unit: facts.unit,
     };
 };
@@ -702,12 +716,16 @@ export const liveCardValuesOf = (
 
 /** The caveat kinds a described card shows on its face: a figure a reader
  *  may misread needs its caveat beside it. */
-const FACE_CAVEAT_KINDS: ReadonlySet<string> = new Set(['coverage_gap', 'reporters_summed']);
+const FACE_CAVEAT_KINDS: ReadonlySet<string> = new Set([
+    'coverage_gap',
+    'reporters_summed',
+    'reporters_combined',
+]);
 
 /** The caveats a card states on its face, one sentence each, wherever the
  *  card is shown: the owner's Studio, a snapshot, an embed, or a live share.
  *  A described card reads the sentences of its coverage gaps and of figures
- *  that sum several reporting organisations, and its other caveats stay in
+ *  that sum or combine several reporting organisations, and its other caveats stay in
  *  More Info. A legacy card reads the coverage gaps its provenance warned of.
  *  A served partial or projected period's label (`heldLabels`) comes first,
  *  ahead of any caveat folded into "+N more". */

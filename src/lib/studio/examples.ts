@@ -1,24 +1,6 @@
-import type { PromptSource } from './wire.ts';
+import { LIMITS } from '../cms/content.ts';
 
-/**
- * Example prompts under the Studio landing's prompt box. Each one drew its
- * first card in under 50 seconds in production or on the dev agent, with no
- * error. A visit shows EXAMPLES_SHOWN of them, drawn by the page on the
- * server so the HTML and the hydrated page agree.
- */
-export const EXAMPLE_PROMPTS = [
-    'Compare per capita health spending in Kenya, Niger, and Liberia',
-    'What does G7 aid data for the latest year look like?',
-    'Compare under-5 mortality rates in Sierra Leone and Nigeria',
-    'How much does the DRC spend to service its debt each year since 2008?',
-    "Show me Zimbabwe's debt composition held in different currencies",
-    'Compare remittances to Nigeria, Ethiopia and South Africa since 2015',
-    // Broad enough to draw a research plan first.
-    'Give me a comprehensive overview of health spending in Kenya',
-    'What share of the ODA Kenya receives goes to health?',
-    'Which donor gave Kenya the most ODA in each year from 2018 to 2022?',
-    "Show Kenya's and Nigeria's external debt as a share of GDP over time",
-] as const;
+import type { PromptSource } from './wire.ts';
 
 /** The question the Studio landing's data-availability button sends as the
  *  first turn. It is specific enough that the agent answers it outright
@@ -26,13 +8,16 @@ export const EXAMPLE_PROMPTS = [
 export const DATA_AVAILABILITY_PROMPT =
     'What data is available in DFO? Give me an overview of the datasets, publishers, countries and years covered, so I can ask about what interests me.';
 
-export const EXAMPLES_SHOWN = 3;
+/** How many example prompts a visit to the Studio landing shows, drawn by
+ *  the page on the server from the CMS's pool (`studioPage.prompts`), so the
+ *  HTML and the hydrated page agree. */
+export const EXAMPLES_SHOWN = LIMITS.promptsShown;
 
 /** `count` distinct prompts from `pool`, in random order (a partial
  *  Fisher–Yates shuffle). `random` returns a number in [0, 1). */
 export const pickExamples = (
-    pool: readonly string[] = EXAMPLE_PROMPTS,
-    count = EXAMPLES_SHOWN,
+    pool: readonly string[],
+    count: number = EXAMPLES_SHOWN,
     random: () => number = Math.random,
 ): string[] => {
     const deck = [...pool];

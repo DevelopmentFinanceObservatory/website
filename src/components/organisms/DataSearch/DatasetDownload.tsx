@@ -29,7 +29,9 @@ export type DownloadSheetState = Pick<
     | 'progress'
     | 'error'
     | 'download'
->;
+> &
+    // Studio's card download pins nothing, so it supplies no note.
+    Partial<Pick<DatasetDownloadState, 'pinNote'>>;
 
 /**
  * The download sheet: the Download button, which repeats the viewer's last
@@ -140,6 +142,10 @@ const DatasetDownload = ({
                 />
             </div>
             <DownloadOptions state={state} downloadLabel={label} />
+
+            {state.pinNote && !state.error && (
+                <p className={styles.downloadNote}>{state.pinNote}</p>
+            )}
 
             {state.error && (
                 <p className={styles.downloadError} role="alert">

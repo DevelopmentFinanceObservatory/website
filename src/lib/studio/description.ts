@@ -156,7 +156,7 @@ export type ServedStep = {
 /** A fact about the data, naming what it applies to, with the composer's
  *  sentence for it. The panel shows every caveat by its `text`, whatever
  *  its kind; the card face reads the kind to keep the coverage gaps and
- *  summed reporters (`faceCaveatsOf`). */
+ *  summed or combined reporters (`faceCaveatsOf`). */
 export type Caveat = {
     kind: string;
     text: string;
