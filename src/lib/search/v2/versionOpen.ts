@@ -327,7 +327,7 @@ const openTarget = async (
         if (code === 'version_replaced') {
             const successor = nextVersion((error as DatasetsRequestError).problem);
 
-            if (!successor) return { target, facts: null, failure: UNREAD };
+            if (!successor) return { target, facts: null, failure: null };
 
             try {
                 const opened = await openVersion({ ...target, ...successor }, options);
@@ -336,11 +336,9 @@ const openTarget = async (
             } catch (failed) {
                 options.signal?.throwIfAborted();
 
-                return {
-                    target,
-                    facts: null,
-                    failure: problemCode(failed) === 'version_withdrawn' ? null : UNREAD,
-                };
+                const gone = failed instanceof DatasetsRequestError && failed.status === 410;
+
+                return { target, facts: null, failure: gone ? null : UNREAD };
             }
         }
 
@@ -358,7 +356,8 @@ const openTarget = async (
 /** Opens each of a link's targets (openVersion), in order. One that does not
  *  open keeps its place with no facts, so the others still show. One whose
  *  version was replaced opens at the successor its `410 version_replaced`
- *  names. */
+ *  names, and reads as withdrawn when it names none, as it does once the
+ *  successor was itself replaced, or when the successor answers 410. */
 export const openVersions = (
     targets: readonly VersionTarget[],
     options: OpenVersionOptions = {},

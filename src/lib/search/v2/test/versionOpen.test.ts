@@ -239,6 +239,7 @@ test('a link opens its other parts beside one that does not open', async () => {
 for (const [name, successor, code, failure] of [
     ['opens at its successor', 200, null, undefined],
     ['reads as withdrawn when its successor was', 410, 'version_withdrawn', null],
+    ['reads as withdrawn when its successor was replaced since', 410, 'version_replaced', null],
     [
         'says its data could not be read when its successor could not for now',
         503,
@@ -273,6 +274,15 @@ for (const [name, successor, code, failure] of [
         assert.equal('failure' in opened ? opened.failure : undefined, failure);
     });
 }
+
+test('a replaced version of a link that names no successor reads as withdrawn', async () => {
+    const target = { partIndex: 0, dataset: SPEC, version: CV, question: 'aid' };
+    const { fetchImpl } = api(() => json(410, problemBody(410, 'version_replaced')));
+
+    assert.deepEqual(await openVersions([target], { base: '', fetchImpl }), [
+        { target, facts: null, failure: null },
+    ]);
+});
 
 test('a version offers each stored file at its route 11 link, with no column choice', () => {
     assert.deepEqual(versionDownloads({ files: files(SPEC, CV) }), [
