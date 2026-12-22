@@ -20,7 +20,13 @@ import styles from '../cards/ChartCard.module.scss';
 import { readSketch, type SketchEdge } from '../sketch';
 
 import { formatAxis } from '@/lib/chat/widgets';
-import { GUTTER_SHARE, LABEL_LINE_HEIGHT, labelFontSize, wrapLabel } from '@/lib/studio/chartFit';
+import {
+    GUTTER_SHARE,
+    LABEL_LINE_HEIGHT,
+    LABEL_LINES,
+    labelFontSize,
+    wrapLabel,
+} from '@/lib/studio/chartFit';
 import { largestFirst, nearestPoint, separatingAxis } from '@/lib/studio/chartHover';
 import { fullHeightAxis, heldResize } from '@/lib/studio/chartLayout';
 import {
@@ -115,8 +121,8 @@ ChartJS.register(layoutReport, heldResize);
 
 // What a ranking's plot needs besides its rows, read off a finished layout
 // at `width`. The band is the same whatever height the plot has
-// (fullHeightAxis). `wrapped` is whether any category name runs to two lines.
-export type RowsLayout = { width: number; band: number; wrapped: boolean };
+// (fullHeightAxis). `lines` is the most lines any category name needs.
+export type RowsLayout = { width: number; band: number; lines: number };
 
 // The bars' checkered weave — the same pattern the SCSS mixin paints on the
 // legend swatches, tiled from 3px squares of the series pair (scaled with
@@ -390,10 +396,14 @@ const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip
     const rect = chart.canvas.getBoundingClientRect();
     const pointX = rect.left + near.element.x;
     const pointY = rect.top + near.element.y;
-    const tipW = tip.offsetWidth;
-    const tipH = tip.offsetHeight;
     const gap = 12;
     const edge = 8;
+
+    tip.classList.remove(styles.chartTipWide!);
+    tip.classList.toggle(styles.chartTipWide!, tip.offsetHeight > window.innerHeight - 2 * edge);
+
+    const tipW = tip.offsetWidth;
+    const tipH = tip.offsetHeight;
     let x = pointX + gap;
     let y = pointY - gap - tipH;
 
@@ -541,7 +551,7 @@ ChartJS.register(landing);
 // unit named in the axis title and beside each tooltip value.
 //
 // `rows` marks a ranking (see plotShape in lib/studio/chartFit). Every bar is
-// named, a long name wraps to a second line, and `onLayout` hears what the
+// named, a long name wraps to the lines it needs, and `onLayout` hears what the
 // plot needs beside its rows after each layout. `spark` draws a sparkline, the
 // bare line with no axes, grid or ticks, and the hover dot and the tooltip as
 // on any line.
@@ -588,20 +598,23 @@ export const buildChartOptions = (
     const categoryPadding = 3 * scale;
 
     // A ranking's name set in the gutter: wrapped by what fits a share of
-    // the plot's width in the label type.
-    const gutterLabel = (chart: ChartJS, label: string): string | string[] => {
+    // the plot's width in the label type, over `lines` at most.
+    const gutterLabel = (chart: ChartJS, label: string, lines?: number): string | string[] => {
         const { ctx } = chart;
         const budget = chart.width * GUTTER_SHARE;
 
         ctx.save();
         ctx.font = `${labelFont.weight} ${labelFont.size}px ${labelFont.family}`;
 
-        const wrapped = wrapLabel(label, (text) => ctx.measureText(text).width <= budget);
+        const wrapped = wrapLabel(label, (text) => ctx.measureText(text).width <= budget, lines);
 
         ctx.restore();
 
         return wrapped;
     };
+
+    const linesOf = (chart: ChartJS, label: unknown): number =>
+        [gutterLabel(chart, String(label ?? ''))].flat().length;
 
     // The inset Chart.js leaves above a ranking's rows: half the last
     // category's label plus the category tick padding, as `_calculatePadding`
@@ -609,8 +622,7 @@ export const buildChartOptions = (
     // name and the tick options below, because the figure Chart.js holds
     // follows the last label auto-skip kept, and so the plot's height.
     const rowsInset = (chart: ChartJS): number => {
-        const last = gutterLabel(chart, String(chart.data.labels?.at(-1) ?? ''));
-        const lines = Array.isArray(last) ? last.length : 1;
+        const lines = linesOf(chart, chart.data.labels?.at(-1));
 
         return (lines * labelFont.size * LABEL_LINE_HEIGHT) / 2 + categoryPadding;
     };
@@ -627,9 +639,7 @@ export const buildChartOptions = (
         onLayout({
             width: chart.width,
             band: axis.height + rowsInset(chart),
-            wrapped: (chart.data.labels ?? []).some((label) =>
-                Array.isArray(gutterLabel(chart, String(label))),
-            ),
+            lines: Math.max(1, ...(chart.data.labels ?? []).map((label) => linesOf(chart, label))),
         });
     };
 
@@ -652,14 +662,24 @@ export const buildChartOptions = (
                 // once they don't (short year runs never rotate).
                 maxRotation: 45,
                 autoSkip,
-                // Two lines of a ranking's name fill the row's pitch, so
-                // any padding there would skip names a full pitch holds.
+                // A ranking's name can fill the row's pitch, so any padding
+                // there would skip names a full pitch holds.
                 autoSkipPadding: rows ? 0 : 6 * scale,
                 padding: categoryPadding,
                 callback(this: Scale, value: number | string): string | string[] {
                     const label = this.getLabelForValue(Number(value));
 
-                    return rows ? gutterLabel(this.chart, label) : elideLabel(label);
+                    if (!rows) {
+                        return elideLabel(label);
+                    }
+
+                    // The lines a row has room for. In a plot too short for
+                    // every line (a card at its height limit, a fixed frame)
+                    // a taller label would make auto-skip drop names.
+                    const pitch = this.height / (this.chart.data.labels?.length || 1);
+                    const room = Math.floor(pitch / (labelFont.size * LABEL_LINE_HEIGHT));
+
+                    return gutterLabel(this.chart, label, Math.max(LABEL_LINES, room));
                 },
             },
         },
@@ -729,8 +749,8 @@ export const buildChartOptions = (
             landing: { kind: landsOn },
             seriesFocus: { onFocus },
             // The house popup as HTML (Chart.js's external tooltip) gives full
-            // control of type and wrapping. The series name wraps to two
-            // lines and the value is bold (see .chartTip in the SCSS).
+            // control of type and wrapping. The series name wraps whole
+            // and the value is bold (see .chartTip in the SCSS).
             tooltip: {
                 enabled: false,
                 external: htmlTooltip,

@@ -17,7 +17,13 @@
 
 import type { CardData, TableWidget } from '../chat/widgets.ts';
 import { footPx } from './footFit.ts';
-import { tableView, type TableUnit, type TableView } from './tableView.ts';
+import {
+    repeatedNames,
+    type TableCell,
+    tableView,
+    type TableUnit,
+    type TableView,
+} from './tableView.ts';
 import { textWidth, wrappedLines } from './textFit.ts';
 
 /** The design cell in px. */
@@ -40,8 +46,8 @@ export const TABLE_ROWS_FLOOR = 3;
  *  sort arrow together. */
 export const HEADER_LABEL_MAX = 84;
 
-/** The widest a body row's label runs in the held first column, in px,
- *  before it ends in an ellipsis. It is 56% of the narrowest table card's table
+/** The widest a body row's label runs in the held first column or the names
+ *  column, in px, before it wraps. It is 56% of the narrowest table card's table
  *  (SPAN_MIN.table.w, 286 px inside the card), so the value columns keep
  *  the rest of every card. */
 export const ROW_LABEL_MAX = 160;
@@ -121,9 +127,38 @@ const headerBox = (label: string): { width: number; lines: number } => {
     };
 };
 
+// Whether a column's cells wrap at ROW_LABEL_MAX: the row labels and the
+// names.
+const wraps = (index: number, namesColumn: number | undefined): boolean =>
+    index === 0 || index === namesColumn;
+
+/** A body row's height in px, padding and rule included, in a table
+ *  `frameWidth` px wide. `scale` is the root font size over 16 px, which the
+ *  row's type and padding follow, and is 1 at the design cell. The labels wrap
+ *  at ROW_LABEL_MAX, or 40% of a narrow table. A first-column name hidden as a
+ *  repeat (`repeated`) takes no line. */
+export const rowPx = (
+    row: TableCell[],
+    {
+        namesColumn,
+        frameWidth,
+        scale = 1,
+        repeated = false,
+    }: { namesColumn?: number; frameWidth: number; scale?: number; repeated?: boolean },
+): number => {
+    const labelMax = Math.min(ROW_LABEL_MAX, (0.4 * frameWidth) / scale);
+    const lines = row.map(({ text }, index) =>
+        wraps(index, namesColumn) && !(index === 0 && repeated)
+            ? wrappedLines(text, labelMax, index === 0 ? 400 : 700, TABLE_TYPE, 'anywhere')
+            : 1,
+    );
+
+    return (2 * ROW_PAD_Y + Math.max(1, ...lines) * TABLE_LINE) * scale + ROW_RULE;
+};
+
 // The table's natural width in px: each column as wide as its widest cell
-// (body cells bold but the first, on one line) or its header label. The
-// first column's body labels stop at ROW_LABEL_MAX.
+// (body cells bold but the first, on one line) or its header label. Row labels
+// and names stop at ROW_LABEL_MAX.
 const measuredWidthPx = (view: TableView): number =>
     view.columns.reduce((sum, label, index) => {
         const widest = Math.max(
@@ -132,7 +167,7 @@ const measuredWidthPx = (view: TableView): number =>
                 textWidth(row[index]?.text ?? '', index === 0 ? 400 : 700, TABLE_TYPE),
             ),
         );
-        const body = index === 0 ? Math.min(widest, ROW_LABEL_MAX) : widest;
+        const body = wraps(index, view.namesColumn) ? Math.min(widest, ROW_LABEL_MAX) : widest;
 
         return sum + Math.max(body, headerBox(label).width) + 2 * CELL_PAD_X;
     }, 0);
@@ -400,7 +435,8 @@ export const shownFit = (
 /**
  * The card's height in whole cells at `widthCells` wide, before anything is
  * measured: the head with its wrapped title, the caption, the header (its
- * tallest wrapped label), the body rows shown (`rowsShown` of `shown`), the
+ * tallest wrapped label), the body rows shown (`rowsShown` of `shown`, each
+ * as tall as its wrapped row label), the
  * control under the table (`showControl`), a sideways scrollbar when the
  * table is wider than the card, the foot, and the card's gaps, padding and
  * border, rounded up. The layout clamps it. `display` defaults
@@ -429,8 +465,22 @@ export const tableRows = ({
 
     const headerLines = Math.max(1, ...view.columns.map((label) => headerBox(label).lines));
     const count = rowsShown(view.rows.length, shown);
+    const shownRows = view.rows.slice(0, count);
+    const repeated = repeatedNames(
+        view,
+        shownRows.map((_, at) => at),
+    );
     const body = count
-        ? count * (2 * ROW_PAD_Y + TABLE_LINE + ROW_RULE) + FIRST_ROW_EXTRA - ROW_RULE
+        ? shownRows.reduce(
+              (sum, row, at) =>
+                  sum +
+                  rowPx(row, {
+                      namesColumn: view.namesColumn,
+                      frameWidth: inner,
+                      repeated: repeated[at],
+                  }),
+              FIRST_ROW_EXTRA - ROW_RULE,
+          )
         : 0;
     const table =
         2 * HEADER_PAD_Y +
