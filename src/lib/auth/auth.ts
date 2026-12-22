@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from 'drizzle-orm';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
@@ -10,6 +11,7 @@ import { CLIENT_IP_HEADER } from '@/lib/auth/clientIp';
 import { TOKEN_PATHS } from '@/lib/auth/closedPaths';
 import { takeCodeAllowance } from '@/lib/auth/codeLimit';
 import { emailSignInConfig } from '@/lib/auth/emailSignIn';
+import { ComponentAccountError } from '@/lib/auth/componentAccounts';
 import { settleGuestMoves } from '@/lib/auth/guestMoves';
 import { SharesError } from '@/lib/chat/apisShares';
 import { takeDownSharesOf } from '@/lib/chat/shareStore';
@@ -38,6 +40,27 @@ export const providersEnabled: Provider[] = [
     ...(github ? (['github'] as const) : []),
     ...(microsoft ? (['microsoft'] as const) : []),
 ];
+
+// What the log says of a deletion that stopped. The message of a failed query
+// holds its parameters, so only the database's error code is kept.
+const deletionFailure = (error: unknown): { cause: string; status?: number; code?: string } => {
+    if (error instanceof SharesError) return { cause: error.code };
+
+    if (error instanceof ComponentAccountError) {
+        return { cause: error.name, status: error.status, code: error.code };
+    }
+
+    if (error instanceof DrizzleQueryError) {
+        const { cause } = error;
+
+        return {
+            cause: 'DrizzleQueryError',
+            code: cause && 'code' in cause ? String(cause.code) : undefined,
+        };
+    }
+
+    return { cause: String(error) };
+};
 
 const emailConfig = emailSignInConfig(process.env);
 
@@ -130,7 +153,7 @@ export const auth = betterAuth({
                     await takeDownSharesOf(request?.headers ?? new Headers(), doomed.id);
                 } catch (error) {
                     console.error('auth: account deletion stopped, shares not removed', {
-                        cause: error instanceof SharesError ? error.code : String(error),
+                        ...deletionFailure(error),
                     });
 
                     throw new APIError('SERVICE_UNAVAILABLE', {
