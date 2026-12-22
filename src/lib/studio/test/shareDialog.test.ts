@@ -18,6 +18,7 @@ import {
     type ShareLink,
     shareLinkKey,
     shareModeFor,
+    sharesOwnWords,
     type ShareMint,
     snapshotShare,
     withdrawalText,
@@ -249,6 +250,47 @@ test('a share holds the data cards its kind keeps, under the titles their owner 
         { id: 'cmp_b', title: 'Owner title B' },
     ]);
     assert.deepEqual(sharedDataCards(saved, 'card', 'text', titleOf), []);
+});
+
+test('a share holds its owner’s words when a data card in it has their title or note', () => {
+    const chart = (id: string) => ({ kind: 'chart', id, turn: 1, title: 'Made title' });
+    const saved = (words: Pick<SavedConversation, 'titles' | 'notes'>) =>
+        ({
+            id: 'c1',
+            sessionId: 's1',
+            title: 'Renamed chat',
+            updatedAt: 1,
+            messages: [],
+            widgets: [chart('cmp_a'), chart('cmp_b'), chart('cmp_off')],
+            turnCount: 1,
+            pinnedIds: [],
+            removedIds: ['cmp_off'],
+            layout: {},
+            textCards: [{ kind: 'text', id: 'text', title: 'Text', body: 'Words' }],
+            ...words,
+        }) as unknown as SavedConversation;
+
+    // [the words, then whether the canvas, card a, card b and the chat hold them]
+    for (const [words, ...held] of [
+        [{}, false, false, false, false],
+        [{ titles: { cmp_a: 'Aid fell by 20%' } }, true, true, false, true],
+        [{ notes: { cmp_b: 'Down a fifth' } }, true, false, true, true],
+        // A card off the canvas is still part of the chat.
+        [{ titles: { cmp_off: 'Aid fell by 20%' } }, false, false, false, true],
+        // A card the chat no longer holds, and a text card.
+        [{ titles: { cmp_old: 'Old' }, notes: { text: 'Note' } }, false, false, false, false],
+    ] as const) {
+        assert.deepEqual(
+            [
+                sharesOwnWords(saved(words), 'canvas', undefined),
+                sharesOwnWords(saved(words), 'card', 'cmp_a'),
+                sharesOwnWords(saved(words), 'card', 'cmp_b'),
+                sharesOwnWords(saved(words), 'conversation', undefined),
+            ],
+            held,
+            JSON.stringify(words),
+        );
+    }
 });
 
 test('a link is ready as soon as the share exists, in the mode it was made in', async () => {

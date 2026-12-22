@@ -27,6 +27,7 @@ import {
 import { blankText, evergreenOutcome, isComplete, type Refusals } from '@/lib/library/fields';
 import { LIMITS, publishKeySlot, readArtifactText, readSlug, slugOf } from '@/lib/library/publish';
 import { isLiveDataCard } from '@/lib/studio/liveCards';
+import { OWN_WORDS_TEXT, sharesOwnWords } from '@/lib/studio/shareDialog';
 
 /**
  * The Share dialog's Publish tab, which admins alone are shown: it puts the
@@ -83,9 +84,20 @@ type PublishPanelProps = {
     // The conversation as it is saved, which the publish sends, or null when
     // there is none to send.
     snapshot: () => SavedConversation | null;
+    // The conversation as the dialog last read it, and a call to read it again.
+    saved: SavedConversation | null;
+    readSaved: () => void;
 };
 
-const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanelProps) => {
+const PublishPanel = ({
+    scope,
+    title,
+    widgets,
+    titleOf,
+    snapshot,
+    saved,
+    readSaved,
+}: PublishPanelProps) => {
     const cards = widgets.filter((widget) => widget.kind !== 'text');
     const publishable = widgets.filter(isPublishable);
     const options =
@@ -127,6 +139,11 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
     const canLive = subjects.some(isLiveDataCard);
     const typedSlug = slug !== null && slug.trim() !== '' ? slug : null;
     const shownSlug = slug ?? (text.title.trim() ? slugOf(text.title) : '');
+    const ownWords =
+        saved !== null &&
+        (picked === CANVAS
+            ? sharesOwnWords(saved, 'canvas', undefined)
+            : sharesOwnWords(saved, 'card', picked));
     const mode: ShareMode = canLive && live ? 'live' : 'snapshot';
 
     const publish = async (event: React.FormEvent) => {
@@ -316,6 +333,7 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
                                 const next = event.target.value;
 
                                 setPicked(next);
+                                readSaved();
                                 // The URL follows the new artifact's title.
                                 setSlug(null);
                                 setSlugError(null);
@@ -369,6 +387,11 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
                     </div>
                 </div>
             </ArtifactFields>
+            {ownWords && (
+                <p id={`${ids}-own-words`} className={styles.addressNote}>
+                    {OWN_WORDS_TEXT}
+                </p>
+            )}
             {error && (
                 <p className={styles.error} role="alert">
                     {error}
@@ -379,6 +402,7 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
                 full
                 icon="arrow"
                 type="submit"
+                aria-describedby={ownWords ? `${ids}-own-words` : undefined}
                 disabled={busy || !isComplete(text)}
             >
                 {busy ? 'Publishing…' : 'Publish to Library'}

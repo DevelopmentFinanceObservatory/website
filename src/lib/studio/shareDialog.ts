@@ -201,6 +201,23 @@ export const sharedDataCards = (
         title: saved.titles?.[widget.id] ?? titleOf(widget),
     }));
 
+/** What the dialog says when `sharesOwnWords`. */
+export const OWN_WORDS_TEXT =
+    'Your titles and notes are shared as you wrote them and do not change with the data. Check them before you share.';
+
+/** Whether a share of `kind` holds a data card whose title or note its owner
+ *  wrote. The words of a card the share leaves out do not count, and neither
+ *  does a text card. */
+export const sharesOwnWords = (
+    saved: SavedConversation,
+    kind: StudioShareKind,
+    cardId: string | undefined,
+): boolean => {
+    const { widgets, titles, notes } = pruneForShare(saved, kind, cardId);
+
+    return widgets.some(({ id, kind }) => kind !== 'text' && Boolean(titles?.[id] || notes?.[id]));
+};
+
 const withdrawalOf = (refusal: ShareRefusal, cards: SharedCard[]): Withdrawal | null => {
     switch (refusal.code) {
         case 'live_cards_blocked':

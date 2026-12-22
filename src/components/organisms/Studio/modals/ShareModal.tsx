@@ -34,10 +34,12 @@ import { embedFallbackPath, embedPageFallback, embedSnippet } from '@/lib/studio
 import {
     canvasLinkText,
     openShareLink,
+    OWN_WORDS_TEXT,
     type ShareLink,
     type ShareLinkDeps,
     shareLinkKey,
     shareModeFor,
+    sharesOwnWords,
     snapshotShare,
     withdrawalText,
 } from '@/lib/studio/shareDialog';
@@ -95,13 +97,13 @@ type ShareModalProps = {
     // Signed out: the site keeps no write token for the links, so the dialog
     // says they are permanent and offers no switch to a snapshot.
     guest: boolean;
-    // What an admin can publish to the Library: the cards on the sheet, each
-    // one's title, and the saved conversation a publish sends. Undefined for
-    // everyone else, who see no Publish tab.
+    // The conversation as it is saved, or null when there is none.
+    snapshot: () => SavedConversation | null;
+    // What an admin can publish to the Library: the cards on the sheet and
+    // each one's title. Undefined for everyone else, who see no Publish tab.
     publish?: {
         widgets: readonly Widget[];
         titleOf: (id: string) => string;
-        snapshot: () => SavedConversation | null;
     };
 };
 
@@ -245,6 +247,7 @@ const ShareModal = ({
     offerLive,
     createShare,
     guest,
+    snapshot,
     publish,
 }: ShareModalProps) => {
     const firstTab = scope.kind === 'whole' ? 'conversation' : (scope.tab ?? 'link');
@@ -255,6 +258,10 @@ const ShareModal = ({
     // survives a look at another tab.
     const [published, setPublished] = useState(false);
     const [mode, setMode] = useState<ShareMode>('live');
+    // The conversation, read for its owner's words on opening and again
+    // whenever a link can be made, since an answer can redraw a card meanwhile.
+    const [saved, setSaved] = useState(() => (open ? snapshot() : null));
+    const readSaved = () => setSaved(snapshot());
     // The links of this opening, by kind, card, and mode (`shareLinkKey`).
     // A key with no entry is being made.
     const [links, setLinks] = useState<Record<string, ShareLink>>({});
@@ -307,12 +314,14 @@ const ShareModal = ({
 
     // A link that failed is made again on "Try again" and on coming back to
     // its tab or mode.
-    const retryFailed = () =>
+    const retryFailed = () => {
+        readSaved();
         setLinks((prev) =>
             Object.fromEntries(
                 Object.entries(prev).filter(([, other]) => other.status !== 'failed'),
             ),
         );
+    };
 
     const switchTab = (next: string) => {
         setTab(next);
@@ -395,7 +404,9 @@ const ShareModal = ({
                             title={title}
                             widgets={publish.widgets}
                             titleOf={publish.titleOf}
-                            snapshot={publish.snapshot}
+                            snapshot={snapshot}
+                            saved={saved}
+                            readSaved={readSaved}
                         />
                     </div>
                 )}
@@ -455,6 +466,9 @@ const ShareModal = ({
                         </p>
                         {offerLive && kind === 'conversation' && (
                             <p className={styles.note}>{COPY.conversationOnly}</p>
+                        )}
+                        {saved && kind && sharesOwnWords(saved, kind, cardId) && (
+                            <p className={styles.note}>{OWN_WORDS_TEXT}</p>
                         )}
                         {guest && <p className={styles.note}>{COPY.guest}</p>}
                         {/* Always present where a link can be live, so a
