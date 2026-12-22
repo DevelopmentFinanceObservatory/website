@@ -19,7 +19,7 @@ import {
     type Load,
     loadWithin,
 } from '../bounded.ts';
-import { type LoadRequest, loadUpload } from '../load-upload.ts';
+import { type LoadRequest, loadUpload, withoutRows } from '../load-upload.ts';
 import { createTestDatabase } from './harness.ts';
 
 type JobState = { status: { state: string; errorResult?: { reason: string } } };
@@ -383,6 +383,23 @@ test(
             [
                 'an upload whose host is not found, after its file was read to its end',
                 { upload: failWith('ENOTFOUND'), states: [RUNNING] },
+                'kept',
+                (calls, ms) => {
+                    assert.deepEqual(calls, ['load']);
+                    assert.ok(ms < BOUNDS.timeoutMs);
+                },
+            ],
+            [
+                'an upload every address of the host refused, after its file was read to its end',
+                {
+                    upload: async () => {
+                        throw Object.assign(
+                            new AggregateError([new Error('connect ECONNREFUSED 127.0.0.1:1')]),
+                            { code: 'ECONNREFUSED' },
+                        );
+                    },
+                    states: [RUNNING],
+                },
                 'kept',
                 (calls, ms) => {
                     assert.deepEqual(calls, ['load']);
@@ -1184,4 +1201,22 @@ test('an export pool stops a statement on the server at its bound', async (t) =>
 
     // query_canceled comes from the server. The Job's own timer, 5 s later, carries no code.
     await assert.rejects(exportDb(pool).query('SELECT pg_sleep(1)'), { code: '57014' });
+});
+
+test("BigQuery's refusal keeps its status and reasons, and none of its words", () => {
+    const words = 'Error while reading data: ana@example.org';
+    const refused = Object.assign(new Error(words), {
+        code: 400,
+        errors: [
+            { reason: 'invalid', message: words },
+            { reason: 'invalid', message: words },
+            { reason: words },
+        ],
+    });
+    const error = withoutRows(refused) as Error & { code?: number };
+
+    assert.equal(error.message, 'BigQuery answered with HTTP 400, invalid');
+    assert.equal(error.code, 400);
+
+    assert.equal((withoutRows(error) as Error).message, error.message);
 });

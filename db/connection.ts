@@ -4,7 +4,9 @@ import {
     IpAddressTypes,
     type DriverOptions,
 } from '@google-cloud/cloud-sql-connector';
-import { Pool, type PoolConfig } from 'pg';
+import type { PoolConfig } from 'pg';
+
+import { Pool } from './client.ts';
 
 /**
  * The env var contract the migrate entrypoint and dfo-infra's Terraform
