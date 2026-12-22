@@ -152,6 +152,29 @@ export type VersionPathError = Error & {
     retryAfter?: string;
 };
 
+/** The longest wait, in seconds, "in a minute" is said for. */
+const A_MINUTE_S = 60;
+
+/** A message that already asks for a retry, as the API's "...failed; retry"
+ *  and pendingRefusal's do. */
+const ASKS_RETRY = /\b(retry|(try|ask|search) again)\b/i;
+
+/** What a refusal says: its own message as a sentence, then when to try
+ *  again, where asking again can succeed and the message does not say. A
+ *  longer wait than a minute is named only for the day's allowance, which
+ *  starts again at midnight UTC. */
+export const refusalSentence = (error: Error): string => {
+    const { retryable, code, problem } = error as Partial<VersionPathError>;
+    const said = /[.!?]$/.test(error.message) ? error.message : `${error.message}.`;
+
+    if (!retryable || ASKS_RETRY.test(said)) return said;
+    if ((problem?.retry_after ?? 0) <= A_MINUTE_S && code !== 'allowance_exhausted') {
+        return `${said} Try again in a minute.`;
+    }
+
+    return code === 'allowance_exhausted' ? `${said} Try again tomorrow.` : said;
+};
+
 const refusal = (answer: unknown, status: number): VersionPathError => {
     const body = namedWithdrawal(answer);
     const record = (body ?? {}) as { code?: unknown; detail?: unknown; title?: unknown };

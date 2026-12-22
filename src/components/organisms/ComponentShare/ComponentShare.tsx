@@ -140,12 +140,16 @@ const Card = ({
                 <ul className={styles.downloads}>
                     {csv && (
                         <li>
-                            <a href={csv}>Download data (CSV)</a>
+                            <a href={csv} download>
+                                Download data (CSV)
+                            </a>
                         </li>
                     )}
                     {bundle && (
                         <li>
-                            <a href={bundle}>Download version bundle</a>
+                            <a href={bundle} download>
+                                Download version bundle
+                            </a>
                         </li>
                     )}
                 </ul>

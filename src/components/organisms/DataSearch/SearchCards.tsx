@@ -16,12 +16,15 @@ import {
     statVarsUnreadable,
 } from '@/lib/search/view';
 import { knownPart, type ParsedPart, type Part, type PartSpec } from '@/lib/search/types';
+import { isUnchecked, UNCHECKED_TEXT } from '@/lib/search/withdrawn';
 
 // A card's meta line, its coverage then its origin (specOrigin beside the
 // spec's own sentence, shapeOrigin beside any other title). The line clamps
-// at two lines, so the full text goes in the title attribute.
+// at two lines, so the full text goes in the title attribute. A failed
+// withdrawal check is said once above the cards, so the card leaves it out.
 const CardMeta = ({ spec, origin }: { spec: PartSpec; origin: string | null }) => {
-    const meta = [coverageSummary(spec), origin].filter(Boolean).join(' · ');
+    const coverage = isUnchecked({ spec }) ? null : coverageSummary(spec);
+    const meta = [coverage, origin].filter(Boolean).join(' · ');
 
     return (
         <span className={styles.cardMeta} title={meta}>
@@ -187,6 +190,9 @@ const SearchCards = ({
         return (
             <div className={styles.cardsBlock}>
                 <p className={styles.cardsTitle}>Largest Subsets</p>
+                {nearest.some((spec) => isUnchecked({ spec })) && (
+                    <p className={styles.cardMeta}>{UNCHECKED_TEXT}</p>
+                )}
                 <div className={styles.cards}>
                     {nearest.map((spec, index) => {
                         const unreadable = statVarsUnreadable(spec);

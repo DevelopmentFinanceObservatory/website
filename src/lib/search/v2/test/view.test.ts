@@ -35,7 +35,7 @@ import { measureAlternatives, relatedMeasures } from '../../measureMenu.ts';
 import { normalizeResponse } from '../../searchClient.ts';
 import { partSourceRows } from '../../sources.ts';
 import { datasetRef } from '../../../test/contractBodies.ts';
-import type { Answer, AnswerRequest, Edit, Part, Refusal } from '../types.ts';
+import type { Answer, AnswerRequest, Edit, Part, Refusal, Warning } from '../types.ts';
 import {
     alsoAvailable,
     answerCallout,
@@ -161,6 +161,59 @@ test('a part with no alternatives builds empty surfaces', () => {
     assert.equal(noDataCallout(part), null);
     assert.equal(candidateCards(part), null);
     assert.equal(looseMatch(part), null);
+});
+
+test('a withdrawn reading is marked on its own card, and the part lists no line for it', () => {
+    const gone: Warning = {
+        code: 'observations_withdrawn',
+        severity: 'warn',
+        dataset: datasetRef('spec_gone'),
+    };
+    const part: Extract<Part, { status: 'candidates' }> = {
+        index: 0,
+        status: 'candidates',
+        candidates: [
+            { dataset: datasetRef('spec_gone'), warnings: [gone] },
+            { dataset: datasetRef('spec_kept') },
+        ],
+        candidates_total: 2,
+        warnings: [gone],
+    };
+
+    // The reading's own warning is enough: the part may repeat it or not.
+    for (const answer of [part, { ...part, warnings: undefined }]) {
+        assert.deepEqual(
+            candidateCards(answer)?.cards.map(({ label, withdrawn }) => [label, withdrawn]),
+            [
+                ['spec_gone', true],
+                ['spec_kept', false],
+            ],
+        );
+        assert.deepEqual(whyRows(answer), []);
+    }
+    // With no card marked, the part's own line stays.
+    assert.equal(whyRows({ ...part, candidates: [part.candidates[1]!] }).length, 1);
+
+    // One check covers every reading, so its failure is said once, wherever it stands.
+    const failed = (id: string): Warning => ({
+        code: 'withdrawal_check_failed',
+        severity: 'warn',
+        dataset: datasetRef(id),
+    });
+
+    const both = [failed('spec_gone'), failed('spec_kept')];
+    const unchecked = both.map((warning) => ({ dataset: warning.dataset!, warnings: [warning] }));
+
+    for (const answer of [
+        { ...part, warnings: both },
+        { ...part, warnings: both, candidates: unchecked },
+        { ...part, warnings: undefined, candidates: unchecked },
+    ]) {
+        assert.deepEqual(
+            whyRows(answer).map(({ code }) => code),
+            ['withdrawal_check_failed'],
+        );
+    }
 });
 
 test('scope options group by axis, and only an inactive option with an edit is offered', () => {

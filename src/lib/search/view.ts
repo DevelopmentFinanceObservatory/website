@@ -14,7 +14,13 @@ import { entityChoiceGroups } from './parsedEdit.ts';
 import type { EntityChoiceGroup } from './parsedEdit.ts';
 import { entityOptionDcid } from './pickerState.ts';
 import type { OptionLike } from './pickerState.ts';
-import { isWithdrawn, WITHDRAWN_TEXT } from './withdrawn.ts';
+import {
+    isUnchecked,
+    isWithdrawn,
+    UNCHECKED_TEXT,
+    WITHDRAWAL_CHECK_FAILED,
+    WITHDRAWN_TEXT,
+} from './withdrawn.ts';
 import type { ApiError, EntityOption } from './searchClient';
 import type {
     BreadthDim,
@@ -2360,6 +2366,7 @@ const OBSERVATIONS_OMISSION_TEXT: Record<
     observations_probe_failed: 'The preview fetch failed for this selection. Try again.',
     observations_nothing_to_probe: 'There is nothing for the preview to fetch in this selection.',
     observations_clients_unavailable: 'The preview service is temporarily unavailable. Try again.',
+    [WITHDRAWAL_CHECK_FAILED]: UNCHECKED_TEXT,
 };
 
 /** The preview's line for each withdrawn part, led by the part's name when
@@ -2760,10 +2767,13 @@ export const formatValue = (value: number | null): string =>
 export const formatCount = (value: number | null | undefined): string =>
     value == null ? '—' : new Intl.NumberFormat('en-US').format(value);
 
-// Best-available observation count: exact coverage carries observation_count,
-// breadth/bare coverage only carries dimensions (an 'observations' entry when
-// the engine could count them).
+// No count where the figures are left out over a withdrawal: a zero there
+// would read as data with no rows. Else the best available count: exact
+// coverage carries observation_count, breadth/bare coverage only carries
+// dimensions (an 'observations' entry when the engine could count them).
 export const observationCount = (spec: SpecReading): number | null => {
+    if (isWithdrawn({ spec }) || isUnchecked({ spec })) return null;
+
     const coverage = spec?.coverage;
     const direct =
         (coverage && 'observation_count' in coverage ? coverage.observation_count : null) ??
@@ -2776,9 +2786,13 @@ export const observationCount = (spec: SpecReading): number | null => {
     return coverageDimensions(spec).find((d) => d?.label === 'observations')?.count ?? null;
 };
 
-// Card meta line: observations when countable, otherwise the widest dimension
-// the engine reported ("36 donors"), otherwise a plain has-data note.
+// Card meta line: why the figures are left out over a withdrawal, else
+// observations when countable, otherwise the widest dimension the engine
+// reported ("36 donors"), otherwise a plain has-data note.
 export const coverageSummary = (spec: SpecReading): string => {
+    if (isWithdrawn({ spec })) return WITHDRAWN_TEXT;
+    if (isUnchecked({ spec })) return UNCHECKED_TEXT;
+
     const count = observationCount(spec);
 
     if (count != null) {

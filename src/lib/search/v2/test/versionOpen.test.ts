@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { downloadFailureMessage } from '../../downloadMessage.ts';
 import { readVersionShareRequest } from '../../versionShare.ts';
 import {
     datasetLinkHref,
@@ -19,6 +20,7 @@ import {
     shareTargets,
     sharedVersionParts,
     versionDownloads,
+    versionFailureText,
     versionShareBody,
     type OpenedShare,
 } from '../versionOpen.ts';
@@ -344,6 +346,36 @@ test("a part's download requests the latest version and opens the file the facts
     await assert.rejects(latestFileHref(SPEC, 'bundle', { base: '', fetchImpl }), {
         code: 'file_pending',
     });
+});
+
+test('a failed download says when to try again, once, and only where that can help', () => {
+    const retry = { retryable: true };
+    const after = (retry_after: number, code = 'service_unavailable') => ({
+        ...retry,
+        code,
+        problem: { retry_after },
+    });
+
+    for (const [message, fields, said] of [
+        ['The store failed.', retry, 'The store failed. Try again in a minute.'],
+        ['the limit is used', after(60), 'the limit is used. Try again in a minute.'],
+        ['the limit is used', after(61), 'the limit is used.'],
+        [
+            "today's builds are used",
+            after(40_000, 'allowance_exhausted'),
+            "today's builds are used. Try again tomorrow.",
+        ],
+        ['All used.', { ...retry, code: 'allowance_exhausted' }, 'All used. Try again tomorrow.'],
+        ['The store failed.', { retryable: false }, 'The store failed.'],
+        ['writing failed; retry', retry, 'writing failed; retry.'],
+        ['Not ready. Try again in 30 seconds.', retry, 'Not ready. Try again in 30 seconds.'],
+        ['Ask again once one has started.', retry, 'Ask again once one has started.'],
+    ] as const) {
+        const error = Object.assign(new Error(message), fields);
+
+        assert.equal(versionFailureText(error), said);
+        assert.equal(downloadFailureMessage(error), said);
+    }
 });
 
 test('the facts give the series rows and the preview table', () => {

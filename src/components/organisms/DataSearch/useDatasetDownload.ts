@@ -14,6 +14,7 @@ import {
     totalsNote,
     versionDownloaded,
 } from '@/lib/search/downloadOptions';
+import { downloadFile } from '@/lib/download';
 import type { OperationProgress } from '@/lib/search/operationPoll';
 import {
     artifactHref,
@@ -322,7 +323,7 @@ export const useDatasetDownload = ({
                     }
                 }
 
-                window.location.assign(open);
+                downloadFile(open);
                 downloaded?.({ specId, ...versionDownloaded({ format, name }) });
 
                 return;
@@ -419,7 +420,7 @@ export const useDatasetDownload = ({
                 }
             }
 
-            window.location.assign(artifactHref(artifact.url));
+            downloadFile(artifactHref(artifact.url));
             downloaded?.({ specId, format, bundle });
         } catch (caught) {
             if (controller.signal.aborted) {

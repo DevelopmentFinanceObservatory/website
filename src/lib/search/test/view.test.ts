@@ -19,6 +19,7 @@ import {
     anchorDcid,
     buildPlaceOptionGroups,
     coverageSentence,
+    coverageSummary,
     currentEntityDcids,
     detailRows,
     downloadRowCount,
@@ -32,6 +33,7 @@ import {
     missingPlaceOptionScopes,
     noDataCallout,
     noDataText,
+    observationCount,
     observationsOmissionText,
     openEntityEntry,
     operationProgressText,
@@ -57,7 +59,7 @@ import {
     splitCurrentPick,
     withdrawnNotes,
 } from '../view.ts';
-import { WITHDRAWN_TEXT } from '../withdrawn.ts';
+import { UNCHECKED_TEXT, WITHDRAWN_TEXT } from '../withdrawn.ts';
 import type { EntityOptionsBySpec, PlaceOptionScopeResult, PlaceOptionsEntry } from '../view.ts';
 import type { SentenceToken, Slot, SlotOption, Spec } from '../types.ts';
 import type { EntityOption } from '../searchClient.ts';
@@ -1107,6 +1109,21 @@ test('withdrawnNotes names the withdrawn part of several, and a lone one not at 
     assert.deepEqual(withdrawnNotes([good]), []);
 });
 
+test('data whose figures are left out over a withdrawal has no count and says why, and other data keeps its zero', () => {
+    const read = (reason: string) => {
+        const spec = partialSpec({
+            coverage: { has_data: true },
+            observations: { series: [], total_obs: 0, omitted: { reason, message: 'm' } },
+        });
+
+        return [observationCount(spec), coverageSummary(spec)];
+    };
+
+    assert.deepEqual(read('observations_withdrawn'), [null, WITHDRAWN_TEXT]);
+    assert.deepEqual(read('withdrawal_check_failed'), [null, UNCHECKED_TEXT]);
+    assert.deepEqual(read('observations_no_points'), [0, '0 observations']);
+});
+
 // --- observationsOmissionText ---------------------------------------------
 
 test('observationsOmissionText for observations_no_points states the recorded count instead of asserting the selection is empty', () => {
@@ -1153,6 +1170,7 @@ test('observationsOmissionText renders distinct, accurate text for every other k
         'observations_probe_failed',
         'observations_nothing_to_probe',
         'observations_clients_unavailable',
+        'withdrawal_check_failed',
     ] as const;
 
     // The substantive claim each reason's copy must make: a time-out reason
@@ -1169,6 +1187,7 @@ test('observationsOmissionText renders distinct, accurate text for every other k
         observations_probe_failed: /fetch failed/,
         observations_nothing_to_probe: /nothing for the preview to fetch/,
         observations_clients_unavailable: /unavailable/,
+        withdrawal_check_failed: /could not check whether/,
     };
 
     const texts = reasons.map((reason) => observationsOmissionText({ reason }, 0));
