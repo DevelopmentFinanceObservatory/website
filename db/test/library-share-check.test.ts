@@ -1046,7 +1046,12 @@ test('a native Library page validates the expanded component rows and reports an
                                         },
                                         payload: {
                                             rows: [
-                                                { stat_var: 'sv', time_period: '2020', value: 1 },
+                                                {
+                                                    stat_var: 'sv',
+                                                    stat_var_label: 'Aid',
+                                                    time_period: '2020',
+                                                    value: 1,
+                                                },
                                             ],
                                         },
                                     }

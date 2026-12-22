@@ -12,7 +12,7 @@ import { track } from '@/lib/events/client';
 import { shareCopyProps } from '@/lib/events/shareCopy';
 import type { SearchShareMode } from '@/lib/search/searchClient';
 import { shareDownloadLinks } from '@/lib/search/shareDownload';
-import { shareFailureText } from '@/lib/search/shareMessage';
+import { shareFailureText, type ShareRefused } from '@/lib/search/shareMessage';
 
 /** A dataset's position, label, and the version drawn in its part when known. */
 export type SharedDataset = {
@@ -28,7 +28,7 @@ export type SharedDataset = {
  */
 export type CreateSearchShare = (
     mode: SearchShareMode,
-) => Promise<{ id: string; datasets: SharedDataset[] } | { refused: string | null }>;
+) => Promise<{ id: string; datasets: SharedDataset[] } | ShareRefused>;
 
 type MintedShare = { id: string; datasets: SharedDataset[] };
 
@@ -121,7 +121,7 @@ const SearchShare = ({ createShare }: { createShare: CreateSearchShare }) => {
             if ('id' in result) {
                 setMinted((prev) => ({ ...prev, [mode]: result }));
             } else {
-                setFailed((prev) => ({ ...prev, [mode]: shareFailureText(mode, result.refused) }));
+                setFailed((prev) => ({ ...prev, [mode]: shareFailureText(mode, result) }));
             }
         });
     }, [mode, minted, failed, createShare]);

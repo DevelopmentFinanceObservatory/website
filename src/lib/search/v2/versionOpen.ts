@@ -25,6 +25,7 @@
 import { apisCall, globalFetch } from '../../apis/call.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
+import { shareRefused, type ShareRefused } from '../shareMessage.ts';
 import {
     fileReady,
     openableFile,
@@ -415,11 +416,12 @@ export const versionShareBody = (
 
 /** Posts a v2 answer's share: its id, or dfo-apis' refusal code from the
  *  route's `upstream_code`, as `code:cause` when the refusal names a cause
- *  (`frame_unavailable:expired`), which shareFailureText words. */
+ *  (`frame_unavailable:expired`), and whether a retry can succeed, which
+ *  shareFailureText words. */
 export const postVersionShare = async (
     body: ReturnType<typeof versionShareBody>,
     fetchImpl: Fetch = globalFetch,
-): Promise<{ id: string } | { refused: string | null }> => {
+): Promise<{ id: string } | ShareRefused> => {
     try {
         const res = await apisCall(fetchImpl, '/api/share', {
             method: 'POST',
@@ -439,8 +441,8 @@ export const postVersionShare = async (
         const code = typeof answer?.upstream_code === 'string' ? answer.upstream_code : null;
         const cause = typeof answer?.cause === 'string' ? answer.cause : null;
 
-        return { refused: code && cause ? `${code}:${cause}` : code };
+        return shareRefused(answer, code && cause ? `${code}:${cause}` : code);
     } catch {
-        return { refused: null };
+        return shareRefused(null, null);
     }
 };

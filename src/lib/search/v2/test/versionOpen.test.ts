@@ -343,18 +343,20 @@ test("postVersionShare names dfo-apis' refusal code and cause from every share r
             body,
             answering(422, {
                 code: 'share_refused',
+                retryable: false,
+                detail: 'No share.',
                 upstream_code: 'frame_unavailable',
                 cause: 'expired',
             }),
         ),
-        { refused: 'frame_unavailable:expired' },
+        { refused: 'frame_unavailable:expired', retryable: false, detail: 'No share.' },
     );
     assert.deepEqual(
         await postVersionShare(
             body,
             answering(502, { code: 'transient_unavailable', upstream_code: 'service_unavailable' }),
         ),
-        { refused: 'service_unavailable' },
+        { refused: 'service_unavailable', retryable: true, detail: null },
     );
     assert.deepEqual(
         await postVersionShare(
@@ -365,7 +367,7 @@ test("postVersionShare names dfo-apis' refusal code and cause from every share r
                 upstream_code: 'too_many_rows',
             }),
         ),
-        { refused: 'too_many_rows' },
+        { refused: 'too_many_rows', retryable: true, detail: null },
     );
     assert.deepEqual(await postVersionShare(body, answering(200, { id: 'abc' })), { id: 'abc' });
 });

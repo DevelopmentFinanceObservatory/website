@@ -1,7 +1,7 @@
 {
-  "approved_list_sha256": "14c66f91102ae1616e5baf73eaf3e8ba5eebc14578cf3e67dc41ab6b3fb9e4bf",
+  "approved_list_sha256": "3eba8a8b18fc5917bf40a1deb14684cd6286a9615f667ba913e2e62adcaedc70",
   "consumer": "website",
-  "contract_sha256": "4d9e1e98fe99af3bf0375b157897def16c86ebb4eef80b615d188a754988adfc",
+  "contract_sha256": "94fba51996ac1c851b5f9b16827d2022287f35a357c853cb0af6801488127141",
   "differences": {
     "broad-truncated.broadTruncated.json": [
       {
@@ -17,6 +17,21 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.spec_id",
         "part": 0
       }
     ],
@@ -92,6 +107,21 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.spec_id",
         "part": 0
       }
     ],
@@ -197,6 +227,18 @@
         "part": 0
       }
     ],
+    "index.multiCandidate.json": [
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      }
+    ],
     "index.regionGroup.json": [
       {
         "entry": "places_is_the_largest_role_count",
@@ -285,6 +327,18 @@
         "part": 0
       }
     ],
+    "multi-candidate.multiCandidate.json": [
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      }
+    ],
     "region-group.regionGroup.json": [
       {
         "entry": "places_is_the_largest_role_count",
@@ -316,6 +370,21 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.spec_id",
         "part": 0
       }
     ],
@@ -412,6 +481,21 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.spec_id",
+        "part": 0
       }
     ],
     "two-part-ambiguous.twoPartAmbiguous.json": [
@@ -446,6 +530,21 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.spec_id",
+        "part": 0
       }
     ],
     "unit-conversion.unitAidEuroConstant.json": [
@@ -457,6 +556,26 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.params",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.spec_id",
         "part": 0
       }
     ],
@@ -566,7 +685,8 @@
     "places_is_the_largest_role_count": "coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's.",
     "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
     "source_basis_is_asked": "A bound source facet is an asked source name holding the served provenance; a unit or method basis is the role of its name.",
-    "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence."
+    "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence.",
+    "undeclared_warnings_left_out": "A v2 answer serves the warning codes the contract declares; served_warnings.DROPPED names each engine code it leaves out, with the reason."
   },
   "format": 3,
   "may_differ": {
@@ -1376,13 +1496,13 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "value",
+      "comparator": "",
       "map": "",
       "member": "Headline.year",
       "read_by": "website",
       "v1_paths": "event:observations:headline.year",
-      "v2_home": "preview.period",
-      "v2_path": "parts[].preview.period"
+      "v2_home": "preview.period, on a part of one series; the year has no home on a part of several, which has no preview",
+      "v2_path": ""
     },
     {
       "blocked": "",
@@ -3042,8 +3162,8 @@
       "member": "ResolvedSpec.stat_vars",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.stat_vars",
-      "v2_home": "parts[].coverage.series; parts[].members",
-      "v2_path": "parts[].coverage.series"
+      "v2_home": "parts[].members",
+      "v2_path": "parts[].members.served"
     },
     {
       "blocked": "",

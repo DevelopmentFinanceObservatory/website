@@ -44,13 +44,6 @@
           "segment": "byline",
           "text": " World Development Indicators · 1982 to 2025."
         }
-      ],
-      "warnings": [
-        {
-          "code": "observations_omitted",
-          "detail": "Observations were not fetched for this candidates part; resubmit a chosen candidate with include_observations to retrieve them.",
-          "severity": "warn"
-        }
       ]
     }
   ],

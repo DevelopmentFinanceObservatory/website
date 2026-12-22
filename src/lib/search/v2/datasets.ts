@@ -148,6 +148,7 @@ const optionPageOf = (value: unknown): OptionPage | null => {
 export const isFrameRow = (value: unknown): value is FrameRow =>
     isRecord(value) &&
     typeof value.stat_var === 'string' &&
+    (value.stat_var_label === null || typeof value.stat_var_label === 'string') &&
     typeof value.time_period === 'string' &&
     (value.value === null || typeof value.value === 'number');
 

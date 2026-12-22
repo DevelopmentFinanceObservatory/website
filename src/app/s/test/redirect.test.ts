@@ -109,7 +109,16 @@ test('issued share and embed URLs redirect only to readable equivalent component
                                 version: 'cv_00000000000000000000000000000061',
                                 ...(mode === 'live' ? { since: COMPONENT_BASE.created_at } : {}),
                             },
-                            payload: { rows: [{ stat_var: 'sv', time_period: '2020', value: 1 }] },
+                            payload: {
+                                rows: [
+                                    {
+                                        stat_var: 'sv',
+                                        stat_var_label: 'Aid',
+                                        time_period: '2020',
+                                        value: 1,
+                                    },
+                                ],
+                            },
                         },
                     ],
                 });

@@ -3,6 +3,7 @@
  * component so `node --test` imports it directly.
  */
 
+import { asRecord } from '../asRecord.ts';
 import type { SearchShareMode } from './searchClient';
 
 // A snapshot captures the data first, and the platform can refuse that
@@ -37,9 +38,50 @@ const UNAVAILABLE: Record<string, string> = {
     frame_unavailable: "This data isn't available to share any more.",
 };
 
-export const shareFailureText = (mode: SearchShareMode, refused: string | null): string =>
-    (refused && (UNAVAILABLE[refused] ?? UNAVAILABLE[refused.split(':')[0]!])) ||
-    (mode === 'snapshot' && refused && REFUSALS[refused]) ||
-    (mode === 'snapshot' && refused
-        ? "The data platform couldn't capture this result. Share it as live data instead."
-        : "Couldn't create the link — try again.");
+/** A share `POST /api/share` did not make. */
+export type ShareRefused = {
+    /** The platform's refusal code, as `code:cause` when it names a cause, or
+     *  null when the answer names none. */
+    refused: string | null;
+    /** Whether asking again can succeed: false only where the answer says so. */
+    retryable: boolean;
+    /** The route's own sentence for the reader. */
+    detail: string | null;
+};
+
+/** What `answer`, the body of a refusal of `POST /api/share`, says, with the
+ *  platform `code` the caller read from it. Null reads as no answer, which is
+ *  worth a retry. */
+export const shareRefused = (answer: unknown, code: string | null): ShareRefused => {
+    const body = asRecord(answer);
+    const detail = body?.['detail'];
+
+    return {
+        refused: code,
+        retryable: body?.['retryable'] !== false,
+        detail: typeof detail === 'string' && detail ? detail : null,
+    };
+};
+
+/** The share box's sentence for a refusal. Only one a retry can outlive asks
+ *  for a retry. */
+export const shareFailureText = (
+    mode: SearchShareMode,
+    { refused, retryable, detail }: ShareRefused,
+): string => {
+    const known =
+        refused &&
+        (UNAVAILABLE[refused] ??
+            UNAVAILABLE[refused.split(':')[0]!] ??
+            (mode === 'snapshot' ? REFUSALS[refused] : undefined));
+
+    if (known) return known;
+
+    if (mode === 'snapshot' && refused) {
+        return "The data platform couldn't capture this result. Share it as live data instead.";
+    }
+
+    return retryable
+        ? (detail ?? "Couldn't create the link. Try again.")
+        : 'A link cannot be made for this answer.';
+};

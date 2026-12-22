@@ -35,10 +35,12 @@ const SOURCE = { dataset: datasetRef('spec_00000000000000000000000000000061') };
 /** One frame row of `stat_var` `sv`, and the CSV a slot of such rows serves. */
 const row = (value: number | null, time_period = '2020') => ({
     stat_var: 'sv',
+    stat_var_label: 'Aid',
     time_period,
     value,
 });
-const rowsCsv = (value: number) => `stat_var,time_period,value\r\nsv,2020,${value}\r\n`;
+const rowsCsv = (value: number) =>
+    `stat_var,stat_var_label,time_period,value\r\nsv,Aid,2020,${value}\r\n`;
 /** A create's answer: the request's dataset id becomes the served reference. */
 const served = (body: { source?: { dataset: string; version?: string } }) =>
     body.source
@@ -81,7 +83,14 @@ test('a component page reads ordered items, version history, and only its checke
                     },
                 ],
                 source: SOURCE,
-                payload: { rows: [row(3), null, { value: 4 }] },
+                payload: {
+                    rows: [
+                        row(3),
+                        null,
+                        { value: 4 },
+                        { stat_var: 'sv', time_period: '2020', value: 5 },
+                    ],
+                },
                 links: {
                     rows: `/v2/components/${ITEM}?format=csv`,
                     image: 'https://other.invalid/image',
@@ -723,7 +732,7 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
     );
     assert.equal(
         await exported.text(),
-        `stat_var,time_period,value,label,unit\r\nsv,2020,-7,'=1+2,USD\r\nsv,2021,,"a,""b""",USD\r\n`,
+        `stat_var,stat_var_label,time_period,value,label,unit\r\nsv,Aid,2020,-7,'=1+2,USD\r\nsv,Aid,2021,,"a,""b""",USD\r\n`,
     );
 
     for (const changed of [

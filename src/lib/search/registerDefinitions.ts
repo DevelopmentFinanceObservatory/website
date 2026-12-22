@@ -24,7 +24,8 @@ type RegisterOptions = {
  * Registers each definition in turn: the door's write capacity is a few
  * slots, and a share holds at most six parts, so parallel calls could trip
  * its retryable 503 where sequential ones do not. Throws on the first
- * refusal, with the platform's code as the message.
+ * refusal, with the platform's code as the message and its `retryable`, read
+ * from the status (408, 429, and 5xx) when the refusal does not say.
  */
 export const registerDefinitions = async ({
     base,
@@ -43,7 +44,12 @@ export const registerDefinitions = async ({
         if (!res.ok) {
             const body: Partial<ProblemDetails> | null = await res.json().catch(() => null);
 
-            throw new Error(body?.code ?? `register ${res.status}`);
+            throw Object.assign(new Error(body?.code ?? `register ${res.status}`), {
+                retryable:
+                    typeof body?.retryable === 'boolean'
+                        ? body.retryable
+                        : res.status === 408 || res.status === 429 || res.status >= 500,
+            });
         }
 
         // The answer is not read; cancel it so the connection and its buffered body are freed.

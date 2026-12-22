@@ -77,7 +77,12 @@ test('an unavailable saved component occupies its page slot without exposing its
                 kind: 'table',
                 title: 'Last card',
                 source: { version: 'cv_a1' },
-                payload: { rows: [{ stat_var: 'sv', time_period: '2020', value: 42 }] },
+                payload: {
+                    rows: [
+                        { stat_var: 'sv1', stat_var_label: 'Aid', time_period: '2020', value: 42 },
+                        { stat_var: 'sv2', stat_var_label: null, time_period: '2020', value: 7 },
+                    ],
+                },
             },
         ],
     });
@@ -85,6 +90,10 @@ test('an unavailable saved component occupies its page slot without exposing its
     assert.ok(!html.includes(unavailableId));
     assert.match(html, /First card<\/h2><\/section><p>[^<]+<\/p><section><h2>Last card/);
     assert.match(html, /href="[^"]*slot=3"/);
+    // A variable shows by its name, and by its id only where it has none.
+    assert.match(html, /<td>Aid<\/td>/);
+    assert.match(html, /<td>sv2<\/td>/);
+    assert.ok(!html.includes('sv1'));
 });
 
 test('a component of a kind the site does not know shows its image, or its id without one', () => {

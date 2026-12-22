@@ -404,6 +404,25 @@ test('cardDownloadMessage: a stale pin asks a live share to reload, and reads as
     }
 });
 
+test('fetchCardData: a card dfo-apis cannot write as a file is not offered a retry', async (t) => {
+    let status = 422;
+
+    t.mock.method(
+        globalThis,
+        'fetch',
+        async () => new Response(JSON.stringify({ code: 'constraint_violation' }), { status }),
+    );
+
+    const failure = () =>
+        fetchCardData(REF, { format: 'csv', bundle: false }, { shared: SHARED }).catch(
+            (error: Error) => error.message,
+        );
+
+    assert.notEqual(await failure(), cardDownloadMessage(null));
+    status = 502;
+    assert.equal(await failure(), cardDownloadMessage(null));
+});
+
 test('cardDownloadMessage: a stalled export says what happened', () => {
     assert.match(cardDownloadMessage('backend_timeout'), /took too long/);
 });

@@ -298,21 +298,6 @@
           "segment": "byline",
           "text": "."
         }
-      ],
-      "warnings": [
-        {
-          "code": "observations_series_truncated",
-          "dataset": {
-            "href": "/v2/datasets/spec_f642ff57e45a2da29e244edf5a53b8e7",
-            "id": "spec_f642ff57e45a2da29e244edf5a53b8e7"
-          },
-          "detail": "showing 20 of 279 confirmed series (a stable, identity-ordered selection, not ranked by value); the rest are not shown.",
-          "params": {
-            "shown": 20,
-            "total": 279
-          },
-          "severity": "warn"
-        }
       ]
     }
   ],

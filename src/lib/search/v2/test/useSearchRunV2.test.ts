@@ -271,7 +271,11 @@ const scriptAnswers = (
     });
 
 const VERSION = 'cv_0123456789abcdef0123456789abcdef';
-const ROWS = { items: [{ stat_var: 'Amount', time_period: '2022', value: 1.5 }] };
+const ROWS = {
+    items: [
+        { stat_var: 'Amount', stat_var_label: 'Aid disbursed', time_period: '2022', value: 1.5 },
+    ],
+};
 
 const versionPath = (request: Sent): Response | null => {
     const match = /^\/v2\/datasets\/([^/]+)\/versions$/.exec(request.url.pathname);
@@ -322,10 +326,10 @@ test("an answer reads no rows; preview reads a dataset's rows once, when asked",
     assert.deepEqual(previewTable(preview.rows), {
         columns: [
             { key: 'time_period', label: 'Time period' },
-            { key: 'stat_var', label: 'Stat var' },
+            { key: 'stat_var_label', label: 'Stat var' },
             { key: 'value', label: 'Value' },
         ],
-        rows: [['2022', 'Amount', '1.5']],
+        rows: [['2022', 'Aid disbursed', '1.5']],
         more: false,
     });
     const versions = sent.filter(isVersionRequest);

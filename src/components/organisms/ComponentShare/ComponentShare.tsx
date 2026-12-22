@@ -28,8 +28,12 @@ const cell = (value: unknown) =>
           ? value
           : JSON.stringify(value);
 
+// The variable shows once: by its name, and by its id in a row that has no name.
 const Rows = ({ rows }: { rows: Component['rows'] }) => {
-    const columns = [...new Set(rows.flatMap(Object.keys))];
+    const named = rows.some((row) => row.stat_var_label !== null);
+    const columns = [...new Set(rows.flatMap(Object.keys))].filter(
+        (column) => column !== (named ? 'stat_var' : 'stat_var_label'),
+    );
 
     return (
         <div className={styles.rows}>
@@ -47,7 +51,13 @@ const Rows = ({ rows }: { rows: Component['rows'] }) => {
                     {rows.map((row, index) => (
                         <tr key={index}>
                             {columns.map((column) => (
-                                <td key={column}>{cell(row[column])}</td>
+                                <td key={column}>
+                                    {cell(
+                                        column === 'stat_var_label'
+                                            ? (row.stat_var_label ?? row.stat_var)
+                                            : row[column],
+                                    )}
+                                </td>
                             ))}
                         </tr>
                     ))}

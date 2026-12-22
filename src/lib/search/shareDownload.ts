@@ -920,7 +920,7 @@ const serveLatestVersion = async ({
         if (refused.status === 400 || refused.status === 422) {
             return reply(
                 refused.status,
-                `The Datasets API cannot build this file (${refused.code ?? refused.status}). Open the share to download it from the page.`,
+                `The Datasets API cannot build this file (${refused.code ?? refused.status}). Open the share to see its data and the files it offers.`,
             );
         }
 
@@ -934,7 +934,7 @@ const serveLatestVersion = async ({
     if (found.kind === 'absent') {
         return reply(
             422,
-            'The Datasets API cannot build this file (format_unavailable). Open the share to download it from the page.',
+            'The Datasets API cannot build this file (format_unavailable). Open the share to see its data and the files it offers.',
         );
     }
 
@@ -971,7 +971,7 @@ const doorRefusal = ({
     if (res.status === 400 || res.status === 422) {
         return reply(
             res.status,
-            `The Datasets API cannot build this file (${problem?.code ?? res.status}).${detail} Open the share to download it from the page.`,
+            `The Datasets API cannot build this file (${problem?.code ?? res.status}).${detail} Open the share to see its data and the files it offers.`,
         );
     }
 

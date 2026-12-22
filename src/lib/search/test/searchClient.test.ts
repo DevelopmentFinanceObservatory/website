@@ -1209,6 +1209,7 @@ for (const [name, status, document, refused] of [
         502,
         {
             code: 'platform_refused',
+            retryable: false,
             detail: 'The data platform refused.',
             platform_code: 'over_ceiling',
         },
@@ -1229,7 +1230,7 @@ for (const [name, status, document, refused] of [
     [
         'a platform_code on another code is not read',
         502,
-        { code: 'transient_unavailable', platform_code: 'over_ceiling' },
+        { code: 'transient_unavailable', retryable: true, platform_code: 'over_ceiling' },
         null,
     ],
 ] as const) {
@@ -1246,6 +1247,8 @@ for (const [name, status, document, refused] of [
 
         assert.deepEqual(await createSearchShare({ mode: 'snapshot', query: 'q', parts: [] }), {
             refused,
+            retryable: !('retryable' in document) || document.retryable,
+            detail: 'detail' in document ? document.detail : null,
         });
     });
 }

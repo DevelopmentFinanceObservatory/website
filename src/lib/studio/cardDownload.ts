@@ -214,25 +214,34 @@ const STALE_CODES = new Set(['frame_expired', 'frame_not_served']);
 const STALE_LIVE =
     "This version of the card's data is no longer available. Reload the page for the newest data.";
 
-/** The sentence shown when a card's download fails, by refusal code. `live`
- *  is true for a card of a live share. */
+/** What a refusal's sentence depends on beside its code: whether the card is
+ *  on a live share, and the refusal's status. */
+type RefusalContext = { live?: boolean; status?: number };
+
+/** The sentence shown when a card's download fails, by refusal code. A 422 is
+ *  dfo-apis' refusal of the card's own data, which a retry meets again. */
 export const cardDownloadMessage = (
     code: string | null,
-    { live = false }: { live?: boolean } = {},
+    { live = false, status }: RefusalContext = {},
 ): string => {
     if (code && STALE_CODES.has(code)) {
         return live ? STALE_LIVE : UNAVAILABLE;
     }
 
-    return (code && REFUSALS[code]) || 'Download unavailable right now. Try again.';
+    return (
+        (code && REFUSALS[code]) ||
+        (status === 422
+            ? "This card's data cannot be made into a file."
+            : 'Download unavailable right now. Try again.')
+    );
 };
 
 /** A refused download, with the route's machine-readable code. */
 export class CardDownloadError extends Error {
     readonly code: string | null;
 
-    constructor(code: string | null, { live = false }: { live?: boolean } = {}) {
-        super(cardDownloadMessage(code, { live }));
+    constructor(code: string | null, context: RefusalContext = {}) {
+        super(cardDownloadMessage(code, context));
         this.name = 'CardDownloadError';
         this.code = code;
     }
@@ -273,6 +282,7 @@ export const fetchCardData = async (
 
         throw new CardDownloadError(typeof body?.['code'] === 'string' ? body['code'] : null, {
             live: shared?.live ?? false,
+            status: res.status,
         });
     }
 

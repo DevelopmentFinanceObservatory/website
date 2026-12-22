@@ -302,19 +302,6 @@
           "severity": "warn"
         },
         {
-          "code": "observations_series_truncated",
-          "dataset": {
-            "href": "/v2/datasets/spec_05cb85e86ac9399a0e9ae83234b21dc4",
-            "id": "spec_05cb85e86ac9399a0e9ae83234b21dc4"
-          },
-          "detail": "showing 20 of 6727 confirmed series (a stable, identity-ordered selection, not ranked by value); the rest are not shown.",
-          "params": {
-            "shown": 20,
-            "total": 6727
-          },
-          "severity": "warn"
-        },
-        {
           "code": "loose_match",
           "params": {
             "label": "gross disbursements"
