@@ -364,12 +364,10 @@ const freshShareCards = async (backend: SharesBackend, shareId: string): Promise
  * that read has the slot, `expire` expires the share's entries, so the next
  * request reads the new entry. A slot neither read has, such as a card
  * share's other slots, or a share dfo-apis does not have, is 404
- * `not_found`, and a refusal the entry holds
- * answers as `refusalFailure` maps it. A read of the share that fails
- * throws for a pinned request; an unpinned request is logged as
- * `share_slot_check_unavailable` and passes, so an outage leaves a slot's
- * card and file to dfo-apis, as the routes served them before the check.
- * With no pin, a slot the page draws passes.
+ * `not_found`, and a refusal the entry holds answers as `refusalFailure` maps
+ * it. A read of the share that fails throws, pinned or not, since dfo-apis
+ * serves a slot's card and file whether or not the share's page shows it. With
+ * no pin, a slot the page draws passes.
  *
  * A pinned request's card load on the pin, read with the pin named, answers
  * as `pinLoadFailure` maps it, 404 `not_found` for a card that draws no rows
@@ -396,36 +394,20 @@ export const cachedSlotCheck =
         const started = Date.now();
         const slotCardOf = (cards: ShareCards) =>
             cards.slotCards.find((page) => page.slot === slot);
-        let share: ShareCards;
+        let share = await untilAborted(cachedShareCards(shares, shareId), shares.signal);
 
-        try {
-            share = await untilAborted(cachedShareCards(shares, shareId), shares.signal);
+        const stale =
+            !share.refused &&
+            !slotCardOf(share) &&
+            share.readAt < started &&
+            !(share.single && share.slotCards.length > 0);
 
-            const stale =
-                !share.refused &&
-                !slotCardOf(share) &&
-                share.readAt < started &&
-                !(share.single && share.slotCards.length > 0);
+        if (stale) {
+            share = await untilAborted(freshShareCards(shares, shareId), shares.signal);
 
-            if (stale) {
-                share = await untilAborted(freshShareCards(shares, shareId), shares.signal);
-
-                if (slotCardOf(share)) {
-                    expire(shareId);
-                }
+            if (slotCardOf(share)) {
+                expire(shareId);
             }
-        } catch (error) {
-            if (pin || !isReadFailure(error)) {
-                throw error;
-            }
-
-            console.warn('share_slot_check_unavailable', {
-                share: shareId,
-                slot,
-                code: error.code,
-            });
-
-            return null;
         }
 
         if (share.refused) {
