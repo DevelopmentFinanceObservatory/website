@@ -22,7 +22,7 @@ import { downloadBlob } from '@/lib/download';
 import { track } from '@/lib/events/client';
 import { type ShareCopied, shareCopyProps } from '@/lib/events/shareCopy';
 import type { StudioDownloadProps } from '@/lib/events/studioDownload';
-import { refusedCardsText } from '@/lib/components/refusedCards';
+import { dataWithdrawnText, refusedCardsText } from '@/lib/components/refusedCards';
 import { DATASET_FORMATS, type DatasetFormat } from '@/lib/search/searchClient';
 import {
     type CardDataOptions,
@@ -484,10 +484,12 @@ const ShareModal = ({
                         {refused && (
                             <p className={styles.error} role="alert">
                                 {refused.reason === 'cards'
-                                    ? refusedCardsText(refused.cards)
+                                    ? refusedCardsText(refused, kind === 'conversation')
                                     : refused.reason === 'too_large'
                                       ? COPY.tooLarge
-                                      : COPY.refused}
+                                      : refused.reason === 'withdrawn'
+                                        ? dataWithdrawnText(kind === 'conversation')
+                                        : COPY.refused}
                             </p>
                         )}
                         {withdrawal && (

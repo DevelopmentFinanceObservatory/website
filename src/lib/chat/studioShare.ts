@@ -19,6 +19,8 @@ import { PAGE_LIMITS_CODE, type PageLimit } from '@/lib/components/pageLimits';
 import { COMPONENT_ID } from '@/lib/components/paths';
 import {
     CARDS_REFUSED_CODE,
+    DATA_WITHDRAWN_CODE,
+    dataWithdrawnText,
     type NamedRefusal,
     type RefusedCard,
 } from '@/lib/components/refusedCards';
@@ -69,7 +71,7 @@ export const readShareJson = async (body: ReadableStream<Uint8Array> | null): Pr
 const cardTitles = (saved: SavedConversation): ((id: string) => string) => {
     const titles = new Map(
         [...saved.widgets, ...(saved.textCards ?? [])].map((widget) => [
-            widget.id,
+            String(widget.id),
             saved.titles?.[widget.id] ?? widgetTitle(widget as Widget),
         ]),
     );
@@ -77,13 +79,15 @@ const cardTitles = (saved: SavedConversation): ((id: string) => string) => {
     return (id) => titles.get(id) || 'Untitled';
 };
 
-/** The 422 that refuses the share `request` asks for when dfo-apis refuses `cards`. */
+/** The 422 that refuses the share `request` asks for when dfo-apis refuses `cards`.
+ *  `dataWithdrawn` says that withdrawn data outside those cards refuses it too. */
 const cardsRefusedProblem = (
     { saved, kind, cardId }: StudioShareRequest,
     cards: RefusedCard[],
+    dataWithdrawn = false,
 ): Response => {
     const titleOf = cardTitles(pruneForShare(saved, kind, cardId));
-    const shown = new Set(savedCanvasWidgetsOf(saved).map(({ id }) => id));
+    const shown = new Set(savedCanvasWidgetsOf(saved).map(({ id }) => String(id)));
     const named = ({ cause, id }: RefusedCard): RefusedCard & NamedRefusal => ({
         cause: cause === 'changed' && saved.localIds?.includes(id) ? 'copy_changed' : cause,
         id,
@@ -96,7 +100,7 @@ const cardsRefusedProblem = (
         code: CARDS_REFUSED_CODE,
         detail: 'Some of the cards cannot be shared.',
         retryable: false,
-        extra: { cards: cards.map(named) },
+        extra: { cards: cards.map(named), ...(dataWithdrawn && { dataWithdrawn }) },
     });
 };
 
@@ -125,7 +129,8 @@ const pageLimitsProblem = (saved: SavedConversation, limits: PageLimit[]): Respo
 
 /** What a route answers when the create of the Studio share `request` asks for is refused with
  *  `error`: `sharesRefusal`, the page limits only the components' own text shows, or the cards
- *  dfo-apis refuses. */
+ *  dfo-apis refuses. A create whose payload shows withdrawn data is `frame_unavailable` with cause
+ *  `revoked`, which names the cards when it can. */
 export const studioShareRefusal = (request: StudioShareRequest, error: SharesError): Response => {
     if (error instanceof PageLimitsError) {
         return pageLimitsProblem(
@@ -134,9 +139,24 @@ export const studioShareRefusal = (request: StudioShareRequest, error: SharesErr
         );
     }
 
-    return error instanceof CardsRefusedError
-        ? cardsRefusedProblem(request, error.cards)
-        : sharesRefusal(error);
+    if (error instanceof CardsRefusedError) return cardsRefusedProblem(request, error.cards);
+
+    if (error.code !== 'frame_unavailable' || error.causeCode !== 'revoked') {
+        return sharesRefusal(error);
+    }
+
+    return error.cardIds
+        ? cardsRefusedProblem(
+              request,
+              error.cardIds.map((id) => ({ cause: 'unavailable', id })),
+              error.beyondCards,
+          )
+        : problem({
+              status: 422,
+              code: DATA_WITHDRAWN_CODE,
+              detail: dataWithdrawnText(request.kind === 'conversation'),
+              retryable: false,
+          });
 };
 
 // Whether the cards `saved` shows stand as a component page shows them, one
@@ -188,8 +208,7 @@ const inDefaultColumn = (saved: SavedConversation): boolean => {
  * A snapshot that no page can be made of, such as one of v1 and v2 cards, is
  * stored whole as well. `stored: false` refuses all of these, for a caller
  * that needs a slot for each card. The stored form of a card is a canvas of
- * one card, since a card share takes a slot. `storeStudioShare` reads each
- * component whose values a share stores before the share is made.
+ * one card, since a card share takes a slot.
  */
 export const buildStudioShare = async (
     deps: SlotDeps,

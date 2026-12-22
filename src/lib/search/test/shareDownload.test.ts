@@ -215,23 +215,63 @@ const versionFiles = [
     }),
 ];
 
+const pinnedAs = (artifactDigest: string | null) => ({
+    specId: 'spec_a',
+    contentVersion: 'cv_1',
+    artifactDigest,
+});
+
 test('a snapshot link serves the file its capture pinned, by digest', () => {
     const manifest = { artifacts: versionFiles };
 
-    assert.deepEqual(sharedSnapshotFile(manifest, 'sha256:cols'), {
+    assert.deepEqual(sharedSnapshotFile(manifest, pinnedAs('sha256:cols')), {
         url: 'u-cols',
         digest: 'sha256:cols',
     });
-    assert.deepEqual(sharedSnapshotFile(manifest, 'sha256:xlsx')?.url, 'u-xlsx');
-    assert.equal(sharedSnapshotFile(manifest, 'sha256:gone'), null);
+    assert.deepEqual(sharedSnapshotFile(manifest, pinnedAs('sha256:xlsx'))?.url, 'u-xlsx');
+});
+
+test('a v1 link whose digest the version lists no more serves its plain CSV, and logs it once', (t) => {
+    const warned = t.mock.method(console, 'warn', () => {});
+    const gone = pinnedAs('sha256:gone');
+    const file = { url: 'u-file', digest: 'sha256:file' };
+
+    assert.deepEqual(sharedSnapshotFile({ artifacts: versionFiles }, gone), file);
+    assert.deepEqual(
+        warned.mock.calls.map(({ arguments: [, fields] }) => fields),
+        [{ spec: 'spec_a', cv: 'cv_1', digest: 'sha256:gone' }],
+    );
+
+    // A `/v2` version's CSV names the frame layout.
+    const frame = artifact({
+        artifact_digest: 'sha256:file',
+        url: 'u-file',
+        rendering: { format: 'csv', bundle: false, layout: 'frame' },
+    });
+
+    assert.deepEqual(sharedSnapshotFile({ artifacts: [frame] }, gone), file);
+
+    // No plain CSV, and a file listed under the digest with no link, serve nothing.
+    warned.mock.resetCalls();
+    assert.equal(sharedSnapshotFile({ artifacts: versionFiles.slice(0, 4) }, gone), null);
+    assert.equal(
+        sharedSnapshotFile(
+            {
+                artifacts: [{ ...frame, artifact_digest: 'sha256:gone', url: '' }, frame],
+            },
+            gone,
+        ),
+        null,
+    );
+    assert.equal(warned.mock.callCount(), 0);
 });
 
 test('a snapshot stored without a digest serves the plain CSV bundle its capture minted', () => {
-    assert.deepEqual(sharedSnapshotFile({ artifacts: versionFiles }, null), {
+    assert.deepEqual(sharedSnapshotFile({ artifacts: versionFiles }, pinnedAs(null)), {
         url: 'u-csv',
         digest: 'sha256:csv',
     });
-    assert.equal(sharedSnapshotFile({ artifacts: versionFiles.slice(0, 3) }, null), null);
+    assert.equal(sharedSnapshotFile({ artifacts: versionFiles.slice(0, 3) }, pinnedAs(null)), null);
 });
 
 test('a finished operation serves the rendering asked for, not the first bundle listed', () => {
@@ -516,7 +556,7 @@ test('a share written on the /v2 path reads with the setting off through the v1 
         ],
     };
 
-    assert.deepEqual(sharedSnapshotFile(manifest, v2Ref.artifactDigest), {
+    assert.deepEqual(sharedSnapshotFile(manifest, pinnedAs(v2Ref.artifactDigest)), {
         url: 'u-csv',
         digest: CSV_DIGEST,
     });
@@ -691,7 +731,35 @@ test('a /v2 file not written yet answers 503 with the Retry-After route 11 names
     assert.equal(answer.kind === 'reply' && answer.retryAfter, '7');
 });
 
-test('a /v2 version listing nothing under the digest answers 502, its pending file 503, and a gone version 404', async (t) => {
+test('a /v2 link whose digest the version lists no more serves its CSV, waits for one being written, and logs each file served', async (t) => {
+    const warned = t.mock.method(console, 'warn', () => {});
+    const csv = { ...V2_CSV, sha256: 'd6'.repeat(32) };
+    const bundle = { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' };
+    const { calls, fetchImpl } = versionPath({ files: { parquet: V2_PARQUET, bundle, csv } });
+
+    assert.equal((await serveVersion(fetchImpl)).kind, 'redirect');
+    assert.equal(calls[1]!.url, `https://api${V2_VERSION}/data?format=csv`);
+    assert.deepEqual(
+        warned.mock.calls.map(({ arguments: [, fields] }) => fields),
+        [{ spec: V2_SPEC, cv: V2_CV, digest: CSV_DIGEST }],
+    );
+
+    const pending = await serveVersion(
+        versionPath({
+            files: {
+                parquet: V2_PARQUET,
+                bundle,
+                csv: { href: V2_CSV.href, state: 'pending', ready_in: 9 },
+            },
+        }).fetchImpl,
+    );
+
+    assert.ok(pending.kind === 'reply');
+    assert.deepEqual([pending.status, pending.retryAfter], [503, '9']);
+    assert.equal(warned.mock.callCount(), 1);
+});
+
+test('a /v2 version listing no CSV and nothing under the digest answers 502, its pending file 503, and a gone version 404', async (t) => {
     const logged = t.mock.method(console, 'error', () => {});
 
     const unlisted = await serveVersion(
@@ -717,7 +785,10 @@ test('a /v2 version listing nothing under the digest answers 502, its pending fi
     );
 
     assert.equal(linkless.kind === 'reply' && linkless.status, 502);
-    assert.match(String(logged.mock.calls[0]?.arguments[0]), /no file under the stored digest/);
+    assert.match(
+        String(logged.mock.calls[0]?.arguments[0]),
+        /no file to serve for the stored digest/,
+    );
 
     const pending = await serveVersion(
         versionPath({

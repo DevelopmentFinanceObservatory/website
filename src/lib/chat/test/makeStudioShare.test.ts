@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { type CheckedShare, createShare, SharesError } from '../apisShares.ts';
+import { createShare, SharesError } from '../apisShares.ts';
 import type { SavedConversation } from '../history.ts';
 import { makeStudioShare } from '../makeStudioShare.ts';
 import { studioShareBody } from '../sharePayload.ts';
@@ -70,9 +70,7 @@ test('a snapshot whose frames expired is made again with every card stored', asy
 
         assert.ok(!('unslotted' in share));
 
-        const created = await makeStudioShare(request, share, (body) =>
-            createShare(backend, body as unknown as CheckedShare),
-        );
+        const created = await makeStudioShare(request, share, (body) => createShare(backend, body));
 
         assert.equal(created.id, 'Ab3dEf7h', kind);
         assert.equal(bodies.length, 2, kind);
@@ -80,6 +78,29 @@ test('a snapshot whose frames expired is made again with every card stored', asy
         assert.deepEqual(bodies[1]?.cards, [], kind);
         assert.deepEqual(bodies[1]?.payload.widgets, WIDGETS, kind);
     }
+});
+
+test('a share made again and refused for withdrawn data is not made a third time', async () => {
+    const request = { saved, kind: 'conversation' as const, mode: 'snapshot' as const };
+    const share = studioShareBody(request);
+    const answers = [frameUnavailable('expired', true), frameUnavailable('revoked', false)];
+    let creates = 0;
+
+    assert.ok(!('unslotted' in share));
+    await assert.rejects(
+        makeStudioShare(request, share, (body) =>
+            createShare(
+                {
+                    base: 'https://apis.example',
+                    fetch: async () => answers[creates++]!,
+                    nameCaller: () => {},
+                },
+                body,
+            ),
+        ),
+        { code: 'frame_unavailable', causeCode: 'revoked' },
+    );
+    assert.equal(creates, 2);
 });
 
 test('a share refused for any reason but an expired frame is not made again', async () => {
@@ -103,7 +124,7 @@ test('a share refused for any reason but an expired frame is not made again', as
         assert.ok(!('unslotted' in share));
 
         const refused = await makeStudioShare(request, share, (body) =>
-            createShare(backend, body as unknown as CheckedShare),
+            createShare(backend, body),
         ).catch((error: unknown) => error);
 
         assert.ok(refused instanceof SharesError, name);

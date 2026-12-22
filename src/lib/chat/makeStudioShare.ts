@@ -14,8 +14,7 @@ import { studioShareBody, type StudioShareBody } from './sharePayload.ts';
  * card share takes at least one card and a live share a slot for each, so
  * neither has a stored form. A snapshot of v2 components that make a page past
  * its limits (`PageLimitsError`) is stored too, a card as a canvas of one, as
- * `buildStudioShare` stores one it finds past them. `storeStudioShare`
- * refuses to store the values of a v2 component dfo-apis does not serve.
+ * `buildStudioShare` stores one it finds past them.
  */
 export const makeStudioShare = async <T>(
     request: StudioShareRequest,

@@ -144,6 +144,7 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
             {
                 code: 'share_cards_refused',
                 retryable: false,
+                dataWithdrawn: true,
                 cards: [
                     { cause: 'rows', id: 'cmp_b', title: 'Debt service', offCanvas: true },
                     { cause: 'a later cause', id: 'cmp_c', title: 'Aid' },
@@ -152,6 +153,7 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
             {
                 refusal: {
                     code: 'share_cards_refused',
+                    dataWithdrawn: true,
                     cards: [
                         { cause: 'rows', title: 'Debt service', offCanvas: true },
                         { cause: 'refused', title: 'Aid' },
@@ -182,6 +184,11 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
             { refusal: { code: 'not_retryable' } },
         ],
         [false, { code: 'share_refused', retryable: true }, { refusal: { code: 'failed' } }],
+        [
+            false,
+            { code: 'share_data_withdrawn', retryable: false },
+            { refusal: { code: 'share_data_withdrawn' } },
+        ],
         [false, { code: 'payload_too_large' }, { refusal: { code: 'failed' } }],
         // What a second try can outlive, and every answer outside the contract.
         [
@@ -285,18 +292,21 @@ test('a share the site refuses to make is withdrawn, failed, limited or refused'
                 refusal: {
                     code: 'share_cards_refused',
                     cards: [{ cause: 'unavailable', title: 'Aid' }],
+                    dataWithdrawn: true,
                 },
             },
             {
                 status: 'refused',
                 reason: 'cards',
                 cards: [{ cause: 'unavailable', title: 'Aid' }],
+                dataWithdrawn: true,
             },
         ],
         [{ refusal: { code: 'failed' } }, { status: 'failed' }],
         [{ refusal: { code: 'share_limit' } }, { status: 'limited' }],
         [{ refusal: { code: 'payload_too_large' } }, { status: 'refused', reason: 'too_large' }],
         [{ refusal: { code: 'share_refused' } }, { status: 'refused', reason: 'refused' }],
+        [{ refusal: { code: 'share_data_withdrawn' } }, { status: 'refused', reason: 'withdrawn' }],
         [{ refusal: { code: 'not_retryable' } }, { status: 'refused', reason: 'refused' }],
     ];
 

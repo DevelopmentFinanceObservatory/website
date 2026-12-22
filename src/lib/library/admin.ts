@@ -2,7 +2,6 @@ import 'server-only';
 
 import { createShare, readShare, type SharesBackend, SharesError } from '@/lib/chat/apisShares';
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
-import { storeStudioShare } from '@/lib/chat/storeStudioShare';
 import { buildStudioShare, readShareJson, studioShareRefusal } from '@/lib/chat/studioShare';
 import { readComponent } from '@/lib/components/client';
 import { COMPONENT_ID } from '@/lib/components/paths';
@@ -461,12 +460,7 @@ export const publish = async (request: Request, deps: LibraryAdminDeps): Promise
                 return { id: page.id, writeToken: `component-owner:${admin.id}` };
             }
 
-            return storeStudioShare(
-                backend,
-                share,
-                () => mintLibraryToken(admin.id),
-                (checked) => createShare(backend, checked),
-            );
+            return createShare(backend, share);
         });
     } catch (error) {
         if (error instanceof SharesError) {

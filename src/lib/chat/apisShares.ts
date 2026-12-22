@@ -69,6 +69,11 @@ export class SharesError extends Error {
     readonly retryAfterS?: number;
     /** The problem body's `cause.code`, such as `expired` on a `frame_unavailable`. */
     readonly causeCode?: string;
+    /** The ids of the sent payload's cards a create is refused for, when the
+     *  problem body's `issues` point at any. */
+    readonly cardIds?: string[];
+    /** Whether `issues` also point at something outside those cards. */
+    readonly beyondCards?: boolean;
 
     constructor(
         code: string,
@@ -77,7 +82,16 @@ export class SharesError extends Error {
             retryable,
             retryAfterS,
             causeCode,
-        }: { status?: number; retryable?: boolean; retryAfterS?: number; causeCode?: string } = {},
+            cardIds,
+            beyondCards,
+        }: {
+            status?: number;
+            retryable?: boolean;
+            retryAfterS?: number;
+            causeCode?: string;
+            cardIds?: string[];
+            beyondCards?: boolean;
+        } = {},
     ) {
         super(`dfo-apis shares: ${code}`);
         this.name = 'SharesError';
@@ -86,6 +100,8 @@ export class SharesError extends Error {
         this.retryable = retryable ?? (status === undefined ? undefined : false);
         this.retryAfterS = retryAfterS;
         this.causeCode = causeCode;
+        this.cardIds = cardIds;
+        this.beyondCards = beyondCards;
     }
 }
 
@@ -149,16 +165,6 @@ export type CreateShareBody = {
     answer?: ShareAnswer;
 };
 
-/** A search share. It names datasets and versions, and holds no card. */
-export type SearchShareBody = CreateShareBody & { kind: 'search' };
-
-declare const CHECKED: unique symbol;
-
-/** The body of a Studio share whose stored cards dfo-apis has served.
- *  `storeStudioShare` (storeStudioShare.ts) alone makes one, so no other code
- *  creates a stored share from a Studio payload. */
-export type CheckedShare = CreateShareBody & { readonly [CHECKED]: true };
-
 export const SHARE_ID = /^[A-Za-z0-9]{8}$/;
 
 const WRITE_TOKEN_HEADER = 'x-dfo-write-token';
@@ -186,7 +192,32 @@ const sharePath = (id: string): string => {
     return `/api/presentation/shares/${id}`;
 };
 
-const refusalOf = async (res: Response): Promise<SharesError> => {
+const CARD_POINTER = /^\/payload\/widgets\/(\d+)$/;
+
+// The cards of the `sent` create body that a refusal's `issues` point at: each
+// by its `member`, or by its place in the payload when the issue has none.
+const issueCards = (
+    issues: unknown,
+    sent: unknown,
+): { cardIds?: string[]; beyondCards?: boolean } => {
+    const widgets = asRecord(asRecord(sent)?.['payload'])?.['widgets'];
+    const ids = (Array.isArray(issues) ? issues : []).map((raw): string | null => {
+        const { pointer, member } = asRecord(raw) ?? {};
+        const place = typeof pointer === 'string' ? CARD_POINTER.exec(pointer)?.[1] : undefined;
+
+        if (place === undefined) return null;
+        if (typeof member === 'string') return member;
+
+        const widget = asRecord(Array.isArray(widgets) ? widgets[Number(place)] : null);
+
+        return widget ? String(widget['id']) : null;
+    });
+    const cardIds = [...new Set(ids.filter((id) => id !== null))];
+
+    return cardIds.length ? { cardIds, beyondCards: ids.includes(null) } : {};
+};
+
+const refusalOf = async (res: Response, sent?: unknown): Promise<SharesError> => {
     const body = asRecord(await res.json().catch(() => null));
     const code = body?.['code'];
     const wait = Number(res.headers.get('retry-after'));
@@ -196,6 +227,7 @@ const refusalOf = async (res: Response): Promise<SharesError> => {
         status: res.status,
         retryable: refusalRetryable(body, res.status),
         ...(typeof cause === 'string' && CODE.test(cause) ? { causeCode: cause } : {}),
+        ...issueCards(body?.['issues'], sent),
         ...(Number.isFinite(wait) && wait > 0 ? { retryAfterS: wait } : {}),
     });
 };
@@ -261,7 +293,7 @@ const send = async (
 
         // A 304 answers a request that sent `If-None-Match`.
         if (!res.ok && !(init.ifNoneMatch && res.status === 304)) {
-            throw await refusalOf(res);
+            throw await refusalOf(res, init.body);
         }
     } finally {
         if (timer) {
@@ -395,7 +427,7 @@ const isRetryableCreate = (error: unknown): boolean =>
  *  made one. Returns the share's id and the write token dfo-apis answers. */
 export const createShare = async (
     backend: SharesBackend,
-    { kind, latest, title, cards, payload, answer }: SearchShareBody | CheckedShare,
+    { kind, latest, title, cards, payload, answer }: CreateShareBody,
 ): Promise<{ id: string; writeToken: string }> => {
     const writeToken = mintWriteToken();
     const request = {
@@ -608,7 +640,7 @@ export const keepForCleanup = async (
 export const createOwnedShare = async (
     { db, backend }: { db: ShareTokenDb; backend: SharesBackend },
     userId: string | null,
-    body: SearchShareBody | CheckedShare,
+    body: CreateShareBody,
 ): Promise<{ id: string }> => {
     // The fenced token insert below still guards a deletion that starts
     // after this read.

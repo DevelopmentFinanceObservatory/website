@@ -17,7 +17,6 @@ import {
 } from './apisShares';
 import type { ShareKind } from './sharePrune';
 import { ownsShare, shareTokensFenced } from './shareTokens';
-import { storeStudioShare } from './storeStudioShare';
 
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import { deleteAccountComponents } from '@/lib/auth/componentAccounts';
@@ -89,7 +88,7 @@ export const viewerOwnsShare = (
 /** Make a share for `userId` (null for a guest), keeping a signed-in
  *  maker's write token. The request's `Idempotency-Key` names the submit a
  *  component page is made for. Without one, the request is its own submit.
- *  Every other share is stored by `storeStudioShare`. */
+ *  Every other share is one create on the shares door. */
 export const makeShare = async (
     incoming: Headers,
     userId: string | null,
@@ -98,12 +97,7 @@ export const makeShare = async (
     const backend = sharesBackendFor(incoming);
 
     if (!componentShareWritesEnabled() || !nativeCards(body.cards)) {
-        return storeStudioShare(
-            backend,
-            body,
-            () => visitorToken(incoming, userId),
-            (checked) => createOwnedShare({ db, backend }, userId, checked),
-        );
+        return createOwnedShare({ db, backend }, userId, body);
     }
 
     if (userId && (await shareTokensFenced(db, userId))) {

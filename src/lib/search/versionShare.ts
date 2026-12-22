@@ -1,6 +1,6 @@
 import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
-import { SharesError, type SearchShareBody } from '../chat/apisShares.ts';
+import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
 import { accountCaller, countedBucket, setApisCaller } from '../proxy/caller.ts';
 import type { SearchShareMode } from './searchShareRequest.ts';
 import { SEARCH_SHARE_MAX_PARTS } from './searchShareRequest.ts';
@@ -112,12 +112,12 @@ export type VersionShareDeps = {
      *  dataset its facts name. */
     requestVersion: (dataset: string) => Promise<Pick<VersionFacts, 'id' | 'dataset'>>;
     /** The create on the shares door, as the end caller. */
-    makeShare: (body: SearchShareBody) => Promise<{ id: string }>;
+    makeShare: (body: CreateShareBody) => Promise<{ id: string }>;
 };
 
 /** The shares door's create of a v2 answer: its parts in `part_index`
  *  order, each naming its version when it has one. */
-export const versionShareBody = ({ mode, query, parts }: VersionShareRequest): SearchShareBody => ({
+export const versionShareBody = ({ mode, query, parts }: VersionShareRequest): CreateShareBody => ({
     kind: 'search',
     latest: mode === 'live',
     title: query,

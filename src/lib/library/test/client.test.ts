@@ -66,6 +66,7 @@ test('publishRefusalText words each share refusal apart from the route detail', 
     for (const code of [
         'share_limit',
         'share_refused',
+        'share_data_withdrawn',
         'payload_too_large',
         'artifact_withdrawn',
         'slug_taken',
