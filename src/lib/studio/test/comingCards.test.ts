@@ -301,6 +301,14 @@ test('a pause ends a guess, and a continuation that sends its own is outlined', 
         }
     }
 
+    // A turn the reader stopped outlines nothing, whatever its stream still sends.
+    const stopped = after(
+        [read('event-14-elicitation-questions.json'), bars, search],
+        comingStopped(after([expecting]), 2),
+    );
+
+    assert.deepEqual(outlined(stopped), []);
+
     for (const end of [
         { event: 'done', seq: 9, trace_id: 't' },
         { event: 'error', seq: 9, error: { error: 'internal', detail: 'x' } },

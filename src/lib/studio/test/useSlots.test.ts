@@ -1977,3 +1977,40 @@ test('a card that comes in an outline is marked as landing while its wipe runs, 
     assert.ok(hook.result().slots.slots['k1']);
     hook.unmount();
 });
+
+test('a card’s landing mark lasts for its whole wipe after a render that takes long', async (t) => {
+    timersOf(t);
+
+    let spent = 0;
+    let slow = 0;
+
+    t.mock.method(performance, 'now', () => Date.now() + spent);
+
+    // Each render reads the anchors, and takes `slow` ms.
+    const props: Props = {
+        widgets: [],
+        coming: [outlineOf('k', 'stat_card', 1)],
+        get anchors() {
+            spent += slow;
+
+            return undefined;
+        },
+    };
+    const hook = ghostBoard(props);
+    const landing = () => Object.keys(hook.result().slots.landing);
+
+    await hook.settle();
+    slow = 200;
+    props.widgets = [card('k1', 1, 'k')];
+    props.coming = [];
+    hook.result().bump(1);
+    await hook.settle();
+    slow = 0;
+    t.mock.timers.tick(WIPE_MS - 50);
+    await hook.settle();
+    assert.deepEqual(landing(), ['k1']);
+    t.mock.timers.tick(50);
+    await hook.settle();
+    assert.deepEqual(landing(), []);
+    hook.unmount();
+});
