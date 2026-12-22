@@ -129,7 +129,7 @@
         "unshown": []
     },
     {
-        "name": "a slot named by a card of a fork that is not local",
+        "name": "a slot named by a card that a fork's local cards lack",
         "kind": "canvas",
         "payload": {
             "widgets": [
@@ -240,7 +240,7 @@
         "unshown": [1]
     },
     {
-        "name": "a conversation share",
+        "name": "a conversation share with a removed card and a slot nobody names",
         "kind": "conversation",
         "payload": {
             "widgets": [
@@ -251,5 +251,139 @@
         },
         "filled": [1, 2, 3],
         "unshown": []
+    },
+    {
+        "name": "a slot named by a fork's local card that was taken off",
+        "kind": "canvas",
+        "payload": {
+            "widgets": [
+                { "kind": "chart", "id": "c1", "turn": 1, "slot": 0 },
+                { "kind": "chart", "id": "c2", "turn": 1, "slot": 1 }
+            ],
+            "localIds": ["c1", "c2"],
+            "removedIds": ["c2"]
+        },
+        "filled": [1, 2],
+        "unshown": [2]
+    },
+    {
+        "name": "a slot named by a card on grace since an older turn",
+        "kind": "canvas",
+        "payload": {
+            "widgets": [
+                { "kind": "chart", "id": "c1", "turn": 1, "slot": 0 },
+                { "kind": "chart", "id": "c2", "turn": 2, "slot": 1 }
+            ],
+            "graceIds": ["c1"],
+            "graceTurn": 1
+        },
+        "filled": [1, 2],
+        "unshown": [1]
+    },
+    {
+        "name": "a slot named by a local card beside a manifest",
+        "kind": "canvas",
+        "payload": {
+            "widgets": [
+                { "kind": "chart", "id": "c1", "turn": 1, "slot": 0 },
+                { "kind": "chart", "id": "c2", "turn": 1, "slot": 1 }
+            ],
+            "canvas": { "compositionId": "cmpn_1", "revision": 4, "ids": ["c1"], "pinned": [] },
+            "localIds": ["c2"]
+        },
+        "filled": [1, 2],
+        "unshown": []
+    },
+    {
+        "name": "a slot named by a card that a manifest with no composition lacks",
+        "kind": "canvas",
+        "payload": {
+            "widgets": [
+                { "kind": "chart", "id": "c1", "turn": 1, "slot": 0 },
+                { "kind": "chart", "id": "c2", "turn": 1, "slot": 1 }
+            ],
+            "canvas": { "compositionId": null, "revision": 4, "ids": ["c1"] }
+        },
+        "filled": [1, 2],
+        "unshown": [2]
+    },
+    {
+        "name": "slots beside an empty manifest",
+        "kind": "canvas",
+        "payload": {
+            "widgets": [
+                { "kind": "chart", "id": "c1", "turn": 1, "slot": 0 },
+                { "kind": "chart", "id": "c2", "turn": 1, "slot": 1 }
+            ],
+            "canvas": { "compositionId": "cmpn_1", "revision": 4, "ids": [], "pinned": [] }
+        },
+        "filled": [1, 2],
+        "unshown": [1, 2]
+    },
+    {
+        "name": "a slot named by a manifest card with an empty list of owed removals",
+        "kind": "canvas",
+        "payload": {
+            "widgets": [
+                { "kind": "chart", "id": "c1", "turn": 1, "slot": 0 },
+                { "kind": "chart", "id": "c2", "turn": 1, "slot": 1 }
+            ],
+            "canvas": { "compositionId": "cmpn_1", "revision": 4, "ids": ["c1", "c2"] },
+            "removedIds": ["c2"],
+            "owedRemovals": []
+        },
+        "filled": [1, 2],
+        "unshown": []
+    },
+    {
+        "name": "a slot named by a card whose removal is owed, with no manifest",
+        "kind": "canvas",
+        "payload": {
+            "widgets": [
+                { "kind": "chart", "id": "c1", "turn": 1, "slot": 0 },
+                { "kind": "chart", "id": "c2", "turn": 1, "slot": 1 }
+            ],
+            "owedRemovals": [{ "id": "c2", "revision": null }]
+        },
+        "filled": [1, 2],
+        "unshown": [2]
+    },
+    {
+        "name": "a card share whose first card was taken off",
+        "kind": "card",
+        "payload": {
+            "widgets": [
+                { "kind": "chart", "id": "c1", "turn": 1, "slot": 0 },
+                { "kind": "chart", "id": "c2", "turn": 1, "slot": 1 }
+            ],
+            "removedIds": ["c1"]
+        },
+        "filled": [1, 2],
+        "unshown": [1]
+    },
+    {
+        "name": "a slot named by a card in a malformed list of removed cards",
+        "kind": "canvas",
+        "payload": {
+            "widgets": [
+                { "kind": "chart", "id": "c1", "turn": 1, "slot": 0 },
+                { "kind": "chart", "id": "c2", "turn": 1, "slot": 1 }
+            ],
+            "removedIds": ["c2", 5]
+        },
+        "filled": [1, 2],
+        "unshown": []
+    },
+    {
+        "name": "a slot named by a malformed card beside a well-formed one",
+        "kind": "canvas",
+        "payload": {
+            "widgets": [
+                { "kind": "chart", "turn": 1, "slot": 0 },
+                { "kind": "chart", "id": "c2", "turn": 1, "slot": 1 }
+            ]
+        },
+        "filled": [1, 2],
+        "unshown": [1]
     }
 ]
