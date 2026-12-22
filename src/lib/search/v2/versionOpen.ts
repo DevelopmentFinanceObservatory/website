@@ -34,6 +34,7 @@ import {
     type RequestVersionOptions,
     type VersionPathError,
 } from '../versionRequest.ts';
+import { isWithdrawn } from '../withdrawn.ts';
 
 import { DatasetsRequestError } from './datasets.ts';
 import type { PreviewRows, ShownPart } from './run.ts';
@@ -282,6 +283,31 @@ export const openVersion = async (
     );
 };
 
+/** A dataset of a link whose version was withdrawn, so no facts are read. */
+export type WithdrawnVersion = { target: VersionTarget; facts: null };
+
+/** Opens each of a link's targets (openVersion), in order. One whose data was
+ *  withdrawn (`410 version_withdrawn`) opens with no facts, so the others
+ *  still show; any other refusal rejects. */
+export const openVersions = (
+    targets: readonly VersionTarget[],
+    options: OpenVersionOptions = {},
+): Promise<(OpenedVersion | WithdrawnVersion)[]> =>
+    Promise.all(
+        targets.map((target) =>
+            openVersion(target, options).catch((error: unknown) => {
+                if (
+                    error instanceof DatasetsRequestError &&
+                    error.problem?.code === 'version_withdrawn'
+                ) {
+                    return { target, facts: null };
+                }
+
+                throw error;
+            }),
+        ),
+    );
+
 /** The files a version offers for download, in the sheet's order, each
  *  under its key in the facts' `files`. */
 export const DOWNLOAD_FORMATS = [
@@ -385,13 +411,13 @@ export type VersionSharePart = {
  *  the version its preview was drawn from, which a snapshot keeps, and the
  *  dataset that version's facts name, which for a mapped id is the id it
  *  maps to. A part whose preview is not ready names its own dataset and no
- *  version. */
+ *  version. A part whose data was withdrawn is left out. */
 export const sharedVersionParts = (
     parts: readonly ShownPart[],
     previews: Readonly<Record<string, PreviewRows>>,
 ): VersionSharePart[] =>
     parts.flatMap(({ index, part }) => {
-        if (part.status !== 'definite') return [];
+        if (part.status !== 'definite' || isWithdrawn(part)) return [];
 
         const preview = previews[part.dataset.id];
         const ready = preview?.phase === 'ready' ? preview : null;

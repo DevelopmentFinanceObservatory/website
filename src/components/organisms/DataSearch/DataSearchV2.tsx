@@ -51,6 +51,7 @@ import {
     sharedVersionParts,
     versionShareBody,
 } from '@/lib/search/v2/versionOpen';
+import { isWithdrawn } from '@/lib/search/withdrawn';
 import { guestOutOfPrompts } from '@/lib/studio/promptAllowance';
 import { writeSeeds } from '@/lib/studio/seedStore';
 import { uuid } from '@/lib/uuid';
@@ -240,6 +241,9 @@ const DataSearchV2 = ({
     const tiles = catalogueTiles(catalogue, 'publishers');
     const interpreted = search.stream.interpretation?.parts ?? [];
     const declined = search.declined;
+    // Withdrawn data is not handed to Studio.
+    const allWithdrawn =
+        search.parts.length > 0 && search.parts.every(({ part }) => isWithdrawn(part));
     const studioOffered = offerRoute !== null;
     const onStudio = studioOffered || !studioSeed ? undefined : search.studioClick;
     const severalParts = search.parts.length > 1;
@@ -380,7 +384,8 @@ const DataSearchV2 = ({
                                         onStay={() => stay('button')}
                                     />
                                 ) : (
-                                    search.stayed && (
+                                    search.stayed &&
+                                    !allWithdrawn && (
                                         <StudioOffer
                                             onStudio={search.studioClick}
                                             inPlace
@@ -431,7 +436,7 @@ const DataSearchV2 = ({
                                                 }
                                                 onStudio={onStudio}
                                             />
-                                            {part.status === 'definite' && (
+                                            {part.status === 'definite' && !isWithdrawn(part) && (
                                                 <PartVersionActions dataset={part.dataset.id} />
                                             )}
                                         </div>
@@ -445,16 +450,19 @@ const DataSearchV2 = ({
                                     />
                                 )}
 
-                                {studioOffered && !search.stayed && move !== 'auto' && (
-                                    <StudioOffer
-                                        onStudio={search.studioClick}
-                                        onData={
-                                            move === 'out_of_prompts'
-                                                ? () => stay('out_of_prompts')
-                                                : undefined
-                                        }
-                                    />
-                                )}
+                                {studioOffered &&
+                                    !search.stayed &&
+                                    !allWithdrawn &&
+                                    move !== 'auto' && (
+                                        <StudioOffer
+                                            onStudio={search.studioClick}
+                                            onData={
+                                                move === 'out_of_prompts'
+                                                    ? () => stay('out_of_prompts')
+                                                    : undefined
+                                            }
+                                        />
+                                    )}
 
                                 {phase === 'answered' && move !== 'auto' && (
                                     <div className={styles.actions}>
@@ -484,7 +492,7 @@ const DataSearchV2 = ({
                     </div>
                 )}
 
-                {shareOpen && (
+                {shareOpen && sharedParts.length > 0 && (
                     <SearchShareModal
                         open={shareOpen}
                         onOpenChange={setShareOpen}

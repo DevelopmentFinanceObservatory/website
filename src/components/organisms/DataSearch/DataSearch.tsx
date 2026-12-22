@@ -118,6 +118,7 @@ import {
     type VersionRetention,
 } from '@/lib/search/versionLink';
 import { observationsPendingText } from '@/lib/search/view';
+import { isWithdrawnPart, servedParts } from '@/lib/search/withdrawn';
 import { handoffPromptSource } from '@/lib/studio/examples';
 import {
     addGuestPrompts,
@@ -1249,23 +1250,31 @@ const DataSearch = ({
 
         return true;
     });
+    // The ones whose data was not withdrawn: only these have a panel, a share,
+    // a download and a Studio hand-off.
+    const shownParts = servedParts(definiteParts);
+    const allWithdrawn = parts.length > 0 && parts.every(isWithdrawnPart);
     // True while any definite part's observations are still streaming in
     // (the base run still loading, or an edit post in flight). The preview
     // table shows its pending line instead of the omission copy while that
     // window is open.
-    const observationsPending = definiteParts.some((part) => part.observationsPending);
+    const observationsPending = shownParts.some((part) => part.observationsPending);
     const liveNote = snapshotLiveNote(
-        definiteParts.map((part) => ({
+        shownParts.map((part) => ({
             specId: part.hydratedSpec.spec_id,
             name: part.variableText ?? part.hydratedSpec.shape?.label ?? '—',
         })),
         unreadableSnapshots,
     );
 
-    // Share: a link for the definite parts on screen (every one, in part
-    // order — a folded part keeps its own position). No numbers leave the
-    // page; the server stores the datasets they resolved to.
-    const sharedParts = parts.filter(hasDefiniteSpec);
+    // The side panel describes an answer of one dataset.
+    const panelPart = definiteParts.length === 1 ? (shownParts[0] ?? null) : null;
+
+    // Share: a link for the served parts on screen (every one, in part
+    // order — a folded part keeps its own position; a withdrawn part is left
+    // out). No numbers leave the page; the server stores the datasets they
+    // resolved to.
+    const sharedParts = servedParts(parts);
     const sharedDatasets = sharedParts.map((part) => ({
         partIndex: part.index,
         specId: part.hydratedSpec.spec_id,
@@ -1447,6 +1456,7 @@ const DataSearch = ({
                             {/* Only while the view is still the link's own: an
                                 edit turns it into live data. */}
                             {openedShare?.mode === 'snapshot' &&
+                                !allWithdrawn &&
                                 edits.length === 0 &&
                                 (liveNote?.allLive ? (
                                     <p className={styles.shareNote} role="status">
@@ -1485,8 +1495,10 @@ const DataSearch = ({
                             {/* A single dataset shares from its side panel;
                                 several get the same box in a dialog, and a
                                 result with none (no data, unresolved) can
-                                still pass its question around. */}
-                            {definiteParts.length !== 1 && (
+                                still pass its question around, unless its
+                                data was withdrawn. */}
+                            {(definiteParts.length === 0 ||
+                                (definiteParts.length > 1 && sharedParts.length > 0)) && (
                                 <Button
                                     variant="outline"
                                     onClick={
@@ -1555,7 +1567,7 @@ const DataSearch = ({
                         <div
                             className={classNames(
                                 styles.hero,
-                                (!response || definiteParts.length !== 1) && styles.heroBare,
+                                (!response || !panelPart) && styles.heroBare,
                             )}
                         >
                             <div className={styles.heroMain}>
@@ -1570,7 +1582,7 @@ const DataSearch = ({
                                 {/* Only where there is something to tap:
                                     a resolved part is what puts the
                                     editable tokens in the heading. */}
-                                {definiteParts.length > 0 && <SearchHint />}
+                                {shownParts.length > 0 && <SearchHint />}
 
                                 <SearchSentenceHeading
                                     response={response}
@@ -1622,7 +1634,8 @@ const DataSearch = ({
                                     />
                                 ) : (
                                     stayedRoute &&
-                                    studioOffered && (
+                                    studioOffered &&
+                                    !allWithdrawn && (
                                         <StudioOffer
                                             onStudio={studioClick}
                                             inPlace
@@ -1662,14 +1675,14 @@ const DataSearch = ({
                                     />
                                 )}
 
-                                {studioOffered && !stayedRoute && (
+                                {studioOffered && !stayedRoute && !allWithdrawn && (
                                     <StudioOffer onStudio={studioClick} />
                                 )}
                             </div>
-                            {response && definiteParts.length === 1 && (
+                            {response && panelPart && (
                                 <SearchPanel
-                                    spec={definiteParts[0].hydratedSpec}
-                                    note={downloadNote(definiteParts[0].part?.warnings)}
+                                    spec={panelPart.hydratedSpec}
+                                    note={downloadNote(panelPart.part?.warnings)}
                                     versions={versions}
                                     createShare={createShare}
                                     onStudio={
@@ -1677,7 +1690,7 @@ const DataSearch = ({
                                     }
                                     onDownloadStart={() => {
                                         const sendAction = startAction();
-                                        const partIndex = definiteParts[0].index;
+                                        const partIndex = panelPart.index;
 
                                         return (downloaded) =>
                                             sendAction({
@@ -1744,7 +1757,7 @@ const DataSearch = ({
                 </div>
             )}
 
-            {shareOpen && (
+            {shareOpen && sharedParts.length > 0 && (
                 <SearchShareModal
                     open={shareOpen}
                     onOpenChange={setShareOpen}

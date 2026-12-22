@@ -6,6 +6,7 @@
 
 import type { SearchEvent } from './searchClient.ts';
 import type { FacetOptionsEntry, PartSpec, SpecHeadline, SpecObservations } from './types.ts';
+import { observationsWithdrawn } from './withdrawn.ts';
 
 /** One spec's streamed observations with the headline that came in the same event. They replace each
  *  other whole, so a later read of the spec drops an earlier headline override. */
@@ -43,6 +44,7 @@ export function hydrateDefiniteSpec(
 ): PartSpec {
     const streamedObs = streamedBySpec[spec.spec_id];
     const live = spec.observations ?? streamedObs?.observations ?? null;
+    const withdrawn = observationsWithdrawn(live);
     // Streamed facet entries override the response's (empty on SSE) by
     // axis; a buffered body's inline entries survive untouched.
     const streamed = facetsBySpec[spec.spec_id] ?? {};
@@ -51,8 +53,9 @@ export function hydrateDefiniteSpec(
     return {
         ...spec,
         // A snapshot share's captured bytes win over whatever the live
-        // replay streams for the same spec.
-        observations: frozen ?? live,
+        // replay streams for the same spec, unless the replay says the data
+        // was withdrawn.
+        observations: withdrawn ? live : (frozen ?? live),
         facet_options: [...inline, ...Object.values(streamed)],
         // The headline states a live read's year. A snapshot's pinned rows
         // carry no headline of their own, so it states none, while the rows
@@ -60,6 +63,6 @@ export function hydrateDefiniteSpec(
         // year beside rows from another one. Otherwise the
         // streamed headline, which names the year the preview served when the
         // elected year held no row, wins over the response's.
-        headline: snapshot || frozen ? null : (streamedObs?.headline ?? spec.headline),
+        headline: withdrawn || snapshot || frozen ? null : (streamedObs?.headline ?? spec.headline),
     };
 }

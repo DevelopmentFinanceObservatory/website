@@ -55,6 +55,8 @@ import {
     slotOptionLabel,
     slotOptionsEntry,
     splitCurrentPick,
+    WITHDRAWN_TEXT,
+    withdrawnNotes,
 } from '../view.ts';
 import type { EntityOptionsBySpec, PlaceOptionScopeResult, PlaceOptionsEntry } from '../view.ts';
 import type { SentenceToken, Slot, SlotOption, Spec } from '../types.ts';
@@ -1080,6 +1082,31 @@ test('resolveObservationsOmission falls through a signal-less first part to the 
     assert.equal(resolveObservationsOmission(parts).reason, 'observations_preview_too_large');
 });
 
+// --- withdrawnNotes -------------------------------------------------------
+
+test('withdrawnNotes names the withdrawn part of several, and a lone one not at all', () => {
+    const omitted = { reason: 'observations_withdrawn', message: 'withdrawn' };
+    const part = (
+        variableText: string,
+        observations: DeepPartial<Spec>['observations'],
+        code?: string,
+    ) => ({
+        variableText,
+        spec: partialSpec({ observations }),
+        warnings: code ? [{ code }] : [],
+    });
+    const byReason = part('Aid', { series: [], total_obs: 0, omitted });
+    const byWarning = part('Debt', null, 'observations_withdrawn');
+    const good = part('Trade', { series: [], total_obs: 3 });
+
+    assert.deepEqual(withdrawnNotes([byReason]), [WITHDRAWN_TEXT]);
+    assert.deepEqual(withdrawnNotes([byReason, good, byWarning]), [
+        `Aid: ${WITHDRAWN_TEXT}`,
+        `Debt: ${WITHDRAWN_TEXT}`,
+    ]);
+    assert.deepEqual(withdrawnNotes([good]), []);
+});
+
 // --- observationsOmissionText ---------------------------------------------
 
 test('observationsOmissionText for observations_no_points states the recorded count instead of asserting the selection is empty', () => {
@@ -1126,6 +1153,7 @@ test('observationsOmissionText renders distinct, accurate text for every other k
         'observations_probe_failed',
         'observations_nothing_to_probe',
         'observations_clients_unavailable',
+        'observations_withdrawn',
     ] as const;
 
     // The substantive claim each reason's copy must make: a time-out reason
@@ -1142,6 +1170,7 @@ test('observationsOmissionText renders distinct, accurate text for every other k
         observations_probe_failed: /fetch failed/,
         observations_nothing_to_probe: /nothing for the preview to fetch/,
         observations_clients_unavailable: /unavailable/,
+        observations_withdrawn: /withdrawn.*corrected version/,
     };
 
     const texts = reasons.map((reason) => observationsOmissionText({ reason }, 0));

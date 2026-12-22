@@ -13,6 +13,7 @@ import {
     latestFileHref,
     openLinkOf,
     openVersion,
+    openVersions,
     postVersionShare,
     seriesRows,
     shareTargets,
@@ -207,6 +208,27 @@ test('a dataset with no version opens its latest on route 8, and a refusal rejec
             { status, problem },
         );
     }
+});
+
+test('a link opens its other parts beside a withdrawn one, and rejects on any other refusal', async () => {
+    const targets = [
+        { partIndex: 0, dataset: SPEC, version: CV, question: 'aid' },
+        { partIndex: 1, dataset: NEW_SPEC, version: NEW_CV, question: 'debt' },
+    ];
+    const opening = (code: string) =>
+        openVersions(targets, {
+            base: '',
+            fetchImpl: api((_, url) =>
+                url.includes(NEW_SPEC)
+                    ? json(200, versionFacts({ id: NEW_CV, dataset: NEW_SPEC }))
+                    : json(410, problemBody(410, code)),
+            ).fetchImpl,
+        });
+    const [gone, kept] = await opening('version_withdrawn');
+
+    assert.deepEqual(gone, { target: targets[0], facts: null });
+    assert.equal(kept?.facts?.id, NEW_CV);
+    await assert.rejects(opening('version_expired'));
 });
 
 test('a version offers each stored file at its route 11 link, with no column choice', () => {
