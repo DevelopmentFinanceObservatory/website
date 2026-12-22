@@ -42,12 +42,13 @@ export const createOutlineView = () => {
             outline = { turn, board, expected: true, move: of(turn, board)?.move ?? null };
         },
         /** The turn's outline sent the view to itself. One that moved the view
-         *  on from where an earlier one had put it keeps that one's way back. */
-        moved: (move: Move) => {
+         *  on from where an earlier one had put it keeps that one's way back,
+         *  unless the reader has used the canvas since (`readerAt`). */
+        moved: (move: Move, readerAt: number) => {
             if (!outline) return;
 
             const last = outline.move;
-            const on = last && last.cols === move.cols && last.glide.holds();
+            const on = last && readerAt < last.at && last.cols === move.cols && last.glide.holds();
 
             outline.move = on ? { ...move, from: last.from } : move;
         },

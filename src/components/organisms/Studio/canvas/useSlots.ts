@@ -235,7 +235,8 @@ type Board = {
     // while naming a placeholder of their turn, which left where it stood.
     // The view goes to them, since it went to the placeholder.
     redrawn: ReadonlySet<string>;
-    // When each card that names a placeholder came, for WIPE_MS.
+    // The cards that name a placeholder, by when each came, until their wipe
+    // has run.
     landing: Readonly<Record<string, number>>;
     // The saved layout the board was last loaded from.
     opened?: CardLayout;
@@ -1057,11 +1058,21 @@ export const useSlots = ({
         anchors,
     ]);
 
-    // Ends each landing WIPE_MS after its card came.
-    useEffect(() => {
-        const came = Object.values(board.landing);
+    // Ends each landing WIPE_MS after the commit that drew its card, since the
+    // wipe starts there, however long the render took.
+    const landingDrawn = useRef<ReadonlyMap<string, number>>(new Map());
 
-        if (came.length === 0) {
+    useEffect(() => {
+        const drawn = new Map(
+            Object.keys(board.landing).map((id) => [
+                id,
+                landingDrawn.current.get(id) ?? performance.now(),
+            ]),
+        );
+
+        landingDrawn.current = drawn;
+
+        if (drawn.size === 0) {
             return undefined;
         }
 
@@ -1072,11 +1083,13 @@ export const useSlots = ({
                 setBoard((prev) => ({
                     ...prev,
                     landing: Object.fromEntries(
-                        Object.entries(prev.landing).filter(([, at]) => now - at < WIPE_MS),
+                        Object.entries(prev.landing).filter(
+                            ([id]) => now - (drawn.get(id) ?? now) < WIPE_MS,
+                        ),
                     ),
                 }));
             },
-            Math.min(...came) + WIPE_MS - performance.now(),
+            Math.min(...drawn.values()) + WIPE_MS - performance.now(),
         );
 
         return () => window.clearTimeout(timer);

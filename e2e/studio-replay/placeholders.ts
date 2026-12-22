@@ -367,12 +367,17 @@ const inView = (page: Page, id: string) =>
     }, id);
 
 // The `Source` line of card HELD, in the first row, opens the panel its reader
-// had closed, whose width moves the card to the second row. `meanwhile` runs as
-// the panel opens. The view goes to the card in one move, or `stays` where the
-// reader put it.
+// had closed, whose width moves the card to the second row. With `sliding`, the
+// panel's button opens it and the line is pressed on its way. `meanwhile` runs
+// as the panel opens. The view goes to the card in one move, or `stays` where
+// the reader put it.
 const moreInfo = (
     name: string,
-    { stays = false, meanwhile }: { stays?: boolean; meanwhile?: (page: Page) => Promise<void> },
+    {
+        stays = false,
+        sliding = false,
+        meanwhile,
+    }: { stays?: boolean; sliding?: boolean; meanwhile?: (page: Page) => Promise<void> },
 ): Regression => ({
     name,
     layout: 'prompt',
@@ -408,6 +413,11 @@ const moreInfo = (
             });
             Object.assign(window, { replayTurns: turns });
         });
+
+        if (sliding) {
+            await page.getByRole('button', { name: 'Session panel' }).click();
+            await page.waitForTimeout(100);
+        }
 
         await card
             .getByRole('button', { name: /^Source/ })
@@ -937,6 +947,12 @@ export const PLACEHOLDERS: Regression[] = [
         opensOn: null,
     }),
     moreInfo('More Info brings its card into view on the rows the panel leaves', {}),
+    moreInfo(
+        'More Info pressed as the panel slides brings its card into view on the rows it leaves',
+        {
+            sliding: true,
+        },
+    ),
     moreInfo('More Info leaves a view the reader scrolls as the panel opens', {
         stays: true,
         meanwhile: async (page) => {

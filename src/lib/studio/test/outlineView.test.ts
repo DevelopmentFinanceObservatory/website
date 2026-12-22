@@ -15,7 +15,7 @@ const outlined = (top?: number, holds = true) => {
     const view = createOutlineView();
 
     view.stand(2, BOARD);
-    if (top !== undefined) view.moved({ from: 100, cols: 46, at: 5, glide: glide(top, holds) });
+    if (top !== undefined) view.moved({ from: 100, cols: 46, at: 5, glide: glide(top, holds) }, 0);
 
     return view;
 };
@@ -68,8 +68,15 @@ test('a batch that takes the outline’s place keeps the way back until the turn
     const again = outlined(450);
 
     again.replaced(2, BOARD);
-    again.moved({ from: 450, cols: 46, at: 6, glide: glide(700) });
+    again.moved({ from: 450, cols: 46, at: 6, glide: glide(700) }, 0);
     assert.equal(again.ended(2, BOARD, quiet), 100);
+
+    // One the reader used the canvas before goes back to where they were.
+    const used = outlined(450);
+
+    used.replaced(2, BOARD);
+    used.moved({ from: 450, cols: 46, at: 8, glide: glide(600) }, 6);
+    assert.equal(used.ended(2, BOARD, { ...quiet, readerAt: 6 }), 450);
 
     // It goes back only to where something else had put the view, and only
     // while the rows wrap as they did then.
@@ -80,7 +87,7 @@ test('a batch that takes the outline’s place keeps the way back until the turn
         const moved = outlined(450, holds);
 
         moved.replaced(2, BOARD);
-        moved.moved({ from: 300, cols, at: 6, glide: glide(700) });
+        moved.moved({ from: 300, cols, at: 6, glide: glide(700) }, 0);
         assert.equal(moved.ended(2, BOARD, { ...quiet, cols }), 300);
     }
 
@@ -88,7 +95,7 @@ test('a batch that takes the outline’s place keeps the way back until the turn
     const alone = createOutlineView();
 
     assert.equal(alone.replaced(2, BOARD), false);
-    alone.moved({ from: 60, cols: 46, at: 5, glide: glide(450) });
+    alone.moved({ from: 60, cols: 46, at: 5, glide: glide(450) }, 0);
     assert.equal(alone.ended(2, BOARD, quiet), 60);
 });
 

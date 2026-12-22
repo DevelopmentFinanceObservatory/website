@@ -30,6 +30,7 @@ import CardBody from './cards/CardBody';
 import type { CardExtras } from './cards/types';
 import ComingOutline from './ComingOutline';
 import { type Coming, comingNotice, titledGhosts } from './comingGhosts';
+import { createHeldReveal } from './heldReveal';
 import {
     type CardView,
     effectiveKind,
@@ -672,7 +673,10 @@ const Whiteboard = ({
             const from = restingTop(scroller);
             const glide = scrollView(scroller, target);
 
-            outlineView.moved({ from, cols: viewCols, at: performance.now(), glide });
+            outlineView.moved(
+                { from, cols: viewCols, at: performance.now(), glide },
+                readerAt.current,
+            );
         }
     });
 
@@ -936,32 +940,21 @@ const Whiteboard = ({
         return () => frames.forEach((frame) => cancelAnimationFrame(frame));
     }, []);
 
-    // The held card comes into view when it changes, and when the rows rewrap
-    // while it is held. Each is one move, on the rows as they come to rest at
-    // the width on show, and none once the reader has used the canvas. `at` is
-    // when the card was held or the width began to change. `leaves` is the
-    // columns of a width the panel is about to take from, which the reveal
-    // waits to see replaced.
-    const reveal = useRef<{ at: number; leaves: number | null } | null>(null);
-    const heldFor = useRef<{ id: string | null; beside: boolean; reserved: boolean }>({
-        id: null,
-        beside: false,
-        reserved: false,
-    });
-    const widthMovedAt = useRef(0);
-    const revealHeld = useEffectEvent((ready: boolean) => {
-        const due = reveal.current;
-
-        if (!due || !ready || due.leaves === viewCols) {
-            return;
-        }
-
-        reveal.current = null;
-
+    // The held card comes into view on the rows as they come to rest at the
+    // width on show (heldReveal.ts).
+    const [heldReveal] = useState(createHeldReveal);
+    const atRest = settled && !widthMoving;
+    const revealHeld = useEffectEvent((waited = false) => {
         const slot = heldId ? slots[heldId] : undefined;
         const scroller = scrollerOf(boardRef);
+        const goes = heldReveal.take({
+            atRest,
+            waited,
+            readerAt: readerAt.current,
+            busy: dragging.isDragging() || pan.isPanning() || resizing.floor !== null,
+        });
 
-        if (!slot || slot.leaving || !scroller || readerAt.current > due.at) {
+        if (!goes || !slot || slot.leaving || !scroller) {
             return;
         }
 
@@ -971,56 +964,33 @@ const Whiteboard = ({
             scrollView(scroller, target);
         }
     });
-    const holdCard = useEffectEvent(() => {
-        const was = heldFor.current;
 
-        if (!heldId) {
-            reveal.current = null;
-        } else if (was.id !== heldId) {
+    useEffect(() => {
+        const held = {
+            id: heldId,
+            cols: viewCols,
+            beside: panelBeside,
+            reserved: reserveRight > 0,
+        };
+
+        if (heldReveal.drawn(held, performance.now())) {
             outlineView.jumped();
-            // Columns that kept room for the panel stay as they are.
-            reveal.current = {
-                at: performance.now(),
-                leaves: panelBeside && !was.beside && !was.reserved ? viewCols : null,
-            };
-        } else {
-            reveal.current ??= { at: widthMovedAt.current, leaves: null };
         }
 
-        revealHeld(settled);
-    });
+        revealHeld();
+    }, [heldId, viewCols, panelBeside, reserveRight, atRest, heldReveal, outlineView]);
 
+    // A card that never measures itself, or a width that never changes, holds
+    // the reveal up no longer. A width on its way still commits or comes back.
     useEffect(() => {
-        if (widthMoving) {
-            widthMovedAt.current = performance.now();
+        if (!heldId || widthMoving) {
+            return undefined;
         }
-    }, [widthMoving]);
 
-    useEffect(() => {
-        holdCard();
-
-        // A card that never measures itself, or a width that never changes,
-        // holds the reveal up no longer.
-        const timer = window.setTimeout(() => {
-            if (reveal.current) {
-                reveal.current.leaves = null;
-            }
-
-            revealHeld(true);
-        }, REVEAL_WAIT_MS);
+        const timer = window.setTimeout(() => revealHeld(true), REVEAL_WAIT_MS);
 
         return () => window.clearTimeout(timer);
-    }, [heldId, viewCols]);
-
-    useEffect(() => {
-        if (settled) {
-            revealHeld(true);
-        }
-    }, [settled]);
-
-    useEffect(() => {
-        heldFor.current = { id: heldId, beside: panelBeside, reserved: reserveRight > 0 };
-    }, [heldId, panelBeside, reserveRight]);
+    }, [heldId, viewCols, widthMoving]);
 
     const { pointLater, unpoint, menuOpenChange, menuOpen, pointedId, forgetGone } =
         usePointing(onPoint);
@@ -1052,7 +1022,7 @@ const Whiteboard = ({
         const scroller = scrollerOf(boardRef);
 
         outlineView.jumped();
-        reveal.current = null;
+        heldReveal.jumped();
 
         // The Prompt canvas moves on its one glide, which also honours
         // reduced motion.

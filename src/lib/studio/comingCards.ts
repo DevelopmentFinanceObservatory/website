@@ -82,8 +82,10 @@ export type ComingCard = {
  *  turn that is opening with the ids of the tool lines it has run
  *  (`opening`), the kinds a turn was expected to draw with the line that
  *  said so (`guess`, `spent` once its stream ended), the one that opened on a
- *  search or a fetch (`soughtTurn`), and the one that takes no expected card (`settledTurn`), since it
- *  opened on other tools, has announced or created a card, or was stopped. */
+ *  search or a fetch (`soughtTurn`), the one that takes no expected card
+ *  (`settledTurn`), since it opened on other tools, has announced or created a
+ *  card, or was stopped, and the one the reader stopped (`stoppedTurn`), which
+ *  a pause does not open again. */
 export type ComingState = {
     announced: readonly ComingCard[];
     running: {
@@ -102,6 +104,7 @@ export type ComingState = {
     } | null;
     soughtTurn: number;
     settledTurn: number;
+    stoppedTurn: number;
 };
 
 export const NO_COMING: ComingState = {
@@ -112,6 +115,7 @@ export const NO_COMING: ComingState = {
     guess: null,
     soughtTurn: 0,
     settledTurn: 0,
+    stoppedTurn: 0,
 };
 
 /** The one empty list of placeholders. */
@@ -354,9 +358,12 @@ export const comingEnded = (state: ComingState): ComingState => {
 };
 
 // The state once turn `turn` paused on the reader. The stream that continues it
-// opens as a turn does, and the turn still counts as looking for data.
+// opens as a turn does, and the turn still counts as looking for data. A turn
+// the reader stopped stays stopped.
 const comingPaused = (state: ComingState, turn: number): ComingState => {
     const ended = comingEnded(state);
+
+    if (ended.stoppedTurn === turn) return ended;
 
     return ended.settledTurn !== turn && ended.opening.turn !== turn
         ? ended
@@ -369,8 +376,10 @@ const comingPaused = (state: ComingState, turn: number): ComingState => {
 
 /** The state once the reader stopped turn `turn`. Its stream can still send
  *  frames, and none of them outlines an expected card. */
-export const comingStopped = (state: ComingState, turn: number): ComingState =>
-    settled(comingEnded(state), turn);
+export const comingStopped = (state: ComingState, turn: number): ComingState => ({
+    ...settled(comingEnded(state), turn),
+    stoppedTurn: turn,
+});
 
 // The step that answers a plan is the one flagged `gives_answer`, else the
 // last step.
