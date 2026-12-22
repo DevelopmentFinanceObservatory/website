@@ -8,6 +8,7 @@ import type { SavedBoard } from '../canvas/useSlots';
 
 import type { CardLayout, ReaderMarks, SavedConversation } from '@/lib/chat/history';
 import { pushConversation } from '@/lib/chat/historyClient';
+import { savedTitle } from '@/lib/chat/sessionTitle';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
 import { savedCards } from '@/lib/studio/comingCards';
 import { createSaveStamp, createSaveWaiters } from '@/lib/studio/saveWaiters';
@@ -112,7 +113,7 @@ export const useConversationSave = ({
             ...takeChatSnapshot(),
             // Full text — the header clamps visually (two lines); only a
             // runaway prompt is cut, and well past what the header shows.
-            title: (snap.doc.conversationTitle ?? firstUser.text).slice(0, 400),
+            ...savedTitle(snap.doc.conversationTitle, firstUser.text),
             updatedAt: Date.now(),
             ...saveStamp(),
             messages: withStreamedReply(snap.messages),
@@ -172,6 +173,9 @@ export const useConversationSave = ({
     // debounce, so a new prompt, and the turn index its stream names, are
     // saved at once, keyed on the harness's index.
     const promptsRef = useRef(0);
+    // When the reader last chose a name. A new choice is saved at once too,
+    // since a stream holds the debounce back.
+    const namedRef = useRef<number>(undefined);
 
     // Any change worth keeping (a message, a widget, a pin) refreshes the
     // snapshot and queues a save. A layout effect, so the snapshot takes a
@@ -210,7 +214,11 @@ export const useConversationSave = ({
 
         promptsRef.current = prompts;
 
-        if (opened && !readOnly) {
+        const named = doc.conversationTitle.typedAt !== namedRef.current;
+
+        namedRef.current = doc.conversationTitle.typedAt;
+
+        if ((opened || named) && !readOnly) {
             window.clearTimeout(saveTimer.current);
             persistNow();
         } else {

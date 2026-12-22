@@ -38,6 +38,7 @@ import type { SlotPin } from '@/lib/chat/apisShares';
 import { isHarnessCard, withUnheldShownCards } from '@/lib/chat/canvas';
 import { openedSave } from '@/lib/chat/fork';
 import type { SavedConversation } from '@/lib/chat/history';
+import { liveTitle } from '@/lib/chat/sessionTitle';
 import type { ShareKind } from '@/lib/chat/shareStore';
 import type { Widget } from '@/lib/chat/widgets';
 import { track } from '@/lib/events/client';
@@ -319,7 +320,8 @@ export type StudioModel = {
         shareData: ShareDatum[];
     };
 
-    /** The conversation's title, renamed or as first asked. */
+    /** The conversation's title: the reader's, the harness's, or what an
+     *  unnamed one shows (liveTitle). */
     title: string;
     firstPrompt: string;
 };
@@ -427,6 +429,7 @@ export const useStudio = ({
     // A card the harness redrew under a new id keeps the old card's settings.
     const conversation = useChat(sharedSaved, {
         onCardReplaced: doc.renameWidget,
+        onTitle: doc.takeWrittenTitle,
         shownCards: () => shownIdsRef.current,
         readsState: account && unsavedGuestId === null,
         // A new question a turn handed back joins the queue past the gate
@@ -1077,7 +1080,6 @@ export const useStudio = ({
         }
     };
 
-    const title = doc.conversationTitle ?? query;
     // A handed-over question before its turn starts: shown as the turn will
     // show it, the question with its pending line. React runs the effects
     // of a commit that a view transition carries only once the transition
@@ -1095,6 +1097,7 @@ export const useStudio = ({
               }
             : chat;
     const firstPrompt = chat.messages.find((message) => message.role === 'user')?.text ?? query;
+    const title = liveTitle(doc.conversationTitle, firstPrompt, shownChat);
     const inWorkspace = mode === 'workspace';
 
     // Phone: the card filters get their own tools row while the sheet is on

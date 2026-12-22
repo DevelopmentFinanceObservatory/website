@@ -220,7 +220,7 @@ import {
     type StreamRefusal,
 } from '@/lib/studio/studioClient';
 import { createReplyStore, type ReplyStream } from '@/lib/studio/replyStream';
-import { sessionLeftChat, sessionRecap } from '@/lib/studio/sessionLeft';
+import { sessionLeftChat, type SessionRecap, sessionRecap } from '@/lib/studio/sessionLeft';
 import { reviseWidget, widgetFromComponent } from '@/lib/studio/widgets';
 import type {
     ApplyChoiceSuggestion,
@@ -285,6 +285,9 @@ export type ChatMessage =
           inherited?: true;
           unkeyed?: true;
           edit?: ChangeEdit;
+          // Set on the prompt of a clicked `apply_choice` chip, whose words the
+          // page wrote.
+          chip?: true;
       }
     | {
           role: 'bot';
@@ -536,12 +539,15 @@ const restoredWidgets = (saved: ChatSnapshot): TurnWidget[] =>
  * `initial` seeds the hook from a saved conversation (a shared/forked copy)
  * instead of an empty chat. `onCardReplaced` hears of a card the harness
  * redrew under a new id (`replaces`), in the same update that swaps it, so
- * the canvas moves the old card's settings across.
+ * the canvas moves the old card's settings across. `onTitle` hears each
+ * title the harness holds for the conversation, from a stream (`streamed`)
+ * or a read.
  */
 export const useChat = (
     initial?: ChatSnapshot,
     {
         onCardReplaced,
+        onTitle,
         readsState = false,
         admitHandedBack,
         shownCards,
@@ -549,6 +555,7 @@ export const useChat = (
         holdRemovals = false,
     }: {
         onCardReplaced?: (from: string, to: string) => void;
+        onTitle?: (title: string, streamed: boolean) => void;
         // The page may read the harness's state (reattach): a signed-in
         // user's own conversation. A guest's read is refused.
         readsState?: boolean;
@@ -785,7 +792,7 @@ export const useChat = (
         widgetsRef.current = widgets;
         setState((prev) => ({ ...prev, widgets }));
     }, []);
-    const recapRef = useRef<string | null>(
+    const recapRef = useRef<SessionRecap | null>(
         initial && !initial.sessionId ? sessionRecap(initial.messages) : null,
     );
     // The pending pause's addressing (interrupt_id) with, for elicitations,
@@ -831,6 +838,11 @@ export const useChat = (
     useEffect(() => {
         onCardReplacedRef.current = onCardReplaced;
     }, [onCardReplaced]);
+    const onTitleRef = useRef(onTitle);
+
+    useEffect(() => {
+        onTitleRef.current = onTitle;
+    }, [onTitle]);
     // A card another took the place of, on the stream or from a read: its
     // places lists go, and the page's owner hears of it.
     const cardReplaced = useCallback(
@@ -1505,9 +1517,20 @@ export const useChat = (
             };
 
             const handle = (frame: StudioFrame) => {
-                // A stream that reset/hydrate walked away from, or that the
-                // user stopped, must not write into the conversation.
-                if (generationRef.current !== generation || muted) {
+                // A stream that reset/hydrate walked away from must not
+                // write into the conversation. One the user stopped must not
+                // write into the transcript.
+                if (generationRef.current !== generation) {
+                    return;
+                }
+
+                // The title belongs to the conversation, so a stopped turn's
+                // title counts too.
+                if (frame.event === 'session.title') {
+                    onTitleRef.current?.(frame.title, true);
+                }
+
+                if (muted) {
                     return;
                 }
 
@@ -2396,11 +2419,12 @@ export const useChat = (
             const run = (handlers: StreamHandlers, signal: AbortSignal, afterTurn?: number) =>
                 runTurn(
                     conversation,
-                    recap ? `${recap}${text}` : text,
+                    recap ? `${recap.text}${text}` : text,
                     handlers,
                     signal,
                     {
                         ...(componentRef && { component_ref: componentRef }),
+                        ...(recap && { authored: { message: text, earlier: recap.questions } }),
                         ...handoffExtras(seeds, source),
                         ...(afterTurn !== undefined && { after_turn: afterTurn }),
                     },
@@ -2810,7 +2834,7 @@ export const useChat = (
             }
 
             const { turn, conversation } = startTurn(
-                { role: 'user', text: chipAction(chip) },
+                { role: 'user', text: chipAction(chip), chip: true },
                 chipLine(chip),
             );
 
@@ -3519,6 +3543,13 @@ export const useChat = (
                     messages: withOwedQuestion(prev.messages, owed.turnIndex, owed.text, held),
                 }));
                 askNewQuestion(owed.turnIndex, owed.text);
+            }
+
+            // A turn streaming elsewhere may have a later title than the stored
+            // one, so the read's title is left. A turn no stream holds has
+            // stored its title, and a resume does not send it again.
+            if (read.title && !(read.turn?.status === 'running' && read.turn.lease_live)) {
+                onTitleRef.current?.(read.title, false);
             }
 
             if (read.manifest) {

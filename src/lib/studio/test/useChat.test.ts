@@ -384,6 +384,49 @@ test('a resend answered as a conversation the harness lost leaves the session an
     page.unmount();
 });
 
+test('a conversation reopened without its session sends what the reader typed beside the recap, once', async (t) => {
+    const bodies: Record<string, unknown>[] = [];
+    const page = await reopen(
+        t,
+        {
+            sessionId: null,
+            messages: Array.from({ length: 12 }, (_, at) => [
+                { role: 'user' as const, text: `question ${at}`, turn: at + 1 },
+                { role: 'bot' as const, text: `reply ${at}` },
+            ]).flat(),
+            widgets: [],
+            turnCount: 12,
+        },
+        async (input, init) => {
+            if (!String(input).startsWith('/api/studio/turn')) {
+                return new Response('{}', { status: 404 });
+            }
+
+            bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+
+            return new Response('data: {"event":"done","seq":1,"trace_id":"t"}\n\n');
+        },
+    );
+
+    page.result().send('and in Kenya?');
+    await page.settle(60);
+    page.result().send('and in Mali?');
+    await page.settle(60);
+
+    assert.match(String(bodies[0]['message']), /reply 11[^]*and in Kenya\?$/);
+    assert.deepEqual(
+        bodies.map((body) => body['authored']),
+        [
+            {
+                message: 'and in Kenya?',
+                earlier: Array.from({ length: 10 }, (_, at) => `question ${at + 2}`),
+            },
+            undefined,
+        ],
+    );
+    page.unmount();
+});
+
 test('a picked example names its source on its own turn request alone, queued or not', async (t) => {
     const bodies: Record<string, unknown>[] = [];
     let endFirst = () => {};
@@ -2503,3 +2546,105 @@ test('a held turn whose send New Chat overtakes before it runs is cancelled, and
     assert.deepEqual(routes, ['/api/studio/turn', '/api/studio/cancel']);
     page.unmount();
 });
+
+test('a title frame reaches the page while the turn runs and after Stop, and none from a conversation the page left', async (t) => {
+    const frame = JSON.parse(
+        readFileSync(new URL('./fixtures/event-26-session-title.json', import.meta.url), 'utf8'),
+    );
+    let send: (title: string) => void = () => {};
+
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+        if (String(input) !== '/api/studio/turn') return new Response('{}', { status: 404 });
+
+        return new Response(
+            new ReadableStream({
+                start(controller) {
+                    send = (title) => {
+                        try {
+                            controller.enqueue(
+                                new TextEncoder().encode(
+                                    `data: ${JSON.stringify({ ...frame, title })}\n\n`,
+                                ),
+                            );
+                        } catch {
+                            // The page closed the stream it left.
+                        }
+                    };
+                },
+            }),
+            { headers: { 'x-dfo-turn-index': '1' } },
+        );
+    });
+    t.mock.method(console, 'warn', () => {});
+
+    const titles: string[] = [];
+    const page = renderHook(() => useChat(undefined, { onTitle: (title) => titles.push(title) }));
+
+    page.result().send('How much health aid did Kenya get?');
+    await page.settle();
+    send(frame.title);
+    await page.settle();
+    assert.equal(page.result().thinking, true);
+    assert.deepEqual(titles, [frame.title]);
+
+    page.result().stop();
+    await page.settle();
+    send('After Stop');
+    await page.settle();
+    assert.deepEqual(titles, [frame.title, 'After Stop']);
+
+    // The frame is on its way as the page leaves for another conversation.
+    page.result().reset();
+    page.result().send('Debt in Ghana');
+    await page.settle();
+    titles.length = 0;
+
+    const sendOld = send;
+
+    sendOld('Too late');
+    page.result().hydrate(drawn());
+    await page.settle();
+    assert.deepEqual(titles, []);
+    page.unmount();
+});
+
+for (const [status, leaseLive, taken] of [
+    ['done', false, ['Health aid to Kenya']],
+    ['running', false, ['Health aid to Kenya']],
+    ['running', true, []],
+] as const) {
+    test(`a state read’s title is ${taken.length ? 'taken' : 'left'} with its turn ${status} and its lease ${leaseLive ? 'live' : 'free'}`, async (t) => {
+        const titles: string[] = [];
+
+        t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) =>
+            String(input).startsWith('/api/studio/state')
+                ? Response.json({
+                      conversation_id: 'conv_1',
+                      turn: {
+                          index: 1,
+                          status,
+                          trace_id: 'tr_1',
+                          user_message: 'Aid to Kenya',
+                          lease_live: leaseLive,
+                      },
+                      closed_since: [],
+                      closed_total: 0,
+                      title: 'Health aid to Kenya',
+                  })
+                : chunk(1, [done()]),
+        );
+        t.mock.method(console, 'warn', () => {});
+
+        const page = renderHook(() =>
+            useChat(undefined, { readsState: true, onTitle: (title) => titles.push(title) }),
+        );
+
+        page.result().hydrate(drawn());
+        await page.settle();
+        page.result().reattach();
+        await page.settle(60);
+
+        assert.deepEqual(titles, taken);
+        page.unmount();
+    });
+}
