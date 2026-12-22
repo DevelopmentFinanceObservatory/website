@@ -4,7 +4,7 @@ import test, { beforeEach } from 'node:test';
 // Before shareData.ts, which loads next/cache and `@/` paths.
 import { nextCache } from '../../test/nextCacheStub.ts';
 import '../../test/serverModules.ts';
-import type { ShareRecord, SharesBackend } from '../../chat/apisShares.ts';
+import { readShare, type ShareRecord, type SharesBackend } from '../../chat/apisShares.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import { studioShareBody } from '../../chat/sharePayload.ts';
 import { savedCanvasWidgetsOf } from '../../chat/canvas.ts';
@@ -18,6 +18,7 @@ import { sharedCardAddress } from '../cardDownload.ts';
 import { cardsToFill, dataCardsOf, refreshLiveCards } from '../liveCards.ts';
 import { readRecordView } from '../slotCards.ts';
 import { valuesTable } from '../widgets.ts';
+import { cachedShareCards } from '../../share/cachedReads.ts';
 import { largeSlotRead } from '../../share/test/fixtures/largeCard.ts';
 import { DATASET_FRAME, MOVED_FRAME, slotRead } from './fixtures/component-read.ts';
 import describedChart from './fixtures/descriptions/envelope-line-chart-described.json' with { type: 'json' };
@@ -1043,8 +1044,7 @@ const cases: Case[] = [
         replies: { card: refusal(404, 'not_found') },
         answer: [404, 'not_found', null],
     },
-    // A canvas slotted under an older rule keeps serving a card it no longer
-    // shows, which the Library does not show.
+    // A canvas slotted under an older rule serves no card it does not show.
     {
         label: 'a slotted card a canvas no longer shows',
         record: recordOf({
@@ -1059,7 +1059,7 @@ const cases: Case[] = [
         share: `slot=2&${pinQuery()}`,
         library: `card=c2&${pinQuery()}`,
         replies: { file: csvFile },
-        byRoute: { share: [200, null], library: [404, 'not_found'] },
+        answer: [404, 'not_found', null],
     },
     {
         label: 'a malformed pin',
@@ -1198,6 +1198,54 @@ for (const { label, record, share, library, replies = {}, answer, byRoute } of c
 }
 
 const noComponent = async () => null;
+
+test('no read of a stored canvas gives a card its owner took off', async () => {
+    const gone = { ...stored('gone', 987), title: 'Taken off' };
+    const record = recordOf({
+        slots: [1, 2],
+        payload: {
+            title: 'Health spending',
+            pinnedIds: [],
+            removedIds: ['gone', 'gone-slot', 'gone-note'],
+            titles: { gone: 'Taken off' },
+            notes: { gone: 'Taken off' },
+            layout: { gone: { col: 0, row: 0, w: 4, h: 4 } },
+            textCards: [{ kind: 'text', id: 'gone-note', title: 'Taken off', body: '' }],
+            widgets: [slotted('c1', 1), gone, slotted('gone-slot', 2)],
+        },
+    });
+    const { deps, asked } = apisOf({
+        record,
+        reply: () => Response.json(slotBody(1, DATASET_FRAME)),
+    });
+    const read = await readShare(deps.shares, SHARE);
+
+    assert.ok(read);
+
+    const view = await readRecordView(deps, read);
+    const reads = {
+        record: read,
+        view,
+        data: disclosureOfView(read, view),
+        cards: await cachedShareCards(deps.shares, SHARE),
+        embed: await (
+            await embedFallbackResponse(
+                { ...deps, component: noComponent, cited: citedBy(null) },
+                SHARE,
+            )
+        ).json(),
+    };
+
+    for (const [label, answer] of Object.entries(reads)) {
+        assert.doesNotMatch(JSON.stringify(answer), /gone|Taken off|987/, label);
+    }
+
+    assert.deepEqual(
+        view.saved.widgets.map(({ id }) => id),
+        ['c1'],
+    );
+    assert.deepEqual([...new Set(asked)], [`${SHARE_PATH}/slots/1`]);
+});
 
 // How share `SHARE` is cited (`citedShareOf`): by its own page with no
 // stored citations, or, when a published artifact at `slug` holds it, by

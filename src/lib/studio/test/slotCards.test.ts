@@ -1247,8 +1247,7 @@ test("a card share's other slots, and a slot past the most a share holds, make n
     assert.deepEqual(later.calls, []);
 });
 
-test('a share read that fails passes an unpinned slot read and refuses a pinned one', async (t) => {
-    const warned = t.mock.method(console, 'warn', () => {});
+test('a share read that fails refuses its slots, pinned or not, with no read of one', async () => {
     const record = recordOf('live');
     const { deps, calls } = depsOf(record);
     const shares: SharesBackend = {
@@ -1262,23 +1261,21 @@ test('a share read that fails passes an unpinned slot read and refuses a pinned 
     const pin = new URLSearchParams({ component_id: 'cmp_a', revision: '2', ...DATASET_FRAME });
     const query = new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false' });
     const refreshed = await slotRefreshResponse(failing, record.id, 1, checkSlot);
-    const file = await slotDataResponse(failing, record.id, query, checkSlot);
 
-    assert.deepEqual([refreshed.status, file.status], [200, 200]);
-    assert.equal(warned.mock.callCount(), 2);
-    assert.equal(slotReads(calls).length, 2);
+    assert.deepEqual(await refreshed.json(), {
+        status: 'error',
+        code: 'service_unavailable',
+        retryable: true,
+    });
 
-    const pinned = await slotDataResponse(
-        failing,
-        record.id,
-        new URLSearchParams(`${query}&${pin}`),
-        checkSlot,
-    );
+    for (const asked of [query, new URLSearchParams(`${query}&${pin}`)]) {
+        const file = await slotDataResponse(failing, record.id, asked, checkSlot);
+        const { code, retryable } = await file.json();
 
-    assert.deepEqual(
-        [pinned.status, (await pinned.json()).code, slotReads(calls).length],
-        [502, 'service_unavailable', 2],
-    );
+        assert.deepEqual([file.status, code, retryable], [502, 'service_unavailable', true]);
+    }
+
+    assert.equal(slotReads(calls).length, 0);
 });
 
 test("a pinned card's refresh reads a snapshot pin's slot once without naming it, and a live pin's slot on the pin, falling back to the live card", async () => {
