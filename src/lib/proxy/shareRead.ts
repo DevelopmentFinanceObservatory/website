@@ -95,11 +95,11 @@ type ShareSlots = { closed: ReadonlySet<number>; headers: Headers };
 type Refusal = { status: number; refusal: () => Response };
 
 const OPEN_MS = 60_000;
-// The open slots of each share by its id. A payload never changes once stored,
-// so an open slot of a stored canvas stays open. A card share with no payload
-// opens its first filled slot, which a replacement can move. A closed slot is
-// not kept, so a share replaced in dfo-apis shows its new slots at once.
-const open = boundedCache<ReadonlySet<number>>(1_000, () => Date.now());
+// The open slots of each share by its id, `every` for a share the cut leaves
+// whole. A payload never changes once stored, so an open slot stays open. A
+// closed slot is not kept, so a share replaced in dfo-apis shows its new slots
+// at once.
+const open = boundedCache<ReadonlySet<number> | 'every'>(1_000, () => Date.now());
 // One read per share at a time, which the callers that arrive during it join.
 const reading = new Map<string, Promise<ShareSlots | Refusal>>();
 
@@ -136,7 +136,7 @@ const readSlots = async (id: string, sent: Headers): Promise<ShareSlots | Refusa
     const closed = closedSlots(share);
     const found = share.slots.map(({ slot }) => slot).filter((slot) => !closed.has(slot));
 
-    open.set(id, new Set(found), Date.now() + OPEN_MS);
+    open.set(id, shareForViewer(share) === share ? 'every' : new Set(found), Date.now() + OPEN_MS);
 
     return { closed, headers: answer.headers };
 };
@@ -158,7 +158,11 @@ const joinedSlots = async (id: string, sent: Headers): Promise<ShareSlots | Refu
     return read;
 };
 
-const isOpen = (id: string, slot: unknown): boolean => open.get(id)?.has(slot as number) ?? false;
+const isOpen = (id: string, slot: unknown): boolean => {
+    const slots = open.get(id);
+
+    return slots === 'every' || (slots?.has(slot as number) ?? false);
+};
 
 // What dfo-apis answers for a slot that shows no card. `source` is the share
 // read's headers, which hold the CORS headers of a public read.

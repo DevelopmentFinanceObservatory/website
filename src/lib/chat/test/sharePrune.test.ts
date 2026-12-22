@@ -330,9 +330,10 @@ test('shareForViewer: a share whose payload lists no canvas passes through', () 
         // Its transcript shows every card.
         { kind: 'conversation', payload: { ...board, removedIds: REMOVED }, slots },
         { kind: 'search', payload: { query: 'child mortality' }, slots: [] },
-        // The SDK's, whose page draws one card per slot.
+        // The SDK's, whose author put every slot there.
         { kind: 'canvas', payload: null, slots },
         { kind: 'card', payload: { widgets: [] }, slots },
+        { kind: 'card', payload: null, slots: [...slots, { ...slots[0], slot: 2 }] },
     ]) {
         assert.equal(shareForViewer(share), share, share.kind);
     }
@@ -366,6 +367,24 @@ test('a hidden card under the id of a shown one is neither stored nor read', () 
     }
 });
 
+test('pruneForShare: a body with no canvas fields, or malformed ones, still gives its one card', () => {
+    const widgets = [keyNumber('c1', 1), null, keyNumber('c2', 2)];
+    const junk = { pinnedIds: 'c1', textCards: {}, removedIds: 5, canvas: { ids: 5 } };
+
+    for (const fields of [{}, junk]) {
+        const body = { id: 'conv', widgets, ...fields } as unknown as SavedConversation;
+
+        assert.deepEqual(
+            pruneForShare(body, 'card', 'c1').widgets.map(({ id }) => id),
+            ['c1'],
+        );
+        assert.deepEqual(
+            pruneForShare(body, 'canvas').widgets.map(({ id }) => id),
+            ['c2'],
+        );
+    }
+});
+
 test('shareForViewer: a payload whose cards are all malformed gives none of them', () => {
     for (const list of ['widgets', 'textCards']) {
         const { payload } = shareForViewer({
@@ -389,13 +408,6 @@ test('shareForViewer: a card share of several cards gives the ones its page draw
     }));
     const filled = ({ slots: left }: { slots: readonly { slot: number; card: unknown }[] }) =>
         left.filter(({ card }) => card !== null).map(({ slot }) => slot);
-
-    // The SDK's, whose page draws the first filled slot.
-    assert.deepEqual(filled(shareForViewer({ kind: 'card', payload: null, slots: three })), [2]);
-    assert.deepEqual(
-        filled(shareForViewer({ kind: 'canvas', payload: null, slots: three })),
-        [2, 3],
-    );
 
     const share = shareForViewer({
         kind: 'card',

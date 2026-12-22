@@ -236,10 +236,16 @@ test('a share with no canvas of its own keeps every slot and its whole history',
         { kind: 'conversation' },
         // The SDK's, which holds no payload.
         { payload: null },
+        { kind: 'card', payload: null },
     ]) {
         share = { status: 200, body: { ...SHARE, ...changes } };
         mock.timers.tick(60_000);
+        asked.length = 0;
         assert.equal((await call(['Ab3dEf7h', 'slots', '2'])).status, 200);
+        // `02` is slot 2 to dfo-apis, which also answers for a slot added since.
+        assert.equal((await call(['Ab3dEf7h', 'slots', '02'])).status, 200);
+        assert.equal((await call(['Ab3dEf7h', 'slots', '3'])).status, 200);
+        assert.deepEqual(asked, ['GET ', 'GET /slots/2', 'GET /slots/02', 'GET /slots/3']);
         below = { status: 200, body: HISTORY };
         assert.deepEqual(await (await call(['Ab3dEf7h', 'history'])).json(), HISTORY);
         below = { status: 200, body: {} };
@@ -275,7 +281,9 @@ test("a history shows a removed card's slot as empty, and keeps what a replaceme
     ]);
 });
 
-test('a failed read of the share answers in place of the slot and the history', async () => {
+test('a failed read of the share answers in place of the slot and the history', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+
     for (const [status, body, expected] of [
         [404, { code: 'not_found' }, [404, 'not_found']],
         [503, { code: 'service_unavailable' }, [503, 'service_unavailable']],
@@ -295,6 +303,9 @@ test('a failed read of the share answers in place of the slot and the history', 
             assert.deepEqual(asked, path[0] === 'history' ? ['GET /history', 'GET '] : ['GET ']);
         }
     }
+
+    // The four reads of a body that is no share.
+    assert.equal(logged.mock.callCount(), 4);
 });
 
 test('a write and a preflight read no share', async () => {

@@ -488,10 +488,25 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && !isPreflight;
     const streamed = hasBody && options.body === undefined;
     let upstream: Response;
+    const guarded = async () => {
+        try {
+            return await options.guard?.(headers);
+        } catch (error) {
+            // A client that left aborted the call itself.
+            if (!req.signal.aborted) {
+                console.error(
+                    `relay failed before the upstream call: ${new URL(options.target).pathname}`,
+                    error,
+                );
+            }
+
+            throw error;
+        }
+    };
 
     try {
         upstream =
-            (await options.guard?.(headers)) ??
+            (await guarded()) ??
             (await apisFetch(options.target, {
                 method: req.method,
                 headers,
