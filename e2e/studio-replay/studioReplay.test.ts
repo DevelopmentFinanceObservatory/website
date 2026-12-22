@@ -201,7 +201,10 @@ for (const regression of [...REGRESSIONS, ...PLACEHOLDERS]) {
             site.url,
             regression.scenario(),
             regression.layout,
-            regression.signedIn && !(reader instanceof Error) ? { cookie: reader.cookie } : {},
+            {
+                ...(regression.signedIn && !(reader instanceof Error) && { cookie: reader.cookie }),
+                reducedMotion: regression.reducedMotion,
+            },
         );
 
         try {

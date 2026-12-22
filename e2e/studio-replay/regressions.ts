@@ -20,6 +20,7 @@ export type Regression = {
     // Played by a signed-in reader (account.ts), whose page saves the
     // conversation and reads the harness's state.
     signedIn?: boolean;
+    reducedMotion?: 'reduce';
     scenario: () => Scenario;
     run: (session: Session) => Promise<void>;
 };
@@ -78,6 +79,41 @@ const chartThenPlan = (): Scenario => ({
     description: 'The chart, then the plan question on the same canvas.',
     turns: [turnOf('chart'), onCanvas(turnOf('plan'), chartCanvas())],
 });
+
+// A line chart, then a two-bar ranking, drawn together. The first draws while
+// the second is given its measured height.
+const TWO_BARS = 'cmp_replay_five_c3';
+const lineThenTwoBars = (): Scenario => {
+    const turn = turnOf('five');
+    const [segment] = turn.segments;
+    const { frames } = segment!;
+    const done = frames.at(-1)!;
+    const manifest = done.composition as Manifest;
+    const ids = ['cmp_replay_five_c4', TWO_BARS];
+    const canvas = (count: number) => ({
+        ...manifest,
+        revision: count,
+        blocks: ids
+            .slice(0, count)
+            .map((id) => manifest.blocks.find((block) => block.component_id === id)!),
+        counts: { all: count, stats: 0, charts: count, tables: 0, notes: 0 },
+    });
+
+    segment!.frames = [
+        ...ids.flatMap((id, at) => [
+            frames.find((frame) => frame.component_id === id)!,
+            { event: 'composition.updated', seq: 0, manifest: canvas(at + 1) },
+        ]),
+        frames.find((frame) => frame.event === 'message.complete')!,
+        { ...done, composition: canvas(ids.length) },
+    ];
+
+    return {
+        name: 'line-then-two-bars',
+        description: 'A line chart and a two-bar ranking in one answer.',
+        turns: [turn],
+    };
+};
 
 // The page's errors past those a scenario draws on purpose: a refusal's
 // status, or a stream the harness broke (`net::ERR_INCOMPLETE_CHUNKED_ENCODING`).
@@ -272,6 +308,39 @@ const refusedThenApproved = (layout: Layout): Regression => ({
 
 export const REGRESSIONS: Regression[] = [
     refusedThenApproved('classic'),
+    {
+        // Reduced motion gives a card its measured height at once, which is
+        // when Chart.js can hold a resize past the one that follows it. A
+        // canvas taller than its plot has its axis or last bar cut off.
+        name: 'a two-bar ranking draws its bars and its axis inside its plot',
+        layout: 'prompt',
+        reducedMotion: 'reduce',
+        scenario: lineThenTwoBars,
+        run: async (session) => {
+            await playTurn(session, 1);
+
+            const chart = session.page.locator(
+                `[data-studio-canvas] [data-card-id="${TWO_BARS}"] canvas`,
+            );
+            const heights = () =>
+                chart.evaluate((element) => ({
+                    plot: element.parentElement!.clientHeight,
+                    canvas: element.clientHeight,
+                }));
+            let { plot, canvas } = await heights();
+
+            // A resize Chart.js holds lands when its animation of a second
+            // ends. A canvas left at the wrong height stays there.
+            for (let waited = 0; Math.abs(canvas - plot) > 1 && waited < 3000; waited += 100) {
+                await session.page.waitForTimeout(100);
+                ({ plot, canvas } = await heights());
+            }
+
+            assert.ok(plot > 0, 'the plot has a height');
+            assert.ok(Math.abs(canvas - plot) <= 1, `a ${canvas} px canvas in a ${plot} px plot`);
+            clean(session);
+        },
+    },
     {
         // A change queued behind another goes to the card that replaced its
         // card, also when the replacement and `done` arrive in one chunk.
