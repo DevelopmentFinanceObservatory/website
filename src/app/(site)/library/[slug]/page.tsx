@@ -106,14 +106,15 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
     // the text after the embed frame from the same loads. `share_revision`
     // is the share record's revision the artifact's embed found a card moved
     // on under (ArtifactEmbed), and the cards come from a record no older.
+    // A component is drawn on the page itself, and is null when dfo-apis serves it no more.
     const componentPage = COMPONENT_ID.test(found.artifact.shareId)
         ? await getComponentShare(found.artifact.shareId)
-        : null;
+        : undefined;
     const {
         charts: chartData,
         dataIds,
         embedText,
-    } = componentPage
+    } = componentPage !== undefined
         ? {
               charts: [],
               dataIds: found.artifact.cardCites.flatMap(({ card }) => (card ? [card] : [])),
@@ -150,7 +151,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
                 dataIds={dataIds}
                 accessed={new Date()}
                 replacements={replacements}
-                componentPage={componentPage ?? undefined}
+                componentPage={componentPage}
             />
         </main>
     );

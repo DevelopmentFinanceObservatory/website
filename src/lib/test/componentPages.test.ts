@@ -274,6 +274,9 @@ test('a native chart comes from the first-party drawing, of a fixed card’s rev
         assert.equal(itemOf(page).chart, null);
 
         const drawn = await withCharts(backend, page, 'owner');
+
+        assert.ok(drawn);
+
         const { chart } = itemOf(drawn);
 
         assert.deepEqual(calls.splice(0), [{ path, authorization: 'Bearer owner' }]);
@@ -346,6 +349,9 @@ test('a chart, a table and a key number draw as Studio cards, with their unit an
         assert.ok(page);
 
         const drawn = await withCharts(backend, page);
+
+        assert.ok(drawn);
+
         const { chart } = itemOf(drawn);
 
         assert.equal(chart?.kind, kind === 'line' ? 'chart' : kind);
@@ -374,6 +380,8 @@ test('a card whose rows were chosen without an intent keeps them, and reads and 
             assert.ok(page);
 
             const drawn = await withCharts(backend, page);
+
+            assert.ok(drawn);
 
             assert.equal(calls.length, 0);
             assert.equal(itemOf(drawn).chart, null);
@@ -442,6 +450,51 @@ test('a drawing read that fails, or draws another card, revision or version, sho
     }
 });
 
+test('a card whose drawing is refused as withdrawn leaves the page, and any other refused card keeps its rows', async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    for (const [status, code, withdrawn] of [
+        [410, 'version_withdrawn', true],
+        [410, 'version_replaced', true],
+        [410, 'component_withdrawn', true],
+        // The file is past its keeping, and its values stand.
+        [410, 'version_expired', false],
+        [503, 'service_unavailable', false],
+    ] as const) {
+        const { backend } = drawingBackend((url) =>
+            url.pathname.includes(ITEM)
+                ? contractExempt(problemReply(status, code), 'a drawing declares no 410')
+                : drawingReply(LAST, 1),
+        );
+        const page = componentOf({
+            ...PAYLOAD,
+            items: [lineItem(ITEM, CV_1, false), lineItem(LAST, CV_1, false)],
+        });
+        const single = componentOf(lineItem(ITEM, CV_1, false));
+
+        assert.ok(page && single);
+
+        const drawn = await withCharts(backend, page);
+        const [first, second] = drawn?.items ?? [];
+
+        if (withdrawn) {
+            // As dfo-apis names an item it does not serve.
+            assert.equal(first, ITEM, code);
+        } else {
+            assert.ok(typeof first === 'object' && first.rows.length === 1, code);
+        }
+
+        assert.ok(drawn && typeof second === 'object' && second.chart);
+
+        const text = componentEmbedText(drawn, 'https://site.test/s/x');
+
+        // The line names the publisher of every card shown, or none.
+        assert.equal(text.lines.length, withdrawn ? 1 : 0, code);
+        assert.equal(text.complete, withdrawn, code);
+        assert.equal((await withCharts(backend, single)) === null, withdrawn, code);
+    }
+});
+
 test('a page reads its charts three at a time, each into its own place', async () => {
     const ids = Array.from({ length: 7 }, (_, index) => `comp_0000000000000000000000001${index}`);
     let open = 0;
@@ -465,6 +518,7 @@ test('a page reads its charts three at a time, each into its own place', async (
 
     const drawn = await withCharts(backend, page);
 
+    assert.ok(drawn);
     assert.equal(most, 3);
     assert.equal(calls.length, ids.length);
     assert.deepEqual(
@@ -509,6 +563,8 @@ test(
         assert.ok(page);
 
         const drawn = await withCharts({ base: APIS, fetch: hangs }, page);
+
+        assert.ok(drawn);
 
         assert.equal(reads, 3);
         // One line for each read cut, and one for the four never sent.

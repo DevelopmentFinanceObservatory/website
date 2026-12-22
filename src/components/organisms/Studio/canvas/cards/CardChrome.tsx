@@ -65,6 +65,23 @@ const SourceLine = ({ info, onInfo }: { info: CardInfo; onInfo: () => void }) =>
     );
 };
 
+// The credit of a card with no More Info to open: every source by name, led by
+// the word `SourceLine` reads out.
+const PlainSource = ({ source, info }: { source?: string; info?: CardInfo }) => {
+    const credit = info ? sourceLine(info) : null;
+    const names = source || credit?.first;
+
+    if (!names) {
+        return credit && <span className={styles.sourceText}>{credit.lead}</span>;
+    }
+
+    return (
+        <span className={styles.sourceText}>
+            <span className={styles.srOnly}>{credit?.lead ?? 'Source:'}</span> {names}
+        </span>
+    );
+};
+
 // Whether a note runs past its capped height. The observer reports on
 // observe() and whenever the note's box changes size. A new note
 // re-observes, since a note that stays at the cap keeps the same box.
@@ -133,27 +150,24 @@ const NoteLine = ({ note }: { note: string }) => {
 // What the card's data leaves out, on one line above the source. It shows
 // the first gap in the platform's words, clipped to the card's width, and
 // how many more there are. A click opens More Info, which lists every one in
-// full.
-const LeftOutLine = ({ leftOut, onInfo }: { leftOut: string[]; onInfo?: (() => void) | null }) => {
-    const line = (
-        <>
+// full. A card with no More Info to open lists them all here.
+const LeftOutLine = ({ leftOut, onInfo }: { leftOut: string[]; onInfo?: (() => void) | null }) =>
+    onInfo ? (
+        <button type="button" className={styles.leftOut} data-left-out="" onClick={onInfo}>
             <span className={styles.leftOutLabel}>{leftOut[0]}</span>
             {leftOut.length > 1 && (
                 <span className={styles.leftOutMore}>+{leftOut.length - 1} more</span>
             )}
-        </>
-    );
-
-    return onInfo ? (
-        <button type="button" className={styles.leftOut} data-left-out="" onClick={onInfo}>
-            {line}
         </button>
     ) : (
-        <p className={styles.leftOut} data-left-out="">
-            {line}
-        </p>
+        <div className={styles.leftOutAll} data-left-out="">
+            {leftOut.map((text) => (
+                <p key={text} className={styles.leftOut}>
+                    {text}
+                </p>
+            ))}
+        </div>
     );
-};
 
 type CardChromeProps = {
     source?: string;
@@ -178,18 +192,16 @@ const CardChrome = ({ note, ...bar }: CardChromeProps) => {
     );
 };
 
-// The source tag, and Built with on the right. A card whose More Info cannot
-// open names its source on the tag itself.
+// The source tag, and Built with on the right.
 const ChromeBar = ({ source, info, onInfo }: Omit<CardChromeProps, 'note'>) => (
     <div className={styles.chrome}>
         <span className={styles.chromeTags}>
-            {info && onInfo ? (
+            {!onInfo ? (
+                <PlainSource source={source} info={info} />
+            ) : info ? (
                 <SourceLine info={info} onInfo={onInfo} />
             ) : (
-                <InfoTag
-                    label={(!onInfo && source) || 'Source Name'}
-                    content={onInfo ? source : undefined}
-                />
+                <InfoTag label="Source Name" content={source} />
             )}
         </span>
         <BuiltWithMark />

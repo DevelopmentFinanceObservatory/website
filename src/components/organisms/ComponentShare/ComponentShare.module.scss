@@ -17,6 +17,16 @@
     }
 }
 
+.srOnly {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    white-space: nowrap;
+    clip-path: inset(50%);
+}
+
 .text {
     white-space: pre-wrap;
 }
@@ -42,7 +52,7 @@
 
 .chart,
 .table,
-.key_number {
+.keyNumber {
     --cell: 24px;
 
     min-width: 0;
@@ -53,6 +63,6 @@
 }
 
 // The width Studio gives a key number (SPAN_DEFAULT, in cells).
-.key_number {
+.keyNumber {
     max-width: calc(20 * var(--cell));
 }

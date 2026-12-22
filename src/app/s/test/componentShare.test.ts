@@ -4,12 +4,13 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { build } from 'esbuild';
-import { createElement, type FunctionComponent } from 'react';
+import { createElement, type FunctionComponent, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { componentOf, type Component } from '../../../lib/components/client.ts';
 import type { ChartWidget } from '../../../lib/chat/widgets.ts';
 
+let cells = 24;
 let ComponentShare: FunctionComponent<{ component: Component }>;
 
 test.before(async () => {
@@ -36,18 +37,21 @@ test.before(async () => {
                 setup(build) {
                     build.onResolve(
                         {
-                            filter: /^(?:next\/image|\.\/(?:ChartCard|TableCard|KeyNumberCard|TextCard|LivePlaceholder))$/,
+                            filter: /^(?:next\/image|\.\/(?:ChartCard|TableCard|TextCard|LivePlaceholder))$/,
                         },
                         ({ path }) => ({
                             path,
                             namespace: 'stub',
                         }),
                     );
+                    build.onLoad({ filter: /\.svg$/ }, () => ({
+                        contents: 'export default () => null',
+                    }));
                     // A card says which it is, and the columns of its table.
                     build.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({
                         resolveDir: import.meta.dirname,
                         contents: `import { createElement } from 'react';
-                            export default ({ src, alt, line, widget }) =>
+                            export default ({ src, alt, line, spark, widget }) =>
                                 ${JSON.stringify(path)} === 'next/image'
                                     ? createElement('img', { src, alt })
                                     : createElement(
@@ -55,17 +59,23 @@ test.before(async () => {
                                           null,
                                           ${JSON.stringify(path)} === './TableCard'
                                               ? 'table:' + widget.columns.join()
-                                              : line ? 'line' : 'bar',
+                                              : (line ? 'line' : 'bar') + (spark ? ' spark' : ''),
                                       );`,
                     }));
                 },
             },
         ],
     });
+    const nodeRequire = createRequire(import.meta.url);
+    // React, with the width a shared card starts at, in cells, set to `cells`.
+    const react = {
+        ...nodeRequire('react'),
+        useState: (initial: unknown) => useState(initial === 24 ? cells : initial),
+    };
     const built = { exports: {} as { ComponentShare: typeof ComponentShare } };
 
     new Function('require', 'module', 'exports', outputFiles[0].text)(
-        createRequire(import.meta.url),
+        (id: string) => (id === 'react' ? react : nodeRequire(id)),
         built,
         built.exports,
     );
@@ -158,7 +168,7 @@ const chartOf = (categories: string[]): ChartWidget => ({
     series: [{ label: 'Kenya', values: categories.map(() => 42) }],
 });
 
-test('a chart is drawn in its view, a line of one point as bars, and no image stands in for its table', () => {
+test('a chart is drawn in its view, a line of one point as bars, and no image stands in for another view', () => {
     const image = `/v2/components/${chartOf([]).id}?format=png`;
 
     for (const [view, categories, card] of [
@@ -185,9 +195,75 @@ test('a chart is drawn in its view, a line of one point as bars, and no image st
 
         const undrawn = renderToStaticMarkup(createElement(ComponentShare, { component }));
 
-        assert.equal(undrawn.includes('<img'), view !== 'table');
+        assert.equal(undrawn.includes('<img'), view !== 'table' && view !== 'bar');
         assert.match(undrawn, /<table>/);
     }
+});
+
+test('a line keeps its axes and source on a narrow screen', (t) => {
+    const component = componentOf(drawn('line', [row]));
+
+    assert.ok(component);
+    t.after(() => {
+        cells = 24;
+    });
+    cells = 10;
+
+    const html = renderToStaticMarkup(
+        createElement(ComponentShare, {
+            component: { ...component, chart: chartOf(['2019', '2020']) },
+        }),
+    );
+
+    assert.match(html, /<figure>line</);
+});
+
+test('a card Studio draws has one heading, its sources by name, and all it leaves out', () => {
+    const component = componentOf({ ...drawn('key_number', [row]), title: 'Aid to Kenya' });
+    const source = (name: string) => ({
+        id: name,
+        name,
+        licence: null,
+        url: null,
+        retrieved: null,
+    });
+
+    assert.ok(component);
+
+    const html = renderToStaticMarkup(
+        createElement(ComponentShare, {
+            component: {
+                ...component,
+                chart: {
+                    kind: 'key_number',
+                    id: component.id,
+                    label: 'Aid to Kenya',
+                    value: '42',
+                    source: 'WDI, CRS',
+                    info: {
+                        label: 'WDI, CRS',
+                        sourceId: 'WDI',
+                        sourceName: 'WDI',
+                        sourceCount: 2,
+                        indicatorCount: 1,
+                        years: null,
+                        unit: null,
+                        licence: null,
+                        dataThrough: null,
+                        lastRefreshed: null,
+                        citation: null,
+                        sources: [source('WDI'), source('CRS')],
+                        leftOut: ['No data for 2019', 'No data for 2021'],
+                    },
+                },
+            },
+        }),
+    );
+
+    assert.equal(html.match(/<h2[^>]*>Aid to Kenya<\/h2>/g)?.length, 1);
+    assert.match(html, /Sources:<\/span> WDI, CRS</);
+    assert.ok(html.includes('No data for 2019') && html.includes('No data for 2021'));
+    assert.doesNotMatch(html, /more</);
 });
 
 test('a card whose rows were not all read says so, and shows no table and no CSV link', () => {

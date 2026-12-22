@@ -256,7 +256,14 @@ export const buildStudioShare = async (
 
     if (native && share.kind !== 'conversation') {
         const saved = pruneForShare(request.saved, request.kind, request.cardId);
-        const ids = new Set(savedCanvasWidgetsOf(saved).map(({ id }) => id));
+        const canvas = savedCanvasWidgetsOf(saved);
+        const ids = new Set(canvas.map(({ id }) => id));
+        // Studio draws a chart of one point as bars, so a line picked for one is not its view.
+        const onePoint = new Set(
+            canvas.flatMap((card) =>
+                card.kind === 'chart' && card.categories?.length === 1 ? [card.id] : [],
+            ),
+        );
         const shown = (values: unknown) =>
             Array.isArray(values)
                 ? values.filter((raw) => {
@@ -270,8 +277,10 @@ export const buildStudioShare = async (
                 COMPONENT_PAGE_OVERRIDES.map((key) => [
                     key,
                     Object.fromEntries(
-                        Object.entries(asRecord(share.payload[key]) ?? {}).filter(([id]) =>
-                            ids.has(id),
+                        Object.entries(asRecord(share.payload[key]) ?? {}).filter(
+                            ([id, value]) =>
+                                ids.has(id) &&
+                                !(key === 'views' && value === 'chart-line' && onePoint.has(id)),
                         ),
                     ),
                 ]),

@@ -1,15 +1,7 @@
 import { asRecord } from '../asRecord.ts';
-import type { ChartWidget, KeyNumberWidget, TableWidget } from '../chat/widgets.ts';
+import type { TextWidget, Widget } from '../chat/widgets.ts';
 import type { LiveFactSummary } from '../studio/liveBackend.ts';
-import { factsOf } from '../studio/liveCards.ts';
-import {
-    describedBy,
-    payloadChart,
-    payloadDescription,
-    payloadStat,
-    payloadTable,
-} from '../studio/payload.ts';
-import { chartWidget, payloadInfo, statWidget, tableWidget } from '../studio/widgets.ts';
+import { widgetFromLiveCard } from '../studio/liveCards.ts';
 import {
     type Component,
     type ComponentBackend,
@@ -17,6 +9,7 @@ import {
     type DrawnKind,
     hasDrawing,
     isDrawn,
+    isWithdrawal,
     logDrawingFailure,
     READ_TIMEOUT_MS,
     refusal,
@@ -26,22 +19,20 @@ import {
 import { COMPONENT_ID, componentDrawingPath } from './paths.ts';
 
 /** The Studio card a shared component draws. */
-export type SharedWidget = ChartWidget | TableWidget | KeyNumberWidget;
+export type SharedWidget = Exclude<Widget, TextWidget>;
 
-// How each kind of data component draws: the type its drawing names, whether a drawing resolves
-// one, and the Studio card made of it.
-const DRAWINGS = {
-    line: { type: 'line_chart', resolves: payloadChart, widget: chartWidget },
-    bar: { type: 'bar_chart', resolves: payloadChart, widget: chartWidget },
-    table: { type: 'table', resolves: payloadTable, widget: tableWidget },
-    key_number: { type: 'stat_card', resolves: payloadStat, widget: statWidget },
-} as const satisfies Record<DrawnKind, unknown>;
+// The type the drawing of each kind of data component names.
+const DRAWN_TYPES: Record<DrawnKind, string> = {
+    line: 'line_chart',
+    bar: 'bar_chart',
+    table: 'table',
+    key_number: 'stat_card',
+};
 
 /**
- * The card a component's first-party drawing draws, or null for a drawing of another component,
- * revision or kind, and for one that resolves none. dfo-apis' closed fact summary holds no
- * attribution, so the card's source is read from the drawing as Studio reads it (`factsOf`). Its
- * `info` holds the unit that heads a table's values, and what the card says its data leaves out.
+ * The card a component's first-party drawing draws, as Studio draws a live card
+ * (`widgetFromLiveCard`), or null for a drawing of another component, revision or kind, and for one
+ * that resolves none.
  */
 export const shareChartOf = (
     id: string,
@@ -49,40 +40,32 @@ export const shareChartOf = (
     kind: unknown,
     value: unknown,
 ): SharedWidget | null => {
-    if (!isDrawn(kind)) return null;
-
-    const { type, resolves, widget } = DRAWINGS[kind];
     const chart = asRecord(value);
     const drawing = asRecord(chart?.resolved_payload);
     const facts = asRecord(chart?.fact_summary);
 
     if (
+        !isDrawn(kind) ||
         drawing?.component_id !== id ||
         drawing.revision !== revision ||
-        asRecord(drawing.component)?.type !== type ||
-        !resolves(drawing) ||
+        asRecord(drawing.component)?.type !== DRAWN_TYPES[kind] ||
         !Array.isArray(facts?.series)
     ) {
         return null;
     }
 
-    const card = {
-        component_id: id,
-        revision,
-        payload: drawing,
-        fact_summary: facts as LiveFactSummary,
-    };
+    // The drawing says what the card is, so the one it fills can be of any kind.
+    const drawn = widgetFromLiveCard(
+        { kind: 'table', id, title: '', columns: [], rows: [] },
+        {
+            component_id: id,
+            revision,
+            payload: drawing,
+            fact_summary: facts as LiveFactSummary,
+        },
+    );
 
-    try {
-        const description = describedBy(payloadDescription(drawing));
-        const frame = { ...card, type, fact_summary: factsOf(card, description) };
-        const drawn = widget(frame);
-
-        return drawn && { ...drawn, info: payloadInfo(frame, description) };
-    } catch {
-        // A fact summary outside the platform's shape.
-        return null;
-    }
+    return drawn && drawn.kind !== 'text' ? drawn : null;
 };
 
 type DrawnCard = Pick<
@@ -102,15 +85,16 @@ export const drawingUnread = (card: Pick<Component, 'kind' | 'selection' | 'char
  * `since` is read as it is now and names no revision, which draws the version
  * it shows: `?revision=N` draws the one that revision recorded, older once the
  * card has refreshed. A card saved in a page's slot has no `since` and names
- * its revision. Null for a card with no drawing, on any refusal, and for a
- * drawing of another card, revision or version than `card` shows. A read that
- * yields no card logs its status and code.
+ * its revision. `withdrawn` when dfo-apis refuses the drawing because the card
+ * or its data was withdrawn (`isWithdrawal`). Null for a card with no drawing,
+ * on any other refusal, and for a drawing of another card, revision or version
+ * than `card` shows. A read that yields no card logs its status and code.
  */
 export const readComponentChart = async (
     backend: ComponentBackend,
     card: DrawnCard,
     token?: string,
-): Promise<SharedWidget | null> => {
+): Promise<SharedWidget | 'withdrawn' | null> => {
     if (!hasDrawing(card) || !COMPONENT_ID.test(card.id)) return null;
 
     // A slot saved with the page has no `since`. Any other drawn card has one.
@@ -145,7 +129,7 @@ export const readComponentChart = async (
     } catch (error) {
         logDrawingFailure(card.id, error);
 
-        return null;
+        return isWithdrawal(error) ? 'withdrawn' : null;
     }
 };
 
@@ -155,16 +139,18 @@ const CHART_READ_CONCURRENCY = 3;
 /** `component` and its expanded items with the card each data component draws
  *  (`readComponentChart`), read CHART_READ_CONCURRENCY at a time. A drawing not
  *  read within READ_TIMEOUT_MS of the first is null, as a failed read is, and
- *  one line logs how many were never asked for. */
+ *  one line logs how many were never asked for. A withdrawn item becomes its
+ *  id, as an item dfo-apis does not serve is, so nothing read of it earlier is
+ *  shown. Null when `component` itself is withdrawn. */
 export const withCharts = async (
     backend: ComponentBackend,
     component: Component,
     token?: string,
-): Promise<Component> => {
+): Promise<Component | null> => {
     const cards = [component, ...component.items].filter(
         (card): card is Component => typeof card !== 'string' && hasDrawing(card),
     );
-    const charts = new Map<Component, SharedWidget | null>();
+    const charts = new Map<Component, SharedWidget | 'withdrawn' | null>();
     const deadline = AbortSignal.timeout(READ_TIMEOUT_MS);
     const bounded = {
         ...backend,
@@ -192,10 +178,19 @@ export const withCharts = async (
         });
     }
 
-    const drawn = (card: Component): Component => ({ ...card, chart: charts.get(card) ?? null });
+    const drawn = (card: Component): Component | null => {
+        const chart = charts.get(card) ?? null;
 
-    return {
-        ...drawn(component),
-        items: component.items.map((item) => (typeof item === 'string' ? item : drawn(item))),
+        return chart === 'withdrawn' ? null : { ...card, chart };
     };
+    const shown = drawn(component);
+
+    return (
+        shown && {
+            ...shown,
+            items: component.items.map((item) =>
+                typeof item === 'string' ? item : (drawn(item) ?? item.id),
+            ),
+        }
+    );
 };

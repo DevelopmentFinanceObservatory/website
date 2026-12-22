@@ -4,6 +4,7 @@ import type { Component } from '@/lib/components/client';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
 import { columnReader } from '@/lib/search/v2/view';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
 
 import { SharedCard } from './SharedCard';
@@ -78,9 +79,10 @@ const Card = ({
     slot?: number;
 }) => {
     const { id, kind, imageHref, since, history, versionDataHref } = component;
+    const title = component.title || (component.chart && widgetTitle(component.chart));
     const known = KNOWN_KINDS.has(kind);
-    // The image draws a chart as its kind, so one shown as a table falls back to its rows.
-    const charted = (kind === 'line' || kind === 'bar') && component.view !== 'table';
+    // The image draws a chart as its kind, so one shown another way falls back to its rows.
+    const charted = (kind === 'line' || kind === 'bar') && (component.view ?? kind) === kind;
     const image = charted || !known ? imageHref : null;
     const citeHref = httpUrl(component.citeAs);
     const version = component.drawnVersion ?? component.sourceVersion;
@@ -97,7 +99,8 @@ const Card = ({
 
     return (
         <section className={styles.card}>
-            {component.title && !component.chart && <h2>{component.title}</h2>}
+            {/* Studio's card draws its title as text, so its heading is for screen readers. */}
+            {title && <h2 className={component.chart ? styles.srOnly : undefined}>{title}</h2>}
             {component.text && <p className={styles.text}>{component.text}</p>}
             {citeHref && (
                 <p className={styles.text}>

@@ -1,11 +1,9 @@
 import { embedTextOf } from '../share/embedText.ts';
 import { sourceLineOf } from '../share/cardFacts.ts';
 import type { EmbedFallback } from '../studio/embedSnippet.ts';
-import type { Component } from './client.ts';
+import { type Component, isDrawn } from './client.ts';
 import { sharedComponentCsvHref } from './paths.ts';
 import { drawingUnread } from './shareChart.ts';
-
-const SOURCED_KINDS: ReadonlySet<string> = new Set(['line', 'bar', 'table', 'key_number']);
 
 /**
  * The text after the embed frame of component `share`, cited by `citeAs`. A data card is credited
@@ -16,7 +14,7 @@ const SOURCED_KINDS: ReadonlySet<string> = new Set(['line', 'bar', 'table', 'key
 export const componentEmbedText = (share: Component, citeAs: string): EmbedFallback => {
     const shown = share.kind === 'page' ? share.items : [share];
     const cards = shown.filter(
-        (card): card is Component => typeof card !== 'string' && SOURCED_KINDS.has(card.kind),
+        (card): card is Component => typeof card !== 'string' && isDrawn(card.kind),
     );
     const sources = cards.map(({ chart }) => chart?.source).filter((name) => !!name);
     const credits =

@@ -3,8 +3,8 @@ import { asRecord } from '../asRecord.ts';
 /**
  * What a component page can hold, and the parts of a canvas past it. A page is a title, a text and
  * a list of components, each with its own title and text (`ComponentCreateRequest` in dfo-apis'
- * contract/v2/openapi.yaml). It has no member for a card's size, a chart redrawn as another chart
- * type, or a theme.
+ * contract/v2/openapi.yaml), and a line or bar chart also its view. It has no member for a card's
+ * size, a table switched to a chart, or a theme.
  *
  * No server or path-alias dependency, so the Share dialog and `node --test` import it.
  */

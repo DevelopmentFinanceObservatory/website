@@ -119,7 +119,9 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
  *
  * `embedText` is the text after the embed frame the page read from its card
  * loads (`libraryPageData`), which the Embed panel completes from its route
- * when it is not `complete`. `origin` is the site's own, for the Share link.
+ * when it is not `complete`. `componentPage` is the component an artifact shows
+ * in place of an embed, or null when it cannot be read any more, which leaves
+ * its sources and citations out. `origin` is the site's own, for the Share link.
  * The citations (`cardCitations`) follow the card info panel's Short and
  * Reference list forms and add the page's address, `citeAs`, for a live
  * artifact as well as a snapshot. Each is retrieved on `accessed`, the day the
@@ -148,7 +150,7 @@ const LibraryArtifact = ({
     dataIds: readonly string[];
     accessed: Date;
     replacements?: readonly ReplacementChoice[];
-    componentPage?: Component;
+    componentPage?: Component | null;
 }) => {
     const dataThrough =
         artifact.mode === 'snapshot'
@@ -170,7 +172,7 @@ const LibraryArtifact = ({
         ...(artifact.content
             ? [{ id: 'findings', label: artifact.contentTitle ?? 'Key Findings' }]
             : []),
-        { id: 'sources', label: 'Sources' },
+        ...(componentPage === null ? [] : [{ id: 'sources', label: 'Sources' }]),
         ...(artifact.steps.length > 0 ? [{ id: 'method', label: 'Method' }] : []),
     ];
 
@@ -201,6 +203,8 @@ const LibraryArtifact = ({
                                 Open the data
                             </Button>
                         </div>
+                    ) : componentPage === null ? (
+                        <p>This component is unavailable.</p>
                     ) : componentPage ? (
                         <ComponentShare component={componentPage} />
                     ) : (
@@ -296,46 +300,53 @@ const LibraryArtifact = ({
                         </section>
                     )}
 
-                    <section id="sources" className={styles.block}>
-                        <h2 className={styles.heading}>Sources</h2>
-                        {artifact.sources.length > 0 && (
-                            <ul className={styles.sources}>
-                                {artifact.sources.map((source) => (
-                                    <li key={source.name} className={styles.source}>
-                                        <span>{source.name}</span>
-                                        {source.url && (
-                                            <a
-                                                className={styles.explore}
-                                                href={source.url}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                            >
-                                                Explore Source
-                                                <Icon name="arrow" className={styles.exploreIcon} />
-                                            </a>
-                                        )}
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                        {citations.map((cite, index) => (
-                            <div key={index} className={styles.citation}>
-                                {cite.label && <p className={styles.citationCard}>{cite.label}</p>}
-                                <p className={styles.citationLabel}>Short</p>
-                                <CodeBox
-                                    value={cite.short}
-                                    mono={false}
-                                    copyLabel={copyLabel('Short', cite.label)}
-                                />
-                                <p className={styles.citationLabel}>Reference list</p>
-                                <CodeBox
-                                    value={cite.full}
-                                    mono={false}
-                                    copyLabel={copyLabel('Reference list', cite.label)}
-                                />
-                            </div>
-                        ))}
-                    </section>
+                    {componentPage !== null && (
+                        <section id="sources" className={styles.block}>
+                            <h2 className={styles.heading}>Sources</h2>
+                            {artifact.sources.length > 0 && (
+                                <ul className={styles.sources}>
+                                    {artifact.sources.map((source) => (
+                                        <li key={source.name} className={styles.source}>
+                                            <span>{source.name}</span>
+                                            {source.url && (
+                                                <a
+                                                    className={styles.explore}
+                                                    href={source.url}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                >
+                                                    Explore Source
+                                                    <Icon
+                                                        name="arrow"
+                                                        className={styles.exploreIcon}
+                                                    />
+                                                </a>
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            {citations.map((cite, index) => (
+                                <div key={index} className={styles.citation}>
+                                    {cite.label && (
+                                        <p className={styles.citationCard}>{cite.label}</p>
+                                    )}
+                                    <p className={styles.citationLabel}>Short</p>
+                                    <CodeBox
+                                        value={cite.short}
+                                        mono={false}
+                                        copyLabel={copyLabel('Short', cite.label)}
+                                    />
+                                    <p className={styles.citationLabel}>Reference list</p>
+                                    <CodeBox
+                                        value={cite.full}
+                                        mono={false}
+                                        copyLabel={copyLabel('Reference list', cite.label)}
+                                    />
+                                </div>
+                            ))}
+                        </section>
+                    )}
 
                     {artifact.steps.length > 0 && (
                         <section id="method" className={styles.block}>

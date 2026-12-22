@@ -8,6 +8,7 @@ import { effectiveKind, resolveCardView } from '@/components/organisms/Studio/ca
 import type { ComponentView } from '@/lib/components/client';
 import type { SharedWidget } from '@/lib/components/shareChart';
 import { DEFAULT_THEME, deriveTheme, themeVars } from '@/lib/studio/theme';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 import styles from './ComponentShare.module.scss';
 
@@ -57,10 +58,12 @@ export const SharedCard = ({
 
     const { view, chartSource } = resolveCardView(widget, picked ? `chart-${picked}` : undefined);
 
+    const kind = effectiveKind(widget, view ?? undefined);
+
     return (
         <div
             ref={host}
-            className={styles[effectiveKind(widget, view ?? undefined)]}
+            className={kind === 'key_number' ? styles.keyNumber : styles[kind]}
             style={themeVars(theme) as CSSProperties}
         >
             <CardBody
@@ -70,10 +73,12 @@ export const SharedCard = ({
                 scale={1}
                 theme={theme}
                 widthCells={width}
+                // The readable card at every width: a sparkline has no axes or source.
+                ownWidth={0}
                 onFit={noop}
                 extras={{
                     ...READ_ONLY,
-                    title: widget.kind === 'key_number' ? widget.label : widget.title,
+                    title: widgetTitle(widget),
                     view,
                 }}
             />

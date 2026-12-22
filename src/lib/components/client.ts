@@ -169,6 +169,18 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
     };
 };
 
+// The 410 codes of a component or data taken back. `version_expired`, a 410 as well, is a file
+// past its keeping.
+const WITHDRAWAL_CODES: ReadonlySet<string> = new Set([
+    'component_withdrawn',
+    'version_withdrawn',
+    'version_replaced',
+]);
+
+/** Whether `error` refuses a read because the component or its data was withdrawn. */
+export const isWithdrawal = (error: unknown): boolean =>
+    error instanceof ComponentError && error.status === 410 && WITHDRAWAL_CODES.has(error.code);
+
 /** The code of a call that got no reply the site takes. */
 const unsentCode = (error: unknown): string =>
     error instanceof ApisRedirectError || error instanceof ApisProofError

@@ -381,18 +381,12 @@ const sketchStatFields = (facts: FactSummary): StatFields => {
 
 // --- Widgets ----------------------------------------------------------------
 
-/** What a data card is drawn from, of a created frame. */
-type DrawnFrame = Pick<
-    ComponentCreated,
-    'component_id' | 'revision' | 'type' | 'payload' | 'fact_summary'
->;
-
 const refOf = (frame: CardRef): CardRef => ({
     component_id: frame.component_id,
     revision: frame.revision,
 });
 
-export const statWidget = (frame: DrawnFrame): KeyNumberWidget => {
+const statWidget = (frame: ComponentCreated): KeyNumberWidget => {
     const stat = payloadStat(frame.payload);
 
     return {
@@ -406,7 +400,7 @@ export const statWidget = (frame: DrawnFrame): KeyNumberWidget => {
     };
 };
 
-export const chartWidget = (frame: DrawnFrame): ChartWidget | null => {
+const chartWidget = (frame: ComponentCreated): ChartWidget | null => {
     const facts = frame.fact_summary;
     const chart = payloadChart(frame.payload);
     const plot = chart ? payloadPlot(chart) : sketchPlot(facts);
@@ -433,7 +427,7 @@ export const chartWidget = (frame: DrawnFrame): ChartWidget | null => {
     );
 };
 
-export const tableWidget = (frame: DrawnFrame): TableWidget | null => {
+const tableWidget = (frame: ComponentCreated): TableWidget | null => {
     const facts = frame.fact_summary;
     const table = payloadTable(frame.payload);
     const cells = table ? payloadCells(table) : sketchCells(facts);
@@ -686,12 +680,6 @@ export const planStepOf = (
         ? { plan_version_id: version, plan_step_id: step }
         : null;
 };
-
-/** The info of a data card whose payload is read alone, with no created frame. */
-export const payloadInfo = (
-    { payload, fact_summary }: Pick<ComponentCreated, 'payload' | 'fact_summary'>,
-    description: Description | undefined,
-): CardInfo => infoOf(fact_summary, payloadProvenance(payload) ?? LINEAGE_ONLY, description);
 
 /** One created component → one canvas widget. */
 export const widgetFromComponent = (frame: ComponentCreated): Widget | null => {
