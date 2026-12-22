@@ -309,6 +309,33 @@ test('a card whose rows were not all read says so, and shows no table and no CSV
     assert.doesNotMatch(html, CSV_LINK);
 });
 
+test('a card whose drawing was refused says so, with its values or without, and one that draws does not', () => {
+    const asked = { select: { intent: {} } };
+    const partly = />This card could not be loaded in full\. Its values are listed here\.</;
+    const wholly = />This card could not be loaded\.</;
+
+    for (const kind of ['line', 'table', 'key_number']) {
+        const listed = rendered({ ...drawn(kind, [row]), ...asked });
+
+        assert.match(listed, partly);
+        assert.match(listed, /<table>/);
+        assert.match(rendered({ ...drawn(kind, []), ...asked }), wholly);
+    }
+
+    const component = componentOf({ ...drawn('line', [row]), ...asked });
+
+    assert.ok(component);
+
+    const html = renderToStaticMarkup(
+        createElement(ComponentShare, {
+            component: { ...component, chart: chartOf(['2019', '2020']) },
+        }),
+    );
+
+    assert.match(html, /<figure>line</);
+    assert.doesNotMatch(html, /could not be loaded/);
+});
+
 test('a row with no variable name shows its id, whether the name is null or left out', () => {
     const unnamed = (stat_var_label: null | undefined) => ({
         ...row,

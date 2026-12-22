@@ -12,6 +12,7 @@ import {
     datasetRef,
     problemReply,
 } from '../../../lib/test/contractBodies.ts';
+import { contractExempt } from '../../../lib/test/contractReplies.ts';
 import { lineDrawing } from '../../../lib/test/lineDrawing.ts';
 
 const SHARE = 'Abcd1234';
@@ -43,7 +44,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
     // Each card of the share: its kind, and whether its selection holds an intent.
     let cards: [kind: string, intent: boolean][] = [['line', true]];
     // What the drawing of the card at a place answers, when it is not its chart.
-    let undrawn: Record<number, () => Response> = {};
+    let undrawn: Record<number, (signal: AbortSignal) => Response | Promise<Response>> = {};
     let mode = 'snapshot';
     let legacyVersion = 'cv_00000000000000000000000000000061';
     // Whether the old frame of the card at a place leads to the one its component draws. When
@@ -54,6 +55,8 @@ test('issued share and embed URLs redirect only to readable equivalent component
     let empty = false;
     let pageLive: boolean | null = null;
     let mapped = true;
+    let withdrawn = false;
+    let onPageRead = () => {};
     let payload: object | null = null;
     const calls: string[] = [];
     const cardBody = (at: number) => {
@@ -84,8 +87,29 @@ test('issued share and embed URLs redirect only to readable equivalent component
             },
         };
     };
-    const call = (path: string, method = 'GET') =>
+    // The drawing of the card at a place, with `changes` to what its reply says.
+    const drawnReply = (at: number, changes: object = {}) => {
+        const card = cardBody(at);
+
+        return drawingJson({
+            ...card,
+            payload: {
+                ...card.payload,
+                chart: lineDrawing(card.id, { revision: 1, version: card.drawn_on.version }),
+            },
+            ...changes,
+        });
+    };
+    const visit = (path: string, method = 'GET') =>
         proxy(new NextRequest(`https://developmentfinance.org${path}`, { method }));
+    // A visit after the last decision was forgotten.
+    const call = (path: string, method?: string) => {
+        t.mock.timers.tick(60_000);
+
+        return visit(path, method);
+    };
+
+    t.mock.timers.enable({ apis: ['Date'] });
 
     t.mock.method(
         globalThis,
@@ -96,6 +120,10 @@ test('issued share and embed URLs redirect only to readable equivalent component
             assert.equal(origin, APIS);
             assert.equal(init?.redirect, 'manual');
             calls.push(pathname);
+
+            if (pathname === `/v2/components/${SHARE}` && withdrawn) {
+                return problemReply(410, 'component_withdrawn');
+            }
 
             if (pathname === `/v2/components/${SHARE}`) {
                 return mapped
@@ -134,6 +162,8 @@ test('issued share and embed URLs redirect only to readable equivalent component
             }
 
             if (pathname === `/v2/components/${PAGE}`) {
+                onPageRead();
+
                 return componentJson({
                     ...COMPONENT_BASE,
                     id: PAGE,
@@ -150,26 +180,13 @@ test('issued share and embed URLs redirect only to readable equivalent component
 
             if (drawn) {
                 const at = Number(drawn[1]) - 2;
-                const card = cardBody(at);
 
                 assert.equal(
                     new Headers(init?.headers).get('x-dfo-principal'),
                     process.env.LIVE_REFRESH_PRINCIPAL,
                 );
 
-                return (
-                    undrawn[at]?.() ??
-                    drawingJson({
-                        ...card,
-                        payload: {
-                            ...card.payload,
-                            chart: lineDrawing(card.id, {
-                                revision: 1,
-                                version: card.drawn_on.version,
-                            }),
-                        },
-                    })
-                );
+                return undrawn[at]?.(init!.signal!) ?? drawnReply(at);
             }
 
             if (sameFrame && pathname.includes(OLD_FRAME)) {
@@ -253,18 +270,35 @@ test('issued share and embed URLs redirect only to readable equivalent component
     assert.equal(new Set((await moves()).drawings).size, 5);
 
     // The rows and the intent stay, as an older dfo-apis serves a mapped card.
-    t.mock.method(console, 'error', () => {});
+    const untilCalledOff = (signal: AbortSignal) =>
+        new Promise<Response>((_, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason));
+        });
+    const logged = t.mock.method(console, 'error', () => {});
     for (const [label, answer] of [
         ['refused', () => problemReply(404, 'not_found')],
         ['no chart', () => drawingJson(cardBody(1))],
+        [
+            'withdrawn',
+            () =>
+                contractExempt(problemReply(410, 'version_withdrawn'), 'a drawing declares no 410'),
+        ],
+        ['another revision', () => drawnReply(1, { revision: 2 })],
+        [
+            'another version',
+            () => drawnReply(1, { drawn_on: { version: 'cv_00000000000000000000000000000062' } }),
+        ],
     ] as const) {
-        undrawn = { 1: answer };
+        undrawn = { 0: untilCalledOff, 1: answer, 2: untilCalledOff };
+        logged.mock.resetCalls();
 
         const { moved, drawings } = await moves();
 
         assert.equal(moved, false, label);
         // The cards past the first three are never asked for.
         assert.equal(drawings.length, 3, label);
+        // Nor is a read that this one called off an outage.
+        assert.equal(logged.mock.callCount(), 1, label);
     }
     undrawn = {};
 
@@ -305,6 +339,69 @@ test('issued share and embed URLs redirect only to readable equivalent component
     for (kind of ['search', 'conversation']) {
         assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
     }
+
+    // Either decision holds for a minute, on the page and in an embed, while a withdrawal shows at
+    // once.
+    kind = 'canvas';
+    for (const intent of [true, false]) {
+        const status = intent ? 308 : 200;
+
+        cards = [['line', intent]];
+        assert.equal((await call(`/s/${SHARE}`)).status, status);
+        cards = [['line', !intent]];
+        t.mock.timers.tick(59_999);
+        for (const surface of ['s', 'embed']) {
+            calls.length = 0;
+
+            const { headers, status: answered } = await visit(`/${surface}/${SHARE}`);
+
+            assert.equal(answered, status);
+            assert.equal(
+                headers.get('location'),
+                intent ? `https://developmentfinance.org/${surface}/${PAGE}` : null,
+            );
+            assert.deepEqual(calls, [`/v2/components/${SHARE}`]);
+        }
+        withdrawn = true;
+        assert.equal((await visit(`/s/${SHARE}`)).status, 410);
+        withdrawn = false;
+        t.mock.timers.tick(1);
+        assert.equal((await visit(`/s/${SHARE}`)).status, intent ? 200 : 308);
+    }
+
+    // A reader who leaves cuts the reads short, which decides nothing.
+    cards = [['line', true]];
+    t.mock.timers.tick(60_000);
+
+    const reader = new AbortController();
+
+    undrawn = {
+        0: () => {
+            reader.abort();
+            throw reader.signal.reason;
+        },
+    };
+    await proxy(
+        new NextRequest(`https://developmentfinance.org/s/${SHARE}`, { signal: reader.signal }),
+    );
+    undrawn = {};
+    assert.equal((await visit(`/s/${SHARE}`)).status, 308);
+
+    // The three seconds running out decides that the link stays, for a minute too.
+    const deadline = new AbortController();
+    const limit = t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+
+    onPageRead = () => {
+        deadline.abort(new DOMException('Timed out', 'TimeoutError'));
+        throw deadline.signal.reason;
+    };
+    assert.equal((await call(`/s/${SHARE}`)).status, 200);
+    limit.mock.restore();
+    onPageRead = () => {};
+    calls.length = 0;
+    assert.equal((await visit(`/s/${SHARE}`)).status, 200);
+    assert.deepEqual(calls, [`/v2/components/${SHARE}`]);
+    assert.equal((await call(`/s/${SHARE}`)).status, 308);
 
     mapped = false;
     assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');

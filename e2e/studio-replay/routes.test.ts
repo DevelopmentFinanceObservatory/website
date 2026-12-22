@@ -33,6 +33,9 @@ const SHARE = randomBytes(4).toString('hex');
 // A legacy share whose component page shows the same drawing.
 const MOVED = randomBytes(4).toString('hex');
 const MOVED_PAGE = 'comp_00000000000000000000000002';
+// A legacy share whose component page shows a card with no drawing.
+const KEPT = randomBytes(4).toString('hex');
+const KEPT_PAGE = 'comp_00000000000000000000000005';
 // A component page its owner edits while its links are out.
 const PAGE = 'comp_00000000000000000000000003';
 const HOST = 'site.test';
@@ -60,8 +63,6 @@ const movedItem = {
     kind: 'line',
     select: { intent: {} },
 };
-// Whether MOVED_PAGE shows that card, or one with rows alone.
-let movedDrawn = true;
 // What PAGE shows, or null once its owner withdrew it.
 let pageItems: object[] | null = [];
 let pageLive = false;
@@ -190,24 +191,29 @@ const apis = createServer(
                     { 'cache-control': 'public, max-age=300', etag: '"slot"' },
                 );
             case `/v2/components/${MOVED}`:
+            case `/v2/components/${KEPT}`:
                 return res
                     .writeHead(308, {
-                        location: `/v2/components/${MOVED_PAGE}`,
+                        location: `/v2/components/${url.pathname.endsWith(KEPT) ? KEPT_PAGE : MOVED_PAGE}`,
                         'cache-control': CACHE.noStore,
                     })
                     .end();
             case `/v2/components/${MOVED_PAGE}`:
+            case `/v2/components/${KEPT_PAGE}`:
                 return json({
                     ...COMPONENT_BASE,
-                    id: MOVED_PAGE,
+                    id: url.pathname.split('/').at(-1),
                     kind: 'page',
                     title: 'A share',
                     live: false,
-                    items: [movedDrawn ? movedItem : slotItem(V2_CARD, 1, false)],
+                    items: [
+                        url.pathname.endsWith(MOVED_PAGE) ? movedItem : slotItem(V2_CARD, 1, false),
+                    ],
                 });
             case `/api/presentation/shares/${MOVED}`:
+            case `/api/presentation/shares/${KEPT}`:
                 return json({
-                    id: MOVED,
+                    id: url.pathname.split('/').at(-1),
                     title: 'A share',
                     kind: 'canvas',
                     mode: 'snapshot',
@@ -485,20 +491,18 @@ test(
 );
 
 test('a legacy share stays while its page holds a card with no drawing', routes, async () => {
-    movedDrawn = false;
+    const reads: string[] = [];
 
-    try {
-        for (const surface of ['s', 'embed']) {
-            const path = `/${surface}/${MOVED}`;
-            const kept = await ask(on.url, path);
+    for (const surface of ['s', 'embed']) {
+        const path = `/${surface}/${KEPT}`;
+        const kept = await ask(on.url, path);
 
-            assert.equal(kept.status, 200, path);
-            assert.equal(kept.headers.location, undefined);
-            assert.ok(seen.includes(`GET /v2/components/${MOVED_PAGE}?expand=items`), path);
-        }
-    } finally {
-        movedDrawn = true;
+        assert.equal(kept.status, 200, path);
+        assert.equal(kept.headers.location, undefined);
+        reads.push(...seen);
     }
+
+    assert.ok(reads.includes(`GET /v2/components/${KEPT_PAGE}?expand=items`));
 });
 
 test(

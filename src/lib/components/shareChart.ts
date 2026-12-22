@@ -86,6 +86,11 @@ type DrawnCard = Pick<
 export const drawingUnread = (card: Pick<Component, 'kind' | 'selection' | 'chart'>): boolean =>
     card.chart === null && hasDrawing(card);
 
+// Whether `signal` ended a read for any cause but its time: the reader left, or another card had
+// already failed (`everyInThrees`).
+const calledOff = (signal: AbortSignal | undefined): boolean =>
+    signal?.aborted === true && asRecord(signal.reason)?.name !== 'TimeoutError';
+
 /**
  * The card a line, bar, table or key number draws, from the first-party
  * `GET /internal/presentation/components/{id}/drawing`. `backend.fetch` must
@@ -97,7 +102,8 @@ export const drawingUnread = (card: Pick<Component, 'kind' | 'selection' | 'char
  * its revision. `withdrawn` when dfo-apis refuses the drawing because the card
  * or its data was withdrawn (`isWithdrawal`). Null for a card with no drawing,
  * on any other refusal, and for a drawing of another card, revision or version
- * than `card` shows. A read that yields no card logs its status and code.
+ * than `card` shows. A read that yields no card logs its status and code,
+ * unless `backend.signal` called it off before its time ran out.
  */
 export const readComponentChart = async (
     backend: ComponentBackend,
@@ -136,7 +142,7 @@ export const readComponentChart = async (
 
         return chart;
     } catch (error) {
-        logDrawingFailure(card.id, error);
+        if (!calledOff(backend.signal)) logDrawingFailure(card.id, error);
 
         return isWithdrawal(error) ? 'withdrawn' : null;
     }

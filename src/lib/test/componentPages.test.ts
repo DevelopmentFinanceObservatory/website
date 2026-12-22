@@ -559,7 +559,10 @@ test(
         t.mock.method(AbortSignal, 'timeout', (ms: number) => {
             const controller = new AbortController();
 
-            setTimeout(() => controller.abort(), ms / 1000);
+            setTimeout(
+                () => controller.abort(new DOMException('Timed out', 'TimeoutError')),
+                ms / 1000,
+            );
 
             return controller.signal;
         });
