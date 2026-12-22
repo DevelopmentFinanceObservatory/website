@@ -5,10 +5,15 @@
 import assert from 'node:assert/strict';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import test from 'node:test';
+import { format } from 'node:util';
 
 import nodemailer from 'nodemailer';
 
+import { sendFeedbackEmail } from '../../feedback/mailer.ts';
+import { signInCodeMessage } from '../../auth/emailSignIn.ts';
+import { sendMail } from '../send.ts';
 import { transportOptions } from '../smtp.ts';
+import { refusingServer } from './refusingServer.ts';
 
 test('a server that offers no STARTTLS is refused before the message', async () => {
     const commands: string[] = [];
@@ -66,4 +71,40 @@ test('implicit TLS when SMTP_SECURE=true; TLS 1.2 is the floor either way', () =
             [false, true, 'TLSv1.2'],
         ],
     );
+});
+
+test('a refusal is logged by its code and command, without the address it quotes', async () => {
+    const address = 'ana@example.org';
+    const { env, close } = await refusingServer(address);
+
+    Object.assign(process.env, env, {
+        FEEDBACK_FROM: 'studio@example.org',
+        FEEDBACK_TO: 'inbox@example.org',
+    });
+
+    const raw: unknown = await nodemailer
+        .createTransport(transportOptions(env))
+        .sendMail({ from: 'studio@example.org', to: address, text: '123456' })
+        .catch((error: unknown) => error);
+
+    assert.ok(format(raw).includes(address), 'the transport quotes the address');
+
+    try {
+        for (const send of [
+            () => sendFeedbackEmail({ message: 'hello', email: address, page: null }),
+            () =>
+                sendMail({
+                    from: 'studio@example.org',
+                    to: address,
+                    ...signInCodeMessage('123456'),
+                }),
+        ]) {
+            const text = format(await send().catch((error: unknown) => error));
+
+            assert.match(text, /mail not sent: Error, code \w+, SMTP 554/);
+            assert.ok(!text.includes(address), text);
+        }
+    } finally {
+        close();
+    }
 });

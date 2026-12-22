@@ -16,11 +16,12 @@ FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09
 WORKDIR /app
 
 # Manifest, lockfile, pnpm settings (overrides and the build-script allowlist
-# the frozen install checks against the lockfile) and the vendored tarballs
-# they name (`file:vendor/...`) first, so the dependency layer caches across
-# source-only changes.
+# the frozen install checks against the lockfile), the vendored tarballs they
+# name (`file:vendor/...`) and the patches first, so the dependency layer
+# caches across source-only changes.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY vendor ./vendor
+COPY patches ./patches
 
 # Installs the pnpm version package.json's packageManager names, so this build
 # and CI's pnpm/action-setup (which reads that field) use the same one. Any

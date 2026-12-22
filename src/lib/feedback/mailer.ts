@@ -1,5 +1,5 @@
-import { sendMail } from '@/lib/mail/send';
-import { mailTransport } from '@/lib/mail/settings';
+import { sendMail } from '../mail/send.ts';
+import { mailTransport } from '../mail/settings.ts';
 
 // Email half of the feedback backend, sent through the site's mail transport, the SES API when deployed and SMTP locally (src/lib/mail/settings).
 // FEEDBACK_TO is unset until ONE picks the inbox. data@one.org is the de facto DFO contact address if a default is ever wanted.

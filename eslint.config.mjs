@@ -23,6 +23,33 @@ const eslintConfig = defineConfig([
     "prototypes/dist/**",
     "prototypes/node_modules/**",
   ]),
+  // A connection of pg's own would give errors that quote stored values.
+  {
+    files: ["{src,db,scripts}/**/*.{ts,tsx}"],
+    ignores: [
+      "**/test/**",
+      "db/client.ts",
+      // The next block refuses every client in these.
+      "db/event-export.ts",
+      "db/account-export.ts",
+      "db/example-export.ts",
+      "db/export-events.ts",
+    ],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "pg",
+              allowTypeImports: true,
+              message: "Use the Client or Pool of db/client.ts, whose errors hold no values.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // The export Job reaches Postgres and BigQuery only through db/bounded.ts,
   // whose clients bound every call in time. It imports the Cloud SQL
   // connector's setup from db/connection.ts and none of its pool builders,
