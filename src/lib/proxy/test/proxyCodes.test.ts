@@ -17,14 +17,6 @@ import { proxyCodeEntry } from '../proxyCodes.ts';
 const { codes } = JSON.parse(
     readFileSync(new URL('../proxy-codes.json', import.meta.url), 'utf8'),
 ) as { codes: { code: string; status: number; condition: string }[] };
-const retiredCode = JSON.parse(
-    readFileSync(new URL('../route-removed-code.json', import.meta.url), 'utf8'),
-) as {
-    code: string;
-    status: number;
-    condition: string;
-};
-codes.push(retiredCode);
 const PROXY_CODES = new Set(codes.map(({ code }) => code));
 
 for (const code of REGISTRY_CODES) {
