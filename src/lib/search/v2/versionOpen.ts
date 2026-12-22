@@ -328,7 +328,8 @@ const openTarget = async (
         if (code === 'version_replaced') {
             const successor = nextVersion((error as DatasetsRequestError).problem);
 
-            if (!successor) return { target, facts: null, failure: null };
+            // With no version named, a build says this of data that lost a period.
+            if (!successor) return { target, facts: null, failure: target.version ? null : UNREAD };
 
             try {
                 const opened = await openVersion({ ...target, ...successor }, options);

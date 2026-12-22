@@ -282,6 +282,13 @@ test('a replaced version of a link that names no successor reads as withdrawn', 
     assert.deepEqual(await openVersions([target], { base: '', fetchImpl }), [
         { target, facts: null, failure: null },
     ]);
+
+    // Nothing was withdrawn when the link names no version.
+    const latest = { ...target, version: null };
+
+    assert.deepEqual(await openVersions([latest], { base: '', fetchImpl }), [
+        { target: latest, facts: null, failure: 'The data could not be read.' },
+    ]);
 });
 
 test('a version offers each stored file at its route 11 link, with no column choice', () => {
