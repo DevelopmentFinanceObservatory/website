@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { isBrowserEventName } from '../events/browserEvents.ts';
+import { recordCopy, shouldRecordSearch } from '../events/docsRecord.ts';
 import { type LayoutEventName, layoutEventProblem } from '../events/studioLayoutEvents.ts';
 
 // POST /api/events takes a name only when isBrowserEventName passes it.
@@ -68,6 +69,51 @@ test('a Prompt layout event takes its listed members and nothing else', async (t
     for (const [name, props, problem] of cases) {
         await t.test(`${name} ${JSON.stringify(props)}`, () => {
             assert.equal(layoutEventProblem(name, props), problem);
+        });
+    }
+});
+
+test('a docs search records the answer the reader left on, once', async (t) => {
+    // [name, last recorded query, text in the box, result opened, recorded]
+    const cases: [string, string | null, string, boolean, boolean][] = [
+        ['closed on the answer', null, 'aid', false, true],
+        ['closed while a newer query loads', null, 'aid to', false, false],
+        ['box emptied', null, '', false, true],
+        ['already recorded', 'aid', 'aid', false, false],
+        ['result opened after a record', 'aid', 'aid', true, true],
+    ];
+
+    for (const [name, recorded, typed, opened, expected] of cases) {
+        await t.test(name, () => {
+            assert.equal(
+                shouldRecordSearch({ answered: 'aid', recorded, typed, opened }),
+                expected,
+            );
+        });
+    }
+});
+
+test('a copy is recorded against the page it started on', async (t) => {
+    for (const ok of [true, false]) {
+        await t.test(`ok: ${ok}`, async () => {
+            let page = '/docs/a';
+            const records: [boolean, string][] = [];
+            const copy = async () => {
+                await Promise.resolve();
+                page = '/docs/b';
+
+                if (!ok) {
+                    throw new Error('refused');
+                }
+            };
+
+            await recordCopy(
+                copy,
+                () => page,
+                (...record) => records.push(record),
+            ).catch(() => undefined);
+
+            assert.deepEqual(records, [[ok, '/docs/a']]);
         });
     }
 });

@@ -14,7 +14,8 @@ import {
 
 import Icon from '@/components/atoms/Icon/Icon';
 import type { DocsSearchResponse } from '@/lib/docs/search/handler';
-import { track } from '@/lib/events/client';
+import { sendsTypedQuery, track } from '@/lib/events/client';
+import { shouldRecordSearch } from '@/lib/events/docsRecord';
 import { matchRanges, resultsOfQuery, searchQuery } from '@/lib/docs/search/text';
 
 /**
@@ -28,7 +29,8 @@ import { matchRanges, resultsOfQuery, searchQuery } from '@/lib/docs/search/text
  * width.
  *
  * A search records `docs.search` when the reader opens one of its results,
- * and when the panel closes on an answered query not yet recorded.
+ * and when the panel closes or the page is hidden on an answered query not yet
+ * recorded, unless a newer query is still loading.
  */
 
 const DELAY_MS = 100;
@@ -172,6 +174,11 @@ export const DocsSearchBox = () => {
     // The last answered query, and the last one `docs.search` recorded.
     const answered = useRef<{ query: string; results: number; failed: boolean } | null>(null);
     const recorded = useRef<string | null>(null);
+    const typed = useRef('');
+
+    useEffect(() => {
+        typed.current = searchQuery(text);
+    }, [text]);
 
     useEffect(() => {
         if (state.status !== 'idle') {
@@ -186,13 +193,22 @@ export const DocsSearchBox = () => {
     const record = useCallback((opened?: { url: string; rank: number }) => {
         const last = answered.current;
 
-        if (!last || (!opened && recorded.current === last.query)) {
+        if (
+            !last ||
+            !shouldRecordSearch({
+                answered: last.query,
+                recorded: recorded.current,
+                typed: typed.current,
+                opened: opened !== undefined,
+            })
+        ) {
             return;
         }
 
         recorded.current = last.query;
         track('docs.search', {
             ...last,
+            query: sendsTypedQuery() ? last.query : null,
             opened: opened?.url ?? null,
             rank: opened?.rank ?? null,
         });
@@ -203,6 +219,15 @@ export const DocsSearchBox = () => {
             record();
         }
     }, [showPanel, record]);
+
+    // A reload or a closed tab never closes the panel. `record` skips a query already recorded.
+    useEffect(() => {
+        const onHide = () => record();
+
+        window.addEventListener('pagehide', onHide);
+
+        return () => window.removeEventListener('pagehide', onHide);
+    }, [record]);
 
     // Cmd-K, Ctrl-K or "/" outside a text field puts the cursor in the box.
     useEffect(() => {

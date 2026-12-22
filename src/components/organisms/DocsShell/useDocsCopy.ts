@@ -6,6 +6,7 @@ import { useState, type MouseEventHandler } from 'react';
 import { trackDocsAction } from './docsEvents';
 
 import type { DocsAction } from '@/lib/events/docsAction';
+import { recordCopy } from '@/lib/events/docsRecord';
 
 export type DocsCopyState = 'idle' | 'copied' | 'failed';
 
@@ -27,11 +28,13 @@ export const useDocsCopy = (
         setFailed(false);
 
         try {
-            await copy();
-            trackDocsAction(action, true);
+            await recordCopy(
+                copy,
+                () => location.pathname,
+                (ok, page) => trackDocsAction(action, ok, page),
+            );
         } catch (error) {
             setFailed(true);
-            trackDocsAction(action, false);
             console.error('docs_copy_failed', { url, error });
         }
     });

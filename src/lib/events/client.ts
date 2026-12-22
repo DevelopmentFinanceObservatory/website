@@ -57,6 +57,13 @@ const visitorId = (): string | null => {
 };
 
 /**
+ * Whether `docs.search` carries the text typed in the docs search box. Return
+ * `consented` to send it only for visitors who accepted usage statistics, or
+ * `false` never to send it.
+ */
+export const sendsTypedQuery = (): boolean => true;
+
+/**
  * Record a usage event from the browser (POST /api/events). Fire-and-forget
  * with `keepalive`, so an event sent on the way out of a page still lands.
  * `page` defaults to the current path; an event sent after a navigation passes
