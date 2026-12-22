@@ -218,6 +218,23 @@ test('span period: an entity bar, a table and a stat card read 2018–2022, thei
     assert.equal(stat.data?.rows[0]?.[1], span);
 });
 
+test('one span across two donors: the title that words it gains nothing', () => {
+    const span = '2015/2024';
+    const payload = envelope({
+        type: 'bar_chart',
+        title: { text: 'Health aid by donor, 2015 to 2024', authorship: 'model' },
+        series: [
+            series('Germany', [{ period: span, value: 37_000 }]),
+            series('Japan', [{ period: span, value: 19_000 }]),
+        ],
+        value_axis: { label: 'ODA disbursements', scale: 'linear', range },
+    });
+    const widget = asChart(widgetFromComponent(frame('bar_chart', payload)));
+
+    assert.equal(widget.title, 'Health aid by donor, 2015 to 2024');
+    assert.equal(widget.series[0]!.label, '2015–2024');
+});
+
 test('period-mode bar chart: one series across its periods, a status point left empty', () => {
     const payload = envelope({
         type: 'bar_chart',
