@@ -383,7 +383,7 @@ test('resolveStreamV2: a non-2xx response settles on its problem and status', as
         () =>
             new Response(JSON.stringify(problem), {
                 status: 429,
-                headers: { 'content-type': 'application/problem+json' },
+                headers: { 'content-type': 'application/problem+json', 'retry-after': '30' },
             }),
         async () => {
             const outcome = await resolveStreamV2({ question: 'aid to Kenya' });

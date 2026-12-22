@@ -24,6 +24,7 @@ export const TITLES = {
     413: 'Content Too Large',
     422: 'Unprocessable Content',
     429: 'Too Many Requests',
+    500: 'Internal Server Error',
     502: 'Bad Gateway',
     503: 'Service Unavailable',
 } as const;
@@ -287,6 +288,27 @@ export const unreachableProblem = (
         headers,
         extra: upstreamStatus === undefined ? undefined : { upstream_status: upstreamStatus },
     });
+
+/**
+ * `upstreamStatus` with a problem document of the proxy's own, for a refusal
+ * whose body did not arrive whole in time. A status with no title here goes
+ * out as unreachableProblem's 502.
+ */
+export const unreadRefusalProblem = (
+    detail: string,
+    headers: Record<string, string>,
+    upstreamStatus: number,
+): Response =>
+    upstreamStatus in TITLES
+        ? problem({
+              status: upstreamStatus as ProblemStatus,
+              code: 'transient_unavailable',
+              detail,
+              retryable: true,
+              headers,
+              extra: { upstream_status: upstreamStatus },
+          })
+        : unreachableProblem(detail, headers, upstreamStatus);
 
 /** What a `/v2` problem asks of the client (the contract's `Action`). */
 export type V2Action = 'retry' | 'fix' | 'stop';

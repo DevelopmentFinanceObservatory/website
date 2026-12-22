@@ -478,7 +478,7 @@ const versionsApi = ({ route8Status = 202, pinStatus = 200, pinCode = 'refused' 
                 ? json(
                       202,
                       { id: V2_JOB, status: 'running', done: false },
-                      { location: `/v2/jobs/${V2_JOB}` },
+                      { location: `/v2/jobs/${V2_JOB}`, 'retry-after': '0' },
                   )
                 : json(
                       route8Status,

@@ -152,6 +152,9 @@ export const logDrawingFailure = (component: string, error: unknown): void => {
     console.error('component drawing failed', { component, status, code });
 };
 
+// The longest a call to dfo-apis takes, and the longest a page's charts take together.
+const READ_TIMEOUT_MS = 30_000;
+
 const send = async (
     backend: ComponentBackend,
     path: string,
@@ -169,7 +172,7 @@ const send = async (
         cache: 'no-store',
         redirect: 'manual',
         signal: AbortSignal.any([
-            AbortSignal.timeout(30_000),
+            AbortSignal.timeout(READ_TIMEOUT_MS),
             ...(backend.signal ? [backend.signal] : []),
         ]),
         ...init,
@@ -242,10 +245,11 @@ const drawsChart = ({ kind }: Pick<Component, 'kind'>): boolean =>
  * A line or bar card's chart from the first-party
  * `GET /internal/presentation/components/{id}/drawing`. `backend.fetch` must
  * carry the site's proof (`apisFirstPartyFetch`). The route honours the
- * visitor `token`, so an owner reads an unpublished card. A live card names no
- * revision, which draws the version it shows now: `?revision=N` draws the one
- * that revision recorded, older once the card has refreshed. A fixed card
- * names its revision. Null for every other kind, on any refusal, and for a
+ * visitor `token`, so an owner reads an unpublished card. A card with a
+ * `since` is read as it is now and names no revision, which draws the version
+ * it shows: `?revision=N` draws the one that revision recorded, older once the
+ * card has refreshed. A card saved in a page's slot has no `since` and names
+ * its revision. Null for every other kind, on any refusal, and for a
  * drawing of another card, revision or version than `card` shows. A read that
  * yields no chart logs its status and code.
  */
@@ -256,7 +260,7 @@ export const readComponentChart = async (
 ): Promise<ChartWidget | null> => {
     if (!drawsChart(card) || !COMPONENT_ID.test(card.id)) return null;
 
-    // `since` dates the version a live card shows, and only a live card has it.
+    // A slot saved with the page has no `since`. Any other drawn card has one.
     const query = card.since === null ? `?revision=${card.revision}` : '';
 
     try {
@@ -296,7 +300,8 @@ export const readComponentChart = async (
 const CHART_READ_CONCURRENCY = 3;
 
 /** `component` and its expanded items with each line or bar card's chart
- *  (`readComponentChart`), read CHART_READ_CONCURRENCY at a time. */
+ *  (`readComponentChart`), read CHART_READ_CONCURRENCY at a time. A chart not
+ *  read within READ_TIMEOUT_MS of the first is null, as a failed read is. */
 export const withCharts = async (
     backend: ComponentBackend,
     component: Component,
@@ -306,13 +311,22 @@ export const withCharts = async (
         (card): card is Component => typeof card !== 'string' && drawsChart(card),
     );
     const charts = new Map<Component, ChartWidget | null>();
+    const deadline = AbortSignal.timeout(READ_TIMEOUT_MS);
+    const bounded = {
+        ...backend,
+        signal: backend.signal ? AbortSignal.any([deadline, backend.signal]) : deadline,
+    };
 
-    for (let start = 0; start < cards.length; start += CHART_READ_CONCURRENCY) {
+    for (
+        let start = 0;
+        start < cards.length && !bounded.signal.aborted;
+        start += CHART_READ_CONCURRENCY
+    ) {
         await Promise.all(
             cards
                 .slice(start, start + CHART_READ_CONCURRENCY)
                 .map(async (card) =>
-                    charts.set(card, await readComponentChart(backend, card, token)),
+                    charts.set(card, await readComponentChart(bounded, card, token)),
                 ),
         );
     }

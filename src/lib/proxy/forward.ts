@@ -40,7 +40,7 @@ import {
 import { cacheLifetimes, createKeyVerifier } from './keyVerifier';
 import { keysEnabled } from './keysSwitch';
 import { DOCS_PLAYGROUND_SOURCE, isDocsPlaygroundCall, SOURCE_HEADER } from './playground';
-import { problem, unreachableProblem, v2Challenge } from './problem';
+import { problem, unreachableProblem, unreadRefusalProblem, v2Challenge } from './problem';
 import {
     admit,
     hit,
@@ -354,6 +354,48 @@ const logFirstPartyFailure = (
     { status, code }: { status?: number; code?: unknown },
 ): void =>
     console.error('first-party read failed', { path: new URL(target).pathname, status, code });
+
+// The body of a first-party refusal is read before it is relayed, to log its code. A problem
+// document is about a kilobyte.
+const REFUSAL_MAX_BYTES = 65_536;
+const REFUSAL_TIMEOUT_MS = 5_000;
+
+/** The whole of a refusal's `body`, or null when it fails, runs past
+ *  REFUSAL_MAX_BYTES or is not all here within REFUSAL_TIMEOUT_MS. */
+const readRefusal = async (body: ReadableStream<Uint8Array> | null): Promise<Buffer | null> => {
+    if (!body) return Buffer.alloc(0);
+
+    const reader = body.getReader();
+    const deadline = Date.now() + REFUSAL_TIMEOUT_MS;
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+
+    try {
+        for (;;) {
+            const { done, value } = await readWithin(reader, Math.max(0, deadline - Date.now()));
+
+            if (done) return Buffer.concat(chunks);
+
+            size += value.byteLength;
+
+            if (size > REFUSAL_MAX_BYTES) throw new Error('the refusal is too long');
+
+            chunks.push(value);
+        }
+    } catch (error) {
+        void reader.cancel(error).catch(() => {});
+
+        return null;
+    }
+};
+
+const problemCode = (body: Buffer): unknown => {
+    try {
+        return asRecord(JSON.parse(body.toString()))?.code;
+    } catch {
+        return undefined;
+    }
+};
 
 // Whether `target` is on dfo-apis, read from SEARCH_API_BASE at call time as
 // src/lib/apisAuth reads it.
@@ -725,15 +767,26 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         clearTimeout(headersTimer);
     }
 
-    if (options.firstParty && !upstream.ok) {
-        const code = asRecord(
-            await upstream
-                .clone()
-                .json()
-                .catch(() => null),
-        )?.code;
+    if (options.firstParty && upstream.status >= 400) {
+        const { status, statusText, headers: refusalHeaders } = upstream;
+        const refusalBody = await readRefusal(upstream.body);
+        const code = refusalBody ? problemCode(refusalBody) : 'body_unread';
 
-        logFirstPartyFailure(options.target, { status: upstream.status, code });
+        // `not_found` answers for a component that is not there or not the caller's to read. A 404
+        // with another code or none is a route the upstream lacks.
+        if (code !== 'not_found' && !req.signal.aborted) {
+            logFirstPartyFailure(options.target, { status, code });
+        }
+
+        if (!refusalBody) {
+            return own(unreadRefusalProblem(options.unreachable, limitHeaders, status));
+        }
+
+        upstream = new Response(new Uint8Array(refusalBody), {
+            status,
+            statusText,
+            headers: refusalHeaders,
+        });
     }
 
     // The upstream answered `status`, so it received the call, and the

@@ -61,8 +61,8 @@ export type FileState =
 
 /** The download a version request ends in: the version, the file served
  *  under its `name` in the facts' `files` (`bundle`, or a format), `open`,
- *  the address the browser opens for it: the file's link on the site, or
- *  after a job the storage URL that link answered, and `keep`, the digest
+ *  the address the browser opens for it, the file's link in the facts
+ *  (openableFile), and `keep`, the digest
  *  the pin door keeps the version by (keepDigest). */
 export type VersionDownload = {
     version: string;

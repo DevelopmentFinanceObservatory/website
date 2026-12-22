@@ -318,6 +318,49 @@ test('a page reads its charts three at a time, each into its own place', async (
     );
 });
 
+test(
+    'a page whose drawings hang shows no charts at one deadline, and reads no more of them',
+    { timeout: 10_000 },
+    async (t) => {
+        const errors = t.mock.method(console, 'error', () => {});
+
+        // A thousandth of each limit, on a timer that keeps the process alive.
+        t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+            const controller = new AbortController();
+
+            setTimeout(() => controller.abort(), ms / 1000);
+
+            return controller.signal;
+        });
+
+        let reads = 0;
+        const hangs = ((_url, init) => {
+            reads++;
+
+            return new Promise((_resolve, reject) => {
+                const { signal } = init!;
+
+                if (signal!.aborted) reject(signal!.reason);
+                else signal!.addEventListener('abort', () => reject(signal!.reason));
+            });
+        }) as typeof fetch;
+        const page = componentOf({
+            ...PAYLOAD,
+            items: Array.from({ length: 7 }, (_, index) =>
+                lineItem(`comp_0000000000000000000000001${index}`, CV_1, false),
+            ),
+        });
+
+        assert.ok(page);
+
+        const drawn = await withCharts({ base: APIS, fetch: hangs }, page);
+
+        assert.equal(reads, 3);
+        assert.equal(errors.mock.callCount(), 3);
+        assert.ok(drawn.items.every((item) => typeof item !== 'string' && item.chart === null));
+    },
+);
+
 test('make-fixed reads one strong validator before sending one merge patch', async () => {
     const requests: { url: string; method: string; headers: Headers; body: RequestInit['body'] }[] =
         [];

@@ -129,6 +129,24 @@ const upstream = createServer((req, res) => {
             res.writeHead(401, { 'content-type': 'application/problem+json' });
             res.end('{"code":"unauthenticated"}');
             break;
+        case '/internal/missing':
+            res.writeHead(404, { 'content-type': 'application/problem+json' });
+            res.end('{"code":"not_found"}');
+            break;
+        case '/internal/no-route':
+            res.writeHead(404, { 'content-type': 'text/plain' }).end('no route');
+            break;
+        case '/internal/unchanged':
+            res.writeHead(304).end();
+            break;
+        case '/internal/long':
+            res.writeHead(503, { 'content-type': 'application/problem+json' });
+            res.end(JSON.stringify({ code: 'x', detail: 'y'.repeat(65_536) }));
+            break;
+        case '/internal/stalls':
+            res.writeHead(503, { 'content-type': 'application/problem+json' });
+            res.write('{"code":');
+            break;
         default:
             res.writeHead(404).end();
     }
@@ -510,3 +528,66 @@ test('forward: a first-party read that fails logs its status and code, and an un
         logged.mock.resetCalls();
     }
 });
+
+const firstParty = async (path: string): Promise<Response> =>
+    forward(new Request('http://site.test/api/v1/x') as NextRequest, {
+        target: `${base}${path}`,
+        unreachable: 'The component drawing is unreachable.',
+        firstParty: true,
+    });
+
+test('forward: a first-party 304 or not_found is relayed unlogged, and a 404 of no route is logged', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const { LIVE_REFRESH_PRINCIPAL } = process.env;
+
+    process.env.LIVE_REFRESH_PRINCIPAL = 'proof';
+    t.after(() => {
+        if (LIVE_REFRESH_PRINCIPAL === undefined) delete process.env.LIVE_REFRESH_PRINCIPAL;
+        else process.env.LIVE_REFRESH_PRINCIPAL = LIVE_REFRESH_PRINCIPAL;
+    });
+
+    for (const [path, status, body, logs] of [
+        ['/internal/unchanged', 304, '', 0],
+        ['/internal/missing', 404, '{"code":"not_found"}', 0],
+        ['/internal/no-route', 404, 'no route', 1],
+    ] as const) {
+        const res = await firstParty(path);
+
+        assert.equal(res.status, status);
+        assert.equal(await res.text(), body);
+        assert.equal(logged.mock.callCount(), logs, path);
+    }
+});
+
+test(
+    'forward: a first-party refusal that stalls or runs long keeps its status with a problem of the proxy’s own',
+    { timeout: 10_000 },
+    async (t) => {
+        const logged = t.mock.method(console, 'error', () => {});
+        const { LIVE_REFRESH_PRINCIPAL } = process.env;
+        const { setTimeout: wait } = globalThis;
+
+        // A hundredth of each wait of the proxy's. Node's HTTP client passes its timers an argument,
+        // and they keep their time.
+        t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms = 0, ...args: []) =>
+            wait(run, args.length ? ms : ms / 100, ...args)) as typeof setTimeout);
+        process.env.LIVE_REFRESH_PRINCIPAL = 'proof';
+        t.after(() => {
+            if (LIVE_REFRESH_PRINCIPAL === undefined) delete process.env.LIVE_REFRESH_PRINCIPAL;
+            else process.env.LIVE_REFRESH_PRINCIPAL = LIVE_REFRESH_PRINCIPAL;
+        });
+
+        for (const path of ['/internal/long', '/internal/stalls']) {
+            const res = await firstParty(path);
+            const { status, code, upstream_status } = await res.json();
+
+            assert.equal(res.status, 503);
+            assert.deepEqual([status, code, upstream_status], [503, 'transient_unavailable', 503]);
+            assert.deepEqual(
+                logged.mock.calls.map((entry) => entry.arguments[1]),
+                [{ path, status: 503, code: 'body_unread' }],
+            );
+            logged.mock.resetCalls();
+        }
+    },
+);
