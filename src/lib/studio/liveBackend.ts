@@ -178,7 +178,11 @@ const send = async (backend: LiveBackend, url: string): Promise<Response> => {
             error instanceof Error &&
             (error.name === 'TimeoutError' || error.name === 'AbortError');
 
-        throw new BackendError(timedOut ? 'backend_timeout' : 'backend_unreachable');
+        throw new BackendError(
+            timedOut ? 'backend_timeout' : 'backend_unreachable',
+            undefined,
+            true,
+        );
     }
 
     if (!res.ok) {

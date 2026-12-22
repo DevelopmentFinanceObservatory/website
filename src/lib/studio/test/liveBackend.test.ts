@@ -79,6 +79,11 @@ test('each transport outcome is a back-end error with its own code', async () =>
 
         assert.ok(failure instanceof BackendError, name);
         assert.equal(failure.code, code, name);
+        assert.equal(
+            failure.retryable,
+            code === 'backend_unreachable' || code === 'backend_timeout',
+            name,
+        );
         assert.ok(!failure.message.includes('Bad credential'), name);
     }
 });

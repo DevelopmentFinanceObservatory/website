@@ -404,24 +404,27 @@ test('cardDownloadMessage: a stale pin asks a live share to reload, and reads as
     }
 });
 
-test('fetchCardData: a card dfo-apis cannot write as a file is not offered a retry', async (t) => {
-    let status = 422;
+test('fetchCardData: a refusal with no sentence of its own offers a retry only where one can succeed', async (t) => {
+    const final = cardDownloadMessage(null, { retryable: false });
 
-    t.mock.method(
-        globalThis,
-        'fetch',
-        async () => new Response(JSON.stringify({ code: 'constraint_violation' }), { status }),
-    );
+    assert.notEqual(final, cardDownloadMessage(null));
 
-    const failure = () =>
-        fetchCardData(REF, { format: 'csv', bundle: false }, { shared: SHARED }).catch(
-            (error: Error) => error.message,
+    for (const [status, body, shown] of [
+        [422, {}, final],
+        [502, {}, cardDownloadMessage(null)],
+        [502, { retryable: false }, final],
+        [404, { retryable: true }, cardDownloadMessage(null)],
+    ] as const) {
+        t.mock.method(globalThis, 'fetch', async () =>
+            Response.json({ code: 'constraint_violation', ...body }, { status }),
         );
 
-    assert.equal(await failure(), cardDownloadMessage('constraint_violation', { status: 422 }));
-    assert.doesNotMatch(String(await failure()), /try again/i);
-    status = 502;
-    assert.equal(await failure(), cardDownloadMessage(null));
+        await assert.rejects(
+            fetchCardData(REF, { format: 'csv', bundle: false }, { shared: SHARED }),
+            { message: shown },
+            `${status} ${JSON.stringify(body)}`,
+        );
+    }
 });
 
 test('cardDownloadMessage: a stalled export says what happened', () => {

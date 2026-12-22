@@ -3,6 +3,7 @@ import Image from 'next/image';
 import type { Component } from '@/lib/components/client';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
+import { columnReader } from '@/lib/search/v2/view';
 import { httpUrl } from '@/lib/structuredData';
 
 import { SharedChart } from './SharedChart';
@@ -28,12 +29,14 @@ const cell = (value: unknown) =>
           ? value
           : JSON.stringify(value);
 
-// The variable shows once: by its name, and by its id in a row that has no name.
+// The variable shows once: by its name, with its id beside a name two variables share, and by its
+// id in a row that has no name.
 const Rows = ({ rows }: { rows: Component['rows'] }) => {
-    const named = rows.some((row) => row.stat_var_label !== null);
+    const named = rows.some((row) => typeof row.stat_var_label === 'string');
     const columns = [...new Set(rows.flatMap(Object.keys))].filter(
         (column) => column !== (named ? 'stat_var' : 'stat_var_label'),
     );
+    const variable = columnReader(rows, 'stat_var_label');
 
     return (
         <div className={styles.rows}>
@@ -53,9 +56,7 @@ const Rows = ({ rows }: { rows: Component['rows'] }) => {
                             {columns.map((column) => (
                                 <td key={column}>
                                     {cell(
-                                        column === 'stat_var_label'
-                                            ? (row.stat_var_label ?? row.stat_var)
-                                            : row[column],
+                                        column === 'stat_var_label' ? variable(row) : row[column],
                                     )}
                                 </td>
                             ))}
@@ -85,8 +86,10 @@ const Card = ({
         versionDataHref && version
             ? sharedComponentBundleHref(share, component, version, slot)
             : null;
+    // A table or file short of rows would read as whole, so neither is offered.
+    const short = component.droppedRows > 0;
     const csv =
-        version && component.rows.length
+        version && component.rows.length && !short
             ? sharedComponentCsvHref(share, component, version, slot)
             : null;
 
@@ -115,7 +118,12 @@ const Card = ({
                     Served since <time dateTime={since}>{since.slice(0, 10)}</time>
                 </p>
             )}
-            {!component.chart && component.rows.length > 0 && <Rows rows={component.rows} />}
+            {!component.chart && short && (
+                <p>The data for this card could not be read in full, so its rows are not shown.</p>
+            )}
+            {!component.chart && !short && component.rows.length > 0 && (
+                <Rows rows={component.rows} />
+            )}
             {(csv || bundle) && (
                 <ul className={styles.downloads}>
                     {csv && (

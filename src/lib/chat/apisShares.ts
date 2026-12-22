@@ -63,7 +63,9 @@ export type SharesBackend = {
 export class SharesError extends Error {
     readonly code: string;
     readonly status?: number;
-    readonly retryable: boolean;
+    /** Whether asking again can succeed. Absent only from an error that states
+     *  neither this nor a status. */
+    readonly retryable?: boolean;
     readonly retryAfterS?: number;
     /** The problem body's `cause.code`, such as `expired` on a `frame_unavailable`. */
     readonly causeCode?: string;
@@ -72,7 +74,7 @@ export class SharesError extends Error {
         code: string,
         {
             status,
-            retryable = false,
+            retryable,
             retryAfterS,
             causeCode,
         }: { status?: number; retryable?: boolean; retryAfterS?: number; causeCode?: string } = {},
@@ -81,7 +83,7 @@ export class SharesError extends Error {
         this.name = 'SharesError';
         this.code = code;
         this.status = status;
-        this.retryable = retryable;
+        this.retryable = retryable ?? (status === undefined ? undefined : false);
         this.retryAfterS = retryAfterS;
         this.causeCode = causeCode;
     }
@@ -242,7 +244,9 @@ const send = async (
                 ]),
             });
         } catch (error) {
-            throw new SharesError(timedOut(error) ? 'backend_timeout' : 'backend_unreachable');
+            throw new SharesError(timedOut(error) ? 'backend_timeout' : 'backend_unreachable', {
+                retryable: true,
+            });
         }
 
         // A 304 answers a request that sent `If-None-Match`.
@@ -268,7 +272,9 @@ const drained = async <T>(read: () => Promise<T>): Promise<T> => {
     try {
         return await read();
     } catch (error) {
-        throw new SharesError(timedOut(error) ? 'backend_timeout' : 'backend_unreachable');
+        throw new SharesError(timedOut(error) ? 'backend_timeout' : 'backend_unreachable', {
+            retryable: true,
+        });
     }
 };
 
@@ -371,7 +377,7 @@ export const mintWriteToken = (): string =>
 // meet the same answer.
 const isRetryableCreate = (error: unknown): boolean =>
     error instanceof SharesError &&
-    (error.status === undefined || (error.retryable && error.status >= 500));
+    (error.status === undefined || (error.retryable === true && error.status >= 500));
 
 /** Make a share under a write token minted here. A create that fails in a
  *  way a second try can outlive is sent once more, with the same token and

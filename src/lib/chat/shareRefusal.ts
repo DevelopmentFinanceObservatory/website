@@ -6,9 +6,9 @@ import type { SharesError } from './apisShares.ts';
  * fails a call. No path-alias dependency, so `node --test` imports it.
  */
 
-// Whether asking again can succeed: the refusal is one a retry can outlive
-// (refusalRetryable), or dfo-apis gave no answer.
-const isRetryable = (error: SharesError): boolean => error.retryable || error.status === undefined;
+// Whether asking again can succeed: what the error says, and else whether
+// dfo-apis gave no answer.
+const isRetryable = (error: SharesError): boolean => error.retryable ?? error.status === undefined;
 
 /**
  * What `POST /api/share` answers when dfo-apis refuses a share create. A
@@ -85,8 +85,11 @@ export const sharesRefusal = (error: SharesError): Response => {
         });
     }
 
+    // A reply the site cannot read is dfo-apis' own fault, whatever its status.
+    const faulty = error.code === 'backend_invalid' || (error.status ?? 0) >= 500;
+
     return problem({
-        status: error.status !== undefined && error.status >= 500 ? 502 : 422,
+        status: faulty ? 502 : 422,
         code: 'share_refused',
         detail: 'This share cannot be made as it stands.',
         retryable: false,

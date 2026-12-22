@@ -1832,7 +1832,9 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
 
     const timedOut = await late;
 
-    assert.deepEqual([timedOut.status, (await timedOut.json()).code], [502, 'backend_timeout']);
+    const { code, retryable } = await timedOut.json();
+
+    assert.deepEqual([timedOut.status, code, retryable], [502, 'backend_timeout', true]);
 });
 
 test('a data file read whole answers 502 for a body cut off before its end', async () => {
@@ -1844,7 +1846,9 @@ test('a data file read whole answers 502 for a body cut off before its end', asy
         { whole: true },
     );
 
-    assert.deepEqual([response.status, (await response.json()).code], [502, 'backend_unreachable']);
+    const { code, retryable } = await response.json();
+
+    assert.deepEqual([response.status, code, retryable], [502, 'backend_unreachable', true]);
     assert.equal(response.headers.get('cache-control'), 'no-store');
 });
 

@@ -19,6 +19,7 @@
 
 import { COMPONENT_ID } from '../components/paths.ts';
 import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
+import { refusalRetryable } from '../search/refusalRetryable.ts';
 import type { DatasetFormat } from '../search/searchClient.ts';
 import { type ServedCard, servedPin } from '../share/servedCard.ts';
 import { type LiveCardState, liveFailureKind } from './liveCards.ts';
@@ -215,14 +216,16 @@ const STALE_LIVE =
     "This version of the card's data is no longer available. Reload the page for the newest data.";
 
 /** What a refusal's sentence depends on beside its code: whether the card is
- *  on a live share, and the refusal's status. */
-type RefusalContext = { live?: boolean; status?: number };
+ *  on a live share, and whether a retry can outlive the refusal
+ *  (refusalRetryable), as it can a call that got no whole answer. */
+type RefusalContext = { live?: boolean; retryable?: boolean };
 
-/** The sentence shown when a card's download fails, by refusal code. A 422 is
- *  dfo-apis' refusal of the card's own data, which a retry meets again. */
+/** The sentence shown when a card's download fails, by refusal code. A
+ *  code with no sentence of its own asks for a retry only where one can
+ *  succeed. */
 export const cardDownloadMessage = (
     code: string | null,
-    { live = false, status }: RefusalContext = {},
+    { live = false, retryable = true }: RefusalContext = {},
 ): string => {
     if (code && STALE_CODES.has(code)) {
         return live ? STALE_LIVE : UNAVAILABLE;
@@ -230,9 +233,9 @@ export const cardDownloadMessage = (
 
     return (
         (code && REFUSALS[code]) ||
-        (status === 422
-            ? "This card's data cannot be made into a file."
-            : 'Download unavailable right now. Try again.')
+        (retryable
+            ? 'Download unavailable right now. Try again.'
+            : "This card's data cannot be made into a file.")
     );
 };
 
@@ -282,7 +285,7 @@ export const fetchCardData = async (
 
         throw new CardDownloadError(typeof body?.['code'] === 'string' ? body['code'] : null, {
             live: shared?.live ?? false,
-            status: res.status,
+            retryable: refusalRetryable(body, res.status),
         });
     }
 

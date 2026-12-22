@@ -88,6 +88,7 @@ test('a component page reads ordered items, version history, and only its checke
                         row(3),
                         null,
                         { value: 4 },
+                        { ...row(4), stat_var_label: 7 },
                         { stat_var: 'sv', time_period: '2020', value: 5 },
                     ],
                 },
@@ -107,7 +108,8 @@ test('a component page reads ordered items, version history, and only its checke
     assert.equal(item.since, '2026-12-17T01:00:00Z');
     assert.equal(item.history[0]?.version, 'cv_00000000000000000000000000006131');
     assert.equal(item.dataset, 'spec_00000000000000000000000000000061');
-    assert.deepEqual(item.rows, [row(3)]);
+    assert.deepEqual(item.rows, [row(3), { stat_var: 'sv', time_period: '2020', value: 5 }]);
+    assert.equal(item.droppedRows, 3);
     assert.equal(
         item.versionDataHref,
         '/v2/datasets/spec_00000000000000000000000000000061/versions/cv_00000000000000000000000000006131/data?format=csv',
@@ -898,9 +900,10 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
 
     // Rows the site cannot read are a broken reply, logged once for the page.
     const logged = t.mock.method(console, 'error', () => {});
-    const unnamed = { ...row(5), stat_var_label: undefined };
+    const mislabelled = { ...row(5), stat_var_label: 7 };
+    const undated = { ...row(5), time_period: undefined };
 
-    for (const rows of [[unnamed], [row(5), unnamed]]) {
+    for (const rows of [[mislabelled], [undated], [row(5), undated]]) {
         const card = { ...replaced, payload: { rows } };
 
         body = { ...PAYLOAD, items: [card, { ...card, id: ITEM }] };
@@ -914,6 +917,13 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
             [{ component: ID, dropped: 2, reason: 'not_a_frame_row' }],
         );
     }
+
+    // A row of an API that sends no variable name is whole.
+    body = {
+        ...PAYLOAD,
+        items: [{ ...replaced, payload: { rows: [{ ...row(5), stat_var_label: undefined }] } }],
+    };
+    assert.equal(await (await read()).text(), 'stat_var,time_period,value\r\nsv,2020,5\r\n');
 
     const unreachable = await componentShareCsv(
         { ...backend, fetch: async () => Promise.reject(new TypeError('fetch failed')) },

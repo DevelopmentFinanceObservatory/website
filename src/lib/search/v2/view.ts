@@ -1348,6 +1348,27 @@ const columnIdentity = (row: Record<string, unknown>, key: string): string | nul
     (key.endsWith(LABEL_SUFFIX) ? cellText(row[key.slice(0, -LABEL_SUFFIX.length)], key) : null) ??
     cellText(row[key], key);
 
+/** Reads the text of each of `rows` in column `key`, with the id beside a
+ *  name that two ids share. */
+export const columnReader = (
+    rows: readonly Record<string, unknown>[],
+    key: string,
+): ((row: Record<string, unknown>) => string | null) => {
+    const ids = new Map<string | null, Set<string | null>>();
+
+    for (const row of rows) {
+        const text = columnText(row, key);
+
+        ids.set(text, (ids.get(text) ?? new Set()).add(columnIdentity(row, key)));
+    }
+
+    return (row) => {
+        const text = columnText(row, key);
+
+        return (ids.get(text)?.size ?? 0) > 1 ? `${text} (${columnIdentity(row, key)})` : text;
+    };
+};
+
 /** The columns a label column stands in for: the id it names (`stat_var` or
  *  FrameRow's `<role>`), and a role's code and party columns. */
 const labelledAway = (label: string): string[] => {
@@ -1394,20 +1415,11 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
         .toSorted((a, b) => rank(a) - rank(b))
         .map((key) => ({ key, label: heading(key) }));
 
-    // A name that two ids share is told apart by the id beside it.
-    const shown = (row: Record<string, unknown>, key: string): string => {
-        const text = columnText(row, key);
-        const id = columnIdentity(row, key);
-        const shared = page.items.some(
-            (other) => columnText(other, key) === text && columnIdentity(other, key) !== id,
-        );
-
-        return shared ? `${text} (${id})` : (text ?? '—');
-    };
+    const readers = columns.map(({ key }) => columnReader(page.items, key));
 
     return {
         columns,
-        rows: page.items.map((row) => columns.map(({ key }) => shown(row, key))),
+        rows: page.items.map((row) => readers.map((read) => read(row) ?? '—')),
         more: page.next_page_token !== undefined,
     };
 };

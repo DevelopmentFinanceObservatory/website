@@ -20,6 +20,7 @@ test("refusals of a create become the site's own codes", async () => {
             true,
         ],
         [new SharesError('backend_unreachable'), 502, 'transient_unavailable', true],
+        [new SharesError('backend_invalid', { retryable: false }), 502, 'share_refused', false],
         [
             new SharesError('idempotency_key_reused', { status: 422 }),
             422,
@@ -68,6 +69,7 @@ test("a failed share read answers dfo-apis' code and whether to ask again", asyn
     const rows: [SharesError, boolean][] = [
         [new SharesError('service_unavailable', { status: 503, retryable: true }), true],
         [new SharesError('backend_timeout'), true],
+        [new SharesError('backend_invalid', { retryable: false }), false],
         [new SharesError('backend_refused', { status: 500 }), false],
     ];
 

@@ -250,7 +250,8 @@ const { reads: inFlight, live: liveInFlight } = ((
 
 // What a caller whose own signal ends before the read answers gets, as a
 // read stopped by that signal gives.
-const timedOut = (): FailedLoad => failedLoad(new SharesError('backend_timeout'));
+const timedOut = (): FailedLoad =>
+    failedLoad(new SharesError('backend_timeout', { retryable: true }));
 
 /** `flight`'s answer, or a `backend_timeout` once `signal` aborts first.
  *  The last caller to stop waiting stops the read. */

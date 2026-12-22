@@ -318,7 +318,7 @@ export const cachedShareCards = async (
 const untilAborted = <T>(pending: Promise<T>, signal: AbortSignal | undefined): Promise<T> =>
     signal
         ? new Promise<T>((resolve, reject) => {
-              const abort = () => reject(new SharesError('backend_timeout'));
+              const abort = () => reject(new SharesError('backend_timeout', { retryable: true }));
 
               pending
                   .then(resolve, reject)
