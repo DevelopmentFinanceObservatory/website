@@ -57,11 +57,10 @@ const visitorId = (): string | null => {
 };
 
 /**
- * Whether `docs.search` carries the text typed in the docs search box. Return
- * `consented` to send it only for visitors who accepted usage statistics, or
- * `false` never to send it.
+ * Whether `docs.search` carries the text typed in the docs search box: only for
+ * visitors who accepted usage statistics.
  */
-export const sendsTypedQuery = (): boolean => true;
+export const sendsTypedQuery = (): boolean => consented;
 
 /**
  * Record a usage event from the browser (POST /api/events). Fire-and-forget
