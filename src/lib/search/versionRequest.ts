@@ -152,7 +152,11 @@ export type VersionPathError = Error & {
     retryAfter?: string;
 };
 
-const refusal = (answer: unknown, status: number): VersionPathError => {
+const refusal = (
+    answer: unknown,
+    status: number,
+    what = 'The version request',
+): VersionPathError => {
     const body = namedWithdrawal(answer);
     const record = (body ?? {}) as { code?: unknown; detail?: unknown; title?: unknown };
     const message =
@@ -160,7 +164,7 @@ const refusal = (answer: unknown, status: number): VersionPathError => {
             ? record.detail
             : typeof record.title === 'string'
               ? record.title
-              : `The version request answered ${status}`;
+              : `${what} answered ${status}`;
 
     return Object.assign(new Error(message), {
         status,
@@ -200,6 +204,27 @@ export const openableFile = (href: string, base = ''): string | null => {
         new URL(href, PAGE_ORIGIN).origin === PAGE_ORIGIN
         ? `${base}${href}`
         : null;
+};
+
+/**
+ * Resolves when the browser can open the file link at `href`, which answers a
+ * redirect to storage, and throws the refusal it answers otherwise: a page
+ * sent to a refused link shows the refusal's JSON in its own place. The
+ * browser hides an unfollowed redirect's status and address and marks the
+ * reply `opaqueredirect`, which is all this needs. A link on another origin
+ * is not asked, since the page may not read its reply.
+ */
+export const checkFileLink = async (
+    href: string,
+    { signal, fetchImpl = globalFetch }: Pick<RequestVersionOptions, 'signal' | 'fetchImpl'> = {},
+): Promise<void> => {
+    if (!href.startsWith('/')) return;
+
+    const res = await apisCall(fetchImpl, href, { cache: 'no-store', redirect: 'manual', signal });
+
+    if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) return;
+
+    throw refusal(await json(res), res.status, 'The file link');
 };
 
 /** A file listed and not yet written: 503 with the contract's `file_pending`

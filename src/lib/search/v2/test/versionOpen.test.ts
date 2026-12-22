@@ -27,6 +27,7 @@ import {
     apisReplies,
     datasetRef,
     problemBody,
+    problemReply,
     storedVersionReply,
     versionFacts,
 } from '../../../test/contractBodies.ts';
@@ -333,35 +334,62 @@ test('a version offers no file whose link is no path or http address', () => {
 });
 
 test("a part's download requests the latest version and opens the file the facts list", async () => {
-    const { calls, fetchImpl } = api(() =>
-        storedVersionReply({ id: CV, dataset: SPEC, files: files(SPEC, CV) }),
+    let link = () =>
+        new Response(null, {
+            status: 302,
+            headers: { location: 'https://storage.test/x', 'cache-control': 'no-store' },
+        });
+    const { calls, fetchImpl } = api((method) =>
+        method === 'GET'
+            ? link()
+            : storedVersionReply({ id: CV, dataset: SPEC, files: files(SPEC, CV) }),
     );
 
     assert.equal(
         await latestFileHref(SPEC, 'xlsx', { base: '', fetchImpl }),
         `/v2/datasets/${SPEC}/versions/${CV}/data?format=xlsx`,
     );
-    assert.deepEqual(calls, [`POST /v2/datasets/${SPEC}/versions`]);
+    assert.deepEqual(calls, [
+        `POST /v2/datasets/${SPEC}/versions`,
+        `GET /v2/datasets/${SPEC}/versions/${CV}/data?format=xlsx`,
+    ]);
+
+    // The link's own refusal is thrown in place of the address.
+    link = () => problemReply(503, 'service_unavailable', { detail: 'Storage is down.' });
+    await assert.rejects(latestFileHref(SPEC, 'xlsx', { base: '', fetchImpl }), {
+        message: 'Storage is down.',
+        status: 503,
+        retryable: true,
+    });
     await assert.rejects(latestFileHref(SPEC, 'bundle', { base: '', fetchImpl }), {
         code: 'file_pending',
     });
 });
 
-test('a failed download says to try again only where that can help, and once', () => {
-    const said = (fields: object) =>
-        versionFailureText(Object.assign(new Error('The store could not be read.'), fields));
+test('a failed download says when to try again, once, and only where that can help', () => {
+    const retry = { retryable: true };
+    const after = (retry_after: number, code = 'service_unavailable') => ({
+        ...retry,
+        code,
+        problem: { retry_after },
+    });
 
-    assert.equal(
-        said({ retryable: true, code: 'service_unavailable' }),
-        'The store could not be read. Try again in a minute.',
-    );
-
-    for (const fields of [
-        { retryable: false },
-        { retryable: true, retryAfter: '30' },
-        { retryable: true, code: 'job_deadline' },
-    ]) {
-        assert.equal(said(fields), 'The store could not be read.', JSON.stringify(fields));
+    for (const [message, fields, said] of [
+        ['The store failed.', retry, 'The store failed. Try again in a minute.'],
+        ['the limit is used', after(60), 'the limit is used. Try again in a minute.'],
+        ['the limit is used', after(61), 'the limit is used.'],
+        [
+            "today's builds are used",
+            after(40_000, 'allowance_exhausted'),
+            "today's builds are used. Try again tomorrow.",
+        ],
+        ['All used.', { ...retry, code: 'allowance_exhausted' }, 'All used. Try again tomorrow.'],
+        ['The store failed.', { retryable: false }, 'The store failed.'],
+        ['writing failed; retry', retry, 'writing failed; retry.'],
+        ['Not ready. Try again in 30 seconds.', retry, 'Not ready. Try again in 30 seconds.'],
+        ['Ask again once one has started.', retry, 'Ask again once one has started.'],
+    ] as const) {
+        assert.equal(versionFailureText(Object.assign(new Error(message), fields)), said);
     }
 });
 

@@ -19,6 +19,7 @@ import {
     anchorDcid,
     buildPlaceOptionGroups,
     coverageSentence,
+    coverageSummary,
     currentEntityDcids,
     detailRows,
     downloadRowCount,
@@ -58,7 +59,7 @@ import {
     splitCurrentPick,
     withdrawnNotes,
 } from '../view.ts';
-import { WITHDRAWN_TEXT } from '../withdrawn.ts';
+import { UNCHECKED_TEXT, WITHDRAWN_TEXT } from '../withdrawn.ts';
 import type { EntityOptionsBySpec, PlaceOptionScopeResult, PlaceOptionsEntry } from '../view.ts';
 import type { SentenceToken, Slot, SlotOption, Spec } from '../types.ts';
 import type { EntityOption } from '../searchClient.ts';
@@ -1108,17 +1109,19 @@ test('withdrawnNotes names the withdrawn part of several, and a lone one not at 
     assert.deepEqual(withdrawnNotes([good]), []);
 });
 
-test('data whose figures are left out over a withdrawal has no count, and other data keeps its zero', () => {
-    const count = (reason: string) =>
-        observationCount(
-            partialSpec({
-                observations: { series: [], total_obs: 0, omitted: { reason, message: 'm' } },
-            }),
-        );
+test('data whose figures are left out over a withdrawal has no count and says why, and other data keeps its zero', () => {
+    const read = (reason: string) => {
+        const spec = partialSpec({
+            coverage: { has_data: true },
+            observations: { series: [], total_obs: 0, omitted: { reason, message: 'm' } },
+        });
 
-    assert.equal(count('observations_withdrawn'), null);
-    assert.equal(count('withdrawal_check_failed'), null);
-    assert.equal(count('observations_no_points'), 0);
+        return [observationCount(spec), coverageSummary(spec)];
+    };
+
+    assert.deepEqual(read('observations_withdrawn'), [null, WITHDRAWN_TEXT]);
+    assert.deepEqual(read('withdrawal_check_failed'), [null, UNCHECKED_TEXT]);
+    assert.deepEqual(read('observations_no_points'), [0, '0 observations']);
 });
 
 // --- observationsOmissionText ---------------------------------------------

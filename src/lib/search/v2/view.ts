@@ -56,7 +56,7 @@ import type {
     Warning,
 } from './types.ts';
 import type { EditKind } from '../searchEvents.ts';
-import { isWithdrawn, WITHDRAWN_CODE } from '../withdrawn.ts';
+import { isWithdrawn, WITHDRAWAL_CHECK_FAILED, WITHDRAWN_CODE } from '../withdrawn.ts';
 
 /** What a pick does: one of useSearchRunV2's three actions. */
 export type ViewAction =
@@ -1149,6 +1149,19 @@ const licenceLines = (part: Part): WhyLine[] =>
           ]
         : [];
 
+/** Whether the card of one of the part's readings says it was withdrawn. */
+const marksWithdrawal = (part: Part): boolean =>
+    part.status === 'candidates' && part.candidates.some(isWithdrawn);
+
+/** The part's warnings, with a failed withdrawal check that stands on one of
+ *  its readings, whose card does not say it. */
+const partWarnings = (part: Part): Warning[] => [
+    ...(part.warnings ?? []),
+    ...(part.status === 'candidates' ? part.candidates : [])
+        .flatMap(({ warnings }) => warnings ?? [])
+        .filter(({ code }) => code === WITHDRAWAL_CHECK_FAILED),
+];
+
 const whyLines = (part: Part): WhyLine[] => [
     ...nameLines(part.names ?? []),
     ...scopeLines(part),
@@ -1180,9 +1193,11 @@ const whyLines = (part: Part): WhyLine[] => [
         nodes: [],
         action: null,
     })),
-    ...(part.warnings ?? []).flatMap((warning): WhyLine[] =>
+    ...partWarnings(part).flatMap((warning, index, warnings): WhyLine[] =>
         warning.code === 'loose_match' ||
-        (warning.code === WITHDRAWN_CODE && part.status === 'candidates')
+        (warning.code === WITHDRAWN_CODE && marksWithdrawal(part)) ||
+        (warning.code === WITHDRAWAL_CHECK_FAILED &&
+            warnings.findIndex(({ code }) => code === warning.code) < index)
             ? []
             : [
                   {

@@ -32,6 +32,10 @@ export const WITHDRAWN_CODE = 'observations_withdrawn';
  *  out because it could not check whether they were withdrawn. */
 export const WITHDRAWAL_CHECK_FAILED = 'withdrawal_check_failed';
 
+/** What stands where the figures of such data would. */
+export const UNCHECKED_TEXT =
+    'We could not check whether this data has been withdrawn, so its figures are left out. Try again in a minute.';
+
 /** What stands where withdrawn data's figures would. */
 export const WITHDRAWN_TEXT =
     'This data was withdrawn. It will show again when a corrected version is published.';
@@ -105,41 +109,47 @@ export const isWithdrawal = (error: unknown): error is Error =>
 
 type Observations = { omitted?: { reason?: string } | null } | null | undefined;
 
-/** Whether `observations` are left out because the data was withdrawn. */
-export const observationsWithdrawn = (observations: Observations): boolean =>
-    observations?.omitted?.reason === WITHDRAWN_CODE;
-
-/** Whether the data of a definite part, or of one reading a candidates part
- *  offers, was withdrawn: its Spec says so, or a warning about its dataset
- *  does (`spec_id` on `/api`, `dataset` on `/v2`). A warning that names no
- *  dataset counts as its own. False for a part of any other status; a reading
- *  has none. */
-export const isWithdrawn = ({
-    status,
-    dataset,
-    warnings,
-    spec,
-}: {
+/** What isWithdrawn and isUnchecked read: a part, or one reading a candidates
+ *  part offers, which has no status. */
+type Entry = {
     status?: string;
     dataset?: { id: string } | null;
     warnings?:
         | readonly { code?: string; spec_id?: string | null; dataset?: { id: string } | null }[]
         | null;
     spec?: { spec_id?: string; observations?: Observations } | null;
-}): boolean => {
-    if (status !== undefined && status !== 'definite') return false;
-
-    const own = dataset?.id ?? spec?.spec_id;
-
-    return (
-        observationsWithdrawn(spec?.observations) ||
-        (warnings ?? []).some((warning) => {
-            const about = warning.dataset?.id ?? warning.spec_id;
-
-            return warning.code === WITHDRAWN_CODE && (!about || !own || about === own);
-        })
-    );
 };
+
+/** Whether `observations` are left out because the data was withdrawn. */
+export const observationsWithdrawn = (observations: Observations): boolean =>
+    observations?.omitted?.reason === WITHDRAWN_CODE;
+
+/** Whether the figures of an entry are left out for `code`: its Spec says so,
+ *  or a warning about its dataset does (`spec_id` on `/api`, `dataset` on
+ *  `/v2`). A warning that names no dataset counts as its own. False for a part
+ *  of any status but `definite`. */
+const leftOutFor =
+    (code: string) =>
+    ({ status, dataset, warnings, spec }: Entry): boolean => {
+        if (status !== undefined && status !== 'definite') return false;
+
+        const own = dataset?.id ?? spec?.spec_id;
+
+        return (
+            spec?.observations?.omitted?.reason === code ||
+            (warnings ?? []).some((warning) => {
+                const about = warning.dataset?.id ?? warning.spec_id;
+
+                return warning.code === code && (!about || !own || about === own);
+            })
+        );
+    };
+
+/** Whether the data of a definite part, or of one reading, was withdrawn. */
+export const isWithdrawn = leftOutFor(WITHDRAWN_CODE);
+
+/** Whether its figures are left out because the API could not check that. */
+export const isUnchecked = leftOutFor(WITHDRAWAL_CHECK_FAILED);
 
 /** isWithdrawn for a part as the v1 page holds it. */
 export const isWithdrawnPart = ({

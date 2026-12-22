@@ -169,7 +169,7 @@ test('a withdrawn reading is marked on its own card, and the part lists no line 
         severity: 'warn',
         dataset: datasetRef('spec_gone'),
     };
-    const part: Part = {
+    const part: Extract<Part, { status: 'candidates' }> = {
         index: 0,
         status: 'candidates',
         candidates: [
@@ -180,14 +180,40 @@ test('a withdrawn reading is marked on its own card, and the part lists no line 
         warnings: [gone],
     };
 
-    assert.deepEqual(
-        candidateCards(part)?.cards.map(({ label, withdrawn }) => [label, withdrawn]),
-        [
-            ['spec_gone', true],
-            ['spec_kept', false],
-        ],
-    );
-    assert.deepEqual(whyRows(part), []);
+    // The reading's own warning is enough: the part may repeat it or not.
+    for (const answer of [part, { ...part, warnings: undefined }]) {
+        assert.deepEqual(
+            candidateCards(answer)?.cards.map(({ label, withdrawn }) => [label, withdrawn]),
+            [
+                ['spec_gone', true],
+                ['spec_kept', false],
+            ],
+        );
+        assert.deepEqual(whyRows(answer), []);
+    }
+    // With no card marked, the part's own line stays.
+    assert.equal(whyRows({ ...part, candidates: [part.candidates[1]!] }).length, 1);
+
+    // One check covers every reading, so its failure is said once, wherever it stands.
+    const failed = (id: string): Warning => ({
+        code: 'withdrawal_check_failed',
+        severity: 'warn',
+        dataset: datasetRef(id),
+    });
+
+    const both = [failed('spec_gone'), failed('spec_kept')];
+    const unchecked = both.map((warning) => ({ dataset: warning.dataset!, warnings: [warning] }));
+
+    for (const answer of [
+        { ...part, warnings: both },
+        { ...part, warnings: both, candidates: unchecked },
+        { ...part, warnings: undefined, candidates: unchecked },
+    ]) {
+        assert.deepEqual(
+            whyRows(answer).map(({ code }) => code),
+            ['withdrawal_check_failed'],
+        );
+    }
 });
 
 test('scope options group by axis, and only an inactive option with an edit is offered', () => {
