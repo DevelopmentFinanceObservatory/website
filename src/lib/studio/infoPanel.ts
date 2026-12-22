@@ -6,6 +6,7 @@
  */
 
 import type { CardInfo, CardSource, Widget } from '../chat/widgets.ts';
+import { CARDS_REFUSED_CODE, DATA_WITHDRAWN_CODE } from '../components/refusedCards.ts';
 import { readDescription, type Description } from './description.ts';
 import {
     describedPanel,
@@ -264,8 +265,18 @@ export const panelViewOf = (info: CardInfo, options: PanelOptions): PanelView =>
 /** What asking for a snapshot link to cite came to: the snapshot share's
  *  id and the moment its data dates from when known, or why there is none.
  *  `limited` is a network that has made today's shares, which a second try
- *  today meets again; `failed` is anything else. */
-export type CiteLink = { id: string; servedAt?: string } | { refusal: 'failed' | 'limited' };
+ *  today meets again; `refused` is a card dfo-apis refuses, or one with
+ *  withdrawn data behind it, which a second try meets again; `failed` is
+ *  anything else. */
+export type CiteLink =
+    { id: string; servedAt?: string } | { refusal: 'failed' | 'limited' | 'refused' };
+
+/** What each refusal of a snapshot link says. */
+export const CITE_REFUSAL_TEXT = {
+    failed: 'Could not make a link. Try again.',
+    limited: "This network has made today's links. Try again tomorrow.",
+    refused: 'This card cannot be shared as it stands, so it has no link to cite.',
+} as const;
 
 /** The citation's snapshot link from the share made for it. */
 export const citeLinkOf = (mint: ShareMint): CiteLink => {
@@ -273,7 +284,15 @@ export const citeLinkOf = (mint: ShareMint): CiteLink => {
         return mint.servedAt ? { id: mint.id, servedAt: mint.servedAt } : { id: mint.id };
     }
 
-    return { refusal: mint.refusal.code === 'share_limit' ? 'limited' : 'failed' };
+    switch (mint.refusal.code) {
+        case 'share_limit':
+            return { refusal: 'limited' };
+        case CARDS_REFUSED_CODE:
+        case DATA_WITHDRAWN_CODE:
+            return { refusal: 'refused' };
+        default:
+            return { refusal: 'failed' };
+    }
 };
 
 /** What a snapshot link made to cite a card is kept under for the session:

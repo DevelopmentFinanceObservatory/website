@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test, { beforeEach } from 'node:test';
+import test, { beforeEach, type TestContext } from 'node:test';
 
 // Before cardLoad.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
@@ -7,7 +7,9 @@ import { nextCache } from '../../test/nextCacheStub.ts';
 import type { SharesBackend } from '../../chat/apisShares.ts';
 import { heldDataCard } from '../../studio/liveCards.ts';
 import { DATASET_FRAME } from '../../studio/test/fixtures/component-read.ts';
-import { cachedCardLoad, type SlotTarget } from '../cardLoad.ts';
+import { etagReply } from '../../test/etagReply.ts';
+import { cachedCardLoad, loadCards, type SlotTarget } from '../cardLoad.ts';
+import { UNCONFIRMED_CARD_MAX_AGE_MS } from '../readBudgets.ts';
 import { LARGE_POINTS, LARGE_SERIES, largeSlotRead } from './fixtures/largeCard.ts';
 
 beforeEach(nextCache.clear);
@@ -21,18 +23,23 @@ const CARD = { component_id: 'cmp_big', revision: 2 };
 const LIVE: SlotTarget = { slot: 1, card: CARD, frame: null };
 const held = heldDataCard({ kind: 'chart', id: 'c1', turn: 1, chartType: 'line' }, CARD);
 
-/** A dfo-apis whose slot reads answer `reply` after `delayMs`, counting
- *  them. */
+/** A dfo-apis whose slot reads answer `reply` after `delayMs`. `reads`
+ *  counts them, less those it answers 304. */
 const apisOf = (reply: () => Response, delayMs = 5) => {
     const reads: string[] = [];
     const backend: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async (input) => {
-            reads.push(String(input));
+        fetch: async (input, init) => {
             await new Promise((resolve) => setTimeout(resolve, delayMs));
 
-            return reply();
+            const answer = await etagReply(init, reply());
+
+            if (answer.status !== 304) {
+                reads.push(String(input));
+            }
+
+            return answer;
         },
     };
 
@@ -59,7 +66,7 @@ test('a card at the size cap is cached in one entry of its values, well under th
     assert.ok(size < NEXT_ENTRY_LIMIT / 2, `${size} characters`);
     assert.ok(size < 1.5 * upstream, `${size} characters for ${upstream} upstream`);
 
-    // A second view draws the card from the entry, with no read.
+    // A second view draws the card from the entry, which dfo-apis confirms.
     const second = await cachedCardLoad(backend, SHARE, LIVE, held);
 
     assert.deepEqual(second, first);
@@ -109,6 +116,11 @@ test('a joined read runs under its own deadline: a caller that stops waiting lea
         fetch: async (_input, init) => {
             const upstream = init?.signal as AbortSignal;
 
+            // A read that confirms an entry is answered at once.
+            if (new Headers(init?.headers).has('if-none-match')) {
+                return new Response(null, { status: 304, headers: { etag: '"a1"' } });
+            }
+
             reads.push(upstream);
             await new Promise((resolve, reject) => {
                 const timer = setTimeout(resolve, 200);
@@ -119,7 +131,9 @@ test('a joined read runs under its own deadline: a caller that stops waiting lea
                 });
             });
 
-            return Response.json(largeSlotRead(CARD.component_id));
+            return Response.json(largeSlotRead(CARD.component_id), {
+                headers: { etag: '"a1"' },
+            });
         },
     });
     // A share page's 4 s budget and a Library fill's 10 s, shortened.
@@ -137,7 +151,7 @@ test('a joined read runs under its own deadline: a caller that stops waiting lea
     assert.equal(reads[0]?.aborted, false);
     assert.equal(nextCache.stored.size, 1);
 
-    // The entry answers the next view with no read.
+    // The entry answers the next view, once confirmed.
     assert.equal(
         (await cachedCardLoad(backendOf(AbortSignal.timeout(50)), SHARE, LIVE, held)).state,
         'drawn',
@@ -190,4 +204,151 @@ test("a live reply of another card than the target's is drawn and stored nowhere
     await cachedCardLoad(backend, SHARE, LIVE, held);
 
     assert.equal(reads.length, 2);
+});
+
+const componentPagesOn = (t: TestContext) => {
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    t.after(() => delete process.env.V2_COMPONENTS_ENABLED);
+};
+
+// A slot whose card a first view cached, and what dfo-apis then answers a read
+// that names the entry's ETag. `view` confirms by 20 ms.
+const cachedView = async () => {
+    const etag = '"a1"';
+    const asked: (string | null)[] = [];
+    const slot: { reply: (signal: AbortSignal) => Promise<Response> } = {
+        reply: async () => new Response(null, { status: 304, headers: { etag } }),
+    };
+    const backend: SharesBackend = {
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        fetch: async (_input, init) => {
+            const named = new Headers(init?.headers).get('if-none-match');
+
+            asked.push(named);
+
+            return named
+                ? slot.reply(init?.signal as AbortSignal)
+                : Response.json(largeSlotRead(CARD.component_id), { headers: { etag } });
+        },
+    };
+    const view = () =>
+        cachedCardLoad(backend, SHARE, LIVE, held, { confirm: AbortSignal.timeout(20) });
+    const first = await view();
+
+    assert.equal(first.state, 'drawn');
+    assert.deepEqual(await view(), first);
+    assert.deepEqual(asked, [null, etag]);
+
+    return { slot, view, first };
+};
+
+const refusal =
+    (status: number, code: string, extra = {}) =>
+    async () =>
+        Response.json({ code, retryable: status !== 404, ...extra }, { status });
+
+// Answers nothing until its read is stopped.
+const hung = (signal: AbortSignal) =>
+    new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason));
+    });
+
+test('a cached card dfo-apis withdraws is not drawn, for the first view included', async (t) => {
+    componentPagesOn(t);
+    const { slot, view } = await cachedView();
+
+    slot.reply = refusal(404, 'frame_unavailable', { cause: { code: 'revoked' } });
+    assert.deepEqual(await view(), { state: 'refused', code: 'frame_unavailable', status: 404 });
+});
+
+for (const [label, reply] of [
+    ['a timeout', hung],
+    ['a 429', refusal(429, 'rate_limited')],
+    ['a 503', refusal(503, 'service_unavailable')],
+    ['a reply it cannot read', async () => new Response('<html>Bad gateway</html>')],
+] as const) {
+    test(`a cached card is drawn through ${label} for an hour from its read, and not after`, async (t) => {
+        componentPagesOn(t);
+        t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T00:00:00Z') });
+
+        const { slot, view, first } = await cachedView();
+
+        slot.reply = reply;
+        t.mock.timers.tick(UNCONFIRMED_CARD_MAX_AGE_MS);
+        assert.deepEqual(await view(), first);
+
+        // Past the hour no cut applies to the read, so a hung one is ended here.
+        if (reply === hung) {
+            slot.reply = async () => Promise.reject(new DOMException('late', 'TimeoutError'));
+        }
+
+        t.mock.timers.tick(1);
+        assert.equal((await view()).state, 'unavailable');
+    });
+}
+
+for (const [state, on, asks] of [
+    ['off', false, 0],
+    ['on', true, 3],
+] as const) {
+    test(`with component pages ${state}, a page of three cached cards makes ${asks} requests`, async (t) => {
+        if (on) componentPagesOn(t);
+
+        let asked = 0;
+        const { backend } = apisOf(() => {
+            asked += 1;
+
+            return Response.json(largeSlotRead(CARD.component_id), { headers: { etag: '"a1"' } });
+        });
+        const page = () =>
+            loadCards(
+                [1, 2, 3],
+                (slot, signal, confirm) =>
+                    cachedCardLoad({ ...backend, signal }, SHARE, { ...LIVE, slot }, held, {
+                        confirm,
+                    }),
+                { deadlineMs: 5_000 },
+            );
+
+        // An hour-old entry, too, draws with no request while the pages are off.
+        t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T00:00:00Z') });
+        await page();
+        asked = 0;
+        t.mock.timers.tick(UNCONFIRMED_CARD_MAX_AGE_MS + 1);
+
+        const loads = await page();
+
+        assert.deepEqual(new Set(loads.map((load) => load.state)), new Set(['drawn']));
+        assert.equal(asked, asks);
+    });
+}
+
+test('a batch whose dfo-apis hangs draws every cached card inside its deadline', async (t) => {
+    componentPagesOn(t);
+
+    const { slot, view, first } = await cachedView();
+
+    await view();
+    slot.reply = hung;
+
+    const loads = await loadCards(
+        Array.from({ length: 12 }),
+        (_item, signal, confirm) =>
+            cachedCardLoad(
+                {
+                    base: 'https://apis.example',
+                    nameCaller: () => {},
+                    signal,
+                    fetch: (_input, init) => hung(init?.signal as AbortSignal),
+                },
+                SHARE,
+                LIVE,
+                held,
+                { confirm },
+            ),
+        { deadlineMs: 1_500 },
+    );
+
+    assert.deepEqual(new Set(loads.map(({ state }) => state)), new Set([first.state]));
 });

@@ -87,7 +87,8 @@ export const viewerOwnsShare = (
 
 /** Make a share for `userId` (null for a guest), keeping a signed-in
  *  maker's write token. The request's `Idempotency-Key` names the submit a
- *  component page is made for. Without one, the request is its own submit. */
+ *  component page is made for. Without one, the request is its own submit.
+ *  Every other share is one create on the shares door. */
 export const makeShare = async (
     incoming: Headers,
     userId: string | null,
@@ -147,6 +148,12 @@ export const writeOwnShare = async (
         } catch (error) {
             if (error instanceof ComponentError && error.code === 'unsupported_kind') {
                 return 'unsupported_kind';
+            }
+
+            // Each write reads the page's version first, so a second try can
+            // outlive a change made during this one.
+            if (error instanceof ComponentError && error.code === 'edit_conflict') {
+                throw new SharesError(error.code, { status: error.status, retryable: true });
             }
 
             return asSharesError(error);

@@ -2,8 +2,7 @@ import 'server-only';
 
 import { createShare, readShare, type SharesBackend, SharesError } from '@/lib/chat/apisShares';
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
-import { sharesRefusal } from '@/lib/chat/shareRefusal';
-import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
+import { buildStudioShare, readShareJson, studioShareRefusal } from '@/lib/chat/studioShare';
 import { readComponent } from '@/lib/components/client';
 import { COMPONENT_ID } from '@/lib/components/paths';
 import {
@@ -417,7 +416,12 @@ export const publish = async (request: Request, deps: LibraryAdminDeps): Promise
 
     const { warnings } = checked;
 
-    const share = await buildStudioShare({ shares: deps.shares(request.headers) }, shareRequest);
+    const share = await buildStudioShare(
+        { shares: deps.shares(request.headers) },
+        shareRequest,
+        // An artifact's page reads its cards from the share's slots.
+        { stored: false },
+    );
 
     if (share instanceof Response) {
         return publishRefusal(share);
@@ -460,7 +464,7 @@ export const publish = async (request: Request, deps: LibraryAdminDeps): Promise
         });
     } catch (error) {
         if (error instanceof SharesError) {
-            return publishRefusal(sharesRefusal(error));
+            return publishRefusal(studioShareRefusal(shareRequest, error));
         }
 
         throw error;

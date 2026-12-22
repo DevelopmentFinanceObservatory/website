@@ -22,6 +22,7 @@ import { downloadBlob } from '@/lib/download';
 import { track } from '@/lib/events/client';
 import { type ShareCopied, shareCopyProps } from '@/lib/events/shareCopy';
 import type { StudioDownloadProps } from '@/lib/events/studioDownload';
+import { dataWithdrawnText, refusedCardsText } from '@/lib/components/refusedCards';
 import { DATASET_FORMATS, type DatasetFormat } from '@/lib/search/searchClient';
 import {
     type CardDataOptions,
@@ -31,6 +32,7 @@ import {
 } from '@/lib/studio/cardDownload';
 import { embedFallbackPath, embedPageFallback, embedSnippet } from '@/lib/studio/embedSnippet';
 import {
+    canvasLinkText,
     openShareLink,
     type ShareLink,
     type ShareLinkDeps,
@@ -126,16 +128,10 @@ const COPY = {
         'Shares the full conversation and every chart it produced, including the canvas, exactly as it is right now. It opens read-only; whatever you do here afterwards stays with you.',
     conversationOnly:
         'Chat + Canvas is always a snapshot, because the conversation quotes its numbers.',
-    canvas: {
-        live: 'Shares the canvas without the conversation: every card, its layout and your theme. Read-only. Each data card shows the latest data whenever the link opens, and your titles, notes and text stay as written.',
-        snapshot:
-            'Shares the canvas as it looks right now — every card, its layout and your theme — without the conversation. Read-only, frozen at this moment.',
-    },
     card: {
         live: 'Shares this one card, read-only. It shows the latest data whenever the link opens.',
         snapshot: 'Shares this one card, read-only, as it looks right now.',
     },
-    embed: 'Drops the read-only canvas into any page. It follows the theme it was shared with.',
     embedCard: {
         live: 'Drops this card, read-only, into any page. It shows the latest data whenever the page loads.',
         snapshot: 'Drops this card, read-only, into any page.',
@@ -262,7 +258,9 @@ const ShareModal = ({
     // The links of this opening, by kind, card, and mode (`shareLinkKey`).
     // A key with no entry is being made.
     const [links, setLinks] = useState<Record<string, ShareLink>>({});
-    const [switching, setSwitching] = useState<Record<string, 'busy' | 'blocked' | 'failed'>>({});
+    const [switching, setSwitching] = useState<
+        Record<string, 'busy' | 'blocked' | 'refused' | 'failed'>
+    >({});
     // The Data tab's file choice, shared by every card's Download.
     const [format, setFormat] = useState<DatasetFormat>('csv');
     const [bundle, setBundle] = useState(true);
@@ -286,7 +284,7 @@ const ShareModal = ({
     const id = link?.status === 'ready' ? link.id : undefined;
     const failed = link?.status === 'failed';
     const limited = link?.status === 'limited';
-    const refused = link?.status === 'refused' ? link.reason : null;
+    const refused = link?.status === 'refused' ? link : null;
     const withdrawal = link?.status === 'withdrawn' ? link.withdrawal : null;
 
     // Keys whose link is being made (a ref: no render churn, no double POST).
@@ -363,6 +361,7 @@ const ShareModal = ({
     const showLink = scope.kind === 'whole' ? tab !== 'data' : tab === 'link';
     // A live link made a snapshot keeps its tab and reads as a snapshot.
     const shownMode: ShareMode = link?.status === 'ready' ? link.mode : linkMode;
+    const canvasText = canvasLinkText(id, shownMode);
     const canSwitch = hasMode && !guest && link?.status === 'ready' && link.mode === 'live';
     const switchState = key ? switching[key] : undefined;
     const status = !hasMode
@@ -451,7 +450,7 @@ const ShareModal = ({
                                     ? COPY.embedCard[shownMode]
                                     : COPY.card[shownMode]
                                 : tab === 'canvas'
-                                  ? COPY.canvas[shownMode]
+                                  ? canvasText.link
                                   : COPY.conversation}
                         </p>
                         {offerLive && kind === 'conversation' && (
@@ -484,7 +483,13 @@ const ShareModal = ({
                         )}
                         {refused && (
                             <p className={styles.error} role="alert">
-                                {refused === 'too_large' ? COPY.tooLarge : COPY.refused}
+                                {refused.reason === 'cards'
+                                    ? refusedCardsText(refused, kind === 'conversation')
+                                    : refused.reason === 'too_large'
+                                      ? COPY.tooLarge
+                                      : refused.reason === 'withdrawn'
+                                        ? dataWithdrawnText(kind === 'conversation')
+                                        : COPY.refused}
                             </p>
                         )}
                         {withdrawal && (
@@ -515,7 +520,7 @@ const ShareModal = ({
                                             <Icon name="embed" className={styles.sectionIcon} />
                                             Embed
                                         </h3>
-                                        <p className={styles.copyText}>{COPY.embed}</p>
+                                        <p className={styles.copyText}>{canvasText.embed}</p>
                                     </>
                                 )}
                                 <CopyBox
@@ -547,10 +552,11 @@ const ShareModal = ({
                         {canSwitch && (
                             <>
                                 <hr className={styles.rule} />
-                                {switchState === 'blocked' ? (
+                                {switchState === 'blocked' || switchState === 'refused' ? (
                                     <p className={styles.error} role="alert">
-                                        This link stays live because some cards could not be saved
-                                        in the snapshot.
+                                        {switchState === 'blocked'
+                                            ? 'This link stays live because some cards could not be saved in the snapshot.'
+                                            : 'This link could not be made a snapshot.'}
                                     </p>
                                 ) : (
                                     <>

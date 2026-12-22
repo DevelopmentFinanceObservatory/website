@@ -80,6 +80,29 @@ test('a snapshot whose frames expired is made again with every card stored', asy
     }
 });
 
+test('a share made again and refused for withdrawn data is not made a third time', async () => {
+    const request = { saved, kind: 'conversation' as const, mode: 'snapshot' as const };
+    const share = studioShareBody(request);
+    const answers = [frameUnavailable('expired', true), frameUnavailable('revoked', false)];
+    let creates = 0;
+
+    assert.ok(!('unslotted' in share));
+    await assert.rejects(
+        makeStudioShare(request, share, (body) =>
+            createShare(
+                {
+                    base: 'https://apis.example',
+                    fetch: async () => answers[creates++]!,
+                    nameCaller: () => {},
+                },
+                body,
+            ),
+        ),
+        { code: 'frame_unavailable', causeCode: 'revoked' },
+    );
+    assert.equal(creates, 2);
+});
+
 test('a share refused for any reason but an expired frame is not made again', async () => {
     const refusals: [string, Response, string | undefined][] = [
         ['revoked', frameUnavailable('revoked', false), 'revoked'],

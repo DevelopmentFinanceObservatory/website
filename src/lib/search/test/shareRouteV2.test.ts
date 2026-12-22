@@ -31,6 +31,7 @@ const STUBS: Record<string, string> = {
         'export const getShare = async () => null; export const makeShare = async () => ({ id: "x" }); export const slotDepsFor = () => ({});',
     '@/lib/chat/studioShare': `
         export const buildStudioShare = async () => null;
+        export const studioShareRefusal = () => new Response(null, { status: 500 });
         export const readShareJson = async (body) => JSON.parse(await new Response(body).text());`,
     '@/lib/proxy/problem': `
         export const problem = ({ status, code, detail, retryable, extra }) => new Response(JSON.stringify({ code, detail, retryable, ...extra }), { status });

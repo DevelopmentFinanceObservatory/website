@@ -14,12 +14,13 @@
  *              any other client is held while the route polls it.
  *   snapshot = the version door, `GET /api/datasets/{spec}/{cv}`, which
  *              lists every file stored for the version. The link serves the
- *              one its capture pinned (sharedSnapshotFile) and takes neither
- *              `format` nor `bundle`. A part captured on the `/v2` version
- *              path names its `version`, and while V2_VERSIONS_ENABLED is on
+ *              one its capture pinned, or a `/v2` version's plain CSV when
+ *              the version lists that one no more (sharedSnapshotFile), and
+ *              takes neither `format` nor `bundle`. A part captured on the
+ *              `/v2` version path names its `version`, and while V2_VERSIONS_ENABLED is on
  *              the link reads the version's facts (route 10) and serves the
- *              file stored under the part's digest through route 11
- *              (serveVersionDownload).
+ *              file stored under the part's digest, by the same rule,
+ *              through route 11 (serveVersionDownload).
  *
  * `part` is a stored `partIndex`. It may be left out when every part of the
  * share resolves to one dataset, and the link then serves the first part.
@@ -81,6 +82,7 @@ export type ShareDownload =
 type Query = { get(name: string): string | null; has(name: string): boolean };
 
 const FORMAT_IDS: readonly string[] = DATASET_FORMATS.map((format) => format.id);
+const PLAIN_CSV: FileRendering = { format: 'csv', bundle: false };
 const PART_SHAPE = /^\d+$/;
 
 const refused = (status: 400 | 404, message: string): ShareDownload => ({
@@ -271,12 +273,13 @@ export type ShareDownloadReader =
  * stored in, whatever the switches say now, since a stored share outlives
  * them. A v1 share (`identityVersion` absent) reads as it did before v2
  * search: a live part through the definition door (serveLiveDownload), a
- * snapshot part by its digest through the v1 version door, or on the `/v2`
- * version path when it was captured there and `versions`
+ * snapshot part's version, by its digest first, through the v1 version door,
+ * or on the `/v2` version path when it was captured there and `versions`
  * (V2_VERSIONS_ENABLED) is on (versionSnapshot). A v2 answer's share
  * (`identityVersion: 2`, versionShare.ts) reads the `/v2` version path: a
  * live part its dataset's latest version (serveLatestVersionDownload), a
- * snapshot part the file its capture kept, by digest (serveVersionDownload).
+ * snapshot part the version its capture kept, by digest first
+ * (serveVersionDownload).
  */
 export const shareDownloadReader = ({
     share,
@@ -337,23 +340,72 @@ export const renderedFile = (
         : null;
 };
 
+/** Counts one share download served by the version's CSV, because the version
+ *  lists no file under the share's stored digest. */
+const logDigestFallback = (spec: string, cv: string, digest: string): void =>
+    console.warn('share-download: the stored digest is not listed, so the version CSV is served', {
+        spec,
+        cv,
+        digest,
+    });
+
+/** The plain CSV of a `/v2` version, which the v1 version door lists in the
+ *  `frame` layout, with every row of the version. A v1 version's bare CSV has
+ *  another layout and can lack rows of the bundle its capture pinned, so it
+ *  is none. */
+const frameCsv = (manifest: { artifacts?: ListedFile[] }) =>
+    renderedFile(
+        {
+            artifacts: manifest.artifacts
+                ?.filter(({ rendering }) => rendering.layout === 'frame')
+                .map((artifact) => ({
+                    ...artifact,
+                    rendering: { ...artifact.rendering, layout: undefined },
+                })),
+        },
+        PLAIN_CSV,
+    );
+
 /**
- * The file a snapshot share serves from its version manifest: the one its
- * capture pinned, by digest, or null when the version lists no such file. A
- * share stored before digests were kept serves the rendering its capture
- * minted (MINT_DEFAULT_RENDERING), or null when the version lists none.
+ * The file a snapshot share serves from its version manifest. A share cites
+ * the version, and its stored digest is the first choice of file: the one its
+ * capture pinned. A rewrite of a `/v2` version's files gives its CSV another
+ * digest, so a `/v2` version that lists no file under the stored one serves
+ * its plain CSV (frameCsv, logDigestFallback). Any other version serves null
+ * then. A share
+ * stored before digests were kept serves the rendering its capture minted
+ * (MINT_DEFAULT_RENDERING), or null when the version lists none.
  */
 export const sharedSnapshotFile = (
     manifest: { artifacts?: ListedFile[] },
-    artifactDigest: string | null,
+    {
+        specId,
+        contentVersion,
+        artifactDigest,
+    }: Pick<
+        Extract<ShareDownload, { kind: 'snapshot' }>,
+        'specId' | 'contentVersion' | 'artifactDigest'
+    >,
 ): { url: string; digest: string } | null => {
     if (!artifactDigest) {
         return renderedFile(manifest, MINT_DEFAULT_RENDERING);
     }
 
-    const file = withUrl(manifest).find((artifact) => artifact.artifact_digest === artifactDigest);
+    const pinned = manifest.artifacts?.find(
+        (artifact) => artifact.artifact_digest === artifactDigest,
+    );
 
-    return file?.url ? { url: file.url, digest: artifactDigest } : null;
+    if (pinned) {
+        return pinned.url ? { url: pinned.url, digest: artifactDigest } : null;
+    }
+
+    const csv = frameCsv(manifest);
+
+    if (csv) {
+        logDigestFallback(specId, contentVersion, artifactDigest);
+    }
+
+    return csv;
 };
 
 /** Whether the request's `Accept` lists `text/html`, as a browser's does. A
@@ -767,15 +819,18 @@ const citeBundleBeforeRedirect = async (
  * facts (route 10), takes the file whose `sha256:<sha256>` is the part's
  * stored `artifactDigest` (the CSV its capture kept, see captureVersion)
  * through fileFor, and reads that file's link (route 11) without following
- * it, answering its 302 to storage as a 302. The digest alone picks the
- * file, so the link serves the bytes captured whatever else the version
- * comes to store, a bundle written later included. A v1 capture's
+ * it, answering its 302 to storage as a 302. The digest is the first choice,
+ * so the link serves the bytes captured whatever else the version comes to
+ * store, a bundle written later included. A rewrite of the version's files
+ * gives its CSV another digest, so facts that list no file under the
+ * stored one serve the version's CSV (logDigestFallback). With no
+ * `artifactDigest` the CSV bundle is served. A v1 capture's
  * `content_version` reads the same way: the id map answers 308 to its kept
  * version, which `fetch` follows. A file not written yet (a facts entry
  * marked pending, or route 11's 503 `file_pending`) answers 503 with route
  * 11's `Retry-After`, else BUSY_RETRY_AFTER_S. A withdrawn, expired or
- * unknown version is not found. Facts that list no file under the digest,
- * or list it with no link, and any other failure, answer 502.
+ * unknown version is not found. Facts that list neither the digest nor a
+ * CSV, or list the digest with no link, and any other failure, answer 502.
  */
 export const serveVersionDownload = async ({
     base,
@@ -818,15 +873,24 @@ export const serveVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
+    const unlisted =
+        !!artifactDigest &&
+        !Object.values(facts.files ?? {}).some(
+            ({ sha256 }) => !!sha256 && `sha256:${sha256}` === artifactDigest,
+        );
     const found = fileFor(
-        artifactDigest ? { digest: artifactDigest } : { format: 'csv', bundle: true },
+        unlisted
+            ? PLAIN_CSV
+            : artifactDigest
+              ? { digest: artifactDigest }
+              : { format: 'csv', bundle: true },
         facts,
     );
 
     if (found.kind === 'absent') {
         log(
             artifactDigest
-                ? 'the version facts list no file under the stored digest'
+                ? 'the version facts list no file to serve for the stored digest'
                 : 'the version facts list no bundle',
             { digest: artifactDigest },
         );
@@ -836,6 +900,10 @@ export const serveVersionDownload = async ({
 
     if (found.kind === 'pending') {
         return reply(503, FILE_PENDING, found.retryAfter);
+    }
+
+    if (unlisted) {
+        logDigestFallback(specId, version, artifactDigest);
     }
 
     const answer = await serveFileLink({ file: found.file, read, log });

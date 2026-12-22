@@ -11,13 +11,17 @@
  * (`cachedCardLoad`) is cached per share, slot, card and frame, for
  * `REVALIDATE_SECONDS`. A snapshot's card is keyed by the frame its record
  * pins and a live card by `live`, so a snapshot never reads a live entry.
+ * dfo-apis confirms each entry by its ETag before it draws, so a withdrawn
+ * card is not drawn. While dfo-apis gives no verdict, the entry draws for an
+ * hour from its read.
  *
  * The page draws each table from its card's load. Its data download
  * reads the share's data route (`slotDataResponse`) pinned to the card and
  * frame that load drew, and its Dataset block names the CSV route on the
  * same pin, which serves the file through that route. Both
  * routes check the pin through these entries (`cachedSlotCheck`), so a
- * snapshot card's download reads only its file once the page has drawn it. Either
+ * snapshot card's download reads its file, and its card conditionally, once
+ * the page has drawn it. Either
  * file holds the page's values from any server, whatever the slot serves by
  * then. Each card is read on its own, so a card that fails, or is slow, leaves the others'
  * tables standing. The page waits `PAGE_DEADLINE_MS` for the reads and
@@ -197,13 +201,15 @@ const chartOf = (card: ShareCard, load: CardLoad): SlotChart | null => {
 };
 
 // Card `card`'s load, cached (`cachedCardLoad`), with every call bounded by
-// `signal`.
+// `signal`, and a cached card confirmed by the time `confirm` aborts.
 const cardLoadOf = (
     backend: SharesBackend,
     shareId: string,
     card: ShareCard,
     signal: AbortSignal,
-): Promise<CardLoad> => cachedCardLoad({ ...backend, signal }, shareId, card.target, card.held);
+    confirm: AbortSignal,
+): Promise<CardLoad> =>
+    cachedCardLoad({ ...backend, signal }, shareId, card.target, card.held, { confirm });
 
 type DescriptionParts = {
     measure: string;
@@ -468,8 +474,8 @@ export const libraryPageData = async (
             unavailable(load.code, card.id);
         }
     };
-    const read = (card: ShareCard, signal: AbortSignal) =>
-        cardLoadOf(backend, shareId, card, signal);
+    const read = (card: ShareCard, signal: AbortSignal, confirm: AbortSignal) =>
+        cardLoadOf(backend, shareId, card, signal, confirm);
     const shareRead = cachedShareCards(backend, shareId, { seenRevision });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<'late'>((resolve) => {
@@ -621,7 +627,7 @@ const PIN_NAMES = ['component_id', 'revision', 'spec_id', 'content_version'];
  * on that frame (`cachedSlotCheck`), so a link the page pinned serves the page's values from any
  * server however far the slot has moved on. A snapshot pin of another card than the card's slot
  * holds is 404 `frame_not_served` with no read, and a reply of another card or frame is 502
- * `backend_invalid`. The check reads through the card's cached load on the pin, so a repeat
+ * `card_mismatch`. The check reads through the card's cached load on the pin, so a repeat
  * download of a card and frame reads only the file. A request without them first loads its card from the cache
  * and is 404 when the card draws no rows, then serves the file on the frame the slot serves.
  * Some of the four without the others is 400 `request_invalid`, answered before any read. A

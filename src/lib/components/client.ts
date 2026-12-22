@@ -412,7 +412,9 @@ export const resolveComponentAlias = async (
 
 /** Creates a component. Under one `idempotencyKey` (16 to 128 characters of
  *  `[A-Za-z0-9_-]`) the API makes one component: the same body again answers
- *  it, and another body is refused `idempotency_key_reused`. */
+ *  it, and another body is refused `idempotency_key_reused`. `onMade` gets the
+ *  id of a component this call made, which the API answers 201, and is not
+ *  called for one an earlier call made. */
 export const createComponent = async (
     backend: ComponentBackend,
     draft: {
@@ -426,6 +428,7 @@ export const createComponent = async (
     },
     token: string,
     idempotencyKey: string,
+    onMade?: (id: string) => void,
 ): Promise<Component> => {
     const res = await send(
         backend,
@@ -437,8 +440,34 @@ export const createComponent = async (
         },
         token,
     );
+    const component = await readBody(res);
 
-    return readBody(res);
+    if (res.status === 201) onMade?.(component.id);
+
+    return component;
+};
+
+/** Withdraws the caller's own component `id`. */
+export const withdrawComponent = async (
+    backend: ComponentBackend,
+    id: string,
+    token: string,
+): Promise<void> => {
+    const current = await readComponent(backend, id, { token });
+
+    if (current === null) return;
+    if (!current.etag) throw new ComponentError('backend_invalid');
+
+    const res = await send(
+        backend,
+        componentPath(id),
+        { method: 'DELETE', headers: { 'if-match': current.etag } },
+        token,
+    );
+
+    if (!res.ok && res.status !== 404) throw await refusal(res);
+
+    await res.body?.cancel();
 };
 
 export const mutatePage = async (

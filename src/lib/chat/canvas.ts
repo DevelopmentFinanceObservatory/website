@@ -51,8 +51,8 @@ export const legacyCanvasWidgetsOf = <Card extends CanvasCard>({
  * off and draws again shows again. `removedIds` decides for the cards the
  * harness never held: `localIds` (a fork's inherited cards) and the text
  * cards. A save with neither `canvas` nor `localIds`, one from before the
- * page kept the manifest or a one-card share, keeps the rule it was drawn
- * under (`legacyCanvasWidgetsOf`), so an old conversation does not show every
+ * page kept the manifest or a one-card share that names no local card, keeps
+ * the rule it was drawn under (`legacyCanvasWidgetsOf`), so an old conversation does not show every
  * card it ever drew. A harness card owed removal (owedRemovalsOf) stays off
  * whatever the manifest holds, until the harness confirms the removal. The
  * owner's Studio, a share viewer, an embed, a share's slots and the

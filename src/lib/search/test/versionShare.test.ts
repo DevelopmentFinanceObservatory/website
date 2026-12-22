@@ -65,6 +65,13 @@ const versionRequired = () =>
         { status: 409 },
     );
 
+/** dfo-apis' refusal of a live part whose dataset has no version. */
+const frameUnknown = () =>
+    Response.json(
+        { code: 'frame_unavailable', retryable: false, cause: { code: 'unknown' } },
+        { status: 404 },
+    );
+
 /** createVersionShare's deps over `fetchImpl`, naming the caller of
  *  `incoming` for `userId`, as createSearchVersionShare builds them. */
 const depsOver = (
@@ -191,47 +198,69 @@ test('a long Unicode answer keeps the whole query and sends a title of 300 code 
     });
 });
 
-test('a snapshot refused version_required reads route 8 once per dataset and creates once more', async () => {
-    const { sent, fetchImpl } = countingFetch((call, index) => {
-        if (call.url.endsWith('/versions')) {
-            return storedVersionReply({ id: LATEST_CV, dataset: SPEC });
-        }
+for (const [mode, refusal] of [
+    ['snapshot', versionRequired],
+    ['live', frameUnknown],
+] as const) {
+    test(`a ${mode} share refused for a missing version reads route 8 once per dataset and creates once more`, async () => {
+        const { sent, fetchImpl } = countingFetch((call, index) => {
+            if (call.url.endsWith('/versions')) {
+                return storedVersionReply({ id: LATEST_CV, dataset: SPEC });
+            }
 
-        return index === 0 ? versionRequired() : created(call);
-    });
+            return index === 0 ? refusal() : created(call);
+        });
 
-    await createVersionShare(
-        {
-            mode: 'snapshot',
-            query: 'aid',
-            parts: [
-                { partIndex: 0, dataset: SPEC, question: 'aid', version: null },
-                { partIndex: 1, dataset: SPEC, question: 'debt', version: null },
-                { partIndex: 2, dataset: OTHER_SPEC, question: null, version: CV },
+        await createVersionShare(
+            {
+                mode,
+                query: 'aid',
+                parts: [
+                    { partIndex: 0, dataset: SPEC, question: 'aid', version: null },
+                    { partIndex: 1, dataset: SPEC, question: 'debt', version: null },
+                    { partIndex: 2, dataset: OTHER_SPEC, question: null, version: CV },
+                ],
+            },
+            depsOver(fetchImpl),
+        );
+
+        assert.deepEqual(
+            sent.map(({ method, url }) => `${method} ${url}`),
+            [
+                `POST ${BASE}/api/presentation/shares`,
+                `POST ${BASE}/v2/datasets/${SPEC}/versions`,
+                `POST ${BASE}/api/presentation/shares`,
             ],
-        },
-        depsOver(fetchImpl),
-    );
+        );
+        // Each part takes the version and the id of the dataset ref the facts name.
+        assert.deepEqual(
+            (
+                sent[2]!.body as { answer: { parts: { dataset: string; version?: string }[] } }
+            ).answer.parts.map(({ dataset, version }) => [dataset, version]),
+            [
+                [SPEC, LATEST_CV],
+                [SPEC, LATEST_CV],
+                [OTHER_SPEC, CV],
+            ],
+        );
+    });
+}
 
-    assert.deepEqual(
-        sent.map(({ method, url }) => `${method} ${url}`),
-        [
-            `POST ${BASE}/api/presentation/shares`,
-            `POST ${BASE}/v2/datasets/${SPEC}/versions`,
-            `POST ${BASE}/api/presentation/shares`,
-        ],
+test('a live share that names every version is not sent again when a frame is unavailable', async () => {
+    const { sent, fetchImpl } = countingFetch(frameUnknown);
+
+    await assert.rejects(
+        createVersionShare(
+            {
+                mode: 'live',
+                query: 'aid',
+                parts: [{ partIndex: 0, dataset: SPEC, question: null, version: CV }],
+            },
+            depsOver(fetchImpl),
+        ),
+        { code: 'frame_unavailable' },
     );
-    // Each part takes the version and the id of the dataset ref the facts name.
-    assert.deepEqual(
-        (
-            sent[2]!.body as { answer: { parts: { dataset: string; version?: string }[] } }
-        ).answer.parts.map(({ dataset, version }) => [dataset, version]),
-        [
-            [SPEC, LATEST_CV],
-            [SPEC, LATEST_CV],
-            [OTHER_SPEC, CV],
-        ],
-    );
+    assert.equal(sent.length, 1);
 });
 
 test('a second version_required rejects with its code, so the create is retried once only', async () => {

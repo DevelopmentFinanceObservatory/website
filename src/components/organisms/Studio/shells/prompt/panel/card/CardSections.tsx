@@ -13,6 +13,7 @@ import styles from './CardPage.module.scss';
 import SourceLink from '@/components/atoms/SourceLink/SourceLink';
 import type { CitedSnapshot, CiteAsk } from '@/components/organisms/Studio/modals/CardInfoPanel';
 import type { CardPageView } from '@/lib/studio/cardPageView';
+import { CITE_REFUSAL_TEXT } from '@/lib/studio/infoPanel';
 
 /** Notes shown before `N more`. */
 const NOTES_SHOWN = 3;
@@ -74,12 +75,6 @@ export const SourcesSection = ({ view }: { view: CardPageView }) => {
     );
 };
 
-// What a failed snapshot link says, by why it failed.
-const CITE_LINK_TEXT = {
-    failed: 'Could not make a link. Try again.',
-    limited: "This network has made today's links. Try again tomorrow.",
-} as const;
-
 const COPY_FAILED = 'Could not copy';
 
 type CiteForm = 'short' | 'full';
@@ -115,7 +110,8 @@ export const CiteSection = ({
     const shown: CiteForm = form === 'full' && cite.full ? 'full' : 'short';
     const text = shown === 'full' && cite.full ? cite.full : cite.short;
     const made = typeof link === 'object' ? snapshotUrl(link.id) : null;
-    const linkFailure = link === 'failed' || link === 'limited' ? CITE_LINK_TEXT[link] : null;
+    const linkFailure =
+        typeof link === 'string' && link !== 'minting' ? CITE_REFUSAL_TEXT[link] : null;
 
     // A refused link is said once, as it arrives.
     useEffect(() => {
@@ -160,7 +156,7 @@ export const CiteSection = ({
             >
                 {copyWords ?? 'Copy'}
             </TextButton>
-            {cite.offer && onAddLink && link !== 'limited' && !made && (
+            {cite.offer && onAddLink && link !== 'limited' && link !== 'refused' && !made && (
                 <p className={styles.citeNote}>
                     {cite.offer.note && <>{cite.offer.note} </>}
                     <TextButton disabled={link === 'minting'} onClick={onAddLink}>

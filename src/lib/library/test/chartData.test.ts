@@ -3,6 +3,7 @@ import test, { beforeEach } from 'node:test';
 
 // Before chartData.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
+import { etagReply } from '../../test/etagReply.ts';
 import {
     ownerShareWrite,
     readShareRecord,
@@ -172,7 +173,7 @@ const shareBackend = (
 ): SharesBackend => ({
     base: 'https://apis.example',
     nameCaller: () => {},
-    fetch: async (input) => {
+    fetch: async (input, init) => {
         const url = new URL(String(input));
         const path = url.pathname;
 
@@ -205,7 +206,7 @@ const shareBackend = (
             return file(Number(n), frameOfQuery(url.searchParams));
         }
 
-        return slot(Number(n), frameOfQuery(url.searchParams));
+        return etagReply(init, await slot(Number(n), frameOfQuery(url.searchParams)));
     },
 });
 
@@ -768,13 +769,19 @@ for (const [label, answer, refusal, expected] of [
         410,
         'frame_expired',
     ],
-    // A refusal with no status of dfo-apis' own (`backend_invalid`) means the
-    // card has no data to serve, as the unpinned CSV answers it.
+    // A card outside dfo-apis' shape has no data to serve.
     [
-        "a reply outside dfo-apis' shape answers 404 not_found",
-        () => new Response('<html>Bad gateway</html>'),
+        "a card outside dfo-apis' shape answers 404 not_found",
+        () => Response.json({ not: 'a card' }),
         404,
         'not_found',
+    ],
+    // A reply that is not JSON can pass, so the next request may succeed.
+    [
+        'an unreadable reply answers 502',
+        () => new Response('<html>Bad gateway</html>'),
+        502,
+        'backend_invalid',
     ],
 ] as const) {
     test(`the pinned CSV: ${label}`, async () => {
@@ -1619,7 +1626,7 @@ test('a pinned read dfo-apis answers on another frame is refused and not kept', 
             response.headers.get('cache-control'),
             reads,
         ],
-        [502, 'backend_invalid', 'no-store', 2],
+        [502, 'card_mismatch', 'no-store', 2],
     );
     assert.ok(![...nextCache.stored.keys()].some((key) => isCardEntry(key)));
 });

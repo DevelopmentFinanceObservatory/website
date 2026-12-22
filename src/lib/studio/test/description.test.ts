@@ -694,6 +694,14 @@ test('a snapshot made for the citation is read from the share it came to', () =>
             citeLinkOf({ refusal: { code: 'share_limit' }, cards }),
             citeLinkOf({ refusal: { code: 'failed' } }),
             citeLinkOf({ refusal: { code: 'payload_too_large' }, cards }),
+            citeLinkOf({ refusal: { code: 'share_data_withdrawn' }, cards }),
+            citeLinkOf({
+                refusal: {
+                    code: 'share_cards_refused',
+                    cards: [{ cause: 'unavailable', title: 'Gross ODA' }],
+                },
+                cards,
+            }),
         ],
         [
             { id: 'abc123' },
@@ -701,6 +709,8 @@ test('a snapshot made for the citation is read from the share it came to', () =>
             { refusal: 'limited' },
             { refusal: 'failed' },
             { refusal: 'failed' },
+            { refusal: 'refused' },
+            { refusal: 'refused' },
         ],
     );
 });
