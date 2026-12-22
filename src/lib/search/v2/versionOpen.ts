@@ -176,7 +176,8 @@ export type OpenedFacts = {
 };
 
 /** A dataset a link opened: the facts of the version read, and, when the
- *  link's version is not kept, that the page shows the latest instead. */
+ *  link's version is not kept or was replaced, that the page shows the latest
+ *  instead. */
 export type OpenedVersion = {
     target: VersionTarget;
     dataset: string;
@@ -193,6 +194,23 @@ export type OpenVersionOptions = {
 } & Pick<RequestVersionOptions, 'sleep' | 'now' | 'deadlineMs'>;
 
 const DATASET_HREF = /^\/v2\/datasets\/([^/?#]+)(?:[/?#]|$)/;
+
+const VERSION_HREF = /^\/v2\/datasets\/([^/?#]+)\/versions\/([^/?#]+)$/;
+
+/** The version a `version_replaced` problem's `next` names, its successor. */
+const nextVersion = (
+    problem: Pick<Problem, 'next'> | null,
+): Pick<VersionTarget, 'dataset' | 'version'> | null => {
+    for (const request of problem?.next ?? []) {
+        const [, dataset, version] = VERSION_HREF.exec(request.href) ?? [];
+
+        if (dataset && version) {
+            return { dataset: decodeURIComponent(dataset), version: decodeURIComponent(version) };
+        }
+    }
+
+    return null;
+};
 
 /** The dataset a 404's `next` names, the identity version 2 dataset of an
  *  old version the id map holds no kept version for. */
@@ -283,30 +301,57 @@ export const openVersion = async (
     );
 };
 
-/** A dataset of a link whose version was withdrawn, so no facts are read. */
-export type WithdrawnVersion = { target: VersionTarget; facts: null };
+/** A dataset of a link that did not open: `failure` says why, null for
+ *  withdrawn data. */
+export type UnopenedVersion = { target: VersionTarget; facts: null; failure: string | null };
 
-/** Opens each of a link's targets (openVersion), in order. One whose data was
- *  withdrawn (`410 version_withdrawn`) opens with no facts, so the others
- *  still show; any other refusal rejects. */
+const problemCode = (error: unknown): string | null =>
+    error instanceof DatasetsRequestError ? (error.problem?.code ?? null) : null;
+
+const openTarget = async (
+    target: VersionTarget,
+    options: OpenVersionOptions,
+): Promise<OpenedVersion | UnopenedVersion> => {
+    try {
+        return await openVersion(target, options);
+    } catch (error) {
+        options.signal?.throwIfAborted();
+
+        const code = problemCode(error);
+
+        if (code === 'version_replaced') {
+            const successor = nextVersion((error as DatasetsRequestError).problem);
+            const opened =
+                successor &&
+                (await openVersion({ ...target, ...successor }, options).catch(() => null));
+
+            options.signal?.throwIfAborted();
+
+            return opened
+                ? { ...opened, target, latestInstead: true }
+                : { target, facts: null, failure: null };
+        }
+
+        return {
+            target,
+            facts: null,
+            failure:
+                code === 'version_withdrawn'
+                    ? null
+                    : (error instanceof Error && error.message) || 'The data could not be read.',
+        };
+    }
+};
+
+/** Opens each of a link's targets (openVersion), in order. One that does not
+ *  open keeps its place with no facts, so the others still show. One whose
+ *  version was replaced opens at the successor its `410 version_replaced`
+ *  names, and reads as withdrawn when that cannot be read. */
 export const openVersions = (
     targets: readonly VersionTarget[],
     options: OpenVersionOptions = {},
-): Promise<(OpenedVersion | WithdrawnVersion)[]> =>
-    Promise.all(
-        targets.map((target) =>
-            openVersion(target, options).catch((error: unknown) => {
-                if (
-                    error instanceof DatasetsRequestError &&
-                    error.problem?.code === 'version_withdrawn'
-                ) {
-                    return { target, facts: null };
-                }
-
-                throw error;
-            }),
-        ),
-    );
+): Promise<(OpenedVersion | UnopenedVersion)[]> =>
+    Promise.all(targets.map((target) => openTarget(target, options)));
 
 /** The files a version offers for download, in the sheet's order, each
  *  under its key in the facts' `files`. */

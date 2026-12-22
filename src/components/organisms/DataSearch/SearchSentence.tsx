@@ -40,6 +40,7 @@ import Button from '@/components/atoms/Button/Button';
 import { capitalise } from '@/lib/capitalise';
 import {
     answerDepartures,
+    departureParts,
     assumptionClauses,
     isClosestMatch,
     refsStatedBesides,
@@ -67,7 +68,6 @@ import {
     type HydratedPart,
     type IdentityFacetAxis,
     type IdentityFacetBinding,
-    isKnownPart,
     knownPart,
     type MeasureAxisValue,
     type NoDataOption,
@@ -2077,7 +2077,8 @@ export const SearchSentenceHeading = ({
             return null;
         }
 
-        // A withdrawn part's sentence is plain text: its menus state counts.
+        // A withdrawn part's sentence is plain text: its menus state counts,
+        // which the API leaves out of the text itself.
         if (!hydratedPart.hydratedSpec || !editable || isWithdrawnPart(hydratedPart)) {
             return <span key={index}>{token.text}</span>;
         }
@@ -2188,9 +2189,7 @@ export const SearchSentenceHeading = ({
     // binding.
     const runAction = (action: DepartureAction, asked: string | null | undefined) => {
         if (action.kind === 'studio') {
-            const owner = parts[action.partIndex];
-
-            if (!onStudio || (owner && isWithdrawnPart(owner))) return null;
+            if (!onStudio) return null;
 
             const operations = parts[action.partIndex]?.part?.operations ?? [];
             const operation =
@@ -2239,14 +2238,7 @@ export const SearchSentenceHeading = ({
     // the page offers Studio once, since it hands over the whole question.
     const offered = new Set<string>();
     const departureItems: DepartureItem[] = answerDepartures(
-        answerParts.map(({ part, variableText }) => ({
-            status: part?.status ?? 'unsupported',
-            variable_text: variableText,
-            departures: part?.departures ?? [],
-            no_data:
-                part && isKnownPart(part) && part.status === 'no_data' ? part.no_data : undefined,
-            restatement: part?.restatement,
-        })),
+        departureParts(answerParts),
         rawPlan,
     ).map(({ key, prefix, departure, action }) => {
         const resolved = action ? runAction(action, departure.asked) : null;
@@ -2599,6 +2591,7 @@ export const SearchSentenceBody = ({
     const aboutId = useId();
 
     const definiteParts = servedParts(parts);
+    const several = parts.filter(hasDefiniteSpec).length > 1;
 
     const editNotes = [
         ...new Set(
@@ -2643,7 +2636,7 @@ export const SearchSentenceBody = ({
                 <RefineMenu
                     items={refine}
                     pending={optionsPending}
-                    several={definiteParts.length > 1}
+                    several={several}
                     open={refineOpen}
                     onOpenChange={onRefineOpenChange}
                     onEditSlot={onEditSlot}
@@ -2679,7 +2672,7 @@ export const SearchSentenceBody = ({
                     <div className={styles.accordionInner}>
                         <WhyPanel
                             parts={aboutParts}
-                            several={parts.filter(hasDefiniteSpec).length > 1}
+                            several={several}
                             open={whyOpen}
                             optionsBySpec={optionsBySpec}
                             changeAction={changeAction}

@@ -118,7 +118,7 @@ import {
     type VersionRetention,
 } from '@/lib/search/versionLink';
 import { observationsPendingText } from '@/lib/search/view';
-import { isWithdrawnPart, servedParts } from '@/lib/search/withdrawn';
+import { isWithdrawnPart, servedParts, WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
 import { handoffPromptSource } from '@/lib/studio/examples';
 import {
     addGuestPrompts,
@@ -1227,11 +1227,13 @@ const DataSearch = ({
         ? null
         : linkRefusal.result.kind === 'unreplayable'
           ? "This dataset can't be opened on the site."
-          : linkRefusal.result.kind === 'failed'
-            ? 'This dataset could not be loaded.'
-            : refusalVersion
-              ? 'This version of the dataset is no longer available.'
-              : 'This dataset is not available.';
+          : linkRefusal.result.kind === 'withdrawn'
+            ? WITHDRAWN_TEXT
+            : linkRefusal.result.kind === 'failed'
+              ? 'This dataset could not be loaded.'
+              : refusalVersion
+                ? 'This version of the dataset is no longer available.'
+                : 'This dataset is not available.';
     const tiles = catalogueTiles(catalogue, 'publishers');
 
     // The one preview table's rows: every definite part, in part order, spec
@@ -1254,6 +1256,7 @@ const DataSearch = ({
     // a download and a Studio hand-off.
     const shownParts = servedParts(definiteParts);
     const allWithdrawn = parts.length > 0 && parts.every(isWithdrawnPart);
+    const studioCard = studioOffered && !allWithdrawn;
     // True while any definite part's observations are still streaming in
     // (the base run still loading, or an edit post in flight). The preview
     // table shows its pending line instead of the omission copy while that
@@ -1456,7 +1459,8 @@ const DataSearch = ({
                             {/* Only while the view is still the link's own: an
                                 edit turns it into live data. */}
                             {openedShare?.mode === 'snapshot' &&
-                                !allWithdrawn &&
+                                // Every dataset withdrawn: no figures to date.
+                                (shownParts.length > 0 || definiteParts.length === 0) &&
                                 edits.length === 0 &&
                                 (liveNote?.allLive ? (
                                     <p className={styles.shareNote} role="status">
@@ -1634,8 +1638,7 @@ const DataSearch = ({
                                     />
                                 ) : (
                                     stayedRoute &&
-                                    studioOffered &&
-                                    !allWithdrawn && (
+                                    studioCard && (
                                         <StudioOffer
                                             onStudio={studioClick}
                                             inPlace
@@ -1675,7 +1678,7 @@ const DataSearch = ({
                                     />
                                 )}
 
-                                {studioOffered && !stayedRoute && !allWithdrawn && (
+                                {studioCard && !stayedRoute && (
                                     <StudioOffer onStudio={studioClick} />
                                 )}
                             </div>
@@ -1757,7 +1760,7 @@ const DataSearch = ({
                 </div>
             )}
 
-            {shareOpen && sharedParts.length > 0 && (
+            {shareOpen && (
                 <SearchShareModal
                     open={shareOpen}
                     onOpenChange={setShareOpen}

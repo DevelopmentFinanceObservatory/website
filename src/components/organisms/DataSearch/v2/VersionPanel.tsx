@@ -17,11 +17,11 @@ import {
     versionDownloads,
     type OpenedShare,
     type OpenedVersion,
+    type UnopenedVersion,
     type VersionDownloadLink,
     type VersionTarget,
-    type WithdrawnVersion,
 } from '@/lib/search/v2/versionOpen';
-import { WITHDRAWN_TEXT } from '@/lib/search/view';
+import { WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
 
 const failureText = (error: unknown): string =>
     error instanceof Error && error.message ? error.message : 'The data could not be read.';
@@ -141,7 +141,7 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
 type Opened =
     | { phase: 'loading' }
     | { phase: 'failed'; text: string }
-    | { phase: 'ready'; title: string | null; versions: (OpenedVersion | WithdrawnVersion)[] };
+    | { phase: 'ready'; title: string | null; versions: (OpenedVersion | UnopenedVersion)[] };
 
 const readShare = async (id: string, signal: AbortSignal): Promise<OpenedShare | null> => {
     const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { signal });
@@ -152,8 +152,8 @@ const readShare = async (id: string, signal: AbortSignal): Promise<OpenedShare |
 /**
  * A share or dataset link opened on the `/v2` version path
  * (src/lib/search/v2/versionOpen): each part's version facts, its series,
- * its first rows and its files, or a line for one that was withdrawn. The parent keys it by the link, so another
- * link mounts a fresh view.
+ * its first rows and its files, or a line for one that did not open. The
+ * parent keys it by the link, so another link mounts a fresh view.
  */
 export const OpenedLinkView = ({
     link,
@@ -218,10 +218,18 @@ export const OpenedLinkView = ({
                     <VersionFacts key={version.target.partIndex} opened={version} />
                 ) : (
                     <div key={version.target.partIndex} className={styles.results}>
-                        {version.target.question && (
-                            <p className={styles.eyebrow}>{version.target.question}</p>
+                        {(version.target.question || opened.versions.length > 1) && (
+                            <p className={styles.eyebrow}>
+                                {version.target.question ?? version.target.dataset}
+                            </p>
                         )}
-                        <p className={styles.resultsEmpty}>{WITHDRAWN_TEXT}</p>
+                        <p
+                            className={
+                                version.failure === null ? styles.resultsEmpty : styles.errorLine
+                            }
+                        >
+                            {version.failure ?? WITHDRAWN_TEXT}
+                        </p>
                     </div>
                 ),
             )}

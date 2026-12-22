@@ -34,7 +34,8 @@ export function withStreamedObservations(
 /** A definite part's spec, with the trailing SSE-only observations, facet and headline entries
  *  folded in: the same merge every definite part needs, factored out so N parts hydrate
  *  identically. `snapshot` marks a part whose pinned rows are, or are about to be, laid over the
- *  live read. */
+ *  live read. Such a part shows its own version, so a withdrawal of the latest one, which the live
+ *  read reports, leaves it alone: its rows stay, and are pending until they land. */
 export function hydrateDefiniteSpec(
     spec: PartSpec,
     streamedBySpec: Record<string, StreamedObservations>,
@@ -44,6 +45,7 @@ export function hydrateDefiniteSpec(
 ): PartSpec {
     const streamedObs = streamedBySpec[spec.spec_id];
     const live = spec.observations ?? streamedObs?.observations ?? null;
+    const pinned = snapshot || frozen !== undefined;
     const withdrawn = observationsWithdrawn(live);
     // Streamed facet entries override the response's (empty on SSE) by
     // axis; a buffered body's inline entries survive untouched.
@@ -53,9 +55,8 @@ export function hydrateDefiniteSpec(
     return {
         ...spec,
         // A snapshot share's captured bytes win over whatever the live
-        // replay streams for the same spec, unless the replay says the data
-        // was withdrawn.
-        observations: withdrawn ? live : (frozen ?? live),
+        // replay streams for the same spec.
+        observations: frozen ?? (pinned && withdrawn ? null : live),
         facet_options: [...inline, ...Object.values(streamed)],
         // The headline states a live read's year. A snapshot's pinned rows
         // carry no headline of their own, so it states none, while the rows
@@ -63,6 +64,6 @@ export function hydrateDefiniteSpec(
         // year beside rows from another one. Otherwise the
         // streamed headline, which names the year the preview served when the
         // elected year held no row, wins over the response's.
-        headline: withdrawn || snapshot || frozen ? null : (streamedObs?.headline ?? spec.headline),
+        headline: withdrawn || pinned ? null : (streamedObs?.headline ?? spec.headline),
     };
 }

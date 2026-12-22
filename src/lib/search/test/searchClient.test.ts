@@ -1101,15 +1101,14 @@ test('fetchVersionLink reads a version from its manifest and the latest data fro
     assert.equal(latest.kind === 'opened' && latest.shared.mode, 'live');
 });
 
-for (const [status, kind] of [
-    [404, 'gone'],
-    [410, 'gone'],
-    [500, 'failed'],
+for (const [status, code, kind] of [
+    [404, 'spec_not_found', 'gone'],
+    [410, 'artifact_expired', 'gone'],
+    [410, 'snapshot_revoked', 'withdrawn'],
+    [500, 'internal_error', 'failed'],
 ] as const) {
-    test(`fetchVersionLink answers ${kind} for a ${status}`, async (t) => {
-        t.mock.method(globalThis, 'fetch', async () =>
-            jsonResponse(status, { code: 'artifact_expired' }),
-        );
+    test(`fetchVersionLink answers ${kind} for a ${status} ${code}`, async (t) => {
+        t.mock.method(globalThis, 'fetch', async () => jsonResponse(status, { code }));
 
         assert.deepEqual(await fetchVersionLink({ specId: 'spec_a1', contentVersion: 'cv_b2' }), {
             kind,

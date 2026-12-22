@@ -14,7 +14,7 @@ import { entityChoiceGroups } from './parsedEdit.ts';
 import type { EntityChoiceGroup } from './parsedEdit.ts';
 import { entityOptionDcid } from './pickerState.ts';
 import type { OptionLike } from './pickerState.ts';
-import { isWithdrawn, WITHDRAWN_CODE } from './withdrawn.ts';
+import { isWithdrawn, WITHDRAWN_TEXT } from './withdrawn.ts';
 import type { ApiError, EntityOption } from './searchClient';
 import type {
     BreadthDim,
@@ -2360,12 +2360,7 @@ const OBSERVATIONS_OMISSION_TEXT: Record<
     observations_probe_failed: 'The preview fetch failed for this selection. Try again.',
     observations_nothing_to_probe: 'There is nothing for the preview to fetch in this selection.',
     observations_clients_unavailable: 'The preview service is temporarily unavailable. Try again.',
-    [WITHDRAWN_CODE]:
-        'This data was withdrawn. It will show again when a corrected version is published.',
 };
-
-/** What stands where a withdrawn part's figures would. */
-export const WITHDRAWN_TEXT = OBSERVATIONS_OMISSION_TEXT[WITHDRAWN_CODE];
 
 /** The preview's line for each withdrawn part, led by the part's name when
  *  the answer shows several. */

@@ -118,8 +118,8 @@ const SearchTable = ({
     const total =
         parts.reduce((sum, part) => sum + (observationCount(part.spec) ?? 0), 0) || rows.length;
 
-    const withdrawnLines = withdrawn.map((note) => (
-        <p key={note} className={styles.resultsEmpty}>
+    const withdrawnLines = withdrawn.map((note, at) => (
+        <p key={`${at}:${note}`} className={styles.resultsEmpty}>
             {note}
         </p>
     ));

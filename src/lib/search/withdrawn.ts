@@ -8,6 +8,10 @@
  * its observations are omitted and as a warning, `/v2` as a warning on the
  * part.
  *
+ * The page draws a withdrawn part's sentence and its coverage line as the API
+ * sends them, and relies on the API to leave out every count and year of the
+ * data, in those and in the part's departures.
+ *
  * No DOM or Node dependency, so `node --test` imports it directly.
  */
 
@@ -16,6 +20,10 @@ import { hasDefiniteSpec, type DefiniteHydratedPart, type HydratedPart } from '.
 /** The omission reason and warning code of withdrawn data. The pinned wire
  *  type leaves `reason` open and does not list it. */
 export const WITHDRAWN_CODE = 'observations_withdrawn';
+
+/** What stands where withdrawn data's figures would. */
+export const WITHDRAWN_TEXT =
+    'This data was withdrawn. It will show again when a corrected version is published.';
 
 type Observations = { omitted?: { reason?: string } | null } | null | undefined;
 
@@ -40,6 +48,15 @@ export const isWithdrawnPart = ({
     hydratedSpec,
 }: Pick<HydratedPart, 'part' | 'hydratedSpec'>): boolean =>
     isWithdrawn({ warnings: part?.warnings, spec: hydratedSpec });
+
+/** `part` without its warning that the data was withdrawn. A snapshot's part
+ *  shows its own pinned version, and the warning is about the latest one. */
+export const withoutWithdrawal = <TPart extends { warnings?: { code?: string }[] | null }>(
+    part: TPart,
+): TPart =>
+    part.warnings?.some(({ code }) => code === WITHDRAWN_CODE)
+        ? { ...part, warnings: part.warnings.filter(({ code }) => code !== WITHDRAWN_CODE) }
+        : part;
 
 /** The definite parts whose data the page may show, share, download or hand
  *  to Studio. */

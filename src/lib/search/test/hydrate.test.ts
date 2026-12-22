@@ -4,6 +4,7 @@ import test from 'node:test';
 
 import { hydrateDefiniteSpec, withStreamedObservations } from '../hydrate.ts';
 import { coverageSentence } from '../view.ts';
+import { isWithdrawn, withoutWithdrawal } from '../withdrawn.ts';
 
 const noObservations = { series: [], total_obs: 0, truncated: false };
 
@@ -94,7 +95,7 @@ test('a snapshot part states no headline while its pinned rows are pending', () 
     assert.equal(hydrated.headline, null);
 });
 
-test('a withdrawn answer keeps no headline and no captured rows', () => {
+test('a withdrawn answer keeps no headline, and a snapshot keeps its captured rows', () => {
     const withdrawn = {
         ...noObservations,
         omitted: { reason: 'observations_withdrawn', message: 'withdrawn' },
@@ -105,8 +106,21 @@ test('a withdrawn answer keeps no headline and no captured rows', () => {
     } as any);
     const captured = { series: [{ points: [] }], total_obs: 155, truncated: false } as any;
 
-    for (const hydrated of [hydrate(streamed), hydrate(streamed, true, captured)]) {
-        assert.equal(hydrated.observations, withdrawn);
+    for (const [hydrated, observations] of [
+        [hydrate(streamed), withdrawn],
+        // Its own version is served: the rows are pending, then shown.
+        [hydrate(streamed, true), null],
+        [hydrate(streamed, true, captured), captured],
+    ]) {
+        assert.equal(hydrated.observations, observations);
         assert.equal(hydrated.headline, null);
     }
+});
+
+test('withoutWithdrawal drops the withdrawal and keeps the other warnings', () => {
+    const other = { code: 'observations_windowed' };
+    const part = withoutWithdrawal({ warnings: [{ code: 'observations_withdrawn' }, other] });
+
+    assert.deepEqual(part.warnings, [other]);
+    assert.equal(isWithdrawn(part), false);
 });

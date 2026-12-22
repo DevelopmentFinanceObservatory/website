@@ -55,9 +55,9 @@ import {
     slotOptionLabel,
     slotOptionsEntry,
     splitCurrentPick,
-    WITHDRAWN_TEXT,
     withdrawnNotes,
 } from '../view.ts';
+import { WITHDRAWN_TEXT } from '../withdrawn.ts';
 import type { EntityOptionsBySpec, PlaceOptionScopeResult, PlaceOptionsEntry } from '../view.ts';
 import type { SentenceToken, Slot, SlotOption, Spec } from '../types.ts';
 import type { EntityOption } from '../searchClient.ts';
@@ -1153,7 +1153,6 @@ test('observationsOmissionText renders distinct, accurate text for every other k
         'observations_probe_failed',
         'observations_nothing_to_probe',
         'observations_clients_unavailable',
-        'observations_withdrawn',
     ] as const;
 
     // The substantive claim each reason's copy must make: a time-out reason
@@ -1170,7 +1169,6 @@ test('observationsOmissionText renders distinct, accurate text for every other k
         observations_probe_failed: /fetch failed/,
         observations_nothing_to_probe: /nothing for the preview to fetch/,
         observations_clients_unavailable: /unavailable/,
-        observations_withdrawn: /withdrawn.*corrected version/,
     };
 
     const texts = reasons.map((reason) => observationsOmissionText({ reason }, 0));

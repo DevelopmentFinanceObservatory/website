@@ -6,7 +6,8 @@
  * Pure, so `node --test` imports it directly.
  */
 
-import { withEntityEdit, withResolvedSlotEdit } from './promote.ts';
+import type { DatasetEntriesOverride } from './datasetEntries.ts';
+import { withEntityEdit, withFacetEdit, withResolvedSlotEdit } from './promote.ts';
 import type {
     BaseIdentity,
     EntityRoleKey,
@@ -17,8 +18,14 @@ import type {
     RoleAxis,
     Slot,
 } from './types.ts';
-import { entityOptionsEntry, type EntityOptionsBySpec } from './view.ts';
+import {
+    bindsMethod,
+    entityOptionsEntry,
+    type EntityOptionsBySpec,
+    sharedMethodServes,
+} from './view.ts';
 import type { WindowApplyValue } from './windowState.ts';
+import { servedParts } from './withdrawn.ts';
 
 /** A hoisted where/when/source/origin/unit/method qualifier's edit, fanned
  *  out to every definite part by `editShared`: one axis, applied everywhere
@@ -36,7 +43,7 @@ export type SharedEdit =
 /** A shared edit that rewrites a slot or an entity role. */
 export type SlotSharedEdit = Extract<SharedEdit, { axis: 'where' | 'source' | 'when' | 'entity' }>;
 
-/** The indexes of the definite parts `edit` touches. `origin` (the provider) is not a slot: it
+/** The indexes of the served parts (servedParts) `edit` touches. `origin` (the provider) is not a slot: it
  *  lives on the spec's entities, so an entity edit touches every part with entity options for
  *  its role. Any other edit touches every part with a slot on its axis; a spec flagged
  *  unreadable that carries no slots has none to edit. */
@@ -45,15 +52,47 @@ export function sharedEditTouched(
     edit: SlotSharedEdit,
     entityOptionsBySpec: EntityOptionsBySpec,
 ): number[] {
-    return parts.flatMap((part) => {
+    return servedParts(parts).flatMap((part) => {
         const spec = part.hydratedSpec;
 
-        if (part.part?.status !== 'definite' || !spec) return [];
         if (edit.axis === 'entity') {
             return entityOptionsEntry(spec, entityOptionsBySpec, edit.role) ? [part.index] : [];
         }
         return spec.slots?.some((slot) => slot.key.axis === edit.axis) ? [part.index] : [];
     });
+}
+
+/** A pick on the method token a multi-part answer's parts share: `binding` on
+ *  every served part that binds a method. Null when none does, or when some
+ *  part does not offer the choice (`sharedMethodServes`), which the shared
+ *  menu then does not list. */
+export function sharedMethodEdit(
+    parts: readonly HydratedPart[],
+    binding: IdentityFacetBinding['measurementMethod'] | null,
+): { touched: number[]; override: DatasetEntriesOverride } | null {
+    const bound = servedParts(parts).filter((part) => bindsMethod(part.hydratedSpec));
+
+    if (
+        bound.length === 0 ||
+        !sharedMethodServes(
+            bound.map((part) => part.hydratedSpec),
+            binding,
+        )
+    ) {
+        return null;
+    }
+
+    const touched = bound.map((part) => part.index);
+
+    return {
+        touched,
+        override: {
+            rewriteIdentity: (identity, part) =>
+                touched.includes(part.index)
+                    ? withFacetEdit(identity, 'measurementMethod', binding)
+                    : identity,
+        },
+    };
 }
 
 /** `identity` with `edit` applied, for a part `sharedEditTouched` returned. */

@@ -4,7 +4,16 @@
 
 import { offersStudioCallout } from './resultNotes.ts';
 import { tokenPart, tokenSegment } from './sentencePlan.ts';
-import type { Departure, NoDataPart, Part, SentenceSegment, SentenceToken } from './types.ts';
+import {
+    isKnownPart,
+    type Departure,
+    type HydratedPart,
+    type NoDataPart,
+    type Part,
+    type SentenceSegment,
+    type SentenceToken,
+} from './types.ts';
+import { isWithdrawnPart } from './withdrawn.ts';
 
 export type SentenceBlock = {
     segment: Exclude<SentenceSegment, 'departure'>;
@@ -204,6 +213,24 @@ export type AnswerDeparture = {
     departure: Departure;
     action: DepartureAction | null;
 };
+
+/** `parts` as answerDepartures reads them, each at its own index. A withdrawn
+ *  part lists no departures, since they describe its data. */
+export const departureParts = (
+    parts: readonly HydratedPart[],
+): Parameters<typeof answerDepartures>[0] =>
+    parts.map((hydrated) => {
+        const { part, variableText } = hydrated;
+
+        return {
+            status: part?.status ?? 'unsupported',
+            variable_text: variableText,
+            departures: isWithdrawnPart(hydrated) ? [] : (part?.departures ?? []),
+            no_data:
+                part && isKnownPart(part) && part.status === 'no_data' ? part.no_data : undefined,
+            restatement: part?.restatement,
+        };
+    });
 
 /** Every part's departures, in part order and each part's own list order,
  *  for the list under the heading. With several parts, each carries its

@@ -241,10 +241,14 @@ const DataSearchV2 = ({
     const tiles = catalogueTiles(catalogue, 'publishers');
     const interpreted = search.stream.interpretation?.parts ?? [];
     const declined = search.declined;
-    // Withdrawn data is not handed to Studio.
-    const allWithdrawn =
-        search.parts.length > 0 && search.parts.every(({ part }) => isWithdrawn(part));
     const studioOffered = offerRoute !== null;
+    // An answer whose data was all withdrawn is not handed to Studio. Until
+    // it is whole, a part still to come may hold data.
+    const allWithdrawn =
+        phase === 'answered' &&
+        search.parts.length > 0 &&
+        search.parts.every(({ part }) => isWithdrawn(part));
+    const studioCard = studioOffered && !allWithdrawn;
     const onStudio = studioOffered || !studioSeed ? undefined : search.studioClick;
     const severalParts = search.parts.length > 1;
 
@@ -385,7 +389,7 @@ const DataSearchV2 = ({
                                     />
                                 ) : (
                                     search.stayed &&
-                                    !allWithdrawn && (
+                                    studioCard && (
                                         <StudioOffer
                                             onStudio={search.studioClick}
                                             inPlace
@@ -450,19 +454,16 @@ const DataSearchV2 = ({
                                     />
                                 )}
 
-                                {studioOffered &&
-                                    !search.stayed &&
-                                    !allWithdrawn &&
-                                    move !== 'auto' && (
-                                        <StudioOffer
-                                            onStudio={search.studioClick}
-                                            onData={
-                                                move === 'out_of_prompts'
-                                                    ? () => stay('out_of_prompts')
-                                                    : undefined
-                                            }
-                                        />
-                                    )}
+                                {studioCard && !search.stayed && move !== 'auto' && (
+                                    <StudioOffer
+                                        onStudio={search.studioClick}
+                                        onData={
+                                            move === 'out_of_prompts'
+                                                ? () => stay('out_of_prompts')
+                                                : undefined
+                                        }
+                                    />
+                                )}
 
                                 {phase === 'answered' && move !== 'auto' && (
                                     <div className={styles.actions}>
@@ -492,7 +493,7 @@ const DataSearchV2 = ({
                     </div>
                 )}
 
-                {shareOpen && sharedParts.length > 0 && (
+                {shareOpen && (
                     <SearchShareModal
                         open={shareOpen}
                         onOpenChange={setShareOpen}

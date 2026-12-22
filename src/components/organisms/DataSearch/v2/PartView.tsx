@@ -62,8 +62,7 @@ import {
     type ViewEntry,
     whyRows,
 } from '@/lib/search/v2/view';
-import { WITHDRAWN_TEXT } from '@/lib/search/view';
-import { isWithdrawn } from '@/lib/search/withdrawn';
+import { isWithdrawn, WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
 
 /** Runs a view entry's action on the part, as the kind of edit it is. */
 export type ActV2 = (action: ViewAction, editKind: EditKind) => void;
