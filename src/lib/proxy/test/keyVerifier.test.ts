@@ -13,7 +13,7 @@ import test from 'node:test';
 
 import { defaultKeyHasher } from '@better-auth/api-key';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
+import { Pool } from '../../../../db/client.ts';
 
 import { applyMigrations } from '../../../../db/apply-migrations.ts';
 import { buildKeyPool } from '../../../../db/connection.ts';

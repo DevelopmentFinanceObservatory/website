@@ -1,4 +1,4 @@
-import { Client } from 'pg';
+import { Client } from './client.ts';
 
 // Only letters, digits, and underscores -- every identifier this module
 // quotes is a fixed local name (db/migrate-local.ts) or a randomly
