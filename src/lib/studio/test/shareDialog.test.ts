@@ -10,6 +10,7 @@ import { actionKeys } from '../../actionKeys.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import type { ShareMode, StudioShareKind } from '../../chat/shareMode.ts';
 import {
+    canvasLinkText,
     openShareLink,
     readShareAnswer,
     type SharedCard,
@@ -115,6 +116,51 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
             { code: 'live_too_many_cards', retryable: false, limit: 20, count: 23 },
             { refusal: { code: 'live_too_many_cards', limit: 20, count: 23 } },
         ],
+        [
+            false,
+            {
+                code: 'share_page_limits',
+                retryable: false,
+                limits: [
+                    { cause: 'size', id: 'cmp_b', title: 'Debt service' },
+                    { cause: 'theme' },
+                    { cause: 'unknown' },
+                ],
+            },
+            {
+                refusal: {
+                    code: 'share_page_limits',
+                    limits: [{ cause: 'size', title: 'Debt service' }, { cause: 'theme' }],
+                },
+            },
+        ],
+        [
+            false,
+            { code: 'share_page_limits', retryable: false, limits: [] },
+            { refusal: { code: 'not_retryable' } },
+        ],
+        [
+            false,
+            {
+                code: 'share_cards_refused',
+                retryable: false,
+                dataWithdrawn: true,
+                cards: [
+                    { cause: 'rows', id: 'cmp_b', title: 'Debt service', offCanvas: true },
+                    { cause: 'a later cause', id: 'cmp_c', title: 'Aid' },
+                ],
+            },
+            {
+                refusal: {
+                    code: 'share_cards_refused',
+                    dataWithdrawn: true,
+                    cards: [
+                        { cause: 'rows', title: 'Debt service', offCanvas: true },
+                        { cause: 'refused', title: 'Aid' },
+                    ],
+                },
+            },
+        ],
         [false, { code: 'share_limit' }, { refusal: { code: 'share_limit' } }],
         [
             false,
@@ -138,6 +184,11 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
             { refusal: { code: 'not_retryable' } },
         ],
         [false, { code: 'share_refused', retryable: true }, { refusal: { code: 'failed' } }],
+        [
+            false,
+            { code: 'share_data_withdrawn', retryable: false },
+            { refusal: { code: 'share_data_withdrawn' } },
+        ],
         [false, { code: 'payload_too_large' }, { refusal: { code: 'failed' } }],
         // What a second try can outlive, and every answer outside the contract.
         [
@@ -224,16 +275,74 @@ test('a share the site refuses to make is withdrawn, failed, limited or refused'
             { refusal: { code: 'live_too_many_cards', limit: 20, count: 23 }, cards: CARDS },
             { status: 'withdrawn', withdrawal: { reason: 'limit', limit: 20, count: 23 } },
         ],
+        [
+            {
+                refusal: {
+                    code: 'share_page_limits',
+                    limits: [{ cause: 'view', title: 'Debt service' }],
+                },
+            },
+            {
+                status: 'withdrawn',
+                withdrawal: { reason: 'page', limits: [{ cause: 'view', title: 'Debt service' }] },
+            },
+        ],
+        [
+            {
+                refusal: {
+                    code: 'share_cards_refused',
+                    cards: [{ cause: 'unavailable', title: 'Aid' }],
+                    dataWithdrawn: true,
+                },
+            },
+            {
+                status: 'refused',
+                reason: 'cards',
+                cards: [{ cause: 'unavailable', title: 'Aid' }],
+                dataWithdrawn: true,
+            },
+        ],
         [{ refusal: { code: 'failed' } }, { status: 'failed' }],
         [{ refusal: { code: 'share_limit' } }, { status: 'limited' }],
         [{ refusal: { code: 'payload_too_large' } }, { status: 'refused', reason: 'too_large' }],
         [{ refusal: { code: 'share_refused' } }, { status: 'refused', reason: 'refused' }],
+        [{ refusal: { code: 'share_data_withdrawn' } }, { status: 'refused', reason: 'withdrawn' }],
         [{ refusal: { code: 'not_retryable' } }, { status: 'refused', reason: 'refused' }],
     ];
 
     for (const [mint, expected] of rows) {
         assert.deepEqual(await site(mint).open('canvas', 'live'), [expected]);
     }
+});
+
+test('the dialog describes the kind of link its share is', () => {
+    const page = 'comp_00000000000000000000000001';
+    const says = (id: string | undefined, mode: 'live' | 'snapshot') => {
+        const { link, embed } = canvasLinkText(id, mode);
+
+        return [link, embed].map((text) => [/one column/.test(text), /layout|follows/.test(text)]);
+    };
+
+    // A live component page, and the same link made a snapshot: one column for both.
+    for (const mode of ['live', 'snapshot'] as const) {
+        assert.deepEqual(says(page, mode), [
+            [true, false],
+            [true, false],
+        ]);
+        // A v1 share keeps the canvas's layout and theme.
+        assert.deepEqual(says('Ab3dEf7h', mode), [
+            [false, true],
+            [false, true],
+        ]);
+        // No link yet, so neither is claimed.
+        assert.deepEqual(says(undefined, mode), [
+            [false, false],
+            [false, false],
+        ]);
+    }
+
+    assert.match(canvasLinkText(page, 'live').link, /each card at the page's own width/);
+    assert.notEqual(canvasLinkText(page, 'live').link, canvasLinkText(page, 'snapshot').link);
 });
 
 test('a link made again repeats its key, until the key is refused or the dialog opens anew', async () => {
@@ -282,6 +391,20 @@ test('the withdrawal sentence names every card in the way, and the limit with th
     const limit = withdrawalText({ reason: 'limit', limit: 20, count: 23 }, false);
 
     assert.ok(limit.includes('20') && limit.includes('23'));
+
+    const page = withdrawalText(
+        {
+            reason: 'page',
+            limits: [
+                { cause: 'size', title: 'Debt service' },
+                { cause: 'title', title: 'x'.repeat(130) },
+            ],
+        },
+        false,
+    );
+
+    assert.ok(page.includes('"Debt service"') && page.includes('…"'));
+    assert.equal(page.includes('x'.repeat(61)), false);
 });
 
 test("a live link is made a snapshot through the owner's PATCH", async () => {
@@ -301,4 +424,17 @@ test("a live link is made a snapshot through the owner's PATCH", async () => {
         await snapshotShare(async () => new Response(null, { status: 404 }), 'x'),
         'failed',
     );
+
+    for (const [code, retryable, outcome] of [
+        ['share_refused', false, 'refused'],
+        ['transient_unavailable', true, 'failed'],
+    ] as const) {
+        assert.equal(
+            await snapshotShare(
+                async () => Response.json({ code, retryable }, { status: 502 }),
+                'x',
+            ),
+            outcome,
+        );
+    }
 });

@@ -220,7 +220,7 @@ const download = async (
         return { bytes: api.served(answer.kind === 'redirect' ? answer.location : ''), digest };
     }
 
-    const file = sharedSnapshotFile(api.manifest(), digest);
+    const file = target.kind === 'snapshot' ? sharedSnapshotFile(api.manifest(), target) : null;
 
     assert.ok(file);
 

@@ -9,7 +9,7 @@ import { visitorTokensEnabled } from '@/lib/tokens/sign';
 import { visitorToken } from '@/lib/tokens/visitor';
 
 import { countedBucket } from './caller';
-import { forward } from './forward';
+import { forward, type ForwardOptions } from './forward';
 import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
 import { v2DotSegmentProblem, v2NotFoundProblem, v2ProblemOf } from './problem';
 import type { Surface } from './rateLimit';
@@ -132,6 +132,30 @@ export const gatewayDeps = {
     sessionUser: readSessionUser,
 };
 
+type GatewayOptions = Pick<ForwardOptions, 'surface' | 'requireVisitor' | 'identityEncoding'>;
+
+/** Forwards `req` to `path` on dfo-apis as every gateway call goes. */
+const forwardGateway = (
+    req: NextRequest,
+    path: string,
+    options: GatewayOptions,
+): Promise<Response> =>
+    forward(req, {
+        ...options,
+        target: `${searchApiBase()}${path}${req.nextUrl.search}`,
+        pass: V2_HEADERS,
+        callerBucket: countedBucket,
+        timeouts: V2_TIMEOUTS,
+        unreachable: 'The API is unreachable.',
+        upstreamCounts: true,
+        visitorToken: visitorTokensEnabled() ? visitorToken : undefined,
+        // A call with no cookie is a guest, and reads no session.
+        sessionUser: req.headers.has('cookie')
+            ? () => gatewayDeps.sessionUser(req.headers)
+            : undefined,
+        ownAnswer: v2ProblemOf,
+    });
+
 /** Forwards `req`, whose path below `/v2` is `segments`, to dfo-apis's `/v2`. */
 export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promise<Response> => {
     if (!versionsEnabled() && !(segments[0] === 'graph' && graphV2Enabled())) {
@@ -144,24 +168,33 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
         return v2DotSegmentProblem();
     }
 
-    return forward(req, {
+    return forwardGateway(req, `/v2${rest}`, {
         surface: v2Surface(segments),
-        target: `${searchApiBase()}/v2${rest}${req.nextUrl.search}`,
-        pass: V2_HEADERS,
-        callerBucket: countedBucket,
-        timeouts: V2_TIMEOUTS,
-        unreachable: 'The API is unreachable.',
-        upstreamCounts: true,
-        visitorToken: visitorTokensEnabled() ? visitorToken : undefined,
         requireVisitor: req.method === 'POST' && segments[0] === 'components',
         identityEncoding:
             segments[0] === 'components' &&
             segments.length === 2 &&
             (req.method === 'GET' || req.method === 'HEAD'),
-        // A call with no cookie is a guest, and reads no session.
-        sessionUser: req.headers.has('cookie')
-            ? () => gatewayDeps.sessionUser(req.headers)
-            : undefined,
-        ownAnswer: v2ProblemOf,
     });
+};
+
+/**
+ * Forwards `req` to a version's citation link on dfo-apis, `/v/{cv}` with `segments` below `/v`,
+ * the address a version's `cite_as` prints. dfo-apis answers a browser the version's landing page
+ * and any other client a 303 to a `/v2` path, which opens on the site. It is a `/v2` read under
+ * another prefix, so it keeps the gateway's switch, headers and counts.
+ */
+export const forwardCitation = (
+    req: NextRequest,
+    segments: readonly string[],
+): Promise<Response> => {
+    if (!versionsEnabled()) {
+        return v2NotFoundProblem(req.nextUrl.pathname);
+    }
+
+    const rest = forwardablePath(segments);
+
+    return rest === undefined
+        ? v2DotSegmentProblem()
+        : forwardGateway(req, `/v${rest}`, { surface: 'datasets' });
 };

@@ -7,6 +7,15 @@
 // `Cache-Control` max-age of the Library page's image, CSV and embed answers.
 export const REVALIDATE_SECONDS = 300;
 
+// The oldest a cached card may be, in milliseconds from the read that filled
+// its entry, to be drawn when dfo-apis gives no verdict on it. A page in use
+// refills an entry every `REVALIDATE_SECONDS`.
+export const UNCONFIRMED_CARD_MAX_AGE_MS = 60 * 60_000;
+
+// The part of a batch's deadline in which its cached cards wait for
+// dfo-apis to confirm them, which leaves the rest to draw them unconfirmed.
+export const CONFIRM_SHARE = 2 / 3;
+
 // The oldest a share's cached cards may be, in milliseconds, before a read
 // uses them. Background refreshes that keep failing leave an entry in place,
 // so past this age the share is read again before its cards are used.

@@ -6,7 +6,7 @@ import { makeStudioShare } from '@/lib/chat/makeStudioShare';
 import { sharesRefusal } from '@/lib/chat/shareRefusal';
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
 import { getShare, makeShare, slotDepsFor } from '@/lib/chat/shareStore';
-import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
+import { buildStudioShare, readShareJson, studioShareRefusal } from '@/lib/chat/studioShare';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { logAccount } from '@/lib/proxy/requestLog';
 import { track, userWho } from '@/lib/events/track';
@@ -185,7 +185,7 @@ export const POST = async (request: NextRequest) => {
         );
     } catch (error) {
         if (error instanceof SharesError) {
-            return sharesRefusal(error);
+            return studioShareRefusal(read, error);
         }
 
         throw error;

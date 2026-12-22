@@ -102,7 +102,14 @@ const StudioModals = ({
                 }
                 original={editingTitleWidget ? widgetTitle(editingTitleWidget) : ''}
                 onSubmit={(next) => {
-                    if (editingTitleWidget) {
+                    if (!editingTitleWidget) {
+                        return;
+                    }
+
+                    // The dialog trims what it submits.
+                    if (next === widgetTitle(editingTitleWidget).trim()) {
+                        doc.removeTitle(editingTitleWidget.id);
+                    } else {
                         doc.setTitle(editingTitleWidget.id, next);
                     }
                 }}

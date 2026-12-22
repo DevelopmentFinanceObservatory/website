@@ -1972,7 +1972,7 @@ for (const [label, mode, served, revision, expected, slotReply] of [
         'live',
         MOVED_FRAME,
         '2',
-        { status: 502, code: 'backend_invalid', retryable: true, cardReads: 1, stored: false },
+        { status: 502, code: 'card_mismatch', retryable: true, cardReads: 1, stored: false },
         undefined,
     ],
     [

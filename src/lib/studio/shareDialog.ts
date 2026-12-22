@@ -4,6 +4,19 @@ import type { SavedConversation } from '../chat/history.ts';
 import type { ShareMode, StudioShareKind } from '../chat/shareMode.ts';
 import { pruneForShare } from '../chat/sharePrune.ts';
 import type { Widget } from '../chat/widgets.ts';
+import {
+    limitsText,
+    type NamedLimit,
+    PAGE_LIMITS_CODE,
+    readLimits,
+} from '../components/pageLimits.ts';
+import { COMPONENT_ID } from '../components/paths.ts';
+import {
+    CARDS_REFUSED_CODE,
+    DATA_WITHDRAWN_CODE,
+    type CardsRefusal,
+    readRefusedCards,
+} from '../components/refusedCards.ts';
 import { dataCardsOf } from './liveCards.ts';
 
 /**
@@ -22,17 +35,20 @@ import { dataCardsOf } from './liveCards.ts';
 /** A data card a share holds: its widget id and the title its owner sees. */
 export type SharedCard = { id: string; title: string };
 
-/** Why the site made no share. `payload_too_large`, `share_refused`, and
- *  `not_retryable`, any other refusal that says so in `retryable`, are ones a
+/** Why the site made no share. `payload_too_large`, `share_refused`,
+ *  `share_data_withdrawn`, and `not_retryable`, any other refusal that says so in `retryable`, are ones a
  *  second try would meet again. `idempotency_key_reused` is one a
  *  try under a new key outlives. `failed` is every fault a second
  *  try can outlive: the network, a 5xx, a session that lapsed. */
 export type ShareRefusal =
     | { code: 'live_cards_blocked'; cardIds: string[] }
     | { code: 'live_too_many_cards'; limit: number; count: number }
+    | { code: typeof PAGE_LIMITS_CODE; limits: NamedLimit[] }
+    | ({ code: typeof CARDS_REFUSED_CODE } & CardsRefusal)
     | { code: 'share_limit' }
     | { code: 'payload_too_large' }
     | { code: 'share_refused' }
+    | { code: typeof DATA_WITHDRAWN_CODE }
     | { code: 'not_retryable' }
     | { code: 'idempotency_key_reused' }
     | { code: 'failed' };
@@ -47,9 +63,12 @@ export type ShareAnswer = { id: string; servedAt?: string } | { refusal: ShareRe
 export type ShareMint = (ShareAnswer & { cards: SharedCard[] }) | { refusal: ShareRefusal };
 
 /** Why a live link is not offered. `cards` names the ones that cannot
- *  show live data. `limit` is the cap on a live share's data cards. */
+ *  show live data. `limit` is the cap on a live share's data cards. `page`
+ *  names the parts of the canvas a live page cannot hold. */
 export type Withdrawal =
-    { reason: 'cards'; cards: SharedCard[] } | { reason: 'limit'; limit: number; count: number };
+    | { reason: 'cards'; cards: SharedCard[] }
+    | { reason: 'limit'; limit: number; count: number }
+    | { reason: 'page'; limits: NamedLimit[] };
 
 /**
  * One link of the dialog. A key with no entry is being made. `ready`: the
@@ -57,14 +76,17 @@ export type Withdrawal =
  * `failed`: the share was not made and a second try may make it. `limited`:
  * this network has made today's shares (dfo-apis' share allowance).
  * `refused`: the share cannot be made as it stands, because it is too large
- * or dfo-apis refuses it, so no second try is offered.
+ * or dfo-apis refuses it, so no second try is offered. `cards` names the
+ * cards dfo-apis refuses, and `withdrawn` is a refusal for withdrawn data that
+ * names none.
  */
 export type ShareLink =
     | { status: 'ready'; id: string; mode: ShareMode }
     | { status: 'withdrawn'; withdrawal: Withdrawal }
     | { status: 'failed' }
     | { status: 'limited' }
-    | { status: 'refused'; reason: 'too_large' | 'refused' };
+    | { status: 'refused'; reason: 'too_large' | 'withdrawn' | 'refused' }
+    | ({ status: 'refused'; reason: 'cards' } & CardsRefusal);
 
 /** The dialog's key for a link, which keeps one mode's link from showing for
  *  the other mode and one card's from showing for another. */
@@ -128,6 +150,26 @@ export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
         return { refusal: { code, limit, count } };
     }
 
+    if (code === PAGE_LIMITS_CODE) {
+        const limits = readLimits(body.limits);
+
+        return { refusal: limits.length ? { code, limits } : { code: 'not_retryable' } };
+    }
+
+    if (code === CARDS_REFUSED_CODE) {
+        const refused = readRefusedCards(cards);
+
+        return {
+            refusal: refused.length
+                ? {
+                      code,
+                      cards: refused,
+                      ...(body['dataWithdrawn'] === true && { dataWithdrawn: true }),
+                  }
+                : { code: 'not_retryable' },
+        };
+    }
+
     if (code === 'share_limit' || code === 'idempotency_key_reused') {
         return { refusal: { code } };
     }
@@ -137,7 +179,7 @@ export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
         return FAILED;
     }
 
-    return code === 'payload_too_large' || code === 'share_refused'
+    return code === 'payload_too_large' || code === 'share_refused' || code === DATA_WITHDRAWN_CODE
         ? { refusal: { code } }
         : { refusal: { code: 'not_retryable' } };
 };
@@ -168,9 +210,13 @@ const withdrawalOf = (refusal: ShareRefusal, cards: SharedCard[]): Withdrawal | 
             };
         case 'live_too_many_cards':
             return { reason: 'limit', limit: refusal.limit, count: refusal.count };
+        case PAGE_LIMITS_CODE:
+            return { reason: 'page', limits: refusal.limits };
+        case CARDS_REFUSED_CODE:
         case 'share_limit':
         case 'payload_too_large':
         case 'share_refused':
+        case DATA_WITHDRAWN_CODE:
         case 'not_retryable':
         case 'idempotency_key_reused':
         case 'failed':
@@ -181,11 +227,13 @@ const withdrawalOf = (refusal: ShareRefusal, cards: SharedCard[]): Withdrawal | 
 const shareUrl = (id: string): string => `/api/share/${encodeURIComponent(id)}`;
 
 /** Turns the caller's own live share into a snapshot
- *  (`PATCH /api/share/[id]`). */
+ *  (`PATCH /api/share/[id]`). `blocked` is a snapshot some card cannot be
+ *  saved in, `refused` any other answer that says a retry will not help, and
+ *  `failed` a fault a second try can outlive. */
 export const snapshotShare = async (
     fetcher: typeof fetch,
     id: string,
-): Promise<'done' | 'blocked' | 'failed'> => {
+): Promise<'done' | 'blocked' | 'refused' | 'failed'> => {
     try {
         const response = await fetcher(shareUrl(id), {
             method: 'PATCH',
@@ -197,9 +245,11 @@ export const snapshotShare = async (
 
         const body = asRecord(await response.json().catch(() => null));
 
-        return response.status === 400 && body?.code === 'snapshot_unavailable'
-            ? 'blocked'
-            : 'failed';
+        if (response.status === 400 && body?.code === 'snapshot_unavailable') {
+            return 'blocked';
+        }
+
+        return body?.retryable === false ? 'refused' : 'failed';
     } catch {
         return 'failed';
     }
@@ -236,8 +286,20 @@ const unmadeLink = (refusal: ShareRefusal): ShareLink => {
     switch (refusal.code) {
         case 'share_limit':
             return { status: 'limited' };
+        case CARDS_REFUSED_CODE: {
+            const { cards, dataWithdrawn } = refusal;
+
+            return {
+                status: 'refused',
+                reason: 'cards',
+                cards,
+                ...(dataWithdrawn && { dataWithdrawn }),
+            };
+        }
         case 'payload_too_large':
             return { status: 'refused', reason: 'too_large' };
+        case DATA_WITHDRAWN_CODE:
+            return { status: 'refused', reason: 'withdrawn' };
         case 'share_refused':
         case 'not_retryable':
             return { status: 'refused', reason: 'refused' };
@@ -270,6 +332,52 @@ export const openShareLink = async (
     report({ status: 'ready', id: mint.id, mode });
 };
 
+// A component page's one layout, whatever the canvas looks like.
+const PAGE_LAYOUT =
+    "The page shows one column, each card at the page's own width, in the Observatory's theme.";
+const LIVE_DATA =
+    'Each data card shows the latest data whenever the link opens, and your titles, notes and text stay as written.';
+
+/**
+ * What the dialog says of a canvas link and of its embed code. `id` is the
+ * link's share, which says what the link opens: a component page, whose id is
+ * a component's, or a v1 share, which keeps the canvas's layout and theme. With
+ * no link yet the text says nothing of either. `mode` is the link's mode, or
+ * the one it is being made in.
+ */
+export const canvasLinkText = (
+    id: string | undefined,
+    mode: ShareMode,
+): { link: string; embed: string } => {
+    if (id !== undefined && COMPONENT_ID.test(id)) {
+        return {
+            link:
+                mode === 'live'
+                    ? `Shares the canvas without the conversation. Read-only. ${PAGE_LAYOUT} ${LIVE_DATA}`
+                    : `Shares the cards of the canvas without the conversation. Read-only, with numbers that stay as they are. ${PAGE_LAYOUT}`,
+            embed: `Drops the read-only page into any site. ${PAGE_LAYOUT}`,
+        };
+    }
+
+    if (id === undefined) {
+        return {
+            link:
+                mode === 'live'
+                    ? `Shares the canvas without the conversation. Read-only. ${LIVE_DATA}`
+                    : 'Shares the canvas without the conversation. Read-only, frozen at this moment.',
+            embed: 'Drops the read-only canvas into any page.',
+        };
+    }
+
+    return {
+        link:
+            mode === 'live'
+                ? `Shares the canvas without the conversation: every card, its layout and your theme. Read-only. ${LIVE_DATA}`
+                : 'Shares the canvas as it looks right now — every card, its layout and your theme — without the conversation. Read-only, frozen at this moment.',
+        embed: 'Drops the read-only canvas into any page. It follows the theme it was shared with.',
+    };
+};
+
 const NAMES = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' });
 
 const quoted = (cards: SharedCard[]): string =>
@@ -279,6 +387,8 @@ const quoted = (cards: SharedCard[]): string =>
  *  of one card, where the card needs no naming. */
 export const withdrawalText = (withdrawal: Withdrawal, single: boolean): string => {
     switch (withdrawal.reason) {
+        case 'page':
+            return `A live link cannot keep everything shown here. ${limitsText(withdrawal.limits)} A snapshot keeps it all.`;
         case 'limit':
             return `A live link holds up to ${withdrawal.limit} data cards and this canvas has ${withdrawal.count}.`;
         case 'cards': {

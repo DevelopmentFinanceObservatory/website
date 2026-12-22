@@ -1,9 +1,15 @@
 import { asRecord } from '../asRecord.ts';
 import type { ChartWidget } from '../chat/widgets.ts';
-import { payloadChart } from '../studio/payload.ts';
+import type { LiveFactSummary } from '../studio/liveBackend.ts';
+import { factsOf } from '../studio/liveCards.ts';
+import { describedBy, payloadChart, payloadDescription } from '../studio/payload.ts';
 import { chartWidget } from '../studio/widgets.ts';
-import type { FactSummary } from '../studio/wire.ts';
 
+/**
+ * The chart card a component's first-party drawing draws, or null for a drawing of another
+ * component, revision or kind, and for one with no chart. dfo-apis' closed fact summary holds no
+ * attribution, so the card's source is read from the drawing as Studio reads it (`factsOf`).
+ */
 export const shareChartOf = (
     id: string,
     revision: number,
@@ -22,17 +28,28 @@ export const shareChartOf = (
         drawing.revision !== revision ||
         asRecord(drawing.component)?.type !== type ||
         !payloadChart(drawing) ||
-        !Array.isArray(facts?.series) ||
-        typeof asRecord(facts.attribution)?.label !== 'string'
+        !Array.isArray(facts?.series)
     ) {
         return null;
     }
 
-    return chartWidget({
+    const card = {
         component_id: id,
         revision,
-        type,
         payload: drawing,
-        fact_summary: facts as FactSummary,
-    });
+        fact_summary: facts as LiveFactSummary,
+    };
+
+    try {
+        return chartWidget({
+            component_id: id,
+            revision,
+            type,
+            payload: drawing,
+            fact_summary: factsOf(card, describedBy(payloadDescription(drawing))),
+        });
+    } catch {
+        // A fact summary outside the platform's shape.
+        return null;
+    }
 };

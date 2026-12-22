@@ -50,14 +50,15 @@ type Redirect = (status: 302 | 303, location: string) => Response;
 // reads the definition door and gets the latest data, pinned like a download
 // from the search page (pinVersionOnce). serveLiveDownload decides the
 // answer, including the wait for a definition too large for the door's sync
-// budget. A snapshot share serves the file its capture pinned
-// (sharedSnapshotFile), or, for a part captured on the `/v2` version path
-// while V2_VERSIONS_ENABLED is on, the file stored under its digest through
-// routes 10 and 11 (serveVersionDownload). A v2 answer's share reads the
+// budget. A snapshot share serves the file its capture pinned, or a
+// `/v2` version's plain CSV when the version lists that file no more
+// (sharedSnapshotFile). A part captured on the `/v2` version path while
+// V2_VERSIONS_ENABLED is on reads routes 10 and 11 by the same rule
+// (serveVersionDownload). A v2 answer's share reads the
 // `/v2` version path whatever the switches say: a snapshot routes 10 and 11
-// by its digest, a live part routes 8 and 11 (serveLatestVersionDownload),
-// each read holding a slot of the waits gate (shareDownloadReader). 404 for a missing or non-search share or an unknown
-// part, 400 for a bad query, 429 past the `api` allowance, 503 with
+// by its digest first, a live part routes 8 and 11 (serveLatestVersionDownload),
+// each read holding a slot of the waits gate (shareDownloadReader). 404 for
+// a missing or non-search share or an unknown part, 400 for a bad query, 429 past the `api` allowance, 503 with
 // `Retry-After` when busy, and the door's own 400 or 422 passed on; 502 when
 // the door, or the share store, fails otherwise. Every body is plain text
 // that links back to the share, and every link is a path, because on Cloud
@@ -252,7 +253,7 @@ const serve = async ({
     if (target.kind === 'snapshot') {
         const file = await readVersionFile({
             ...target,
-            pick: (manifest) => sharedSnapshotFile(manifest, target.artifactDigest),
+            pick: (manifest) => sharedSnapshotFile(manifest, target),
         });
 
         return 'status' in file

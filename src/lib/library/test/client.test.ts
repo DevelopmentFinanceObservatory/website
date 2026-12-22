@@ -43,6 +43,16 @@ test('publishRefusalText words each share refusal apart from the route detail', 
         false,
     );
 
+    const limits = publishRefusalText(
+        refusal('share_page_limits', {
+            limits: [{ cause: 'size', id: 'w2', title: 'Debt service' }],
+        }),
+        DETAIL,
+        CARDS,
+        false,
+    );
+
+    assert.match(limits, /Debt service/);
     assert.match(cap, /12/);
     assert.match(cap, /15/);
     assert.match(blocked, /Debt service/);
@@ -56,6 +66,7 @@ test('publishRefusalText words each share refusal apart from the route detail', 
     for (const code of [
         'share_limit',
         'share_refused',
+        'share_data_withdrawn',
         'payload_too_large',
         'artifact_withdrawn',
         'slug_taken',

@@ -1,0 +1,212 @@
+import '../../test/serverModules.ts';
+
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+
+import type { SavedConversation } from '../history.ts';
+
+const { buildStudioShare, studioShareRefusal } = await import('../studioShare.ts');
+const { makeStudioShare } = await import('../makeStudioShare.ts');
+const { CardsRefusedError, PageLimitsError } = await import('../../components/sharePages.ts');
+
+const FLAGS = ['V2_COMPONENTS_ENABLED', 'V2_COMPONENT_SHARE_WRITES_ENABLED'] as const;
+const before = FLAGS.map((name) => process.env[name]);
+
+afterEach(() =>
+    FLAGS.forEach((name, at) => {
+        if (before[at] === undefined) delete process.env[name];
+        else process.env[name] = before[at];
+    }),
+);
+
+const ID = 'comp_00000000000000000000000001';
+const WIDGET = {
+    kind: 'chart',
+    id: 'c1',
+    turn: 1,
+    chartType: 'line',
+    title: 'Aid to Kenya',
+    categories: ['2024'],
+    series: [{ label: 'Kenya', values: [1] }],
+    ref: { component_id: ID, revision: 2 },
+};
+const saved = {
+    id: 'conv-1',
+    sessionId: null,
+    title: 'Aid',
+    updatedAt: 1,
+    messages: [],
+    widgets: [WIDGET],
+    activity: [],
+    turnCount: 1,
+    pinnedIds: [],
+    removedIds: [],
+    layout: {},
+    textCards: [],
+    ratios: { c1: 2 },
+} as unknown as SavedConversation;
+
+// A share of v2 components reads no legacy slot.
+const deps = {
+    shares: {
+        base: 'https://apis.example',
+        fetch: async () => assert.fail('a legacy slot was read'),
+        nameCaller: () => {},
+    },
+};
+
+test('a live share a page cannot hold names the card, and its snapshot stores every card', async () => {
+    for (const name of FLAGS) process.env[name] = 'true';
+
+    for (const kind of ['canvas', 'card'] as const) {
+        const request = { saved, kind, cardId: 'c1' };
+        const live = await buildStudioShare(deps, { ...request, mode: 'live' });
+
+        assert.ok(live instanceof Response);
+        assert.equal(live.status, 400);
+
+        const { code, limits } = await live.json();
+
+        assert.equal(code, 'share_page_limits');
+        assert.deepEqual(limits, [{ cause: 'size', id: 'c1', title: 'Aid to Kenya' }]);
+
+        const stored = await buildStudioShare(deps, { ...request, mode: 'snapshot' });
+
+        assert.ok(!(stored instanceof Response));
+        assert.equal(stored.kind, 'canvas');
+        assert.deepEqual(stored.cards, []);
+        assert.deepEqual(stored.payload.widgets, [WIDGET]);
+        assert.deepEqual(stored.payload.ratios, { c1: 2 });
+
+        // The Library reads its cards from slots, so it takes no stored form.
+        assert.ok(
+            (await buildStudioShare(
+                deps,
+                { ...request, mode: 'snapshot' },
+                { stored: false },
+            )) instanceof Response,
+        );
+    }
+});
+
+test("a limit only the component's own text shows names the card live, and stores a snapshot", async () => {
+    for (const name of FLAGS) process.env[name] = 'true';
+
+    const plain = { ...saved, ratios: {} };
+    const refused = new PageLimitsError([{ cause: 'note_and_text', id: 'c1' }]);
+    const made: { kind: string; cards: unknown[] }[] = [];
+
+    for (const mode of ['live', 'snapshot'] as const) {
+        const request = { saved: plain, kind: 'card' as const, cardId: 'c1', mode };
+        const share = await buildStudioShare(deps, request);
+
+        assert.ok(!(share instanceof Response));
+
+        const making = makeStudioShare(request, share, async (body) => {
+            if (body.cards.length) throw refused;
+
+            made.push(body);
+        });
+
+        if (mode === 'snapshot') {
+            await making;
+            continue;
+        }
+
+        await assert.rejects(making, refused);
+
+        const answer = await studioShareRefusal(request, refused).json();
+
+        assert.equal(answer.code, 'share_page_limits');
+        assert.deepEqual(answer.limits, [
+            { cause: 'note_and_text', id: 'c1', title: 'Aid to Kenya' },
+        ]);
+    }
+
+    assert.deepEqual(
+        made.map(({ kind, cards }) => [kind, cards]),
+        [['canvas', []]],
+    );
+});
+
+test('a snapshot is made of components only when its cards stand in the default column', async () => {
+    for (const name of FLAGS) process.env[name] = 'true';
+
+    const rect = { col: 0, row: 0, w: 22, h: 10 };
+    const cardsOf = async (board: Partial<SavedConversation>) => {
+        const two = {
+            ...saved,
+            ratios: {},
+            widgets: [WIDGET, { ...WIDGET, id: 'c2' }],
+            ...board,
+        } as SavedConversation;
+        const share = await buildStudioShare(deps, {
+            saved: two,
+            kind: 'canvas',
+            cardId: undefined,
+            mode: 'snapshot',
+        });
+
+        assert.ok(!(share instanceof Response));
+        assert.equal((share.payload.widgets as unknown[]).length, 2);
+
+        return share.cards.length;
+    };
+
+    // By the save's rows, and by its rects when it has none.
+    assert.equal(await cardsOf({ order: [[['c1'], ['c2']]] }), 0);
+    assert.equal(await cardsOf({ order: [[['c1']], [['c2']]] }), 2);
+    assert.equal(await cardsOf({ layout: { c1: rect, c2: { ...rect, col: 23 } } }), 0);
+    assert.equal(await cardsOf({ layout: { c1: rect, c2: { ...rect, row: 11 } } }), 2);
+    // One card dragged wider.
+    assert.equal(await cardsOf({ layout: { c1: rect, c2: { ...rect, row: 11, w: 30 } } }), 0);
+});
+
+test('an order that is no list, or holds a member that is none, is ignored', async () => {
+    for (const name of FLAGS) process.env[name] = 'true';
+
+    for (const order of [{}, [1], [[null]]]) {
+        const share = await buildStudioShare(deps, {
+            saved: { ...saved, ratios: {}, order } as unknown as SavedConversation,
+            kind: 'canvas',
+            cardId: undefined,
+            mode: 'snapshot',
+        });
+
+        assert.ok(!(share instanceof Response));
+        assert.equal(share.cards.length, 1);
+    }
+});
+
+test('a refused card is named under its owner’s title, with whether it is off the canvas or a copy', async () => {
+    const refusal = async (
+        kind: 'conversation' | 'canvas',
+        cause: 'unavailable' | 'changed',
+        board: Partial<SavedConversation> = {},
+    ) => {
+        const answer = studioShareRefusal(
+            {
+                saved: { ...saved, titles: { c1: 'My title' }, ...board },
+                kind,
+                cardId: undefined,
+                mode: 'snapshot',
+            },
+            new CardsRefusedError([{ cause, id: 'c1' }]),
+        );
+        const { code, cards, retryable } = await answer.json();
+
+        assert.deepEqual([answer.status, code, retryable], [422, 'share_cards_refused', false]);
+
+        return cards;
+    };
+    const card = { cause: 'unavailable', id: 'c1', title: 'My title' };
+
+    assert.deepEqual(await refusal('conversation', 'unavailable'), [card]);
+    assert.deepEqual(await refusal('conversation', 'unavailable', { removedIds: ['c1'] }), [
+        { ...card, offCanvas: true },
+    ]);
+    assert.deepEqual(await refusal('canvas', 'changed'), [{ ...card, cause: 'changed' }]);
+    assert.deepEqual(await refusal('canvas', 'changed', { localIds: ['c1'] }), [
+        { ...card, cause: 'copy_changed' },
+    ]);
+});
