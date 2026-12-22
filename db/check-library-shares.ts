@@ -4,8 +4,10 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { apisFetch } from '../src/lib/apisAuth.ts';
 import { searchApiBase } from '../src/lib/searchApi.ts';
 import { openPool } from '../scripts/open-pool.ts';
+import { runJob, settings } from './job-errors.ts';
 import {
     beforeDeadline,
+    checkFailedLine,
     checkLibraryShares,
     guardCheck,
     readLiveArtifacts,
@@ -31,7 +33,7 @@ const CLOSE_MS = 5_000;
 // logging a `check_failed` line when the run cannot run at all
 // (db/library-share-check.ts).
 const main = async (): Promise<0 | 1> => {
-    const base = searchApiBase();
+    const base = settings(searchApiBase);
     // The check is the site's own, made for no visitor, so it names no caller.
     const backend = { base, fetch: apisFetch, nameCaller: () => {} };
     const { pool, close } = await beforeDeadline(openPool(), deadline);
@@ -48,27 +50,11 @@ const main = async (): Promise<0 | 1> => {
     }
 };
 
-// How long the command waits for its log lines to reach the reader before
-// it exits. RUN_DEADLINE_MS leaves three minutes of the Job's task timeout,
-// and the pool's close takes at most CLOSE_MS of them.
-const DRAIN_MS = 60_000;
+const logFailure = (line: string) => console.error(line);
 
-// Resolves once every line written to `stream` so far has been handed to
-// the reader: a write's callback runs after the writes queued before it.
-const drained = (stream: NodeJS.WriteStream): Promise<void> =>
-    new Promise((resolve) => {
-        stream.write('', () => resolve());
-    });
-
-// A run that cannot run logs its failure line on stderr. The command exits
-// once the run ends and its lines are out, so a connection or connector
-// left open cannot hold the task to its timeout. A pipe's writes can be
-// asynchronous (on macOS, or a slow reader), so the exit waits for both
-// streams to drain, for at most DRAIN_MS.
-void guardCheck(main, (line) => console.error(line)).then(async (code) => {
-    await Promise.race([
-        Promise.all([drained(process.stdout), drained(process.stderr)]),
-        sleep(DRAIN_MS),
-    ]);
-    process.exit(code);
+// A run that cannot run logs its failure line on stderr, and so does an
+// error nothing caught, so either fires the alert on that line.
+void runJob(() => guardCheck(main, logFailure), {
+    report: (error) => logFailure(checkFailedLine(error)),
+    exitWhenDone: true,
 });

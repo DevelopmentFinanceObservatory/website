@@ -2,8 +2,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { openPool } from '../scripts/open-pool.ts';
-import { resolveRuntimeConnection } from './connection.ts';
-import { CollectionRefused, outcomeLine, targetOf, writePart } from './identity-references.ts';
+import { outcomeLine, targetOf, writePart } from './identity-references.ts';
+import { runJob } from './job-errors.ts';
 
 // Writes the website's part of an identity snapshot: every dataset id the
 // database stores (db/identity-references.ts). Bundled by
@@ -16,10 +16,8 @@ import { CollectionRefused, outcomeLine, targetOf, writePart } from './identity-
 // but Cloud Storage for a gs:// output. It exits 0 when the part is written
 // and 1 when it is not, and then leaves nothing at the output.
 
-// How long the run waits for the pool to close, and then for its log line
-// to reach the reader, before it exits.
+// How long the run waits for the pool to close before it exits.
 const CLOSE_MS = 5_000;
-const DRAIN_MS = 60_000;
 
 const USAGE = `usage: node db/collect-identity-references.ts --release <release> --out <path or gs:// URI>
 
@@ -49,15 +47,6 @@ const readArgs = () => {
     }
 };
 
-// The connection's settings, whose errors name environment variables alone.
-const checkSettings = () => {
-    try {
-        resolveRuntimeConnection();
-    } catch (error) {
-        throw new CollectionRefused(error instanceof Error ? error.message : 'no settings');
-    }
-};
-
 const main = async (): Promise<0 | 1> => {
     const { help, run } = readArgs();
 
@@ -66,8 +55,6 @@ const main = async (): Promise<0 | 1> => {
 
         return help ? 0 : 1;
     }
-
-    checkSettings();
 
     const { pool, close } = await openPool();
 
@@ -82,28 +69,10 @@ const main = async (): Promise<0 | 1> => {
     }
 };
 
-// Resolves once every line written to `stream` so far has been handed to
-// the reader: a write's callback runs after the writes queued before it.
-const drained = (stream: NodeJS.WriteStream): Promise<void> =>
-    new Promise((resolve) => {
-        stream.write('', () => resolve());
-    });
-
-// The command exits once the run ends and its line is out, so a connection
-// or connector left open cannot hold the execution to its task timeout.
-// Until then the exit code is 1, so a run that stops short with nothing left
-// to wait for does not read as a written part.
+// Until the run ends the exit code is 1, so a run that stops short with
+// nothing left to wait for does not read as a written part.
 process.exitCode = 1;
-void main()
-    .catch((error: unknown) => {
-        console.error(JSON.stringify(outcomeLine({ error })));
-
-        return 1 as const;
-    })
-    .then(async (code) => {
-        await Promise.race([
-            Promise.all([drained(process.stdout), drained(process.stderr)]),
-            sleep(DRAIN_MS),
-        ]);
-        process.exit(code);
-    });
+void runJob(main, {
+    report: (error) => console.error(JSON.stringify(outcomeLine({ error }))),
+    exitWhenDone: true,
+});

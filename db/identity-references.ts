@@ -7,6 +7,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 
 import { asRecord } from '../src/lib/asRecord.ts';
+import { describeFailure, ReportedError } from './job-errors.ts';
 
 /**
  * The website's part of an identity snapshot (db/collect-identity-references.ts):
@@ -67,7 +68,7 @@ export type SourceName = 'share_ref' | 'conversation.data' | 'share.data';
 
 /** A check stopped the run. The message holds table and column names, codes
  *  and counts alone, so the command prints it. */
-export class CollectionRefused extends Error {
+export class CollectionRefused extends ReportedError {
     override name = 'CollectionRefused';
 }
 
@@ -838,7 +839,7 @@ export const writePart = async (
 };
 
 /** The one line a run ends with. A database or file error can quote a stored
- *  value, a role or a path, so its class, code and code lines stand for it. */
+ *  value, a role or a path, so what describeFailure gives stands for it. */
 export const outcomeLine = (
     outcome: { release: string; trailer: Trailer } | { error: unknown },
 ): Record<string, unknown> => {
@@ -878,21 +879,13 @@ export const outcomeLine = (
         };
     }
 
-    const { error } = outcome;
-    const code = (error as { code?: unknown } | null)?.code;
+    const { type, message, ...failure } = describeFailure(outcome.error);
 
     return {
         event: 'identity_references_failed',
         severity: 'ERROR',
-        error:
-            error instanceof CollectionRefused
-                ? error.message
-                : 'a read or the write failed; error_type, code and at say where',
-        error_type: error instanceof Error ? error.constructor.name : typeof error,
-        ...(typeof code === 'string' && /^\w{1,40}$/.test(code) && { code }),
-        at: (error instanceof Error ? (error.stack ?? '').replace(error.message, () => '') : '')
-            .split('\n')
-            .filter((line) => /^\s+at /.test(line))
-            .map((line) => line.trim()),
+        error: message ?? 'a read or the write failed; error_type, code and at say where',
+        error_type: type,
+        ...failure,
     };
 };

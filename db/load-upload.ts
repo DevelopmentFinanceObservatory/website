@@ -5,6 +5,8 @@ import { Writable } from 'node:stream';
 
 import type { Job, JobLoadMetadata, Table } from '@google-cloud/bigquery';
 
+import { ReportedError } from './job-errors.ts';
+
 /**
  * A load job's `configuration.load`, its destination table aside: the keys
  * the client takes beside it for the job itself, or as an alias, are left out.
@@ -29,30 +31,12 @@ export const uploadUrl = (table: Table): URL =>
         `${table.bigQuery.apiEndpoint}/upload/bigquery/v2/projects/${encodeURIComponent(table.dataset.projectId)}/jobs?uploadType=multipart`,
     );
 
-/** A refusal of the insert, with BigQuery's HTTP status as `code`, as the client's ApiError. */
-const refusal = (status: number, body: string): Error => {
-    let message = `BigQuery answered the upload with HTTP ${status}`;
-
-    try {
-        const parsed: unknown = JSON.parse(body);
-
-        if (
-            typeof parsed === 'object' &&
-            parsed !== null &&
-            'error' in parsed &&
-            typeof parsed.error === 'object' &&
-            parsed.error !== null &&
-            'message' in parsed.error &&
-            typeof parsed.error.message === 'string'
-        ) {
-            message = parsed.error.message;
-        }
-    } catch {
-        // A body that is not JSON leaves the status as the message.
-    }
-
-    return Object.assign(new Error(message), { code: status });
-};
+/** A refusal of the insert, with BigQuery's HTTP status as `code`, as the
+ *  client's ApiError. BigQuery's own words can quote the row, so they are left out. */
+const refusal = (status: number): Error =>
+    Object.assign(new ReportedError(`BigQuery answered the upload with HTTP ${status}`), {
+        code: status,
+    });
 
 /**
  * The stream of one load's file, sent as BigQuery's multipart upload: the
@@ -134,7 +118,7 @@ export const loadUpload = ({ table, metadata, jobId, headers }: LoadRequest): Wr
             const status = response.statusCode ?? 0;
 
             if (status < 200 || status >= 300) {
-                stream.destroy(refusal(status, body));
+                stream.destroy(refusal(status));
                 return;
             }
 
@@ -147,7 +131,7 @@ export const loadUpload = ({ table, metadata, jobId, headers }: LoadRequest): Wr
             }
 
             if (reference?.jobId === undefined) {
-                stream.destroy(new Error(`BigQuery answered the upload with no job: ${body}`));
+                stream.destroy(new ReportedError('BigQuery answered the upload with no job'));
                 return;
             }
 

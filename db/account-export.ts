@@ -11,6 +11,7 @@ import {
     type TableField,
 } from './bounded.ts';
 import { type JobProgress, jobProgress } from './event-export.ts';
+import { failureLine, REPORTED, ReportedError } from './job-errors.ts';
 
 /**
  * The account export, which the export Job (db/export-events.ts) runs beside
@@ -199,7 +200,7 @@ export const readAccounts = async (db: ExportDb): Promise<AccountSnapshot> =>
         // The view always returns one row, so any other count is a read that did
         // not see the schema it expects.
         if (source.length !== 1) {
-            throw new Error(`account_daily_source returned ${source.length} rows`);
+            throw new ReportedError(`account_daily_source returned ${source.length} rows`);
         }
 
         const organisations = await query<AccountOrganisationSource>(
@@ -284,17 +285,15 @@ export type FailedTable = { table: AccountTable; outcome: FailedLoad['outcome'] 
 
 /** What a run that failed to load some tables throws. */
 export class AccountExportError extends AggregateError {
+    readonly [REPORTED] = true;
     readonly failedTables: FailedTable[];
 
     constructor(errors: Error[], failedTables: FailedTable[]) {
-        super(errors, errors.map((error) => error.message).join('; '));
+        super(errors, errors.map(failureLine).join('; '));
         this.name = 'AccountExportError';
         this.failedTables = failedTables;
     }
 }
-
-const messageOf = (error: unknown): string =>
-    error instanceof Error ? error.message : String(error);
 
 /**
  * One account export run, in two groups that fail apart: `readAccounts`,
@@ -348,7 +347,7 @@ export const runAccountExport = async ({
 }): Promise<void> => {
     const failedTables: FailedTable[] = [];
     const errors: Error[] = [];
-    progress.faults.accounts = () => errors.map((error) => error.message);
+    progress.faults.accounts = () => errors.map(failureLine);
 
     const fail = (
         table: AccountTable,
@@ -357,7 +356,7 @@ export const runAccountExport = async ({
         cause?: unknown,
     ) => {
         failedTables.push({ table, outcome });
-        errors.push(new Error(`${table}: ${message}, table ${outcome}`, { cause }));
+        errors.push(new ReportedError(`${table}: ${message}, table ${outcome}`, { cause }));
         log(`${table}: ${message}, table ${outcome}`);
     };
 
@@ -369,7 +368,7 @@ export const runAccountExport = async ({
             rows = build();
             await fs.writeFile(scratchFile, rows.map((row) => `${JSON.stringify(row)}\n`).join(''));
         } catch (error) {
-            fail(table, `rows not written, ${messageOf(error)}`, 'kept', error);
+            fail(table, `rows not written, ${failureLine(error)}`, 'kept', error);
             return;
         }
 
@@ -384,7 +383,7 @@ export const runAccountExport = async ({
         }
 
         if (loaded.outcome !== 'replaced') {
-            fail(table, loaded.error.message, loaded.outcome, loaded.error);
+            fail(table, failureLine(loaded.error), loaded.outcome, loaded.error);
             return;
         }
 
@@ -404,7 +403,7 @@ export const runAccountExport = async ({
             try {
                 await fs.rm(scratchFile, { force: true });
             } catch (error) {
-                log(`${table}: scratch file not removed, ${messageOf(error)}`);
+                log(`${table}: scratch file not removed, ${failureLine(error)}`);
             }
         }
     };
@@ -427,8 +426,8 @@ export const runAccountExport = async ({
     try {
         snapshot = await timed('account read', readAccounts);
     } catch (error) {
-        fail('account_daily', `read failed, ${messageOf(error)}`, 'kept', error);
-        fail('account_organisation', `read failed, ${messageOf(error)}`, 'kept', error);
+        fail('account_daily', `read failed, ${failureLine(error)}`, 'kept', error);
+        fail('account_organisation', `read failed, ${failureLine(error)}`, 'kept', error);
     }
 
     if (snapshot !== undefined) {
@@ -450,7 +449,7 @@ export const runAccountExport = async ({
     try {
         conversations = await timed('conversation read', readConversations);
     } catch (error) {
-        fail('conversation', `read failed, ${messageOf(error)}`, 'kept', error);
+        fail('conversation', `read failed, ${failureLine(error)}`, 'kept', error);
     }
 
     if (conversations !== undefined) {

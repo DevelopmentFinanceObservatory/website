@@ -41,6 +41,7 @@ import {
     within,
 } from './bounded.ts';
 import { requiredEnv } from './connection.ts';
+import { failureLine, REPORTED, ReportedError } from './job-errors.ts';
 import {
     MAX_LIST_IDS,
     MEASURE_PATTERN,
@@ -704,7 +705,7 @@ export const pgEventSource = (
 
         for (;;) {
             if (Date.now() > deadline) {
-                throw new Error(`read ran past its ${readMs / 1000} s deadline`);
+                throw new ReportedError(`read ran past its ${readMs / 1000} s deadline`);
             }
 
             const rows = await db.query<SourceEvent>(READ_DAY_SQL, [
@@ -768,8 +769,8 @@ export const bigQueryWarehouse = ({ bigquery }: { bigquery: ExportBigQuery }): W
                 stale: new Set(rows.filter((row) => row.stale).map(({ day }) => day)),
             };
         } catch (error) {
-            if (/bytes billed/i.test(messageOf(error))) {
-                throw new Error(
+            if (error instanceof Error && /bytes billed/i.test(error.message)) {
+                throw new ReportedError(
                     `a query exceeded the ${MAX_BYTES_BILLED / 1e9} GB maximumBytesBilled cap, ` +
                         `which the days query reaches at about ${(MAX_BYTES_BILLED / DAYS_BYTES_PER_ROW / 1e6).toFixed(1)} million event rows`,
                     { cause: error },
@@ -790,9 +791,6 @@ export const bigQueryWarehouse = ({ bigquery }: { bigquery: ExportBigQuery }): W
         }),
 });
 
-const messageOf = (error: unknown): string =>
-    error instanceof Error ? error.message : String(error);
-
 /**
  * What a Job run has in flight, which runAndExit names when its deadline
  * fires: each phase's step, `done` once the phase has ended, the loads in
@@ -800,11 +798,11 @@ const messageOf = (error: unknown): string =>
  * far.
  */
 export type JobProgress = {
-    /** The event export's step, `done`, or `failed: ` and its error's message. */
+    /** The event export's step, `done`, or `failed: ` and what failureLine says of its error. */
     events: string;
-    /** The account export's step, `done`, or `failed: ` and its error's message. */
+    /** The account export's step, `done`, or `failed: ` and what failureLine says of its error. */
     accounts: string;
-    /** The Studio example export's step, `done`, or `failed: ` and its error's message. */
+    /** The Studio example export's step, `done`, or `failed: ` and what failureLine says of its error. */
     examples: string;
     /** The error each phase that failed rejected with. */
     failures: Partial<Record<JobPhase, Error>>;
@@ -844,6 +842,7 @@ export type ShortDay = {
  * error in `errors`.
  */
 export class EventExportError extends AggregateError {
+    readonly [REPORTED] = true;
     readonly failedDays: FailedDay[];
     readonly shortDays: ShortDay[];
     readonly daysLeft: string[];
@@ -947,7 +946,7 @@ export const runExport = async ({
     const short: ShortDay[] = [];
     let left: string[] = [];
     const faultsSoFar = () => [
-        ...failed.map(({ day, error }) => `${day}: ${error.message}`),
+        ...failed.map(({ day, error }) => `${day}: ${failureLine(error)}`),
         ...(short.length > 0
             ? [
                   `short days: ${short
@@ -994,11 +993,11 @@ export const runExport = async ({
                 }
             } catch (error) {
                 // No load was sent, so the partition is as it was.
-                log(`${day}: failed, partition kept: ${messageOf(error)}`);
+                log(`${day}: failed, partition kept: ${failureLine(error)}`);
                 failed.push({
                     day,
                     outcome: 'kept',
-                    error: error instanceof Error ? error : new Error(messageOf(error)),
+                    error: error instanceof Error ? error : new ReportedError(failureLine(error)),
                 });
                 continue;
             }
@@ -1016,7 +1015,9 @@ export const runExport = async ({
                 }
 
                 if (loaded.outcome !== 'replaced') {
-                    log(`${day}: failed, partition ${loaded.outcome}: ${loaded.error.message}`);
+                    log(
+                        `${day}: failed, partition ${loaded.outcome}: ${failureLine(loaded.error)}`,
+                    );
                     failed.push({ day, outcome: loaded.outcome, error: loaded.error });
                     continue;
                 }
@@ -1070,7 +1071,7 @@ export const runExport = async ({
  * their own pool and scratch file, so none waits on another and a call that
  * stalls in one costs that one alone.
  * Each phase's step in `progress` turns `done` as it succeeds, or `failed: `
- * and its error's message as it rejects, its error kept in
+ * and what failureLine says of its error as it rejects, its error kept in
  * `progress.failures`. Rejects once all are done with the one that failed,
  * or with every one that failed in one AggregateError.
  */
@@ -1090,9 +1091,9 @@ export const runExportJob = async ({
             await work();
             progress[phase] = 'done';
         } catch (error) {
-            const failure = error instanceof Error ? error : new Error(messageOf(error));
+            const failure = error instanceof Error ? error : new ReportedError(failureLine(error));
 
-            progress[phase] = `failed: ${failure.message}`;
+            progress[phase] = `failed: ${failureLine(failure)}`;
             progress.failures[phase] = failure;
             throw failure;
         }
@@ -1106,7 +1107,7 @@ export const runExportJob = async ({
     const failures: { error: Error; line: string }[] = [];
 
     if (accounts.status === 'rejected') {
-        const error = new Error(`account export failed: ${messageOf(accounts.reason)}`, {
+        const error = new ReportedError(`account export failed: ${failureLine(accounts.reason)}`, {
             cause: accounts.reason,
         });
 
@@ -1115,13 +1116,15 @@ export const runExportJob = async ({
 
     if (events.status === 'rejected') {
         const error =
-            events.reason instanceof Error ? events.reason : new Error(messageOf(events.reason));
+            events.reason instanceof Error
+                ? events.reason
+                : new ReportedError(failureLine(events.reason));
 
-        failures.push({ error, line: `event export failed: ${error.message}` });
+        failures.push({ error, line: `event export failed: ${failureLine(error)}` });
     }
 
     if (examples.status === 'rejected') {
-        const error = new Error(`example export failed: ${messageOf(examples.reason)}`, {
+        const error = new ReportedError(`example export failed: ${failureLine(examples.reason)}`, {
             cause: examples.reason,
         });
 
@@ -1148,7 +1151,7 @@ export const runExportJob = async ({
  * rejected with, or at the deadline the error of the phase that had
  * already failed.
  */
-export class ExportJobError extends Error {
+export class ExportJobError extends ReportedError {
     readonly events: string;
     readonly accounts: string;
     readonly examples: string;
@@ -1238,7 +1241,7 @@ export const runAndExit = async (
         const lead =
             Object.keys(progress.failures).length > 0
                 ? 'export Job failed'
-                : `export Job failed: ${messageOf(error)}`;
+                : `export Job failed: ${failureLine(error)}`;
 
         logError(new ExportJobError(lead, progress, { rejected: error }));
         code = 1;

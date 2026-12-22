@@ -19,7 +19,7 @@ A guest's share goes with a null `write_token_sha256`, and nobody can change or 
 
 ## Outcomes
 
-A share that is neither imported nor unchanged prints `share <id>: <code> <detail>`, and the run carries on with the next share. The last line counts each code, as `7 shares: imported 6, share_id_taken 1`. The Job exits 0 when every share is imported or unchanged, and 1 otherwise. A run again is safe, so fix what the lines name and run it again.
+A share that is neither imported nor unchanged prints `share <id>: <code> <detail>`, and the run carries on with the next share. The detail is the Job's own text. A refusal by dfo-apis prints its code alone, since its words can quote the share. The last line counts each code, as `7 shares: imported 6, share_id_taken 1`. The Job exits 0 when every share is imported or unchanged, and 1 otherwise. A run again is safe, so fix what the lines name and run it again.
 
 | Code                             | Meaning                                                                               |
 | -------------------------------- | ------------------------------------------------------------------------------------- |

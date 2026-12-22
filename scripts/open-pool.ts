@@ -6,6 +6,7 @@ import {
     resolveRuntimeConnection,
     setCloudSqlRuntimeStream,
 } from '../db/connection.ts';
+import { settings } from '../db/job-errors.ts';
 
 /**
  * A one-connection pool for a maintenance script, on DATABASE_URL or on the
@@ -13,7 +14,7 @@ import {
  * closes it.
  */
 export const openPool = async (): Promise<{ pool: Pool; close: () => Promise<void> }> => {
-    const connection = resolveRuntimeConnection();
+    const connection = settings(resolveRuntimeConnection);
 
     if (connection.kind === 'url') {
         const pool = buildRuntimePool(process.env, { max: 1 });

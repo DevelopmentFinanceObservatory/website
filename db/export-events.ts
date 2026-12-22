@@ -6,13 +6,13 @@ import {
     readAccounts,
     readConversations,
     runAccountExport,
-} from './account-export';
-import { exportBigQuery, exportDb, exportPool } from './bounded';
+} from './account-export.ts';
+import { exportBigQuery, exportDb, exportPool } from './bounded.ts';
 import {
     connectCloudSqlRuntime,
     resolveRuntimeConnection,
     setCloudSqlRuntimeStream,
-} from './connection';
+} from './connection.ts';
 import {
     bigQueryWarehouse,
     EVENT_STATEMENT_MS,
@@ -23,8 +23,9 @@ import {
     runAndExit,
     runExport,
     runExportJob,
-} from './event-export';
-import { pgExportLock, runExampleExport } from './example-export';
+} from './event-export.ts';
+import { pgExportLock, runExampleExport } from './example-export.ts';
+import { failureText, runJob, settings } from './job-errors.ts';
 
 // The export Job's command (`node dist/export-events.cjs`, see
 // deploy/Dockerfile). It reads the database as the runtime does, through
@@ -41,8 +42,8 @@ import { pgExportLock, runExampleExport } from './example-export';
 const EXAMPLE_LOCK_WAIT_MS = 5 * 60_000;
 
 async function main(progress: JobProgress, deadlineAt: number): Promise<void> {
-    const settings = readExportEnv();
-    const connection = resolveRuntimeConnection();
+    const env = settings(readExportEnv);
+    const connection = settings(resolveRuntimeConnection);
     const cloudSql =
         connection.kind === 'cloud-sql' ? await connectCloudSqlRuntime(connection) : null;
 
@@ -55,7 +56,7 @@ async function main(progress: JobProgress, deadlineAt: number): Promise<void> {
     // The example merge's lock holds this pool's one connection while it waits and merges.
     const examples = exportPool(process.env, { statementMs: EXAMPLE_LOCK_WAIT_MS });
     // Read once, before both phases, when EXPORT_BQ_LOCATION leaves the location unset.
-    const bigquery = await exportBigQuery(settings);
+    const bigquery = await exportBigQuery(env);
     const log = (line: string) => console.log(line);
 
     await runExportJob({
@@ -64,7 +65,7 @@ async function main(progress: JobProgress, deadlineAt: number): Promise<void> {
                 readAccounts: () => readAccounts(accounts),
                 readConversations: () => readConversations(accounts),
                 replace: bigQueryAccountTable(bigquery),
-                hmacKey: settings.hmacKey,
+                hmacKey: env.hmacKey,
                 scratchFile: path.join(os.tmpdir(), `account-export-${process.pid}.ndjson`),
                 log,
                 progress,
@@ -73,7 +74,7 @@ async function main(progress: JobProgress, deadlineAt: number): Promise<void> {
             runExport({
                 source: pgEventSource(events),
                 warehouse: bigQueryWarehouse({ bigquery }),
-                hmacKey: settings.hmacKey,
+                hmacKey: env.hmacKey,
                 today: new Date().toISOString().slice(0, 10),
                 progress,
                 stopAt: deadlineAt - REPORT_MARGIN_MS,
@@ -85,5 +86,6 @@ async function main(progress: JobProgress, deadlineAt: number): Promise<void> {
     });
 }
 
-// console.error prints the error's stack and its cause's.
-void runAndExit(main, { logError: (error) => console.error('ERROR:', error) });
+void runJob(() =>
+    runAndExit(main, { logError: (error) => console.error(`ERROR: ${failureText(error)}`) }),
+);

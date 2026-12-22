@@ -33,6 +33,7 @@ import {
     resolveRuntimeConnection,
     setCloudSqlRuntimeStream,
 } from '../db/connection.ts';
+import { failureLine, printableId, ReportedError, runJob, settings } from '../db/job-errors.ts';
 import {
     asComponentRead,
     cardsWithoutRef,
@@ -66,7 +67,11 @@ const USAGE = `usage: node scripts/backfill-card-refs.ts [--validate | --write [
 const componentReader = (base: string): ReadComponent => {
     const reads = new Map<string, Promise<ComponentRead | null>>();
 
-    const fetchRead = async (url: URL): Promise<ComponentRead | null> => {
+    const fetchRead = async (
+        url: URL,
+        componentId: string,
+        revision?: number,
+    ): Promise<ComponentRead | null> => {
         const res = await apisFetch(url, { signal: AbortSignal.timeout(30_000) });
 
         if (res.status === 404) {
@@ -76,8 +81,9 @@ const componentReader = (base: string): ReadComponent => {
         const read = res.ok ? asComponentRead(await res.json()) : undefined;
 
         if (!read) {
-            throw new Error(
-                `component read failed with status ${res.status}: ${url.pathname}${url.search}`,
+            throw new ReportedError(
+                `component read failed with status ${res.status}: ` +
+                    `${printableId(componentId)} ${revision === undefined ? 'latest' : `revision ${revision}`}`,
             );
         }
 
@@ -113,9 +119,9 @@ const componentReader = (base: string): ReadComponent => {
                 if (COMPONENT_ID.test(componentId)) return null;
             }
 
-            return fetchRead(url);
+            return fetchRead(url, componentId, revision);
         })().catch((error: unknown) => {
-            console.warn(error instanceof Error ? error.message : String(error));
+            console.warn(failureLine(error));
 
             throw error;
         });
@@ -127,7 +133,7 @@ const componentReader = (base: string): ReadComponent => {
 };
 
 const openPool = async (): Promise<{ pool: Pool; close: () => Promise<void> }> => {
-    const connection = resolveRuntimeConnection();
+    const connection = settings(resolveRuntimeConnection);
 
     if (connection.kind === 'url') {
         const pool = buildRuntimePool();
@@ -215,7 +221,7 @@ const validate = async (pool: Pool, read: ReadComponent): Promise<boolean> => {
     for (const { card, outcome, verdict } of results) {
         if (verdict === 'wrong' && outcome.status === 'matched') {
             console.log(
-                `  WRONG ${card.id}: saved at revision ${card.ref.revision} on ${card.frame?.spec_id ?? 'no frame'}, ` +
+                `  WRONG ${printableId(card.id)}: saved at revision ${card.ref.revision} on ${card.frame ? printableId(card.frame.spec_id) : 'no frame'}, ` +
                     `matched revision ${outcome.ref.revision} on ${outcome.frame.spec_id}`,
             );
         }
@@ -250,7 +256,7 @@ const backfill = async (pool: Pool, read: ReadComponent, write: boolean): Promis
                 } else {
                     unmatched.push(outcome.reason);
                     console.log(
-                        `${table} ${id} card ${card.id}: left without ref, ${outcome.reason}`,
+                        `${table} ${id} card ${printableId(card.id)}: left without ref, ${outcome.reason}`,
                     );
                 }
             }
@@ -307,7 +313,7 @@ const main = async (): Promise<void> => {
         return;
     }
 
-    const read = componentReader(searchApiBase());
+    const read = componentReader(settings(searchApiBase));
     const { pool, close } = await openPool();
 
     try {
@@ -338,7 +344,4 @@ const main = async (): Promise<void> => {
     }
 };
 
-main().catch((error: unknown) => {
-    console.error('ERROR:', error instanceof Error ? error.stack : error);
-    process.exitCode = 1;
-});
+void runJob(main);

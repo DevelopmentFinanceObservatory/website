@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { searchApiBase } from '../src/lib/searchApi.ts';
 import { openPool } from '../scripts/open-pool.ts';
 import { requiredEnv } from './connection.ts';
+import { runJob, settings } from './job-errors.ts';
 import { readShares } from './share-export.ts';
 import { importOverHttp, migrateShares } from './share-migrate.ts';
 
@@ -15,8 +16,8 @@ import { importOverHttp, migrateShares } from './share-migrate.ts';
 // `share_token`. It exits 0 when every share is imported or unchanged, and
 // 1 otherwise; a run again is safe.
 const main = async (): Promise<void> => {
-    const principal = requiredEnv('PRESENTATION_SHARE_IMPORT_PRINCIPAL');
-    const base = searchApiBase();
+    const principal = settings(() => requiredEnv('PRESENTATION_SHARE_IMPORT_PRINCIPAL'));
+    const base = settings(searchApiBase);
     const { pool, close } = await openPool();
 
     try {
@@ -31,7 +32,4 @@ const main = async (): Promise<void> => {
     }
 };
 
-main().catch((error: unknown) => {
-    console.error('ERROR:', error instanceof Error ? error.stack : error);
-    process.exitCode = 1;
-});
+void runJob(main);

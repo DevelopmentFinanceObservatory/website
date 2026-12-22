@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { Pool } from 'pg';
 import { applyMigrations } from './apply-migrations.ts';
+import { runJob } from './job-errors.ts';
 import { ensureDatabaseRoles, type AdminConnection } from './local-roles.ts';
 import { syncWebmailDomains } from './webmail-domains.ts';
 
@@ -74,7 +75,4 @@ async function main(): Promise<void> {
     }
 }
 
-main().catch((error: unknown) => {
-    console.error('ERROR:', error instanceof Error ? error.stack : error);
-    process.exitCode = 1;
-});
+void runJob(main);

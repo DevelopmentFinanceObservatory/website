@@ -1,11 +1,14 @@
 import { exportComponentOwners } from '../db/component-owners.ts';
+import { runJob } from '../db/job-errors.ts';
 import { openPool } from './open-pool.ts';
 
-const main = async (): Promise<void> => {
+const main = async (): Promise<number | void> => {
     const path = process.argv[2];
 
     if (!path || process.argv.length !== 3 || path.startsWith('-')) {
-        throw new Error('Usage: node scripts/export-component-owners.ts OUTPUT.json');
+        console.error('Usage: node scripts/export-component-owners.ts OUTPUT.json');
+
+        return 1;
     }
 
     const { pool, close } = await openPool();
@@ -17,7 +20,4 @@ const main = async (): Promise<void> => {
     }
 };
 
-main().catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : 'Share owner export failed.');
-    process.exitCode = 1;
-});
+void runJob(main);
