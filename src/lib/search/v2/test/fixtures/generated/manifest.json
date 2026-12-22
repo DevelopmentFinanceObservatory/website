@@ -1,5 +1,5 @@
 {
-  "apis_commit": "048d1c5e3d473a207c9806d198822c6823c60162",
+  "apis_commit": "8c927d04c71523326aeda7c54c6c82c174e0b7fc",
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "website",
@@ -1559,7 +1559,7 @@
     "definite-rank-operation.definiteRankOperation.json": "65e5a30c367e731c5e91f8c0bb5830ab46329e7bf7cee84dfa952bc4b1616299",
     "definite-single.definiteSingle.json": "81ea2313b2441af806563f7d12bb2441fbb1d951b60d963cd836eeba30f773a8",
     "entity-ambiguous.entityAmbiguous.json": "c3b09d7bc00bd02edfcc1b4f0fbb65bd8f1697c15d945f06b50d8dc9d3c9eb5e",
-    "equality.json": "9701e7c137627c45219f3bb2e5818f8ac7d3f78ae008f4bc27ad1f6320ec37bf",
+    "equality.json": "3f393f29b0718402b7994a2d6c6fdee0b6cacee9e86a77b28519c8a92ea0fe17",
     "index.broadTruncated.json": "0b4aa2c49063f6da4d49cdabce39562a74800a5333c85c0e089ad7ea3faffdd6",
     "index.catalogueKenya.json": "809f102739daddbc4cfa6d010c74508e3f997c3ff105656da0426fdd8bcfc26c",
     "index.crsHierarchicalPurpose.json": "df487e254acd3e0e12c7a8f793f5fcd140dfd5196a34b2a79cb6e5f5a7fdab3f",
