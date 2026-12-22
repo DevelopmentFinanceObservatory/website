@@ -22,7 +22,10 @@ const database = await createTestDatabase();
 const urlOf = (name: string) =>
     `postgres://${database.runtimeUser}:${database.runtimePassword}@${host}:${port}/${name}`;
 
-test.after(() => database.teardown());
+test.after(async () => {
+    await database.adminPool().query(`drop role if exists ${VALUE}`);
+    await database.teardown();
+});
 
 const rejection = (work: Promise<unknown>): Promise<unknown> =>
     work.then(
@@ -77,6 +80,25 @@ const CASES: {
         says: /"missing"/,
     },
     {
+        kind: 'no such table, named by a param',
+        query: sql`select ${VALUE}::regclass`,
+        text: 'select $1::regclass',
+        code: '42P01',
+    },
+    {
+        kind: 'a refused permission',
+        query: sql`delete from probe where mail = ${VALUE}`,
+        text: 'delete from probe where mail = $1',
+        code: '42501',
+        says: /table probe/,
+    },
+    {
+        kind: 'a refused role, named by a param',
+        query: sql`select set_config('role', ${VALUE}, false)`,
+        text: "select set_config('role', $1, false)",
+        code: '42501',
+    },
+    {
         kind: 'a bad cast',
         query: sql`select ${VALUE}::int`,
         text: 'select $1::int',
@@ -100,7 +122,8 @@ test('a failed query gives no value away', async (t) => {
     await database
         .adminPool()
         .query(
-            'create table probe (mail text constraint probe_short check (length(mail) < 5)); grant insert, select on probe to public',
+            'create table probe (mail text constraint probe_short check (length(mail) < 5)); grant insert, select on probe to public; ' +
+                `create role ${VALUE}`,
         );
 
     const pool = new Pool({
