@@ -1,10 +1,8 @@
+import { savedCanvasWidgetsOf } from './canvas.ts';
 import type { SavedConversation } from './history';
 
 // 'search' shares live in lib/search/searchShare.ts — same table, no conversation.
 export type ShareKind = 'conversation' | 'canvas' | 'card' | 'search';
-
-const pick = <T>(record: Record<string, T> | undefined, id: string): Record<string, T> =>
-    record && id in record ? { [id]: record[id]! } : {};
 
 // Every field of a saved conversation, and whether a share stores it. A share
 // stores the fields marked true and no other, so a request cannot carry extra
@@ -51,60 +49,94 @@ const savedFields = (saved: SavedConversation): SavedConversation =>
         ),
     ) as SavedConversation;
 
+// `record` with the entries of the cards `ids` alone.
+const pick = <T>(record: Record<string, T> | undefined, ids: ReadonlySet<string>) =>
+    Object.fromEntries(Object.entries(record ?? {}).filter(([id]) => ids.has(id)));
+
 /**
- * The part of a conversation a share of `kind` exposes. No kind carries the
- * owner's `sessionId`: it is the harness conversation id, so a viewer who read
- * it could send turns under the owner's conversation. A viewer's "Continue
- * this session" forks with `sessionId: null` and replays the transcript.
+ * `saved` with the cards `ids` and nothing of another card: no values, no
+ * per-card record, and no list that names one. The cards are local, as a
+ * fork's are (`forkedCanvas`), so the canvas shows them all, in the order
+ * `saved` holds them, whichever rule chose them there.
+ */
+const onlyCards = (saved: SavedConversation, ids: ReadonlySet<string>): SavedConversation => {
+    const { order, pads } = saved;
+    const widgets = saved.widgets
+        .filter(({ id }) => ids.has(id))
+        .map((widget) => (widget.replaced ? { ...widget, replaced: undefined } : widget));
+
+    return {
+        ...saved,
+        // The marks name the conversation's own share links.
+        shareMarks: undefined,
+        widgets,
+        textCards: (saved.textCards ?? []).filter(({ id }) => ids.has(id)),
+        canvas: null,
+        localIds: widgets.map(({ id }) => id),
+        owedRemovals: [],
+        pinnedIds: (saved.pinnedIds ?? []).filter((id) => ids.has(id)),
+        removedIds: [],
+        graceIds: [],
+        graceTurn: 0,
+        layout: pick(saved.layout, ids),
+        // The request's body is read with no check of its rows.
+        ...(order && {
+            order: Array.isArray(order)
+                ? order
+                      .map((row) =>
+                          row
+                              .map((cell) => cell.filter((id) => ids.has(id)))
+                              .filter((cell) => cell.length > 0),
+                      )
+                      .filter((row) => row.length > 0)
+                : undefined,
+        }),
+        ...(pads && { pads: pick(pads, ids) }),
+        titles: pick(saved.titles, ids),
+        notes: pick(saved.notes, ids),
+        views: pick(saved.views, ids),
+        ratios: pick(saved.ratios, ids),
+        pitches: pick(saved.pitches, ids),
+        shownRows: pick(saved.shownRows, ids),
+    };
+};
+
+/**
+ * The part of a conversation a share of `kind` exposes. A canvas share holds
+ * the cards its canvas shows (`savedCanvasWidgetsOf`) and a card share its one
+ * card, with nothing of a card the owner took off (`onlyCards`). A
+ * conversation share holds every card, since its transcript shows them. No
+ * kind carries the owner's `sessionId`: it is the harness conversation id, so
+ * a viewer who read it could send turns under the owner's conversation. A
+ * viewer's "Continue this session" forks with `sessionId: null` and replays
+ * the transcript.
  */
 export const pruneForShare = (
     saved: SavedConversation,
     kind: ShareKind,
     cardId?: string,
 ): SavedConversation => {
-    if (kind === 'conversation') {
-        return { ...savedFields(saved), sessionId: null, componentRefs: [] };
-    }
-
     const base: SavedConversation = {
         ...savedFields(saved),
         sessionId: null,
         componentRefs: [],
-        messages: [],
-        activity: [],
     };
 
-    if (kind === 'canvas') {
+    if (kind === 'conversation') {
         return base;
     }
 
-    const widget = saved.widgets.find((other) => other.id === cardId);
-    const textCard = (saved.textCards ?? []).find((other) => other.id === cardId);
+    const solo = { ...base, messages: [], activity: [] };
+
+    if (kind === 'canvas') {
+        return onlyCards(solo, new Set(savedCanvasWidgetsOf(saved).map(({ id }) => id)));
+    }
+
+    const card = onlyCards(solo, new Set(cardId ? [cardId] : []));
 
     return {
-        ...base,
-        widgets: widget ? [{ ...widget, turn: 1 }] : [],
-        textCards: textCard ? [textCard] : [],
-        // The one card shows by the legacy rule, as the pinned card of its
-        // only turn, since no manifest or inherited set names it.
-        canvas: null,
-        localIds: [],
-        owedRemovals: [],
-        pinnedIds: widget ? [widget.id] : [],
-        removedIds: [],
-        graceIds: [],
-        graceTurn: 0,
-        layout: cardId ? pick(saved.layout, cardId) : {},
-        ...(saved.order && {
-            order: cardId && saved.order.flat(2).includes(cardId) ? [[[cardId]]] : [],
-        }),
-        ...(saved.pads && { pads: cardId ? pick(saved.pads, cardId) : {} }),
-        titles: cardId ? pick(saved.titles, cardId) : {},
-        notes: cardId ? pick(saved.notes, cardId) : {},
-        views: cardId ? pick(saved.views, cardId) : {},
-        ratios: cardId ? pick(saved.ratios, cardId) : {},
-        pitches: cardId ? pick(saved.pitches, cardId) : {},
-        shownRows: cardId ? pick(saved.shownRows, cardId) : {},
+        ...card,
+        widgets: card.widgets.map((widget) => ({ ...widget, turn: 1 })),
         turnCount: 1,
     };
 };
