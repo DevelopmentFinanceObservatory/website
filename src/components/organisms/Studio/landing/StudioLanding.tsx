@@ -2,12 +2,11 @@
 
 import classNames from 'classnames';
 import Link from 'next/link';
-import { type RefObject, useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useState } from 'react';
 
 import DataAvailabilityPanel from './DataAvailabilityPanel';
 import { useDataAvailability } from '../hooks/useDataAvailability';
 import styles from './StudioLanding.module.scss';
-import { usePanelsHeight } from './usePanelsHeight';
 import PromptForm, { type PromptField } from '../prompt/PromptForm';
 
 import Icon from '@/components/atoms/Icon/Icon';
@@ -64,10 +63,6 @@ const StudioLanding = ({
     // The "What data is available?" drawer, whose two halves are read from
     // the site's routes when it opens.
     const data = useDataAvailability();
-    const tryPanelRef = useRef<HTMLDivElement>(null);
-    const historyPanelRef = useRef<HTMLDivElement>(null);
-    const panelsHeight = usePanelsHeight([tryPanelRef, historyPanelRef]);
-
     // The landing mounts on a fresh Studio and again on "New chat", so the
     // caret waits in the prompt either way and typing can start at once.
     useEffect(() => {
@@ -146,91 +141,80 @@ const StudioLanding = ({
                         </div>
                     )}
 
-                    {/* Both panels stay mounted in grid-rows accordions — the swap
-                animates height instead of snapping. The wrapper reserves the
-                taller panel's height so the centred stage never shifts. */}
-                    <div
-                        className={styles.panels}
-                        style={panelsHeight ? { minHeight: panelsHeight } : undefined}
-                    >
+                    {/* Both panels stay mounted in one grid cell, so the swap
+                        never moves the centred stage. */}
+                    <div className={styles.panels}>
                         <div
-                            className={classNames(
-                                styles.accordion,
-                                tab === 'try' && styles.accordionOpen,
-                            )}
+                            className={classNames(styles.panel, tab === 'try' && styles.panelOpen)}
                         >
-                            <div ref={tryPanelRef} className={styles.accordionInner}>
-                                <div
-                                    className={styles.suggestions}
-                                    data-reveal-group="trigger"
-                                    data-visual-noise
-                                >
-                                    {examples.map((suggestion, index) => (
-                                        <button
-                                            key={suggestion}
-                                            type="button"
-                                            className={styles.suggestion}
-                                            data-reveal
-                                            style={revealIndex(index)}
-                                            onClick={() => onBegin(suggestion, 'example')}
-                                        >
-                                            {suggestion}
-                                        </button>
-                                    ))}
-                                </div>
+                            <div
+                                className={styles.suggestions}
+                                data-reveal-group="trigger"
+                                data-visual-noise
+                            >
+                                {examples.map((suggestion, index) => (
+                                    <button
+                                        key={suggestion}
+                                        type="button"
+                                        className={styles.suggestion}
+                                        data-reveal
+                                        style={revealIndex(index)}
+                                        onClick={() => onBegin(suggestion, 'example')}
+                                    >
+                                        {suggestion}
+                                    </button>
+                                ))}
                             </div>
                         </div>
                         {history && (
                             <div
                                 className={classNames(
-                                    styles.accordion,
-                                    tab === 'history' && styles.accordionOpen,
+                                    styles.panel,
+                                    tab === 'history' && styles.panelOpen,
                                 )}
                             >
-                                <div ref={historyPanelRef} className={styles.accordionInner}>
-                                    {history.length === 0 ? (
-                                        <p className={styles.historyEmpty}>
-                                            No canvases yet — start your first one.
-                                        </p>
-                                    ) : (
-                                        <div className={styles.suggestions}>
-                                            {/* The three most recent; the rest live on /history. */}
-                                            {history.slice(0, 3).map((saved) => (
-                                                <button
-                                                    key={saved.id}
-                                                    type="button"
-                                                    className={classNames(
-                                                        styles.suggestion,
-                                                        openingId === saved.id &&
-                                                            styles.suggestionBusy,
-                                                    )}
-                                                    onClick={() => onOpenHistory(saved)}
-                                                >
-                                                    <span className={styles.historyTitle}>
-                                                        {saved.title}
-                                                    </span>
-                                                    <span className={styles.historyDate}>
-                                                        {new Date(
-                                                            saved.updatedAt,
-                                                        ).toLocaleDateString('en-GB', {
+                                {history.length === 0 ? (
+                                    <p className={styles.historyEmpty}>
+                                        No canvases yet — start your first one.
+                                    </p>
+                                ) : (
+                                    <div className={styles.suggestions}>
+                                        {/* The three most recent; the rest live on /history. */}
+                                        {history.slice(0, 3).map((saved) => (
+                                            <button
+                                                key={saved.id}
+                                                type="button"
+                                                className={classNames(
+                                                    styles.suggestion,
+                                                    openingId === saved.id && styles.suggestionBusy,
+                                                )}
+                                                onClick={() => onOpenHistory(saved)}
+                                            >
+                                                <span className={styles.historyTitle}>
+                                                    {saved.title}
+                                                </span>
+                                                <span className={styles.historyDate}>
+                                                    {new Date(saved.updatedAt).toLocaleDateString(
+                                                        'en-GB',
+                                                        {
                                                             day: 'numeric',
                                                             month: 'short',
-                                                        })}
-                                                    </span>
-                                                </button>
-                                            ))}
-                                            {history.length > 3 && (
-                                                <Link href="/history" className={styles.historyAll}>
-                                                    See all {history.length} in My History
-                                                    <Icon
-                                                        name="arrow"
-                                                        className={styles.historyAllIcon}
-                                                    />
-                                                </Link>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
+                                                        },
+                                                    )}
+                                                </span>
+                                            </button>
+                                        ))}
+                                        {history.length > 3 && (
+                                            <Link href="/history" className={styles.historyAll}>
+                                                See all {history.length} in My History
+                                                <Icon
+                                                    name="arrow"
+                                                    className={styles.historyAllIcon}
+                                                />
+                                            </Link>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         )}
                     </div>

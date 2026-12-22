@@ -92,29 +92,31 @@
     margin-bottom: rem(20);
 }
 
-// The two landing panels (Try one of these / My History) share this box; its
-// min-height is the taller panel's measured height (set inline), so the
-// vertically centred stage stays put while they swap.
+// The two landing panels (Try one of these / My History) share one grid cell,
+// so the box is always as tall as the taller one and the vertically centred
+// stage stays put while they cross-fade. The closed panel is hidden from the
+// eye, the pointer and the Tab key.
 .panels {
-    width: 100%;
-}
-
-// Grid-rows accordion (the house convention): height animates 0fr→1fr, the
-// inner wrapper owns min-height:0 + overflow clipping.
-.accordion {
     display: grid;
-    grid-template-rows: 0fr;
+    grid-template-columns: minmax(0, 1fr);
     width: 100%;
-    transition: grid-template-rows 0.4s $ease-custom;
 }
 
-.accordionOpen {
-    grid-template-rows: 1fr;
+.panel {
+    grid-area: 1 / 1;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+        opacity 0.25s $ease-out,
+        visibility 0s 0.25s;
 }
 
-.accordionInner {
-    min-height: 0;
-    overflow: hidden;
+.panelOpen {
+    pointer-events: auto;
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s;
 }
 
 .suggestions {
