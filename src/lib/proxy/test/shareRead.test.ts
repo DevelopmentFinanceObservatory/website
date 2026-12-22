@@ -10,7 +10,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { registerHooks } from 'node:module';
 import type { AddressInfo } from 'node:net';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 
 registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -54,24 +54,35 @@ const HISTORY = { id: 'Ab3dEf7h', served: [entry(2, 'cmp_gone'), entry(1, 'cmp_a
 let share: { status: number; body: unknown } = { status: 200, body: SHARE };
 let below: { status: number; body: unknown } = { status: 200, body: { slot: 'served' } };
 const asked: string[] = [];
+const callers: (string | string[] | undefined)[] = [];
+// Holds the share's own read back until it settles.
+let hold: Promise<void> | null = null;
 
-const upstream = createServer((req, res) => {
+const upstream = createServer(async (req, res) => {
     const own = req.url === '/api/presentation/shares/Ab3dEf7h';
     const { status, body } = own ? share : below;
 
     asked.push(`${req.method} ${req.url?.replace('/api/presentation/shares/Ab3dEf7h', '')}`);
+    callers.push(req.headers['x-dfo-caller']);
+    if (own) await hold;
     res.writeHead(status, {
         'content-type': 'application/json',
         'access-control-allow-origin': '*',
         ...(!own && { etag: '"stored"' }),
-    }).end(JSON.stringify(body));
+    }).end(typeof body === 'string' ? body : JSON.stringify(body));
 });
 
 test.beforeEach(() => {
     share = { status: 200, body: SHARE };
     below = { status: 200, body: { slot: 'served' } };
     asked.length = 0;
+    callers.length = 0;
+    hold = null;
+    // Past the time a share's open slots are kept.
+    mock.timers.tick(60_000);
 });
+
+mock.timers.enable({ apis: ['Date'] });
 
 upstream.listen(0, '127.0.0.1');
 await once(upstream, 'listening');
@@ -99,6 +110,7 @@ const call = (path: string[], method: 'GET' | 'HEAD' | 'DELETE' | 'OPTIONS' = 'G
     route[method === 'HEAD' ? 'GET' : method](
         new NextRequest(`https://site.test/api/v1/presentation/shares/${path.join('/')}`, {
             method,
+            headers: { 'x-forwarded-for': '203.0.113.7' },
         }),
         { params: Promise.resolve({ path }) },
     );
@@ -135,8 +147,8 @@ test('a slot whose card the canvas does not show answers as an empty one, and is
     }
 });
 
-test('a slot the canvas shows is relayed as sent, after one read of the share', async () => {
-    for (const path of ['slots/1', 'slots/1/data']) {
+test('a slot the canvas shows is relayed as sent, and the share is read once a minute', async () => {
+    const read = async (path: string) => {
         asked.length = 0;
 
         const res = await call(['Ab3dEf7h', ...path.split('/')]);
@@ -145,7 +157,77 @@ test('a slot the canvas shows is relayed as sent, after one read of the share', 
             [res.status, await res.json(), res.headers.get('etag')],
             [200, { slot: 'served' }, '"stored"'],
         );
-        assert.deepEqual(asked, ['GET ', `GET /${path}`]);
+
+        return asked;
+    };
+
+    assert.deepEqual(await read('slots/1'), ['GET ', 'GET /slots/1']);
+    // The two reads name one caller.
+    assert.ok(callers[0]);
+    assert.equal(callers[0], callers[1]);
+    assert.deepEqual(await read('slots/1/data'), ['GET /slots/1/data']);
+    mock.timers.tick(60_000);
+    assert.deepEqual(await read('slots/1'), ['GET ', 'GET /slots/1']);
+});
+
+test('reads of one share at one time are joined', async () => {
+    let release = () => {};
+
+    hold = new Promise((resolve) => {
+        release = resolve;
+    });
+
+    const calls = ['1', '1', '2'].map((slot) => call(['Ab3dEf7h', 'slots', slot]));
+
+    while (!asked.length) await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(asked, ['GET ']);
+    release();
+    assert.deepEqual(
+        (await Promise.all(calls)).map(({ status }) => status),
+        [200, 200, 404],
+    );
+    assert.equal(asked.filter((path) => path === 'GET ').length, 1);
+});
+
+test('a caller that joined a read refused for its rate reads for itself', async () => {
+    let release = () => {};
+
+    hold = new Promise((resolve) => {
+        release = resolve;
+    });
+    share = { status: 429, body: { code: 'rate_limited' } };
+
+    const calls = ['1', '1'].map((slot) => call(['Ab3dEf7h', 'slots', slot]));
+
+    while (!asked.length) await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(asked, ['GET ']);
+    release();
+    await Promise.all(calls);
+    assert.deepEqual(asked, ['GET ', 'GET ']);
+});
+
+test('a slot a replacement adds is served at once', async () => {
+    const [first] = SHARE.slots;
+
+    // The SDK's, of one card and then of two.
+    share = { status: 200, body: { ...SHARE, payload: null, slots: [first] } };
+    assert.equal((await call(['Ab3dEf7h', 'slots', '1'])).status, 200);
+    share = { status: 200, body: { ...SHARE, payload: null } };
+    assert.equal((await call(['Ab3dEf7h', 'slots', '2'])).status, 200);
+});
+
+test('a share the cut leaves whole keeps the bytes dfo-apis sent', async () => {
+    for (const [kind, payload] of [
+        ['conversation', '{"widgets":[{"id":"a","kind":"chart"}],"n":1.0,"big":9007199254740993}'],
+        ['search', '{"query":"aid","n":1.0}'],
+        ['canvas', 'null'],
+    ]) {
+        const body = `{"id": "Ab3dEf7h", "kind": "${kind}", "slots": [], "payload": ${payload}}`;
+
+        share = { status: 200, body };
+        assert.equal(await (await call(['Ab3dEf7h'])).text(), body, kind);
     }
 });
 
@@ -156,6 +238,7 @@ test('a share with no canvas of its own keeps every slot and its whole history',
         { payload: null },
     ]) {
         share = { status: 200, body: { ...SHARE, ...changes } };
+        mock.timers.tick(60_000);
         assert.equal((await call(['Ab3dEf7h', 'slots', '2'])).status, 200);
         below = { status: 200, body: HISTORY };
         assert.deepEqual(await (await call(['Ab3dEf7h', 'history'])).json(), HISTORY);
@@ -181,9 +264,10 @@ test("a history shows a removed card's slot as empty, and keeps what a replaceme
         ...HISTORY,
         served: [empty, HISTORY.served[1]],
     });
-    assert.deepEqual(asked, ['GET ', 'GET /history']);
+    assert.deepEqual(asked, ['GET /history', 'GET ']);
 
     // Slot 1's card still shows on the page, though a replacement emptied it.
+    mock.timers.tick(60_000);
     share.body = { ...SHARE, slots: SHARE.slots.map((slot) => ({ ...slot, card: null })) };
     assert.deepEqual((await (await call(['Ab3dEf7h', 'history'])).json()).served, [
         empty,
@@ -199,6 +283,7 @@ test('a failed read of the share answers in place of the slot and the history', 
         [200, { payload: SHARE.payload }, [502, 'transient_unavailable']],
     ] as const) {
         share = { status, body };
+        below = { status: 200, body: HISTORY };
 
         for (const path of [['slots', '1'], ['slots', '1', 'data'], ['history'], []]) {
             asked.length = 0;
@@ -206,7 +291,8 @@ test('a failed read of the share answers in place of the slot and the history', 
             const res = await call(['Ab3dEf7h', ...path]);
 
             assert.deepEqual([res.status, (await res.json()).code], expected, path.join('/'));
-            assert.deepEqual(asked, ['GET ']);
+            assert.equal(res.headers.get('x-ratelimit-remaining'), '59');
+            assert.deepEqual(asked, path[0] === 'history' ? ['GET /history', 'GET '] : ['GET ']);
         }
     }
 });

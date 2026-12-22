@@ -413,8 +413,9 @@ export const readShare = (backend: SharesBackend, id: string): Promise<ShareReco
     });
 
 /** A share. No share under this id is a 404 SharesError with dfo-apis'
- *  code. Every read of a stored share comes here, so each gets it as a viewer
- *  does (`shareForViewer`). */
+ *  code. Every page and route of the site's own reads a stored share here, as
+ *  a viewer receives it (`shareForViewer`). The public shares route relays its
+ *  own read and cuts it in src/lib/proxy/shareRead.ts. */
 export const readShareRecord = async (backend: SharesBackend, id: string): Promise<ShareRecord> => {
     const body = await json(await send(backend, sharePath(id)));
     const { kind, mode, title, slots, payload, created_at: createdAt, revision } = body;

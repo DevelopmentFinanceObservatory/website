@@ -182,7 +182,7 @@ const board: SavedConversation = {
     widgets: [
         keyNumber('cmp_old', 1),
         keyNumber('cmp_grace', 1),
-        keyNumber('cmp_new', 2, { replaced: ['cmp_gone'] }),
+        keyNumber('cmp_new', 2, { replaced: ['cmp_gone'], before: { Year: 'Taken off' } }),
         keyNumber('cmp_gone', 3),
     ],
     textCards: [
@@ -265,6 +265,8 @@ for (const [label, state, shown] of [
             // As a share made before the cut holds it, with the slots of the
             // first cards and one more for a card taken off.
             const slotOf: Record<string, number> = { cmp_new: 0, cmp_gone: 1 };
+            // A card share's page draws a slotted card only where it is first.
+            const drawn = shown.filter((id) => kind === 'canvas' || id !== 'cmp_new');
             const payload = {
                 ...board,
                 ...state,
@@ -285,17 +287,20 @@ for (const [label, state, shown] of [
             const text = JSON.stringify(viewed);
             const ids = savedCanvasWidgetsOf(viewed.payload).map(({ id }) => id);
 
-            assert.deepEqual(ids, shown);
+            assert.deepEqual(ids, drawn);
             assert.deepEqual(
-                ids,
                 savedCanvasWidgetsOf(share.payload).map(({ id }) => id),
+                shown,
             );
 
             for (const gone of [...REMOVED, 'Taken off', 'Other123']) {
                 assert.equal(text.includes(gone), false, gone);
             }
 
-            assert.deepEqual(viewed.slots, [slots[0], { slot: 2, card: null }]);
+            assert.deepEqual(viewed.slots, [
+                kind === 'canvas' ? slots[0] : { slot: 1, card: null },
+                { slot: 2, card: null },
+            ]);
             assert.deepEqual(
                 rowsFromOrder(ids, viewed.payload.order!, viewed.payload.layout),
                 rowsFromOrder(ids, share.payload.order!, share.payload.layout),
@@ -344,16 +349,71 @@ test('shareForViewer: a canvas whose every card was taken off leaves no slot to 
     assert.deepEqual(left, [{ slot: 1, card: null }]);
 });
 
-test('shareForViewer: a hidden card under the id of a shown one stays hidden', () => {
-    const { payload } = shareForViewer({
-        kind: 'canvas',
-        payload: { widgets: [keyNumber('c1', 1, { value: 'old' }), keyNumber('c1', 2)] },
-        slots: [],
+test('a hidden card under the id of a shown one is neither stored nor read', () => {
+    const doubled = {
+        ...saved,
+        widgets: [keyNumber('c1', 1, { value: 'old' }), keyNumber('c1', 2)],
+    };
+    const values = (of: unknown) =>
+        (of as SavedConversation).widgets.map((card) => card.kind === 'key_number' && card.value);
+
+    for (const kept of [
+        pruneForShare(doubled, 'canvas'),
+        pruneForShare(doubled, 'card', 'c1'),
+        shareForViewer({ kind: 'canvas', payload: doubled, slots: [] }).payload,
+    ]) {
+        assert.deepEqual(values(kept), ['value of c1']);
+    }
+});
+
+test('shareForViewer: a payload whose cards are all malformed gives none of them', () => {
+    for (const list of ['widgets', 'textCards']) {
+        const { payload } = shareForViewer({
+            kind: 'canvas',
+            payload: {
+                [list]: [{ kind: 'chart', title: 'Taken off' }],
+                titles: { gone: 'Taken off' },
+                removedIds: ['gone'],
+            },
+            slots: [],
+        });
+
+        assert.doesNotMatch(JSON.stringify(payload), /gone|Taken off/, list);
+    }
+});
+
+test('shareForViewer: a card share of several cards gives the ones its page draws', () => {
+    const three = [1, 2, 3].map((slot) => ({
+        slot,
+        card: slot === 1 ? null : { component_id: `cmp_${slot}`, revision: 1 },
+    }));
+    const filled = ({ slots: left }: { slots: readonly { slot: number; card: unknown }[] }) =>
+        left.filter(({ card }) => card !== null).map(({ slot }) => slot);
+
+    // The SDK's, whose page draws the first filled slot.
+    assert.deepEqual(filled(shareForViewer({ kind: 'card', payload: null, slots: three })), [2]);
+    assert.deepEqual(
+        filled(shareForViewer({ kind: 'canvas', payload: null, slots: three })),
+        [2, 3],
+    );
+
+    const share = shareForViewer({
+        kind: 'card',
+        payload: {
+            widgets: [
+                { ...keyNumber('c2', 1), slot: 1 },
+                { ...keyNumber('c3', 1), slot: 2 },
+                // Stored with its values, so the page draws it as it is.
+                keyNumber('kept', 1),
+            ],
+        },
+        slots: three,
     });
 
+    assert.deepEqual(filled(share), [2]);
     assert.deepEqual(
-        (payload as unknown as SavedConversation).widgets.map(({ turn }) => turn),
-        [2],
+        (share.payload as unknown as SavedConversation).widgets.map(({ id }) => id),
+        ['c2', 'kept'],
     );
 });
 

@@ -205,9 +205,10 @@ export const shownPageCards = (record: ShareRecord): PageCard[] => {
 /** The cards a share's page draws from its slots, in page order: a card
  *  share's one card (`shownPageCards`), so its later slots are drawn and
  *  served nowhere, and every card a conversation or canvas share holds for a
- *  slot, a share slotted under an older rule included. The share page, the
- *  embed and every route that serves a slot read a share's slots through
- *  these cards alone (`readRecordView`, `cachedSlotCheck`). */
+ *  slot. A canvas read from dfo-apis holds only the cards it shows
+ *  (`shareForViewer`). The share page, the embed and every route of the site's
+ *  own that serves a slot read a share's slots through these cards alone
+ *  (`readRecordView`, `cachedSlotCheck`). */
 export const pageCards = (record: ShareRecord): PageCard[] =>
     record.kind === 'card' ? shownPageCards(record) : heldPageCards(record);
 

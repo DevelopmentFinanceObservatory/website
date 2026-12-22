@@ -7,8 +7,6 @@ import { shareReadChecks } from '@/lib/proxy/shareRead';
 import { forwardablePath } from '@/lib/proxy/surfaces';
 import { searchApiBase } from '@/lib/searchApi';
 
-const UNREACHABLE = 'The Presentation API is unreachable.';
-
 // The Presentation API's shares (create, replace, delete, read, a slot's
 // data at /{id}/slots/{n}/data, and /{id}/history), mirrored 1:1 under the
 // site's domain (see src/lib/proxy/forward). The write token, the slot data's
@@ -27,8 +25,8 @@ const proxy = (req: NextRequest, { params }: { params: Promise<{ path?: string[]
             surface: 'api',
             target: `${searchApiBase()}/api/presentation/shares${rest}${req.nextUrl.search}`,
             pass: PRESENTATION_HEADERS,
-            unreachable: UNREACHABLE,
-            ...shareReadChecks(req, path, UNREACHABLE),
+            unreachable: 'The Presentation API is unreachable.',
+            ...shareReadChecks(req.method, path),
         });
     });
 
