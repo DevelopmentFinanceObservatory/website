@@ -8,6 +8,7 @@ import {
     entityOptions,
     fetchDatasetOptions,
     fetchDefinitionMembers,
+    fetchSnapshotObservations,
     fetchVersionLink,
     flattenSpec,
     mergeLateWarnings,
@@ -1115,6 +1116,17 @@ for (const [status, code, kind] of [
         });
     });
 }
+
+test('fetchSnapshotObservations tells a withdrawn version from one it cannot read', async (t) => {
+    for (const [status, code, read] of [
+        [410, 'snapshot_revoked', 'withdrawn'],
+        [410, 'artifact_expired', null],
+    ] as const) {
+        t.mock.method(globalThis, 'fetch', async () => jsonResponse(status, { code }));
+
+        assert.equal(await fetchSnapshotObservations('spec_a1', 'cv_b2'), read);
+    }
+});
 
 for (const [name, answers, outcome, attempts, warnings] of [
     ['a 200 pins on the first attempt', [200], 'pinned', 1, 0],

@@ -902,7 +902,9 @@ const DataSearch = ({
         const { specId, contentVersion } = version.link;
 
         setStoredView({ version });
-        void fetchSnapshotObservations(specId, contentVersion).then((observations) => {
+        void fetchSnapshotObservations(specId, contentVersion).then((read) => {
+            const observations = read === 'withdrawn' ? null : read;
+
             if (!observations) {
                 console.warn('Stored version rows could not be loaded', { specId, contentVersion });
             }

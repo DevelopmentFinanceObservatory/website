@@ -380,7 +380,13 @@ test('a replay with a different part count leaves every part unreadable', () => 
 
     assert.equal(frozenRefSpecId(bindings, 0, 'spec_a'), null);
     assert.equal(frozenRefSpecId(bindings, 2, 'spec_c'), null);
-    assert.deepEqual([...unreadableSpecIds(bindings, new Set())], ['spec_a', 'spec_c']);
+    assert.deepEqual(
+        [...unreadableSpecIds(bindings, new Map())],
+        [
+            ['spec_a', 'failed'],
+            ['spec_c', 'failed'],
+        ],
+    );
 });
 
 test('an unreadable ref names the spec_id its part shows', () => {
@@ -388,8 +394,14 @@ test('an unreadable ref names the spec_id its part shows', () => {
         parts: [part('spec_a2'), part('spec_b2')],
     });
 
-    assert.deepEqual([...unreadableSpecIds(bindings, new Set(['spec_b']))], ['spec_b2']);
-    assert.deepEqual([...unreadableSpecIds([], new Set(['spec_b']))], ['spec_b']);
+    assert.deepEqual(
+        [...unreadableSpecIds(bindings, new Map([['spec_b', 'withdrawn']]))],
+        [['spec_b2', 'withdrawn']],
+    );
+    assert.deepEqual(
+        [...unreadableSpecIds([], new Map([['spec_b', 'failed']]))],
+        [['spec_b', 'failed']],
+    );
 });
 
 const manifest = (listed: typeof artifacts) => ({

@@ -166,6 +166,7 @@ import {
     bindSnapshotParts,
     frozenRefSpecId,
     unreadableSpecIds,
+    type UnreadableReason,
     type SnapshotBinding,
 } from '@/lib/search/frozenObservations';
 import {
@@ -352,9 +353,11 @@ export const useSearchRun = () => {
     // must not look like the omission copy before the frozen bytes land.
     // Cleared by a fresh run/reset like the maps above.
     const [pendingSnapshotSpecs, setPendingSnapshotSpecs] = useState<Set<string>>(new Set());
-    // The share ref spec_ids whose snapshot read failed: those parts show
+    // The share ref spec_ids whose snapshot read failed, and why: those parts show
     // live observations, and the page names them. Cleared like the maps above.
-    const [unreadableRefs, setUnreadableRefs] = useState<ReadonlySet<string>>(new Set());
+    const [unreadableRefs, setUnreadableRefs] = useState<ReadonlyMap<string, UnreadableReason>>(
+        new Map(),
+    );
     const unreadableSnapshots = useMemo(
         () => unreadableSpecIds(snapshotBindings, unreadableRefs),
         [snapshotBindings, unreadableRefs],
@@ -841,7 +844,7 @@ export const useSearchRun = () => {
             setFrozenObsBySpec({});
             setSnapshotBindings([]);
             setPendingSnapshotSpecs(new Set());
-            setUnreadableRefs(new Set());
+            setUnreadableRefs(new Map());
 
             runBaseStream(op, controller, input, tracker, onResponse, studioRouting);
 
@@ -898,7 +901,7 @@ export const useSearchRun = () => {
         setFrozenObsBySpec({});
         setSnapshotBindings([]);
         setPendingSnapshotSpecs(new Set());
-        setUnreadableRefs(new Set());
+        setUnreadableRefs(new Map());
     }, []);
 
     /** The starting point with no search call: a settled catalogue answer
@@ -1375,7 +1378,7 @@ export const useSearchRun = () => {
                 // A ref shared without a content_version has no frozen rows,
                 // so it shows live data and the page names it as such.
                 if (!ref.contentVersion) {
-                    setUnreadableRefs((prev) => new Set(prev).add(ref.specId));
+                    setUnreadableRefs((prev) => new Map(prev).set(ref.specId, 'failed'));
                     continue;
                 }
 
@@ -1390,12 +1393,14 @@ export const useSearchRun = () => {
 
                 void fetchSnapshotObservations(ref.specId, ref.contentVersion)
                     .then((obs) => {
-                        if (obs && runOp.current === op) {
+                        if (obs && obs !== 'withdrawn' && runOp.current === op) {
                             setFrozenObsBySpec((prev) => ({ ...prev, [ref.specId]: obs }));
                         }
 
-                        if (!obs && runOp.current === op) {
-                            setUnreadableRefs((prev) => new Set(prev).add(ref.specId));
+                        if ((!obs || obs === 'withdrawn') && runOp.current === op) {
+                            setUnreadableRefs((prev) =>
+                                new Map(prev).set(ref.specId, obs ?? 'failed'),
+                            );
                         }
 
                         if (runOp.current === op) {
@@ -1408,7 +1413,7 @@ export const useSearchRun = () => {
                     })
                     .catch(() => {
                         if (runOp.current === op) {
-                            setUnreadableRefs((prev) => new Set(prev).add(ref.specId));
+                            setUnreadableRefs((prev) => new Map(prev).set(ref.specId, 'failed'));
                             setPendingSnapshotSpecs((prev) => {
                                 const next = new Set(prev);
                                 next.delete(ref.specId);

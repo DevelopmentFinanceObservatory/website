@@ -1508,19 +1508,23 @@ export const KEEP_FAILED_NOTE =
 /**
  * A snapshot share's frozen observations, as dfo-apis serves them from the
  * pinned snapshot: `GET /api/datasets/{spec_id}/{content_version}/observations`
- * through the same-origin Datasets proxy. Null on any failure (a 404, or a 410
- * `artifact_expired` / `snapshot_revoked`).
+ * through the same-origin Datasets proxy. 'withdrawn' when the refusal says the
+ * version's data was withdrawn, and null on any other failure.
  */
 export async function fetchSnapshotObservations(
     specId: string,
     contentVersion: string,
-): Promise<SpecObservations | null> {
+): Promise<SpecObservations | 'withdrawn' | null> {
     try {
         const res = await datasetsFetch(
             `/api/datasets/${encodeURIComponent(specId)}/${encodeURIComponent(contentVersion)}/observations`,
         );
 
-        return res.ok ? ((await res.json()) as SpecObservations) : null;
+        const body: unknown = await res.json();
+
+        if (res.ok) return body as SpecObservations;
+
+        return isWithdrawnRefusal(body) ? 'withdrawn' : null;
     } catch {
         return null;
     }

@@ -8,6 +8,7 @@ import {
     progressSuffix,
     resolvedPartCount,
     snapshotLiveNote,
+    type SnapshotLiveNote,
     tableCaptionNotes,
     TOTALS_NOTE,
     unSystemFailedReads,
@@ -21,6 +22,7 @@ import {
     odaToCongoNoData,
     odaToCongoRestatement,
 } from './fixtures/ambiguous-congo.ts';
+import type { UnreadableReason } from '../frozenObservations.ts';
 import type { MeasureMenuSpec } from '../measureMenu.ts';
 import type { Spec, Warning } from '../types.ts';
 import { type DeepPartial, partialSpec } from './fixtures/partial.ts';
@@ -472,28 +474,45 @@ const snapshotDatasets = [
 ];
 
 for (const [unreadable, expected] of [
-    [[], null],
+    [{}, null],
     [
-        ['spec_gdp'],
+        { spec_gdp: 'failed' },
         { text: 'GDP shows live data because its snapshot could not be loaded.', allLive: false },
     ],
     [
-        ['spec_oda', 'spec_pop'],
+        { spec_oda: 'failed', spec_pop: 'failed' },
         {
             text: 'ODA and Population show live data because their snapshots could not be loaded.',
             allLive: false,
         },
     ],
     [
-        ['spec_oda', 'spec_gdp', 'spec_pop'],
+        { spec_oda: 'failed', spec_gdp: 'failed', spec_pop: 'failed' },
         {
             text: 'The frozen snapshot could not be loaded. These figures are live data.',
             allLive: true,
         },
     ],
-] as const) {
-    test(`snapshotLiveNote names the live datasets when [${unreadable.join(', ')}] failed`, () => {
-        assert.deepEqual(snapshotLiveNote(snapshotDatasets, new Set(unreadable)), expected);
+    [
+        { spec_oda: 'withdrawn', spec_gdp: 'withdrawn', spec_pop: 'withdrawn' },
+        {
+            text: 'The data saved in this link was withdrawn. These figures are live data.',
+            allLive: true,
+        },
+    ],
+    [
+        { spec_oda: 'withdrawn', spec_pop: 'failed' },
+        {
+            text: 'ODA shows live data because the data saved in this link was withdrawn. Population shows live data because its snapshot could not be loaded.',
+            allLive: false,
+        },
+    ],
+] as [Record<string, UnreadableReason>, SnapshotLiveNote | null][]) {
+    test(`snapshotLiveNote names the live datasets when ${JSON.stringify(unreadable)} did not read`, () => {
+        assert.deepEqual(
+            snapshotLiveNote(snapshotDatasets, new Map(Object.entries(unreadable))),
+            expected,
+        );
     });
 }
 
