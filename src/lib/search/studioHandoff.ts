@@ -21,6 +21,7 @@ import type { SearchSource } from './searchEvents.ts';
 import { type HydratedPart, knownPart, type Operation } from './types.ts';
 import type { Part } from './v2/types.ts';
 import { statVarsUnreadable } from './view.ts';
+import { isWithdrawn, isWithdrawnPart } from './withdrawn.ts';
 
 /** Whether the answer on screen may differ from the query's own reading: a
  *  part was edited, or the answer was opened from a share link, which stores
@@ -54,7 +55,8 @@ export function handoffQuestion({
  * Search API returned it, and the part's operations. A folded part shares
  * its representative's spec, so the two make one seed carrying the operations
  * of both. A spec with no definition, or one the site could not read,
- * would make Studio refuse the whole turn, so it is left out.
+ * would make Studio refuse the whole turn, so it is left out, as is a part
+ * whose data was withdrawn.
  */
 export function handoffSeeds(parts: HydratedPart[]): SpecSeed[] {
     const seeds = new Map<string, SpecSeed>();
@@ -62,7 +64,7 @@ export function handoffSeeds(parts: HydratedPart[]): SpecSeed[] {
     for (const hydrated of parts) {
         const part = knownPart(hydrated.part);
 
-        if (part?.status !== 'definite') {
+        if (part?.status !== 'definite' || isWithdrawnPart(hydrated)) {
             continue;
         }
 
@@ -124,13 +126,13 @@ const MAX_PERIOD = 2200;
  * the harness's `Seed` takes. Two parts reading one dataset make one seed
  * with no step twice. A step whose verb, phrase, axis or period Studio's
  * wire does not take is left out, since the harness refuses the whole turn
- * over one.
+ * over one. A part whose data was withdrawn makes no seed.
  */
 export function handoffSeedsV2(parts: Part[]): DatasetSeed[] {
     const seeds = new Map<string, DatasetSeed>();
 
     for (const part of parts) {
-        if (part.status !== 'definite') {
+        if (part.status !== 'definite' || isWithdrawn(part)) {
             continue;
         }
 

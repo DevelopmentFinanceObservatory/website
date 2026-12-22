@@ -118,6 +118,13 @@ import {
     type VersionRetention,
 } from '@/lib/search/versionLink';
 import { observationsPendingText } from '@/lib/search/view';
+import {
+    isWithdrawn,
+    isWithdrawnPart,
+    previewPart,
+    servedParts,
+    WITHDRAWN_TEXT,
+} from '@/lib/search/withdrawn';
 import { handoffPromptSource } from '@/lib/studio/examples';
 import {
     addGuestPrompts,
@@ -1226,11 +1233,13 @@ const DataSearch = ({
         ? null
         : linkRefusal.result.kind === 'unreplayable'
           ? "This dataset can't be opened on the site."
-          : linkRefusal.result.kind === 'failed'
-            ? 'This dataset could not be loaded.'
-            : refusalVersion
-              ? 'This version of the dataset is no longer available.'
-              : 'This dataset is not available.';
+          : linkRefusal.result.kind === 'withdrawn'
+            ? WITHDRAWN_TEXT
+            : linkRefusal.result.kind === 'failed'
+              ? 'This dataset could not be loaded.'
+              : refusalVersion
+                ? 'This version of the dataset is no longer available.'
+                : 'This dataset is not available.';
     const tiles = catalogueTiles(catalogue, 'publishers');
 
     // The one preview table's rows: every definite part, in part order, spec
@@ -1249,23 +1258,35 @@ const DataSearch = ({
 
         return true;
     });
+    // The ones whose data was not withdrawn: only these have a panel, a share,
+    // a download and a Studio hand-off.
+    const shownParts = servedParts(definiteParts);
+    // The ones with rows in the preview: a snapshot's captured rows show there
+    // though its latest data was withdrawn.
+    const previewedParts = definiteParts.filter((part) => !isWithdrawn(previewPart(part)));
+    const allWithdrawn = parts.length > 0 && parts.every(isWithdrawnPart);
+    const studioCard = studioOffered && !allWithdrawn;
     // True while any definite part's observations are still streaming in
     // (the base run still loading, or an edit post in flight). The preview
     // table shows its pending line instead of the omission copy while that
     // window is open.
-    const observationsPending = definiteParts.some((part) => part.observationsPending);
+    const observationsPending = previewedParts.some((part) => part.observationsPending);
     const liveNote = snapshotLiveNote(
-        definiteParts.map((part) => ({
+        previewedParts.map((part) => ({
             specId: part.hydratedSpec.spec_id,
             name: part.variableText ?? part.hydratedSpec.shape?.label ?? '—',
         })),
         unreadableSnapshots,
     );
 
-    // Share: a link for the definite parts on screen (every one, in part
-    // order — a folded part keeps its own position). No numbers leave the
-    // page; the server stores the datasets they resolved to.
-    const sharedParts = parts.filter(hasDefiniteSpec);
+    // The side panel describes an answer of one dataset.
+    const panelPart = definiteParts.length === 1 ? (shownParts[0] ?? null) : null;
+
+    // Share: a link for the served parts on screen (every one, in part
+    // order — a folded part keeps its own position; a withdrawn part is left
+    // out). No numbers leave the page; the server stores the datasets they
+    // resolved to.
+    const sharedParts = servedParts(parts);
     const sharedDatasets = sharedParts.map((part) => ({
         partIndex: part.index,
         specId: part.hydratedSpec.spec_id,
@@ -1447,6 +1468,8 @@ const DataSearch = ({
                             {/* Only while the view is still the link's own: an
                                 edit turns it into live data. */}
                             {openedShare?.mode === 'snapshot' &&
+                                // Every dataset withdrawn: no figures to date.
+                                (previewedParts.length > 0 || definiteParts.length === 0) &&
                                 edits.length === 0 &&
                                 (liveNote?.allLive ? (
                                     <p className={styles.shareNote} role="status">
@@ -1485,8 +1508,10 @@ const DataSearch = ({
                             {/* A single dataset shares from its side panel;
                                 several get the same box in a dialog, and a
                                 result with none (no data, unresolved) can
-                                still pass its question around. */}
-                            {definiteParts.length !== 1 && (
+                                still pass its question around, unless its
+                                data was withdrawn. */}
+                            {(definiteParts.length === 0 ||
+                                (definiteParts.length > 1 && sharedParts.length > 0)) && (
                                 <Button
                                     variant="outline"
                                     onClick={
@@ -1555,7 +1580,7 @@ const DataSearch = ({
                         <div
                             className={classNames(
                                 styles.hero,
-                                (!response || definiteParts.length !== 1) && styles.heroBare,
+                                (!response || !panelPart) && styles.heroBare,
                             )}
                         >
                             <div className={styles.heroMain}>
@@ -1570,7 +1595,7 @@ const DataSearch = ({
                                 {/* Only where there is something to tap:
                                     a resolved part is what puts the
                                     editable tokens in the heading. */}
-                                {definiteParts.length > 0 && <SearchHint />}
+                                {shownParts.length > 0 && <SearchHint />}
 
                                 <SearchSentenceHeading
                                     response={response}
@@ -1622,7 +1647,7 @@ const DataSearch = ({
                                     />
                                 ) : (
                                     stayedRoute &&
-                                    studioOffered && (
+                                    studioCard && (
                                         <StudioOffer
                                             onStudio={studioClick}
                                             inPlace
@@ -1662,14 +1687,14 @@ const DataSearch = ({
                                     />
                                 )}
 
-                                {studioOffered && !stayedRoute && (
+                                {studioCard && !stayedRoute && (
                                     <StudioOffer onStudio={studioClick} />
                                 )}
                             </div>
-                            {response && definiteParts.length === 1 && (
+                            {response && panelPart && (
                                 <SearchPanel
-                                    spec={definiteParts[0].hydratedSpec}
-                                    note={downloadNote(definiteParts[0].part?.warnings)}
+                                    spec={panelPart.hydratedSpec}
+                                    note={downloadNote(panelPart.part?.warnings)}
                                     versions={versions}
                                     createShare={createShare}
                                     onStudio={
@@ -1677,7 +1702,7 @@ const DataSearch = ({
                                     }
                                     onDownloadStart={() => {
                                         const sendAction = startAction();
-                                        const partIndex = definiteParts[0].index;
+                                        const partIndex = panelPart.index;
 
                                         return (downloaded) =>
                                             sendAction({
@@ -1730,12 +1755,7 @@ const DataSearch = ({
 
                             {definiteParts.length > 0 && (
                                 <SearchTable
-                                    parts={definiteParts.map((part) => ({
-                                        index: part.index,
-                                        variableText: part.variableText,
-                                        spec: part.hydratedSpec,
-                                        warnings: part.part?.warnings,
-                                    }))}
+                                    parts={definiteParts.map(previewPart)}
                                     observationsPending={observationsPending}
                                 />
                             )}

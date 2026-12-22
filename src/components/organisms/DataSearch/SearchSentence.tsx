@@ -40,6 +40,7 @@ import Button from '@/components/atoms/Button/Button';
 import { capitalise } from '@/lib/capitalise';
 import {
     answerDepartures,
+    departureParts,
     assumptionClauses,
     isClosestMatch,
     refsStatedBesides,
@@ -67,7 +68,6 @@ import {
     type HydratedPart,
     type IdentityFacetAxis,
     type IdentityFacetBinding,
-    isKnownPart,
     knownPart,
     type MeasureAxisValue,
     type NoDataOption,
@@ -119,6 +119,7 @@ import {
 } from '@/lib/search/refineMenu';
 import { singleStatVarSpec, tokenAbout } from '@/lib/search/tokenAbout';
 import { sharedOffer, unitConversion } from '@/lib/search/unitPicker';
+import { isWithdrawnPart, servedParts } from '@/lib/search/withdrawn';
 import {
     ambiguousEntityMenuTitle,
     ambiguousWordingGroup,
@@ -183,20 +184,14 @@ const menuRowValues = (
     );
 };
 
-// The definite parts Refine reads.
+// The parts Refine reads (servedParts).
 const refineParts = (parts: HydratedPart[]): RefinePart[] =>
-    parts.flatMap((part) =>
-        part.part?.status === 'definite' && part.hydratedSpec
-            ? [
-                  {
-                      index: part.index,
-                      variableText: part.variableText,
-                      spec: part.hydratedSpec,
-                      sourceRows: partSourceRows(part.part),
-                  },
-              ]
-            : [],
-    );
+    servedParts(parts).map((part) => ({
+        index: part.index,
+        variableText: part.variableText,
+        spec: part.hydratedSpec,
+        sourceRows: partSourceRows(part.part),
+    }));
 
 /** The answer's sentence plan as the heading draws it, a candidates part's
  *  summary folded to one phrase (foldReadings). A token menu's plan index
@@ -930,7 +925,7 @@ export const SearchSentenceHeading = ({
         );
     };
 
-    const definiteParts = parts.filter(hasDefiniteSpec);
+    const definiteParts = servedParts(parts);
 
     // A hoisted qualifier's own current value/options come from a
     // representative definite part — by hoisting's own definition every
@@ -1690,8 +1685,9 @@ export const SearchSentenceHeading = ({
             // Every part's rows, a group per part: a pick re-asks that part. Where a part lists
             // a `sources` list, its rows replace the shared menu built from the provenance
             // facet options, which fill the sentence's source slot.
-            const sourceGroups = sourceRowGroups(parts, partCount);
-            const sharedSources = parts.some((part) => listsSources(part.part));
+            const listed = parts.filter((part) => !isWithdrawnPart(part));
+            const sourceGroups = sourceRowGroups(listed, partCount);
+            const sharedSources = listed.some((part) => listsSources(part.part));
             const sourceOptions = sharedSources ? [] : sourceSlotOptions(representative);
 
             if (
@@ -1944,7 +1940,8 @@ export const SearchSentenceHeading = ({
                 return null;
             }
 
-            if (!editable) {
+            // With every definite part withdrawn, no menu is left to draw.
+            if (!editable || (definiteParts.length === 0 && parts.some(isWithdrawnPart))) {
                 return <span key={index}>{token.text}</span>;
             }
 
@@ -2080,7 +2077,9 @@ export const SearchSentenceHeading = ({
             return null;
         }
 
-        if (!hydratedPart.hydratedSpec || !editable) {
+        // A withdrawn part's sentence is plain text: its menus state counts,
+        // which the API leaves out of the text itself.
+        if (!hydratedPart.hydratedSpec || !editable || isWithdrawnPart(hydratedPart)) {
             return <span key={index}>{token.text}</span>;
         }
 
@@ -2239,14 +2238,7 @@ export const SearchSentenceHeading = ({
     // the page offers Studio once, since it hands over the whole question.
     const offered = new Set<string>();
     const departureItems: DepartureItem[] = answerDepartures(
-        answerParts.map(({ part, variableText }) => ({
-            status: part?.status ?? 'unsupported',
-            variable_text: variableText,
-            departures: part?.departures ?? [],
-            no_data:
-                part && isKnownPart(part) && part.status === 'no_data' ? part.no_data : undefined,
-            restatement: part?.restatement,
-        })),
+        departureParts(answerParts),
         rawPlan,
     ).map(({ key, prefix, departure, action }) => {
         const resolved = action ? runAction(action, departure.asked) : null;
@@ -2598,7 +2590,8 @@ export const SearchSentenceBody = ({
     const [whyOpen, setWhyOpen] = useState(false);
     const aboutId = useId();
 
-    const definiteParts = parts.filter(hasDefiniteSpec);
+    const definiteParts = servedParts(parts);
+    const several = parts.filter(hasDefiniteSpec).length > 1;
 
     const editNotes = [
         ...new Set(
@@ -2643,7 +2636,7 @@ export const SearchSentenceBody = ({
                 <RefineMenu
                     items={refine}
                     pending={optionsPending}
-                    several={definiteParts.length > 1}
+                    several={several}
                     open={refineOpen}
                     onOpenChange={onRefineOpenChange}
                     onEditSlot={onEditSlot}
@@ -2679,6 +2672,7 @@ export const SearchSentenceBody = ({
                     <div className={styles.accordionInner}>
                         <WhyPanel
                             parts={aboutParts}
+                            several={several}
                             open={whyOpen}
                             optionsBySpec={optionsBySpec}
                             changeAction={changeAction}

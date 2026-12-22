@@ -93,3 +93,24 @@ test('a snapshot part states no headline while its pinned rows are pending', () 
     assert.equal(hydrated.observations, noObservations);
     assert.equal(hydrated.headline, null);
 });
+
+test('a withdrawn answer keeps no headline and stays withdrawn under a snapshot', () => {
+    const withdrawn = {
+        ...noObservations,
+        omitted: { reason: 'observations_withdrawn', message: 'withdrawn' },
+    };
+    const streamed = withStreamedObservations({}, {
+        ...event(headlineOf(2024, 155, 61)),
+        observations: withdrawn,
+    } as any);
+    const captured = { series: [{ points: [] }], total_obs: 155, truncated: false } as any;
+
+    for (const hydrated of [
+        hydrate(streamed),
+        hydrate(streamed, true),
+        hydrate(streamed, true, captured),
+    ]) {
+        assert.equal(hydrated.observations, withdrawn);
+        assert.equal(hydrated.headline, null);
+    }
+});

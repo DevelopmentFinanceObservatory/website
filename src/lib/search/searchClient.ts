@@ -1345,8 +1345,10 @@ export async function fetchSearchShare(
 export type VersionLinkResult =
     | VersionLinkOutcome
     // The Datasets API knows no such version or spec, or the version has
-    // expired or been revoked (404 / 410).
+    // expired (404 / 410).
     | { kind: 'gone' }
+    // The version's data was withdrawn (410 `snapshot_revoked`).
+    | { kind: 'withdrawn' }
     | { kind: 'failed' };
 
 /** Reads a version link's definition from the Datasets API, as the share it
@@ -1364,7 +1366,9 @@ export async function fetchVersionLink(
         const res = await datasetsFetch(url, { signal });
 
         if (res.status === 404 || res.status === 410) {
-            return { kind: 'gone' };
+            const body = asRecord(await res.json().catch(() => null));
+
+            return { kind: body?.['code'] === 'snapshot_revoked' ? 'withdrawn' : 'gone' };
         }
 
         const outcome = res.ok

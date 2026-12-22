@@ -248,20 +248,22 @@ const AboutPartSection = ({
     );
 };
 
-/** The "About this answer" panel: one section per definite part, each with
+/** The "About this answer" panel: one section per part of `parts`, each with
  *  the answer line, the facts (a fact the search filled in says why and
  *  offers Change), what to keep in mind, what the total holds, the sources
- *  with their publisher and licence, and one citation. A lone part carries
- *  no title. `open` is whether the panel shows, which starts the members
- *  reads. `changeAction` opens the menu that edits a fact; without it no
- *  Change shows. */
+ *  with their publisher and licence, and one citation. Each section
+ *  carries its part's title when the answer has `several`. `open` is whether
+ *  the panel shows, which starts the members reads. `changeAction` opens the
+ *  menu that edits a fact; without it no Change shows. */
 const WhyPanel = ({
     parts,
+    several,
     open,
     optionsBySpec,
     changeAction,
 }: {
     parts: AboutPart[];
+    several: boolean;
     open: boolean;
     optionsBySpec: Record<string, Record<string, SlotOptionsEntry>>;
     changeAction?: ChangeAction;
@@ -271,7 +273,7 @@ const WhyPanel = ({
             <AboutPartSection
                 key={part.index}
                 part={part}
-                label={parts.length > 1 ? (part.variableText ?? `Part ${at + 1}`) : null}
+                label={several ? (part.variableText ?? `Part ${at + 1}`) : null}
                 open={open}
                 optionsBySpec={optionsBySpec}
                 changeAction={changeAction}

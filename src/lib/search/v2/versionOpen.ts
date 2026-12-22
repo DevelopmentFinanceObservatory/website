@@ -34,6 +34,7 @@ import {
     type RequestVersionOptions,
     type VersionPathError,
 } from '../versionRequest.ts';
+import { isWithdrawn } from '../withdrawn.ts';
 
 import { DatasetsRequestError } from './datasets.ts';
 import type { PreviewRows, ShownPart } from './run.ts';
@@ -174,13 +175,14 @@ export type OpenedFacts = {
     next?: NextRequest[];
 };
 
-/** A dataset a link opened: the facts of the version read, and, when the
- *  link's version is not kept, that the page shows the latest instead. */
+/** A dataset a link opened: the facts of the version read, and, when that is
+ *  not the link's own, which it is: the `latest` where the link's is not kept,
+ *  or the `successor` that replaced it. */
 export type OpenedVersion = {
     target: VersionTarget;
     dataset: string;
     facts: OpenedFacts;
-    latestInstead: boolean;
+    instead: 'latest' | 'successor' | null;
 };
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -192,6 +194,23 @@ export type OpenVersionOptions = {
 } & Pick<RequestVersionOptions, 'sleep' | 'now' | 'deadlineMs'>;
 
 const DATASET_HREF = /^\/v2\/datasets\/([^/?#]+)(?:[/?#]|$)/;
+
+const VERSION_HREF = /^\/v2\/datasets\/([^/?#]+)\/versions\/([^/?#]+)$/;
+
+/** The version a `version_replaced` problem's `next` names, its successor. */
+const nextVersion = (
+    problem: Pick<Problem, 'next'> | null,
+): Pick<VersionTarget, 'dataset' | 'version'> | null => {
+    for (const request of problem?.next ?? []) {
+        const [, dataset, version] = VERSION_HREF.exec(request.href) ?? [];
+
+        if (dataset && version) {
+            return { dataset: decodeURIComponent(dataset), version: decodeURIComponent(version) };
+        }
+    }
+
+    return null;
+};
 
 /** The dataset a 404's `next` names, the identity version 2 dataset of an
  *  old version the id map holds no kept version for. */
@@ -227,7 +246,10 @@ export const openVersion = async (
     target: VersionTarget,
     { base = SEARCH_BASE, signal, fetchImpl = globalFetch, ...wait }: OpenVersionOptions = {},
 ): Promise<OpenedVersion> => {
-    const latest = async (dataset: string, latestInstead: boolean): Promise<OpenedVersion> => {
+    const latest = async (
+        dataset: string,
+        instead: OpenedVersion['instead'],
+    ): Promise<OpenedVersion> => {
         const facts = (await requestVersionFacts(dataset, {
             base,
             signal,
@@ -247,11 +269,11 @@ export const openVersion = async (
             );
         })) as OpenedFacts;
 
-        return { target, dataset: facts.dataset.id, facts, latestInstead };
+        return { target, dataset: facts.dataset.id, facts, instead };
     };
 
     if (!target.version) {
-        return latest(target.dataset, false);
+        return latest(target.dataset, null);
     }
 
     const response = await apisCall(
@@ -265,14 +287,14 @@ export const openVersion = async (
     if (response.ok) {
         const facts = (await response.json()) as OpenedFacts;
 
-        return { target, dataset: facts.dataset.id, facts, latestInstead: false };
+        return { target, dataset: facts.dataset.id, facts, instead: null };
     }
 
     const problem = await readProblem(response);
     const moved = response.status === 404 ? nextDataset(problem) : null;
 
     if (moved) {
-        return latest(moved, true);
+        return latest(moved, 'latest');
     }
 
     throw new DatasetsRequestError(
@@ -281,6 +303,66 @@ export const openVersion = async (
         problem,
     );
 };
+
+/** A dataset of a link that did not open: `failure` says why, null for
+ *  withdrawn data. */
+export type UnopenedVersion = { target: VersionTarget; facts: null; failure: string | null };
+
+const UNREAD = 'The data could not be read.';
+
+const problemCode = (error: unknown): string | null =>
+    error instanceof DatasetsRequestError ? (error.problem?.code ?? null) : null;
+
+const openTarget = async (
+    target: VersionTarget,
+    options: OpenVersionOptions,
+): Promise<OpenedVersion | UnopenedVersion> => {
+    try {
+        return await openVersion(target, options);
+    } catch (error) {
+        options.signal?.throwIfAborted();
+
+        const code = problemCode(error);
+
+        if (code === 'version_replaced') {
+            const successor = nextVersion((error as DatasetsRequestError).problem);
+
+            if (!successor) return { target, facts: null, failure: null };
+
+            try {
+                const opened = await openVersion({ ...target, ...successor }, options);
+
+                return { ...opened, target, instead: 'successor' };
+            } catch (failed) {
+                options.signal?.throwIfAborted();
+
+                const gone = failed instanceof DatasetsRequestError && failed.status === 410;
+
+                return { target, facts: null, failure: gone ? null : UNREAD };
+            }
+        }
+
+        return {
+            target,
+            facts: null,
+            failure:
+                code === 'version_withdrawn'
+                    ? null
+                    : (error instanceof Error && error.message) || UNREAD,
+        };
+    }
+};
+
+/** Opens each of a link's targets (openVersion), in order. One that does not
+ *  open keeps its place with no facts, so the others still show. One whose
+ *  version was replaced opens at the successor its `410 version_replaced`
+ *  names, and reads as withdrawn when it names none, as it does once the
+ *  successor was itself replaced, or when the successor answers 410. */
+export const openVersions = (
+    targets: readonly VersionTarget[],
+    options: OpenVersionOptions = {},
+): Promise<(OpenedVersion | UnopenedVersion)[]> =>
+    Promise.all(targets.map((target) => openTarget(target, options)));
 
 /** The files a version offers for download, in the sheet's order, each
  *  under its key in the facts' `files`. */
@@ -385,13 +467,13 @@ export type VersionSharePart = {
  *  the version its preview was drawn from, which a snapshot keeps, and the
  *  dataset that version's facts name, which for a mapped id is the id it
  *  maps to. A part whose preview is not ready names its own dataset and no
- *  version. */
+ *  version. A part whose data was withdrawn is left out. */
 export const sharedVersionParts = (
     parts: readonly ShownPart[],
     previews: Readonly<Record<string, PreviewRows>>,
 ): VersionSharePart[] =>
     parts.flatMap(({ index, part }) => {
-        if (part.status !== 'definite') return [];
+        if (part.status !== 'definite' || isWithdrawn(part)) return [];
 
         const preview = previews[part.dataset.id];
         const ready = preview?.phase === 'ready' ? preview : null;

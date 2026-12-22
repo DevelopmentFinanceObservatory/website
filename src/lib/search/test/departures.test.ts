@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
     answerDepartures,
+    departureParts,
     assumptionClauses,
     departureAction,
     isClosestMatch,
@@ -25,7 +26,7 @@ import {
     mls037,
     weo044,
 } from './fixtures/sentence-panel.ts';
-import type { Departure, SentenceToken } from '../types.ts';
+import type { Departure, HydratedPart, Part, SentenceToken } from '../types.ts';
 
 const blockTexts = (plan: SentenceToken[]) =>
     sentenceBlocks(plan).map(({ segment, tokens }) => [
@@ -494,4 +495,26 @@ test('isClosestMatch reads the closest_match departure', () => {
     assert.equal(isClosestMatch({ departures: [{ code: 'closest_match', text: 'x' }] }), true);
     assert.equal(isClosestMatch(crs006.parts[0]), false);
     assert.equal(isClosestMatch(null), false);
+});
+
+test('a withdrawn part lists no departures, and the part beside it keeps its index', () => {
+    const [wire] = resolution(fixtures['definite-single']).parts;
+    const { departures } = crs045.parts[0];
+    const hydrated = (index: number, warnings: Part['warnings']): HydratedPart => ({
+        index,
+        variableText: null,
+        part: { ...wire!, departures, warnings },
+        hydratedSpec: null,
+        observationsPending: false,
+        phase: 'done',
+        editError: null,
+    });
+    const withdrawn = { code: 'observations_withdrawn', severity: 'warn', message: 'withdrawn' };
+    const listed = (warnings: Part['warnings']) =>
+        answerDepartures(departureParts([hydrated(0, warnings), hydrated(1, [])]), []).map(
+            ({ key }) => key,
+        );
+
+    assert.deepEqual(listed([]), ['0:0', '1:0']);
+    assert.deepEqual(listed([withdrawn]), ['1:0']);
 });

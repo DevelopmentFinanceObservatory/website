@@ -177,11 +177,9 @@ import type { MeasurePick } from '@/lib/search/measureMenu';
 import { buildReplayPlan, nextEditsByPart } from '@/lib/search/permalinkEdits';
 import { applyPartSources, sourcePost, type SourceRow } from '@/lib/search/sources';
 import {
-    bindsMethod,
     mergeEntityOptionsEntry,
     mergePlaceOptionsEntry,
     mergeSlotOptionsEntry,
-    sharedMethodServes,
     type EntityOptionsBySpec,
     type PlaceOptionsBySpec,
     type SlotOptionsEntry,
@@ -233,7 +231,13 @@ import { searchFromExample } from '@/lib/search/studioHandoff';
 import { sharedUnitEdit } from '@/lib/search/unitPicker';
 import { unmountTeardown } from '@/lib/search/unmountTeardown';
 import type { WindowApplyValue } from '@/lib/search/windowState';
-import { type SharedEdit, sharedEditTouched, withSharedEdit } from '@/lib/search/sharedEdit';
+import {
+    type SharedEdit,
+    sharedEditTouched,
+    sharedMethodEdit,
+    withSharedEdit,
+} from '@/lib/search/sharedEdit';
+import { previewPart } from '@/lib/search/withdrawn';
 
 export type SearchPhase = 'idle' | 'loading' | 'done' | 'error';
 
@@ -500,7 +504,7 @@ export const useSearchRun = () => {
         // All count as observations not yet arrived, the one window where
         // an empty preview must not read as a verdict (see
         // HydratedPart.observationsPending). The per-part frozen-case below
-        // also guards `hydratedSpec != null && observations == null`, so a
+        // also reads the observations the preview shows (previewPart), so a
         // part whose frozen bytes have already landed is never pending.
         const observationsStreamOpen = phase === 'loading' || editPostInFlight;
 
@@ -512,29 +516,37 @@ export const useSearchRun = () => {
                 definite?.status === 'definite'
                     ? frozenRefSpecId(snapshotBindings, index, definite.spec.spec_id)
                     : null;
+            const pinned = frozenRef != null && !unreadableRefs.has(frozenRef);
+            const frozen = frozenRef ? frozenObsBySpec[frozenRef] : undefined;
             const hydratedSpec =
                 definite?.status === 'definite'
                     ? hydrateDefiniteSpec(
                           definite.spec,
                           streamedBySpec,
                           facetsBySpec,
-                          frozenRef ? frozenObsBySpec[frozenRef] : undefined,
-                          frozenRef != null && !unreadableRefs.has(frozenRef),
+                          frozen,
+                          pinned,
                       )
                     : null;
 
-            return {
+            const hydrated: HydratedPart = {
                 index,
                 variableText: wirePart?.variable_text ?? expectedParts[index]?.variableText ?? null,
                 part: wirePart,
                 hydratedSpec,
-                observationsPending:
-                    hydratedSpec != null &&
-                    hydratedSpec.observations == null &&
-                    (observationsStreamOpen ||
-                        (frozenRef != null && pendingSnapshotSpecs.has(frozenRef))),
+                ...(pinned && { captured: frozen ?? null }),
+                observationsPending: false,
                 phase: runtime.phase,
                 editError: runtime.editError,
+            };
+
+            return {
+                ...hydrated,
+                observationsPending:
+                    hasDefiniteSpec(hydrated) &&
+                    previewPart(hydrated).spec.observations == null &&
+                    (observationsStreamOpen ||
+                        (frozenRef != null && pendingSnapshotSpecs.has(frozenRef))),
             };
         });
     }, [
@@ -1424,9 +1436,11 @@ export const useSearchRun = () => {
 
     // A hoisted qualifier's edit: every definite part carries its own copy of
     // the axis (that's what let it hoist), so rewrite it in every one of
-    // their entries and post them all together in one `dataset_resubmit`. A
-    // part that's candidates/no_data/unsupported/still loading has nothing
-    // of its own to edit yet and is left alone. `origin` (the provider) isn't a
+    // their entries and post them all together in one `dataset_resubmit`. The
+    // edits read the parts the shared menus read (servedParts), so a
+    // withdrawn part keeps its own copy. A part that's
+    // candidates/no_data/unsupported/still loading has nothing of its own to
+    // edit yet and is left alone. `origin` (the provider) isn't a
     // slot: it lives on the spec's entities, not `identity.slots`. It routes
     // to `withEntityEdit` on every definite part whose spec has one, instead
     // of the slot lookup below.
@@ -1439,35 +1453,10 @@ export const useSearchRun = () => {
                 return;
             }
 
-            // Each bound part's own identity rewritten. Only a choice every bound part offers goes
-            // out (`sharedMethodServes`), the choices the shared menu lists.
             if (edit.axis === 'method') {
-                const bound = parts
-                    .filter(hasDefiniteSpec)
-                    .filter((part) => bindsMethod(part.hydratedSpec));
+                const methodEdit = sharedMethodEdit(parts, edit.binding);
 
-                if (
-                    bound.length === 0 ||
-                    !sharedMethodServes(
-                        bound.map((part) => part.hydratedSpec),
-                        edit.binding,
-                    )
-                ) {
-                    return;
-                }
-
-                const touched = bound.map((part) => part.index);
-
-                runDatasetEdit(
-                    {
-                        rewriteIdentity: (identity, part) =>
-                            touched.includes(part.index)
-                                ? withFacetEdit(identity, 'measurementMethod', edit.binding)
-                                : identity,
-                    },
-                    touched,
-                    'shared',
-                );
+                if (methodEdit) runDatasetEdit(methodEdit.override, methodEdit.touched, 'shared');
                 return;
             }
 

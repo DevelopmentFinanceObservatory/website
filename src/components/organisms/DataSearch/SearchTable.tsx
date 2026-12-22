@@ -21,9 +21,11 @@ import {
     previewCellText,
     previewColumns,
     resolveObservationsOmission,
+    withdrawnNotes,
 } from '@/lib/search/view';
 import { tableCaptionNotes } from '@/lib/search/resultNotes';
 import type { SpecReading, Warning } from '@/lib/search/types';
+import { isWithdrawn } from '@/lib/search/withdrawn';
 
 type TablePart = {
     index: number;
@@ -39,9 +41,10 @@ const PHONE_CELL_PAD = 12;
 
 // One preview table over every definite part, in part order: a leading
 // Variable column names each row's own part, hidden with a single part
-// (the single-variable page's table stays exactly as it always has).
+// (the single-variable page's table stays exactly as it always has). A part
+// whose data was withdrawn has a line in place of its rows and counts.
 const SearchTable = ({
-    parts,
+    parts: allParts,
     observationsPending,
 }: {
     parts: TablePart[];
@@ -52,6 +55,8 @@ const SearchTable = ({
     // omission copy.
     observationsPending?: boolean;
 }) => {
+    const parts = allParts.filter((part) => !isWithdrawn(part));
+    const withdrawn = withdrawnNotes(allParts);
     const [openPages, setOpenPages] = useState(1);
     // Phone: nothing wraps — the columns take their content's width, the rows
     // scroll sideways, and the sticky header (a clone kept OUTSIDE the scroll
@@ -97,7 +102,7 @@ const SearchTable = ({
         observer.observe(body);
 
         return () => observer.disconnect();
-    }, [phone, parts, openPages]);
+    }, [phone, allParts, openPages]);
 
     // The clone rides along with the rows' sideways scroll.
     const syncHead = () => {
@@ -106,12 +111,27 @@ const SearchTable = ({
         }
     };
 
-    const multi = parts.length > 1;
+    const multi = allParts.length > 1;
     // Part order, then each part's own existing sort within it — nothing is
     // re-sorted across parts.
     const rows: PartResultRow[] = flattenPartsRows(parts);
     const total =
         parts.reduce((sum, part) => sum + (observationCount(part.spec) ?? 0), 0) || rows.length;
+
+    const withdrawnLines = withdrawn.map((note, at) => (
+        <p key={`${at}:${note}`} className={styles.resultsEmpty}>
+            {note}
+        </p>
+    ));
+
+    if (parts.length === 0 && withdrawn.length > 0) {
+        return (
+            <div className={styles.results}>
+                <p className={styles.resultsTitle}>Results Preview</p>
+                {withdrawnLines}
+            </div>
+        );
+    }
 
     if (rows.length === 0) {
         // An empty table while observations may still arrive is not yet a
@@ -122,6 +142,7 @@ const SearchTable = ({
                 <div className={styles.results}>
                     <p className={styles.resultsTitle}>Results Preview</p>
                     <p className={styles.resultsEmpty}>{observationsPendingText}</p>
+                    {withdrawnLines}
                 </div>
             );
         }
@@ -139,6 +160,7 @@ const SearchTable = ({
             <div className={styles.results}>
                 <p className={styles.resultsTitle}>Results Preview</p>
                 <p className={styles.resultsEmpty}>{observationsOmissionText(omission, total)}</p>
+                {withdrawnLines}
             </div>
         );
     }
@@ -224,7 +246,7 @@ const SearchTable = ({
                 {`Results Preview ${formatCount(shown)} of ${formatCount(total)}`}
                 {byVariable && <span className={styles.resultsByVariable}> — {byVariable}</span>}
             </p>
-            {tableCaptionNotes(parts).map((caption) => (
+            {[...withdrawn, ...tableCaptionNotes(parts)].map((caption) => (
                 <p key={caption} className={styles.resultsCaption}>
                     {caption}
                 </p>
