@@ -995,9 +995,9 @@ export const REGRESSIONS: Regression[] = [
             assert.ok(written > 0, 'the next written title is animated');
             await rename.click();
             await field.fill('My notes');
-            await field.press('Enter');
-            // Taking the name puts off a save the turn still had to make.
+            // The name is saved as it is taken.
             changed = Date.now();
+            await field.press('Enter');
             await restsOn('My notes');
             assert.equal(await motion(), written);
             await reopen(page, saved, changed);
