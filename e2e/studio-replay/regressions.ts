@@ -115,7 +115,7 @@ const lineThenTwoBars = (): Scenario => {
     };
 };
 
-// The chart, then the words answer on its canvas, one turn per title in
+// The chart, then the words question on its canvas, one turn per title in
 // `titles`, each stream naming the session just before its reply.
 const titled = (...titles: string[]): Scenario => ({
     name: 'titled',
@@ -891,7 +891,7 @@ export const REGRESSIONS: Regression[] = [
     },
     {
         // The harness's titles name the session as they arrive, and leave an
-        // open rename field and a name the reader typed alone, also once the
+        // open rename field and a name the reader typed alone, also after the
         // page is reloaded.
         name: 'a written title follows the session until the reader names it',
         layout: 'prompt',
@@ -995,7 +995,7 @@ export const REGRESSIONS: Regression[] = [
             assert.ok(written > 0, 'the next written title is animated');
             await rename.click();
             await field.fill('My notes');
-            // The name is saved as it is taken.
+            // The name is saved as soon as it is entered.
             changed = Date.now();
             await field.press('Enter');
             await restsOn('My notes');

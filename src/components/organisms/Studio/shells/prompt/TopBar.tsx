@@ -15,7 +15,7 @@ export const PANEL_ID = 'studio-session-panel';
 /**
  * The session title after `Studio` in the top bar, renamed in place: Enter
  * and blur commit, Escape cancels, and a blank or unchanged name keeps the
- * title, also one that arrived while the field was open.
+ * current title, including one that arrived while the field was open.
  * `compact` (a phone) drops the slash and lets the title take two lines.
  */
 export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {

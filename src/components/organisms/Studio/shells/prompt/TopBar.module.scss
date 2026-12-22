@@ -53,7 +53,7 @@
     user-select: none;
 }
 
-// One whose words move on their own, past its edges if need be. Nested to
+// A copy whose words move on their own, past its edges if need be. Nested to
 // outweigh `.compact .title`, which cuts at two lines.
 .session .words {
     display: block;
@@ -64,7 +64,7 @@
     display: inline-block;
 }
 
-// One uncovered from the left, behind an edge a fifth of the mask wide.
+// A copy uncovered from the left, behind an edge a fifth of the mask wide.
 .sweep {
     mask: linear-gradient(90deg, #000 40%, transparent 60%) 0 0 / 250% 100% no-repeat;
 }

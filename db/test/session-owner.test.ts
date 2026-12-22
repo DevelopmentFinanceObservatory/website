@@ -600,7 +600,7 @@ test("a page's older save that arrives last leaves its newer one stored", async 
 
 /**
  * The name the reader typed or cleared last stands, whichever tab saves last.
- * A tab open since before that sends the names it knew.
+ * A tab opened before that choice still saves the older names.
  */
 test('a save from a tab that missed a rename leaves the name the reader chose last', async (t) => {
     const database = await createTestDatabase();

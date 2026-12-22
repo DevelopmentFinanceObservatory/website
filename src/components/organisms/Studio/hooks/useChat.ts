@@ -285,7 +285,8 @@ export type ChatMessage =
           inherited?: true;
           unkeyed?: true;
           edit?: ChangeEdit;
-          // On a clicked `apply_choice` chip, whose words are the page's.
+          // Set on the prompt of a clicked `apply_choice` chip, whose words the
+          // page wrote.
           chip?: true;
       }
     | {
@@ -1517,14 +1518,14 @@ export const useChat = (
 
             const handle = (frame: StudioFrame) => {
                 // A stream that reset/hydrate walked away from must not
-                // write into the conversation, nor one the user stopped into
-                // its transcript.
+                // write into the conversation. One the user stopped must not
+                // write into the transcript.
                 if (generationRef.current !== generation) {
                     return;
                 }
 
-                // The title is the conversation's, so a stopped turn's
-                // counts too.
+                // The title belongs to the conversation, so a stopped turn's
+                // title counts too.
                 if (frame.event === 'session.title') {
                     onTitleRef.current?.(frame.title, true);
                 }
@@ -3544,9 +3545,9 @@ export const useChat = (
                 askNewQuestion(owed.turnIndex, owed.text);
             }
 
-            // A turn streaming elsewhere may have a later title than the one
-            // stored. A turn no stream holds has stored its own, which a
-            // resume does not send again.
+            // A turn streaming elsewhere may have a later title than the stored
+            // one, so the read's title is left. A turn no stream holds has
+            // stored its title, and a resume does not send it again.
             if (read.title && !(read.turn?.status === 'running' && read.turn.lease_live)) {
                 onTitleRef.current?.(read.title, false);
             }

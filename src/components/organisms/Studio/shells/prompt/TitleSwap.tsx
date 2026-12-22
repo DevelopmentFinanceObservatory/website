@@ -6,12 +6,12 @@ import { PLACEHOLDER_TITLE } from '@/lib/chat/sessionTitle';
 import { keptWords } from '@/lib/studio/titleWords';
 
 // A word that slides starts and stops gently, and the soft edge that uncovers a
-// whole title moves at a near even speed.
+// whole title moves at a near-even speed.
 const SLIDE = 'cubic-bezier(0.77, 0, 0.175, 1)';
 const SWEEP = 'cubic-bezier(0.45, 0, 0.25, 1)';
 
-// Titles that share words: the dropped ones fade, the shared ones slide, and
-// the new ones fade in one after another.
+// For titles that share words, the dropped words fade, the shared ones slide,
+// and the new ones fade in one after another.
 const DROP_MS = 140;
 const SLIDE_MS = 340;
 const SLIDE_DELAY_MS = 60;
@@ -20,8 +20,8 @@ const WORD_DELAY_MS = 240;
 const WORD_STEP_MS = 45;
 const BLUR = 'blur(2px)';
 
-// Titles that do not: the old one fades, then the new one is uncovered from
-// the left, for longer the wider it is.
+// For titles that do not, the old one fades, then the new one is uncovered
+// from the left, taking longer the wider it is.
 const OUT_MS = 150;
 const SWEEP_DELAY_MS = 110;
 const SWEEP_MS_PER_PX = 1.1;
@@ -29,7 +29,7 @@ const SWEEP_MIN_MS = 260;
 const SWEEP_MAX_MS = 520;
 const PENCIL_MS = 180;
 
-// Reduced motion: the old title fades, then the new one does.
+// With reduced motion, the old title fades out, then the new one fades in.
 const STILL_IN_MS = 260;
 
 type Props = {
@@ -68,7 +68,7 @@ const copyOf = (text: HTMLElement): HTMLElement => {
 
 /** Puts `copy` in the bar, out of its layout, where `box` was on the page. The
  *  bar moves when a title wraps onto another number of lines, so it is measured
- *  as it is with the new one. */
+ *  with the new title in place. */
 const lay = (copy: HTMLElement, box: DOMRect, bar: HTMLElement) => {
     const from = bar.getBoundingClientRect();
 
@@ -80,7 +80,8 @@ const lay = (copy: HTMLElement, box: DOMRect, bar: HTMLElement) => {
     bar.prepend(copy);
 };
 
-// Glyphs may overhang the last line by a pixel or two, and a line cut by more.
+// Glyphs may overhang the last line by a pixel or two. A line that is cut off
+// overflows by more.
 const OVERHANG_PX = 6;
 
 /** Whether the bar has no room for all of the title. */
@@ -89,7 +90,7 @@ const isCut = (text: HTMLElement) =>
 
 const wordsOf = (title: string) => title.split(/\s+/).filter(Boolean);
 
-/** Whether a word goes over two lines, as one with a hyphen may. */
+/** Whether a word spans two lines, as one with a hyphen may. */
 const breaksWord = (text: HTMLElement) => {
     const node = text.firstChild;
 
@@ -105,8 +106,8 @@ const breaksWord = (text: HTMLElement) => {
     });
 };
 
-/** Whether the title shows in full with each word in one piece, so that its
- *  words stand where they do in a copy that can move them. */
+/** Whether the title shows in full with each word in one piece. Its words then
+ *  stand in the same places in a copy that can move them. */
 const isWhole = (text: HTMLElement) => !isCut(text) && !breaksWord(text);
 
 /** Puts each word of the title `copy` in an element of its own. */
@@ -132,12 +133,13 @@ const split = (copy: HTMLElement): HTMLElement[] => {
  * title with little in common with the last is uncovered from the left. Any
  * other change of the title, and the rename field, end a swap at once. It plays
  * on copies laid over the title, which is hidden until they are done. Renders
- * nothing. A class component, since no hook runs before React's DOM writes and
- * getSnapshotBeforeUpdate does.
+ * nothing. A class component, since getSnapshotBeforeUpdate runs before React
+ * writes to the DOM and no hook does.
  */
 export class TitleSwap extends Component<Props> {
     private copies: HTMLElement[] = [];
-    // The animations of the title and the pencil. A copy's end with it.
+    // The animations of the title and the pencil. A copy's animations end when
+    // it is removed.
     private own: Animation[] = [];
 
     getSnapshotBeforeUpdate(previous: Props): Snapshot | null {

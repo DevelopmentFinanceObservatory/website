@@ -173,8 +173,8 @@ export const useConversationSave = ({
     // debounce, so a new prompt, and the turn index its stream names, are
     // saved at once, keyed on the harness's index.
     const promptsRef = useRef(0);
-    // When the reader last chose a name: saved at once too, since a stream
-    // holds the debounce back.
+    // When the reader last chose a name. A new choice is saved at once too,
+    // since a stream holds the debounce back.
     const namedRef = useRef<number>(undefined);
 
     // Any change worth keeping (a message, a widget, a pin) refreshes the

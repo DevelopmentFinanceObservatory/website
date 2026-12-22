@@ -88,6 +88,6 @@ test('sessionRecap: a refunded prompt and its note stay out of the recap', () =>
         sessionRecap(reopened)?.text,
         forkRecap([...reopened.slice(0, 2), ...reopened.slice(4)]),
     );
-    // The questions beside it are the user's alone.
+    // Only the questions the user typed go beside the recap.
     assert.deepEqual(sessionRecap(reopened)?.questions, ['Health aid to Ghana', 'and in Kenya?']);
 });

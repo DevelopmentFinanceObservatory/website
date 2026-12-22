@@ -5,11 +5,11 @@ import type { SavedConversation } from './history.ts';
 import type { ChatState } from '@/components/organisms/Studio/hooks/useChat';
 
 /**
- * The names a session has: the one the reader `typed`, which it shows, and the
- * last one the harness wrote (`written`), which it shows otherwise. With
- * neither it is unnamed, and shows its first question. `typedAt` is when the
- * reader last typed or cleared a name, in ms since the epoch, so of two tabs'
- * saves the later choice stands (saveConversation).
+ * The names a session has. It shows the one the reader `typed`, and otherwise
+ * the last one the harness wrote (`written`). With neither it is unnamed and
+ * shows its first question. `typedAt` is when the reader last typed or cleared
+ * a name, in ms since the epoch, so that of two tabs' saves the later choice
+ * stands (saveConversation).
  */
 export type SessionTitle = { typed?: string; written?: string; typedAt?: number };
 
@@ -27,9 +27,9 @@ export const nameOf = ({ typed, written }: SessionTitle): string | null => typed
 export const PLACEHOLDER_TITLE = 'New session';
 
 /** The title the open session shows. An unnamed one shows a placeholder until
- *  its first turn ends, since the harness writes a title during that turn,
- *  and its first question after. A turn paused on a plan or a question has
- *  not ended, and a refused one never began. */
+ *  its first turn ends and its first question after that, since the harness
+ *  writes a title during the first turn. A turn paused on a plan or a question
+ *  has not ended, and a refused one never began. */
 export const liveTitle = (
     title: SessionTitle,
     firstQuestion: string,
@@ -61,8 +61,8 @@ export const savedTitle = (
     },
 });
 
-/** The names a save, a share or a fork of one holds. Without `sessionTitle`
- *  the reader typed its title, unless that is the first question. */
+/** The names a save, a share or a fork of one holds. Without `sessionTitle`,
+ *  its title counts as typed by the reader unless it is the first question. */
 export const titleOfSave = ({
     title,
     sessionTitle,
@@ -75,7 +75,7 @@ export const titleOfSave = ({
     return first !== undefined && cut(first) === title ? {} : { typed: title };
 };
 
-/** What a share tells of a session's names: the one it shows. */
+/** A share carries only the name the session shows. */
 export const sharedTitle = ({ typed, written }: SessionTitle): SessionTitle => ({
     ...(typed !== undefined ? { typed } : written !== undefined && { written }),
 });

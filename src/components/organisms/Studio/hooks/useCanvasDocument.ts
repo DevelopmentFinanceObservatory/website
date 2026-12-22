@@ -74,8 +74,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     const [notes, setNotes] = useState<Record<string, string>>(initial?.notes ?? {});
     // Canvas theme (Customize drawer) — per conversation.
     const [theme, setTheme] = useState<StudioTheme>(initial?.theme ?? DEFAULT_THEME);
-    // The conversation's names (header), and how many times a running turn has replaced it,
-    // which tells the top bar the changes to animate.
+    // The conversation's names, shown in the header, and how many times a running turn has
+    // replaced the harness's title, which tells the top bar which changes to animate.
     const [{ conversationTitle, titleWrites }, setTitleState] = useState<{
         conversationTitle: SessionTitle;
         titleWrites: number;
@@ -132,8 +132,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     );
 
     // The reader's own name for the conversation, or null to go back to the
-    // harness's. The last choice counts, also after one from a device whose
-    // clock runs ahead.
+    // harness's. The latest choice wins, even over one stamped by a device
+    // whose clock runs ahead.
     const setConversationTitle = useCallback(
         (text: string | null) =>
             setTitleState((prev) => ({
@@ -148,7 +148,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     );
 
     // A title the harness wrote, which shows unless the reader typed one.
-    // `streamed` is one a running turn sent, not one read with the state.
+    // `streamed` is true for a title a running turn sent and false for one from
+    // a state read.
     const takeWrittenTitle = useCallback(
         (text: string, streamed: boolean) =>
             setTitleState((prev) =>

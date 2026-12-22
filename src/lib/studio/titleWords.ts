@@ -1,4 +1,4 @@
-// A word as compared: a title may gain a comma after it.
+// A word as it is compared, since a title may gain a comma after it.
 const bare = (word: string) => word.replace(/[,.]$/, '').toLowerCase();
 
 /**

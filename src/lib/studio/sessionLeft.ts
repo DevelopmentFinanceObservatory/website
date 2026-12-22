@@ -46,13 +46,13 @@ const withoutRefundedTurns = (messages: readonly ChatMessage[]): ChatMessage[] =
     });
 };
 
-/** What the next turn opens a new session with: the recap its message starts
- *  with, and the questions in it the user typed, oldest first, without the
- *  replies the recap holds beside them. */
+/** What the next turn opens a new session with. `text` is the recap its message
+ *  starts with. `questions` are the ones in the recap that the user typed,
+ *  oldest first, without the replies. */
 export type SessionRecap = { text: string; questions: string[] };
 
-// The most questions sent beside a recap, which the harness reads the
-// session's title from.
+// The most questions sent beside a recap. The harness names the session from
+// them.
 const RECAP_QUESTIONS = 10;
 
 /**
@@ -83,7 +83,7 @@ export const sessionRecap = (
         : {
               text,
               questions: kept
-                  // A card change's words and a chip's are the page's.
+                  // The page wrote the words of a card change or a chip.
                   .filter(
                       (message) =>
                           isPrompt(message) && !('edit' in message) && !('chip' in message),

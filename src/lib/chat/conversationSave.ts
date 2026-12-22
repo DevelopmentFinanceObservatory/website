@@ -154,8 +154,9 @@ const readOwners = async (db: OwnerDb, agentSessionId: string) => {
 // The names of the stored save and of the one sent (SessionTitle).
 const kept = sql`(${conversation.data} -> 'sessionTitle')`;
 const sent = sql`coalesce(excluded.data -> 'sessionTitle', '{}')`;
-// Whether the stored names stand: the reader typed or cleared one after the one
-// the save sent knows, or the save is from a page that knows none of them.
+// Whether the stored names stand. They do when the reader typed or cleared a
+// name later than any the sent save knows of, or when the sent save comes from
+// a page that knows none.
 const keepsName = sql`coalesce(
     ${kept} is not null and excluded.data -> 'sessionTitle' is null
         or (${kept} -> 'typedAt') > coalesce(${sent} -> 'typedAt', '0'),
@@ -168,13 +169,14 @@ const keptName = sql`coalesce(${kept} ->> 'typed', ${sent} ->> 'written', ${conv
  * sends the full document. A save writes unless the stored row has the same
  * `saveWriter` and a higher `saveSeq` (SaveOrder), so one page's older
  * snapshot that arrives last changes nothing and still succeeds. A save from
- * another writer, or from a document without the fields, always writes, but
- * leaves the name the reader typed or cleared last (SessionTitle), which a tab
- * open since before that would undo. A save that holds no `sessionTitle`, from
- * a page of a release before the field, leaves the stored names. In the same transaction, a save that
- * writes the row gives the harness conversation it names an owner if it has
- * none (bindSessionOwner). A save refused because the id is another account's,
- * or because it is older, claims nothing.
+ * another writer, or from a document without the fields, always writes. It
+ * keeps the name the reader typed or cleared last (SessionTitle), even when the
+ * save comes from a tab opened before that choice. A save that holds no
+ * `sessionTitle`, from a page running a release without the field, leaves the
+ * stored names. In the same transaction, a save that writes the row gives the
+ * harness conversation it names an owner if it has none (bindSessionOwner). A
+ * save refused because the id is another account's, or because it is older,
+ * claims nothing.
  */
 export const saveConversation = async <TSchema extends Record<string, unknown>>(
     db: SaveDb<TSchema>,

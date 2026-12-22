@@ -412,8 +412,8 @@ export type PlacesOptions = {
     truncated: boolean;
 };
 
-/** What a client renders that the harness sends only to one that says so: a
- *  `unit` question, a `multi_select` question, the session's title. */
+/** What the harness sends only to a client that says it renders it: a `unit`
+ *  question, a `multi_select` question, and the session's title. */
 export type ClientFeature = 'unit_question' | 'multi_select' | 'session_title';
 
 /** Where a turn's question came from when the reader picked it: a Studio
@@ -430,8 +430,9 @@ export type TurnRequest = {
      *  an absent message as "". */
     message?: string;
     /** What the user typed, on a turn whose `message` opens with a recap of the
-     *  transcript (sessionRecap): this message, and up to ten questions before
-     *  it, oldest first. The harness names the session from these. */
+     *  transcript (sessionRecap). `message` is this turn's text, and `earlier`
+     *  holds up to ten questions before it, oldest first. The harness names the
+     *  session from these. */
     authored?: { message: string; earlier: string[] };
     /** Set only on the turn whose `message` is the picked question. */
     prompt_source?: PromptSource;
@@ -461,8 +462,9 @@ export type TurnRequest = {
     apply_unit?: ApplyUnit | null;
     /** A card's change of years or places, alone as `apply_unit` is. */
     apply_change?: ApplyChange | null;
-    /** What this client renders of the forms a harness sends only to one that
-     *  names them. The harness keeps the set the latest request declared. */
+    /** Which of the things the harness sends only on request (ClientFeature)
+     *  this client renders. The harness keeps the set the latest request
+     *  declared. */
     client_features?: ClientFeature[];
     /** Hold a removal's `composition.updated` until after the turn's next
      *  drawing line. Absent, the harness sends it when the removal lands. */

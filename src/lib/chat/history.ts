@@ -28,8 +28,8 @@ export type SavedConversation = {
     // Refs known to this session; inherited cards in a shared copy are excluded.
     componentRefs?: CardRef[];
     title: string;
-    // The names `title` was chosen from. Absent on saves from before this
-    // (titleOfSave).
+    // The names `title` was chosen from. titleOfSave reads a save without
+    // them.
     sessionTitle?: SessionTitle;
     updatedAt: number;
     messages: ChatMessage[];
