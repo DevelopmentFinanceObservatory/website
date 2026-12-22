@@ -6,7 +6,9 @@ import { failedOperation } from '../proxy/failedOperation.ts';
 import { ComponentError, readComponent, resolveComponentAlias, type Component } from './client.ts';
 
 const SHARE_PATH = /^\/(s|embed)\/([A-Za-z0-9]{8})$/;
-// These presentation choices have no equivalent in a component page yet.
+// What a v1 share says of its cards that their components do not hold, so a
+// share with any of it stays on its v1 page. `views` is the share's own choice
+// for a card, and mapping the card does not carry it over.
 const PAGE_ONLY_CONTENT = ['notes', 'titles', 'textCards', 'views', 'pitches', 'shownRows'];
 
 const hasEntries = (value: unknown): boolean =>

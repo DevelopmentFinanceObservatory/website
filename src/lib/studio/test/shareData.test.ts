@@ -1545,7 +1545,7 @@ test("the embed fallback of a component page credits its charts' sources, and cl
             ...COMPONENT_BASE,
             id: `comp_0000000000000000000000000${at + 2}`,
             kind,
-            ...(kind === 'note' ? { text: 'Notes' } : {}),
+            ...(kind === 'note' ? { text: 'Notes' } : { select: { intent: {} } }),
         })),
     });
 
@@ -1576,12 +1576,12 @@ test("the embed fallback of a component page credits its charts' sources, and cl
         status: 200,
         body: { lines: ['Source: World Development Indicators.'], links, complete: true },
     });
-    // dfo-apis names no source on a table.
+    // A table of rows alone has no drawing to name its source.
     assert.deepEqual(
         (
             await pageOf([
                 { ...line!, chart },
-                { ...line!, kind: 'table' },
+                { ...line!, kind: 'table', selection: null },
             ])
         ).body,
         {

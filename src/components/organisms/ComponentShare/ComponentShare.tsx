@@ -6,7 +6,7 @@ import type { ComponentKindKnown } from '@/lib/search/v2/types';
 import { columnReader } from '@/lib/search/v2/view';
 import { httpUrl } from '@/lib/structuredData';
 
-import { SharedChart } from './SharedChart';
+import { SharedCard } from './SharedCard';
 import styles from './ComponentShare.module.scss';
 
 // The kinds a card shows by its own members. A kind outside them is one this site does not know,
@@ -79,7 +79,9 @@ const Card = ({
 }) => {
     const { id, kind, imageHref, since, history, versionDataHref } = component;
     const known = KNOWN_KINDS.has(kind);
-    const image = kind === 'line' || kind === 'bar' || !known ? imageHref : null;
+    // The image draws a chart as its kind, so one shown as a table falls back to its rows.
+    const charted = (kind === 'line' || kind === 'bar') && component.view !== 'table';
+    const image = charted || !known ? imageHref : null;
     const citeHref = httpUrl(component.citeAs);
     const version = component.drawnVersion ?? component.sourceVersion;
     const bundle =
@@ -102,7 +104,7 @@ const Card = ({
                     <a href={citeHref}>{component.citeAs}</a>
                 </p>
             )}
-            {component.chart && <SharedChart widget={component.chart} />}
+            {component.chart && <SharedCard widget={component.chart} view={component.view} />}
             {!component.chart && image && (
                 <Image
                     src={image}

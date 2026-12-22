@@ -9,6 +9,7 @@ import {
     ComponentError,
     createComponent,
     type Component,
+    type ComponentView,
     mutatePage,
     readComponent,
     type ComponentBackend,
@@ -95,15 +96,15 @@ const pageHead = (title: string): { title?: string; text?: string } => {
 /** A text card of a page. `on` is its id on the canvas. */
 type Note = { kind: 'note'; on: string; text: string; title?: string };
 
-/** A data card of a page: its component, with the title and note its owner gave it, and whether
- *  its owner shows a chart as a table. `on` is its id on the canvas, which a share of bare
+/** A data card of a page: its component, with the title and note its owner gave it, and the
+ *  view its owner sees of a chart. `on` is its id on the canvas, which a share of bare
  *  components has none of. */
 type Placed = {
     component: string;
     on?: string;
     title?: string;
     note?: string;
-    asTable?: true;
+    view?: ComponentView;
 };
 
 export type PageDraft = { title?: string; text?: string; items: (Placed | Note)[] };
@@ -129,11 +130,29 @@ export class CardsRefusedError extends SharesError {
     }
 }
 
-const naturalView = (widget: Record<string, unknown>): string | null => {
-    if (widget.kind === 'table') return 'chart-table';
-    if (widget.kind !== 'chart') return null;
+// The component view each canvas view of a chart is.
+const CHART_VIEWS = new Map<unknown, ComponentView>([
+    ['chart-line', 'line'],
+    ['chart-bar', 'bar'],
+    ['chart-table', 'table'],
+]);
 
-    return widget.chartType === 'line' ? 'chart-line' : 'chart-bar';
+/** The view of the data card `widget` its owner sees when `picked` is the canvas's choice for it.
+ *  Undefined for a card with one view, and null for one a component cannot hold: a component made
+ *  as a table shows as no chart. */
+const viewOf = (
+    widget: Record<string, unknown>,
+    picked: unknown,
+): ComponentView | null | undefined => {
+    if (widget.kind === 'table') {
+        return (picked ?? 'chart-table') === 'chart-table' ? undefined : null;
+    }
+    if (widget.kind !== 'chart') return undefined;
+
+    return (
+        CHART_VIEWS.get(picked ?? (widget.chartType === 'line' ? 'chart-line' : 'chart-bar')) ??
+        null
+    );
 };
 
 /** What a page holds of the text card `widget`, or the causes it cannot. */
@@ -160,13 +179,11 @@ const placedOf = (
 ): Placed | CardCause[] => {
     const title = oneLine(String(own('titles') ?? ''));
     const note = plainText(String(own('notes') ?? ''));
-    const natural = naturalView(widget);
-    const view = natural === null ? null : (own('views') ?? natural);
-    const asTable = view === 'chart-table' && natural !== view;
+    const view = viewOf(widget, own('views'));
     const causes: CardCause[] = [
         ...(fits(title, TITLE_MAX_CHARS) ? [] : (['title'] as const)),
         ...(fits(note, TEXT_MAX_CHARS) ? [] : (['note'] as const)),
-        ...(view === natural || asTable ? [] : (['view'] as const)),
+        ...(view === null ? (['view'] as const) : []),
         ...((['pitches', 'ratios', 'shownRows', 'pads'] as const).some((key) => own(key))
             ? (['size'] as const)
             : []),
@@ -179,7 +196,7 @@ const placedOf = (
               on: id,
               ...(title ? { title } : {}),
               ...(note.trim() ? { note } : {}),
-              ...(asTable ? { asTable } : {}),
+              ...(view ? { view } : {}),
           };
 };
 
@@ -305,20 +322,6 @@ const creatorOf =
             onMade,
         );
 
-/** A chart's selection as a table takes it: a table has no value axis to scale or bound. */
-const tableSelection = (selection: Component['selection']): Component['selection'] => {
-    const intent = asRecord(selection?.intent);
-
-    if (!intent) return selection;
-
-    return {
-        ...selection,
-        intent: Object.fromEntries(
-            Object.entries(intent).filter(([key]) => key !== 'scale' && key !== 'range'),
-        ),
-    };
-};
-
 /** The text of `component` with its owner's note after it. */
 const textOf = (component: Component, { note }: Placed): string | null =>
     note ? [component.text, note].filter(Boolean).join('\n\n') : component.text;
@@ -326,12 +329,14 @@ const textOf = (component: Component, { note }: Placed): string | null =>
 /** The copy a page needs of `component` to show it as `placed` does, or null when it can hold
  *  the component itself. A fixed copy names the version the component draws. */
 const copyOf = (component: Component, placed: Placed, latest: boolean): Draft | null => {
-    const kind = placed.asTable ? 'table' : component.kind;
-    const selection = placed.asTable ? tableSelection(component.selection) : component.selection;
+    const { kind, selection } = component;
+    const view = placed.view ?? component.view;
     const title = placed.title ?? (component.title || null);
     const text = textOf(component, placed);
     const asMade =
-        kind === component.kind && title === (component.title || null) && text === component.text;
+        (view ?? kind) === (component.view ?? kind) &&
+        title === (component.title || null) &&
+        text === component.text;
 
     if (latest && !component.sourceVersion && asMade) return null;
 
@@ -339,6 +344,8 @@ const copyOf = (component: Component, placed: Placed, latest: boolean): Draft | 
 
     return {
         kind,
+        // Only a chart has a view other than its kind.
+        ...(view && view !== kind ? { view } : {}),
         // A create takes a title of 1 character or more.
         ...(title ? { title } : {}),
         ...(text === null ? {} : { text }),
@@ -366,6 +373,7 @@ const copyLimits = (copy: Draft, { on: id, note }: Placed): PageLimit[] => {
 const isAsAsked = (made: Component, asked: Draft): boolean =>
     made.published &&
     made.kind === asked.kind &&
+    made.view === (asked.view ?? null) &&
     made.title === (asked.title ?? null) &&
     made.text === (asked.text ?? null) &&
     made.dataset === (asked.source?.dataset ?? null) &&

@@ -21,8 +21,9 @@ import { ownsShare, shareTokensFenced } from './shareTokens';
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import { deleteAccountComponents } from '@/lib/auth/componentAccounts';
 import { db } from '@/lib/db';
-import { ComponentError, mutatePage, readComponent, withCharts } from '@/lib/components/client';
+import { ComponentError, mutatePage, readComponent } from '@/lib/components/client';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
+import { withCharts } from '@/lib/components/shareChart';
 import {
     asSharesError,
     componentShareWritesEnabled,

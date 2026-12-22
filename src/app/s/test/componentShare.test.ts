@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -7,6 +8,7 @@ import { createElement, type FunctionComponent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { componentOf, type Component } from '../../../lib/components/client.ts';
+import type { ChartWidget } from '../../../lib/chat/widgets.ts';
 
 let ComponentShare: FunctionComponent<{ component: Component }>;
 
@@ -23,33 +25,51 @@ test.before(async () => {
         bundle: true,
         write: false,
         platform: 'node',
-        format: 'esm',
+        format: 'cjs',
+        // The one React the renderer below uses too, since a hook needs its own.
+        external: ['react', 'react/jsx-runtime'],
         jsx: 'automatic',
         loader: { '.scss': 'empty' },
         plugins: [
             {
-                name: 'stub-chart-and-image',
+                name: 'stub-cards-and-image',
                 setup(build) {
                     build.onResolve(
-                        { filter: /^(?:next\/image|\.\/SharedChart)$/ },
+                        {
+                            filter: /^(?:next\/image|\.\/(?:ChartCard|TableCard|KeyNumberCard|TextCard|LivePlaceholder))$/,
+                        },
                         ({ path }) => ({
                             path,
                             namespace: 'stub',
                         }),
                     );
-                    build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+                    // A card says which it is, and the columns of its table.
+                    build.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({
                         resolveDir: import.meta.dirname,
                         contents: `import { createElement } from 'react';
-                            export const SharedChart = () => createElement('figure');
-                            export default ({ src, alt }) => createElement('img', { src, alt });`,
+                            export default ({ src, alt, line, widget }) =>
+                                ${JSON.stringify(path)} === 'next/image'
+                                    ? createElement('img', { src, alt })
+                                    : createElement(
+                                          'figure',
+                                          null,
+                                          ${JSON.stringify(path)} === './TableCard'
+                                              ? 'table:' + widget.columns.join()
+                                              : line ? 'line' : 'bar',
+                                      );`,
                     }));
                 },
             },
         ],
     });
-    const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`;
+    const built = { exports: {} as { ComponentShare: typeof ComponentShare } };
 
-    ({ ComponentShare } = await import(moduleUrl));
+    new Function('require', 'module', 'exports', outputFiles[0].text)(
+        createRequire(import.meta.url),
+        built,
+        built.exports,
+    );
+    ({ ComponentShare } = built.exports);
 });
 
 const common = { revision: 1, published: true, created_at: '2026-12-17T00:00:00Z' };
@@ -129,6 +149,46 @@ const drawn = (kind: string, rows: object[]) => ({
     payload: { rows },
 });
 const CSV_LINK = /data\.csv/;
+const chartOf = (categories: string[]): ChartWidget => ({
+    kind: 'chart',
+    id: 'comp_00000000000000000000000007',
+    chartType: 'line',
+    title: 'Aid',
+    categories,
+    series: [{ label: 'Kenya', values: categories.map(() => 42) }],
+});
+
+test('a chart is drawn in its view, a line of one point as bars, and no image stands in for its table', () => {
+    const image = `/v2/components/${chartOf([]).id}?format=png`;
+
+    for (const [view, categories, card] of [
+        [undefined, ['2019', '2020'], 'line'],
+        ['line', ['2019', '2020'], 'line'],
+        ['bar', ['2019', '2020'], 'bar'],
+        ['table', ['2019', '2020'], 'table:,Kenya'],
+        // A view the site does not know draws the kind.
+        ['map', ['2019', '2020'], 'line'],
+        [undefined, ['2020'], 'bar'],
+        ['line', ['2020'], 'bar'],
+    ] as const) {
+        const component = componentOf({ ...drawn('line', [row]), view, links: { image } });
+
+        assert.ok(component);
+
+        const html = renderToStaticMarkup(
+            createElement(ComponentShare, {
+                component: { ...component, chart: chartOf([...categories]) },
+            }),
+        );
+
+        assert.ok(html.includes(`<figure>${card}</figure>`), `${view} ${categories.length}`);
+
+        const undrawn = renderToStaticMarkup(createElement(ComponentShare, { component }));
+
+        assert.equal(undrawn.includes('<img'), view !== 'table');
+        assert.match(undrawn, /<table>/);
+    }
+});
 
 test('a card whose rows were not all read says so, and shows no table and no CSV link', () => {
     const unread = { ...row, time_period: undefined };
@@ -164,10 +224,10 @@ test('a card whose rows were not all read says so, and shows no table and no CSV
 
     assert.ok(component);
 
-    const chart = { ...component, chart: {} as NonNullable<Component['chart']> };
+    const chart = { ...component, chart: chartOf(['2019', '2020']) };
     const html = renderToStaticMarkup(createElement(ComponentShare, { component: chart }));
 
-    assert.match(html, /<figure>/);
+    assert.match(html, /<figure>line</);
     assert.doesNotMatch(html, /<p>/);
     assert.doesNotMatch(html, CSV_LINK);
 });

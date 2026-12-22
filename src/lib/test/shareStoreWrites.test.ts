@@ -245,7 +245,7 @@ test('a retried submit makes one page, and two shares of the same cards make two
             cards: [{ component_id: card, revision: 1 }],
             payload: {
                 widgets: [
-                    { id: 'chart', kind: 'chart', slot: 0 },
+                    { id: 'chart', kind: 'chart', chartType: 'line', slot: 0 },
                     { id: 'one', kind: 'text', body: 'Note' },
                     { id: 'two', kind: 'text', body: 'Note' },
                 ],

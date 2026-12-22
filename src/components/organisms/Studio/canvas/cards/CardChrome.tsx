@@ -178,14 +178,18 @@ const CardChrome = ({ note, ...bar }: CardChromeProps) => {
     );
 };
 
-// The source tag, and Built with on the right.
+// The source tag, and Built with on the right. A card whose More Info cannot
+// open names its source on the tag itself.
 const ChromeBar = ({ source, info, onInfo }: Omit<CardChromeProps, 'note'>) => (
     <div className={styles.chrome}>
         <span className={styles.chromeTags}>
             {info && onInfo ? (
                 <SourceLine info={info} onInfo={onInfo} />
             ) : (
-                <InfoTag label="Source Name" content={source} />
+                <InfoTag
+                    label={(!onInfo && source) || 'Source Name'}
+                    content={onInfo ? source : undefined}
+                />
             )}
         </span>
         <BuiltWithMark />

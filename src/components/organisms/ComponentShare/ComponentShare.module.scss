@@ -35,12 +35,24 @@
 .downloads {
     display: flex;
     flex-wrap: wrap;
-    gap: 1rem;
+    gap: 0.5rem 1.5rem;
+    padding: 0;
+    list-style: none;
+}
+
+.chart,
+.table,
+.key_number {
+    --cell: 24px;
+
+    min-width: 0;
 }
 
 .chart {
-    --cell: 24px;
-
     height: clamp(21rem, 55vw, 37rem);
-    min-width: 0;
+}
+
+// The width Studio gives a key number (SPAN_DEFAULT, in cells).
+.key_number {
+    max-width: calc(20 * var(--cell));
 }

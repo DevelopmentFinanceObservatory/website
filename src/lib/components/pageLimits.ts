@@ -71,7 +71,7 @@ const limitText = (limit: NamedLimit): string => {
         case 'own_text':
             return `The text of ${named(limit.title)} is over ${TEXT_MAX_CHARS} characters.`;
         case 'view':
-            return `${named(limit.title)} is switched to another chart type.`;
+            return `${named(limit.title)} is a table switched to a chart.`;
         case 'size':
             return `${named(limit.title)} has been resized.`;
     }
