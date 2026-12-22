@@ -26,6 +26,12 @@ const JSON_BODY = Buffer.from(
 
 // The upstream responses held open, by path, for a test to finish.
 const held = new Map<string, ServerResponse>();
+// The status of each first-party path whose refusal sends half a body and stalls.
+const STALLED_STATUS = {
+    '/internal/forbidden-stalls': 403,
+    '/internal/timeout-stalls': 408,
+    '/internal/precondition-stalls': 412,
+} as const;
 // The request headers the upstream last received, by path.
 const received = new Map<string, Record<string, string | string[] | undefined>>();
 // The body bytes the Graph variables route last received, as text.
@@ -151,8 +157,9 @@ const upstream = createServer((req, res) => {
             res.write('{"code":');
             break;
         case '/internal/forbidden-stalls':
+        case '/internal/timeout-stalls':
         case '/internal/precondition-stalls':
-            res.writeHead(req.url === '/internal/forbidden-stalls' ? 403 : 412, {
+            res.writeHead(STALLED_STATUS[req.url], {
                 'content-type': 'application/problem+json',
             });
             res.write('{"code":');
@@ -592,6 +599,7 @@ test(
             ['/internal/long', 503, true, null],
             ['/internal/stalls', 503, true, '7'],
             ['/internal/forbidden-stalls', 403, false, null],
+            ['/internal/timeout-stalls', 408, true, null],
             // A 4xx the proxy has no title of its own for.
             ['/internal/precondition-stalls', 412, false, null],
         ] as const) {

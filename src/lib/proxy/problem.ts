@@ -294,8 +294,8 @@ export const unreachableProblem = (
 
 /**
  * `upstreamStatus` with a problem document of the proxy's own, for a refusal
- * whose body did not arrive whole in time. It is worth a retry on 429 and 5xx
- * alone. A 4xx with no title in TITLES keeps its status; any other status with
+ * whose body did not arrive whole in time. It is worth a retry on 408, 429 and
+ * 5xx alone, the contract's rule for a reply with no problem body. A 4xx with no title in TITLES keeps its status; any other status with
  * none goes out as unreachableProblem's 502.
  */
 export const unreadRefusalProblem = (
@@ -309,7 +309,7 @@ export const unreadRefusalProblem = (
               title: TITLES[upstreamStatus as ProblemStatus] ?? 'Request Refused',
               code: 'transient_unavailable',
               detail,
-              retryable: upstreamStatus === 429 || upstreamStatus >= 500,
+              retryable: upstreamStatus === 408 || upstreamStatus === 429 || upstreamStatus >= 500,
               headers,
               extra: { upstream_status: upstreamStatus },
           })
