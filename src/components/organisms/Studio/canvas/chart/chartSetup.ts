@@ -316,6 +316,22 @@ const tipRow = (
     return `<span class="${rowClass}"><span class="${styles.chartTipDot}" style="--series-dark:${dark};--series-light:${light}"></span><span class="${styles.chartTipLabel}">${escapeHtml(name)}</span><span class="${styles.chartTipValue}">${escapeHtml(tooltipValue(chart, point.parsed))}</span></span>`;
 };
 
+// Fits a tip in `room` px of height. One too tall takes the window's width, and
+// one still too tall scrolls to the series under the pointer, so moving along
+// the lines reaches every value.
+const fitTip = (tip: HTMLElement, room: number) => {
+    tip.classList.remove(styles.chartTipWide!);
+    tip.classList.toggle(styles.chartTipWide!, tip.scrollHeight > room);
+
+    const head = tip.querySelector<HTMLElement>(`.${styles.chartTipHead}`);
+    const near = tip.querySelector<HTMLElement>(`.${styles.chartTipNear}`);
+
+    // The head stays on top, so the row is centred in what is left under it.
+    tip.scrollTop = near
+        ? near.offsetTop - (tip.clientHeight + (head?.offsetHeight ?? 0) - near.offsetHeight) / 2
+        : 0;
+};
+
 const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip }) => {
     sharedTip ??= createTip();
 
@@ -362,8 +378,9 @@ const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip
     // category and each row carries only its number.
     const unit = tooltipUnit(chart);
     const title =
-        `<span class="${styles.chartTipTitle}">${escapeHtml(tooltip.title.join(' '))}</span>` +
-        (unit ? `<span class="${styles.chartTipUnit}">${escapeHtml(unit)}</span>` : '');
+        `<span class="${styles.chartTipHead}"><span class="${styles.chartTipTitle}">${escapeHtml(tooltip.title.join(' '))}</span>` +
+        (unit ? `<span class="${styles.chartTipUnit}">${escapeHtml(unit)}</span>` : '') +
+        '</span>';
 
     if (shiftHeld) {
         tip.innerHTML =
@@ -399,8 +416,7 @@ const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip
     const gap = 12;
     const edge = 8;
 
-    tip.classList.remove(styles.chartTipWide!);
-    tip.classList.toggle(styles.chartTipWide!, tip.offsetHeight > window.innerHeight - 2 * edge);
+    fitTip(tip, window.innerHeight - 2 * edge);
 
     const tipW = tip.offsetWidth;
     const tipH = tip.offsetHeight;

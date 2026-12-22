@@ -97,7 +97,9 @@
     gap: rem(4);
     width: max-content;
     max-width: min(#{rem(280)}, calc(100vw - 16px));
+    max-height: calc(100dvh - 16px);
     padding: rem(6) rem(8);
+    overflow: hidden;
     pointer-events: none;
     background-color: var(--th-popup, var(--color-popup));
     border-radius: rem(4);
@@ -105,6 +107,23 @@
     transition:
         opacity 0.15s ease,
         transform 0.1s ease-out;
+
+    > * {
+        flex-shrink: 0;
+    }
+}
+
+// The category and unit, in view while a tall tip scrolls its rows. It takes
+// the tip's top padding, so no row shows above it.
+.chartTipHead {
+    @include flex(column, flex-start, stretch);
+
+    position: sticky;
+    top: rem(-6);
+    gap: rem(4);
+    padding-top: rem(6);
+    margin-top: rem(-6);
+    background-color: inherit;
 }
 
 .chartTipTitle {
