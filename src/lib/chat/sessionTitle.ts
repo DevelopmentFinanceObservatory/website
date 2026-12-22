@@ -1,4 +1,4 @@
-import { isPrompt } from '../studio/transcript.ts';
+import { isPrompt, isRefundedPrompt } from '../studio/transcript.ts';
 
 import type { SavedConversation } from './history.ts';
 
@@ -16,6 +16,10 @@ export type SessionTitle = { typed?: string; written?: string; typedAt?: number 
 // The most characters of a title a save keeps.
 const SAVED_CHARS = 400;
 
+// `text` cut to what a save keeps. Half an emoji at the end goes too, since
+// Postgres refuses a document that holds one.
+const cut = (text: string) => text.slice(0, SAVED_CHARS).replace(/[\uD800-\uDBFF]$/, '');
+
 /** The name a session shows, or null while it is unnamed. */
 export const nameOf = ({ typed, written }: SessionTitle): string | null => typed ?? written ?? null;
 
@@ -25,7 +29,7 @@ export const PLACEHOLDER_TITLE = 'New session';
 /** The title the open session shows. An unnamed one shows a placeholder until
  *  its first turn ends, since the harness writes a title during that turn,
  *  and its first question after. A turn paused on a plan or a question has
- *  not ended. */
+ *  not ended, and a refused one never began. */
 export const liveTitle = (
     title: SessionTitle,
     firstQuestion: string,
@@ -37,7 +41,11 @@ export const liveTitle = (
 
     const open = chat.thinking || chat.clarify !== null || !!chat.plan?.live;
 
-    return open && chat.messages.filter(isPrompt).length === 1 ? PLACEHOLDER_TITLE : firstQuestion;
+    const asked = chat.messages.filter(
+        (message) => isPrompt(message) && !isRefundedPrompt(message),
+    );
+
+    return open && asked.length === 1 ? PLACEHOLDER_TITLE : firstQuestion;
 };
 
 /** The title fields a save of a session holds. An unnamed session is saved
@@ -46,10 +54,10 @@ export const savedTitle = (
     title: SessionTitle,
     firstQuestion: string,
 ): Pick<SavedConversation, 'title' | 'sessionTitle'> => ({
-    title: (nameOf(title) ?? firstQuestion).slice(0, SAVED_CHARS),
+    title: cut(nameOf(title) ?? firstQuestion),
     sessionTitle: {
         ...title,
-        ...(title.typed !== undefined && { typed: title.typed.slice(0, SAVED_CHARS) }),
+        ...(title.typed !== undefined && { typed: cut(title.typed) }),
     },
 });
 
@@ -64,7 +72,7 @@ export const titleOfSave = ({
 
     const first = messages.find((message) => message.role === 'user')?.text;
 
-    return first?.slice(0, SAVED_CHARS) === title ? {} : { typed: title };
+    return first !== undefined && cut(first) === title ? {} : { typed: title };
 };
 
 /** What a share tells of a session's names: the one it shows. */

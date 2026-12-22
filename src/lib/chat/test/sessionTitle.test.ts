@@ -95,6 +95,15 @@ test('a save that names no owner of its title is the reader’s unless its title
     assert.deepEqual(titleOfSave(save({ title: LONG.slice(0, 400) }, LONG)), {});
 });
 
+test('a long name is cut before an emoji it would split', () => {
+    const title = `${'a'.repeat(399)}😀`;
+    const { title: kept, sessionTitle } = savedTitle(reader(title), QUESTION);
+
+    assert.equal(kept, 'a'.repeat(399));
+    assert.equal(sessionTitle?.typed, kept);
+    assert.deepEqual(titleOfSave(save({ title: kept }, title)), {});
+});
+
 test('a share tells the name a session shows and none it replaced', () => {
     const names = { typed: 'My notes', written: 'Health aid to Kenya', typedAt: 5 };
     const shared = pruneForShare(save(savedTitle(names, QUESTION)), 'canvas');
@@ -125,6 +134,14 @@ test('an unnamed session shows a placeholder until its first turn ends', () => {
             chat({
                 thinking: true,
                 messages: [...running.messages, { ...user, answer: true }],
+            }),
+            'New session',
+        ],
+        // A refused first question, asked again.
+        [
+            chat({
+                thinking: true,
+                messages: [{ ...user, refunded: true }, { role: 'bot', text: 'Busy.' }, user],
             }),
             'New session',
         ],
