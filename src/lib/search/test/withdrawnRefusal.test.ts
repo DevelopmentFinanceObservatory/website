@@ -18,6 +18,8 @@ import {
     isWithdrawnRefusal,
     THIS_VERSION_WITHDRAWN,
     VERSION_WITHDRAWN,
+    withdrawal,
+    withdrawnLinkText,
     WITHDRAWN_TEXT,
 } from '../withdrawn.ts';
 import { apisReplies, jobBody, problemBody, problemReply } from '../../test/contractBodies.ts';
@@ -81,6 +83,14 @@ test('a refusal is for withdrawn data by its code or its cause, and by nothing e
     }
 });
 
+test('a link to one version never says its data will show again, and a link to the latest does', () => {
+    assert.equal(withdrawnLinkText('cv_a'), THIS_VERSION_WITHDRAWN);
+
+    for (const none of [null, undefined]) {
+        assert.equal(withdrawnLinkText(none), WITHDRAWN_TEXT);
+    }
+});
+
 test('every download request reads a withdrawal alike', async (t) => {
     await assert.rejects(requestVersionFacts(SPEC, { fetchImpl: withdrawnV2 }), REFUSED);
 
@@ -140,20 +150,20 @@ test('a share of withdrawn data says so, and offers neither a retry nor live dat
         principal: 'site',
         pollDeadlineMs: 1_000,
         fetchImpl: answering(410, REVOKED),
-    }).catch((error: unknown) => error as Error & { retryable: boolean });
+    }).catch((error: unknown) => error as Error & { code: string; retryable: boolean });
 
     assert.ok(refused instanceof Error);
 
     for (const mode of ['live', 'snapshot'] as const) {
         assert.deepEqual(
-            shareFailure(mode, shareRefused({ retryable: refused.retryable }, refused.message)),
+            shareFailure(mode, shareRefused({ retryable: refused.retryable }, refused.code)),
             { text: WITHDRAWN_TEXT, asksRetry: false, offersLive: false },
         );
     }
 
     // The share names a stored version that was withdrawn.
     assert.deepEqual(
-        shareFailure('snapshot', shareRefused({ retryable: false }, 'frame_unavailable:revoked')),
+        shareFailure('snapshot', shareRefused({ retryable: false }, 'version_withdrawn:revoked')),
         { text: THIS_VERSION_WITHDRAWN, asksRetry: false, offersLive: false },
     );
     assert.equal(shareFailure('snapshot', shareRefused(null, 'over_ceiling')).offersLive, true);
@@ -165,13 +175,12 @@ test('a pin keeps the code of a withdrawal, from the version read and from the d
 
     await assert.rejects(
         pinVersionFrame({ ...version, definition: null, pollDeadlineMs: 1_000, fetchImpl }),
-        { message: VERSION_WITHDRAWN },
+        REFUSED,
     );
-    await assert.rejects(pinArtifact({ ...version, artifactDigest: 'sha256:a', fetchImpl }), {
-        message: VERSION_WITHDRAWN,
-        platformCode: VERSION_WITHDRAWN,
-        retryable: false,
-    });
+    await assert.rejects(
+        pinArtifact({ ...version, artifactDigest: 'sha256:a', fetchImpl }),
+        REFUSED,
+    );
 });
 
 test("a share's download link answers 410 with the sentence, by every way to the file", async () => {
@@ -210,7 +219,7 @@ test("a share's download link answers 410 with the sentence, by every way to the
                 ],
             }),
             async () => {
-                throw new Error(VERSION_WITHDRAWN);
+                throw withdrawal();
             },
         ),
     ]) {

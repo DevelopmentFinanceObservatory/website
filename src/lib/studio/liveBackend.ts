@@ -30,6 +30,7 @@ import { readComponent as readV2Component } from '../components/client.ts';
 import { readLegacyDrawing } from '../components/legacyDrawing.ts';
 import { COMPONENT_ID as V2_COMPONENT_ID, componentPagesEnabled } from '../components/paths.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
+import { namedWithdrawal } from '../search/withdrawn.ts';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -123,16 +124,13 @@ export class BackendError extends Error {
     readonly code: string;
     readonly status?: number;
     readonly retryable: boolean;
-    /** The problem body's `cause.code`, such as `revoked` on a `frame_unavailable`. */
-    readonly causeCode?: string;
 
-    constructor(code: string, status?: number, retryable = false, causeCode?: string) {
+    constructor(code: string, status?: number, retryable = false) {
         super(`live share back end: ${code}`);
         this.name = 'BackendError';
         this.code = code;
         this.status = status;
         this.retryable = retryable;
-        this.causeCode = causeCode;
     }
 }
 
@@ -157,17 +155,13 @@ const asFrameRef = (value: unknown): FrameRef | null => {
         : null;
 };
 
-const refusalOf = async (
-    res: Response,
-): Promise<{ code: string; retryable: boolean; causeCode?: string }> => {
-    const body = asRecord(await res.json().catch(() => null));
+const refusalOf = async (res: Response): Promise<{ code: string; retryable: boolean }> => {
+    const body = namedWithdrawal(asRecord(await res.json().catch(() => null)));
     const code = body?.['code'] ?? body?.['error'];
-    const cause = asRecord(body?.['cause'])?.['code'];
 
     return {
         code: typeof code === 'string' && CODE.test(code) ? code : 'backend_refused',
         retryable: refusalRetryable(body, res.status),
-        ...(typeof cause === 'string' && CODE.test(cause) ? { causeCode: cause } : {}),
     };
 };
 
@@ -193,9 +187,9 @@ const send = async (backend: LiveBackend, url: string): Promise<Response> => {
     }
 
     if (!res.ok) {
-        const { code, retryable, causeCode } = await refusalOf(res);
+        const { code, retryable } = await refusalOf(res);
 
-        throw new BackendError(code, res.status, retryable, causeCode);
+        throw new BackendError(code, res.status, retryable);
     }
 
     return res;

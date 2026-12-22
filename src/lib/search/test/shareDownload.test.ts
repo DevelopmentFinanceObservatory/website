@@ -26,7 +26,7 @@ import {
     storedVersionReply,
     versionFacts,
 } from '../../test/contractBodies.ts';
-import { THIS_VERSION_WITHDRAWN } from '../withdrawn.ts';
+import { THIS_VERSION_WITHDRAWN, withdrawal } from '../withdrawn.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 
 const ref = (
@@ -836,7 +836,7 @@ test('a /v2 version listing no CSV and nothing under the digest answers 502, its
             version: V2_CV,
             fetchImpl: versionPath({ files: { csv: V2_CSV, bundle } }).fetchImpl,
             cite: async () => {
-                throw new Error('version_withdrawn');
+                throw withdrawal();
             },
         }),
         { kind: 'reply', status: 410, text: THIS_VERSION_WITHDRAWN },

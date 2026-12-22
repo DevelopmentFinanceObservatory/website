@@ -83,9 +83,10 @@ import {
 } from './types.ts';
 import {
     isWithdrawnRefusal,
+    isWithdrawnReply,
     namedWithdrawal,
-    VERSION_WITHDRAWN,
-    WITHDRAWN_TEXT,
+    THIS_VERSION_WITHDRAWN,
+    withdrawal,
 } from './withdrawn.ts';
 
 export const SEARCH_BASE = process.env.NEXT_PUBLIC_SEARCH_API_BASE ?? '';
@@ -1018,7 +1019,7 @@ export async function fetchDatasetOptions(
             : await datasetsFetch(url, { signal });
 
         if (!res.ok) {
-            return isWithdrawnRefusal(await res.json()) ? 'withdrawn' : null;
+            return (await isWithdrawnReply(res)) ? 'withdrawn' : null;
         }
 
         const body = (await res.json()) as DatasetOptionsDocument | null;
@@ -1374,9 +1375,7 @@ export async function fetchVersionLink(
         const res = await datasetsFetch(url, { signal });
 
         if (res.status === 404 || res.status === 410) {
-            const body: unknown = await res.json().catch(() => null);
-
-            return { kind: isWithdrawnRefusal(body) ? 'withdrawn' : 'gone' };
+            return { kind: (await isWithdrawnReply(res)) ? 'withdrawn' : 'gone' };
         }
 
         const outcome = res.ok
@@ -1430,9 +1429,9 @@ const sleep = (ms: number, signal: AbortSignal) =>
  * get an instant 204 and report a pin that has not happened. Resolves to
  * 'pinned' or 'failed', so a pin that fails never loses the download that
  * called it. A final failure is logged here, an abort by `signal` is not. It
- * rejects only when the refusal says the version's data was withdrawn, with
- * VERSION_WITHDRAWN and WITHDRAWN_TEXT: the file link is refused as well, so
- * the caller fails the download in place of opening it.
+ * rejects only when the refusal says the version was withdrawn, with the
+ * `withdrawal` whose sentence the route's detail holds: the file link is
+ * refused as well, so the caller fails the download in place of opening it.
  */
 export async function pinDownloadedVersion(
     req: { specId: string; contentVersion: string; definition: unknown; keep?: string },
@@ -1448,7 +1447,7 @@ export async function pinDownloadedVersion(
 
     for (let attempt = 0; ; attempt += 1) {
         let failure: unknown;
-        let withdrawn = false;
+        let withdrawn: Error | null = null;
 
         if (signal?.aborted) {
             return 'failed';
@@ -1468,11 +1467,17 @@ export async function pinDownloadedVersion(
 
             if (res.status < 500) {
                 console.warn('Version pin refused', res.status);
-                withdrawn = isWithdrawnRefusal(await res.json().catch(() => null));
 
-                if (!withdrawn) {
+                const body = asRecord(await res.json().catch(() => null));
+
+                if (!isWithdrawnRefusal(body)) {
                     return 'failed';
                 }
+
+                withdrawn =
+                    body?.['detail'] === THIS_VERSION_WITHDRAWN
+                        ? withdrawal(THIS_VERSION_WITHDRAWN)
+                        : withdrawal();
             }
 
             failure = new Error(`Version pin answered ${res.status}`);
@@ -1491,10 +1496,7 @@ export async function pinDownloadedVersion(
         }
 
         if (withdrawn) {
-            throw Object.assign(new Error(WITHDRAWN_TEXT), {
-                code: VERSION_WITHDRAWN,
-                retryable: false,
-            });
+            throw withdrawn;
         }
 
         const delay = retryDelaysMs[attempt];
@@ -1540,11 +1542,9 @@ export async function fetchSnapshotObservations(
             `/api/datasets/${encodeURIComponent(specId)}/${encodeURIComponent(contentVersion)}/observations`,
         );
 
-        const body: unknown = await res.json();
+        if (res.ok) return (await res.json()) as SpecObservations;
 
-        if (res.ok) return body as SpecObservations;
-
-        return isWithdrawnRefusal(body) ? 'withdrawn' : null;
+        return (await isWithdrawnReply(res)) ? 'withdrawn' : null;
     } catch {
         return null;
     }

@@ -20,7 +20,7 @@ import {
     type SearchEvent,
     type SearchInput,
 } from '../searchClient.ts';
-import { WITHDRAWN_TEXT } from '../withdrawn.ts';
+import { THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../withdrawn.ts';
 import type { SlotOption, Spec as WireSpec } from '@developmentfinance/client/wire';
 
 import type { Part, SpecIdentity, Warning } from '../types.ts';
@@ -1173,18 +1173,23 @@ for (const [name, answers, outcome, attempts, warnings] of [
 test('pinDownloadedVersion: withdrawn data fails the download, so its file link is not opened', async (t) => {
     t.mock.method(console, 'warn', () => {});
 
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
-        jsonResponse(410, { code: 'version_withdrawn', detail: 'spec_a1 was taken down' }),
-    );
+    for (const [detail, message] of [
+        [THIS_VERSION_WITHDRAWN, THIS_VERSION_WITHDRAWN],
+        ['spec_a1 was taken down', WITHDRAWN_TEXT],
+    ] as const) {
+        const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
+            jsonResponse(410, { code: 'version_withdrawn', detail }),
+        );
 
-    await assert.rejects(
-        pinDownloadedVersion(
-            { specId: 'spec_a1', contentVersion: 'cv_b2', definition: null },
-            { retryDelaysMs: [0, 0] },
-        ),
-        { code: 'version_withdrawn', message: WITHDRAWN_TEXT },
-    );
-    assert.equal(fetchMock.mock.callCount(), 1);
+        await assert.rejects(
+            pinDownloadedVersion(
+                { specId: 'spec_a1', contentVersion: 'cv_b2', definition: null },
+                { retryDelaysMs: [0, 0] },
+            ),
+            { code: 'version_withdrawn', message },
+        );
+        assert.equal(fetchMock.mock.callCount(), 1);
+    }
 });
 
 test('fetchDatasetOptions tells withdrawn data from any other refusal', async (t) => {

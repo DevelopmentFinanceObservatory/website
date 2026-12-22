@@ -7,7 +7,7 @@ import { countAnonymous } from '@/lib/proxy/forward';
 import { datasetsFetch } from '@/lib/search/datasetsFetch';
 import { artifactHref } from '@/lib/search/searchClient';
 import { storedDownload, type VersionLinkDocument } from '@/lib/search/versionLink';
-import { isWithdrawnRefusal, THIS_VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
+import { isWithdrawnReply, THIS_VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { searchApiBase } from '@/lib/searchApi';
 
 /**
@@ -68,9 +68,9 @@ export const readVersionFile = async ({
     }).catch(() => null);
 
     if (res?.status === 404 || res?.status === 410) {
-        return isWithdrawnRefusal(await res.json().catch(() => null))
+        return (await isWithdrawnReply(res))
             ? { status: 410, message: THIS_VERSION_WITHDRAWN }
-            : { status: 404, message: 'No such version.' };
+            : { status: 404, message: 'No such version' };
     }
 
     const manifest = res?.ok
@@ -84,12 +84,12 @@ export const readVersionFile = async ({
             status: res?.status ?? 'unreachable',
         });
 
-        return { status: 502, message: 'The version could not be read.' };
+        return { status: 502, message: 'The version could not be read' };
     }
 
     const file = pick(manifest);
 
     return file
         ? { url: artifactHref(file.url) }
-        : { status: 404, message: 'No stored file for this version.' };
+        : { status: 404, message: 'No stored file for this version' };
 };

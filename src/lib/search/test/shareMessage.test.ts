@@ -25,7 +25,7 @@ test('shareFailure says an unavailable pin door is temporary', () => {
 
 test('shareFailure words a v2 share refusal by its code and cause, in either mode', () => {
     const expired = textOf('live', 'frame_unavailable:expired');
-    const revoked = textOf('live', 'frame_unavailable:revoked');
+    const revoked = textOf('live', 'version_withdrawn:revoked');
 
     assert.notEqual(expired, revoked);
     assert.equal(textOf('snapshot', 'frame_unavailable:expired'), expired);

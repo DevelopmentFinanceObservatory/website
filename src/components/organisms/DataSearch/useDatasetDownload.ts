@@ -342,9 +342,8 @@ export const useDatasetDownload = ({
                     return;
                 }
 
+                // requestOptions has set the sentence.
                 if (answered === 'withdrawn') {
-                    setError(WITHDRAWN_TEXT);
-
                     return;
                 }
 

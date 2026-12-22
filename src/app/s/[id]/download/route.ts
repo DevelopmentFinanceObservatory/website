@@ -20,10 +20,10 @@ import {
     type PinServed,
     shareDownloadReader,
 } from '@/lib/search/shareDownload';
-import { citeDownloadedVersion, pinArtifact } from '@/lib/search/snapshot';
+import { citeDownloadedVersion, pinDownload } from '@/lib/search/snapshot';
 import { downloadAllowance, readVersionFile } from '@/lib/search/storedFile';
 import { pinVersionOnce } from '@/lib/search/versionPin';
-import { VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
+import { isWithdrawal } from '@/lib/search/withdrawn';
 import { endCallerOf } from '@/lib/search/versionShare';
 import { SPEC_SHAPE, VERSION_SHAPE } from '@/lib/search/versionLink';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
@@ -258,7 +258,11 @@ const serve = async ({
         });
 
         return 'status' in file
-            ? { kind: 'reply', status: file.status, text: file.message }
+            ? {
+                  kind: 'reply',
+                  status: file.status,
+                  text: file.status === 410 ? file.message : `${file.message}.`,
+              }
             : { kind: 'redirect', status: 302, location: file.url };
     }
 
@@ -287,7 +291,7 @@ const pinServed: PinServed = async ({ manifest, specId, digest }) => {
     }
 
     await pinVersionOnce({ specId: servedSpecId, contentVersion }, (principal) =>
-        pinArtifact({
+        pinDownload({
             base: searchApiBase(),
             specId: servedSpecId,
             contentVersion,
@@ -297,7 +301,7 @@ const pinServed: PinServed = async ({ manifest, specId, digest }) => {
     ).catch((error: unknown) => {
         const { message, cause } = error as Error;
 
-        if (message === VERSION_WITHDRAWN) {
+        if (isWithdrawal(error)) {
             throw error;
         }
 

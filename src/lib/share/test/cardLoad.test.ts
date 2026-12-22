@@ -261,8 +261,7 @@ test('a cached card dfo-apis withdraws is not drawn, for the first view included
     slot.reply = refusal(404, 'frame_unavailable', { cause: { code: 'revoked' } });
     assert.deepEqual(await view(), {
         state: 'refused',
-        code: 'frame_unavailable',
-        causeCode: 'revoked',
+        code: 'version_withdrawn',
         status: 404,
     });
 });

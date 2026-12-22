@@ -17,7 +17,7 @@ import {
 } from '@/lib/search/snapshot';
 import { needsPin, pinVersionOnce } from '@/lib/search/versionPin';
 import { endCallerOf } from '@/lib/search/versionShare';
-import { VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
+import { isWithdrawal, VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { searchApiBase } from '@/lib/searchApi';
 import { mintDownloadCitationToken } from '@/lib/tokens/sign';
 
@@ -43,8 +43,8 @@ const CAPTURE_POLL_DEADLINE_MS = 50_000;
 // route keeps that version on the pin door as a snapshot share does
 // (keepDownloadedVersion), naming the end caller as the `/v2` gateway would,
 // and answers 409 `version_not_kept` when dfo-apis keeps no v2 version
-// (DFO_V2_KEEPING off). A version whose data was withdrawn answers 410
-// `version_withdrawn`. With V2_DOWNLOAD_CITATIONS_ENABLED, a v2 download
+// (DFO_V2_KEEPING off). A withdrawn version, replaced or not, answers 410
+// `version_withdrawn`, whose detail is the sentence the reader sees. With V2_DOWNLOAD_CITATIONS_ENABLED, a v2 download
 // cites through /v2/components using the website's own subject. Every refusal
 // is a problem document (src/lib/proxy/problem). Every
 // answer names the address's count in x-dfo-limit-tier, which the request log
@@ -141,7 +141,6 @@ const pin = async (req: NextRequest): Promise<Response> => {
     } catch (error) {
         // The download already happened; the log is the only place this shows.
         const { message, cause } = error as Error;
-        const code = (error as { code?: unknown }).code;
 
         console.error('download-pin: the version frame is not pinned', {
             spec: body.specId,
@@ -150,13 +149,11 @@ const pin = async (req: NextRequest): Promise<Response> => {
             cause: cause instanceof Error ? cause.message : undefined,
         });
 
-        // A failed operation names its refusal by `code`, a refused door by
-        // the message.
-        if (message === VERSION_WITHDRAWN || code === VERSION_WITHDRAWN) {
+        if (isWithdrawal(error)) {
             return problem({
                 status: 410,
                 code: VERSION_WITHDRAWN,
-                detail: WITHDRAWN_TEXT,
+                detail: message,
                 retryable: false,
             });
         }

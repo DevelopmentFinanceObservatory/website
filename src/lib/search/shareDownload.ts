@@ -66,9 +66,10 @@ import {
     type VersionPathError,
 } from './versionRequest.ts';
 import {
+    isWithdrawal,
     isWithdrawnRefusal,
+    isWithdrawnReply,
     THIS_VERSION_WITHDRAWN,
-    VERSION_WITHDRAWN,
     WITHDRAWN_TEXT,
 } from './withdrawn.ts';
 
@@ -518,8 +519,8 @@ const onceKept = async (
     try {
         await kept;
     } catch (error) {
-        if (messageOf(error) === VERSION_WITHDRAWN) {
-            return withdrawn;
+        if (isWithdrawal(error)) {
+            return error.message === THIS_VERSION_WITHDRAWN ? STORED_WITHDRAWN : withdrawn;
         }
 
         throw error;
@@ -541,7 +542,7 @@ const busy = (retryAfter: string | null = null): DownloadAnswer =>
 
 /** Pins the version a live link served, given its manifest and the digest
  *  of the file served. The route awaits it and logs a failure, except that
- *  withdrawn data rejects with VERSION_WITHDRAWN. */
+ *  withdrawn data rejects with its `withdrawal`. */
 export type PinServed = (served: {
     manifest: VersionLinkDocument;
     specId: string;
@@ -741,7 +742,7 @@ const awaitOperation = async ({
             );
         }
 
-        if (code === VERSION_WITHDRAWN) {
+        if (isWithdrawal(error)) {
             return WITHDRAWN;
         }
 
@@ -827,9 +828,7 @@ const serveFileLink = async ({
     }
 
     if (dataRes?.status === 404 || dataRes?.status === 410) {
-        return isWithdrawnRefusal(await dataRes.json().catch(() => null))
-            ? withdrawn
-            : reply(404, NO_VERSION);
+        return (await isWithdrawnReply(dataRes)) ? withdrawn : reply(404, NO_VERSION);
     }
 
     log('the file link failed', { status: dataRes?.status ?? 'unreachable' });
@@ -906,9 +905,7 @@ export const serveVersionDownload = async ({
     );
 
     if (factsRes?.status === 404 || factsRes?.status === 410) {
-        return isWithdrawnRefusal(await factsRes.json().catch(() => null))
-            ? STORED_WITHDRAWN
-            : reply(404, NO_VERSION);
+        return (await isWithdrawnReply(factsRes)) ? STORED_WITHDRAWN : reply(404, NO_VERSION);
     }
 
     const facts = factsRes?.ok
@@ -1059,7 +1056,7 @@ const serveLatestVersion = async ({
             return reply(502, NOT_PREPARED);
         }
 
-        if (refused.code === VERSION_WITHDRAWN) {
+        if (isWithdrawal(error)) {
             return WITHDRAWN;
         }
 

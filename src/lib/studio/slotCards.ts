@@ -764,16 +764,13 @@ export const readEmbedView = (
 ): Promise<ReadView> =>
     readRecordView(deps, record, { readLive: true, pins, pinPolicy, waitUntil });
 
-// `cause` is the refusal's `cause.code`, by which the browser tells withdrawn
-// data (`isWithdrawnRefusal`).
-type CardError = { status: 'error'; code: string; cause?: string; retryable?: true };
+type CardError = { status: 'error'; code: string; retryable?: true };
 
 const errorOf = (error: unknown): CardError => {
     if (error instanceof BackendError || error instanceof SharesError) {
         return {
             status: 'error',
             code: error.code,
-            ...(error.causeCode ? { cause: error.causeCode } : {}),
             ...(error.retryable ? { retryable: true as const } : {}),
         };
     }
@@ -860,7 +857,7 @@ const isNoSlot = (error: unknown): boolean =>
  * when dfo-apis drew it on another, `frame` is the frame the slot drew it on
  * (null for a note) and `freshness` dfo-apis' word on that frame, under
  * dfo-apis' `ETag` and `Cache-Control`; 304 when `ifNoneMatch` names that
- * ETag; or 200 with `{status: 'error', code, cause?, retryable?}`, so one failing
+ * ETag; or 200 with `{status: 'error', code, retryable?}`, so one failing
  * card leaves the rest of the page standing. The card id names the card to
  * its reader only. The browser makes the card's reference (`ServedCard`)
  * from `card` and `frame`. Without a pin, a live read of the slot in flight
@@ -941,7 +938,6 @@ export const slotRefreshResponse = async (
                       {
                           status: 'error',
                           code: refused.code,
-                          ...(refused.causeCode ? { cause: refused.causeCode } : {}),
                           ...(refused.retryable ? { retryable: true as const } : {}),
                       } satisfies CardError,
                       { headers: NO_STORE },
@@ -1004,24 +1000,17 @@ export const PASSED_REFUSALS = [
     410,
 ] as const satisfies readonly ProblemStatus[];
 
-type Failure = {
-    code: string;
-    causeCode?: string;
-    retryable?: boolean;
-    status?: number;
-    retryAfterS?: number;
-};
+type Failure = { code: string; retryable?: boolean; status?: number; retryAfterS?: number };
 
 /**
  * A data file route's answer to a failed read: a refusal dfo-apis made of
  * the request itself (`PASSED_REFUSALS`), `frame_not_served` (404) and
  * `frame_expired` (410) among them, under its own status, a 429 with its
- * `Retry-After`, and 502 for any other fault. It names dfo-apis' own cause in
- * `cause`. Never stored, so a browser does not save it as the file.
+ * `Retry-After`, and 502 for any other fault. Never stored, so a browser
+ * does not save it as the file.
  */
 export const readFailureResponse = ({
     code,
-    causeCode,
     status,
     retryable,
     retryAfterS,
@@ -1039,7 +1028,6 @@ export const readFailureResponse = ({
                   ? "The card's data file could not be read."
                   : 'The card has no data file to serve.',
         retryable: isRetryable({ retryable, status }),
-        ...(causeCode ? { extra: { cause: causeCode } } : {}),
         headers: {
             ...NO_STORE,
             ...(answer === 429 && retryAfterS !== undefined
@@ -1068,13 +1056,9 @@ export type SlotCheck = (
  *  is one of `PASSED_REFUSALS`, and 404 `not_found` otherwise,
  *  a card outside dfo-apis' shape (`backend_invalid`) included, since it has
  *  no data to serve and asking again will not change that. */
-export const refusalFailure = ({
-    code,
-    causeCode,
-    status,
-}: Pick<Failure, 'code' | 'causeCode' | 'status'>): Failure =>
+export const refusalFailure = ({ code, status }: { code: string; status?: number }): Failure =>
     PASSED_REFUSALS.some((passed) => passed === status)
-        ? { code, ...(causeCode ? { causeCode } : {}), status, retryable: false }
+        ? { code, status, retryable: false }
         : { code: 'not_found', status: 404 };
 
 /** The `SlotCheck` a card's load on the pin gives: null for a load that

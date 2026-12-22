@@ -33,7 +33,7 @@ import {
     PageLimitsError,
 } from '@/lib/components/sharePages';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
-import { isWithdrawnRefusal } from '@/lib/search/withdrawn';
+import { VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { liveCardsRefusal, type SlotDeps } from '@/lib/studio/slotCards';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 
@@ -130,8 +130,9 @@ const pageLimitsProblem = (saved: SavedConversation, limits: PageLimit[]): Respo
 
 /** What a route answers when the create of the Studio share `request` asks for is refused with
  *  `error`: `sharesRefusal`, the page limits only the components' own text shows, or the cards
- *  dfo-apis refuses. A create whose payload shows withdrawn data is `frame_unavailable` with cause
- *  `revoked`, which names the cards when it can. */
+ *  dfo-apis refuses. A create whose payload shows withdrawn data is refused `frame_unavailable`
+ *  with cause `revoked`, which apisShares reads as VERSION_WITHDRAWN, and names the cards when it
+ *  can. */
 export const studioShareRefusal = (request: StudioShareRequest, error: SharesError): Response => {
     if (error instanceof PageLimitsError) {
         return pageLimitsProblem(
@@ -142,7 +143,7 @@ export const studioShareRefusal = (request: StudioShareRequest, error: SharesErr
 
     if (error instanceof CardsRefusedError) return cardsRefusedProblem(request, error.cards);
 
-    if (!isWithdrawnRefusal({ code: error.code, cause: error.causeCode })) {
+    if (error.code !== VERSION_WITHDRAWN) {
         return sharesRefusal(error);
     }
 

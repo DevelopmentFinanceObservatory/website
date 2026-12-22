@@ -24,12 +24,19 @@ import type {
 } from '@developmentfinance/client/wire';
 
 import { apisCall } from '../apis/call.ts';
+import { asRecord } from '../asRecord.ts';
 
 import { datasetsFetch } from './datasetsFetch.ts';
 import { operationPath, pollOperation } from './operationPoll.ts';
 import { refusalRetryable } from './refusalRetryable.ts';
 import type { ComponentCreateRequest, VersionFacts } from './v2/types.ts';
-import { isWithdrawnRefusal, namedWithdrawal, VERSION_WITHDRAWN } from './withdrawn.ts';
+import {
+    isWithdrawal,
+    isWithdrawnRefusal,
+    namedWithdrawal,
+    THIS_VERSION_WITHDRAWN,
+    withdrawal,
+} from './withdrawn.ts';
 import { SPEC_SHAPE, VERSION_SHAPE } from './versionLink.ts';
 import { keepDigest, requestVersionFile, type VersionPathError } from './versionRequest.ts';
 
@@ -142,10 +149,10 @@ type PinOptions = {
 /**
  * Pins one artifact of a version, so it outlives the working tier's 30 days.
  * Throws `PIN_UNAVAILABLE` when a later try can succeed, a door that cannot
- * be reached included, `VERSION_WITHDRAWN` when the version's data was
- * withdrawn, and `PIN_REFUSED` when it refuses for good; each
+ * be reached included, and `PIN_REFUSED` when it refuses for good; either
  * carries the platform's `detail` (else its code) as the cause, its code as
- * `platformCode`, and whether asking again can succeed as `retryable`.
+ * `platformCode`, and whether asking again can succeed as `retryable`. Data
+ * that was withdrawn throws its `withdrawal`.
  */
 export const pinArtifact = async ({
     base,
@@ -170,11 +177,14 @@ export const pinArtifact = async ({
     ).catch((error: unknown) => ({ ok: false, status: 0, body: { retryable: true }, error }));
 
     if (!pinned.ok) {
+        if (isWithdrawnRefusal(pinned.body)) {
+            throw withdrawal();
+        }
+
         const retryable = refusalRetryable(pinned.body, pinned.status);
-        const final = pinned.body?.code === VERSION_WITHDRAWN ? VERSION_WITHDRAWN : PIN_REFUSED;
 
         throw Object.assign(
-            new Error(retryable ? PIN_UNAVAILABLE : final, {
+            new Error(retryable ? PIN_UNAVAILABLE : PIN_REFUSED, {
                 cause: new Error(
                     pinned.body?.detail ?? pinned.body?.code ?? `pin ${pinned.status}`,
                 ),
@@ -187,6 +197,25 @@ export const pinArtifact = async ({
     }
 };
 
+/** The `withdrawal` that refusal `body` of a downloaded version stands for, or
+ *  null. `version_replaced` is one here, since the version was built already:
+ *  it was withdrawn and has a successor, and its file is refused as well. */
+const downloadWithdrawal = (body: unknown): Error | null =>
+    isWithdrawnRefusal(body)
+        ? withdrawal()
+        : asRecord(body)?.['code'] === 'version_replaced'
+          ? withdrawal(THIS_VERSION_WITHDRAWN)
+          : null;
+
+/** pinArtifact for a version the reader downloads (downloadWithdrawal). */
+export const pinDownload = (options: PinOptions): Promise<void> =>
+    pinArtifact(options).catch((error: unknown) => {
+        throw (
+            downloadWithdrawal({ code: (error as { platformCode?: unknown }).platformCode }) ??
+            error
+        );
+    });
+
 /** A downloaded `/v2` version the pin door did not keep because dfo-apis
  *  keeps no v2 version (keepDownloadedVersion). */
 export const VERSION_NOT_KEPT = 'version_not_kept';
@@ -198,11 +227,11 @@ export const VERSION_NOT_KEPT = 'version_not_kept';
  * caller with `nameCaller`. With `DFO_V2_KEEPING` off dfo-apis takes every
  * pin on its v1 path, which has no record of a `/v2` version and answers
  * `snapshot_not_found`; that refusal throws `VERSION_NOT_KEPT`. Any other
- * refusal throws as pinArtifact does.
+ * refusal throws as pinDownload does.
  */
 export const keepDownloadedVersion = async (options: PinOptions): Promise<void> => {
     try {
-        await pinArtifact(options);
+        await pinDownload(options);
     } catch (error) {
         if ((error as { platformCode?: unknown }).platformCode === 'snapshot_not_found') {
             throw new Error(VERSION_NOT_KEPT, { cause: error });
@@ -215,8 +244,8 @@ export const keepDownloadedVersion = async (options: PinOptions): Promise<void> 
 /**
  * Cite the fixed version a ready v2 bundle was made from. Verify the digest
  * against the version facts before using the website's citation credential.
- * Facts or a create refused because the data was withdrawn throw
- * `VERSION_WITHDRAWN`.
+ * Facts or a create refused because the version was withdrawn throw its
+ * `withdrawal` (downloadWithdrawal).
  * A version whose retention is `permanent` is cited already. Every download
  * cites as the website, so the create's idempotency key is made from the
  * version: retries and downloads of one version that cross make one
@@ -238,15 +267,17 @@ export const citeDownloadedVersion = async ({
         cache: 'no-store',
         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
     });
-    const answer: unknown = namedWithdrawal(await res.json().catch(() => null));
+    const answer: unknown = await res.json().catch(() => null);
     const facts = res.ok ? (answer as VersionFacts | null) : null;
+
+    const withdrawn = res.ok ? null : downloadWithdrawal(answer);
+
+    if (withdrawn) {
+        throw withdrawn;
+    }
 
     if (!res.ok && refusalRetryable(answer, res.status)) {
         throw new Error(PIN_UNAVAILABLE);
-    }
-
-    if (!res.ok && isWithdrawnRefusal(answer)) {
-        throw new Error(VERSION_WITHDRAWN);
     }
 
     if (
@@ -288,8 +319,12 @@ export const citeDownloadedVersion = async ({
 
     if (citation.ok) {
         await citation.body?.cancel();
-    } else if (isWithdrawnRefusal(await citation.json().catch(() => null))) {
-        throw new Error(VERSION_WITHDRAWN);
+    } else {
+        const gone = downloadWithdrawal(await citation.json().catch(() => null));
+
+        if (gone) {
+            throw gone;
+        }
     }
 
     if (citation.status === 401) {
@@ -355,6 +390,10 @@ export const captureSnapshot = async ({
     );
 
     if (!minted.ok) {
+        if (isWithdrawnRefusal(minted.body)) {
+            throw withdrawal();
+        }
+
         throw Object.assign(new Error(minted.body?.code ?? `mint ${minted.status}`), {
             retryable: refusalRetryable(minted.body, minted.status),
         });
@@ -468,7 +507,7 @@ export const captureVersion = async ({
     }).catch((error: unknown) => {
         const refused = error as Partial<VersionPathError>;
 
-        throw typeof refused.status === 'number'
+        throw typeof refused.status === 'number' && !isWithdrawal(error)
             ? Object.assign(
                   new Error(refused.code ?? `version ${refused.status}`, { cause: error }),
                   { retryable: refused.retryable },
@@ -519,7 +558,8 @@ type FramePinOptions = Omit<CaptureOptions, 'principal' | 'expectedContentVersio
  * lists is pinned, already pinned or not, and dfo-apis then keeps the
  * version's canonical frame. A version listing none is minted again and
  * pinned only when the mint lands on the same version. Resolves to what it
- * did; throws on a refusal, `VERSION_WITHDRAWN` when the data was withdrawn, and `snapshot_version_moved` when the data has
+ * did; throws on a refusal, the `withdrawal` of a withdrawn version among
+ * them (downloadWithdrawal), and `snapshot_version_moved` when the data has
  * moved on.
  */
 export const pinVersionFrame = async ({
@@ -533,10 +573,9 @@ export const pinVersionFrame = async ({
     });
 
     if (!res.ok) {
-        throw new Error(
-            isWithdrawnRefusal(await res.json().catch(() => null))
-                ? VERSION_WITHDRAWN
-                : `version ${res.status}`,
+        throw (
+            downloadWithdrawal(await res.json().catch(() => null)) ??
+            new Error(`version ${res.status}`)
         );
     }
 
@@ -545,7 +584,7 @@ export const pinVersionFrame = async ({
     // A pinned tier can still lack this principal's retention reference. The
     // pin door repairs it on a repeat call, so a listed artifact always pins.
     if (artifact?.artifact_digest) {
-        await pinArtifact({
+        await pinDownload({
             base,
             specId,
             contentVersion,

@@ -123,7 +123,7 @@ import {
     isWithdrawnPart,
     previewPart,
     servedParts,
-    WITHDRAWN_TEXT,
+    withdrawnLinkText,
 } from '@/lib/search/withdrawn';
 import { handoffPromptSource } from '@/lib/studio/examples';
 import {
@@ -1235,7 +1235,7 @@ const DataSearch = ({
         : linkRefusal.result.kind === 'unreplayable'
           ? "This dataset can't be opened on the site."
           : linkRefusal.result.kind === 'withdrawn'
-            ? WITHDRAWN_TEXT
+            ? withdrawnLinkText(refusalVersion)
             : linkRefusal.result.kind === 'failed'
               ? 'This dataset could not be loaded.'
               : refusalVersion

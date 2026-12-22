@@ -73,6 +73,24 @@ export const namedWithdrawal = <TBody>(body: TBody): TBody =>
           }
         : body;
 
+/** isWithdrawnRefusal for a refused `response`, whose body it reads. */
+export const isWithdrawnReply = async (response: Response): Promise<boolean> =>
+    isWithdrawnRefusal(await response.json().catch(() => null));
+
+/** What a link to withdrawn data says, by the version it names, if any. */
+export const withdrawnLinkText = (version: string | null | undefined): string =>
+    version ? THIS_VERSION_WITHDRAWN : WITHDRAWN_TEXT;
+
+/** The error a refusal for withdrawn data is thrown as: VERSION_WITHDRAWN as
+ *  its `code`, and as its message the sentence the reader sees. */
+export const withdrawal = (text: string = WITHDRAWN_TEXT) =>
+    Object.assign(new Error(text), { code: VERSION_WITHDRAWN, retryable: false });
+
+/** Whether `error` was thrown for withdrawn data (`withdrawal`, or an API
+ *  client's error made from a body `namedWithdrawal` read). */
+export const isWithdrawal = (error: unknown): error is Error =>
+    error instanceof Error && (error as { code?: unknown }).code === VERSION_WITHDRAWN;
+
 type Observations = { omitted?: { reason?: string } | null } | null | undefined;
 
 /** Whether `observations` are left out because the data was withdrawn. */
