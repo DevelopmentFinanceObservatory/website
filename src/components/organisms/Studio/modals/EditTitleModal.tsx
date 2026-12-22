@@ -27,9 +27,11 @@ const EditTitleModal = ({
     current: string;
     // The widget's own title — Reset goes back to it.
     original: string;
-    onSubmit: (title: string) => void;
+    // `opened` is the title the dialog opened on.
+    onSubmit: (title: string, opened: string) => void;
 }) => {
     const [title, setTitle] = useState(current);
+    const [opened] = useState(current);
     const field = useOpenFocus<HTMLTextAreaElement>(open);
     const canSave = title.trim().length > 0;
 
@@ -40,7 +42,7 @@ const EditTitleModal = ({
             return;
         }
 
-        onSubmit(title.trim());
+        onSubmit(title.trim(), opened);
         onOpenChange(false);
     };
 

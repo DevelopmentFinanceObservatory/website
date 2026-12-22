@@ -23,6 +23,10 @@ export type SavedConversation = {
     // Refs known to this session; inherited cards in a shared copy are excluded.
     componentRefs?: CardRef[];
     title: string;
+    // Whether the harness wrote `title` (true) or the reader typed it
+    // (false). Absent on an unnamed session, whose title is its first
+    // question, and on saves from before this (titleOfSave).
+    titleWritten?: boolean;
     updatedAt: number;
     messages: ChatMessage[];
     widgets: TurnWidget[];

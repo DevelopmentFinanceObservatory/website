@@ -7,6 +7,7 @@ import type { TurnWidget } from './useChat';
 
 import { canvasWidgetsOf } from '@/lib/chat/canvas';
 import type { SavedConversation, ShareMark } from '@/lib/chat/history';
+import { type SessionTitle, titleOfSave, withWrittenTitle } from '@/lib/chat/sessionTitle';
 import type { TextWidget, Widget } from '@/lib/chat/widgets';
 import { replacementsOf } from '@/lib/studio/cardIdentity';
 import { renameId, renameKey } from '@/lib/studio/cardReplace';
@@ -73,10 +74,10 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     const [notes, setNotes] = useState<Record<string, string>>(initial?.notes ?? {});
     // Canvas theme (Customize drawer) — per conversation.
     const [theme, setTheme] = useState<StudioTheme>(initial?.theme ?? DEFAULT_THEME);
-    // The conversation's title (header): the first prompt by default, or a
-    // user rename (header pencil → Edit Title).
-    const [conversationTitle, setConversationTitle] = useState<string | null>(
-        initial?.title ?? null,
+    // The conversation's title (header) and who gave it, null while it is
+    // unnamed and shows its first question.
+    const [conversationTitle, setTitleState] = useState<SessionTitle | null>(() =>
+        initial ? titleOfSave(initial) : null,
     );
     // Chat + Canvas share points (see ShareMark).
     const [shareMarks, setShareMarks] = useState<ShareMark[]>([]);
@@ -96,7 +97,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setTitles({});
         setNotes({});
         setTheme(DEFAULT_THEME);
-        setConversationTitle(null);
+        setTitleState(null);
         setShareMarks([]);
         setReplacedIds({});
     }, []);
@@ -117,11 +118,22 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setTitles(saved.titles ?? {});
         setNotes(saved.notes ?? {});
         setTheme(saved.theme ?? DEFAULT_THEME);
-        // The saved title IS the display title (a rename or the first prompt).
-        setConversationTitle(saved.title);
+        setTitleState(titleOfSave(saved));
         setShareMarks(saved.shareMarks ?? []);
         setReplacedIds(replacementsOf(saved.widgets));
     }, []);
+
+    // The reader's own name for the conversation, or null to unname it.
+    const setConversationTitle = useCallback(
+        (text: string | null) => setTitleState(text === null ? null : { text, by: 'reader' }),
+        [],
+    );
+
+    // A title the harness wrote, which leaves one the reader typed alone.
+    const takeWrittenTitle = useCallback(
+        (text: string) => setTitleState((prev) => withWrittenTitle(prev, text)),
+        [],
+    );
 
     const setPinnedIds = useCallback(
         (update: (prev: string[]) => string[]) =>
@@ -323,6 +335,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         replacedIds,
         setTheme,
         setConversationTitle,
+        takeWrittenTitle,
         reset,
         load,
         togglePin,

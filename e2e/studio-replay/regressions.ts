@@ -115,6 +115,26 @@ const lineThenTwoBars = (): Scenario => {
     };
 };
 
+// The chart, then the words answer on its canvas, one turn per title in
+// `titles`, each stream naming the session just before its reply.
+const titled = (...titles: string[]): Scenario => ({
+    name: 'titled',
+    description: 'The chart, then the words question, with a session title each turn.',
+    turns: titles.map((title, at) => {
+        const turn = at === 0 ? turnOf('chart') : onCanvas(turnOf('words'), chartCanvas());
+        const { frames } = turn.segments[0]!;
+
+        frames.splice(
+            frames.findIndex((frame) => frame.event === 'message.delta'),
+            0,
+            { event: 'session.title', seq: 0, title },
+        );
+        frames.forEach((frame, seq) => (frame.seq = seq));
+
+        return turn;
+    }),
+});
+
 // The page's errors past those a scenario draws on purpose: a refusal's
 // status, or a stream the harness broke (`net::ERR_INCOMPLETE_CHUNKED_ENCODING`).
 const errorsBut = (session: Session, ...drawn: (number | string)[]) =>
@@ -866,6 +886,85 @@ export const REGRESSIONS: Regression[] = [
             await change.click();
             await picker.getByText('Ghana').waitFor({ timeout: SHOW_MS });
             assert.equal(reads, 2);
+            clean(session);
+        },
+    },
+    {
+        // The harness's titles name the session as they arrive, and leave an
+        // open rename field and a name the reader typed alone, also once the
+        // page is reloaded.
+        name: 'a written title follows the session until the reader names it',
+        layout: 'prompt',
+        signedIn: true,
+        scenario: () => titled('Datasets held', 'Data sources', 'Data on health', 'Data on debt'),
+        run: async (session) => {
+            const { page, player } = session;
+            const saved = saves(page);
+            const rename = page.getByRole('button', { name: 'Rename', exact: true });
+            const field = page.getByRole('textbox', { name: 'Session title' });
+            const title = () =>
+                rename.evaluate((button) => button.previousElementSibling?.textContent);
+            const titleIs = async (text: string) => {
+                await page
+                    .waitForFunction(
+                        (name) =>
+                            document.querySelector('button[aria-label="Rename"]')
+                                ?.previousElementSibling?.textContent === name,
+                        text,
+                        { timeout: SHOW_MS },
+                    )
+                    .catch(() => {});
+                assert.equal(await title(), text);
+            };
+            // Plays turn `at`, stopped at the first frame `where` matches
+            // while `meanwhile` runs.
+            const turnHeld = async (
+                at: number,
+                where: (frame: Frame) => boolean,
+                meanwhile: () => Promise<void>,
+            ) => {
+                const held = new Promise((resolve) => player.once('held', resolve));
+                const release = player.holdNext(where);
+                const played = playTurn(session, at);
+
+                await within(`turn ${at} held`, held);
+                await meanwhile();
+                release();
+                await within(`turn ${at}`, played);
+            };
+            const isTitle = (frame: Frame) => frame.event === 'session.title';
+            const isReply = (frame: Frame) => frame.event === 'message.delta';
+
+            await turnHeld(1, isTitle, () => titleIs(player.scenario.turns[0]!.question));
+            await titleIs('Datasets held');
+
+            // Mid-turn, with an open field that closes unchanged.
+            await turnHeld(2, isTitle, async () => {
+                await rename.click();
+                assert.equal(await field.inputValue(), 'Datasets held');
+            });
+            assert.equal(await field.inputValue(), 'Datasets held');
+
+            let changed = Date.now();
+
+            await field.press('Enter');
+            await titleIs('Data sources');
+            await reopen(page, saved, changed);
+            await titleIs('Data sources');
+
+            // The reloaded title is still the harness's, and the next one
+            // shows while the turn runs.
+            await turnHeld(3, isReply, () => titleIs('Data on health'));
+
+            changed = Date.now();
+            await rename.click();
+            await field.fill('My notes');
+            await field.press('Enter');
+            await titleIs('My notes');
+            await reopen(page, saved, changed);
+            await titleIs('My notes');
+            await playTurn(session, 4);
+            await titleIs('My notes');
             clean(session);
         },
     },

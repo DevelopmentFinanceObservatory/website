@@ -116,10 +116,13 @@ const StudioModals = ({
                     }
                 }}
                 current={title}
-                // Reset = back to the first prompt (a restored conversation's
-                // display title may already be a rename).
+                // Reset = back to the first prompt, which unnames it.
                 original={firstPrompt}
-                onSubmit={doc.setConversationTitle}
+                onSubmit={(next, opened) => {
+                    if (next !== opened) {
+                        doc.setConversationTitle(next === firstPrompt ? null : next);
+                    }
+                }}
             />
             <NoteModal
                 key={`note-${seq}`}

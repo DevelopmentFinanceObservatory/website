@@ -13,12 +13,15 @@ export const PANEL_ID = 'studio-session-panel';
 
 /**
  * The session title after `Studio` in the top bar, renamed in place: Enter
- * and blur commit, Escape cancels, and a blank name keeps the old one.
+ * and blur commit, Escape cancels, and a blank or unchanged name keeps the
+ * title, also one that arrived while the field was open.
  * `compact` (a phone) drops the slash and lets the title take two lines.
  */
 export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
     const { title, doc } = useStudioModel();
     const [draft, setDraft] = useState<string | null>(null);
+    // The title the open field started from.
+    const openedOn = useRef('');
     const pencil = useRef<HTMLButtonElement>(null);
     // Whether the open field has finished. Enter and Escape remove the
     // focused field, and the blur that removal can fire must not commit a
@@ -34,7 +37,7 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
 
         const next = draft?.trim();
 
-        if (commit && next && next !== title) {
+        if (commit && next && next !== openedOn.current) {
             doc.setConversationTitle(next);
         }
 
@@ -62,6 +65,7 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
                         aria-label="Rename"
                         onClick={() => {
                             finished.current = false;
+                            openedOn.current = title;
                             setDraft(title);
                         }}
                     >

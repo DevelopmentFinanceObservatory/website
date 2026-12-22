@@ -908,6 +908,9 @@ export type StudioFrame =
     | ElicitationRequest
     | LegacyElicitationRequest
     | { event: 'suggestions'; seq: number; items: (SuggestionItem | ApplyChoiceSuggestion)[] }
+    // The title the harness wrote for the conversation, one line of 1 to 80
+    // characters, at most once per stream.
+    | { event: 'session.title'; seq: number; title: string }
     | { event: 'error'; seq: number; error: ToolError }
     | {
           event: 'done';
@@ -1006,7 +1009,7 @@ export type PendingPause = {
  *  `closed_since` holds the closed turns after the request's `since` (oldest
  *  first, at most 3), `closed_total` how many closed turns the conversation
  *  holds (the index of the last), `pause` the open pause of a paused turn,
- *  and `manifest` the canvas. */
+ *  `manifest` the canvas, and `title` the latest title the harness wrote. */
 export type ConversationRead = {
     conversation_id: string;
     turn?: TurnState | null;
@@ -1014,4 +1017,5 @@ export type ConversationRead = {
     closed_total?: number;
     pause?: PendingPause | null;
     manifest?: CompositionManifest | null;
+    title?: string | null;
 };

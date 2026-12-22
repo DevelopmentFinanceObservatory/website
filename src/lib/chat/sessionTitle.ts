@@ -1,0 +1,41 @@
+import type { SavedConversation } from './history.ts';
+
+/**
+ * A session's title and who gave it: the reader, whose title nothing
+ * replaces, or the harness, whose next one replaces it. A session with
+ * neither is null, and shows its first question.
+ */
+export type SessionTitle = { text: string; by: 'reader' | 'harness' };
+
+// The most characters of a title a save keeps.
+const SAVED_CHARS = 400;
+
+/** The title fields a save of a session holds. An unnamed session is saved
+ *  under its first question. */
+export const savedTitle = (
+    title: SessionTitle | null,
+    firstQuestion: string,
+): Pick<SavedConversation, 'title' | 'titleWritten'> => ({
+    title: (title?.text ?? firstQuestion).slice(0, SAVED_CHARS),
+    ...(title && { titleWritten: title.by === 'harness' }),
+});
+
+/** The title a save, a share or a fork of one holds. Without `titleWritten`
+ *  it is the reader's, unless it is the first question. */
+export const titleOfSave = ({
+    title,
+    titleWritten,
+    messages,
+}: Pick<SavedConversation, 'title' | 'titleWritten' | 'messages'>): SessionTitle | null => {
+    if (typeof titleWritten === 'boolean') {
+        return { text: title, by: titleWritten ? 'harness' : 'reader' };
+    }
+
+    const first = messages.find((message) => message.role === 'user')?.text;
+
+    return first?.slice(0, SAVED_CHARS) === title ? null : { text: title, by: 'reader' };
+};
+
+/** The title once the harness has written `text`. */
+export const withWrittenTitle = (title: SessionTitle | null, text: string): SessionTitle =>
+    title && (title.by === 'reader' || title.text === text) ? title : { text, by: 'harness' };

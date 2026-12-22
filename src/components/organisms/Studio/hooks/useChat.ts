@@ -536,12 +536,14 @@ const restoredWidgets = (saved: ChatSnapshot): TurnWidget[] =>
  * `initial` seeds the hook from a saved conversation (a shared/forked copy)
  * instead of an empty chat. `onCardReplaced` hears of a card the harness
  * redrew under a new id (`replaces`), in the same update that swaps it, so
- * the canvas moves the old card's settings across.
+ * the canvas moves the old card's settings across. `onTitle` hears each
+ * title the harness holds for the conversation, from a stream or a read.
  */
 export const useChat = (
     initial?: ChatSnapshot,
     {
         onCardReplaced,
+        onTitle,
         readsState = false,
         admitHandedBack,
         shownCards,
@@ -549,6 +551,7 @@ export const useChat = (
         holdRemovals = false,
     }: {
         onCardReplaced?: (from: string, to: string) => void;
+        onTitle?: (title: string) => void;
         // The page may read the harness's state (reattach): a signed-in
         // user's own conversation. A guest's read is refused.
         readsState?: boolean;
@@ -831,6 +834,11 @@ export const useChat = (
     useEffect(() => {
         onCardReplacedRef.current = onCardReplaced;
     }, [onCardReplaced]);
+    const onTitleRef = useRef(onTitle);
+
+    useEffect(() => {
+        onTitleRef.current = onTitle;
+    }, [onTitle]);
     // A card another took the place of, on the stream or from a read: its
     // places lists go, and the page's owner hears of it.
     const cardReplaced = useCallback(
@@ -1505,9 +1513,20 @@ export const useChat = (
             };
 
             const handle = (frame: StudioFrame) => {
-                // A stream that reset/hydrate walked away from, or that the
-                // user stopped, must not write into the conversation.
-                if (generationRef.current !== generation || muted) {
+                // A stream that reset/hydrate walked away from must not
+                // write into the conversation, nor one the user stopped into
+                // its transcript.
+                if (generationRef.current !== generation) {
+                    return;
+                }
+
+                // The title is the conversation's, so a stopped turn's
+                // counts too.
+                if (frame.event === 'session.title') {
+                    onTitleRef.current?.(frame.title);
+                }
+
+                if (muted) {
                     return;
                 }
 
@@ -3519,6 +3538,13 @@ export const useChat = (
                     messages: withOwedQuestion(prev.messages, owed.turnIndex, owed.text, held),
                 }));
                 askNewQuestion(owed.turnIndex, owed.text);
+            }
+
+            // A turn streaming elsewhere may have a later title than the one
+            // stored. A turn no stream holds has stored its own, which a
+            // resume does not send again.
+            if (read.title && !(read.turn?.status === 'running' && read.turn.lease_live)) {
+                onTitleRef.current?.(read.title);
             }
 
             if (read.manifest) {

@@ -8,6 +8,7 @@ import type { SavedBoard } from '../canvas/useSlots';
 
 import type { CardLayout, SavedConversation } from '@/lib/chat/history';
 import { pushConversation } from '@/lib/chat/historyClient';
+import { savedTitle } from '@/lib/chat/sessionTitle';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
 import { savedCards } from '@/lib/studio/comingCards';
 import { createSaveStamp, createSaveWaiters } from '@/lib/studio/saveWaiters';
@@ -103,7 +104,7 @@ export const useConversationSave = ({
             ...takeChatSnapshot(),
             // Full text — the header clamps visually (two lines); only a
             // runaway prompt is cut, and well past what the header shows.
-            title: (snap.doc.conversationTitle ?? firstUser.text).slice(0, 400),
+            ...savedTitle(snap.doc.conversationTitle, firstUser.text),
             updatedAt: Date.now(),
             ...saveStamp(),
             messages: withStreamedReply(snap.messages),

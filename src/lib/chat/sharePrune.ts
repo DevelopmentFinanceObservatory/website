@@ -16,6 +16,7 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     sessionId: true,
     componentRefs: true,
     title: true,
+    titleWritten: true,
     updatedAt: true,
     messages: true,
     widgets: true,
